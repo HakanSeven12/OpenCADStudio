@@ -54,6 +54,8 @@ struct Font {
     escapement: f64,
     weight: i32,
     italic: bool,
+    /// The character set of the font's texts.
+    charset: u8,
     face: String,
 }
 
@@ -228,6 +230,30 @@ enum Object {
     Brush(Brush),
     Font(Font),
     Other,
+}
+
+/// A text in the code page of its font's character set. The system's own set
+/// (and any not listed) is read as Windows-1252, a symbol font's codes as they
+/// are.
+fn decoded(bytes: &[u8], charset: u8) -> String {
+    let encoding = match charset {
+        2 => return bytes.iter().map(|b| char::from(*b)).collect(),
+        128 => encoding_rs::SHIFT_JIS,
+        129 => encoding_rs::EUC_KR,
+        134 => encoding_rs::GBK,
+        136 => encoding_rs::BIG5,
+        161 => encoding_rs::WINDOWS_1253,
+        162 => encoding_rs::WINDOWS_1254,
+        163 => encoding_rs::WINDOWS_1258,
+        177 => encoding_rs::WINDOWS_1255,
+        178 => encoding_rs::WINDOWS_1256,
+        186 => encoding_rs::WINDOWS_1257,
+        204 => encoding_rs::WINDOWS_1251,
+        222 => encoding_rs::WINDOWS_874,
+        238 => encoding_rs::WINDOWS_1250,
+        _ => encoding_rs::WINDOWS_1252,
+    };
+    encoding.decode_without_bom_handling(bytes).0.into_owned()
 }
 
 /// Segments of a whole ellipse.
@@ -508,6 +534,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
         escapement: 0.0,
         weight: 400,
         italic: false,
+        charset: 0,
         face: String::new(),
     };
     let mut text_rgb = [0, 0, 0];
@@ -565,6 +592,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                     face.extend(w.to_le_bytes());
                 }
                 let end = face.iter().position(|b| *b == 0).unwrap_or(face.len());
+                let charset = p.get(6).map_or(0, |w| (w >> 8) as u8);
                 create(
                     &mut table,
                     Object::Font(Font {
@@ -572,7 +600,8 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                         escapement: s(2) / 10.0,
                         weight: s(4) as i32,
                         italic: p.get(5).is_some_and(|w| w & 0xff != 0),
-                        face: String::from_utf8_lossy(&face[..end]).into_owned(),
+                        charset,
+                        face: decoded(&face[..end], charset),
                     }),
                 )
             }
@@ -694,7 +723,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                     raw.extend(w.to_le_bytes());
                 }
                 raw.truncate(count);
-                let value: String = raw.iter().map(|b| char::from(*b)).collect();
+                let value = decoded(&raw, font.charset);
                 // A run of spaces is still a text object; only no text is none.
                 if value.is_empty() {
                     continue;
@@ -1376,6 +1405,42 @@ mod tests {
             colors,
             [color([255, 0, 0]), color([0, 0, 255]), color([0, 0, 255])]
         );
+    }
+
+    /// A text is in the character set of the font it is written with.
+    #[test]
+    fn text_is_read_in_its_fonts_character_set() {
+        const CREATEFONTINDIRECT: u16 = 0x02FB;
+        let cases: [(u8, &[u8], &str); 5] = [
+            (0, b"3 \x80 \x96 5", "3 € – 5"),
+            (162, b"\xDDn\xFEaat", "İnşaat"),
+            (204, b"\xCF\xEB\xE0\xED", "План"),
+            (238, b"\xA3\xF3d\x9F", "Łódź"),
+            (2, b"\x80A", "\u{80}A"),
+        ];
+        for (charset, bytes, expected) in cases {
+            let words: Vec<u16> = bytes
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c.get(1).copied().unwrap_or(0)]))
+                .collect();
+            let file = metafile(&[
+                record(
+                    CREATEFONTINDIRECT,
+                    &[20, 0, 0, 0, 400, 0, u16::from(charset) << 8, 0, 0],
+                ),
+                record(SELECTOBJECT, &[0]),
+                record(
+                    TEXTOUT,
+                    &[&[bytes.len() as u16][..], &words, &[100, 100]].concat(),
+                ),
+            ]);
+            let picture = picture(&file, [100.0, 100.0]);
+            assert_eq!(
+                texts(&picture)[0].value,
+                expected,
+                "character set {charset}"
+            );
+        }
     }
 
     /// The baseline of a text whose point is at its top lies the font's

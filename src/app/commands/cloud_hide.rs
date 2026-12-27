@@ -99,7 +99,7 @@ fn start_pointcloudhide(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     Some(app.finish_dispatch(command_text))
 }
 
-/// What the command hands back: `_POINTCLOUDHIDE <option> <handle>…`.
+/// What the command hands back: `_POINTCLOUDHIDE_APPLY <option> <handle>…`.
 fn start_apply(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].active_cmd = None;
     let mut words = command_text.split_whitespace().skip(1);

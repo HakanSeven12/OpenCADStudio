@@ -12,7 +12,7 @@ use document::EntityType;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 
 /// The internal command that applies a choice: `<option> <handle>…`.
-pub const APPLY: &str = "_POINTCLOUDHIDE";
+pub const APPLY: &str = "_POINTCLOUDHIDE_APPLY";
 
 /// What to do with the chosen clouds in one view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -456,7 +456,13 @@ pub fn packaged_file(ole: &Ole2Frame) -> Option<PackagedFile> {
     let data_start = at.checked_add(4)?;
     let data_end = data_start.checked_add(size)?;
     let bytes = body.get(data_start..data_end)?.to_vec();
-    let name = String::from_utf8_lossy(&label).into_owned();
+    // The packager writes the name in the ANSI code page.
+    let name = String::from_utf8(label).unwrap_or_else(|error| {
+        encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling(error.as_bytes())
+            .0
+            .into_owned()
+    });
     Some(PackagedFile { name, bytes })
 }
 
@@ -1452,5 +1458,47 @@ mod tests {
             assert_eq!(extracted.kind, EmbeddedFileKind::Spreadsheet);
             assert_eq!(extracted.file.bytes, payload);
         }
+    }
+
+    /// The packager writes names in the ANSI code page; the letters were
+    /// lost, and the file was opened and saved under the broken name.
+    #[test]
+    fn a_packaged_file_keeps_the_accented_letters_of_its_name() {
+        let file = PackagedFile {
+            name: "Xbersicht.xlsx".into(),
+            bytes: b"cells".to_vec(),
+        };
+        let mut native = package_native(&file);
+        for byte in native.iter_mut().filter(|b| **b == b'X') {
+            *byte = 0xDC;
+        }
+        let mut ole = build_placeholder_ole(Vector3::ZERO, Vector3::ZERO);
+        ole.storage = StructuredStoragePayload {
+            leading_records: Vec::new(),
+            compound_file: Some(CompoundFile {
+                minor_version: 0x003E,
+                major_version: 3,
+                transaction_signature: 0,
+                root: CompoundStorage {
+                    name: "Root Entry".to_string(),
+                    class_id: CLSID_PACKAGE,
+                    state_bits: 0,
+                    creation_time: 0,
+                    modified_time: 0,
+                    entries: vec![CompoundEntry::Stream(CompoundStream {
+                        name: OLE10NATIVE.to_string(),
+                        class_id: [0; 16],
+                        state_bits: 0,
+                        creation_time: 0,
+                        modified_time: 0,
+                        content: CompoundStreamContent::Binary(BinaryRecord::split(&native, 4096)),
+                    })],
+                },
+            }),
+            trailing_records: Vec::new(),
+        };
+        let packaged = packaged_file(&ole).expect("a package");
+        assert_eq!(packaged.name, "Übersicht.xlsx");
+        assert_eq!(packaged.bytes, b"cells");
     }
 }

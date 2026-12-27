@@ -238,6 +238,8 @@ mod view_templates;
 mod view_templates_window;
 pub(crate) use view_templates_window::ViewTemplatesDialog;
 #[cfg(test)]
+mod view_template_import_tests;
+#[cfg(test)]
 mod view_template_layers_tests;
 #[cfg(test)]
 mod view_templates_tests;

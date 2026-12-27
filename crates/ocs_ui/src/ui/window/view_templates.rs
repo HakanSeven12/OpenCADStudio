@@ -8,6 +8,7 @@ use document::types::{Color, LineWeight, Transparency};
 use document::Handle;
 use iced::widget::{column, container, row, text_input, Space};
 use iced::{Element, Fill, Length};
+use ocs_session::view_template_import::Import;
 use ocs_session::view_templates::{matched_layers, new_id, Rule, Settings, Taken, ViewTemplate};
 
 use super::named_selections::shown_rows;
@@ -31,6 +32,14 @@ pub enum ViewTemplatesMsg {
     New,
     /// A template from the layer state of this name.
     FromState(String),
+    /// Pick a drawing to import templates from.
+    Import,
+    /// The picked drawing. The number is that of the import, so that an answer
+    /// to an older one is dropped.
+    #[cfg(not(target_arch = "wasm32"))]
+    ImportPicked(i64, std::path::PathBuf),
+    /// The name of the drawing and what it offers.
+    ImportRead(i64, String, Result<std::sync::Arc<Import>, String>),
     Delete,
     Name(String),
     Scale(Option<String>),
@@ -123,6 +132,13 @@ pub struct State {
     /// The layers of each rule of the selected template. Worked out when one of
     /// them changes, because a frame has no time for many rules and layers.
     matched: Vec<Vec<(usize, Taken)>>,
+    /// What was imported, for the linetypes and scales that Apply brings.
+    imports: Vec<std::sync::Arc<Import>>,
+    /// Linetypes that the drawing lacks: the handle that stands for one in the
+    /// rules until Apply, its name, and the import it is in.
+    brought: Vec<(Handle, String, usize)>,
+    /// What an import did, until the next edit.
+    note: Option<String>,
     color_open: bool,
     /// Up and Down in the list of templates.
     pub list_keys: ListKeys,
@@ -181,6 +197,8 @@ impl State {
         let rule = self.rule;
         self.base.clone_from(&templates);
         self.templates = templates;
+        self.imports.clear();
+        self.brought.clear();
         let same = self.templates.iter().position(|one| Some(one.id) == id);
         self.select(same.or((!self.templates.is_empty()).then_some(0)));
         if same.is_some() {
@@ -202,6 +220,93 @@ impl State {
         }
         self.templates.push(template);
         self.select(Some(self.templates.len() - 1));
+    }
+
+    /// Takes over the templates of another drawing. One with the name of a
+    /// template here gives that its rules and its scale, so the viewports that
+    /// follow it stay linked. Returns how many are new, replaced, and the same.
+    pub fn import(&mut self, from: std::sync::Arc<Import>) -> [usize; 3] {
+        let source = self.imports.len();
+        self.imports.push(from.clone());
+        let mut counts = [0; 3];
+        let mut first = None;
+        for template in &from.templates {
+            let mut template = template.clone();
+            for rule in &mut template.rules {
+                let handle = rule.settings.linetype;
+                rule.settings.linetype = handle
+                    .and_then(|handle| from.linetype_name(handle))
+                    .map(|name| self.linetype_here(name, source));
+            }
+            let mut mine = self.templates.iter();
+            let at = mine.position(|own| same_name(&own.name, &template.name));
+            let at = if let Some(at) = at {
+                let own = &mut self.templates[at];
+                template.id = own.id;
+                template.name.clone_from(&own.name);
+                counts[if *own == template { 2 } else { 1 }] += 1;
+                *own = template;
+                at
+            } else {
+                template.id = new_id();
+                self.templates.push(template);
+                counts[0] += 1;
+                self.templates.len() - 1
+            };
+            first = first.or(Some(at));
+        }
+        if first.is_some() {
+            self.select(first);
+        }
+        counts
+    }
+
+    /// The handle of the linetype `name`, or one that stands for it until Apply
+    /// makes it from the import `source`.
+    fn linetype_here(&mut self, name: &str, source: usize) -> Handle {
+        let is = |other: &str| other.eq_ignore_ascii_case(name);
+        let mut own = self.drawing.linetypes.iter();
+        if let Some((handle, _)) = own.find(|(_, own)| is(own)) {
+            return *handle;
+        }
+        if let Some((handle, _, from)) = self.brought.iter_mut().find(|(_, own, _)| is(own)) {
+            // The newest import counts, as for the scales.
+            *from = source;
+            return *handle;
+        }
+        // From the far end of the handles, which no drawing reaches.
+        let handle = Handle::new(u64::MAX - self.brought.len() as u64);
+        self.brought.push((handle, name.to_string(), source));
+        handle
+    }
+
+    /// The import and the name of a linetype that `handle` only stands for.
+    pub fn brought_linetype(&self, handle: Handle) -> Option<(&Import, &str)> {
+        let (_, name, source) = self.brought.iter().find(|(own, ..)| *own == handle)?;
+        Some((self.imports.get(*source)?, name))
+    }
+
+    /// The imports, the newest first.
+    pub fn imports(&self) -> impl Iterator<Item = &Import> {
+        self.imports.iter().rev().map(|import| &**import)
+    }
+
+    /// The linetypes to pick from: the drawing's, and those that Apply brings.
+    fn linetypes(&self) -> impl Iterator<Item = (Handle, &str)> {
+        let own = self.drawing.linetypes.iter();
+        own.map(|(handle, name)| (*handle, name.as_str())).chain(
+            self.brought
+                .iter()
+                .map(|(handle, name, _)| (*handle, name.as_str())),
+        )
+    }
+
+    pub fn note(&self) -> Option<&str> {
+        self.note.as_deref()
+    }
+
+    pub fn set_note(&mut self, note: String) {
+        self.note = Some(note);
     }
 
     pub fn problem(&self) -> Option<Problem> {
@@ -267,6 +372,16 @@ impl State {
     /// that need the drawing.
     pub fn edit(&mut self, msg: ViewTemplatesMsg) -> Option<ViewTemplatesMsg> {
         use ViewTemplatesMsg as Msg;
+        if !matches!(
+            msg,
+            Msg::Select(_)
+                | Msg::SelectRule(_)
+                | Msg::ListScrolled(_)
+                | Msg::RulesScrolled(..)
+                | Msg::LayersScrolled(..)
+        ) {
+            self.note = None;
+        }
         match msg {
             Msg::Select(index) => {
                 self.list_keys.active = true;
@@ -406,7 +521,11 @@ impl State {
             Msg::Transparency(value) => {
                 self.set(|settings| settings.transparency = Some(pack_transparency(value)));
             }
-            Msg::FromState(_) | Msg::Apply => return Some(msg),
+            Msg::FromState(_) | Msg::Import | Msg::ImportRead(..) | Msg::Apply => {
+                return Some(msg);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Msg::ImportPicked(..) => return Some(msg),
         }
         None
     }
@@ -501,11 +620,15 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         }
         None => String::new(),
     };
+    let hint = match state.note() {
+        Some(note) => format!("{note} {hint}").trim_end().to_string(),
+        None => hint,
+    };
     let can_apply = state.changed() && state.problem().is_none();
     let apply = form::on_enter_maybe(can_apply.then(|| msg(ViewTemplatesMsg::Apply)));
     let footer = row![
-        kit::value_text(hint, true),
-        Space::new().width(sizing.width),
+        // The name of an imported drawing can be long: the buttons stay.
+        container(kit::value_text(hint, true)).width(sizing.width),
         form::dialog_button_styled_opt(crate::t!("Apply"), apply, iced::widget::button::primary),
         form::dialog_button(crate::t!("Close"), Message::CloseModal, false),
     ]
@@ -584,6 +707,11 @@ fn templates<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> 
         ]
         .spacing(km::TOOL_GAP),
         from_state,
+        kit::text_button(
+            crate::t!("Import…").into_owned(),
+            Some(msg(ViewTemplatesMsg::Import)),
+            false
+        ),
     ]
     .spacing(6)
     .width(Length::Fixed(200.0))
@@ -789,9 +917,8 @@ fn summary(state: &State, settings: &Settings) -> String {
 
 /// The name of a linetype; a `?` for one that the drawing lacks.
 fn linetype_name(state: &State, handle: Handle) -> String {
-    let linetypes = &state.drawing.linetypes;
-    let found = linetypes.iter().find(|(own, _)| *own == handle);
-    found.map_or_else(|| "?".to_string(), |(_, name)| name.clone())
+    let found = state.linetypes().find(|(own, _)| *own == handle);
+    found.map_or_else(|| "?".to_string(), |(_, name)| name.to_string())
 }
 
 fn lineweight(value: i32) -> LineWeight {
@@ -876,10 +1003,8 @@ fn overrides<'a>(state: &'a State, settings: &Settings) -> Element<'a, Message> 
         Some(handle) => choices(
             Some(choice(handle, linetype_name(state, handle))),
             state
-                .drawing
-                .linetypes
-                .iter()
-                .map(|(handle, name)| choice(*handle, name.clone()))
+                .linetypes()
+                .map(|(handle, name)| choice(handle, name))
                 .collect(),
             ViewTemplatesMsg::Linetype,
         ),

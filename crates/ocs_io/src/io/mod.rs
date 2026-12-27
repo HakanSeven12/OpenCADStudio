@@ -274,6 +274,20 @@ pub async fn pick_layer_standard_path() -> Option<PathBuf> {
     Some(crate::sys::handle_path(&handle))
 }
 
+/// Pick the drawing that view templates are imported from.
+pub async fn pick_view_templates_path() -> Option<PathBuf> {
+    let handle = crate::sys::file_dialog()
+        .set_title(crate::t!("Import view templates").as_ref())
+        .add_filter(
+            crate::t!("Drawings and standards").as_ref(),
+            &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+        )
+        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+        .pick_file()
+        .await?;
+    Some(crate::sys::handle_path(&handle))
+}
+
 /// Pick where saved selection filters are written, or read back from.
 pub async fn pick_selection_filters_path(save: bool) -> Option<PathBuf> {
     let dialog = crate::sys::file_dialog()

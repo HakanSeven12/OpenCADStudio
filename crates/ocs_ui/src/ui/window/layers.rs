@@ -458,6 +458,8 @@ pub struct LayerPanel {
     /// `selected`/`selected_multi` below stay index-based and are re-resolved.
     pub editing: Option<String>,
     pub edit_buf: String,
+    /// New layer name and the current layer it stays below while editing.
+    pub pending_new_layer: Option<(String, String)>,
     /// Transparency being typed: (layer name, text). Enter or leaving the
     /// field applies it as one undo step; Esc drops it.
     pub transparency_edit: Option<(String, String)>,
@@ -542,6 +544,7 @@ impl Default for LayerPanel {
             selected_multi: Vec::new(),
             editing: None,
             edit_buf: String::new(),
+            pending_new_layer: None,
             transparency_edit: None,
             description_edit: None,
             counts: Default::default(),
@@ -1327,6 +1330,7 @@ impl LayerPanel {
     /// selection by name. No-op in document order (`sort_col == None`).
     fn apply_sort(&mut self) {
         let Some(col) = self.sort_col else {
+            self.pin_new_layer_below_current();
             return;
         };
         let asc = self.sort_asc;
@@ -1373,6 +1377,28 @@ impl LayerPanel {
         }
 
         self.restore_selected_layers(sel_name, multi_names);
+        self.pin_new_layer_below_current();
+    }
+
+    fn pin_new_layer_below_current(&mut self) {
+        let Some((pending, anchor)) = self.pending_new_layer.as_ref() else {
+            return;
+        };
+        let Some(new_idx) = self.layers.iter().position(|layer| &layer.name == pending) else {
+            self.pending_new_layer = None;
+            return;
+        };
+        if !self.layers.iter().any(|layer| &layer.name == anchor) {
+            return;
+        }
+        let selected = self.selected.and_then(|i| self.layers.get(i)).map(|l| l.name.clone());
+        let selected_multi = self.selected_multi.iter()
+            .filter_map(|&i| self.layers.get(i).map(|l| l.name.clone()))
+            .collect();
+        let layer = self.layers.remove(new_idx);
+        let anchor_idx = self.layers.iter().position(|row| &row.name == anchor).unwrap();
+        self.layers.insert(anchor_idx + 1, layer);
+        self.restore_selected_layers(selected, selected_multi);
     }
 
     fn restore_selected_layers(&mut self, anchor: Option<String>, names: Vec<String>) {
@@ -1408,8 +1434,12 @@ impl LayerPanel {
         self.layers
             .iter()
             .enumerate()
-            .filter(|(_, layer)| matches(layer))
-            .filter(|(_, layer)| filter.is_empty() || layer.name.to_lowercase().contains(&filter))
+            .filter(|(_, layer)| {
+                self.pending_new_layer.as_ref().is_some_and(|(pending, anchor)| {
+                    layer.name == *pending || layer.name == *anchor
+                }) || (matches(layer)
+                    && (filter.is_empty() || layer.name.to_lowercase().contains(&filter)))
+            })
             .map(|(i, _)| i)
             .collect()
     }

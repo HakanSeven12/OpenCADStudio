@@ -217,3 +217,7 @@ pub fn attribute_value<'a>(insert: &'a Insert, tag: &str) -> Option<&'a str> {
         .find(|attribute| attribute.tag.eq_ignore_ascii_case(tag));
     found.map(|attribute| attribute.value.as_str())
 }
+
+#[cfg(test)]
+#[path = "view_mark_tests.rs"]
+mod tests;

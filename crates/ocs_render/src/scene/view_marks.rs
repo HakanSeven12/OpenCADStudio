@@ -241,3 +241,57 @@ impl Scene {
         true
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::entities::{AttributeEntity, Insert, Viewport};
+    use document::types::Vector3;
+
+    /// A wheel zoom is an edit at each step: with the title in the same edit
+    /// as the camera, each one would draw the whole model again.
+    #[test]
+    fn a_zoom_draws_the_title_again_and_not_the_view() {
+        let mut scene = Scene::new();
+        let mut viewport = Viewport::new();
+        viewport.width = 120.0;
+        viewport.height = 80.0;
+        viewport.view_height = 40.0;
+        let viewport = scene.add_entity(EntityType::Viewport(Box::new(viewport)));
+        scene.define_block_raw(
+            view_mark::TITLE_BLOCK,
+            Vector3::ZERO,
+            view_mark::title_block(),
+        );
+        let mut insert = Insert::new(view_mark::TITLE_BLOCK, Vector3::ZERO);
+        insert.attributes = view_mark::title_block()
+            .iter()
+            .filter_map(|entity| match entity {
+                EntityType::AttributeDefinition(definition) => {
+                    Some(AttributeEntity::from_definition(definition, None))
+                }
+                _ => None,
+            })
+            .collect();
+        let title = scene.add_entity(EntityType::Insert(insert));
+        let kind = Kind::Title;
+        Mark { viewport, kind }.write(&mut scene.session.document, title);
+        scene.session.active_viewport = Some(viewport);
+        let start = scene.epochs.geometry_epoch;
+        scene.begin_undo_recording();
+
+        scene.zoom_active_viewport(1.0, None);
+
+        assert_eq!(
+            scene.replay_spatial_changes_since(start),
+            Some(vec![(title, ChangeKind::Modified)])
+        );
+        let recorded = scene.session.take_undo_recording().unwrap();
+        assert!(recorded.before.contains_key(&title), "an undo restores it");
+        let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(title) else {
+            panic!("the title is still there");
+        };
+        let shown = view_mark::attribute_value(insert, view_mark::SCALE_TAG);
+        assert_eq!(shown, Some(scene.viewport_scale_words(viewport).as_str()));
+    }
+}

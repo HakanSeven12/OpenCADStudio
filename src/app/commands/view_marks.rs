@@ -321,3 +321,7 @@ impl OpenCADStudio {
         self.refresh_properties();
     }
 }
+
+#[cfg(test)]
+#[path = "view_marks_tests.rs"]
+mod tests;

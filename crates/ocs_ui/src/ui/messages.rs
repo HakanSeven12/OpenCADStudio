@@ -75,6 +75,8 @@ pub enum ColorPickTarget {
     LayerViewport(String, document::Handle),
     /// A saved layer-state layer's colour, by editor row index.
     LayerState(usize),
+    /// The colour override of the rule picked in the View Templates window.
+    ViewTemplateRule,
     /// The MText editor's selection (or global) colour.
     MText,
     /// An Options interface colour (true colour only).
@@ -208,8 +210,12 @@ pub enum ModalKind {
     UpdateNotice,
     DonationPrompt,
     LayerStateManager,
+    /// VIEWTEMPLATE: the drawing's view templates and their rules.
+    ViewTemplates,
     LayerTranslator,
     DrawingUnits,
+    /// PLANSHEETS: the settings of a set of plan sheets.
+    PlanSheets,
     /// Customize User Interface (CUI): the user's ribbon panels.
     RibbonCustomize,
     BlockDefinition,

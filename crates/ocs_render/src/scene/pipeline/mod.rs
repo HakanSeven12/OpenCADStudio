@@ -122,10 +122,187 @@ struct SilhouetteChunk {
     instance_count: u32,
 }
 
+/// The largest part, in pixels across, that draws no silhouette.
+const SILHOUETTE_MIN_PIXELS: f32 = 4.0;
+/// A part whose outline has more points than this draws only those half a
+/// pixel tells apart.
+const SILHOUETTE_THIN_POINTS: usize = 512;
+
+/// The size a part must pass to draw its silhouette, where one pixel shows
+/// `world_per_pixel`: smaller, its edges cover it, and an assembly's
+/// thousands of bolts took their outlines from every triangle at each step
+/// of an orbit. It halves as the zoom doubles, so a zoom between two such
+/// steps finds no outline anew. Zero (every part) in a perspective view,
+/// where a pixel shows more the farther it looks.
+pub fn silhouette_min_size(world_per_pixel: f32, view_rot: &glam::Mat4) -> f32 {
+    let parallel = view_rot.row(3).truncate() == glam::Vec3::ZERO;
+    if !parallel || !world_per_pixel.is_normal() || world_per_pixel < 0.0 {
+        return 0.0;
+    }
+    SILHOUETTE_MIN_PIXELS * world_per_pixel.log2().floor().exp2()
+}
+
+/// See [`SilhouetteRegion::key`]: the reach, the cell and the direction of the screen's x axis.
+pub type SilhouetteRegionKey = (u64, [i64; 2], [i32; 3]);
+
+/// The part of a parallel view whose silhouettes are kept: the screen and about as much again
+/// around it, in steps of half a screen, so a short pan finds no outline anew.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SilhouetteRegion {
+    axes: [glam::DVec3; 2],
+    /// A power of two no smaller than half the screen.
+    reach: f64,
+    /// The screen's centre, in halves of `reach`.
+    cell: [i64; 2],
+}
+
+impl SilhouetteRegion {
+    /// None (everything) in a perspective view.
+    pub fn new(view_rot: &glam::Mat4, eye: glam::DVec3) -> Option<Self> {
+        if view_rot.row(3).truncate() != glam::Vec3::ZERO {
+            return None;
+        }
+        let rows = [view_rot.row(0).as_dvec4(), view_rot.row(1).as_dvec4()];
+        let sizes = rows.map(|row| row.truncate().length());
+        if !sizes.iter().all(|size| size.is_normal()) {
+            return None;
+        }
+        let axes = [rows[0].truncate() / sizes[0], rows[1].truncate() / sizes[1]];
+        let reach = (1.0 / sizes[0].min(sizes[1])).log2().ceil().exp2();
+        let cell = [0, 1].map(|k| {
+            let centre = axes[k].dot(eye) - rows[k].w / sizes[k];
+            (centre / (reach * 0.5)).floor() as i64
+        });
+        Some(Self { axes, reach, cell })
+    }
+
+    /// What tells two regions of one view direction apart. The screen's own direction is part of
+    /// it: a view twisted about its centre keeps the cell, and its corners reach new parts.
+    pub fn key(region: Option<Self>) -> SilhouetteRegionKey {
+        region.map_or_else(Default::default, |r| {
+            // Coarse, so the rounding of a zoom step is no twist.
+            (r.reach.to_bits(), r.cell, (r.axes[0] * 256.0).round().as_ivec3().to_array())
+        })
+    }
+
+    /// Whether any of the box of this centre and half size can be in it.
+    fn holds(&self, centre: glam::DVec3, half: glam::DVec3) -> bool {
+        let step = self.reach * 0.5;
+        (0..2).all(|k| {
+            let at = self.axes[k].dot(centre);
+            // The boxes are kept in single precision.
+            let around = self.axes[k].abs().dot(half) + centre.abs().max_element() * 1e-6;
+            let cell = self.cell[k] as f64;
+            at + around >= (cell - 2.0) * step && at - around <= (cell + 3.0) * step
+        })
+    }
+}
+
+#[cfg(test)]
+mod silhouette_size_tests {
+    use super::*;
+
+    /// All the screen shows is in the region, wherever the view looks from; far off is not.
+    #[test]
+    fn the_silhouette_region_holds_the_screen_and_not_the_rest() {
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        for target in [glam::DVec3::ZERO, glam::DVec3::new(512_345.6, 7_654_321.0, 80.0)] {
+            for (yaw, pitch) in [(0.0, 1.5), (0.7, 0.4), (3.0, -0.9)] {
+                let camera = Camera {
+                    projection: Projection::Orthographic,
+                    target,
+                    rotation: glam::Quat::from_rotation_z(yaw) * glam::Quat::from_rotation_x(pitch),
+                    ..Camera::default()
+                };
+                let uniforms = uniforms::Uniforms::new(&camera, bounds, false);
+                let region = SilhouetteRegion::new(&uniforms.view_rot, uniforms.eye()).unwrap();
+                let back = uniforms.view_rot.as_dmat4().inverse();
+                let at = |x: f64, y: f64| uniforms.eye() + back.project_point3(glam::DVec3::new(x, y, 0.5));
+                for (x, y) in [(0.0, 0.0), (1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    assert!(region.holds(at(x, y), glam::DVec3::ZERO), "{x} {y}");
+                }
+                let small = glam::DVec3::splat(f64::from(uniforms.world_per_pixel));
+                for (x, y) in [(9.0, 0.0), (-9.0, 0.0), (0.0, 9.0), (0.0, -9.0)] {
+                    assert!(!region.holds(at(x, y), small), "{x} {y}");
+                    let across = (at(x, y) - at(0.0, 0.0)).length();
+                    assert!(region.holds(at(x, y), glam::DVec3::splat(across)), "{x} {y}");
+                }
+            }
+        }
+    }
+    use crate::scene::view::camera::{Camera, Projection};
+
+    /// A view twisted about its centre shows other parts in its corners; a small zoom does not.
+    #[test]
+    fn a_twisted_view_has_a_silhouette_region_of_its_own() {
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let mut camera = Camera { projection: Projection::Orthographic, ..Camera::default() };
+        let key = |camera: &Camera| {
+            let uniforms = uniforms::Uniforms::new(camera, bounds, false);
+            SilhouetteRegion::key(SilhouetteRegion::new(&uniforms.view_rot, uniforms.eye()))
+        };
+        camera.rotation = glam::Quat::IDENTITY;
+        let straight = key(&camera);
+        camera.rotation = glam::Quat::from_rotation_z(0.7);
+        let twisted = key(&camera);
+        assert_eq!((straight.0, straight.1), (twisted.0, twisted.1), "one reach and cell");
+        assert_ne!(straight, twisted);
+        camera.distance *= 1.0001;
+        assert_eq!(key(&camera), twisted);
+    }
+
+    #[test]
+    fn a_part_a_few_pixels_wide_draws_no_silhouette_in_a_parallel_view() {
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let mut camera = Camera { projection: Projection::Orthographic, ..Camera::default() };
+        let shown = |camera: &Camera| {
+            let uniforms = uniforms::Uniforms::new(camera, bounds, false);
+            let size = silhouette_min_size(uniforms.world_per_pixel, &uniforms.view_rot);
+            (size, size / uniforms.world_per_pixel)
+        };
+        let (size, pixels) = shown(&camera);
+        assert!(pixels > 2.0 && pixels <= 4.0, "{pixels} px");
+        camera.distance *= 0.5;
+        assert_eq!(shown(&camera).0, size * 0.5, "a closer view draws smaller parts");
+        camera.projection = Projection::Perspective;
+        assert_eq!(shown(&camera).0, 0.0, "every part in perspective");
+    }
+}
+
+/// What a group's outline is found from.
+enum SilhouetteOutline {
+    /// The mesh's own sources, placed by the reference if one shows it.
+    Shared(std::sync::Arc<MeshLodSet>, Option<crate::scene::model::silhouette::Placement>),
+    /// Sources moved into place, where the reference stretches them unevenly.
+    Moved(Vec<crate::scene::model::silhouette::SilhouetteSource>),
+}
+
+fn silhouette_generators(set: &MeshLodSet) -> &[crate::scene::model::mesh_model::CurvedGen] {
+    set.instance_source.as_ref().map_or(set.curved_gens.as_slice(), |source| source.curved_gens.as_slice())
+}
+
+/// A part, known by where its generators lie, and the size of the cell in its own units.
+type SilhouettePart = (usize, u64);
+type CoarseSilhouette = std::sync::Arc<Vec<crate::scene::model::silhouette::SilhouetteSource>>;
+
 struct SilhouetteSourceGroup {
     color: [f32; 4],
-    sources: Vec<crate::scene::model::silhouette::SilhouetteSource>,
+    /// The diagonal of the part's box as placed.
+    size: f32,
+    outline: SilhouetteOutline,
+    /// The shared sources as fine as the zoom shows, for a part of many triangles; every
+    /// reference to one part holds the same.
+    coarse: Option<CoarseSilhouette>,
+    /// The centre and half size of the box of each reference.
+    boxes: Vec<(glam::DVec3, glam::DVec3)>,
     instance_buffers: Vec<(wgpu::Buffer, u32)>,
+}
+
+impl SilhouetteSourceGroup {
+    /// Whether any of its references can be in the region.
+    fn shown(&self, region: Option<SilhouetteRegion>) -> bool {
+        region.is_none_or(|region| self.boxes.iter().any(|&(centre, half)| region.holds(centre, half)))
+    }
 }
 use device_capabilities::DeviceCapabilities;
 
@@ -450,6 +627,9 @@ pub struct Pipeline {
     silhouette_chunks: Vec<SilhouetteChunk>,
     silhouette_source_key: (usize, usize, u64),
     silhouette_source_groups: Vec<SilhouetteSourceGroup>,
+    /// The cell the groups' `coarse` sources were made for.
+    silhouette_coarse_cell: f32,
+    silhouette_coarse: rustc_hash::FxHashMap<SilhouettePart, CoarseSilhouette>,
     /// Last requested render size (the full viewport rect, in pixels). The
     /// geometry passes render at this size; the blit UV is scaled by
     /// `depth_texture_size / alloc_size` so it samples only the filled region.
@@ -555,7 +735,7 @@ pub struct Pipeline {
     /// View/source keys for CPU visibility passes.
     pub hatch_lod_key: (usize, u64, u32, u32, bool),
     pub wipeout_lod_key: (usize, u64, u32, u32, bool),
-    pub silhouette_key: (usize, u64, [u32; 3], bool),
+    pub silhouette_key: (usize, u64, [u32; 3], u32, SilhouetteRegionKey, bool),
     /// This content viewport's non-rectangular clip boundary as a triangle-fan
     /// vertex buffer in the render target's normalized device coords (`None` =
     /// rectangular / unclipped, where the viewport's own render rectangle does
@@ -2205,6 +2385,55 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     // The math lives outside the GPU method so it can be unit-tested; see the
     // module test below.
 
+    /// Give each part of many triangles sources no finer than `cell`, half a pixel, so an orbit
+    /// does not read every triangle of a thread at each step. Only for what `region` holds, and
+    /// none at a `cell` of zero.
+    fn coarsen_silhouettes(&mut self, cell: f64, min_size: f32, region: Option<SilhouetteRegion>) {
+        type Part = SilhouettePart;
+        let part = |group: &SilhouetteSourceGroup| -> Option<Part> {
+            if group.coarse.is_some() || !group.shown(region) {
+                return None;
+            }
+            let SilhouetteOutline::Shared(set, placement) = &group.outline else { return None };
+            let generators = silhouette_generators(set);
+            let count: usize = generators.iter().map(|g| g.source.len()).sum();
+            if cell <= 0.0 || group.size < min_size || count <= SILHOUETTE_THIN_POINTS {
+                return None;
+            }
+            let scale = placement.map_or(1.0, |p| p.scale());
+            // Rounded, so turned references of one scale agree on it.
+            let own = f64::from((cell / scale) as f32);
+            Some((generators.as_ptr() as usize, own.to_bits()))
+        };
+        let mut wanted: rustc_hash::FxHashMap<Part, usize> = Default::default();
+        for (index, group) in self.silhouette_source_groups.iter().enumerate() {
+            if let Some(part) = part(group).filter(|p| !self.silhouette_coarse.contains_key(p)) {
+                wanted.entry(part).or_insert(index);
+            }
+        }
+        let wanted: Vec<(Part, usize)> = wanted.into_iter().collect();
+        let groups = &self.silhouette_source_groups;
+        let coarsen = |&(part, index): &(Part, usize)| {
+            let SilhouetteOutline::Shared(set, _) = &groups[index].outline else { return None };
+            let own = f64::from_bits(part.1);
+            let sources = silhouette_generators(set).iter().map(|g| g.source.coarser(own)).collect();
+            Some((part, std::sync::Arc::new(sources)))
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let made: Vec<_> = {
+            use rayon::prelude::*;
+            wanted.par_iter().with_max_len(1).filter_map(coarsen).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let made: Vec<_> = wanted.iter().filter_map(coarsen).collect();
+        self.silhouette_coarse.extend(made);
+        for group in &mut self.silhouette_source_groups {
+            if let Some(part) = part(group) {
+                group.coarse = self.silhouette_coarse.get(&part).cloned();
+            }
+        }
+    }
+
     /// Rebuild view-dependent silhouette lines through the kernel.
     pub fn upload_silhouettes(
         &mut self,
@@ -2213,6 +2442,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         sets: &[std::sync::Arc<MeshLodSet>],
         content_id: u64,
         view_dir: glam::Vec3,
+        min_size: f32,
+        region: Option<SilhouetteRegion>,
     ) {
         let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
         let view = glam::DVec3::new(view_dir.x as f64, view_dir.y as f64, view_dir.z as f64)
@@ -2227,7 +2458,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         let source_key = (sets.as_ptr() as usize, sets.len(), content_id);
         if self.silhouette_source_key != source_key {
             let mut slots = rustc_hash::FxHashMap::default();
-            let mut groups: Vec<Vec<&crate::scene::model::mesh_model::MeshLodSet>> = Vec::new();
+            let mut groups: Vec<Vec<&std::sync::Arc<MeshLodSet>>> = Vec::new();
             for (index, set) in sets.iter().enumerate() {
                 let color = set
                     .edge_color
@@ -2263,7 +2494,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 groups[slot].push(set);
             }
 
-            let prepare_group = |group: Vec<&crate::scene::model::mesh_model::MeshLodSet>| {
+            let prepare_group = |group: Vec<&std::sync::Arc<MeshLodSet>>| {
                 let source = *group.first()?;
                 let translation = |set: &crate::scene::model::mesh_model::MeshLodSet| {
                     set.instance_transform.map_or([0.0; 3], |transform| {
@@ -2313,31 +2544,31 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         )
                     })
                     .collect();
-                let generators = source
-                    .instance_source
-                    .as_ref()
-                    .map_or(source.curved_gens.as_slice(), |instance| {
-                        instance.curved_gens.as_slice()
-                    });
-                let mut sources = Vec::with_capacity(generators.len());
-                for generator in generators {
-                    if let Some(transform) = source.instance_transform {
-                        let origin = transform.apply(document::types::Vector3::ZERO);
-                        let vectors = [
+                let placement = source.instance_transform.map(|transform| {
+                    let origin = transform.apply(document::types::Vector3::ZERO);
+                    crate::scene::model::silhouette::Placement {
+                        vectors: [
                             transform.apply_rotation(document::types::Vector3::UNIT_X),
                             transform.apply_rotation(document::types::Vector3::UNIT_Y),
                             transform.apply_rotation(document::types::Vector3::UNIT_Z),
-                        ];
-                        if let Some(transformed) = generator.source.transformed(
-                            vectors.map(|vector| [vector.x, vector.y, vector.z]),
-                            [origin.x, origin.y, origin.z],
-                        ) {
-                            sources.push(transformed);
-                        }
-                    } else {
-                        sources.push(generator.source.clone());
+                        ]
+                        .map(|vector| [vector.x, vector.y, vector.z]),
+                        origin: [origin.x, origin.y, origin.z],
                     }
-                }
+                });
+                let outline = match placement {
+                    Some(placement) if !placement.rigid() => SilhouetteOutline::Moved(
+                        silhouette_generators(source)
+                            .iter()
+                            .filter_map(|generator| {
+                                generator.source.transformed(placement.vectors, placement.origin)
+                            })
+                            .collect(),
+                    ),
+                    placement => {
+                        SilhouetteOutline::Shared(std::sync::Arc::clone(source), placement)
+                    }
+                };
                 // The outline is drawn as an edge, so it takes the colour the
                 // feature edges get (the edge colour adapted to the background,
                 // through the visual style); the face colour left a light
@@ -2350,21 +2581,66 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     .visual_style
                     .as_ref()
                     .map_or(edge_base, |style| style.edge_color(edge_base));
+                let ([x0, y0, x1, y1], [z0, z1]) = (source.world_aabb, source.z_aabb);
                 Some(SilhouetteSourceGroup {
                     color,
-                    sources,
+                    size: glam::Vec3::new(x1 - x0, y1 - y0, z1 - z0).length(),
+                    outline,
+                    coarse: None,
+                    boxes: group
+                        .iter()
+                        .map(|set| {
+                            let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+                            let low = glam::Vec3::new(x0, y0, z0).as_dvec3();
+                            let high = glam::Vec3::new(x1, y1, z1).as_dvec3();
+                            ((low + high) * 0.5, (high - low) * 0.5)
+                        })
+                        .collect(),
                     instance_buffers,
                 })
             };
             self.silhouette_source_groups = groups.into_iter().filter_map(prepare_group).collect();
             self.silhouette_source_key = source_key;
+            self.silhouette_coarse_cell = f32::NAN;
         }
+        let cell = min_size / SILHOUETTE_MIN_PIXELS * 0.5;
+        if self.silhouette_coarse_cell != cell {
+            self.silhouette_coarse_cell = cell;
+            self.silhouette_coarse.clear();
+            self.silhouette_source_groups.iter_mut().for_each(|group| group.coarse = None);
+        }
+        self.coarsen_silhouettes(f64::from(cell), min_size, region);
 
         let source_count = self.silhouette_source_groups.len();
         let compute_group = |group: &SilhouetteSourceGroup| {
             let mut points = Vec::new();
-            for source in &group.sources {
-                points.extend(source.outline([view.x, view.y, view.z]));
+            if group.size < min_size || !group.shown(region) {
+                return points;
+            }
+            let view = view.to_array();
+            match &group.outline {
+                SilhouetteOutline::Moved(sources) => {
+                    points.extend(sources.iter().flat_map(|source| source.outline(view)));
+                }
+                SilhouetteOutline::Shared(set, placement) => {
+                    let mut add = |source: &crate::scene::model::silhouette::SilhouetteSource| {
+                        points.extend(match placement {
+                            Some(placement) => source.outline_placed(view, placement),
+                            None => source.outline(view),
+                        });
+                    };
+                    match &group.coarse {
+                        Some(sources) => sources.iter().for_each(&mut add),
+                        None => silhouette_generators(set).iter().for_each(|g| add(&g.source)),
+                    }
+                }
+            }
+            // A threaded bolt a few pixels across has thousands of points.
+            if min_size > 0.0 && points.len() > SILHOUETTE_THIN_POINTS {
+                points = crate::scene::model::silhouette::thin_outline(
+                    points,
+                    f64::from(min_size / SILHOUETTE_MIN_PIXELS) * 0.5,
+                );
             }
             points
         };
@@ -5506,7 +5782,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.wire_cull_view = None;
         self.hatch_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
         self.wipeout_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
-        self.silhouette_key = (usize::MAX, u64::MAX, [u32::MAX; 3], false);
+        self.silhouette_key = (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, Default::default(), false);
         self.silhouette_source_key = (usize::MAX, usize::MAX, u64::MAX);
         self.render_sig = u64::MAX;
         // The retained-upload record is part of the slot's cached state.

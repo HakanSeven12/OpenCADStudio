@@ -235,7 +235,9 @@ impl Scene {
         if self.models.hatches.contains_key(&handle) {
             bits |= CACHE_CATEGORY_HATCH | CACHE_CATEGORY_INTERACTION;
         }
-        if matches!(entity, EntityType::Wipeout(_)) {
+        if matches!(entity, EntityType::Wipeout(_))
+            || self.session.visibility.attached_graphics.masks_with(handle)
+        {
             bits |= CACHE_CATEGORY_WIPEOUT;
         }
         if self.affects_image_cache(handle) {
@@ -530,6 +532,13 @@ impl Scene {
             }
         }
 
+        crate::entities::layout_sheet::sync_layout_viewports(
+            &mut self.session.document,
+            changes
+                .iter()
+                .filter(|(_, kind)| matches!(kind, ChangeKind::Added | ChangeKind::Removed))
+                .map(|(handle, _)| *handle),
+        );
         // History replay can apply an entity removal the designation channels
         // predate (an "added" side rolled back). Sweep so the set never keeps
         // an entry for an absent entity; exact designations come right after
@@ -1133,15 +1142,8 @@ impl Scene {
             }
             return;
         }
-        let dependent_handles = self.collect_block_dependent_handles(&touched_names);
         let mut all_changes = changes.to_vec();
-        let mut seen: HashSet<Handle> = all_changes.iter().map(|(h, _)| *h).collect();
-        for dep_handle in dependent_handles {
-            if seen.insert(dep_handle) && self.session.document.get_entity(dep_handle).is_some() {
-                all_changes.push((dep_handle, ChangeKind::Modified));
-            }
-        }
-        self.mark_block_definitions_dirty(touched_names);
+        self.include_block_dependents(&mut all_changes, touched_names);
         self.bump_entities_with_solve_policy_inner(
             &all_changes,
             &[],
@@ -1153,6 +1155,70 @@ impl Scene {
             !appearance_only,
             None,
         );
+    }
+
+    fn include_block_dependents(
+        &mut self,
+        changes: &mut Vec<(Handle, ChangeKind)>,
+        names: Vec<String>,
+    ) {
+        let mut seen: HashSet<_> = changes.iter().map(|&(h, _)| h).collect();
+        for handle in self.collect_block_dependent_handles(&names) {
+            if seen.insert(handle) && self.session.document.get_entity(handle).is_some() {
+                changes.push((handle, ChangeKind::Modified));
+            }
+        }
+        self.mark_block_definitions_dirty(names);
+    }
+
+    /// A background mesh changes the solid's bounds and display in every
+    /// placement. Publish those handles for spatial and wire replay without
+    /// running the edit path (constraints, fields and document dependencies).
+    pub(super) fn redraw_arrived_meshes(
+        &mut self,
+        mut changes: Vec<(Handle, ChangeKind)>,
+        block_owners: HashSet<Handle>,
+    ) {
+        if !block_owners.is_empty() {
+            let owners: Vec<_> = block_owners.into_iter().collect();
+            let names = self.touched_block_definition_names(&[], &owners, &[]);
+            if names.len() != owners.len() || owners.contains(&Handle::NULL) {
+                // An unresolved owner could leave a stale nested placement.
+                *self.caches.entity_index_cache.get_mut() = None;
+                self.bump_geometry();
+                return;
+            }
+            self.include_block_dependents(&mut changes, names);
+            // A block member can supply the first mesh in a cached placement.
+            // Direct solids are already handled by the mesh list's own replay.
+            self.caches.mesh_cache.get_mut().clear();
+            self.caches.frozen_mesh_cache.get_mut().clear();
+        }
+
+        let previous = self.epochs.geometry_epoch;
+        for &(handle, _) in &changes {
+            self.mark_entity_dirty(handle);
+        }
+        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        self.epochs.geometry_epoch = epoch;
+        self.invalidate_projection_bounds();
+        self.push_geometry_delta(epoch, changes, false);
+        self.keep_unchanged_2d_placements(previous);
+
+        // These two caches contain only fills. A shared INSERT still places
+        // them exactly as before. Never advance an entry predating an edit.
+        let caches = &mut self.caches;
+        let hatches = caches.insert_hatch_cache.get_mut().iter_mut().map(|e| &mut e.0);
+        let indexes = caches
+            .interaction_handle_index_cache
+            .get_mut()
+            .iter_mut()
+            .map(|e| &mut e.0);
+        for cached in hatches.chain(indexes) {
+            if *cached == previous {
+                *cached = epoch;
+            }
+        }
     }
 
     /// Incrementally invalidate a single block definition record (e.g., after

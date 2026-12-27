@@ -404,6 +404,7 @@ impl OpenCADStudio {
             self.command_line.push_info(
                 crate::tf!("XREF: references to the saved source were reloaded.").as_ref(),
             );
+            self.note_waiting_layers(j);
         }
     }
 
@@ -686,6 +687,7 @@ impl OpenCADStudio {
         // left are not meshed on this thread.
         let deferred = std::mem::take(&mut caches.deferred_meshes);
         self.tabs[i].scene.models.pending_meshes = deferred.iter().copied().collect();
+        self.tabs[i].scene.models.early_block_mesh = caches.early_block_mesh.take();
         // The caches hold the meshes at the default VSEDGESMOOTH.
         self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
@@ -1088,6 +1090,7 @@ impl OpenCADStudio {
         // selected — see #21.
         self.sync_ribbon_from_selection();
         self.tabs[i].scene.restore_saved_camera();
+        self.tabs[i].scene.fit_a_view_nobody_looked_through();
         // Grid/snap are per-drawing view settings - adopt the opened
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
@@ -1101,6 +1104,7 @@ impl OpenCADStudio {
         });
         self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
+        self.note_waiting_layers(i);
         self.refresh_properties();
         if let Some(opening) = &self.file_jobs.opening {
             opening

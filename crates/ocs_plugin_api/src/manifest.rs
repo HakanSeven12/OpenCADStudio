@@ -624,8 +624,13 @@
 /// takes typed text, a keyword or a number. A v104 host cannot decode it, so a
 /// plugin that sends it declares v105.
 ///
+/// v106 lets `entity.graphics_set@1` take a part of the kind `"wipeout"`
+/// (#5990): a polygon in the background's colour, without a frame, that hides
+/// what is drawn before the object. Nothing is appended to the wire; an older
+/// host answers `InvalidPart`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 105;
+pub const API_VERSION: u32 = 106;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

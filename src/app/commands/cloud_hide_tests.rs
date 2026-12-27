@@ -325,6 +325,9 @@ fn the_command_asks_takes_a_pick_or_a_name_and_says_what_is_wrong() {
     app.tabs[i].scene.replace_selection_exact(&[east]);
     run(&mut app, "POINTCLOUDHIDE ONLY");
     assert_eq!(hidden(&app, 0), [west]);
+    // Written with the prefix of a script it is the same command.
+    run(&mut app, "_POINTCLOUDHIDE ONLY west");
+    assert_eq!(hidden(&app, 0), [east]);
     run(&mut app, "POINTCLOUDHIDE SIDEWAYS");
     assert!(history(&app).contains("Invalid option keyword."));
 }

@@ -505,3 +505,179 @@ fn templates_and_links_are_kept_in_the_drawing() {
     store(&mut doc, &all);
     assert_eq!(templates(&via_dwg(&doc)), all);
 }
+
+/// The editor's list agrees with the rules, for patterns with and without a
+/// wildcard, of this drawing and of xrefs.
+#[test]
+fn each_rule_lists_its_layers_and_what_a_lower_rule_takes_over() {
+    let names = [
+        "E-LITE",
+        "E-LITE-FIXT",
+        "plan|E-POWR",
+        "plan|A-WALL",
+        "A-WALL",
+    ]
+    .map(String::from);
+    let rules = vec![
+        rule("e-*", FREEZE),
+        rule("A-WALL", colored(None, Some(RED))),
+        rule("plan|a-wall", colored(Some(true), None)),
+        rule("*WALL", colored(Some(true), Some(7))),
+        rule("E-LITE-FIXT", colored(Some(false), None)),
+        rule("A-DOOR", FREEZE),
+        rule("plan|*", Settings::default()),
+    ];
+    let matched = matched_layers(&rules, &names);
+    assert_eq!(
+        matched,
+        vec![
+            vec![(0, Taken::No), (1, Taken::Fully(4)), (2, Taken::No)],
+            vec![(3, Taken::Fully(3)), (4, Taken::Fully(3))],
+            vec![(3, Taken::Fully(3))],
+            vec![(3, Taken::No), (4, Taken::No)],
+            vec![(1, Taken::No)],
+            vec![],
+            vec![(2, Taken::No), (3, Taken::No)],
+        ]
+    );
+    for (rule, layers) in rules.iter().zip(&matched) {
+        let listed: Vec<&String> = layers.iter().map(|(layer, _)| &names[*layer]).collect();
+        let matching: Vec<&String> = names.iter().filter(|name| rule.matches(name)).collect();
+        assert_eq!(listed, matching, "{}", rule.pattern);
+    }
+
+    let partly = [
+        rule("E-LITE", colored(Some(true), Some(RED))),
+        rule("E-*", FREEZE),
+    ];
+    assert_eq!(matched_layers(&partly, &names)[0], [(0, Taken::Partly(1))]);
+}
+
+#[test]
+fn an_edit_leaves_the_templates_it_did_not_touch() {
+    let template = |id, name: &str| ViewTemplate {
+        id,
+        name: name.into(),
+        ..Default::default()
+    };
+    let base = [template(1, "One"), template(2, "Two"), template(3, "Three")];
+    // Meanwhile a command changed "Two", removed "Three" and made "Four".
+    let stored = vec![
+        template(1, "One"),
+        template(2, "Two by hand"),
+        template(4, "Four"),
+    ];
+    let edited = [
+        template(1, "One edited"),
+        template(2, "Two"),
+        template(3, "Three edited"),
+        template(5, "Five"),
+    ];
+    let ids = |all: Vec<ViewTemplate>| -> Vec<(i64, String)> {
+        all.into_iter().map(|one| (one.id, one.name)).collect()
+    };
+    let named = |all: &[(i64, &str)]| -> Vec<(i64, String)> {
+        all.iter()
+            .map(|(id, name)| (*id, name.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        ids(merged(stored.clone(), &base, &edited)),
+        named(&[
+            (1, "One edited"),
+            (2, "Two by hand"),
+            (4, "Four"),
+            (3, "Three edited"),
+            (5, "Five")
+        ])
+    );
+    assert_eq!(
+        ids(merged(stored, &base, &base[..1])),
+        named(&[(1, "One"), (4, "Four")])
+    );
+}
+
+fn set_of(layers: &[Handle]) -> FxHashSet<Handle> {
+    layers.iter().copied().collect()
+}
+
+/// The layers of one step, with what each viewport had, and nothing else.
+#[test]
+fn a_step_applies_the_rules_to_its_own_layers() {
+    let (mut doc, id, [first, second]) = drawing(&["E-LITE"], vec![rule("E-*", FREEZE)]);
+    for viewport in [first, second] {
+        link(&mut doc, viewport, id).unwrap();
+    }
+    by_hand(&mut doc, first, "E-LITE", PLAIN);
+    let waits = add_layer(&mut doc, "E-WAITS");
+    let new = add_layer(&mut doc, "E-NEW");
+    let plain = add_layer(&mut doc, "S-BEAM");
+    assert_eq!(waiting_layers(&doc), 2);
+
+    let outcome = follow_layers(&mut doc, &set_of(&[new, plain]));
+    assert_eq!(outcome.changed, [first, second]);
+    for viewport in [first, second] {
+        assert_eq!(shows(&doc, viewport, "E-NEW"), FREEZE);
+        assert_eq!(shows(&doc, viewport, "E-WAITS"), PLAIN);
+        let seen: Vec<Handle> = link_of(&doc, viewport)
+            .unwrap()
+            .layers
+            .into_iter()
+            .map(|(layer, _)| layer)
+            .collect();
+        assert!(!seen.contains(&waits));
+        assert!(seen.contains(&plain) && seen.contains(&layer(&doc, "E-LITE")));
+        assert!(seen.is_sorted());
+    }
+    assert_eq!(exceptions(&doc, first).len(), 1, "the exception stays one");
+    assert_eq!(waiting_layers(&doc), 1);
+
+    let other = add_layer(&mut doc, "S-SLAB");
+    assert_eq!(
+        follow_layers(&mut doc, &set_of(&[other])).changed,
+        [],
+        "no viewport looks different"
+    );
+    update(&mut doc, id);
+    assert_eq!(shows(&doc, second, "E-WAITS"), FREEZE);
+    assert_eq!(waiting_layers(&doc), 0);
+}
+
+/// A layer waits when an update would change it. A Show rule leaves a new layer
+/// as it is, and a template without viewports has nothing to update.
+#[test]
+fn only_layers_that_a_linked_template_changes_wait() {
+    let rules = vec![rule("E-*", colored(None, Some(RED))), rule("P-*", SHOW)];
+    let (mut doc, id, [viewport]) = drawing(&[], rules);
+    assert!(has_templates(&doc));
+    add_layer(&mut doc, "E-EARLY");
+    assert_eq!(waiting_layers(&doc), 0);
+    link(&mut doc, viewport, id).unwrap();
+    add_layer(&mut doc, "P-PIPE");
+    assert_eq!(waiting_layers(&doc), 0);
+    add_layer(&mut doc, "E-LITE");
+    assert_eq!(waiting_layers(&doc), 1);
+    store(&mut doc, &[]);
+    assert!(!has_templates(&doc));
+    assert_eq!(waiting_layers(&doc), 0);
+}
+
+/// A command may add a layer frozen in every viewport. A rule that shows it
+/// wins there, as at a first link, and the outcome counts it.
+#[test]
+fn a_rule_wins_over_what_the_step_set_on_its_new_layer() {
+    let (mut doc, id, [first, second]) = drawing(&[], vec![rule("E-*", SHOW)]);
+    for viewport in [first, second] {
+        link(&mut doc, viewport, id).unwrap();
+    }
+    let new = add_layer(&mut doc, "E-NEW");
+    for viewport in [first, second] {
+        by_hand(&mut doc, viewport, "E-NEW", FREEZE);
+    }
+    let outcome = follow_layers(&mut doc, &set_of(&[new]));
+    assert_eq!(
+        (outcome.replaced, outcome.changed),
+        (2, vec![first, second])
+    );
+    assert_eq!(shows(&doc, first, "E-NEW"), PLAIN);
+}

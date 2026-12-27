@@ -19,8 +19,16 @@
 
 - A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
 
+## A page for each layout in Print All
+
+- Every row of the Print All dialog picks the paper its layout prints on and its orientation, also in a drawing without named page setups. The sheet is reduced or enlarged whole, and the row shows the scale: an ISO A1 sheet goes on ISO A3 at 1:2. The choice can be given to every ticked layout at once and saved to the layouts.
+
 ## Fixes for scripts, plots and damaged files
 
+- **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
+- **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
+- **Dynamic input:** a polar point such as `@1.5<-12` keeps its `<` on keyboards that type it with Shift. `MOVE`, `STRETCH` and `CIRCLE` took it as the temporary Center snap and went to another point without a word (#5997).
+- A drawing written by a script, with its objects on map coordinates and its view left at the origin, opens on its objects instead of an empty screen (#5998).
 - **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).
 - A corridor or a station command no longer gives the stations of an undrawn transition between two curves (a compound Bloss, for example) to the line after it. The stations count on from its stored length, or are refused when that is not known (#5941).
 - **Plugins:** a field of a dialog or panel can be marked as wrong or missing (`DialogValue::Invalid`, API v103, #5931), and a list scrolls to a given row (`DialogValue::ScrollToRow`, API v103, #5933). A plugin's panel can be dragged as wide as the Layers panel (#5930), and Properties follows a selection made by a plugin (#5929).
@@ -73,6 +81,7 @@
 
 - **DXF:** a drawing with a lookup parameter of a dynamic block, or with an image clipped by a polygon, opens in AutoCAD. A spline with square-root or uniform knots keeps its shape there (hakanaktt/acadrust#1856).
 - **DWG:** the current linetype and the current multiline style are saved as set (hakanaktt/acadrust#1858).
+- Data an AutoLISP routine kept with `vlax-ldata-put` is written when a drawing is saved in another DWG version or as a DXF. Before, such a drawing was refused in another version (hakanaktt/acadrust#1930).
 - **Gradings:** one to a surface or an elevation round corners is saved as the drawing's own record (hakanaktt/acadrust#1854). A grading group's surface follows the arcs round corners of the gradings the drawing brought along instead of their chords (hakanaktt/acadrust#1863).
 
 ## Viewport areas in model space
@@ -84,6 +93,8 @@ Zoom stays under the cursor in rotated viewports and at large coordinates. The c
 ## Plugin API v100
 
 - `entity.graphics_set@1` takes `"mode": "replace"`: a plugin's symbol is shown in place of the line, polyline or text it hangs on. The hidden lines are not plotted, highlighted or picked; grips, properties and the file stay as they are (#5868).
+- `entity.graphics_set@1` takes a part of the kind `wipeout` (plugin API v106): a polygon without a frame that hides what is drawn before the object, on screen and on a plot, while the object's own lines and what is drawn after it stay in view (#5990).
+- A viewport erased from a layout leaves the layout's list of viewports as well, and an undo puts it back. Entries of lost viewports in a file are dropped when it is saved (#5991).
 
 ## Plugin API v98
 
@@ -98,6 +109,10 @@ Zoom stays under the cursor in rotated viewports and at large coordinates. The c
 ## Drawings with large corridors open faster
 
 A built corridor keeps millions of short texts in its record, the codes of every point and link at every station. Drawing one read the whole record several times over. It is now read once for its links, and its references are read without the texts.
+
+## Large assemblies of solids
+
+- Orbit, zoom and hover are faster over a large 3D assembly, and it opens in about a third of the memory: a part of a block placed smaller than drawn is meshed for the size it shows at, and in a parallel view a part a few pixels across draws no silhouette (its edges are still drawn). (#6010)
 
 ## Drawings with a terrain
 
@@ -270,6 +285,10 @@ The External References palette can hide and restore a nested DWG under one pare
 
 Space steps a hot grip through Stretch, Move, Rotate, Scale and Mirror also while the caret is in the command line, where it placed the grip instead, and on the grips of circles and rectangles (#5060).
 
+`D` at a circle's quadrant grip takes the diameter instead of the radius, as in `CIRCLE`; `R` goes back to the radius (#5994).
+
+The grip at the centre of a group takes clicks again: it moves the group, and Space, the right-click menu and the typed modes work on the whole group (#5992).
+
 A grip edit works the curves near the cursor out once for the drawing and the grip's original shape together. A cursor that rests on a point is acquired for tracking without another move. Dragging a minor-axis grip of an ellipse keeps the axis from the start of the drag, and crossings with very long polylines are found again in crowded places (#5422).
 
 ## Images in sheet viewports
@@ -330,6 +349,14 @@ A letter goes to the graphics card as its four corners. It went as the six corne
 
 Attaching a point cloud asks whether it is georeferenced and whether it is scaled to the grid (**Attach Point Cloud**, or *Georeferencing* in `-POINTCLOUDATTACH`). A cloud that is not scaled takes the combined factor (grid and height) in east and north; its heights stay. The Point Cloud Manager lists the clouds under *Fixed* and *Floating*, and Properties has a scale for the plan and one for the heights (#5841).
 
+## Plot Preview
+
+`PREVIEW` opens the Plot Preview window with the page setup of the layout, and **Plot Preview** in the File menu and on the Quick Access Toolbar is no longer greyed out. `-PREVIEW` writes the SVG file that `PREVIEW` wrote before (#5995).
+
+## Images clipped to the photo
+
+`IMAGECLIP` has an **Outline** option, and the Image tab a **Clip to Photo** button: an orthophoto is clipped to the photo itself, without the white or black painted around it. The result is an ordinary clip boundary (#5993).
+
 ## A map behind the drawing
 
 `GEOMAP` shows an aerial photo or a road map behind the drawing, in plan and in 3D, for the Model view or for one viewport of a sheet. The pictures come from a plugin (Plugin API v105); without one that offers a map there is nothing to show. The drawing needs a location (`GEOGRAPHICLOCATION`). The map is not an object and is not plotted.
@@ -350,6 +377,8 @@ A number typed at `getdist`, `getangle` or `getorient` and an `initget` keyword 
 
 A plugin group that removes everything it added leaves no undo step, and Redo still works after it (#5964).
 
+The same goes for a group that goes to another layout, whether it comes back or ends there (#5964).
+
 Undo and redo of a plugin step that changed objects and wrote the plugin's own records no longer rebuild the whole drawing. The two states are compared at that moment, and when only the step's objects and those records differ, just these are redrawn and named to plugins: `records` in `DocumentChangedDelta` now also holds the records that undo and redo changed. A step that also changed something else, such as a layer or a block definition, still takes the full path. What a plugin draws in answer to an undo no longer takes the handle of an object that redo brings back.
 
 ## Thin lines
@@ -358,7 +387,7 @@ A hairline is one pixel wide in a picture taken of the drawing on a scaled displ
 
 ## Sheets
 
-`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings. Where a neighbouring sheet goes on there is a match line with a label that names it, and the label follows a new name of that layout.
+`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings. Where a neighbouring sheet goes on there is a match line with a label that names it, and the label follows a new name of that layout. A key plan in the corner of each sheet shows all sheets of the set with a frame around the current one (#5999). The settings are in one window, which counts the sheets while you type and can give the viewports a view template. **Plan Sheets** on the View tab opens it; `-PLANSHEETS` keeps the prompts, for scripts (#6004).
 
 A viewport of a layout inserted from a file keeps the outline that clips it.
 
@@ -372,7 +401,7 @@ A field in an attribute definition goes along when its block goes to another dra
 
 The MTEXT editor shows a text in its own colour or its layer's while you edit it.
 
-`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.
+`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988). A layer that is added or renamed while you work follows the rules at once, in the same undo step; for new layers that came with an xref, the command line says how many wait for `UPDATE` (#6000). Properties of a viewport shows its template, the number of settings that differ and a way back, and the Layer Manager marks each of them with a dot (#6003).
 
 ## Files
 

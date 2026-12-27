@@ -214,10 +214,11 @@ impl OpenCADStudio {
         Some(Err(()))
     }
 
-    /// A glyph typed with Shift alone (#3016). At a point prompt with an
-    /// empty command line, a temporary-override key applies its override
-    /// while held; else a user shortcut bound to `SHIFT+<key>` runs. `None`
-    /// lets the glyph type as usual.
+    /// A glyph typed with Shift alone (#3016). At a point prompt with nothing
+    /// typed yet, a temporary-override key applies its override while held;
+    /// else a user shortcut bound to `SHIFT+<key>` runs. `None` lets the glyph
+    /// type as usual: it goes on with what stands in the command line or in the
+    /// focused dynamic input field, such as the `<` of `@1.5<45`.
     pub(in crate::app) fn shift_glyph(
         &mut self,
         s: &str,
@@ -226,6 +227,7 @@ impl OpenCADStudio {
             || self.keys.ctrl_down
             || self.keys.alt_down
             || !self.command_line.input.is_empty()
+            || self.dyn_field_has_typed_value()
         {
             return None;
         }
@@ -259,6 +261,16 @@ impl OpenCADStudio {
         self.shortcut_editor.shortcut_bindings
             .contains_key(&shortcut)
             .then(|| self.update(crate::app::Message::Shortcut(ShortcutMsg::Pressed(shortcut))))
+    }
+
+    fn dyn_field_has_typed_value(&self) -> bool {
+        let tab = &self.tabs[self.active_tab];
+        self.prefs.dyn_input
+            && tab
+                .dyn_fields
+                .get(tab.dyn_active.min(tab.dyn_fields.len().saturating_sub(1)))
+                .and_then(|field| field.buffer.as_deref())
+                .is_some_and(|typed| !typed.is_empty())
     }
 
     fn hold_override(&mut self, ch: char, key: OverrideKey) {

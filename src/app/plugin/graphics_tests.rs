@@ -247,3 +247,107 @@ fn a_replacement_stands_in_for_the_objects_own_lines() {
     assert_eq!(wires(&app).len(), bare);
     assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
 }
+
+/// A mask hides what is drawn before its object and nothing drawn after it,
+/// is no object of the drawing, and goes with the object's layer, an erase and
+/// a clear.
+#[test]
+fn a_mask_lies_right_under_its_object() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    let _ = app.run_command_line("LINE 0,-50 1000,50 ");
+    let newest = |app: &OpenCADStudio| {
+        let entities = app.tabs[i].scene.session.document.entities();
+        entities.map(|entity| entity.common().handle).max_by_key(|handle| handle.value()).unwrap()
+    };
+    let above = newest(&app);
+    let masks = |app: &OpenCADStudio| app.tabs[i].scene.wipeout_models_arc();
+    let item = |points: Value| {
+        serde_json::json!({
+            "owner": format!("{:X}", owner.value()),
+            "parts": [
+                {"kind": "wipeout", "points": points},
+                {"kind": "line", "a": [0, 10], "b": [60, 10]}
+            ]
+        })
+    };
+    let strip = serde_json::json!([[0, 0], [60, 0], [55, 10], [5, 10]]);
+    let undo = app.tabs[i].history.undo_stack.len();
+    assert!(masks(&app).is_empty());
+    invoke(&mut app, OP_GRAPHICS_SET, &[item(strip.clone())]);
+
+    let shown = masks(&app);
+    let [mask] = shown.as_slice() else { panic!("one mask, not {}", shown.len()) };
+    assert_eq!(mask.entity, Some(owner));
+    let own = owner.value().to_string();
+    let lines = wires(&app).iter().filter(|wire| wire.name == own).count();
+    assert_eq!(lines, 2, "the object's line and the part's: the mask has no frame");
+    let depths = app.tabs[i].scene.draw_depth_map();
+    let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+    assert!(mask.draw_depth < depth(owner) && depth(owner) < depth(above));
+    // The first object of the drawing: nothing lies between the two.
+    assert!(depth(owner) - mask.draw_depth < (depth(above) - depth(owner)) / 2.0);
+    let corner = |at: usize| {
+        let [x, y] = mask.boundary[at];
+        [mask.world_origin[0] + f64::from(x), mask.world_origin[1] + f64::from(y)]
+    };
+    assert!((corner(1)[0] - 60.0).abs() < 1e-3 && corner(1)[1].abs() < 1e-3, "{:?}", corner(1));
+    assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+
+    // It goes with the object, and an undo brings both back.
+    let _ = app.run_command_line("ERASE ALL ");
+    assert!(masks(&app).is_empty());
+    let _ = app.run_command_line("U");
+    assert_eq!(masks(&app).len(), 1);
+    app.tabs[i].scene.session.document.layers.get_mut("0").unwrap().freeze();
+    app.tabs[i].scene.bump_geometry();
+    assert!(masks(&app).is_empty(), "the layer is frozen");
+    app.tabs[i].scene.session.document.layers.get_mut("0").unwrap().thaw();
+    app.tabs[i].scene.bump_geometry();
+
+    // Other points replace it; without one, and after a clear, nothing hides.
+    invoke(&mut app, OP_GRAPHICS_SET, &[item(serde_json::json!([[0, 0], [90, 0], [0, 90]]))]);
+    assert_eq!(masks(&app)[0].boundary.len(), 4, "three corners, closed");
+    invoke(&mut app, OP_GRAPHICS_SET, &[mark(owner)]);
+    assert!(masks(&app).is_empty());
+    invoke(&mut app, OP_GRAPHICS_SET, &[item(strip)]);
+    assert_eq!(masks(&app).len(), 1);
+    invoke(&mut app, OP_GRAPHICS_CLEAR, &[serde_json::json!({"all": true})]);
+    assert!(masks(&app).is_empty());
+
+    // Neither a line, nor a bow tie, nor one with a colour is a mask.
+    for part in [
+        serde_json::json!({"kind": "wipeout", "points": [[0, 0], [5, 0]]}),
+        serde_json::json!({"kind": "wipeout", "points": [[0, 0], [9, 9], [9, 0], [0, 9]]}),
+        serde_json::json!({"kind": "wipeout", "points": [[0, 0], [9, 0], [9, 9]], "color": 1}),
+        serde_json::json!({"kind": "wipeout", "points": [[0, 0, 0], [9, 0, 0], [9, 9, 1]]}),
+    ] {
+        let args = serde_json::json!({"owner": format!("{:X}", owner.value()), "parts": [part]});
+        assert_eq!(invoke(&mut app, OP_GRAPHICS_SET, &[args]), [Err("InvalidPart".to_owned())]);
+    }
+}
+
+/// A mask in paper units grows with the annotation scale of the view.
+#[test]
+fn a_paper_mask_follows_the_annotation_scale() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    let args = serde_json::json!({
+        "owner": format!("{:X}", owner.value()),
+        "paper_anchor": [1000, 0, 0],
+        "parts": [{"kind": "wipeout", "points": [[0, 0], [4, 0], [4, 2], [0, 2]]}]
+    });
+    invoke(&mut app, OP_GRAPHICS_SET, &[args]);
+    let width = |app: &OpenCADStudio| {
+        let masks = app.tabs[i].scene.wipeout_models_arc();
+        let xs: Vec<f32> = masks[0].boundary.iter().map(|point| point[0]).collect();
+        xs.iter().copied().fold(f32::MIN, f32::max) - xs.iter().copied().fold(f32::MAX, f32::min)
+    };
+    let scale = |app: &OpenCADStudio| app.tabs[i].scene.display_settings.annotation_scale;
+    let before = scale(&app);
+    assert!((width(&app) - 4.0 * before).abs() < 1e-2, "{} at {before}", width(&app));
+    let _ = app.run_command_line("CANNOSCALE 1:50");
+    let after = scale(&app);
+    assert_ne!(before, after);
+    assert!((width(&app) - 4.0 * after).abs() < 1e-1, "{} at {after}", width(&app));
+}

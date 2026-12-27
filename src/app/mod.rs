@@ -558,6 +558,8 @@ pub struct GripPendingValue {
     pub grip_id: usize,
     pub action: crate::scene::model::object::GripMenuAction,
     pub label: &'static str,
+    /// A radius prompt that takes the diameter (`D` typed at it).
+    pub diameter: bool,
 }
 
 pub use crate::filter::qselect_state::*;
@@ -1283,7 +1285,10 @@ pub(crate) struct DialogStates {
     design_center: Option<crate::ui::window::design_center::State>,
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
+    plan_sheets: Option<commands::PlanSheetsDialog>,
     review_note: Option<crate::ui::window::review_note::State>,
+    /// The View Templates window and the drawing state it was read from.
+    pub(crate) view_templates: Option<commands::ViewTemplatesDialog>,
     /// The review-note card a click outside folded: the tab, the note and
     /// the selection it was folded for.
     review_note_card_folded: Option<(usize, document::Handle, u64)>,
@@ -2347,6 +2352,9 @@ pub(crate) struct PlotUi {
     /// Raised by the Plot Preview's Fit button: the sheet fits back to the
     /// window after the user zoomed or panned it.
     plot_preview_fit: u64,
+    /// PREVIEW opened the Plot Preview, not the Plot dialog: closing it goes
+    /// back to the drawing.
+    plot_preview_alone: bool,
     /// Pending model-space plot window (x0, y0, x1, y1) in world XY, or None.
     plot_window: Option<(f64, f64, f64, f64)>,
     /// Sheet the Plot dialog opens with when the layout has no page setup;
@@ -3359,7 +3367,9 @@ impl OpenCADStudio {
                 design_center: None,
                 drawing_properties: None,
                 geographic_location: None,
+                plan_sheets: None,
                 review_note: None,
+                view_templates: None,
                 review_note_card_folded: None,
                 purge_dialog: None,
                 purge_only: None,
@@ -3856,6 +3866,7 @@ impl OpenCADStudio {
             plot_ui: Box::new(PlotUi {
                 plot_preview: None,
                 plot_preview_fit: 0,
+                plot_preview_alone: false,
                 plot_window: None,
                 plot_paper: crate::io::paper_catalog::default_paper().clone(),
                 plot_orientation: crate::io::paper_catalog::Orientation::Landscape,

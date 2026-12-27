@@ -116,6 +116,7 @@ fn spawn(jobs: Vec<DeferredMeshJob>, settings: MeshBuildSettings) -> Receiver<Fe
                             handle: job.handle,
                             key: job.key,
                             settings,
+                            placed: job.placed,
                             mesh: None,
                         });
                         let _ = sender.send(Feed::Mesh(mesh));

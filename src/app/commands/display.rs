@@ -4518,11 +4518,15 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_toolbar_args,
 });
 
-/// PREVIEW [path] — render the plot page to SVG through the plot
-/// pipeline, including the plot style, and report its paper size and
-/// scale before committing to paper.
+/// PREVIEW opens the Plot Preview of the current layout or model view.
+/// `PREVIEW path` and `-PREVIEW [path]` render the plot page to SVG through
+/// the plot pipeline instead, including the plot style, and report its paper
+/// size and scale before committing to paper.
 fn start_preview_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
+    if cmd.trim() == "PREVIEW" {
+        return Some(app.open_plot_preview());
+    }
     let rest = cmd
         .trim_start_matches('-')
         .trim_start_matches("PREVIEW")

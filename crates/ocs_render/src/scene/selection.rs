@@ -1526,6 +1526,10 @@ impl Scene {
             handle_set.insert(h);
             erased.push((h, ChangeKind::Removed));
         }
+        crate::entities::layout_sheet::sync_layout_viewports(
+            &mut self.session.document,
+            erased.iter().map(|(handle, _)| *handle),
+        );
         // Erased dimensions take their DIMASSOC along.
         self.detach_erased_dimension_associations(&handle_set);
         // The walls an erased wall or opening joined or cut close again.
@@ -1651,6 +1655,10 @@ impl Scene {
             }
         }
         if !changes.is_empty() {
+            crate::entities::layout_sheet::sync_layout_viewports(
+                &mut self.session.document,
+                restored.iter().copied(),
+            );
             self.note_dependency_changes(&changes);
             self.invalidate_association_hints();
             self.bump_entities(&changes);

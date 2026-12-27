@@ -1959,6 +1959,39 @@ impl Scene {
         }
     }
 
+    /// Zoom to the model when the file's view shows nothing of it and the file
+    /// never recorded how far the model reaches: a program wrote that view
+    /// without anybody looking through it. A script's DXF keeps the view at
+    /// the origin with its objects on map coordinates, and opened empty.
+    pub fn fit_a_view_nobody_looked_through(&mut self) {
+        let header = &self.session.document.header;
+        let (low, high) = (header.model_space_extents_min, header.model_space_extents_max);
+        let was_measured = low.x < high.x || low.y < high.y;
+        // A solid still being meshed is not in the measure below, and the view
+        // may be on it.
+        if was_measured
+            || self.has_pending_meshes()
+            || self.session.current_layout != "Model"
+        {
+            return;
+        }
+        let Some((min, max)) = self.model_space_extents_exact() else {
+            return;
+        };
+        let shows_nothing = {
+            /// Half the diagonal of the widest view, in half-heights.
+            const WIDEST: f64 = 4.0;
+            let camera = self.view_state.camera.borrow();
+            let along = (camera.eye() - camera.target).normalize_or_zero();
+            let away = (min + max) * 0.5 - camera.target;
+            let aside = (away - along * away.dot(along)).length();
+            aside > (max - min).length() * 0.5 + camera.ortho_size() as f64 * WIDEST
+        };
+        if shows_nothing {
+            self.fit_all();
+        }
+    }
+
     /// Size the camera's near/far from the drawing's own recorded extent,
     /// leaving its pose alone. The recorded extent is that of the space the
     /// camera shows: model space's `$EXTMIN`/`$EXTMAX`, or the current

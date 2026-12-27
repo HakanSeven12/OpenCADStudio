@@ -1088,6 +1088,25 @@ fn class_object_section(data: &document::objects::ClassObjectData) -> Option<Pro
                 ro("Payload", format!("{} bytes", value.payload.len())),
             ],
         },
+        ClassObjectData::VisualLispData(value) => {
+            use document::objects::VisualLispValue;
+            PropSection {
+                title: "AutoLISP Data".to_string(),
+                props: vec![
+                    ro("Text", value.text.clone()),
+                    ro(
+                        "Values",
+                        bounded_join(
+                            value.values.iter().map(|value| match value {
+                                VisualLispValue::Real(real) => real.to_string(),
+                                VisualLispValue::Object(handle) => handle_text(*handle),
+                            }),
+                            64,
+                        ),
+                    ),
+                ],
+            }
+        }
         ClassObjectData::LayerFilter(value) => PropSection {
             title: "Layer Filter".to_string(),
             props: vec![ro("Names", bounded_join(value.names.iter().cloned(), 64))],

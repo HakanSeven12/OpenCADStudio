@@ -13,6 +13,9 @@ use glam::{DVec2, Vec2Swizzles};
 use super::Scene;
 use crate::catalog::paper_catalog::{self, PaperSize, PaperUnits};
 
+mod key_plan;
+pub use key_plan::KeyPlan;
+
 /// The layers of the match lines and of their labels: turned off, they hide.
 const LAYER_LINES: &str = "PLAN-SHEET-LINES";
 const LAYER_TEXT: &str = "PLAN-SHEET-TEXT";
@@ -68,6 +71,13 @@ impl Scene {
                 ObjectType::Layout(layout) if layout.name == name => Some(&**layout),
                 _ => None,
             })
+    }
+
+    /// The units of `layout` in a millimetre of paper, and the lower left
+    /// corner of its paper.
+    fn paper_frame(layout: &Layout) -> (f64, DVec2) {
+        let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
+        (Self::layout_unit_factor(layout), DVec2::new(x0, y0))
     }
 
     /// The page of layout `name` as it is seen, in millimetres; none when it
@@ -162,10 +172,9 @@ impl Scene {
         view: &SheetView,
     ) -> Option<Handle> {
         let layout = self.paper_layout(name)?;
-        let unit = Self::layout_unit_factor(layout);
-        let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
+        let (unit, origin) = Self::paper_frame(layout);
         let size = view.size * unit;
-        let centre = DVec2::new(x0, y0) + view.paper * unit / 2.0;
+        let centre = origin + view.paper * unit / 2.0;
         let handle = match viewport {
             Some(handle) => handle,
             None => {
@@ -220,19 +229,39 @@ impl Scene {
             &mut self.session.document,
             MATCH_LINETYPE,
         );
-        for name in [LAYER_LINES, LAYER_TEXT] {
-            if self.session.document.layers.contains(name) {
-                continue;
-            }
-            let mut layer = Layer::new(name);
-            if name == LAYER_LINES {
+        if self.ensure_sheet_layer(LAYER_LINES) {
+            if let Some(layer) = self.session.document.layers.get_mut(LAYER_LINES) {
                 layer.line_type = MATCH_LINETYPE.to_string();
                 layer.line_weight = LineWeight::Value(50);
             }
-            layer.handle = self.session.document.allocate_handle();
-            let _ = self.session.document.layers.add(layer);
-            self.session.layer_table_dirty = true;
         }
+        self.ensure_sheet_layer(LAYER_TEXT);
+    }
+
+    /// Whether layer `name` is new.
+    fn ensure_sheet_layer(&mut self, name: &str) -> bool {
+        if self.session.document.layers.contains(name) {
+            return false;
+        }
+        let mut layer = Layer::new(name);
+        layer.handle = self.session.document.allocate_handle();
+        let _ = self.session.document.layers.add(layer);
+        self.session.layer_table_dirty = true;
+        true
+    }
+
+    /// Makes `template` the text of `host`, with the name of `layout` as a
+    /// field at `%<\_FldIdx 0>%`.
+    fn set_layout_name_field(&mut self, host: Handle, template: &str, layout: &str) {
+        let Some(handle) = self.paper_layout(layout).map(|layout| layout.handle) else {
+            return;
+        };
+        let mut field =
+            document::fields::NewField::new(r"\AcObjProp Object(%<\_ObjIdx 0>%).Name", layout);
+        field.objects = vec![handle];
+        self.session
+            .document
+            .set_text_field(host, template, vec![field]);
     }
 
     /// Draws `line` on layout `name`. `label` is its text, with
@@ -245,15 +274,15 @@ impl Scene {
         label: &str,
         other: &str,
     ) -> Vec<Handle> {
-        let (Some(layout), Some(other)) = (self.paper_layout(name), self.paper_layout(other))
-        else {
+        let Some(layout) = self.paper_layout(name) else {
             return Vec::new();
         };
-        let other = (other.handle, other.name.clone());
         let block = layout.block_record;
-        let unit = Self::layout_unit_factor(layout);
-        let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
-        let place = |p: DVec2| Vector3::new(x0 + p.x * unit, y0 + p.y * unit, 0.0);
+        let (unit, origin) = Self::paper_frame(layout);
+        let place = |p: DVec2| {
+            let p = origin + p * unit;
+            Vector3::new(p.x, p.y, 0.0)
+        };
 
         let mut drawn = Line::from_points(place(line.ends[0]), place(line.ends[1]));
         drawn.common.layer = LAYER_LINES.to_string();
@@ -286,12 +315,7 @@ impl Scene {
             EntityType::Line(drawn),
             EntityType::MText(Box::new(text)),
         ]);
-        let mut field =
-            document::fields::NewField::new(r"\AcObjProp Object(%<\_ObjIdx 0>%).Name", &other.1);
-        field.objects = vec![other.0];
-        self.session
-            .document
-            .set_text_field(handles[1], label, vec![field]);
+        self.set_layout_name_field(handles[1], label, other);
         handles
     }
 

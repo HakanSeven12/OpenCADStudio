@@ -202,6 +202,8 @@ pub enum Message {
     ),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
+    /// The View Templates window (VIEWTEMPLATE).
+    ViewTemplates(crate::ui::window::view_templates::ViewTemplatesMsg),
     /// The drawing viewport's pointer events and highlight options.
     Viewport(crate::ui::messages::ViewportMsg),
     /// The split panes' pointer events, resizing and moves.
@@ -234,6 +236,8 @@ pub enum Message {
     SelectionCycle(crate::ui::popup::cycle_popup::SelectionCycleMsg),
     /// The Drawing Units dialog.
     DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg),
+    /// The Plan Sheets window (PLANSHEETS).
+    PlanSheets(crate::ui::window::plan_sheets::PlanSheetsMsg),
     /// The Block Definition dialog.
     BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.

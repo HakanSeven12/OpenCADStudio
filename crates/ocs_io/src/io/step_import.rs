@@ -2,7 +2,7 @@
 //! AP203/AP214/AP242 file, read into Solidcore records by Solidcore's STEP reader, with the
 //! product structure, names, colours and the file's length unit read here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ocs_geom::space::{Plane, Vec3};
 
@@ -425,6 +425,8 @@ pub struct StepProduct {
     /// after the file and this entity number (`<file>-<number>`).
     pub numbered: Option<u64>,
     pub bodies: Vec<StepBody>,
+    /// How many bodies the file gives it that could not be read.
+    pub unread: usize,
     /// The scale its bodies take in its block (1 but for a representation
     /// mapped without length units; see `without_products`).
     pub scale: f64,
@@ -515,6 +517,34 @@ fn length_unit_mm(doc: &Doc, context: u64) -> Option<f64> {
         .map(|unit| unit_size(doc, unit).unwrap_or(1.0))
 }
 
+/// The bodies of every item in the file that is one, by its id. Reading a
+/// body is most of the import, and each is read on its own, so they are read
+/// side by side. One that could not be read has none.
+fn read_bodies(doc: &Doc, ids: &[u64]) -> HashMap<u64, Vec<StepBody>> {
+    // Only the few body items are shared out, so no thread gets them all.
+    let items: Vec<u64> = ids
+        .iter()
+        .copied()
+        .filter(|&id| body_kind(doc.kind(id)).is_some())
+        .collect();
+    use crate::par::prelude::*;
+    items
+        .par_iter()
+        .with_max_len(1)
+        .map(|&id| (id, item_bodies(doc, id)))
+        .collect()
+}
+
+/// Whether a representation item of `kind` is a body, and then whether it is
+/// a model of sheets and not a solid.
+fn body_kind(kind: &str) -> Option<bool> {
+    match kind {
+        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" | "BREP_WITH_VOIDS" => Some(false),
+        "SHELL_BASED_SURFACE_MODEL" => Some(true),
+        _ => None,
+    }
+}
+
 /// The body of one B-rep item (a solid, a solid with voids, or a shell model), read by
 /// Solidcore's STEP reader in the file's own units; a solid whose shell the file leaves open is
 /// read as sheets.
@@ -522,11 +552,8 @@ fn item_bodies(doc: &Doc, id: u64) -> Vec<StepBody> {
     let Some(exchange) = doc.exchange.as_ref() else {
         return Vec::new();
     };
-    // Only the representation items that are bodies: a solid, or a model of sheets.
-    let sheets = match doc.kind(id) {
-        "MANIFOLD_SOLID_BREP" | "FACETED_BREP" | "BREP_WITH_VOIDS" => false,
-        "SHELL_BASED_SURFACE_MODEL" => true,
-        _ => return Vec::new(),
+    let Some(sheets) = body_kind(doc.kind(id)) else {
+        return Vec::new();
     };
     let context = solidcore_step::units::Context::default();
     let trims = ocs_solid::geometry::Traced;
@@ -808,9 +835,10 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
 
     let mut index: HashMap<u64, usize> = HashMap::new();
     let mut products: Vec<StepProduct> = Vec::new();
-    let mut used_items: HashSet<u64> = HashSet::new();
+    let mut read = read_bodies(&doc, &ids);
     for &definition in &definitions {
         let mut bodies = Vec::new();
+        let mut unread = 0;
         for rep in shape_of
             .get(&definition)
             .and_then(|pds| reps_of_shape.get(pds))
@@ -818,11 +846,8 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             .flatten()
         {
             for item in items_of(*rep) {
-                if !used_items.contains(&item) {
-                    let found = item_bodies(&doc, item);
-                    if !found.is_empty() {
-                        used_items.insert(item);
-                    }
+                if let Some(found) = read.remove(&item) {
+                    unread += usize::from(found.is_empty());
                     bodies.extend(found);
                 }
             }
@@ -833,6 +858,7 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             numbered: None,
             scale: 1.0,
             bodies,
+            unread,
             children: Vec::new(),
         });
     }
@@ -877,16 +903,9 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
 
     // A file whose solids no product claims: one product holding them all,
     // named after the file's first product.
-    let loose: Vec<u64> = ids
-        .iter()
-        .copied()
-        .filter(|id| !used_items.contains(id))
-        .collect();
-    let mut loose_bodies = Vec::new();
-    for id in loose {
-        loose_bodies.extend(item_bodies(&doc, id));
-    }
-    if !loose_bodies.is_empty() {
+    let loose: Vec<Vec<StepBody>> = ids.iter().filter_map(|id| read.remove(id)).collect();
+    if !loose.is_empty() {
+        let unread = loose.iter().filter(|found| found.is_empty()).count();
         let name = definitions
             .first()
             .map(|d| product_name(*d))
@@ -896,7 +915,8 @@ pub fn read(bytes: &[u8]) -> Option<StepModel> {
             name,
             numbered: None,
             scale: 1.0,
-            bodies: loose_bodies,
+            bodies: loose.into_iter().flatten().collect(),
+            unread,
             children: Vec::new(),
         });
     }
@@ -947,6 +967,7 @@ fn without_products(doc: &Doc, ids: &[u64], unit_mm: Option<f64>) -> StepModel {
             .filter_map(P::reference)
             .collect();
         let mut bodies = Vec::new();
+        let mut unread = 0;
         for &item in &items {
             if doc.kind(item) == "MAPPED_ITEM" {
                 // MAPPED_ITEM(name, map, target): the map's representation,
@@ -960,8 +981,10 @@ fn without_products(doc: &Doc, ids: &[u64], unit_mm: Option<f64>) -> StepModel {
                     .and_then(|t| doc.target_frame(t))
                     .unwrap_or(IDENTITY);
                 mapped.push((products.len(), source, compose(&to, &invert(&from))));
-            } else {
-                bodies.extend(item_bodies(doc, item));
+            } else if body_kind(doc.kind(item)).is_some() {
+                let found = item_bodies(doc, item);
+                unread += usize::from(found.is_empty());
+                bodies.extend(found);
             }
         }
         index.insert(rep, products.len());
@@ -970,6 +993,7 @@ fn without_products(doc: &Doc, ids: &[u64], unit_mm: Option<f64>) -> StepModel {
             numbered: Some(rep),
             scale: 1.0,
             bodies,
+            unread,
             children: Vec::new(),
         });
     }
@@ -1520,6 +1544,105 @@ mod tests {
             32,
         );
         assert_near(&only_body(&text), std::f64::consts::PI / 3.0, "cone");
+    }
+
+    /// A cable as modellers write one: a tube on a cubic spline surface that
+    /// runs 2 µm off the exact circles that end it, in a file that states
+    /// 10 µm.
+    fn cable() -> String {
+        const ARCS: usize = 4;
+        const RADIUS: f64 = 7.0;
+        const LENGTH: f64 = 200.0;
+        let step = std::f64::consts::TAU / ARCS as f64;
+        let handle = RADIUS * 4.0 / 3.0 * (step / 4.0).tan();
+        let mut ring = Vec::new();
+        for k in 0..ARCS {
+            let (a, b) = (step * k as f64, step * ((k + 1) % ARCS) as f64);
+            ring.push([RADIUS * a.cos(), RADIUS * a.sin()]);
+            ring.push([RADIUS * a.cos() - handle * a.sin(), RADIUS * a.sin() + handle * a.cos()]);
+            ring.push([RADIUS * b.cos() + handle * b.sin(), RADIUS * b.sin() - handle * b.cos()]);
+        }
+        ring.push(ring[0]);
+        let mut data = String::new();
+        let mut rows = Vec::new();
+        for (i, [x, y]) in ring.iter().enumerate() {
+            let row: Vec<String> = (0..4)
+                .map(|j| {
+                    let id = 100 + 4 * i + j;
+                    let z = LENGTH * j as f64 / 3.0;
+                    data += &format!("#{id}=CARTESIAN_POINT('',({x:?},{y:?},{z:?}));\n");
+                    format!("#{id}")
+                })
+                .collect();
+            rows.push(format!("({})", row.join(",")));
+        }
+        let mut times = vec!["4"];
+        times.extend(vec!["3"; ARCS - 1]);
+        times.push("4");
+        let knots: Vec<String> = (0..=ARCS).map(|k| format!("{:?}", k as f64)).collect();
+        data += &format!(
+            "#1=B_SPLINE_SURFACE_WITH_KNOTS('',3,3,({}),.UNSPECIFIED.,.F.,.F.,.F.,({}),(4,4),({}),(0.,1.),.UNSPECIFIED.);\n",
+            rows.join(","),
+            times.join(","),
+            knots.join(",")
+        );
+        data += &format!(
+            "#2=CARTESIAN_POINT('',(0.,0.,0.));\n\
+             #3=CARTESIAN_POINT('',(0.,0.,{LENGTH:?}));\n\
+             #4=DIRECTION('',(0.,0.,1.));\n\
+             #5=DIRECTION('',(1.,0.,0.));\n\
+             #6=AXIS2_PLACEMENT_3D('',#2,#4,#5);\n\
+             #7=AXIS2_PLACEMENT_3D('',#3,#4,#5);\n\
+             #8=CIRCLE('',#6,{RADIUS:?});\n\
+             #9=CIRCLE('',#7,{RADIUS:?});\n\
+             #10=VERTEX_POINT('',#100);\n\
+             #11=VERTEX_POINT('',#103);\n\
+             #12=B_SPLINE_CURVE_WITH_KNOTS('',3,(#100,#101,#102,#103),.UNSPECIFIED.,.F.,.F.,(4,4),(0.,1.),.UNSPECIFIED.);\n\
+             #13=EDGE_CURVE('',#10,#10,#8,.T.);\n\
+             #14=EDGE_CURVE('',#10,#11,#12,.T.);\n\
+             #15=EDGE_CURVE('',#11,#11,#9,.T.);\n\
+             #16=ORIENTED_EDGE('',*,*,#13,.T.);\n\
+             #17=ORIENTED_EDGE('',*,*,#14,.T.);\n\
+             #18=ORIENTED_EDGE('',*,*,#15,.F.);\n\
+             #19=ORIENTED_EDGE('',*,*,#14,.F.);\n\
+             #20=EDGE_LOOP('',(#16,#17,#18,#19));\n\
+             #21=FACE_OUTER_BOUND('',#20,.T.);\n\
+             #22=ADVANCED_FACE('',(#21),#1,.T.);\n\
+             #23=OPEN_SHELL('',(#22));\n\
+             #24=SHELL_BASED_SURFACE_MODEL('',(#23));\n\
+             #30=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n\
+             #31=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.01),#30,'','');\n\
+             #32=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#31))GLOBAL_UNIT_ASSIGNED_CONTEXT((#30))REPRESENTATION_CONTEXT('',''));\n\
+             #33=SHAPE_REPRESENTATION('',(#24),#32);\n"
+        );
+        format!("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n")
+    }
+
+    #[test]
+    fn a_cable_a_little_off_its_end_circles_is_written_and_read_back() {
+        let model = read(cable().as_bytes()).expect("a STEP model");
+        let body = &model.direct[0].body;
+        let sat = crate::entities::acis_export::solid_to_sat(body).expect("the cable as SAT");
+        let (back, loss) = ocs_solid::lift(&sat);
+        assert!(loss.is_empty(), "{loss:?}");
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].brep.faces.len(), 1);
+        let ((min, max), (low, high)) = (bounds(body), bounds(&back[0].brep));
+        assert_close(low, min, 1e-6, "min");
+        assert_close(high, max, 1e-6, "max");
+    }
+
+    #[test]
+    fn a_body_that_cannot_be_read_is_counted_in_its_product() {
+        let text = String::from_utf8(BOX.to_vec()).unwrap();
+        assert_eq!(only_product(&read(BOX).unwrap()).unread, 0);
+        // The solid names a shell the file does not hold.
+        let line = text.lines().find(|line| line.contains("MANIFOLD_SOLID_BREP")).expect("the solid");
+        let (id, _) = line.split_once('=').unwrap();
+        let broken = text.replace(line, &format!("{id}=MANIFOLD_SOLID_BREP('',#999999);"));
+        let model = read(broken.as_bytes()).expect("a STEP model");
+        assert!(model.products.iter().all(|product| product.bodies.is_empty()));
+        assert_eq!(model.products.iter().map(|product| product.unread).sum::<usize>(), 1);
     }
 
     #[test]

@@ -1561,3 +1561,112 @@ fn polar_entry_typed_with_dynamic_input_takes_one_enter() {
     let want = start + glam::DVec3::new(1.0, 1.0, 0.0).normalize() * 100.0;
     assert!(point.distance(want) < 1e-6, "{point:?}, want {want:?}");
 }
+
+/// Types as a US keyboard does: `@`, `<` and capitals come with Shift.
+fn type_with_shift(app: &mut OpenCADStudio, text: &str) {
+    for c in text.chars() {
+        let shift = c.is_ascii_uppercase() || "@<".contains(c);
+        let _ = app.update(Message::SetModifiers { shift, ctrl: false, alt: false });
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(c.to_string())));
+        let _ = app.update(Message::SetModifiers { shift: false, ctrl: false, alt: false });
+    }
+}
+
+/// `command` on a selected line from the origin to (4, 0).
+fn edit_a_line(command: &str) -> OpenCADStudio {
+    let mut app = drawing_app("LINE");
+    let i = app.active_tab;
+    let _ = app.run_command_line("CANCEL");
+    app.tabs[i].active_cmd = None;
+    let line = document::entities::Line::from_points(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        document::types::Vector3::new(4.0, 0.0, 0.0),
+    );
+    let handle = app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+    app.tabs[i].scene.select_entity(handle, true);
+    let _ = app.run_command_line(command);
+    app
+}
+
+fn click(app: &mut OpenCADStudio, at: glam::DVec3) {
+    let at = screen(app, at);
+    move_to(app, at);
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+}
+
+/// The `<` of a typed polar point is Shift+`,` on a US keyboard, which is also
+/// the temporary Center override. After a typed distance it is the angle sign:
+/// taken as the override, `@1.5<-12` became `1.5-12` and MOVE went 10.5 to the
+/// left without a word. LINE and COPY have keywords at that step, where the
+/// override does not reach.
+#[test]
+fn a_polar_point_typed_with_shift_keeps_its_angle_sign() {
+    for (typed, angle) in [("@1.5<-12", -12.0_f64), ("@1.5<12", 12.0)] {
+        let step = glam::DVec3::new(angle.to_radians().cos(), angle.to_radians().sin(), 0.0) * 1.5;
+        for command in ["LINE", "MOVE", "COPY"] {
+            let mut app = if command == "LINE" { drawing_app("LINE") } else { edit_a_line(command) };
+            app.prefs.dyn_input = true;
+            let i = app.active_tab;
+            click(&mut app, glam::DVec3::ZERO);
+            let start = app.point_input.last_point.unwrap();
+            let aside = screen(&app, glam::DVec3::new(30.0, 10.0, 0.0));
+            move_to(&mut app, aside);
+            type_with_shift(&mut app, typed);
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+            let want = start + step;
+            let ends: Vec<glam::DVec3> = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::Line(l) if command == "LINE" => {
+                        Some(glam::DVec3::new(l.end.x, l.end.y, l.end.z))
+                    }
+                    document::EntityType::Line(l) => {
+                        Some(glam::DVec3::new(l.start.x, l.start.y, l.start.z) + start)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                ends.iter().any(|end| end.distance(want) < 1e-6),
+                "{command} {typed}: {ends:?}, want {want:?}"
+            );
+        }
+    }
+}
+
+/// With nothing typed in the field the same key still is the Center override,
+/// also in the box after a finished one; a capital after a digit is a keyword.
+#[test]
+fn shift_overrides_wait_for_an_empty_field() {
+    let mut app = edit_a_line("MOVE");
+    app.prefs.dyn_input = true;
+    click(&mut app, glam::DVec3::ZERO);
+    let aside = screen(&app, glam::DVec3::new(30.0, 10.0, 0.0));
+    move_to(&mut app, aside);
+    app.keys.shift_down = true;
+    for (typed, takes_center) in [("", true), ("5", false), ("5,", true)] {
+        for field in &mut app.tabs[app.active_tab].dyn_fields {
+            field.buffer = None;
+        }
+        app.tabs[app.active_tab].dyn_active = 0;
+        for c in typed.chars() {
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(c.to_string())));
+        }
+        let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar("<".into())));
+        assert_eq!(
+            app.snapper.pending_override() == Some(Some(crate::snap::SnapType::Center)),
+            takes_center,
+            "{typed:?}"
+        );
+        app.release_held_override();
+    }
+    let mut app = drawing_app("CIRCLE");
+    app.prefs.dyn_input = true;
+    move_to(&mut app, aside);
+    type_with_shift(&mut app, "2P");
+    assert_eq!(app.command_line.input, "2P");
+}

@@ -125,6 +125,7 @@ impl CadModule for LayoutModule {
                         small("_LAYOUTTAB MAXIMIZE", "Maximize", icon!("ui/resize")),
                         small("ALIGNSPACE", "Align", icon!("modify_align")),
                         small("VPSYNC", "Synchronize", icon!("sync")),
+                        small("VIEWTEMPLATE", "View Templates", icon!("view_templates")),
                     ],
                 },
                 RibbonGroup {

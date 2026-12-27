@@ -23,7 +23,7 @@ Every object has a set of properties: its layer, colour, linetype, lineweight, t
 | New VP Freeze | Freezes the layer in every new layout viewport. |
 | Description | A note for the layer. |
 
-On a layout, extra columns let you freeze a layer or override its colour, linetype, lineweight and transparency **in the current viewport only** (VP Freeze and the VP overrides).
+On a layout, extra columns let you freeze a layer or override its colour, linetype, lineweight and transparency **in the current viewport only** (VP Freeze and the VP overrides). In a viewport that follows a [view template](VIEWTEMPLATE-Command), a dot marks each setting that differs from the template.
 
 Layer `0` always exists and cannot be deleted or renamed. Objects inside blocks that are drawn on layer 0 take the layer of the block reference.
 

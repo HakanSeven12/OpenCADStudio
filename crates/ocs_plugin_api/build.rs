@@ -482,6 +482,10 @@ fn generate_type_registry(out_dir: &Path) {
             trace_simple::<document::entities::VerticalAlignment>,
         ),
         (
+            "VisualLispValue",
+            trace_simple::<document::objects::VisualLispValue>,
+        ),
+        (
             "ViewportRenderMode",
             trace_simple::<document::entities::ViewportRenderMode>,
         ),

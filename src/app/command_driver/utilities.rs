@@ -1924,6 +1924,9 @@ impl OpenCADStudio {
             // alone would open it before `LINETYPE SET X` runs.
             || tokens[0].eq_ignore_ascii_case("LINETYPE")
             || tokens[0].eq_ignore_ascii_case("LT")
+            // Bare IMPORT opens its window or asks for the file; `IMPORT /YUP
+            // pole.stp` names it.
+            || tokens[0].eq_ignore_ascii_case("IMPORT")
             // -LINETYPE takes its option and quoted names on one line.
             || tokens[0].eq_ignore_ascii_case("-LINETYPE")
             // -DIMSTYLE takes its finished answers as a list, and the write
@@ -1976,6 +1979,9 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("LAYERSTATE")
             || tokens[0].eq_ignore_ascii_case("LAS")
             || tokens[0].eq_ignore_ascii_case("LMAN")
+            // VIEWTEMPLATE takes its step and names on one line; a bare one
+            // opens the window.
+            || tokens[0].eq_ignore_ascii_case("VIEWTEMPLATE")
             // LAYTRANS takes its standards file and FROM=TO pairs on one line.
             || tokens[0].eq_ignore_ascii_case("LAYTRANS")
             || tokens[0].eq_ignore_ascii_case("-LAYTRANS")
@@ -2017,8 +2023,9 @@ impl OpenCADStudio {
             // POINTCLOUDCLASSIFY the same.
             || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
             || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")
-            || tokens[0].eq_ignore_ascii_case("POINTCLOUDHIDE")
-            || tokens[0].eq_ignore_ascii_case("POINTCLOUDALIGN")
+            // With or without the `_` a script writes before it.
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDHIDE")
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDALIGN")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

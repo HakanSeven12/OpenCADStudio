@@ -1328,6 +1328,12 @@ The plugin works them out from the drawing and publishes them with
   `anchor`: `baseline`, `bottom`, `middle` or `top`, then `_left`, `_center` or
   `_right`). A part may name a `color` index; everything else, the layer's
   visibility, lock and freeze included, comes from the object.
+- **Masks (API v106):** `wipeout` (`points`: a polygon of up to 1,000 points at
+  one height that does not cross itself; no `color`) hides what is drawn before
+  the object, in the background's colour and without a frame, on screen and on a
+  plot. The object's own lines, the other parts and what is drawn after the
+  object stay in view. A mask alone is not picked, snapped to or counted in ZOOM
+  Extents. An older host answers `InvalidPart`.
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.

@@ -10,6 +10,7 @@ fn settings(size: (f64, f64), paper: (f64, f64), factor: f64) -> Settings {
         overlap: 20.0,
         scale: String::new(),
         factor,
+        view_template: None,
     }
 }
 
@@ -231,4 +232,127 @@ fn a_label_goes_inside_the_line_when_the_paper_ends_too_soon() {
 fn one_sheet_has_no_match_line() {
     let s = settings((100.0, 100.0), (420.0, 297.0), 1.0);
     assert!(s.match_lines(&s.grid().unwrap(), 0).is_empty());
+}
+
+fn names(count: usize) -> Vec<String> {
+    (1..=count).map(|n| layout_name("Plan", n, count)).collect()
+}
+
+/// The cells are what the match lines leave of each sheet, at one scale: put
+/// back on the plan, their corners are the ends of the match lines.
+#[test]
+fn the_key_plan_is_the_grid_at_a_small_scale() {
+    for (paper, factor, twist, overlap) in [
+        ((420.0, 297.0), 1.0, 0.0, 20.0),
+        ((297.0, 420.0), 1000.0 / 73.5, 0.5, 7.0),
+        ((914.4, 609.6), 25.4 / 48.0, -2.0, 0.0),
+    ] {
+        let mut s = settings((2200.0 / factor, 1500.0 / factor), paper, factor);
+        (s.twist, s.overlap) = (twist, overlap);
+        let grid = s.grid().unwrap();
+        let key = s.key_plan(&grid, &names(grid.centres.len())).unwrap();
+        assert_eq!(key.cells.len(), grid.centres.len());
+        let low = key.cells[(grid.rows - 1) * grid.columns][0];
+        assert!(key.cells[grid.columns - 1][1].length() < 1e-9);
+        // Sheets of the key plan to the paper of a sheet.
+        let across = (grid.columns - 1) as f64 * (grid.view.x - overlap) + grid.view.x;
+        let size = -low.x / across;
+        let on_plan = |p: DVec2| {
+            let middle = low / 2.0;
+            s.centre + DVec2::from_angle(-twist).rotate((p - middle) / size / factor)
+        };
+        for (index, [min, max]) in key.cells.iter().enumerate() {
+            for line in s.match_lines(&grid, index) {
+                for end in line.ends {
+                    let end = grid.centres[index]
+                        + DVec2::from_angle(-twist).rotate((end - s.paper / 2.0) / factor);
+                    let corners = [
+                        *min,
+                        *max,
+                        DVec2::new(min.x, max.y),
+                        DVec2::new(max.x, min.y),
+                    ];
+                    assert!(
+                        corners
+                            .iter()
+                            .any(|c| on_plan(*c).distance(end) < 1e-4 / factor),
+                        "{index} {end}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_key_plan_is_in_the_corner_and_leaves_the_plan_its_room() {
+    for (area, paper) in [
+        ((700.0, 500.0), (420.0, 297.0)),
+        ((700.0, 5000.0), (420.0, 297.0)),
+        ((9000.0, 200.0), (420.0, 297.0)),
+        ((9000.0, 5000.0), (841.0, 594.0)),
+    ] {
+        let s = settings(area, paper, 1.0);
+        let grid = s.grid().unwrap();
+        let key = s.key_plan(&grid, &names(grid.centres.len())).unwrap();
+        // 10 mm of margin, half the overlap to the match line, and 3 mm.
+        let corner = DVec2::new(paper.0, paper.1) - DVec2::splat(10.0 + 10.0 + 3.0);
+        assert!(key.corner.abs_diff_eq(corner, 1e-9), "{}", key.corner);
+        let low = key.cells.iter().fold(DVec2::ZERO, |low, c| low.min(c[0]));
+        let share = -low / grid.view;
+        assert!(share.max_element() <= 0.25 + 1e-9, "{area:?} {share}");
+        // As large as that lets it be, or 12 mm for a sheet.
+        let step = (grid.view - DVec2::splat(20.0)).max_element();
+        let whole = (grid.columns - 1) as f64 * (grid.view.x - 20.0) + grid.view.x;
+        let cell = step * -low.x / whole;
+        assert!(
+            (cell - 12.0).abs() < 1e-9 || (cell < 12.0 && share.max_element() > 0.25 - 1e-9),
+            "{area:?} {cell}"
+        );
+    }
+}
+
+#[test]
+fn no_key_plan_for_one_sheet_or_for_a_long_row() {
+    let one = settings((100.0, 100.0), (420.0, 297.0), 1.0);
+    assert_eq!(one.key_plan(&one.grid().unwrap(), &names(1)), None);
+    let row = |count: f64| {
+        let s = settings((20.0 + count * 380.0, 100.0), (420.0, 297.0), 1.0);
+        let grid = s.grid().unwrap();
+        assert_eq!(grid.centres.len(), count as usize);
+        s.key_plan(&grid, &names(count as usize))
+    };
+    assert!(row(2.0).is_some(), "two sheets are a set");
+    let long = row(60.0).unwrap();
+    assert_eq!(long.text_height, None, "no room for a name");
+    assert_eq!(row(70.0), None);
+}
+
+#[test]
+fn a_name_is_broken_between_words_and_never_leaves_its_cell() {
+    let room = DVec2::new(10.0, 6.0);
+    assert!(name_fits("Plan", room, 2.5));
+    assert!(!name_fits("Plans", room, 2.5), "one word too wide");
+    // Two lines take 2.5 + 4.17 mm.
+    assert!(!name_fits("Plan 01", room, 2.5));
+    assert!(name_fits("Plan 01", DVec2::new(10.0, 6.7), 2.5));
+    assert!(name_fits("A 01", DVec2::new(10.0, 2.5), 2.5), "one line");
+    assert!(!name_fits("AB 01", DVec2::new(10.0, 2.5), 2.5));
+    assert!(
+        !name_fits("\u{5E73}\u{9762}\u{56FE}", room, 2.5),
+        "wide letters"
+    );
+    // Each space counts: 5 x 2.5 mm is more than the 12 mm of a line.
+    assert!(!name_fits("A B C", DVec2::new(12.0, 2.5), 2.5));
+    assert!(name_fits("A B C", DVec2::new(12.5, 2.5), 2.5));
+    let s = settings((700.0, 500.0), (420.0, 297.0), 1.0);
+    let grid = s.grid().unwrap();
+    let height = |names: &[String]| s.key_plan(&grid, names).unwrap().text_height;
+    assert_eq!(height(&names(4)), Some(2.0));
+    let mut long = names(4);
+    // The cell is 12.3 mm wide with 1 mm free on each side.
+    long[3] = "Plan1".into();
+    assert_eq!(height(&long), Some(2.0));
+    long[3] = "Mechanical-equipment".into();
+    assert_eq!(height(&long), None);
 }

@@ -383,6 +383,9 @@ impl OpenCADStudio {
         if self.active_modal == Some(LayerImport) {
             self.layer_manager.layer_import = None;
         }
+        if self.active_modal == Some(ViewTemplates) {
+            self.dialogs.view_templates = None;
+        }
         if self.active_modal == Some(BlockEditorSettings) {
             self.block_dialogs.block_editor_settings = None;
         }
@@ -538,6 +541,7 @@ impl OpenCADStudio {
             Some(Purge) => self.dialogs.purge_dialog = None,
             Some(DrawingProperties) => self.dialogs.drawing_properties = None,
             Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(PlanSheets) => self.dialogs.plan_sheets = None,
             Some(ReviewNote) => self.dialogs.review_note = None,
             Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
             Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
@@ -1306,7 +1310,8 @@ impl OpenCADStudio {
                 | super::ModalKind::PointGroup
                 | super::ModalKind::RibbonCustomize
                 | super::ModalKind::Spell
-                | super::ModalKind::SurfaceList),
+                | super::ModalKind::SurfaceList
+                | super::ModalKind::ViewTemplates),
                 ArrowKey::Up | ArrowKey::Down,
                 false,
             ) => Some(self.tool_list_step(kind, direction)),
@@ -1818,6 +1823,7 @@ impl OpenCADStudio {
         // layer or an object changed.
         self.refresh_named_selections_palette();
         self.refresh_keynotes_palette();
+        self.refresh_view_templates_window();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);

@@ -274,6 +274,20 @@ pub async fn pick_layer_standard_path() -> Option<PathBuf> {
     Some(crate::sys::handle_path(&handle))
 }
 
+/// Pick the drawing that view templates are imported from.
+pub async fn pick_view_templates_path() -> Option<PathBuf> {
+    let handle = crate::sys::file_dialog()
+        .set_title(crate::t!("Import view templates").as_ref())
+        .add_filter(
+            crate::t!("Drawings and standards").as_ref(),
+            &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+        )
+        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+        .pick_file()
+        .await?;
+    Some(crate::sys::handle_path(&handle))
+}
+
 /// Pick where saved selection filters are written, or read back from.
 pub async fn pick_selection_filters_path(save: bool) -> Option<PathBuf> {
     let dialog = crate::sys::file_dialog()
@@ -3663,9 +3677,22 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
 /// A layout lists its viewports, and a viewport missing from that list opens
 /// switched off in other programs (#3514). Viewports a copy, a paste or an
 /// undo put on a sheet went past the list, so every viewport the layout's
-/// block holds is added to it, behind the ones listed.
+/// block holds is added to it, behind the ones listed. What is listed and no
+/// longer there goes: files written before #5991 can hold such entries.
 fn list_layout_viewports(doc: &mut Document) {
     use document::objects::ObjectType;
+    let lost: Vec<document::Handle> = doc
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::Layout(layout) => Some(&layout.viewports),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .filter(|handle| doc.get_entity(*handle).is_none())
+        .collect();
+    ocs_model::entities::layout_sheet::sync_layout_viewports(doc, lost);
     let missing: Vec<(document::Handle, Vec<document::Handle>)> = doc
         .objects
         .iter()

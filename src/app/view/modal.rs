@@ -81,6 +81,7 @@ impl OpenCADStudio {
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
             Some(K::LayerTranslator) => crate::t!("Layer Translator").into_owned(),
             Some(K::DrawingUnits) => crate::t!("Drawing Units").into_owned(),
+            Some(K::PlanSheets) => crate::t!("Plan Sheets").into_owned(),
             Some(K::RibbonCustomize) => crate::tr!("ribbon-customize", "window-title"),
             Some(K::BlockDefinition) => crate::t!("Block Definition").into_owned(),
             Some(K::PdfAttach) => match self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind) {
@@ -272,6 +273,7 @@ impl OpenCADStudio {
             Some(K::GeographicLocation) => {
                 crate::tr!("geographic-location-dialog", "title")
             }
+            Some(K::ViewTemplates) => crate::t!("View Templates").into_owned(),
             Some(K::ReviewNote) => crate::tr!("review-note-dialog", "title"),
             Some(K::SelectSimilarSettings) => crate::tr!("select-similar", "title"),
             Some(K::BlockVisibility) => crate::t!("Visibility States").into_owned(),
@@ -820,6 +822,12 @@ impl OpenCADStudio {
                     )
                 })
             }
+            super::super::ModalKind::PlanSheets => {
+                let dialog = self.dialogs.plan_sheets.as_ref()?;
+                sized_flow(ex, 460, 610, |flow| {
+                    crate::ui::window::plan_sheets::view(&dialog.state, flow)
+                })
+            }
             super::super::ModalKind::DrawingUnits => {
                 let state = self.dialogs.drawing_units.as_ref()?;
                 // The two format groups sit side by side: narrower than that
@@ -860,6 +868,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.geographic_location.as_ref()?;
                 sized_flow(ex, 600, 250, |flow| {
                     crate::ui::window::geographic_location::view(state, flow)
+                })
+            }
+            super::super::ModalKind::ViewTemplates => {
+                let dialog = self.dialogs.view_templates.as_ref()?;
+                sized_flow(ex, 860, 600, |flow| {
+                    crate::ui::window::view_templates::view(&dialog.state, flow)
                 })
             }
             super::super::ModalKind::ReviewNote => {
@@ -1467,7 +1481,7 @@ impl OpenCADStudio {
                     crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
-            super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {
+            super::super::ModalKind::PrintAll => sized_flow(ex, 840, 480, |flow| {
                 crate::ui::window::print_all::view_window(
                     &self.print_all,
                     self.plot_ui.plot_dialog.printer.as_deref(),

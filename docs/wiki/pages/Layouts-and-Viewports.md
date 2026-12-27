@@ -19,7 +19,7 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 You can also start in model space: run `MVIEW`, pick two corners around an area, and place it on a layout at a scale. See [`MVIEW`](MVIEW-Command#from-model-space).
 
-For a plan too large for one sheet, run [`PLANSHEETS`](PLANSHEETS-Command) in model space. You give the paper size and the scale, and it makes as many layouts as the plan needs, with match lines where a sheet goes on.
+For a plan too large for one sheet, run [`PLANSHEETS`](PLANSHEETS-Command) in model space, or click **Plan Sheets** on the **View** tab. You give the paper size and the scale in a window, and it makes as many layouts as the plan needs, with match lines where a sheet goes on and a key plan on each sheet.
 
 To set what a viewport shows:
 
@@ -36,7 +36,7 @@ Other viewport tools:
 |---|---|
 | `VPCLIP` | Gives a viewport a polygonal or object outline, or removes it. |
 | `VPLAYER` | Freezes layers in chosen viewports only. The Layer Manager has VP Freeze and VP override columns for the same purpose; see [Layers and Object Properties](Layers-and-Properties). |
-| `VIEWTEMPLATE` | Keeps the layers and the scale of several viewports the same, from one named template. |
+| `VIEWTEMPLATE` | Keeps the layers and the scale of several viewports the same, from one named template. Alone it opens the View Templates window. |
 | `CHSPACE` | Moves objects between paper space and the model space of a viewport, keeping their printed size. |
 | `ALIGNSPACE` | Pans, zooms and rotates a viewport so model points line up with points on the sheet. |
 | `VPSYNC` / `SYNCPVIEWPORTS` | Lines up the views of several viewports with a master viewport. |

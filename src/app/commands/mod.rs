@@ -58,6 +58,7 @@ pub(crate) fn linetype_library_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 mod revcloud_vars;
 pub(crate) use layer_variable::command_layer_variable;
+pub(crate) use plan_sheets_window::PlanSheetsDialog;
 pub(crate) use purge::purge_pass;
 pub(crate) mod block_editor_vars;
 mod bricscad_visibility;
@@ -161,6 +162,7 @@ pub(in crate::app) mod extend_grade;
 pub(in crate::app) mod alignment_report;
 mod mc_export;
 mod plan_sheets;
+mod plan_sheets_window;
 mod review_notes;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.
@@ -229,9 +231,21 @@ mod user_commands;
 pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
+mod view_template_rows;
+pub(in crate::app) use view_template_rows::VIEW_TEMPLATE_FIELD;
+#[cfg(test)]
+mod view_template_rows_tests;
 mod view_templates;
+mod view_templates_window;
+pub(crate) use view_templates_window::ViewTemplatesDialog;
+#[cfg(test)]
+mod view_template_import_tests;
+#[cfg(test)]
+mod view_template_layers_tests;
 #[cfg(test)]
 mod view_templates_tests;
+#[cfg(test)]
+mod view_templates_window_tests;
 mod viewport_areas;
 #[cfg(test)]
 mod viewport_areas_tests;
@@ -962,6 +976,7 @@ impl OpenCADStudio {
                     | "VPORTS"
                     | "MVIEW"
                     | "PLANSHEETS"
+                    | "-PLANSHEETS"
                     | "WBLOCK"
                     | "PURGE"
                     | "RENAME"
@@ -2002,6 +2017,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "PERF",
         "PERSP",
         "PLOT",
+        "PREVIEW",
         "PRINTERS",
         "PLOTSTYLE",
         "PLOTSTYLEEDITOR",
@@ -2227,6 +2243,7 @@ mod marquee_cancel_tests {
             grip_id: 1,
             action: GripMenuAction::Radius,
             label: "New radius",
+            diameter: false,
         });
         app.command_line.input = "5".to_string();
 

@@ -6,7 +6,7 @@ use super::*;
 use crate::io::tds_import::TdsStep;
 use std::collections::HashMap;
 
-use crate::io::model_import::{self, ModelFormat};
+use crate::io::model_import::{self, ModelFormat, UpAxis};
 use crate::io::picture_import::{self, PictureFormat, PictureRead};
 #[cfg(test)]
 use crate::ui::ribbon::RibbonMsg;
@@ -133,6 +133,17 @@ impl OpenCADStudio {
         path: &str,
         format: ModelFormat,
     ) -> Task<Message> {
+        self.import_model_up(i, path, format, UpAxis::Z)
+    }
+
+    /// [`Self::import_model`] of a file with `up` pointing up.
+    pub(in crate::app) fn import_model_up(
+        &mut self,
+        i: usize,
+        path: &str,
+        format: ModelFormat,
+        up: UpAxis,
+    ) -> Task<Message> {
         let tab_id = self.tabs[i].id;
         let generation = self.tabs[i].document_generation;
         // A drawing with INSUNITS 0 takes INSUNITSDEFTARGET for the import.
@@ -146,7 +157,10 @@ impl OpenCADStudio {
         self.command_line.push_info(&format!("Reading {path}…"));
         crate::app::update::background_task(
             "IMPORT",
-            move || model_import::load(format, &worker_path, drawing_mm),
+            move || {
+                model_import::load(format, &worker_path, drawing_mm)
+                    .map(|imported| imported.stood_up(up))
+            },
             move |result| Message::FileImport(FileImportMsg::ModelImportFinished(tab_id, generation, path, format, result)),
         )
     }
@@ -227,11 +241,22 @@ impl OpenCADStudio {
             .map(|b| b.name.clone())
             .collect();
         let mut defined: HashMap<String, String> = HashMap::new();
+        let mut members: Vec<document::Handle> = Vec::new();
+        let mut empty: Vec<String> = Vec::new();
         for (name, entities) in imported.blocks {
+            let bare = entities.is_empty();
             let unique = crate::modules::insert::xattach::unique_block_name(&name, &taken);
             let entities = retarget(entities, &defined);
-            match scene.define_block_from_owned_entities(entities, &unique, glam::DVec3::ZERO) {
-                Ok(_) => {
+            if entities.is_empty() {
+                // One that only held empty ones is not named beside them.
+                if bare && !imported.missing.iter().any(|(lost, _)| *lost == name) {
+                    empty.push(name);
+                }
+                continue;
+            }
+            match scene.define_block_with_pending_solids(entities, &unique, glam::DVec3::ZERO) {
+                Ok(handles) => {
+                    members.extend(handles);
                     taken.push(unique.clone());
                     defined.insert(name, unique);
                 }
@@ -241,9 +266,39 @@ impl OpenCADStudio {
         for entity in retarget(imported.entities, &defined) {
             scene.add_entity(entity);
         }
+        // An assembly's solids can take minutes to mesh: as after an open,
+        // the small ones are built now and the drawing is in use meanwhile.
+        let waiting = scene.mesh_small_pending_solids(&members);
         self.tabs[i].dirty = true;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.start_deferred_meshes(i, &waiting);
+        #[cfg(target_arch = "wasm32")]
+        if !waiting.is_empty() {
+            self.tabs[i].scene.finish_pending_meshes();
+        }
         if translated {
             self.command_line.push_output("Import Job Complete");
+        }
+        if !empty.is_empty() {
+            self.command_line.push_info(&format!(
+                "No solid or surface in {} part(s), left out: {}",
+                empty.len(),
+                empty.join(", ")
+            ));
+        }
+        // Said last and as an error: a drawing short of parts must not pass
+        // for the whole model.
+        if !imported.missing.is_empty() {
+            let count: usize = imported.missing.iter().map(|(_, lost)| lost).sum();
+            let parts: Vec<String> = imported
+                .missing
+                .iter()
+                .map(|(name, lost)| format!("{name} ({lost})"))
+                .collect();
+            self.command_line.push_error(&format!(
+                "{count} solid(s) or surface(s) could not be imported and are missing from the drawing: {}",
+                parts.join(", ")
+            ));
         }
         self.refresh_properties();
         Task::none()
@@ -1442,6 +1497,105 @@ mod import_tests {
         assert!(app.tabs[i].dirty);
     }
 
+    /// The box of the objects IMPORT places with the command line `command`.
+    fn imported_box(command: &str) -> ([f64; 3], [f64; 3]) {
+        let mut app = app_with_new_drawing();
+        let i = app.active_tab;
+        let task = app.dispatch_command(command);
+        app.drive_headless_task(task).expect("the import task");
+        let scene = &app.tabs[i].scene;
+        assert!(!scene.meshes_arc().is_empty(), "{command}");
+        let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for set in scene.meshes_arc().iter() {
+            let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+            for (axis, (from, to)) in [(x0, x1), (y0, y1), (z0, z1)].into_iter().enumerate() {
+                low[axis] = low[axis].min(f64::from(from));
+                high[axis] = high[axis].max(f64::from(to));
+            }
+        }
+        (low, high)
+    }
+
+    /// `/YUP` before the file stands it up: its Y is the drawing's Z, its Z
+    /// the drawing's -Y. A file named alone comes in on its own axes, as
+    /// scripts expect.
+    #[test]
+    fn a_file_with_y_up_is_stood_up_only_when_asked() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let near = |a: ([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3])| {
+            (0..3).all(|k| (a.0[k] - b.0[k]).abs() < 1e-3 && (a.1[k] - b.1[k]).abs() < 1e-3)
+        };
+        let plain = imported_box(&format!("IMPORT {path}"));
+        let ([x0, y0, z0], [x1, y1, z1]) = plain;
+        assert!(x0.is_finite() && x1 > x0, "{plain:?}");
+        let turned = ([x0, -z1, y0], [x1, -z0, y1]);
+        assert!(!near(plain, turned), "the box must tell the axes apart: {plain:?}");
+        for command in [format!("IMPORT /YUP {path}"), format!("IMPORT /yup \"{path}\"")] {
+            let stood = imported_box(&command);
+            assert!(near(stood, turned), "{command}: {stood:?}, not {turned:?}");
+        }
+        assert!(near(imported_box(&format!("IMPORT /ZUP {path}")), plain));
+    }
+
+    /// The same line typed: it neither opens the window nor takes `/YUP` for
+    /// the file.
+    #[test]
+    fn a_typed_import_line_reads_the_file_it_names() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let mut app = app_with_new_drawing();
+        let task = app.run_command_line(&format!("IMPORT /YUP {path}"));
+        app.drive_headless_task(task).expect("the import task");
+        assert!(app.dialogs.import_dialogs.file.is_none(), "no window");
+        assert!(app.active_modal.is_none());
+        assert!(!app.tabs[app.active_tab].scene.meshes_arc().is_empty());
+    }
+
+    /// The window asks for the axis for STEP and IGES, by format or by
+    /// extension, starts at Z each time it opens, and imports as chosen.
+    #[test]
+    fn the_import_window_asks_which_axis_is_up() {
+        use crate::ui::window::import_dialogs::{ImportDialogMsg, FORMATS};
+        let mut app = app_with_new_drawing();
+        let i = app.active_tab;
+        app.open_import_file_dialog();
+        let asks = |app: &OpenCADStudio| {
+            app.dialogs.import_dialogs.file.as_ref().expect("the window").asks_up_axis()
+        };
+        let mut send = |app: &mut OpenCADStudio, message| app.update_import_dialog(message);
+        let _ = send(&mut app, ImportDialogMsg::Path("part.stp".into()));
+        assert!(!asks(&app), "the window opens on PDF files");
+        let by_extension = FORMATS.iter().position(|f| f.name == "All Files").expect("All Files");
+        let _ = send(&mut app, ImportDialogMsg::Format(by_extension));
+        for (name, asked) in [("part.stp", true), ("PART.IGS", true), ("part.sat", false), ("part", false)] {
+            let _ = send(&mut app, ImportDialogMsg::Path(name.into()));
+            assert_eq!(asks(&app), asked, "{name}");
+        }
+        let step = FORMATS.iter().position(|f| f.name == "STEP").expect("STEP");
+        let _ = send(&mut app, ImportDialogMsg::Format(step));
+        assert!(asks(&app), "the format chosen, whatever the file is called");
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let _ = send(&mut app, ImportDialogMsg::Path(path.into()));
+        let _ = send(&mut app, ImportDialogMsg::YUp(true));
+        let task = send(&mut app, ImportDialogMsg::ImportOk);
+        app.drive_headless_task(task).expect("the import task");
+        let insert = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| match entity {
+                document::EntityType::Insert(insert) => Some(insert.clone()),
+                _ => None,
+            })
+            .expect("the box's insert");
+        let normal = insert.normal;
+        assert!((normal.y + 1.0).abs() < 1e-9 && normal.z.abs() < 1e-9, "{normal:?}");
+
+        app.open_import_file_dialog();
+        assert!(!app.dialogs.import_dialogs.file.as_ref().expect("the window").y_up);
+    }
+
     fn line(y: f64) -> document::EntityType {
         document::EntityType::Line(document::entities::Line::from_coords(
             0.0, y, 0.0, 10.0, y, 0.0,
@@ -1478,6 +1632,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: vec![("Part".to_string(), vec![line(0.0)])],
             entities: vec![line(1.0), direct_insert("Part")],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(
             tab_id,
@@ -1496,6 +1651,33 @@ mod import_tests {
         assert_eq!(app.tabs[i].scene.session.document.entity_count(), 3);
         assert_eq!(inserts(&app, i), vec!["Part".to_string()]);
         assert!(app.tabs[i].dirty);
+    }
+
+    /// Parts the file holds and the drawing did not get are named as an
+    /// error; a part with nothing to import is only mentioned.
+    #[test]
+    fn an_import_short_of_parts_names_them() {
+        let mut app = app_with_new_drawing();
+        let i = app.active_tab;
+        let tab_id = app.tabs[i].id;
+        let generation = app.tabs[i].document_generation;
+        let imported = model_import::Imported {
+            blocks: vec![
+                ("Sketch".to_string(), Vec::new()),
+                ("Cable".to_string(), Vec::new()),
+                ("Frame".to_string(), vec![line(0.0), direct_insert("Cable"), direct_insert("Sketch")]),
+            ],
+            entities: vec![direct_insert("Frame")],
+            missing: vec![("Cable".to_string(), 2)],
+        };
+        let _ = app.finish_model_import(tab_id, generation, "model.step", ModelFormat::Step, Ok(imported));
+        assert_eq!(
+            app.command_line.last_error.as_deref(),
+            Some("2 solid(s) or surface(s) could not be imported and are missing from the drawing: Cable (2)")
+        );
+        let text = app.command_line.history_plain_text();
+        assert!(text.contains("No solid or surface in 1 part(s), left out: Sketch"), "{text}");
+        assert_eq!(inserts(&app, i), vec!["Frame".to_string()]);
     }
 
     /// A block the drawing already has is not redefined: the imported one
@@ -1519,6 +1701,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: vec![("Part".to_string(), vec![line(0.0)])],
             entities: vec![direct_insert("Part")],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(
             tab_id,
@@ -1593,6 +1776,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(u64::MAX, 0, "model.step", ModelFormat::Step, Ok(imported));
         assert_eq!(
@@ -1647,6 +1831,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(
             tab_id,
@@ -1682,6 +1867,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(
             tab_id,
@@ -1712,6 +1898,7 @@ mod import_tests {
         let imported = model_import::Imported {
             blocks: Vec::new(),
             entities: vec![line(0.0)],
+            missing: Vec::new(),
         };
         let _ = app.finish_model_import(
             tab_id,

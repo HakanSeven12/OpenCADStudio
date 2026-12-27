@@ -23,6 +23,42 @@ pub struct Imported {
     pub blocks: Vec<(String, Vec<EntityType>)>,
     /// The objects for the current space.
     pub entities: Vec<EntityType>,
+    /// The bodies of the file left out because they could not be read or
+    /// written as an object: how many, by the block they belong to.
+    pub missing: Vec<(String, usize)>,
+}
+
+/// The axis a model file has pointing up. The drawing's is Z; STEP and IGES
+/// name none, and many programs write Y.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UpAxis {
+    #[default]
+    Z,
+    Y,
+}
+
+impl Imported {
+    /// The import standing up in the drawing: a file with Y up is turned a
+    /// quarter turn about X, which takes its Y to Z. The objects of the
+    /// current space are turned; the blocks they insert follow them, their
+    /// definitions as the file gives them.
+    pub fn stood_up(mut self, up: UpAxis) -> Self {
+        if up == UpAxis::Y {
+            // Written out: the cosine of a computed quarter turn is not zero.
+            let turn = Transform::from_matrix(Matrix4 {
+                m: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, -1.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            });
+            for entity in &mut self.entities {
+                entity.apply_transform(&turn);
+            }
+        }
+        self
+    }
 }
 
 /// Why a file did not become drawing objects.
@@ -101,6 +137,24 @@ fn placed_insert(block: &str, placement: &[[f64; 4]; 3]) -> EntityType {
     EntityType::Insert(insert)
 }
 
+/// `each` of `items` in their order, on every core where the platform has
+/// threads.
+fn side_by_side<T: Sync, R: Send>(items: &[T], each: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    use crate::par::prelude::*;
+    items.par_iter().with_max_len(1).map(each).collect()
+}
+
+/// A body of a STEP file as a solid in the file's colours.
+fn step_entity(body: &crate::io::step_import::StepBody, scale: f64) -> Option<EntityType> {
+    let faces: Vec<Option<Color>> = body.faces.iter().map(|c| c.map(step_colour)).collect();
+    let colour = body.colour.map(step_colour);
+    let mut entity = painted_body_entity(&body.body, colour, &faces, false)?;
+    if scale != 1.0 {
+        entity.apply_transform(&Transform::from_scale(scale));
+    }
+    Some(entity)
+}
+
 /// STEP: a block per product — its solids, and inserts of its components —
 /// with each top product inserted at the origin, scaled from the file's
 /// units to the drawing's. The solids take their colour from the block.
@@ -158,24 +212,31 @@ fn step_blocks(model: crate::io::step_import::StepModel, scale: f64, stem: &str)
             }
         }
     }
+    // Each product's solids. Writing one takes long and needs no other, so
+    // they are written side by side, whatever product they are of.
+    let bodies: Vec<(usize, &crate::io::step_import::StepBody)> = order
+        .iter()
+        .flat_map(|&k| model.products[k].bodies.iter().map(move |body| (k, body)))
+        .collect();
+    let written = side_by_side(&bodies, |&(k, body)| {
+        (k, step_entity(body, model.products[k].scale))
+    });
+    let mut solids: Vec<Vec<EntityType>> = vec![Vec::new(); model.products.len()];
+    let mut lost: Vec<usize> = model.products.iter().map(|product| product.unread).collect();
+    for (k, entity) in written {
+        lost[k] += usize::from(entity.is_none());
+        solids[k].extend(entity);
+    }
+    let mut missing: Vec<(String, usize)> = order
+        .iter()
+        .filter(|&&k| lost[k] > 0)
+        .map(|&k| (names[k].clone(), lost[k]))
+        .collect();
     let blocks = order
         .iter()
         .map(|&k| {
             let product = &model.products[k];
-            let mut entities: Vec<EntityType> = product
-                .bodies
-                .iter()
-                .filter_map(|body| {
-                    let faces: Vec<Option<Color>> =
-                        body.faces.iter().map(|c| c.map(step_colour)).collect();
-                    let colour = body.colour.map(step_colour);
-                    let mut entity = painted_body_entity(&body.body, colour, &faces, false)?;
-                    if product.scale != 1.0 {
-                        entity.apply_transform(&Transform::from_scale(product.scale));
-                    }
-                    Some(entity)
-                })
-                .collect();
+            let mut entities = std::mem::take(&mut solids[k]);
             entities.extend(
                 product
                     .children
@@ -198,19 +259,14 @@ fn step_blocks(model: crate::io::step_import::StepModel, scale: f64, stem: &str)
     ];
     // Solids placed straight into the drawing keep the colour by block
     // they have in a block.
-    let mut direct: Vec<EntityType> = model
-        .direct
-        .iter()
-        .filter_map(|body| {
-            let faces: Vec<Option<Color>> = body.faces.iter().map(|c| c.map(step_colour)).collect();
-            let colour = body.colour.map(step_colour);
-            let mut entity = painted_body_entity(&body.body, colour, &faces, false)?;
-            if scale != 1.0 {
-                entity.apply_transform(&Transform::from_scale(scale));
-            }
-            Some(entity)
-        })
-        .collect();
+    let mut direct: Vec<EntityType> =
+        side_by_side(&model.direct, |body| step_entity(body, scale))
+            .into_iter()
+            .flatten()
+            .collect();
+    if direct.len() < model.direct.len() {
+        missing.push((stem.to_string(), model.direct.len() - direct.len()));
+    }
     direct.extend(
         model
             .roots
@@ -220,6 +276,7 @@ fn step_blocks(model: crate::io::step_import::StepModel, scale: f64, stem: &str)
     Imported {
         blocks,
         entities: direct,
+        missing,
     }
 }
 
@@ -234,6 +291,7 @@ pub fn read(
     let imported = match format {
         ModelFormat::Sat => Imported {
             blocks: Vec::new(),
+            missing: Vec::new(),
             entities: sat_entities(&String::from_utf8_lossy(bytes))?,
         },
         ModelFormat::Step => {
@@ -257,6 +315,7 @@ pub fn read(
                     Some(entity)
                 })
                 .collect();
+            let lost = model.bodies.len() + model.sheets.len() - entities.len();
             for (curve, color, layer) in &model.curves {
                 let mut spline = document::entities::Spline::new();
                 crate::entities::spline::replace_with_nurbs(&mut spline, curve);
@@ -267,6 +326,7 @@ pub fn read(
             Imported {
                 blocks: Vec::new(),
                 entities,
+                missing: (lost > 0).then(|| (stem.to_string(), lost)).into_iter().collect(),
             }
         }
     };

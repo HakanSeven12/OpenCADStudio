@@ -26,6 +26,13 @@ pub struct AttachedGraphics {
     pub source: String,
 }
 
+impl AttachedGraphics {
+    /// Whether a part hides what lies under the object (API v106, #5990).
+    fn masks(&self) -> bool {
+        self.parts.iter().any(|(part, _)| matches!(part, EntityType::Wipeout(_)))
+    }
+}
+
 /// The colour index of a part, or the object's own colour.
 pub type PartColor = Option<u8>;
 
@@ -33,6 +40,8 @@ pub type PartColor = Option<u8>;
 #[derive(Clone, Debug, Default)]
 pub struct AttachedStore {
     plugins: BTreeMap<String, FxHashMap<Handle, AttachedGraphics>>,
+    /// A mask came, went or changed since [`Self::take_masks_changed`].
+    masks_changed: bool,
 }
 
 impl AttachedStore {
@@ -42,6 +51,25 @@ impl AttachedStore {
 
     pub fn has(&self, owner: Handle) -> bool {
         self.plugins.values().any(|owners| owners.contains_key(&owner))
+    }
+
+    /// The objects shown with a mask, with whether one is in paper units.
+    pub fn masked(&self) -> impl Iterator<Item = (Handle, bool)> + '_ {
+        self.plugins.values().flatten().filter(|(_, graphics)| graphics.masks()).map(
+            |(owner, graphics)| (*owner, graphics.paper_anchor.is_some()),
+        )
+    }
+
+    /// Whether a mask is shown with `owner`.
+    pub fn masks_with(&self, owner: Handle) -> bool {
+        self.plugins
+            .values()
+            .any(|owners| owners.get(&owner).is_some_and(AttachedGraphics::masks))
+    }
+
+    /// Whether the masks changed since the last call.
+    pub fn take_masks_changed(&mut self) -> bool {
+        std::mem::take(&mut self.masks_changed)
     }
 
     /// The plugin whose parts stand in for `owner`'s own drawing.
@@ -73,22 +101,24 @@ impl AttachedStore {
                 if owners.get(&owner).is_some_and(|held| held.source == graphics.source) {
                     return false;
                 }
-                owners.insert(owner, graphics);
+                let masks = graphics.masks();
+                let held = owners.insert(owner, graphics);
+                self.masks_changed |= masks || held.is_some_and(|held| held.masks());
                 true
             }
-            None => self
-                .plugins
-                .get_mut(plugin)
-                .is_some_and(|owners| owners.remove(&owner).is_some()),
+            None => {
+                let held = self.plugins.get_mut(plugin).and_then(|owners| owners.remove(&owner));
+                self.masks_changed |= held.as_ref().is_some_and(AttachedGraphics::masks);
+                held.is_some()
+            }
         }
     }
 
     /// Takes away everything `plugin` shows; the objects that showed it.
     pub fn clear(&mut self, plugin: &str) -> Vec<Handle> {
-        self.plugins
-            .remove(plugin)
-            .map(|owners| owners.into_keys().collect())
-            .unwrap_or_default()
+        let owners = self.plugins.remove(plugin).unwrap_or_default();
+        self.masks_changed |= owners.values().any(AttachedGraphics::masks);
+        owners.into_keys().collect()
     }
 
     /// Takes away the graphics of plugins that are gone; the objects that

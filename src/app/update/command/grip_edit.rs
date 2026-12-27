@@ -613,6 +613,7 @@ impl OpenCADStudio {
                 grip_id: popup.grip_id,
                 action: item.action,
                 label,
+                diameter: false,
             });
             if matches!(
                 item.action,
@@ -670,8 +671,9 @@ impl OpenCADStudio {
                 // move (and so keyboard input has a field to target).
                 self.sync_dyn_fields();
                 if matches!(item.action, GripMenuAction::Radius) {
-                    self.command_line
-                        .push_info(crate::t!("Specify point or enter radius:").as_ref());
+                    self.command_line.push_info(
+                        crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
+                    );
                 } else if matches!(item.action, GripMenuAction::ArcLength) {
                     self.command_line
                         .push_info(crate::t!("Specify point or enter arc length:").as_ref());

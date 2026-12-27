@@ -180,3 +180,30 @@ fn escape_cancels_a_short_form_in_a_dialog() {
     assert!(app.dialog_open(ModalKind::Plot), "the dialog stays");
     assert_eq!(answer(&app, ModalKind::Plot), None, "the name row closed");
 }
+
+/// PREVIEW shows the sheet at once and goes back to the drawing; the Preview
+/// of the Plot dialog goes back to that dialog (#5995).
+#[test]
+fn a_plot_preview_goes_back_to_where_it_was_opened() {
+    use crate::ui::window::plot::{PlotDlgMsg, PlotMsg};
+    assert!(crate::command::all_registered_command_names().contains(&"PREVIEW"));
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    app.plot_ui.plot_dialog.background = false;
+    let _ = app.run_command_line("LINE 0,0 100,50");
+    let i = app.active_tab;
+    app.tabs[i].active_cmd = None;
+    let close = |app: &mut OpenCADStudio| {
+        let _ = app.update(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PreviewClose)));
+    };
+    let _ = app.run_command_line("PREVIEW");
+    assert!(app.active_modal == Some(ModalKind::PlotPreview), "{:?}", app.command_line.last_error);
+    close(&mut app);
+    assert!(app.active_modal.is_none(), "back to the drawing");
+
+    let _ = app.on_plot_dialog_open();
+    let _ = app.on_plot_dlg_commit(true);
+    assert!(app.active_modal == Some(ModalKind::PlotPreview));
+    close(&mut app);
+    assert!(app.active_modal == Some(ModalKind::Plot), "back to the dialog");
+}

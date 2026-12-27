@@ -29,6 +29,7 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **Drafting Settings:** while the dialog is open, a click on ortho, polar tracking, object snap, object snap tracking or dynamic input in the status bar works, and OK no longer sets the old state back (#6021).
 - **PDF plots:** a long straight edge of a solid fill between two rounded corners, such as the web of a steel section, stays straight and no longer bows out of its outline (#6020).
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
@@ -64,6 +65,7 @@
 - The cone angles of a spotlight and the turn of a point symbol in a DXF are read and written in degrees (hakanaktt/acadrust#1826).
 - Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background, and what the zoom does not change is neither made nor sent to the graphics card again (#5862).
 - Large plans with references: zooming in two steps and out again no longer sends the visible part to the graphics card again at every second step (#5862).
+- Large plans with references: a wide pan, or a zoom far in and back out, inside a layout viewport stops for less time, since the large blocks that stay in view are not made again (#6022).
 - Switching between Model and a layout keeps the views already made while at least a quarter of the memory is free, so a large plan does not make them again (#5862).
 - The picture of a dimension in the saved file carries its tolerance (DIMTOL). It showed only the nominal value once the drawing was opened again (#5854).
 - **LISP:** `getvar` gives the variables SETVAR keeps in the program's settings, such as `MSLTSCALE`, `WIPEOUTFRAME`, `LWDEFAULT`, `UCSICON` and `POLARANG`, and `setvar` changes them in the program (#5849). `entmake` makes STYLE, LTYPE, APPID and UCS records (#5848), and an entity goes to the space its group 410 names, whatever tab is current (#5851).

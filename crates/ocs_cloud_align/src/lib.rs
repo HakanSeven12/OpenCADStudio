@@ -7,10 +7,14 @@
 //! looks for those other places itself ([`positions`]) and compares them by
 //! what stands in air another scanner looked through ([`see_through`]).
 //!
+//! Scans that are placed can be adjusted all together ([`adjust`]), so that a
+//! round of scans closes; what does not agree is named.
+//!
 //! Every distance, share and accuracy is handed in by the caller; none has a
 //! default here. The crate works on plain numbers and knows nothing of the
 //! drawing.
 
+pub mod adjust;
 pub mod cloud;
 pub mod error;
 pub mod fine_fit;

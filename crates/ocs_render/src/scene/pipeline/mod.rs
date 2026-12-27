@@ -6904,17 +6904,46 @@ const SLOT_IDLE_FRAMES: u64 = 64;
 /// Idle slots of each kind kept whole while the budget holds them
 /// ([`MultiPipeline::idle_slots_within`]).
 const KEPT_IDLE_ARENAS: usize = 4;
+/// A budget sweep can fall just two frames after leaving Model. Give one
+/// recent, expensive Model upload at most one sweep interval from its last
+/// use, independent of the phase of the global frame counter.
+const BUDGET_INTERVAL: u64 = 16;
+const DEFAULT_VIEW_MIB: u64 = 512;
+
+#[derive(Clone, Copy)]
+struct ModelVisit {
+    slot: usize,
+    instance: u64,
+    drawn: iced::time::Instant,
+}
+
+impl ModelVisit {
+    fn recent(self, instance: u64, idle: u64, age: std::time::Duration) -> bool {
+        self.instance == instance
+            && (URGENT_IDLE_FRAMES..BUDGET_INTERVAL).contains(&idle)
+            && age < std::time::Duration::from_secs(4)
+    }
+}
+
+/// Only defer discarding a large block upload. The slot gives back its
+/// targets as usual. The incremental cost of its uploads must itself fit
+/// the cache limit, even when the visible sheet alone exceeds that limit.
+fn model_uploads_fit(bytes: GpuLiveBytes, budget: u64) -> bool {
+    // At 64 bytes per storage segment, a million segments to upload again.
+    const LARGE_BLOCKS: u64 = 64 << 20;
+    bytes.block_geometry >= LARGE_BLOCKS
+        && bytes.total() - bytes.render_targets - bytes.shadow <= budget.min(DEFAULT_VIEW_MIB << 20)
+}
 
 /// GPU bytes the views may hold: the slots on screen plus the idle slots that
 /// keep their uploads for a quick way back (other open drawings, other
 /// layouts, viewports off the canvas). Tunable with `OCS_GPU_VIEW_CACHE_MB`;
 /// 512 MiB by default.
 fn gpu_view_budget() -> u64 {
-    const DEFAULT_MIB: u64 = 512;
     std::env::var("OCS_GPU_VIEW_CACHE_MB")
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
-        .unwrap_or(DEFAULT_MIB)
+        .unwrap_or(DEFAULT_VIEW_MIB)
         .saturating_mul(1 << 20)
 }
 /// The same under memory pressure.
@@ -7162,6 +7191,44 @@ impl MultiPipeline {
         self.shared_overlays.retain(|_, part| part.strong_count() > 0);
     }
 
+    pub(in crate::scene) fn note_model_slot(&mut self, slot: usize) {
+        self.last_model = Some(ModelVisit {
+            slot,
+            instance: self.inners[slot].slot_id,
+            drawn: iced::time::Instant::now(),
+        });
+    }
+
+    fn recent_model(&self, reserved: &[usize]) -> Option<usize> {
+        let visit = self.last_model?;
+        let model = self.inners.get(visit.slot)?;
+        let idle = self
+            .slot_clock
+            .saturating_sub(self.slot_last_used[visit.slot]);
+        if reserved.contains(&visit.slot)
+            || model.slot_owner.strong_count() == 0
+            || !visit.recent(model.slot_id, idle, visit.drawn.elapsed())
+            || !reserved.iter().any(|&index| {
+                self.inners
+                    .get(index)
+                    .is_some_and(|view| view.slot_owner.ptr_eq(&model.slot_owner))
+            })
+        {
+            return None;
+        }
+        Some(visit.slot)
+    }
+
+    fn model_fits(&self, slot: usize, reserved: &[usize], budget: u64) -> bool {
+        let mut counter = gpu_memory::ResourceCounter::default();
+        for &index in reserved {
+            if let Some(view) = self.inners.get(index) {
+                view.collect_gpu_live(&mut counter);
+            }
+        }
+        model_uploads_fit(self.inners[slot].collect_gpu_live(&mut counter), budget)
+    }
+
     /// Release cold slots after 64 frames, or two frames under memory pressure.
     /// Current and previous frame slots remain reserved for sibling widgets.
     /// While the device is healthy, a viewport of the layout on screen that is
@@ -7177,8 +7244,23 @@ impl MultiPipeline {
         // Other shader widgets may prepare later in this frame. Keep every
         // slot used in this or the previous frame, even under memory pressure.
         let now = self.slot_clock;
-        let tick = now.is_multiple_of(16);
+        let tick = now.is_multiple_of(BUDGET_INTERVAL);
         let budget = gpu_view_budget();
+        let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
+        let recent = if !urgent && keep_off_canvas && (tick || self.deferred_model.is_some()) {
+            self.recent_model(reserved)
+        } else {
+            None
+        };
+        // Between sweeps recheck only the deferred slot. A return cancels
+        // the deferral without advancing another slot's eviction.
+        let expired = self.deferred_model.filter(|&slot| {
+            !urgent
+                && !tick
+                && recent != Some(slot)
+                && !reserved.contains(&slot)
+                && self.gpu_live_bytes().total() > budget
+        });
         // Past the budget, the idle slots that are not kept go after two idle
         // frames instead of 64.
         let over_budget = !urgent
@@ -7189,7 +7271,8 @@ impl MultiPipeline {
                     && (inner.wire_arena.is_some()
                         || inner.wire_arena_mesh.is_some()
                         || inner.alloc_size != Size::new(0, 0)
-                        || inner.shadow_full.is_some())
+                        || inner.shadow_full.is_some()
+                        || self.deferred_model == Some(index))
             })
             && self.gpu_live_bytes().total() > budget;
         // Levels of detail off the screen go before any idle view's arena:
@@ -7200,8 +7283,13 @@ impl MultiPipeline {
             self.shed_lod_levels(lod_now, 0, reserved);
         }
         let budget_pressure = over_budget && self.gpu_live_bytes().total() > budget;
-        // Read-only low-memory viewing keeps nothing it does not draw.
-        let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
+        if urgent || tick || recent.is_none() {
+            self.deferred_model =
+                recent.filter(|&slot| budget_pressure && self.model_fits(slot, reserved, budget));
+            if self.deferred_model.is_some() && crate::perf::enabled() {
+                crate::perf_record!("[perf] model-return deferred frame={now}");
+            }
+        }
         let off_canvas: Vec<bool> = self
             .slot_last_off_canvas
             .iter()
@@ -7214,7 +7302,6 @@ impl MultiPipeline {
         } else if tick {
             self.kept_idle_slots = self.idle_slots_within(budget, reserved, &off_canvas);
         }
-        let urgent = urgent || budget_pressure;
         let kept_arenas: Vec<(usize, bool)> = self
             .kept_idle_slots
             .iter()
@@ -7245,9 +7332,12 @@ impl MultiPipeline {
             let holds_uploads = inner.targets_released
                 || inner.wire_arena.is_some()
                 || inner.wire_arena_mesh.is_some();
+            let release_now = urgent
+                || expired == Some(index)
+                || (budget_pressure && self.deferred_model != Some(index));
             match idle_release(
                 idle,
-                urgent,
+                release_now,
                 off_canvas[index],
                 holds_targets,
                 holds_uploads,
@@ -7670,6 +7760,10 @@ pub struct MultiPipeline {
     /// holds, each with whether it keeps its render targets too; weighed every
     /// 16 frames ([`Self::release_idle_slots`]).
     kept_idle_slots: Vec<(usize, bool)>,
+    /// A single scene-owned slot, identified again on every use. No resource
+    /// references survive a closed document or a recycled slot.
+    last_model: Option<ModelVisit>,
+    deferred_model: Option<usize>,
     slot_clock: u64,
     pub frame_rendered: std::sync::atomic::AtomicBool,
     pub(in crate::scene) pending_frame_memory: std::sync::atomic::AtomicU64,
@@ -8535,6 +8629,8 @@ impl MultiPipeline {
             slot_last_off_canvas: vec![0],
             slot_drawn_epoch: vec![u64::MAX],
             kept_idle_slots: Vec::new(),
+            last_model: None,
+            deferred_model: None,
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),
@@ -8572,6 +8668,8 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             slot_last_off_canvas: vec![0],
             slot_drawn_epoch: vec![u64::MAX],
             kept_idle_slots: Vec::new(),
+            last_model: None,
+            deferred_model: None,
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),

@@ -260,14 +260,13 @@ mod native_attachment_tests {
         assert_eq!(line.end, Vector3::new(2., 0., 0.));
     }
     fn fixture(guid: &str) -> (Document, PathBuf, ocs_save::IfccadSession) {
-        let root = std::env::temp_dir().join(format!(
-            "ocs-native-xref-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        // Not a name from the clock: two tests that start together read the
+        // same time, and one then reads and removes the files of the other.
+        let root = tempfile::Builder::new()
+            .prefix("ocs-native-xref-")
+            .tempdir()
+            .unwrap()
+            .keep();
         std::fs::create_dir_all(root.join("Tekeningen")).unwrap();
         std::fs::create_dir_all(root.join("Referenties")).unwrap();
         let mut source = Document::new();

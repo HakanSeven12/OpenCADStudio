@@ -15600,6 +15600,7 @@ view-templates =
     .import-failed = Köriniş şablonlarini import qiliş: __ocs_fmt_0__.
     .import-none = __ocs_fmt_0__ faylida köriniş şablonlari yöq.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ ta yangi, __ocs_fmt_2__ ta almaştirildi, __ocs_fmt_3__ ta özgarmagan.
+    .r12-loss = köriniş şablonlari (R12 fayllari ularni saqlay olmaydi)
     .rule-layers = __ocs_fmt_0__-qoida qatlamlari
     .linked = Boğlangan köriniş oynalari: __ocs_fmt_0__, istisnoli: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, almaştirilgan: __ocs_fmt_1__

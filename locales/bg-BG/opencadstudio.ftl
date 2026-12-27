@@ -15601,6 +15601,7 @@ view-templates =
     .import-failed = Импортиране на шаблони за изглед: __ocs_fmt_0__.
     .import-none = Няма шаблони за изглед в __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: нови: __ocs_fmt_1__, заменени: __ocs_fmt_2__, без промяна: __ocs_fmt_3__.
+    .r12-loss = шаблони за изглед (файловете R12 не могат да ги съхраняват)
     .rule-layers = Слоеве на правило __ocs_fmt_0__
     .linked = Свързани изгледи: __ocs_fmt_0__, с изключения: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, заменени: __ocs_fmt_1__

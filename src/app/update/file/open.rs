@@ -431,7 +431,20 @@ impl OpenCADStudio {
     ) -> Result<(), crate::io::SaveFailure> {
         let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
         let name = path.display().to_string();
+        // Before the save, which uses up the options that ask for R12.
+        let templates_lost = is_dxf
+            .then(|| {
+                crate::io::view_templates_lost_in_r12_dxf(
+                    &self.tabs[i].scene.session.document,
+                    &path,
+                )
+            })
+            .flatten();
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
+        if let Some(loss) = templates_lost {
+            self.command_line
+                .push_error(&format!("{name} would lose {loss}"));
+        }
         let document = &self.tabs[i].scene.session.document;
         let dropped = crate::io::dropped_on_save(document, version, is_dxf);
         if !dropped.is_empty() {

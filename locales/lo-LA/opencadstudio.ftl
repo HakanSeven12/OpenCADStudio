@@ -15592,6 +15592,7 @@ view-templates =
     .import-failed = ນຳເຂົ້າແມ່ແບບມຸມມອງ: __ocs_fmt_0__.
     .import-none = ບໍ່ມີແມ່ແບບມຸມມອງໃນ __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: ໃໝ່: __ocs_fmt_1__, ຖືກແທນທີ່: __ocs_fmt_2__, ຄືເກົ່າ: __ocs_fmt_3__.
+    .r12-loss = ແມ່ແບບມຸມມອງ (ໄຟລ໌ R12 ບໍ່ສາມາດເກັບໄວ້ໄດ້)
     .rule-layers = ເລເຢີຂອງກົດ __ocs_fmt_0__
     .linked = ວິວພອດທີ່ເຊື່ອມໂຍງ: __ocs_fmt_0__, ມີຂໍ້ຍົກເວັ້ນ: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, ຖືກແທນທີ່: __ocs_fmt_1__

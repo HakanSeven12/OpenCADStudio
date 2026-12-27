@@ -15603,6 +15603,7 @@ view-templates =
     .import-failed = Importuj szablony widoku: __ocs_fmt_0__.
     .import-none = Brak szablonów widoku w pliku __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: nowe: __ocs_fmt_1__, zastąpione: __ocs_fmt_2__, bez zmian: __ocs_fmt_3__.
+    .r12-loss = szablony widoku (pliki R12 nie mogą ich przechowywać)
     .rule-layers = Warstwy reguły __ocs_fmt_0__
     .linked = Powiązane rzutnie: __ocs_fmt_0__, z wyjątkami: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, zastąpione: __ocs_fmt_1__

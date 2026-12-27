@@ -15576,6 +15576,7 @@ view-templates =
     .import-failed = ビューテンプレートを読み込み: __ocs_fmt_0__。
     .import-none = __ocs_fmt_0__ にビューテンプレートはありません。
     .imported = __ocs_fmt_0__: 新規 __ocs_fmt_1__ 個、置き換え __ocs_fmt_2__ 個、同一 __ocs_fmt_3__ 個。
+    .r12-loss = ビューテンプレート (R12 ファイルには保存できません)
     .rule-layers = ルール __ocs_fmt_0__ のレイヤー
     .linked = リンクされたビューポート: __ocs_fmt_0__、例外あり: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__、置き換え: __ocs_fmt_1__

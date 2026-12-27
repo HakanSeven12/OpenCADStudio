@@ -292,7 +292,7 @@ pub struct Outcome {
     pub restyled: Vec<Handle>,
 }
 
-fn templates_record(doc: &Document) -> Option<Handle> {
+pub fn templates_record(doc: &Document) -> Option<Handle> {
     match doc.objects.get(&doc.header.named_objects_dict_handle)? {
         ObjectType::Dictionary(root) => root.get(TEMPLATES),
         _ => None,

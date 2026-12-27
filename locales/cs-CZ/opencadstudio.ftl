@@ -15608,6 +15608,7 @@ view-templates =
     .import-failed = Importovat šablony pohledu: __ocs_fmt_0__.
     .import-none = Žádné šablony pohledu v souboru __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: nové: __ocs_fmt_1__, nahrazené: __ocs_fmt_2__, beze změny: __ocs_fmt_3__.
+    .r12-loss = šablony pohledu (soubory R12 je nemohou uložit)
     .rule-layers = Hladiny pravidla __ocs_fmt_0__
     .linked = Propojené výřezy: __ocs_fmt_0__, s výjimkami: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, přepsáno: __ocs_fmt_1__

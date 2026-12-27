@@ -15606,6 +15606,7 @@ view-templates =
     .import-failed = Импорт шаблонов вида: __ocs_fmt_0__.
     .import-none = В __ocs_fmt_0__ нет шаблонов вида.
     .imported = __ocs_fmt_0__: новых: __ocs_fmt_1__, заменено: __ocs_fmt_2__, без изменений: __ocs_fmt_3__.
+    .r12-loss = шаблоны вида (файлы R12 не могут их хранить)
     .rule-layers = Слои правила __ocs_fmt_0__
     .linked = Связанных видовых экранов: __ocs_fmt_0__, с исключениями: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, заменено: __ocs_fmt_1__

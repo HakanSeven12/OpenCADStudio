@@ -15586,6 +15586,7 @@ view-templates =
     .import-failed = 匯入視圖範本：__ocs_fmt_0__。
     .import-none = __ocs_fmt_0__ 中沒有視圖範本。
     .imported = __ocs_fmt_0__：新增 __ocs_fmt_1__ 個，取代 __ocs_fmt_2__ 個，相同 __ocs_fmt_3__ 個。
+    .r12-loss = 視圖範本（R12 檔案無法儲存）
     .rule-layers = 規則 __ocs_fmt_0__ 的圖層
     .linked = 已連結的視埠：__ocs_fmt_0__，有例外：__ocs_fmt_1__
     .taken-count = __ocs_fmt_0__，被取代：__ocs_fmt_1__

@@ -15579,6 +15579,7 @@ view-templates =
     .import-failed = Nézetsablonok importálása: __ocs_fmt_0__.
     .import-none = Nincs nézetsablon ebben a fájlban: __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ új, __ocs_fmt_2__ lecserélve, __ocs_fmt_3__ változatlan.
+    .r12-loss = nézetsablonok (az R12-fájlok nem tudják tárolni őket)
     .rule-layers = A(z) __ocs_fmt_0__. szabály fóliái
     .linked = Csatolt nézetablakok: __ocs_fmt_0__, ebből kivétellel: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, ebből felülbírálva: __ocs_fmt_1__

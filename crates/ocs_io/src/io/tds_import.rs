@@ -355,7 +355,7 @@ pub enum LayerMode {
 /// What a mesh with several materials becomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiMaterial {
-    /// One mesh per material.
+    /// One mesh per material, and one of the faces without any.
     Split,
     /// One mesh with the first material the file defines.
     First,
@@ -542,14 +542,23 @@ pub fn convert(scene: &TdsScene, options: &TdsOptions) -> TdsImport {
                                         .extend_from_slice(faces);
                                 }
                             }
-                            materials
+                            let mut pieces: Vec<_> = materials
                                 .iter()
                                 .map(|m| {
                                     let faces =
                                         by_material.get(m.as_str()).cloned().unwrap_or_default();
                                     (Some(m.clone()), faces)
                                 })
-                                .collect()
+                                .collect();
+                            // The faces no material covers are one more mesh.
+                            let covered: HashSet<usize> =
+                                by_material.into_values().flatten().collect();
+                            let bare: Vec<usize> =
+                                all.into_iter().filter(|f| !covered.contains(f)).collect();
+                            if !bare.is_empty() {
+                                pieces.push((None, bare));
+                            }
+                            pieces
                         }
                         MultiMaterial::First => vec![(materials.first().cloned(), all)],
                         MultiMaterial::Material(m) => vec![(m, all)],
@@ -868,6 +877,31 @@ mod tests {
             let import = convert(&scene, &one);
             assert_eq!(parts(&import), [(material.map(String::from), 12, 14)]);
         }
+    }
+
+    /// A mesh may leave some of its faces without a material; splitting it
+    /// by material must not lose them.
+    #[test]
+    fn splitting_by_material_keeps_the_faces_without_one() {
+        let mut scene = read(TWO_MATERIALS).expect("a 3D Studio file");
+        let Some((_, TdsObject::Mesh(mesh))) = scene.objects.iter_mut().find(|o| o.0 == "Crate")
+        else {
+            panic!("a mesh");
+        };
+        // Three of the green faces lose their material.
+        let green = mesh
+            .groups
+            .iter_mut()
+            .find(|g| g.0 == "Green")
+            .expect("green faces");
+        green.1.truncate(5);
+        let split = convert(&scene, &options(&["Crate"]));
+        let parts: Vec<(Option<&str>, usize)> = split
+            .parts
+            .iter()
+            .map(|p| (p.material.as_deref(), p.mesh.faces.len()))
+            .collect();
+        assert_eq!(parts, [(Some("Green"), 5), (Some("Blue"), 4), (None, 3)]);
     }
 
     #[test]

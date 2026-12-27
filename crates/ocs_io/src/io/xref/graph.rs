@@ -175,14 +175,14 @@ pub fn prepare_xref_closure(
 /// source has a distinct set of media occurrences under each attachment.
 fn append_media_rows(
     rows: &mut Vec<ocs_save::ExternalReferenceRow>,
-    source: &ParsedXrefSource,
+    doc: &Document,
+    path: &Path,
     parent: u64,
     id: &XrefResourceId,
 ) {
     use document::objects::ObjectType;
     use ocs_save::ExternalReferenceKind;
 
-    let doc = &source.document;
     let definitions = doc
         .objects
         .iter()
@@ -208,7 +208,7 @@ fn append_media_rows(
         })
         .collect();
     let directory = match id {
-        XrefResourceId::Desktop(_) => source.path.parent().map(Path::to_owned),
+        XrefResourceId::Desktop(_) => path.parent().map(Path::to_owned),
         XrefResourceId::Browser(_) => None,
     };
     let image_names = super::rename::image_names(doc);
@@ -306,7 +306,7 @@ fn prepare_session_closure(
             ],
         });
     }
-    append_media_rows(&mut rows, &source, key, &id);
+    append_media_rows(&mut rows, &source.document, &source.path, key, &id);
     access.enter(&id, &source);
     let mut active = ancestors.to_vec();
     active.push(id.clone());
@@ -444,7 +444,7 @@ fn prepare_session_closure(
                 diagnostics.push(reason);
             }
             rows.push(row);
-            append_media_rows(&mut rows, &child, key, &child_id);
+            append_media_rows(&mut rows, &child.document, &child.path, key, &child_id);
             access.enter(&child_id, &child);
             active.push(child_id.clone());
             stack.push(Frame {
@@ -523,6 +523,29 @@ pub(super) fn prepare_read(
 
     if let (Some(resource), Some(context), Some(session)) = (resource, &read.context, session) {
         session.remember_resource_context(resource, context.clone());
+    }
+    // A standalone desktop leaf has no child definitions to rewrite. Keep
+    // the parsed document in place instead of cloning it for both the graph
+    // and its display copy. Its images and PDFs still belong in the palette.
+    if session.is_none()
+        && !read.circular_root
+        && matches!(id, XrefResourceId::Desktop(_))
+        && !outcome
+            .document
+            .block_records
+            .iter()
+            .any(|r| r.flags.is_xref || r.flags.is_xref_overlay)
+    {
+        read.nested_rows.clear();
+        append_media_rows(
+            &mut read.nested_rows,
+            &outcome.document,
+            &path,
+            handle.value(),
+            &id,
+        );
+        read.graph_diagnostics.clear();
+        return Ok(());
     }
     let root = Arc::new(ParsedXrefSource {
         document: outcome.document.clone(),

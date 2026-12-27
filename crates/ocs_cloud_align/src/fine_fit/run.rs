@@ -348,6 +348,7 @@ pub(super) fn one_run(
         residual,
         median_abs,
         accuracies,
+        covariance,
         weak,
         unsettled,
         see_through: None,

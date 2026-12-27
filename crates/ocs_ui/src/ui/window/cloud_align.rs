@@ -262,16 +262,16 @@ pub fn listed(document: &document::Document) -> Vec<Listed> {
     document.entities().filter_map(cloud).collect()
 }
 
-const TEXT: f32 = 12.0;
+pub(super) const TEXT: f32 = 12.0;
 const SMALL: f32 = 11.0;
 /// The most the answer takes of the height of the pallet.
 const ANSWER_HEIGHT: f32 = 300.0;
 
-fn label<'a>(value: impl Into<String>) -> Element<'a, Message> {
+pub(super) fn label<'a>(value: impl Into<String>) -> Element<'a, Message> {
     text(value.into()).size(TEXT).into()
 }
 
-fn small<'a>(value: impl Into<String>) -> Element<'a, Message> {
+pub(super) fn small<'a>(value: impl Into<String>) -> Element<'a, Message> {
     text(value.into())
         .size(SMALL)
         .style(|theme: &Theme| iced::widget::text::Style { color: Some(chrome::muted(theme)) })
@@ -282,15 +282,15 @@ fn field<'a>(value: &str, width: f32, on: impl Fn(String) -> CloudAlignMsg + 'a)
     text_input("", value).on_input(move |v| msg(on(v))).padding([2, 6]).size(TEXT).width(width).into()
 }
 
-fn line<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn line<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     row(items).spacing(6).align_y(iced::Center).into()
 }
 
-fn gap<'a>() -> Element<'a, Message> {
+pub(super) fn gap<'a>() -> Element<'a, Message> {
     Space::new().width(Fill).into()
 }
 
-fn swatch<'a>(color: [u8; 3]) -> Element<'a, Message> {
+pub(super) fn swatch<'a>(color: [u8; 3]) -> Element<'a, Message> {
     let color = Color::from_rgb8(color[0], color[1], color[2]);
     container(Space::new().width(10).height(10))
         .style(move |_: &Theme| container::Style { background: Some(color.into()), ..Default::default() })
@@ -298,22 +298,22 @@ fn swatch<'a>(color: [u8; 3]) -> Element<'a, Message> {
 }
 
 /// How an answer looks: its colour, its sign and its heading.
-struct Look {
-    color: fn(&Theme) -> Color,
-    sign: &'static str,
-    heading: String,
+pub(super) struct Look {
+    pub(super) color: fn(&Theme) -> Color,
+    pub(super) sign: &'static str,
+    pub(super) heading: String,
 }
 
 /// The green of the theme, light enough to read on a pallet.
-fn green(theme: &Theme) -> Color {
+pub(super) fn green(theme: &Theme) -> Color {
     chrome::mix(chrome::success(theme), chrome::text(theme), 0.4)
 }
 
-fn orange(theme: &Theme) -> Color {
+pub(super) fn orange(theme: &Theme) -> Color {
     chrome::mix(chrome::warning(theme), chrome::danger(theme), 0.5)
 }
 
-fn answer_box<'a>(look: Look, body: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn answer_box<'a>(look: Look, body: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let color = look.color;
     let head = row![
         text(look.sign).size(18).style(move |theme: &Theme| iced::widget::text::Style { color: Some(color(theme)) }),

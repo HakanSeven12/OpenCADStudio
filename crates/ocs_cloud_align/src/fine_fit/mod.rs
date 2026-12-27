@@ -12,6 +12,7 @@
 //! has found the answer when it has not.
 
 mod compare;
+mod misfit;
 mod reasons;
 mod round;
 mod run;
@@ -30,6 +31,7 @@ use crate::watch::Watch;
 use compare::{compare_places, MakeAir};
 use round::RoundStep;
 use run::{one_run, Once};
+pub use misfit::{misfit, Misfit};
 pub use reasons::*;
 pub use types::*;
 
@@ -54,6 +56,7 @@ struct Run {
     residual: Stats,
     median_abs: f64,
     accuracies: PoseAccuracy,
+    covariance: Option<Vec<Vec<f64>>>,
     weak: Vec<WeakDirection>,
     /// How far it was still moving, when it did not come to rest.
     unsettled: Option<(f64, f64)>,
@@ -251,6 +254,7 @@ fn finish(run: RunResult, reason: Option<String>) -> FineFitOutcome {
                 point_to_plane: r.point_to_plane,
                 plane_to_plane: r.plane_to_plane,
                 accuracies: r.accuracies,
+                covariance: r.covariance,
                 weak_directions: r.weak,
                 normals_are_lines: r.normals_are_lines,
                 see_through: r.see_through,

@@ -787,6 +787,10 @@ impl OpenCADStudio {
                 let clouds = crate::ui::window::cloud_align::listed(&tab.scene.session.document);
                 crate::ui::window::cloud_align::view(&self.palettes.cloud_align, tab.id, &clouds, width, chrome)
             }
+            crate::ui::dock::PanelId::CloudAdjust => {
+                let clouds = crate::ui::window::cloud_adjust::listed(&tab.scene.session.document);
+                crate::ui::window::cloud_adjust::view(&self.palettes.cloud_adjust, tab.id, &clouds, width, chrome)
+            }
             crate::ui::dock::PanelId::QuickProfile => {
                 crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
             }

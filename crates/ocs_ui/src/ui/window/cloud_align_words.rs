@@ -19,11 +19,11 @@ fn plus_minus(metres: f64) -> String {
     if metres < 0.0001 { "±0.1 mm".to_string() } else { format!("±{}", length(metres)) }
 }
 
-fn degrees(radians: f64, places: usize) -> String {
+pub(crate) fn degrees(radians: f64, places: usize) -> String {
     format!("{:.places$}°", radians.to_degrees())
 }
 
-fn percent(share: f64, places: usize) -> String {
+pub(crate) fn percent(share: f64, places: usize) -> String {
     format!("{:.places$} %", share * 100.0)
 }
 

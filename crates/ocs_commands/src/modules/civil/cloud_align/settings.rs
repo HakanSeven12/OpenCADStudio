@@ -31,6 +31,18 @@ impl Unit {
             Unit::Times | Unit::Count => "",
         }
     }
+
+    /// Whether a setting of this unit can have the value.
+    pub fn takes(self, value: f64) -> bool {
+        value.is_finite()
+            && value > 0.0
+            && match self {
+                Unit::Percent => value <= 100.0,
+                Unit::Degrees => value <= 180.0,
+                Unit::Count => value.fract() == 0.0 && value <= 1e9,
+                _ => true,
+            }
+    }
 }
 
 macro_rules! settings {
@@ -120,7 +132,7 @@ const LEAVE_OUT: usize = 2;
 
 /// The most steps of one search. The search for other places keeps a number
 /// for every step east and north, so its memory grows with the square.
-const MOST_STEPS: f64 = 2000.0;
+pub(crate) const MOST_STEPS: f64 = 2000.0;
 
 impl Settings {
     pub fn get(&self, setting: Setting) -> f64 {
@@ -130,15 +142,7 @@ impl Settings {
     /// Takes a typed value; `false`, and nothing changes, when it is not one
     /// the setting can have.
     pub fn set(&mut self, setting: Setting, value: f64) -> bool {
-        let unit = SETTINGS[setting as usize].1;
-        let good = value.is_finite()
-            && value > 0.0
-            && match unit {
-                Unit::Percent => value <= 100.0,
-                Unit::Degrees => value <= 180.0,
-                Unit::Count => value.fract() == 0.0 && value <= 1e9,
-                _ => true,
-            };
+        let good = SETTINGS[setting as usize].1.takes(value);
         if good {
             self.0[setting as usize] = value;
         }

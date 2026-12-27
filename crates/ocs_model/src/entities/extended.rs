@@ -1,4 +1,5 @@
 use crate::t;
+use crate::entities::point_cloud_adjust::{CloudAdjust, CloudGroup};
 use crate::entities::point_cloud_align::CloudAlign;
 use crate::entities::point_cloud_state::CloudState;
 use document::entities::{
@@ -1489,7 +1490,8 @@ fn is_yes(value: &str) -> bool {
 }
 
 /// What the drawing keeps of how the cloud was attached.
-fn georeferencing_section(state: CloudState, align: &CloudAlign) -> PropSection {
+fn georeferencing_section(state: CloudState, common: &document::entities::EntityCommon) -> PropSection {
+    let align = CloudAlign::of(common);
     let yes_no = |on: bool| if on { t!("Yes") } else { t!("No") }.into_owned();
     let mut props = vec![
         ro_prop(t!("Georeferenced").as_ref(), "ext_pcx_georeferenced", yes_no(state.georeferenced)),
@@ -1507,13 +1509,27 @@ fn georeferencing_section(state: CloudState, align: &CloudAlign) -> PropSection 
         props.push(ro_prop(&crate::tr!("cloud-align", "fit"), "ext_pcx_fit", crate::tr!("cloud-align", "quality", miss = miss, overlap = overlap)));
         props.push(ro_prop(&crate::tr!("cloud-align", "chosen-by-hand"), "ext_pcx_by_hand", yes_no(fit.by_hand)));
     }
+    if let Some(group) = CloudGroup::of(common) {
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "group-row"), "ext_pcx_group", group.name));
+    }
+    if let Some(adjust) = CloudAdjust::of(common) {
+        let mm = |metres: f64| format!("{:.1} mm", metres * 1000.0);
+        let angle = |radians: f64| format!("{:.4}°", radians.to_degrees());
+        let [east, north, height] = [0, 1, 2].map(|k| mm(adjust.accuracy[k].max(0.0001)));
+        let heading = angle(adjust.accuracy[3].max(1e-6));
+        let moved = crate::tr!("cloud-adjust", "adjusted-value", moved = mm(adjust.moved), turned = angle(adjust.turned));
+        let known = crate::tr!("cloud-adjust", "cloud-known", east = east, north = north, height = height, heading = heading);
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "adjusted-row"), "ext_pcx_adjusted", moved));
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "known-row"), "ext_pcx_known", known));
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "check-row"), "ext_pcx_checked", yes_no(adjust.checked)));
+    }
     PropSection { title: t!("Georeferencing").into_owned(), props }
 }
 
 // Props: General → 3D Visualization → Geometry → Misc, as the reference
 // lists a point cloud. Saved path, Unit and Unit factor are filled by the
 // Properties panel, where the definition is reachable.
-fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState, align: &CloudAlign) -> Vec<PropSection> {
+fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState, common: &document::entities::EntityCommon) -> Vec<PropSection> {
     let stylization = POINT_CLOUD_STYLIZATIONS
         .iter()
         .find(|(_, value)| *value == data.stylization_type)
@@ -1562,7 +1578,7 @@ fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState, align: 
                 ),
             ],
         },
-        georeferencing_section(state, align),
+        georeferencing_section(state, common),
         PropSection {
             title: t!("Misc").into_owned(),
             props: vec![
@@ -1924,7 +1940,7 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
             ],
         }],
         ExtendedEntityData::PointCloud(data) => point_cloud_properties(data),
-        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common), &CloudAlign::of(&entity.common)),
+        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common), &entity.common),
         ExtendedEntityData::Proxy(data) => vec![PropSection {
             title: t!("Proxy Entity").into_owned(),
             props: vec![

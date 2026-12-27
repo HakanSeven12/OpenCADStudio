@@ -241,6 +241,10 @@ pub struct FineFitResult {
     pub plane_to_plane: Option<Stats>,
     /// How well the pose is known.
     pub accuracies: PoseAccuracy,
+    /// The same as a covariance: the shift in metres, then the turn about
+    /// east, north and up in radians, or only the heading when the level is
+    /// held.
+    pub covariance: Option<Vec<Vec<f64>>>,
     /// The directions in which the fit is loose.
     pub weak_directions: Vec<WeakDirection>,
     /// True when the normals of one of the scans are only lines: the side of

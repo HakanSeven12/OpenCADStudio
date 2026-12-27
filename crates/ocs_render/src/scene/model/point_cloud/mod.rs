@@ -1185,12 +1185,18 @@ impl CloudView {
     /// of other modules.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_as_is(name: &str, source: &Path) -> Self {
-        let unit = Vector3::new(1.0, 0.0, 0.0);
+        let axes = [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)];
+        Self::test_placed(name, source, Vector3::new(0.0, 0.0, 0.0), axes)
+    }
+
+    /// The same, placed by its origin and its axes.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn test_placed(name: &str, source: &Path, origin: Vector3, axes: [Vector3; 3]) -> Self {
         Self {
             name: name.into(),
             source: source.to_path_buf(),
-            origin: Vector3::new(0.0, 0.0, 0.0),
-            axes: [unit, Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)],
+            origin,
+            axes,
             crops: Vec::new(),
             hidden: Vec::new(),
             style: Stylization::Scan,

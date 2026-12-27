@@ -4,6 +4,7 @@
 //! The long ones are left out of the normal run:
 //! `cargo test --release -p ocs_cloud_align -- --ignored --test-threads=1`
 
+mod adjust;
 mod basics;
 mod common;
 mod honest;

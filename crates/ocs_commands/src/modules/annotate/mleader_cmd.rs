@@ -1424,6 +1424,51 @@ pub fn build_mleader(
     ml
 }
 
+/// A balloon: `text` in the predefined circle `block` (its handle, and its
+/// attribute's), at a text `height`, with a straight leader from the circle
+/// to the arrow at `at`.
+pub fn build_balloon(
+    text: &str,
+    at: DVec3,
+    centre: DVec3,
+    height: f64,
+    (block, tag): (document::Handle, Option<document::Handle>),
+    style: Option<&document::objects::MultiLeaderStyle>,
+) -> MultiLeader {
+    // The predefined tags hold a text 0.09375 high in a circle of 0.125.
+    let scale = height / 0.09375;
+    // A block's leader ends at the middle of its side facing the arrow.
+    let side = if at.x > centre.x { DVec3::X } else { DVec3::NEG_X };
+    let rim = centre + side * (0.125 * scale);
+    let mut ml = build_mleader("", &[at, rim], None, Mat4::IDENTITY, style, 1.0);
+    ml.content_type = LeaderContentType::Block;
+    ml.block_content_handle = Some(block);
+    ml.block_scale = Vector3::new(scale, scale, scale);
+    ml.block_rotation = 0.0;
+    ml.block_connection_type = document::entities::BlockContentConnectionType::BlockExtents;
+    ml.enable_landing = false;
+    ml.enable_dogleg = false;
+    ml.arrowhead_size = height;
+    ml.context.arrowhead_size = height;
+    ml.context.landing_gap = 0.0;
+    ml.context.content_base_point = v3(rim);
+    if let Some(root) = ml.context.leader_roots.first_mut() {
+        root.connection_point = v3(rim);
+        root.direction = v3(-side);
+        root.landing_distance = 0.0;
+    }
+    normalize_content_context(&mut ml);
+    ml.context.base_point = v3(centre);
+    ml.context.block_content_location = v3(centre);
+    ml.block_attributes = vec![document::entities::BlockAttribute {
+        attribute_definition_handle: tag,
+        index: 1,
+        width: 0.0,
+        text: text.to_string(),
+    }];
+    ml
+}
+
 fn normalize_content_context(ml: &mut MultiLeader) {
     match ml.content_type {
         LeaderContentType::MText => {

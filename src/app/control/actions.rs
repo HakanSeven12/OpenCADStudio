@@ -6455,6 +6455,9 @@ impl OpenCADStudio {
                 Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialog(UnsavedDialogMsg::Save),
                 Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEdit(BlockEditMsg::ChangesSave),
                 Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
+                Some(crate::app::ModalKind::PartsList) => {
+                    Message::PartsList(crate::ui::window::parts_list::PartsListMsg::Apply)
+                }
                 Some(crate::app::ModalKind::XrefAttach) => {
                     Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
                 }

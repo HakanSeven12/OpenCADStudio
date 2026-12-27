@@ -357,7 +357,7 @@ impl Scene {
         self.viewport_snap_clip(vp)
     }
 
-    fn viewport_snap_clip(
+    pub(super) fn viewport_snap_clip(
         &self,
         vp: &document::entities::Viewport,
     ) -> Option<crate::snap::ViewportSnapClip> {

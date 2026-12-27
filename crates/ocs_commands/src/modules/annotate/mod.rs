@@ -32,6 +32,7 @@ pub mod mleader_edit;
 pub mod keynote_cmd;
 pub mod mtext;
 pub mod ordinate_dim;
+pub mod parts_cmd;
 pub mod point_table_cmd;
 pub mod powerdim;
 pub mod qdim;
@@ -400,6 +401,16 @@ impl CadModule for AnnotateModule {
                                 ],
                             ],
                         },
+                    ],
+                },
+                // ── Parts ────────────────────────────────────────────────────
+                // The numbered parts of the assemblies a layout viewport shows.
+                RibbonGroup {
+                    title: "Parts",
+                    tools: vec![
+                        RibbonItem::LargeTool(parts_cmd::list_tool()),
+                        RibbonItem::LargeTool(parts_cmd::balloon_tool()),
+                        RibbonItem::LargeTool(parts_cmd::edit_tool()),
                     ],
                 },
                 // ── Markup ───────────────────────────────────────────────────

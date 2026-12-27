@@ -164,6 +164,11 @@ impl OpenCADStudio {
         if let Some(task) = self.ask_open_ole_package(i, handle) {
             return Some(task);
         }
+        // A parts list and its balloons are edited together, in the list's
+        // window: what is typed in a cell would not last.
+        if let Some(viewport) = crate::app::commands::listed_viewport(&self.tabs[i].scene, handle) {
+            return Some(self.dispatch_command(&format!("_PARTSLISTFOR PARTSLISTEDIT {:X}", viewport.value())));
+        }
         // Table double-click: shared TABLEDIT editor setup. A
         // grid miss returns NoCell and falls through to the
         // other text/entity editors below; an editable cell or

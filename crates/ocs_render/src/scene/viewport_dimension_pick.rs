@@ -239,6 +239,12 @@ impl Scene {
                 }
                 continue;
             }
+            // A solid, body or surface has no planar feature to measure, and
+            // placing one rewrites its whole body: an imported assembly took
+            // seconds at every snapped point.
+            if crate::scene::sub_select::is_brep_entity(child_entity) {
+                continue;
+            }
             // A nonuniform block transform turns circular geometry into an
             // ellipse. The entity transform API retains the circle type, so
             // decline this object pick instead of manufacturing a radius.
@@ -388,6 +394,25 @@ mod tests {
             locked: false,
             plan: glam::DMat3::IDENTITY,
         }
+    }
+
+    /// A block's solids are passed over without being placed: placing one
+    /// rewrites its whole body, and a snap on an imported assembly took
+    /// seconds. What can be measured beside them is still found.
+    #[test]
+    fn a_blocks_solids_are_not_placed_to_be_measured() {
+        use document::entities::{Insert, Line, Solid3D};
+        use document::types::Vector3;
+        let mut scene = crate::scene::Scene::new();
+        let mut members = vec![EntityType::Solid3D(Solid3D::new())];
+        members.push(EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0))));
+        scene.define_block_from_owned_entities(members, "PART", DVec3::ZERO).unwrap();
+        let insert = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::new(5.0, 0.0, 0.0))));
+        let end = DVec3::new(15.0, 0.0, 0.0);
+        let found = scene.resolve_measurable_feature(insert, end, None, Some(crate::snap::SnapType::Endpoint));
+        let (entity, path) = found.expect("the line");
+        assert!(matches!(&entity, EntityType::Line(line) if line.end.x == 15.0), "{entity:?}");
+        assert_eq!(path, [insert]);
     }
 
     #[test]

@@ -15807,3 +15807,20 @@ clip-photo =
         Photo
     .no-background = No white or black background was found around the photo.
     .unreadable = The image file could not be read.
+
+parts-list =
+    .group = Parts
+    .list = Parts List
+    .balloon = Auto Balloon
+    .item = Item
+    .part = Part
+    .quantity = Quantity
+    .select-viewport = Select a viewport:
+    .in-model = __ocs_fmt_0__: switch to the paper space of a layout first.
+    .no-viewport = __ocs_fmt_0__: the layout has no viewport.
+    .no-part = __ocs_fmt_0__: the viewport shows no part. A part is a block holding a solid, a surface or a mesh.
+    .listed = PARTSLIST: __ocs_fmt_0__ different parts, __ocs_fmt_1__ in all.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parts numbered, __ocs_fmt_1__ not visible in the viewport.
+    .edit = Edit Parts List
+    .sort-item = Sort by Item
+    .sort-name = Sort by Name

@@ -828,7 +828,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// The text height and style the mechanical symbols are drawn with: the
 /// current dimension style's, scaled as its dimensions are.
-fn symbol_text(app: &OpenCADStudio, i: usize) -> (f64, String) {
+pub(super) fn symbol_text(app: &OpenCADStudio, i: usize) -> (f64, String) {
     let scene = &app.tabs[i].scene;
     let defaults = crate::scene::creation_style::current_dimension_defaults(&scene.session.document);
     let scale = if defaults.annotative {

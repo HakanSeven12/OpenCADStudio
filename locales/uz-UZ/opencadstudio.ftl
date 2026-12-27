@@ -15807,3 +15807,20 @@ clip-photo =
         bo‘yicha kesish
     .no-background = Fotosurat atrofida oq yoki qora fon topilmadi.
     .unreadable = Rasm faylini o‘qib bo‘lmadi.
+
+parts-list =
+    .group = Detallar
+    .list = Detallar röyxati
+    .balloon = Detallarni raqamlaş
+    .item = Band
+    .part = Detal
+    .quantity = Miqdor
+    .select-viewport = Köriniş oynasini tanlang:
+    .in-model = __ocs_fmt_0__: avval maketning qoğoz fazosiga öting.
+    .no-viewport = __ocs_fmt_0__: maketda köriniş oynasi yöq.
+    .no-part = __ocs_fmt_0__: köriniş oynasida detal yöq. Detal — jism, sirt yoki tör joylaşgan blok.
+    .listed = PARTSLIST: __ocs_fmt_0__ xil detal, jami __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ detal raqamlandi, __ocs_fmt_1__ tasi köriniş oynasida körinmaydi.
+    .edit = Detallar röyxatini tahrirlaş
+    .sort-item = Band böyiça saralaş
+    .sort-name = Nom böyiça saralaş

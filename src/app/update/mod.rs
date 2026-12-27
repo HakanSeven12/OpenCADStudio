@@ -536,6 +536,7 @@ impl OpenCADStudio {
             Some(Purge) => self.dialogs.purge_dialog = None,
             Some(DrawingProperties) => self.dialogs.drawing_properties = None,
             Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(PartsList) => self.dialogs.parts_list = None,
             Some(PlanSheets) => self.dialogs.plan_sheets = None,
             Some(ReviewNote) => self.dialogs.review_note = None,
             Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,

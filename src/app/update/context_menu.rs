@@ -117,6 +117,13 @@ impl OpenCADStudio {
                 }),
             single_composite: crate::app::commands::composite_surface::selected_composite(&tab.scene)
                 .is_some(),
+            single_viewport: match tab.scene.selected_handles_in_order().as_slice() {
+                [only] => {
+                    tab.scene.layout_viewport_handles().contains(only)
+                        || crate::app::commands::listed_viewport(&tab.scene, *only).is_some()
+                }
+                _ => false,
+            },
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self

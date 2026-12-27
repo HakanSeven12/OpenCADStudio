@@ -1753,6 +1753,28 @@ impl OpenCADStudio {
             RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            RibbonMsg::PropertyStyleChanged { key, name } => {
+                self.ribbon.close_dropdown();
+                self.sync_ribbon_from_selection();
+                if !self.ribbon.property_selection_active {
+                    return self.on_ribbon_style_changed(key, name);
+                }
+                if !self
+                    .ribbon
+                    .property_style_selection
+                    .as_ref()
+                    .is_some_and(|(selected, _)| *selected == key)
+                {
+                    return Task::none();
+                }
+                let field = match key {
+                    crate::modules::StyleKey::TextStyle => "style",
+                    crate::modules::StyleKey::DimStyle => "style_name",
+                    crate::modules::StyleKey::MLeaderStyle => "mleader_style",
+                    crate::modules::StyleKey::TableStyle => return Task::none(),
+                };
+                self.on_prop_geom_choice_changed(field, name)
+            }
             RibbonMsg::CustomizeOpen => {
                 // Already open (from Options, ALIASEDIT, the ribbon): it
                 // comes forward as it was left.

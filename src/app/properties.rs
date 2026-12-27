@@ -4157,7 +4157,12 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
     /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
     /// linetypes and lineweights keep the prior value.
     pub(super) fn sync_ribbon_from_selection(&mut self) {
+        use crate::modules::StyleKey;
+        use document::EntityType;
+
         let i = self.active_tab;
+        self.ribbon.property_style_selection = None;
+        self.ribbon.property_selection_active = false;
         // The Start (welcome) tab has no document — keep the ribbon's
         // current-layer chip empty rather than re-seeding it with a default.
         if self.tabs[i].is_start {
@@ -4165,6 +4170,44 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             return;
         }
         let selected = self.tabs[i].scene.selected_entities();
+        self.ribbon.property_selection_active =
+            self.has_property_selection(i) || !selected.is_empty();
+        let doc = &self.tabs[i].scene.session.document;
+        let mut styles = selected.iter().map(|(_, entity)| {
+            let (key, name) = match entity {
+                EntityType::Text(text) => (StyleKey::TextStyle, text.style.as_str()),
+                EntityType::MText(text) => (StyleKey::TextStyle, text.style.as_str()),
+                EntityType::Dimension(dim) => (StyleKey::DimStyle, dim.base().style_name.as_str()),
+                EntityType::MultiLeader(leader) => (
+                    StyleKey::MLeaderStyle,
+                    leader
+                        .style_handle
+                        .and_then(|handle| match doc.objects.get(&handle) {
+                            Some(document::objects::ObjectType::MultiLeaderStyle(style)) => {
+                                Some(style.name.as_str())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or("Standard"),
+                ),
+                _ => return None,
+            };
+            let name = if name.trim().is_empty() { "Standard" } else { name };
+            Some((key, name))
+        });
+        if let Some(Some((key, name))) = styles.next() {
+            let mut mixed = false;
+            let same_kind = styles.all(|style| {
+                style.is_some_and(|(other_key, other_name)| {
+                    mixed |= !other_name.eq_ignore_ascii_case(name);
+                    other_key == key
+                })
+            });
+            if same_kind {
+                let label = if mixed { VARIES_LABEL } else { name };
+                self.ribbon.property_style_selection = Some((key, label.to_owned()));
+            }
+        }
         if selected.is_empty() {
             // Creation defaults: prefer the file's saved CECOLOR / CELTYPE /
             // CELWEIGHT (and current_layer_name); fall back to ByLayer when

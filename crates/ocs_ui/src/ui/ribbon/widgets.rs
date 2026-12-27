@@ -430,6 +430,11 @@ pub const LAYER_SEARCH_ID: &str = "LAYER_SEARCH";
 pub(super) const PROP_COLOR_ID: &str = "PROP_COLOR";
 pub(super) const PROP_LINETYPE_ID: &str = "PROP_LINETYPE";
 pub(super) const PROP_LW_ID: &str = "PROP_LW";
+pub(super) const PROP_STYLE_COMBOS: [(&str, StyleKey, &str); 3] = [
+    ("PROP_TEXT_STYLE", StyleKey::TextStyle, "STYLE"),
+    ("PROP_DIM_STYLE", StyleKey::DimStyle, "DIMSTYLE"),
+    ("PROP_MLEADER_STYLE", StyleKey::MLeaderStyle, "MLEADERSTYLE"),
+];
 /// Icons in front of the Properties panel's Color / Linetype / Lineweight
 /// combos.
 const PROP_COLOR_ICON: &[u8] = include_bytes!("../../../../../assets/icons/color_palette.svg");
@@ -440,6 +445,8 @@ const PROP_LW_ICON: &[u8] = include_bytes!("../../../../../assets/icons/attribut
 
 #[derive(Clone, Copy)]
 pub(super) struct StyleContext<'a> {
+    pub property_style_selection: Option<&'a (StyleKey, String)>,
+    pub property_selection_active: bool,
     pub text_style_names: &'a [String],
     pub active_text_style: &'a str,
     pub dim_style_names: &'a [String],
@@ -461,6 +468,15 @@ pub(super) struct StyleContext<'a> {
 }
 
 impl<'a> StyleContext<'a> {
+    pub(super) fn property_style(&self, key: StyleKey) -> Option<&str> {
+        if !self.property_selection_active {
+            return Some(self.active_for(key));
+        }
+        self.property_style_selection
+            .filter(|(selected, _)| *selected == key)
+            .map(|(_, name)| name.as_str())
+    }
+
     pub(super) fn names_for(&self, key: StyleKey) -> &[String] {
         match key {
             StyleKey::TextStyle => self.text_style_names,
@@ -1576,7 +1592,7 @@ fn large_item<'a>(
 
             const PROP_W: f32 = 130.0;
 
-            let prop_row = |label: String, dd_id: &'static str, swatch: Option<Color>| {
+            let prop_row = |label: String, dd_id: &'static str, swatch: Option<Color>, enabled: bool| {
                 let is_open = open_dd.as_deref() == Some(dd_id);
                 let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
                     container(text(""))
@@ -1609,7 +1625,9 @@ fn large_item<'a>(
                     .spacing(4)
                     .align_y(iced::Center),
                 )
-                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(dd_id.to_string())))
+                .on_press_maybe(enabled.then(|| {
+                    Message::Panels(PanelsMsg::ToggleRibbonDropdown(dd_id.to_string()))
+                }))
                 .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 2.0))
                 .padding([0, 8])
                 .height(metrics::COMBO_H)
@@ -1624,13 +1642,15 @@ fn large_item<'a>(
                 crate::ui::color_select::color_display_name(active_color),
                 PROP_COLOR_ID,
                 Some(color_swatch),
+                true,
             );
             let lt_row = prop_row(
                 linetype_display_name(active_linetype),
                 PROP_LINETYPE_ID,
                 None,
+                true,
             );
-            let lw_row = prop_row(LwItem(active_lineweight).to_string(), PROP_LW_ID, None);
+            let lw_row = prop_row(LwItem(active_lineweight).to_string(), PROP_LW_ID, None, true);
 
             // Each combo is led by the icon of the property it sets.
             let labelled =
@@ -1646,15 +1666,38 @@ fn large_item<'a>(
 
             // Top-pinned like every combo panel, so the Color dropdown shares
             // the same baseline as the Layers / style selectors.
-            let combos = container(
-                column![
-                    labelled(PROP_COLOR_ICON, PROP_COLOR_ID, color_row),
-                    labelled(PROP_LINETYPE_ICON, PROP_LINETYPE_ID, lt_row),
-                    labelled(PROP_LW_ICON, PROP_LW_ID, lw_row),
-                ]
-                .spacing(2)
-                .align_x(iced::Left),
-            )
+            let properties = column![
+                labelled(PROP_COLOR_ICON, PROP_COLOR_ID, color_row),
+                labelled(PROP_LINETYPE_ICON, PROP_LINETYPE_ID, lt_row),
+                labelled(PROP_LW_ICON, PROP_LW_ID, lw_row),
+            ]
+            .spacing(2);
+            let styles = column(PROP_STYLE_COMBOS.into_iter().map(|(id, key, command)| {
+                let (icon, title): (&[u8], _) = match key {
+                    StyleKey::TextStyle => (
+                        include_bytes!("../../../../../assets/icons/text_style.svg"),
+                        t!("Text Style"),
+                    ),
+                    StyleKey::DimStyle => (
+                        include_bytes!("../../../../../assets/icons/dim_style.svg"),
+                        t!("Dimension Style"),
+                    ),
+                    StyleKey::MLeaderStyle => (
+                        include_bytes!("../../../../../assets/icons/mleader.svg"),
+                        t!("Multileader Style"),
+                    ),
+                    StyleKey::TableStyle => unreachable!("Properties has no table style combo"),
+                };
+                let style = style_ctx.property_style(key);
+                let combo = prop_row(style.unwrap_or("—").to_owned(), id, None, style.is_some());
+                crate::ui::kit::tooltip(
+                    labelled(icon, id, combo),
+                    tool_tip_text(&title, command),
+                    TipPos::Bottom,
+                )
+            }))
+            .spacing(2);
+            let combos = container(row![properties, styles].spacing(metrics::GAP))
             .height(Fill)
             .align_y(iced::Top)
             .padding(Padding {

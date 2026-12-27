@@ -7388,6 +7388,8 @@ mod chprop_integration_tests {
 #[cfg(test)]
 mod new_object_appearance_tests {
     use super::*;
+    use crate::app::{Message, StyleKind};
+    use crate::ui::ribbon::RibbonMsg;
     use document::types::{Color, LineWeight};
 
     /// The colour, linetype and lineweight of the newest object.
@@ -7455,6 +7457,61 @@ mod new_object_appearance_tests {
                 "{command}"
             );
         }
+    }
+
+    /// The style lists of the Properties group: with nothing selected a pick
+    /// is the drawing's current style, with texts selected it is theirs.
+    #[test]
+    fn a_picked_style_goes_to_the_selection_or_to_new_objects() {
+        use crate::modules::StyleKey;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for (name, handle) in [("Notes", 0x9001), ("Titles", 0x9002)] {
+            app.insert_default_style(StyleKind::Text, name, Handle::new(handle));
+        }
+        let mut handles = Vec::new();
+        for style in ["Notes", "Titles"] {
+            let mut text = document::entities::Text::new();
+            text.value = style.to_string();
+            text.style = style.to_string();
+            handles.push(app.tabs[i].scene.add_entity(EntityType::Text(text)));
+        }
+        let pick = |app: &mut OpenCADStudio, key, name: &str| {
+            let name = name.to_string();
+            let _ = app.update(Message::Ribbon(RibbonMsg::PropertyStyleChanged { key, name }));
+        };
+        let current = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.header.current_text_style_name.clone()
+        };
+        let styles = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            handles
+                .iter()
+                .map(|handle| match document.get_entity(*handle) {
+                    Some(EntityType::Text(text)) => text.style.clone(),
+                    _ => panic!("a text"),
+                })
+                .collect::<Vec<_>>()
+        };
+
+        app.refresh_properties();
+        pick(&mut app, StyleKey::TextStyle, "Titles");
+        assert_eq!(current(&app), "Titles");
+        assert_eq!(styles(&app), ["Notes", "Titles"]);
+
+        for handle in &handles {
+            app.tabs[i].scene.select_entity(*handle, false);
+        }
+        app.refresh_properties();
+        let shown = |app: &OpenCADStudio| app.ribbon.property_style_selection.clone();
+        assert_eq!(shown(&app), Some((StyleKey::TextStyle, VARIES_LABEL.to_string())));
+        // A list for another kind of object changes nothing.
+        pick(&mut app, StyleKey::DimStyle, "Standard");
+        pick(&mut app, StyleKey::TextStyle, "Notes");
+        assert_eq!(styles(&app), ["Notes", "Notes"]);
+        assert_eq!(current(&app), "Titles");
+        assert_eq!(shown(&app), Some((StyleKey::TextStyle, "Notes".to_string())));
     }
 }
 

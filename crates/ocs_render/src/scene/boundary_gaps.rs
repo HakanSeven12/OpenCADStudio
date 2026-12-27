@@ -385,3 +385,7 @@ fn on_ring(line: &Line, ring: &[[f64; 2]]) -> bool {
     let on = |p: [f64; 2]| distance(p, closest(line, p)) <= WELD_TOLERANCE * 4.0;
     (0..ring.len()).any(|k| on(ring[k]) && on(ring[(k + 1) % ring.len()]))
 }
+
+#[cfg(test)]
+#[path = "boundary_gaps_tests.rs"]
+mod tests;

@@ -332,12 +332,16 @@ impl OpenCADStudio {
             StatusBarMsg::ToggleSnapEnabled => {
                 self.snapper.toggle_global();
                 self.sync_vport_display(self.active_tab);
+                let osnap_on = self.snapper.snap_enabled;
+                self.show_toggle_in_drafting_settings(|state| state.osnap_on = osnap_on);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             StatusBarMsg::ToggleSnap3dEnabled => {
                 self.snapper.toggle_snap3d();
                 self.sync_vport_display(self.active_tab);
+                let osnap3d_on = self.snapper.snap3d();
+                self.show_toggle_in_drafting_settings(|state| state.osnap3d_on = osnap3d_on);
                 Task::none()
             }
             StatusBarMsg::ToggleGridSnap => {
@@ -392,6 +396,15 @@ impl OpenCADStudio {
                 // suppressed it (e.g. RECTANG), the toggle is permanent —
                 // don't restore the pre-command state when the command ends.
                 self.drafting_settings.rect_suppressed_ortho = false;
+                let ortho_on = self.drafting_settings.ortho_mode;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.ortho_on = ortho_on;
+                    // Only Ortho on clears Polar: Ortho off keeps a tick not
+                    // applied yet.
+                    if ortho_on {
+                        state.polar_on = false;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleLineweightDisplay => {
@@ -429,10 +442,30 @@ impl OpenCADStudio {
                 if self.prefs.polar {
                     self.drafting_settings.ortho_mode = false;
                 }
+                let polar_on = self.prefs.polar;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.polar_on = polar_on;
+                    if polar_on {
+                        state.ortho_on = false;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleDynInput => {
+                let had_input_type = self.prefs.dyn_mode != 0;
                 self.set_dyn_input(!self.prefs.dyn_input);
+                let dyn_input_on = self.prefs.dyn_input;
+                let (pointer, dimension) = (self.dyn_pointer_input(), self.dyn_dimension_input());
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.dyn_input_on = dyn_input_on;
+                    // From DYNMODE 0 the toggle turns on both input types.
+                    // Unticked in the dialog, they would make OK turn Dynamic
+                    // Input off again.
+                    if !had_input_type {
+                        state.dyn_prefs.pointer = pointer;
+                        state.dyn_prefs.dimension = dimension;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleOTrack => {
@@ -443,12 +476,19 @@ impl OpenCADStudio {
                     self.otrack.otrack_cross = None;
                     self.otrack.otrack_kind = None;
                 }
+                let otrack_on = self.snapper.otrack_enabled;
+                self.show_toggle_in_drafting_settings(|state| state.otrack_on = otrack_on);
                 Task::none()
             }
             StatusBarMsg::SetPolarAngle(deg) => {
                 self.prefs.polar_increment_deg = deg;
                 self.prefs.polar = true;
                 self.drafting_settings.ortho_mode = false;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.polar_increment_deg = deg;
+                    state.polar_on = true;
+                    state.ortho_on = false;
+                });
                 self.status_ui.polar_popup_open = false;
                 Task::none()
             }

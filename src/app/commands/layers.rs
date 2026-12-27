@@ -131,6 +131,55 @@ mod layiso_tests {
         assert!(!after.is_locked());
         assert_eq!(after.transparency, Transparency::from_percent(0.2));
     }
+
+    #[test]
+    fn off_mode_hides_a_dimension_picture_and_uniso_restores_it() {
+        use document::entities::{Dimension, DimensionLinear, Line};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        for name in ["KEEP", "DIM"] {
+            scene.session.document.layers.add(Layer::new(name)).unwrap();
+        }
+        let mut kept = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+        kept.common.layer = "KEEP".into();
+        let kept = scene.add_entity(EntityType::Line(kept));
+
+        let mut picture_line = Line::from_points(Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0));
+        picture_line.common.layer = "DIM".into();
+        scene
+            .define_block_from_owned_entities(
+                vec![EntityType::Line(picture_line)],
+                "DIM_PICTURE",
+                glam::DVec3::ZERO,
+            )
+            .unwrap();
+        let mut dimension = DimensionLinear::new(Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0));
+        dimension.base.block_name = "DIM_PICTURE".into();
+        dimension.base.common.layer = "DIM".into();
+        let dimension = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dimension))));
+        let dimension_drawn = |app: &OpenCADStudio| {
+            app.tabs[i].scene.entity_wires().iter().any(|wire| {
+                crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(dimension)
+                    && !wire.points.is_empty()
+            })
+        };
+        assert!(dimension_drawn(&app));
+
+        app.tabs[i].layiso_mode = LayisoMode::Off;
+        app.tabs[i].scene.select_entity(kept, false);
+        let _ = app.run_command_line("LAYISO");
+        assert!(app.tabs[i].scene.session.document.layers.get("DIM").unwrap().is_off());
+        assert!(!dimension_drawn(&app));
+
+        let _ = app.run_command_line("LAYUNISO");
+        assert!(!app.tabs[i].scene.session.document.layers.get("DIM").unwrap().is_off());
+        assert!(dimension_drawn(&app));
+    }
 }
 
 impl OpenCADStudio {

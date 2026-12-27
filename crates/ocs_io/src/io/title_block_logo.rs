@@ -305,3 +305,122 @@ fn holes_only(outlines: &[Vec<(f64, f64)>]) -> bool {
         })
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn svg(body: &str) -> Vec<u8> {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40">{body}</svg>"#)
+            .into_bytes()
+    }
+
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(w, h, image::Rgb([200, 20, 20]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    fn outlines(logo: &Logo) -> (usize, usize) {
+        let hatches = logo
+            .entities
+            .iter()
+            .filter(|e| matches!(e, EntityType::Hatch(_)));
+        let lines = logo
+            .entities
+            .iter()
+            .filter(|e| matches!(e, EntityType::LwPolyline(_)));
+        (hatches.count(), lines.count())
+    }
+
+    #[test]
+    fn plain_shapes_become_areas_and_lines_the_right_way_up() {
+        let file = svg(
+            r##"<rect x="10" y="0" width="20" height="10" fill="#c80a0a"/>
+            <g transform="scale(2)"><path d="M0 0 L10 10" stroke="black" stroke-width="1"/></g>"##,
+        );
+        let read = from_bytes("a.SVG", file).unwrap();
+        assert_eq!((read.logo.size, read.note), ((80.0, 40.0), None));
+        assert_eq!(outlines(&read.logo), (1, 1));
+        let EntityType::LwPolyline(line) = &read.logo.entities[1] else {
+            panic!("a line");
+        };
+        assert!((line.constant_width - 2.0).abs() < 1e-5);
+        assert!(!line.is_closed);
+        let ends: Vec<_> = line
+            .vertices
+            .iter()
+            .map(|v| (v.location.x, v.location.y))
+            .collect();
+        assert_eq!(ends, [(0.0, 40.0), (20.0, 20.0)]);
+        let EntityType::Hatch(hatch) = &read.logo.entities[0] else {
+            panic!("an area");
+        };
+        let document::entities::BoundaryEdge::Polyline(edge) = &hatch.paths[0].edges[0] else {
+            panic!("an outline");
+        };
+        let low = edge.vertices.iter().map(|v| v.y).fold(f64::MAX, f64::min);
+        assert_eq!((edge.vertices.len(), low), (4, 30.0));
+    }
+
+    #[test]
+    fn a_circle_keeps_to_its_curve() {
+        let read = from_bytes("a.svg", svg(r#"<circle cx="40" cy="20" r="15"/>"#)).unwrap();
+        let EntityType::Hatch(hatch) = &read.logo.entities[0] else {
+            panic!("an area");
+        };
+        let document::entities::BoundaryEdge::Polyline(edge) = &hatch.paths[0].edges[0] else {
+            panic!("an outline");
+        };
+        let points = &edge.vertices;
+        for (a, b) in points.iter().zip(points.iter().skip(1)) {
+            let middle = ((a.x + b.x) / 2.0 - 40.0).hypot((a.y + b.y) / 2.0 - 20.0);
+            assert!((middle - 15.0).abs() < 0.17, "{middle}");
+        }
+    }
+
+    #[test]
+    fn what_lines_cannot_show_becomes_a_picture_with_a_note() {
+        let many: String = (0..6000)
+            .map(|n| format!("L{} {}", n % 80, n % 39))
+            .collect();
+        for body in [
+            r#"<rect width="9" height="9" opacity="0.5"/>"#.to_string(),
+            r#"<rect width="9" height="9" stroke="red" stroke-dasharray="2"/>"#.to_string(),
+            r#"<linearGradient id="g"><stop stop-color="red"/><stop offset="1"/></linearGradient>
+            <rect width="30" height="30" fill="url(#g)"/>"#
+                .to_string(),
+            // One square in another, turned the same way: no hole.
+            r#"<path d="M0 0H30V30H0Z M5 5H20V20H5Z"/>"#.to_string(),
+            format!(r#"<path d="M0 0{many}"/>"#),
+            String::new(),
+        ] {
+            let read = from_bytes("a.svg", svg(&body)).unwrap();
+            assert!(read.note.is_some(), "{}", &body[..body.len().min(80)]);
+            assert!(matches!(read.logo.entities[..], [EntityType::Ole2Frame(_)]));
+            assert_eq!(read.logo.size, (2000.0, 1000.0));
+        }
+        let hole = from_bytes("a.svg", svg(r#"<path d="M0 0H30V30H0Z M5 5V20H20V5Z"/>"#));
+        assert_eq!(outlines(&hole.unwrap().logo), (1, 0));
+    }
+
+    #[test]
+    fn a_picture_keeps_its_size_and_a_bad_file_says_why() {
+        let read = from_bytes("a.png", png(30, 10)).unwrap();
+        assert_eq!((read.logo.size, read.note), ((30.0, 10.0), None));
+        assert!(from_bytes("a.png", b"no picture".to_vec()).is_err());
+        assert!(from_bytes("a.svg", b"no picture".to_vec()).is_err());
+        assert!(from_bytes("a.png", png(8001, 1)).is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Büro logo.png");
+        assert!(read_error(&path).contains("Büro logo.png"));
+        std::fs::write(&path, png(4, 4)).unwrap();
+        assert!(super::read(&path).is_ok());
+    }
+
+    fn read_error(path: &Path) -> String {
+        super::read(path).unwrap_err()
+    }
+}

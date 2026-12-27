@@ -360,3 +360,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["TITLEBLOCKMANAGE"],
     open_sheets
 ));
+
+#[cfg(test)]
+#[path = "title_block_window_tests.rs"]
+mod tests;

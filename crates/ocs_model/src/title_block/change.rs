@@ -249,3 +249,199 @@ pub fn add_revision(values: &Values, rows: u8, revision: &[String; 4]) -> Vec<(S
 }
 
 const _: () = assert!(REVISION_COLUMNS.len() == 4);
+
+#[cfg(test)]
+mod tests {
+    use super::super::layout::layout;
+    use super::super::{Content, Design, Field, Sheet, Style};
+    use super::*;
+    use crate::catalog::paper_catalog::{catalog, Orientation};
+
+    fn design() -> Design {
+        let sheet = Sheet::new(&catalog()[0], Orientation::Landscape);
+        Design::start("a".into(), sheet, Style::BottomStrip)
+    }
+
+    fn field<'a>(design: &'a mut Design, tag: &str) -> (u32, &'a mut Field) {
+        let id = design
+            .cells()
+            .iter()
+            .find(|cell| matches!(&cell.content, Content::Field(own) if own.tag == tag))
+            .unwrap()
+            .id;
+        match &mut design.cell_mut(id).unwrap().content {
+            Content::Field(field) => (id, field),
+            _ => unreachable!(),
+        }
+    }
+
+    fn values(pairs: &[(&str, &str)]) -> Values {
+        pairs
+            .iter()
+            .map(|(tag, value)| (tag.to_string(), value.to_string()))
+            .collect()
+    }
+
+    fn change_of(old: &Design, new: &Design) -> Change {
+        change(&layout(old).unwrap(), &layout(new).unwrap())
+    }
+
+    #[test]
+    fn values_follow_cells_that_change_names() {
+        let old = design();
+        let mut new = old.clone();
+        field(&mut new, "DRAWN").1.tag = "SWAP".into();
+        field(&mut new, "CHECKED").1.tag = "DRAWN".into();
+        field(&mut new, "SWAP").1.tag = "CHECKED".into();
+        let change = change_of(&old, &new);
+        assert_eq!(change.lost, []);
+        let moved = change.follow(&values(&[
+            ("DRAWN", "a"),
+            ("CHECKED", "b"),
+            ("REV1_NO", "1"),
+        ]));
+        assert_eq!(
+            moved,
+            values(&[("DRAWN", "b"), ("CHECKED", "a"), ("REV1_NO", "1")])
+        );
+    }
+
+    #[test]
+    fn a_new_cell_with_the_old_name_takes_the_value_but_not_from_a_renamed_one() {
+        let old = design();
+        let mut new = old.clone();
+        let (id, own) = field(&mut new, "DRAWN");
+        let own = own.clone();
+        new.cell_mut(id).unwrap().content = Content::Empty;
+        let empty = new.add_cell(id).unwrap();
+        new.remove_cell(id);
+        new.cell_mut(empty).unwrap().content = Content::Field(own);
+        let on_sheet = values(&[("DRAWN", "a"), ("CHECKED", "b")]);
+        assert_eq!(change_of(&old, &new).follow(&on_sheet), on_sheet);
+
+        let mut new = old.clone();
+        let (id, _) = field(&mut new, "DRAWN");
+        new.remove_cell(id);
+        field(&mut new, "CHECKED").1.tag = "DRAWN".into();
+        let change = change_of(&old, &new);
+        assert_eq!(change.follow(&on_sheet), values(&[("DRAWN", "b")]));
+        let sheets = [
+            ("A1".to_string(), on_sheet),
+            ("A2".to_string(), values(&[("DRAWN", " ")])),
+        ];
+        let lost = change.loses(&sheets);
+        assert_eq!(lost.len(), 1);
+        assert_eq!((lost[0].0, lost[0].2), ("A1", "a"));
+    }
+
+    #[test]
+    fn fewer_lines_and_rows_lose_only_what_was_typed_there() {
+        let old = design();
+        let mut new = old.clone();
+        field(&mut new, "TITLE").1.lines = 1;
+        for id in new.cells().iter().map(|cell| cell.id).collect::<Vec<_>>() {
+            if let Content::Revisions { rows, .. } = &mut new.cell_mut(id).unwrap().content {
+                *rows = 2;
+            }
+        }
+        let change = change_of(&old, &new);
+        let on_sheet = values(&[("TITLE_1", "x"), ("TITLE_2", "y"), ("REV3_BY", "z")]);
+        assert_eq!(change.follow(&on_sheet), values(&[("TITLE", "x")]));
+        let mut lost: Vec<&str> = change.lost.iter().map(|lost| lost.tag.as_str()).collect();
+        lost.sort_unstable();
+        assert_eq!(
+            lost,
+            ["REV3_BY", "REV3_DATE", "REV3_NO", "REV3_TEXT", "TITLE_2"]
+        );
+    }
+
+    #[test]
+    fn a_value_that_becomes_shared_offers_each_different_one() {
+        let old = design();
+        let mut new = old.clone();
+        field(&mut new, "CHECKED").1.source = Source::Shared("Checker".into());
+        let change = change_of(&old, &new);
+        let sheets = ["b", "", "c", "b"].map(|own| (own.to_string(), values(&[("CHECKED", own)])));
+        let joins = change.joins(&sheets, |_| "");
+        assert_eq!(joins.len(), 1);
+        assert_eq!(joins[0].values, ["b", "c"]);
+        assert_eq!(change.joins(&sheets, |_| "a")[0].values, ["a", "b", "c"]);
+        // One that was shared before has nothing to choose.
+        assert_eq!(change_of(&new, &new).joins(&sheets, |_| ""), []);
+    }
+
+    #[test]
+    fn a_revision_goes_over_the_newest_and_pushes_the_oldest_out() {
+        let new = |no: &str| [no, "2026-01-01", "text", "TH"].map(String::from);
+        let mut on_sheet = Values::new();
+        for (no, full) in [("A", false), ("B", false), ("C", true), ("D", true)] {
+            on_sheet.extend(add_revision(&on_sheet, 3, &new(no)));
+            assert_eq!(revisions_full(&on_sheet, 3), full, "{no}");
+        }
+        let numbers = [1, 2, 3].map(|row| on_sheet[&revision_tag(row, 0)].clone());
+        assert_eq!(numbers, ["B", "C", "D"]);
+        assert_eq!(on_sheet["REV3_BY"], "TH");
+        // A row someone emptied by hand is filled up.
+        on_sheet.extend((0..4).map(|column| (revision_tag(1, column), String::new())));
+        on_sheet.extend(add_revision(&on_sheet, 3, &new("E")));
+        let numbers = [1, 2, 3].map(|row| on_sheet[&revision_tag(row, 0)].clone());
+        assert_eq!(numbers, ["C", "D", "E"]);
+        assert!(add_revision(&on_sheet, 0, &new("F")).is_empty());
+        assert!(!revisions_full(&on_sheet, 0));
+    }
+
+    #[test]
+    fn a_title_block_of_someone_else_takes_values_by_name_only() {
+        let old = design();
+        let mut new = old.clone();
+        // The same cells have other values there.
+        field(&mut new, "DRAWN").1.tag = "SWAP".into();
+        field(&mut new, "CHECKED").1.tag = "DRAWN".into();
+        let found = replaced(&layout(&old).unwrap(), &layout(&new).unwrap());
+        let on_sheet = values(&[("DRAWN", "a"), ("CHECKED", "b"), ("REV1_NO", "1")]);
+        assert_eq!(
+            found.follow(&on_sheet),
+            values(&[("DRAWN", "a"), ("REV1_NO", "1")])
+        );
+        let sheets = [("S".to_string(), on_sheet)];
+        let lost: Vec<&str> = found.loses(&sheets).iter().map(|own| own.2).collect();
+        assert_eq!(lost, ["b"]);
+    }
+
+    #[test]
+    fn another_title_block_keeps_the_newest_revisions_and_tells_what_goes() {
+        let old = design();
+        let mut new = old.clone();
+        field(&mut new, "TITLE").1.lines = 1;
+        field(&mut new, "DRAWN").1.source = Source::Shared("Author".into());
+        for id in new.cells().iter().map(|cell| cell.id).collect::<Vec<_>>() {
+            if let Content::Revisions { rows, .. } = &mut new.cell_mut(id).unwrap().content {
+                *rows = 2;
+            }
+        }
+        let on_sheet = values(&[
+            ("TITLE_1", "x"),
+            ("DRAWN", "TH"),
+            ("CHECKED", "KM"),
+            ("PROJECT", "Bridge"),
+            ("REV1_NO", "A"),
+            ("REV1_BY", "TH"),
+            ("REV2_NO", "B"),
+            ("REV3_NO", "C"),
+        ]);
+        let (old, new) = (layout(&old).unwrap(), layout(&new).unwrap());
+        let (kept, gone) = carry(&old, &new, &on_sheet);
+        let kept: Vec<(&str, &str)> = kept
+            .iter()
+            .filter(|(_, text)| !text.is_empty())
+            .map(|(tag, text)| (tag.as_str(), text.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [("CHECKED", "KM"), ("REV1_NO", "B"), ("REV2_NO", "C")]
+        );
+        let mut gone: Vec<&str> = gone.iter().map(|(_, text)| text.as_str()).collect();
+        gone.sort_unstable();
+        assert_eq!(gone, ["A, TH", "TH", "x"]);
+    }
+}

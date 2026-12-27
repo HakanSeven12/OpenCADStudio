@@ -360,3 +360,105 @@ impl canvas::Program<Message> for Preview<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use canvas::Program as _;
+    use ocs_model::catalog::paper_catalog::{catalog, Orientation};
+    use ocs_model::title_block::{Sheet, Style};
+
+    const BOUNDS: Rectangle = Rectangle {
+        x: 40.0,
+        y: 30.0,
+        width: 800.0,
+        height: 300.0,
+    };
+
+    fn design() -> Design {
+        let sheet = Sheet::new(&catalog()[0], Orientation::Landscape);
+        Design::start("a".into(), sheet, Style::BottomStrip)
+    }
+
+    fn preview(design: &Design, selected: Option<u32>) -> Preview<'_> {
+        Preview {
+            design,
+            picture: None,
+            has_logo: false,
+            selected,
+            problem: None,
+            near: true,
+            values: None,
+        }
+    }
+
+    fn middle(preview: &Preview, id: u32) -> Point {
+        let cells = preview.cells();
+        let rect = cells.iter().find(|(own, _)| *own == id).unwrap().1;
+        let own = preview.placed(BOUNDS.size()).rect(rect).center();
+        Point::new(BOUNDS.x + own.x, BOUNDS.y + own.y)
+    }
+
+    fn send(
+        preview: &Preview,
+        press: &mut Press,
+        event: mouse::Event,
+        at: Point,
+    ) -> Option<Message> {
+        let cursor = mouse::Cursor::Available(at);
+        let event = canvas::Event::Mouse(event);
+        let action = preview.update(press, &event, BOUNDS, cursor)?;
+        action.into_inner().0
+    }
+
+    const DOWN: mouse::Event = mouse::Event::ButtonPressed(mouse::Button::Left);
+    const UP: mouse::Event = mouse::Event::ButtonReleased(mouse::Button::Left);
+
+    fn drag(preview: &Preview, from: Point, to: Point) -> (Option<Message>, Option<Message>) {
+        let mut press = Press::default();
+        let first = send(preview, &mut press, DOWN, from);
+        send(
+            preview,
+            &mut press,
+            mouse::Event::CursorMoved { position: to },
+            to,
+        );
+        (first, send(preview, &mut press, UP, to))
+    }
+
+    #[test]
+    fn a_drag_onto_another_cell_swaps_the_two() {
+        let design = design();
+        let preview = preview(&design, Some(1));
+        let (a, b) = (middle(&preview, 2), middle(&preview, 4));
+        let (first, last) = drag(&preview, a, b);
+        assert!(matches!(
+            first,
+            Some(Message::TitleBlock(TitleBlockMsg::Select(2)))
+        ));
+        assert!(matches!(
+            last,
+            Some(Message::TitleBlock(TitleBlockMsg::Swap(2, 4)))
+        ));
+    }
+
+    #[test]
+    fn a_click_with_a_shaky_hand_or_a_drop_outside_moves_nothing() {
+        let design = design();
+        let preview = preview(&design, Some(1));
+        let a = middle(&preview, 2);
+        assert!(drag(&preview, a, a + iced::Vector::new(2.0, 2.0))
+            .1
+            .is_none());
+        assert!(drag(&preview, a, Point::new(0.0, 0.0)).1.is_none());
+        assert!(drag(&preview, Point::new(0.0, 0.0), a).0.is_none());
+    }
+
+    #[test]
+    fn a_picture_only_takes_no_click() {
+        let design = design();
+        let preview = preview(&design, None);
+        let a = middle(&preview, 2);
+        assert!(drag(&preview, a, a).0.is_none());
+    }
+}

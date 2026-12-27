@@ -15,6 +15,8 @@ pub mod change;
 pub mod edit;
 pub mod layout;
 pub mod store;
+#[cfg(test)]
+mod tests;
 
 /// The form of the stored design. A higher one is from a newer program.
 pub const VERSION: u32 = 1;

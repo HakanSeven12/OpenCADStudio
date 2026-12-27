@@ -273,3 +273,27 @@ pub(super) fn check<'a>(
         .width(Length::Fill)
         .into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_works_for_a_block_and_for_a_file_on_every_system() {
+        for name in ["Title A1", "Büro-Rahmen_2", "COMPANY", "v1.2"] {
+            assert_eq!(name_problem(name), None, "{name}");
+        }
+        for name in [
+            "", "  ", "a/b", "a:b", "con", "LPT1.x", ".hidden", "end.", "a*",
+        ] {
+            assert!(name_problem(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_free_name_counts_up() {
+        let taken = ["title".to_string(), "Title 2".to_string()];
+        assert_eq!(Drawing::free_name("Title", &taken), "Title 3");
+        assert_eq!(Drawing::free_name("Other", &taken), "Other");
+    }
+}

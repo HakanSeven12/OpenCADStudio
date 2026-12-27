@@ -77,6 +77,8 @@
 
 use super::{Message, OpenCADStudio};
 use crate::command::{CmdResult, SelectionEntity, StepInput};
+use crate::entities::multileader_plane::{coordinates_of, dvec, vector};
+use crate::entities::transform::WorkingPlane;
 use document::Handle;
 use iced::Task;
 
@@ -3206,40 +3208,47 @@ struct MLeaderAlign {
 
 /// Where a multileader's content meets its leader: the end of its first
 /// landing, drawn or not, else the stored content base point.
-fn mleader_base(ml: &document::entities::MultiLeader) -> glam::DVec2 {
+fn mleader_base(ml: &document::entities::MultiLeader) -> document::types::Vector3 {
     use crate::entities::multileader::{landing_end, meets_top_or_bottom};
     match ml.context.leader_roots.first() {
-        Some(root) if meets_top_or_bottom(ml) => {
-            glam::DVec2::new(root.connection_point.x, root.connection_point.y)
-        }
-        Some(root) => landing_end(ml, root, 1.0).into(),
-        None => {
-            let base = ml.context.content_base_point;
-            glam::DVec2::new(base.x, base.y)
-        }
+        Some(root) if meets_top_or_bottom(ml) => root.connection_point,
+        Some(root) => landing_end(ml, root, 1.0),
+        None => ml.context.content_base_point,
     }
 }
 
-/// Move a multileader's content (and the landings that hold it) by `shift`;
-/// the arrowheads stay where they point.
-fn shift_mleader_content(ml: &mut document::entities::MultiLeader, shift: glam::DVec2) {
+/// A place of the drawing seen from the front of `plane`.
+fn seen_in(plane: WorkingPlane, at: document::types::Vector3) -> glam::DVec2 {
+    plane.to_local(dvec(at)).truncate()
+}
+
+/// Move a multileader's content (and the landings that hold it) by `shift` along
+/// `plane`; the arrowheads stay where they point.
+fn shift_mleader_content(
+    ml: &mut document::entities::MultiLeader,
+    plane: WorkingPlane,
+    shift: glam::DVec2,
+) {
+    let shift = vector(plane.vector_to_world(shift.extend(0.0)));
     let ctx = &mut ml.context;
     for point in [
         &mut ctx.content_base_point,
         &mut ctx.text_location,
         &mut ctx.block_content_location,
     ] {
-        point.x += shift.x;
-        point.y += shift.y;
+        *point = *point + shift;
     }
     for root in &mut ctx.leader_roots {
-        root.connection_point.x += shift.x;
-        root.connection_point.y += shift.y;
+        root.connection_point = root.connection_point + shift;
     }
 }
 
-/// Size of a multileader's content measured along `dir`.
-fn mleader_extent_along(ml: &document::entities::MultiLeader, dir: glam::DVec2) -> f64 {
+/// Size of a multileader's content measured along `dir` of `plane`.
+fn mleader_extent_along(
+    ml: &document::entities::MultiLeader,
+    plane: WorkingPlane,
+    dir: glam::DVec2,
+) -> f64 {
     let ctx = &ml.context;
     let height = match ml.content_type {
         document::entities::LeaderContentType::MText => {
@@ -3254,7 +3263,7 @@ fn mleader_extent_along(ml: &document::entities::MultiLeader, dir: glam::DVec2) 
         _ => ctx.block_content_scale.y.abs().max(1.0e-9),
     };
     let width = ctx.text_width.max(0.0);
-    let td = &ctx.text_direction;
+    let td = plane.vector_to_local(dvec(ctx.text_direction));
     let (ux, uy) = {
         let l = (td.x * td.x + td.y * td.y).sqrt();
         if l > 1.0e-9 {
@@ -3277,18 +3286,23 @@ fn apply_mleader_align(
             Some(document::EntityType::MultiLeader(ml)) => Some((**ml).clone()),
             _ => None,
         };
+    // They are lined up as the plane of the one they go by is seen.
+    let first = request.reference.or(handles.first().copied());
+    let first = first.and_then(|h| leader(scene, h));
+    let plane = first.map_or(Default::default(), |ml| coordinates_of(&ml));
+    let seen = |at| seen_in(plane, at);
+    let (from, to) = (seen(vector(request.from)), seen(vector(request.to)));
     let mut moves: Vec<(document::Handle, glam::DVec2)> = Vec::new();
     match request.mode {
         Mode::Distribute => {
-            let a = glam::DVec2::new(request.from.x, request.from.y);
-            let b = glam::DVec2::new(request.to.x, request.to.y);
+            let (a, b) = (from, to);
             let span = b - a;
             if span.length_squared() <= 1.0e-18 {
                 return false;
             }
             let mut order: Vec<(f64, document::Handle, glam::DVec2)> = handles
                 .iter()
-                .filter_map(|&h| leader(scene, h).map(|ml| (h, mleader_base(&ml))))
+                .filter_map(|&h| leader(scene, h).map(|ml| (h, seen(mleader_base(&ml)))))
                 .map(|(h, base)| ((base - a).dot(span), h, base))
                 .collect();
             order.sort_by(|x, y| x.0.total_cmp(&y.0));
@@ -3307,7 +3321,7 @@ fn apply_mleader_align(
                 let line = root.lines.first()?;
                 let start = *line.points.last()?;
                 let end = crate::entities::multileader::leader_end(ml, root, 1.0);
-                Some((glam::DVec2::new(start.x, start.y), glam::DVec2::from(end)))
+                Some((seen(start), seen(end)))
             };
             let Some((ra, rb)) = segment(&reference) else {
                 return false;
@@ -3329,9 +3343,8 @@ fn apply_mleader_align(
             let Some(reference) = request.reference.and_then(|h| leader(scene, h)) else {
                 return false;
             };
-            let origin = mleader_base(&reference);
-            let Some(dir) = (glam::DVec2::new(request.to.x, request.to.y) - origin).try_normalize()
-            else {
+            let origin = seen(mleader_base(&reference));
+            let Some(dir) = (to - origin).try_normalize() else {
                 return false;
             };
             let mut along: Vec<(f64, document::Handle, glam::DVec2, f64)> = handles
@@ -3339,12 +3352,12 @@ fn apply_mleader_align(
                 .filter(|&&h| Some(h) != request.reference)
                 .filter_map(|&h| leader(scene, h).map(|ml| (h, ml)))
                 .map(|(h, ml)| {
-                    let base = mleader_base(&ml);
+                    let base = seen(mleader_base(&ml));
                     (
                         (base - origin).dot(dir),
                         h,
                         base,
-                        mleader_extent_along(&ml, dir),
+                        mleader_extent_along(&ml, plane, dir),
                     )
                 })
                 .collect();
@@ -3354,7 +3367,7 @@ fn apply_mleader_align(
                 }
             } else {
                 along.sort_by(|x, y| x.0.total_cmp(&y.0));
-                let reference_extent = mleader_extent_along(&reference, dir);
+                let reference_extent = mleader_extent_along(&reference, plane, dir);
                 // Ahead of the reference, then behind it, each content one
                 // spacing clear of the one before.
                 let mut position = 0.0;
@@ -3378,7 +3391,7 @@ fn apply_mleader_align(
             continue;
         }
         if let Some(document::EntityType::MultiLeader(ml)) = scene.session.document.get_entity_mut(handle) {
-            shift_mleader_content(ml, shift);
+            shift_mleader_content(ml, plane, shift);
             changed.push((handle, crate::scene::ChangeKind::Modified));
         }
     }
@@ -3423,14 +3436,16 @@ fn apply_mleader_collect(
         return false;
     }
     let leader_source = *handles.last().unwrap_or(&sizes[0].0);
-    let arrow_lines = match scene.session.document.get_entity(leader_source) {
-        Some(document::EntityType::MultiLeader(ml)) => ml
-            .context
-            .leader_roots
-            .first()
-            .map(|root| (root.lines.clone(), root.direction, root.landing_distance)),
-        _ => None,
+    let (arrow_lines, plane) = match scene.session.document.get_entity(leader_source) {
+        Some(document::EntityType::MultiLeader(ml)) => {
+            let root = ml.context.leader_roots.first();
+            let lines = root.map(|r| (r.lines.clone(), r.direction, r.landing_distance));
+            (lines, coordinates_of(ml))
+        }
+        _ => (None, Default::default()),
     };
+    // They stand in the plane of the one that lends its leader.
+    let point = plane.to_local(point);
     // Content centres, from the picked point.
     let mut centres = Vec::new();
     let (mut x, mut y, mut row_height) = (point.x, point.y, 0.0f64);
@@ -3472,24 +3487,21 @@ fn apply_mleader_collect(
         else {
             continue;
         };
-        let old = ml.context.block_content_location;
-        let shift = glam::DVec2::new(centre.x - old.x, centre.y - old.y);
-        shift_mleader_content(ml, shift);
+        let shift = *centre - seen_in(plane, ml.context.block_content_location);
+        shift_mleader_content(ml, plane, shift);
         if index == carrier {
             if let Some((lines, direction, landing)) = arrow_lines.clone() {
-                let d = glam::DVec2::new(direction.x, direction.y)
+                let d = plane
+                    .vector_to_local(dvec(direction))
+                    .truncate()
                     .try_normalize()
                     .unwrap_or(glam::DVec2::X);
-                let base = glam::DVec2::new(
-                    ml.context.content_base_point.x,
-                    ml.context.content_base_point.y,
-                );
-                let connection = base - d * landing;
+                let connection = seen_in(plane, ml.context.content_base_point) - d * landing;
                 ml.context.leader_roots.truncate(1);
                 if let Some(root) = ml.context.leader_roots.first_mut() {
                     root.lines = lines;
-                    root.connection_point.x = connection.x;
-                    root.connection_point.y = connection.y;
+                    let off = plane.to_local(dvec(root.connection_point)).z;
+                    root.connection_point = vector(plane.to_world(connection.extend(off)));
                 }
             }
         } else {

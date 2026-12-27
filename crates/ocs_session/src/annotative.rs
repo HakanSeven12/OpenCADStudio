@@ -1552,6 +1552,15 @@ pub fn apply_mleader_style(
     entity: &mut document::entities::MultiLeader,
     style: &document::objects::MultiLeaderStyle,
 ) {
+    crate::entities::multileader_plane::change_content(entity, |entity| {
+        take_mleader_style(entity, style);
+    });
+}
+
+fn take_mleader_style(
+    entity: &mut document::entities::MultiLeader,
+    style: &document::objects::MultiLeaderStyle,
+) {
     use document::entities::MultiLeaderPropertyOverrideFlags as F;
 
     let flags = entity.property_override_flags;

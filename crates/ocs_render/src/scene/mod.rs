@@ -220,6 +220,8 @@ mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
 #[cfg(test)]
+mod model_view_plot_tests;
+#[cfg(test)]
 mod viewport_fill_colour_tests;
 #[cfg(test)]
 mod viewport_solid_plot_tests;
@@ -8904,6 +8906,17 @@ impl Scene {
         render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
+        self.plot_wire_groups_seen(render_mode_override, skip, None)
+    }
+
+    /// [`Self::plot_wire_groups_skipping`], the Model tab laid flat as the camera `tab`
+    /// shows it. Without one it stays in the drawing's coordinates, seen from above.
+    pub fn plot_wire_groups_seen(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        skip: &[Handle],
+        tab: Option<&view::camera::Camera>,
+    ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
         let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
@@ -8920,17 +8933,20 @@ impl Scene {
             }
         };
         if self.session.current_layout == "Model" {
-            let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
-                    .into_owned();
-            // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
-            wires.extend(self.mesh_plot_wires(
-                &self.meshes_arc(),
-                [0.0, 0.0, 1.0],
-                None,
-                Some(mode),
-            ));
+            let mut wires = match tab {
+                Some(camera) => self.tab_view_wires(camera, Some(mode)),
+                // A plan, so solids show their top view.
+                None => {
+                    let wires = self.entity_wires_arc().all();
+                    let mut wires =
+                        crate::scene::model::instance_model::expand_stubs(&wires).into_owned();
+                    let meshes = self.meshes_arc();
+                    wires.extend(self.mesh_plot_wires(&meshes, [0.0, 0.0, 1.0], None, Some(mode)));
+                    project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
+                    wires
+                }
+            };
             apply_mode(&mut wires, mode);
             view::render::resolve_rules_for_bg(&mut wires, self.current_bg());
             // On screen the wire shader multiplies dash patterns by this ratio;

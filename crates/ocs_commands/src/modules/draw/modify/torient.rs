@@ -51,9 +51,10 @@ impl TorientCommand {
                     changed = true;
                 }
                 EntityType::MText(mtext) => {
-                    let angle = new_angle_rad
-                        .unwrap_or_else(|| most_readable_angle(mtext.rotation, self.view_twist));
-                    mtext.rotation = angle;
+                    crate::entities::mtext_plane::on_the_level(mtext, |mtext| {
+                        mtext.rotation = new_angle_rad
+                            .unwrap_or_else(|| most_readable_angle(mtext.rotation, self.view_twist));
+                    });
                     changed = true;
                 }
                 EntityType::AttributeDefinition(attdef) => {

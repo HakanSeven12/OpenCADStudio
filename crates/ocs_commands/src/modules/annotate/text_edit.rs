@@ -15,7 +15,10 @@ use document::{Document, EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::entities::mtext_plane::{leveled, on_the_level};
+use crate::entities::multileader_plane::{dvec, vector};
 use crate::entities::single_line::PlacedLine;
+use crate::entities::transform::WorkingPlane;
 
 // ── Justification codes ────────────────────────────────────────────────────
 
@@ -236,7 +239,7 @@ pub fn is_text(entity: &EntityType) -> bool {
 
 // ── The box a text occupies ────────────────────────────────────────────────
 
-/// The box of a TEXT or an MTEXT.
+/// The box of a TEXT or an MTEXT, in its object coordinates.
 pub enum TextFrame {
     /// A TEXT: the points its justifications go by.
     Line(PlacedLine),
@@ -258,6 +261,8 @@ impl TextFrame {
                 crate::entities::text::text_run_placement_at_scale(t, doc, 1.0),
             )),
             EntityType::MText(m) => {
+                let level = leveled(m);
+                let m = level.as_ref().map_or(&**m, |(level, _)| level);
                 let [left, bottom, right, top] =
                     crate::entities::mtext::layout_of(m, doc, false).block.map(f64::from);
                 Some(Self::Block {
@@ -273,8 +278,8 @@ impl TextFrame {
         }
     }
 
-    /// The point justification `j` puts on this box, in the drawing. Align and
-    /// Fit go by the far end of a TEXT's baseline.
+    /// The point justification `j` puts on this box. Align and Fit go by the far
+    /// end of a TEXT's baseline.
     pub fn anchor(&self, j: Justify) -> [f64; 2] {
         match *self {
             Self::Line(ref line) => {
@@ -359,14 +364,14 @@ pub fn justified(entity: &EntityType, doc: &Document, j: Justify) -> Option<Enti
             t.insertion_point = v3(frame.anchor(Justify::Left), z);
             t.alignment_point = (j != Justify::Left).then(|| v3(frame.anchor(j), z));
         }
-        EntityType::MText(m) => {
+        EntityType::MText(m) => on_the_level(m, |m| {
             let attachment = j.attachment();
             m.insertion_point = v3(
                 frame.anchor(Justify::of_attachment(attachment)),
                 m.insertion_point.z,
             );
             m.attachment_point = attachment;
-        }
+        }),
         _ => return None,
     }
     Some(out)
@@ -401,28 +406,45 @@ pub fn scaled(
             t.insertion_point = about(t.insertion_point);
             t.alignment_point = t.alignment_point.map(about);
         }
-        EntityType::MText(m) => {
+        EntityType::MText(m) => on_the_level(m, |m| {
             m.height *= factor;
             m.rectangle_width *= factor;
             m.rectangle_height = m.rectangle_height.map(|h| h * factor);
             crate::entities::mtext_columns::scale_columns(&mut m.column_data, factor);
             m.insertion_point = about(m.insertion_point);
-        }
+        }),
         _ => return None,
     }
     Some(out)
 }
 
-/// `entity` moved by `delta`.
+/// Where a point of the box of a text is in the drawing.
+pub fn in_the_drawing(entity: &EntityType, [x, y]: [f64; 2]) -> Option<[f64; 2]> {
+    let (normal, z) = match entity {
+        EntityType::Text(t) => (t.normal, t.insertion_point.z),
+        EntityType::MText(m) => {
+            let level = leveled(m).map(|(level, _)| level.insertion_point);
+            (m.normal, level.unwrap_or(m.insertion_point).z)
+        }
+        _ => return None,
+    };
+    let at = WorkingPlane::of_normal(dvec(normal)).to_world(DVec3::new(x, y, z));
+    Some([at.x, at.y])
+}
+
+/// `entity` moved by `delta` across the drawing.
 pub fn moved(entity: &EntityType, delta: [f64; 2]) -> Option<EntityType> {
-    let shift = |p: Vector3| Vector3::new(p.x + delta[0], p.y + delta[1], p.z);
+    let delta = DVec3::new(delta[0], delta[1], 0.0);
     let mut out = entity.clone();
     match &mut out {
         EntityType::Text(t) => {
+            // A TEXT stores its points in its object coordinates.
+            let delta = WorkingPlane::of_normal(dvec(t.normal)).vector_to_local(delta);
+            let shift = |p: Vector3| vector(dvec(p) + delta);
             t.insertion_point = shift(t.insertion_point);
             t.alignment_point = t.alignment_point.map(shift);
         }
-        EntityType::MText(m) => m.insertion_point = shift(m.insertion_point),
+        EntityType::MText(m) => m.insertion_point = vector(dvec(m.insertion_point) + delta),
         _ => return None,
     }
     Some(out)
@@ -1457,6 +1479,58 @@ mod paragraph_tests {
                     assert!(off < 1e-4, "{value} {j:?}: {a:?} went to {b:?}");
                 }
             }
+        }
+    }
+
+    /// TEXTALIGN goes by the drawing, whichever way a text is read: its anchor comes
+    /// to the point it is sent to. One seen from behind went to the other side.
+    #[test]
+    fn a_text_is_moved_across_the_drawing() {
+        let document = Document::new();
+        let mut line = document::entities::Text::with_value("AB", Vector3::new(5.0, 7.0, 0.0));
+        line.height = 2.0;
+        let lines = MText::with_value("AB\\PC", Vector3::new(5.0, 7.0, 0.0));
+        let behind = WorkingPlane::new(DVec3::new(300.0, 0.0, 2.0), DVec3::NEG_X, DVec3::Y);
+        let wall = WorkingPlane::new(DVec3::new(3.0, 4.0, 5.0), DVec3::NEG_Y, DVec3::Z);
+        for plane in [WorkingPlane::default(), behind, wall] {
+            for text in [EntityType::Text(line.clone()), EntityType::MText(Box::new(lines.clone()))] {
+                let text = plane.place_entity(text);
+                let anchor = |text: &EntityType| {
+                    let frame = TextFrame::of(text, &document).unwrap();
+                    in_the_drawing(text, frame.anchor(Justify::TL)).unwrap()
+                };
+                let from = anchor(&text);
+                let to = anchor(&moved(&text, [250.0 - from[0], 40.0 - from[1]]).unwrap());
+                assert!((to[0] - 250.0).hypot(to[1] - 40.0) < 1e-6, "{}: {to:?}", plane.z);
+            }
+        }
+    }
+
+    /// In an elevation it is justified and scaled as on the level.
+    #[test]
+    fn a_paragraph_of_an_elevation_is_edited_in_its_plane() {
+        use crate::entities::mtext_plane::reading_direction;
+        let document = Document::new();
+        let mut m = MText::with_value("AB\\Pgj", Vector3::new(5.0, 7.0, 0.0));
+        (m.height, m.rotation) = (2.0, 0.4);
+        let level = EntityType::MText(Box::new(m));
+        let plane = WorkingPlane::new(DVec3::new(3.0, 4.0, 5.0), DVec3::NEG_Y, DVec3::Z);
+        let edits: [(&str, &dyn Fn(&EntityType) -> Option<EntityType>); 2] = [
+            ("justified", &|text| justified(text, &document, Justify::BR)),
+            ("scaled", &|text| scaled(text, &document, Some(Justify::MC), 1.5)),
+        ];
+        for (name, edit) in edits {
+            let want = plane.place_entity(edit(&level).unwrap());
+            let got = edit(&plane.place_entity(level.clone())).unwrap();
+            let (EntityType::MText(got), EntityType::MText(want)) = (got, want) else {
+                panic!("still a paragraph")
+            };
+            let off = (got.insertion_point - want.insertion_point).length();
+            assert!(off < 1e-5, "{name}: {:?}, not {:?}", got.insertion_point, want.insertion_point);
+            assert!((reading_direction(&got) - reading_direction(&want)).length() < 1e-9, "{name}");
+            assert!((got.normal - want.normal).length() < 1e-9, "{name}");
+            assert_eq!(got.attachment_point, want.attachment_point, "{name}");
+            assert!((got.height - want.height).abs() < 1e-9, "{name}");
         }
     }
 }

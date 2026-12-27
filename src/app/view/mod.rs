@@ -1780,11 +1780,11 @@ bg={bg_ms:.1}ms n={view_count}"
                                 bottom = bottom.min(-(1.0 - vertical) * height);
                                 top = top.max(vertical * height);
                             }
-                            let (sin, cos) = mt.rotation.sin_cos();
+                            let [along, up] = crate::entities::mtext_plane::reading_axes(mt);
                             let base = glam::DVec3::new(mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z);
                             let corners: Vec<_> = [(left, top), (left + width, top), (left + width, bottom), (left, bottom)]
                                 .into_iter().map(|(x,y)| crate::entities::common::square_grip(0,
-                                    base + glam::DVec3::new(x * cos - y * sin, x * sin + y * cos, 0.0))).collect();
+                                    base + along * x + up * y)).collect();
                             let projected: Vec<_> = project(&corners).into_iter().map(|g| g.1).collect();
                             if projected.len() == 4 {
                                 boxes.push(projected);
@@ -4124,8 +4124,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     };
                     let frame = (|| {
                         let origin = project(ed.pos)?;
-                        let mut x = project(ed.pos + glam::DVec3::X)? - origin;
-                        let mut y = project(ed.pos + glam::DVec3::Y)? - origin;
+                        let [mut x, mut y] = [
+                            project(ed.pos + ed.axes[0])? - origin,
+                            project(ed.pos + ed.axes[1])? - origin,
+                        ];
                         if (x.x * y.y - x.y * y.x).abs() < 1e-8 {
                             return None;
                         }

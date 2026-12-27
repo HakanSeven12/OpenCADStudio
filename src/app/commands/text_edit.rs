@@ -3,9 +3,9 @@
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::annotate::text_edit::{
-    align_anchor, align_positions, frame_size, is_text, justified, moved, parse_handles, scaled,
-    text_align_setting, text_height, Justify, JustifyTextCommand, ScaleTextCommand,
-    TextAlignCommand, TextFrame,
+    align_anchor, align_positions, frame_size, in_the_drawing, is_text, justified, moved,
+    parse_handles, scaled, text_align_setting, text_height, Justify, JustifyTextCommand,
+    ScaleTextCommand, TextAlignCommand, TextFrame,
 };
 use crate::modules::draw::select::SelectObjectsCommand;
 use document::{EntityType, Handle};
@@ -220,7 +220,7 @@ impl OpenCADStudio {
             let frame = TextFrame::of(e, doc)?;
             let j = align_anchor(text_align_setting());
             let (w, hgt) = frame_size(&frame);
-            Some((frame.anchor(j), w, hgt))
+            Some((in_the_drawing(e, frame.anchor(j))?, w, hgt))
         };
         // Aligning to a text starts the line at its anchor; that text stays.
         let first = match target {

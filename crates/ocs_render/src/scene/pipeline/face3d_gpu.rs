@@ -320,21 +320,10 @@ impl Face3DGpu {
                 }
             } else {
                 let (fill_color, bg_rule) = super::wire_gpu::bg_rule_of(wire, [r, g, b, a]);
-                // A fill whose triangles span depth is a genuine 3-D surface (an
-                // extruded polyline tube), not a flat coplanar overlay (2-D SOLID,
-                // greek text, dimension background). Keep its real depth so the
-                // fill occludes correctly and its own edge wires — coincident with
-                // the surface — win the depth test and stay visible. A flat overlay
-                // keeps the draw-order bias that layers it in screen order.
-                let (mut zmin, mut zmax) = (f32::INFINITY, f32::NEG_INFINITY);
-                for p in &wire.fill_tris {
-                    zmin = zmin.min(p[2]);
-                    zmax = zmax.max(p[2]);
-                }
-                let depth = if zmax - zmin > 1e-4 {
-                    0.0
-                } else {
+                let depth = if lies_in_one_plane(wire) {
                     depth_of(wire)
+                } else {
+                    0.0
                 };
                 for (i, &position) in wire.fill_tris.iter().enumerate() {
                     verts_2d.push(Face3DVertex {
@@ -364,6 +353,43 @@ impl Face3DGpu {
             block_chunks_2d,
         }
     }
+}
+
+/// Whether the fill of a wire is a flat overlay (2-D SOLID, greek text, the
+/// background of a dimension or a multileader), level or in a plane of its own:
+/// it keeps the draw-order bias that layers it in screen order. A fill whose
+/// triangles do not lie in one plane is a genuine 3-D surface (an extruded
+/// polyline tube). That one keeps its real depth, so the fill occludes correctly
+/// and its own edge wires — coincident with the surface — win the depth test and
+/// stay visible.
+fn lies_in_one_plane(wire: &WireModel) -> bool {
+    let heights = wire.fill_tris.iter().map(|p| p[2]);
+    let (low, high) = heights.fold((f32::INFINITY, f32::NEG_INFINITY), |(low, high), z| {
+        (low.min(z), high.max(z))
+    });
+    if high - low <= 1e-4 {
+        return true;
+    }
+    // Far from the origin the high parts alone are too coarse to tell.
+    let at = |i: usize| {
+        let high = glam::Vec3::from(wire.fill_tris[i]).as_dvec3();
+        let low = wire.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]);
+        high + glam::Vec3::from(low).as_dvec3()
+    };
+    let mut normal = glam::DVec3::ZERO;
+    for triangle in 0..wire.fill_tris.len() / 3 {
+        let [a, b, c] = [0, 1, 2].map(|corner| at(triangle * 3 + corner));
+        let across = (b - a).cross(c - a);
+        if across.length_squared() > normal.length_squared() {
+            normal = across;
+        }
+    }
+    let (from, normal) = (at(0), normal.normalize_or_zero());
+    let corners = (0..wire.fill_tris.len()).map(|i| at(i) - from);
+    let reach = corners.clone().map(|p| p.length()).fold(0.0, f64::max);
+    corners
+        .into_iter()
+        .all(|p| p.dot(normal).abs() <= reach * 1e-4)
 }
 
 fn upload_block_chunks(
@@ -442,12 +468,7 @@ fn upload_block_chunks(
                     instance.translation[2] - base.translation[2],
                 ];
                 let high = delta.map(|value| value as f32);
-                let (mut zmin, mut zmax) = (f32::INFINITY, f32::NEG_INFINITY);
-                for point in &wire.fill_tris {
-                    zmin = zmin.min(point[2]);
-                    zmax = zmax.max(point[2]);
-                }
-                let draw_depth = if is_3d || zmax - zmin > 1e-4 {
+                let draw_depth = if is_3d || !lies_in_one_plane(wire) {
                     0.0
                 } else {
                     super::wire_gpu::wire_draw_depth(wire, depth_map)
@@ -590,4 +611,55 @@ fn upload_chunks(
             vertex_count: c.len() as u32,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::DVec3;
+
+    use super::*;
+    use crate::display::wire_model::{WireExtras, WireGeom};
+
+    /// A wire that fills a parallelogram on each of `sides`, from `from` on.
+    fn filled(from: DVec3, sides: &[[DVec3; 2]]) -> WireModel {
+        let corners = sides.iter().flat_map(|&[x, y]| {
+            let [a, b, c, d] = [from, from + x, from + x + y, from + y];
+            [a, b, c, a, c, d]
+        });
+        let corners: Vec<DVec3> = corners.collect();
+        let high = corners.iter().map(|at| at.as_vec3());
+        let low = corners
+            .iter()
+            .map(|at| (*at - at.as_vec3().as_dvec3()).as_vec3());
+        let extras = WireExtras {
+            fill_tris: high.map(|at| at.to_array()).collect(),
+            fill_tris_low: low.map(|at| at.to_array()).collect(),
+            ..Default::default()
+        };
+        WireModel {
+            geom: std::sync::Arc::new(WireGeom {
+                extras: extras.into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    /// The mask of a label is an overlay in any plane, also far from the origin.
+    /// The walls of an extruded band are a surface.
+    #[test]
+    fn a_fill_in_one_plane_orders_as_an_overlay() {
+        let far = DVec3::new(512_340.17, 7_401_233.29, 85.4);
+        let tilted = [DVec3::new(9.0, -9.0, 0.0), DVec3::new(1.0, 1.0, 2.0)];
+        for from in [DVec3::ZERO, far] {
+            for plane in [[DVec3::X, DVec3::Y], [DVec3::X, DVec3::Z], tilted] {
+                assert!(
+                    lies_in_one_plane(&filled(from, &[plane])),
+                    "{plane:?} at {from}"
+                );
+            }
+            let walls = [[DVec3::X, DVec3::Z], [DVec3::Y, DVec3::Z]];
+            assert!(!lies_in_one_plane(&filled(from, &walls)), "walls at {from}");
+        }
+    }
 }

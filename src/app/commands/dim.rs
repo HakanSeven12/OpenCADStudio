@@ -968,7 +968,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_plotwindow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::view::plot_window::PlotWindowCommand;
     let mut cmd = PlotWindowCommand::new();
-    cmd.twist = app.model_plot_twist();
+    cmd.right = app.model_plot_view().right();
     app.command_line.push_info(&cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(cmd));
     Some(app.finish_dispatch(command_text))

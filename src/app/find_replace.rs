@@ -1264,7 +1264,13 @@ fn match_quads(
     let Some(entity) = doc.get_entity(key.target) else {
         return Vec::new();
     };
+    // The marks lie level: a text in a plane of its own shows selected.
+    let is_level = |normal: &document::types::Vector3| {
+        crate::entities::transform::faces_up(normal)
+    };
     match (key.part, entity) {
+        (FindPart::Text, EntityType::Text(t)) if !is_level(&t.normal) => Vec::new(),
+        (FindPart::Text, EntityType::MText(m)) if !is_level(&m.normal) => Vec::new(),
         (FindPart::Text, EntityType::Text(t)) if key.owner == key.target => {
             let p = crate::entities::text::text_run_placement_at_scale(t, doc, 1.0);
             let visible = resolve_dxf_special_chars(&t.value);

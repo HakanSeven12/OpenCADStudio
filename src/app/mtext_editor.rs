@@ -146,6 +146,9 @@ pub struct MTextEditorState {
     /// multileader's label, so the editor shows it as it shows in the
     /// drawing. Zero for a new text.
     pub(super) opened_rotation: f64,
+    /// The directions in the drawing that angle goes by, along the text's X and
+    /// Y: those of its plane, or of the working plane a new text is written in.
+    pub(super) axes: [DVec3; 2],
     /// Fixed MText box width (drawing units). The text wraps within this —
     /// it is NOT derived from the typed content, so adding characters wraps
     /// to the next line instead of stretching the box into one long line.
@@ -321,6 +324,7 @@ impl MTextEditorState {
             rotation_dirty: false,
             rotation_plane_supported: true,
             opened_rotation: 0.0,
+            axes: [DVec3::X, DVec3::Y],
             // Default box ~20 characters wide; overwritten with the entity's
             // own width when editing an existing MText.
             rect_width: (height * 20.0).max(1.0),
@@ -769,7 +773,10 @@ fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
     state.line_spacing_style = m.line_spacing_style;
-    let degrees = format!("{:.6}", m.rotation.to_degrees());
+    state.opened_rotation = crate::entities::mtext_plane::reading_angle(m);
+    let plane = crate::entities::mtext_plane::own_plane(m).unwrap_or_default();
+    state.axes = [plane.x, plane.y];
+    let degrees = format!("{:.6}", state.opened_rotation.to_degrees());
     state.rotation = degrees
         .trim_end_matches('0')
         .trim_end_matches('.')
@@ -850,11 +857,14 @@ impl super::OpenCADStudio {
                         state.rect_width = ml.context.text_width;
                     }
                     state.opened_rotation = crate::entities::multileader_text::reading_angle(ml);
+                    let plane = crate::entities::multileader_plane::coordinates_of(ml);
+                    state.axes = [plane.x, plane.y];
                     // The box grows from where the label is drawn the way its
                     // attachment point says: a right-attached one lies to its left.
                     let doc = &self.tabs[self.active_tab].scene.session.document;
                     if let Some(text) = crate::entities::multileader_text::LeaderText::stored(ml, doc) {
-                        state.pos = DVec3::from_array(text.placed().insertion);
+                        let placed = text.placed();
+                        state.pos = placed.in_the_drawing([placed.insertion[0], placed.insertion[1]]);
                     }
                     state.attachment = AttachmentPoint::from(ml.context.text_attachment_point as i16);
                 }
@@ -884,11 +894,9 @@ impl super::OpenCADStudio {
         // A rotation typed for a new text turns about the working plane's Z,
         // supported only where that is the drawing's.
         if handle.is_none() && self.tabs[self.active_tab].editing_model_space() {
-            state.rotation_plane_supported = self.tabs[self.active_tab]
-                .ucs_xform()
-                .working_plane()
-                .z
-                .abs_diff_eq(DVec3::Z, 1e-12);
+            let plane = self.tabs[self.active_tab].ucs_xform().working_plane();
+            state.rotation_plane_supported = plane.z.abs_diff_eq(DVec3::Z, 1e-12);
+            state.axes = [plane.x, plane.y];
         }
         // Render the draft instead of the original MTEXT so the original
         // doesn't show through the translucent editor or duplicate its text.

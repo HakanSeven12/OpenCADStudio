@@ -1138,7 +1138,9 @@ impl OpenCADStudio {
                                 if let Some(block_handle) = resolved {
                                     ml.block_content_handle = Some(block_handle);
                                     ml.context.block_content_handle = Some(block_handle);
-                                    ml.context.has_block_contents = true;
+                                    crate::entities::multileader_plane::change_content(ml, |ml| {
+                                        ml.context.has_block_contents = true;
+                                    });
                                     ml.context.block_content_location =
                                         ml.context.content_base_point;
                                     ml.property_override_flags.insert(

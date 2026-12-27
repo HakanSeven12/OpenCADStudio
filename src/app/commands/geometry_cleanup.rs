@@ -1105,7 +1105,18 @@ impl OpenCADStudio {
                 .push_error(&crate::t!("This error cannot be fixed that way."));
             return false;
         };
-        self.push_undo_snapshot(i, "GEOMETRYCLEANUP");
+        self.geometry_cleanup_apply(i, "GEOMETRYCLEANUP", edits);
+        true
+    }
+
+    /// Put the objects of a repair in the drawing, as one undo entry.
+    pub(in crate::app) fn geometry_cleanup_apply(
+        &mut self,
+        i: usize,
+        label: &'static str,
+        edits: Vec<(Handle, EntityType)>,
+    ) {
+        self.push_undo_snapshot(i, label);
         let mut changes = Vec::new();
         for (handle, replacement) in edits {
             if let Some(target) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
@@ -1117,7 +1128,6 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.refresh_selected_grips();
         self.refresh_properties();
-        true
     }
 
     /// The objects that repair `fix` of `finding` changes, each with what

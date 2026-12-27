@@ -313,6 +313,93 @@ pub fn stretched(entity: &EntityType, at_start: bool, to: [f64; 2]) -> Option<En
     Some(result)
 }
 
+/// How much farther than the gap itself a repair may reach: a corner of two
+/// slanted lines is farther from their ends than the ends are from each other.
+const GAP_REACH: f64 = 2.0;
+
+/// The repair of the gap between the loose end of `own` at `from` and the
+/// point `to` of `other`, which can be the same polyline: each object that it
+/// changes, with what it becomes.
+///
+/// Two straight ends go on to their corner, and an end goes on along its own
+/// line or circle to an object ahead. When neither is near, the end moves to
+/// `to`. `None` when `own` has no end there that can move.
+pub fn closed_gap(
+    own: (Handle, &EntityType),
+    from: [f64; 2],
+    other: (Handle, &EntityType),
+    to: [f64; 2],
+) -> Option<Vec<(Handle, EntityType)>> {
+    use ocs_geom::geom2d::cleanup::{end_errors, EndErrorKind, Tolerances};
+    let weld = ocs_geom::geom2d::Tolerance::new(1.0e-6);
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= weld.linear();
+    let end = |entity: &EntityType, at_start: bool| {
+        Some(cleanup_curve(entity)?.point_at(if at_start { 0.0 } else { 1.0 }))
+    };
+    let at_start = [true, false]
+        .into_iter()
+        .find(|&at_start| end(own.1, at_start).is_some_and(|p| near(p, from)))?;
+    // A repair that did not put the end where it belongs is none: an
+    // elliptical arc cannot leave its ellipse.
+    let arrived = |entity: EntityType, at_start: bool, at: [f64; 2]| {
+        end(&entity, at_start)
+            .is_some_and(|p| near(p, at))
+            .then_some(entity)
+    };
+
+    let mut curves = vec![cleanup_curve(own.1)?];
+    if own.0 != other.0 {
+        curves.extend(cleanup_curve(other.1));
+    }
+    let reach = GAP_REACH * (from[0] - to[0]).hypot(from[1] - to[1]);
+    let tolerances = Tolerances {
+        overshoot: None,
+        ..Tolerances::all(reach)
+    };
+    let errors = end_errors(&curves, tolerances, weld);
+    let is_own =
+        |end: ocs_geom::geom2d::cleanup::CurveEnd| end.curve == 0 && end.at_start == at_start;
+    let ahead = errors.iter().find_map(|error| match error.kind {
+        EndErrorKind::Gap => {
+            let corner = error.corner?;
+            let far = error.other?;
+            let far = match (is_own(error.end), is_own(far)) {
+                (true, _) => far,
+                (_, true) => error.end,
+                _ => return None,
+            };
+            let mine = arrived(moved_along(own.1, at_start, corner)?, at_start, corner)?;
+            if far.curve == 0 {
+                let both = arrived(
+                    moved_along(&mine, far.at_start, corner)?,
+                    far.at_start,
+                    corner,
+                )?;
+                return Some(vec![(own.0, both)]);
+            }
+            let theirs = arrived(
+                moved_along(other.1, far.at_start, corner)?,
+                far.at_start,
+                corner,
+            )?;
+            Some(vec![(own.0, mine), (other.0, theirs)])
+        }
+        EndErrorKind::Undershoot if is_own(error.end) => {
+            let mine = arrived(
+                moved_along(own.1, at_start, error.target)?,
+                at_start,
+                error.target,
+            )?;
+            Some(vec![(own.0, mine)])
+        }
+        _ => None,
+    });
+    ahead.or_else(|| {
+        let mine = arrived(stretched(own.1, at_start, to)?, at_start, to)?;
+        Some(vec![(own.0, mine)])
+    })
+}
+
 /// `entity` moved by `by`: the Move repair.
 pub fn moved(entity: &EntityType, by: [f64; 2]) -> EntityType {
     let mut result = entity.clone();

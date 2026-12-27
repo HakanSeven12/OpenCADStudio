@@ -229,7 +229,7 @@ fn live_boundary_source(
 /// Finite extents of boundary segments, expanded by `tolerance` so clipped
 /// endpoints weld with the segments that produced the box. `None` when
 /// there is nothing finite to clip against.
-fn segments_bounds<'a>(
+pub(super) fn segments_bounds<'a>(
     segments: impl IntoIterator<Item = &'a Line>,
     tolerance: f64,
 ) -> Option<([f64; 2], [f64; 2])> {
@@ -335,7 +335,7 @@ fn hatch_path_seed(path: &document::entities::BoundaryPath) -> Option<[f64; 2]> 
     }
 }
 
-fn face_curves(face: &[[f64; 2]]) -> Vec<Curve> {
+pub(super) fn face_curves(face: &[[f64; 2]]) -> Vec<Curve> {
     face.iter()
         .copied()
         .zip(face.iter().copied().cycle().skip(1))
@@ -2258,11 +2258,20 @@ pub fn boundary_faces_around(
     point: [f64; 2],
     gap: f64,
 ) -> Vec<Vec<[f64; 2]>> {
-    let tolerance = gap.max(WELD_TOLERANCE);
-    let boxes: Vec<([f64; 2], [f64; 2], &BoundarySource)> = sources
+    let sources: Vec<&[Line]> = sources
         .values()
-        .filter_map(|source| {
-            segments_bounds(&source.segments, tolerance).map(|(min, max)| (min, max, source))
+        .map(|source| source.segments.as_slice())
+        .collect();
+    faces_around(&sources, point, gap)
+}
+
+/// [`boundary_faces_around`], on the segments of each source.
+pub(super) fn faces_around(sources: &[&[Line]], point: [f64; 2], gap: f64) -> Vec<Vec<[f64; 2]>> {
+    let tolerance = gap.max(WELD_TOLERANCE);
+    let boxes: Vec<([f64; 2], [f64; 2], &[Line])> = sources
+        .iter()
+        .filter_map(|&segments| {
+            segments_bounds(segments, tolerance).map(|(min, max)| (min, max, segments))
         })
         .collect();
     let Some((all_min, all_max)) =
@@ -2280,7 +2289,7 @@ pub fn boundary_faces_around(
     };
     let nearest = boxes
         .iter()
-        .flat_map(|(_, _, source)| &source.segments)
+        .flat_map(|&(_, _, segments)| segments)
         .map(|segment| distance_to(&Curve::Line(*segment), point))
         .fold(f64::INFINITY, f64::min);
     let extent = (all_max[0] - all_min[0]).max(all_max[1] - all_min[1]);
@@ -2300,7 +2309,7 @@ pub fn boundary_faces_around(
             .filter(|(lo, hi, _)| {
                 lo[0] <= max[0] && hi[0] >= min[0] && lo[1] <= max[1] && hi[1] >= min[1]
             })
-            .flat_map(|(_, _, source)| source.segments.iter().copied())
+            .flat_map(|&(_, _, segments)| segments.iter().copied())
             .collect();
         match open.search(min, max, &segments) {
             Reach::Outside => return Vec::new(),

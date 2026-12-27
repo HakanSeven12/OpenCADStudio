@@ -282,17 +282,16 @@ mod tests {
     }
 
     #[test]
-    fn a_server_is_refused_until_the_user_allows_it() {
+    fn a_server_is_refused_until_the_user_or_the_settings_allow_it() {
         let url = "http://refused-until-allowed.test/a.png";
         let host = "refused-until-allowed.test".to_string();
         assert!(!allowed(url));
         allow([host]);
         assert!(allowed(url));
         assert!(allowed("a.png"), "a local path needs no answer");
-    }
 
-    #[test]
-    fn a_saved_server_is_allowed_while_it_is_in_the_settings() {
+        // The settings, in the same test: "all servers" holds for the whole
+        // process, so beside this one the first check above would fail.
         let url = "https://saved.test/a.png";
         set_saved([" Saved.test ".to_string(), String::new()], false);
         assert!(allowed(url));

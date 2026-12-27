@@ -99,6 +99,9 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
+        let current = self.tabs[i].scene.session.document.header.current_layer_name.clone();
+        self.tabs[i].layers.pending_new_layer = Some((new_name.clone(), current));
+        self.tabs[i].layers.editing = Some(new_name.clone());
         self.tabs[i]
             .layers
             .sync_with_viewports(&doc_layers, vp_info);
@@ -110,15 +113,11 @@ impl OpenCADStudio {
         if let Some(idx) = new_idx {
             self.tabs[i].layers.selected = Some(idx);
             self.tabs[i].layers.selected_multi = vec![idx];
-            self.tabs[i].layers.editing = Some(new_name.clone());
             self.tabs[i].layers.edit_buf = new_name.clone();
         }
         self.sync_ribbon_layers();
-        // With alphabetical ordering (#270) the new layer can land
-        // anywhere in a long list; scroll its row into view so the
-        // rename prompt is visible (#271). Offset is layout-independent
-        // (idx × fixed row height), so it holds even before the freshly
-        // added row is measured.
+        // Scroll the row below the current layer into view so its rename
+        // prompt remains visible, even in a long or filtered list (#271).
         // The name field takes the keyboard, so typing renames the layer
         // instead of reaching the command line (#2610).
         match new_idx {
@@ -352,14 +351,18 @@ impl OpenCADStudio {
                     return crate::app::update::focus_layer_name_field();
                 }
                 // A click elsewhere moves on; the old name stays.
+                self.tabs[i].layers.pending_new_layer = None;
                 self.tabs[i].layers.edit_buf.clear();
+                self.tabs[i].layers.refresh_sort();
                 return Task::none();
             }
+            self.tabs[i].layers.pending_new_layer = None;
             self.push_undo_snapshot(i, "LAYER RENAME");
             if !self.tabs[i].rename_layer(&old_name, &new_name) {
                 self.discard_last_undo_entry(i);
             }
         }
+        self.tabs[i].layers.pending_new_layer = None;
         self.tabs[i].layers.edit_buf.clear();
         self.refresh_layer_panel();
         Task::none()
@@ -641,11 +644,14 @@ impl OpenCADStudio {
     /// Esc while the Layer manager is typing a name or a transparency drops
     /// what was typed. Returns whether there was something to drop.
     pub(in crate::app) fn cancel_layer_manager_edit(&mut self) -> bool {
-        let layers = &mut self.tabs[self.active_tab].layers;
-        if layers.editing.take().is_some() {
-            layers.edit_buf.clear();
+        let i = self.active_tab;
+        if self.tabs[i].layers.editing.take().is_some() {
+            self.tabs[i].layers.edit_buf.clear();
+            self.tabs[i].layers.pending_new_layer = None;
+            self.refresh_layer_panel();
             return true;
         }
+        let layers = &mut self.tabs[i].layers;
         layers.description_edit.take().is_some() || layers.transparency_edit.take().is_some()
     }
 

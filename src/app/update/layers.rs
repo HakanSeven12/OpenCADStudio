@@ -319,6 +319,12 @@ impl OpenCADStudio {
                     return self.update(Message::Layer(LayerMsg::Select(name)));
                 }
                 let i = self.active_tab;
+                if self.tabs[i].layers.pending_new_layer.as_ref()
+                    .is_some_and(|(pending, _)| pending != &name)
+                {
+                    self.tabs[i].layers.pending_new_layer = None;
+                    self.tabs[i].layers.refresh_sort();
+                }
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();
                 };

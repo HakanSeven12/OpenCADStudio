@@ -135,6 +135,9 @@ pub struct ArenaBase {
     pub(in crate::scene) patch: Option<(u64, Arc<crate::scene::WireGpuPatch>)>,
     pub(in crate::scene) overlay: Arc<Vec<WireModel>>,
     pub(in crate::scene) overlay_id: u64,
+    /// Content before the upload window was applied. Only successive
+    /// windows of the same view content can reuse block buffers.
+    window_source: Option<u64>,
     /// The parts of `overlay` other views may draw alike, uploaded once for
     /// all of them; the wires after the last part are this view's own.
     pub(in crate::scene) overlay_parts: Arc<Vec<OverlayPart>>,
@@ -735,6 +738,7 @@ impl Primitive {
             pipeline.analytic_base_unshared = None;
             pipeline.mesh_batch_cache.clear();
             pipeline.block_geometry.clear();
+            pipeline.previous_overlay = Default::default();
             pipeline.wire_lod.clear();
             pipeline.gpu_error_epoch = errors_at_entry;
         }
@@ -2613,6 +2617,8 @@ retained_contributors={}",
                     let analytical = overlay_analytical;
                     let own_start = base.overlay_parts.last().map_or(0, |part| part.range.end);
                     let own = &base.overlay[own_start..];
+                    let source = base.window_source.filter(|_| analytical).map(|id| (vp.instance_id, id));
+                    inner.overlay_blocks.begin(source, &mut pipeline.previous_overlay);
                     inner.upload_overlay_wires(device, queue, own, &draw_depths, analytical);
                     inner.upload_overlay_text(device, queue, &base.overlay_text, own, &draw_depths);
                     // The parts another view of this frame (or an earlier one)
@@ -2642,6 +2648,7 @@ retained_contributors={}",
                         };
                         inner.attach_shared_overlay(shared);
                     }
+                    inner.overlay_blocks.finish(&mut pipeline.previous_overlay);
                     inner.overlay_id = base.overlay_id;
                     inner.overlay_analytical = analytical;
                     drop(last);
@@ -2651,6 +2658,8 @@ retained_contributors={}",
                     }
                 }
                 None if inner.overlay_id != 0 => {
+                    pipeline.previous_overlay.forget(vp.instance_id);
+                    inner.overlay_blocks = Default::default();
                     inner.upload_overlay_wires(device, queue, &[], &draw_depths, false);
                     inner.upload_overlay_text(device, queue, &TextSet::default(), &[], &draw_depths);
                     inner.overlay_shared.clear();
@@ -3454,7 +3463,7 @@ pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, li
     }
 }
 
-/// What a shared overlay part draws (`Scene::share_overlay_parts`): what
+/// What a shared overlay part draws (`Scene::overlay_order`): what
 /// [`hash_preview_wires`] tells apart, and what the overlay pass reads besides.
 fn hash_overlay_part(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
     use crate::par::prelude::*;
@@ -9386,31 +9395,46 @@ impl Scene {
                 cache.clear();
             }
             let entry = cache.entry(key);
-            let rebuild = || {
+            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>| {
                 let window = visible.map(OverlayWindow::padded);
-                let overlay: Vec<&WireModel> = all_wires
-                    .iter()
-                    .filter(|wire| {
-                        wire.follows_scale()
-                            || Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
-                                reached.contains(&handle)
-                                    || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
-                            })
-                    })
-                    .collect();
-                // Keep the upstream plot style before computing stroke margins
-                // and sharing parts. Unstyled views can borrow the input directly.
+                let mut order = None;
+                let included = |wire: &WireModel| {
+                    wire.follows_scale()
+                        || Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
+                            reached.contains(&handle)
+                                || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
+                        })
+                };
+                // A window can change without changing the wires, their
+                // layers or their order. Recheck visibility, including the
+                // margins at the new scale, against that same ordered set.
                 let (wires, parts) = if restyle_overlay && self.display_plot_style().is_some() {
-                    let styled = self.display_styled_overlay(overlay.into_iter().cloned().collect());
-                    self.share_overlay_parts(styled.iter().collect(), window)
+                    let styled = self.display_styled_overlay(
+                        all_wires.iter().filter(|w| included(w)).cloned().collect(),
+                    );
+                    self.overlay_order(&styled, |_| true).visible(&styled, window)
                 } else {
-                    self.share_overlay_parts(overlay, window)
+                    let slots = previous
+                        .filter(|old| old.source.as_ptr() == Arc::as_ptr(all_wires))
+                        .map(|old| old.slots)
+                        .unwrap_or_else(|| self.overlay_order(all_wires, included));
+                    let shown = slots.visible(all_wires, window);
+                    // Only retain an index after the first actual window
+                    // change. It never keeps the full wire set alive.
+                    if miss.is_some() && !Scene::low_memory_viewing() && slots.bytes() <= 8 << 20 {
+                        order = Some(WindowOrder { source: Arc::downgrade(all_wires), slots });
+                    }
+                    shown
                 };
                 if window.is_some() && crate::perf::enabled() {
-                    crate::perf_record!("[perf] overlay-window wires={} full={}", wires.len(), all_wires.len());
+                    crate::perf_record!(
+                        "[perf] overlay-window wires={} full={} reason={}",
+                        wires.len(), all_wires.len(), miss.unwrap_or("content")
+                    );
                 }
                 CachedOverlay {
                     window,
+                    order,
                     id: window.map_or(overlay_id, |w| w.content_id(overlay_id)),
                     wires: Arc::new(wires),
                     parts: Arc::new(parts),
@@ -9419,12 +9443,12 @@ impl Scene {
             let cached = entry
                 .and_modify(|held| {
                     if let (Some(window), Some(view)) = (held.window, visible) {
-                        if !window.covers(view) {
-                            *held = rebuild();
+                        if let Some(reason) = window.miss(view) {
+                            *held = rebuild(Some(reason), held.order.take());
                         }
                     }
                 })
-                .or_insert_with(rebuild);
+                .or_insert_with(|| rebuild(None, None));
             (cached.id, Arc::clone(&cached.wires), Arc::clone(&cached.parts))
         };
         Some(ArenaBase {
@@ -9437,6 +9461,7 @@ impl Scene {
             patch,
             overlay,
             overlay_id,
+            window_source: visible.map(|_| key.0),
             overlay_parts,
             overlay_text: Arc::default(),
             hidden: frozen_view.map(|(hidden, _, _)| hidden),
@@ -9531,8 +9556,9 @@ fn a_large_plan_only_uploads_nearby_overlay_wires_in_drawing_order() {
             wire
         })
         .collect();
-    let (all, _) = scene.share_overlay_parts(wires.iter().collect(), None);
-    let (near, parts) = scene.share_overlay_parts(wires.iter().collect(), Some(window));
+    let order = scene.overlay_order(&wires, |_| true);
+    let (all, _) = order.visible(&wires, None);
+    let (near, parts) = order.visible(&wires, Some(window));
     assert_eq!(all.len(), 16_384);
     assert_eq!(near.len(), 400);
     assert_eq!(parts.len(), 1);
@@ -9547,6 +9573,40 @@ fn a_large_plan_only_uploads_nearby_overlay_wires_in_drawing_order() {
     view.camera.rotation = glam::Quat::IDENTITY;
     view.camera.projection = super::camera::Projection::Perspective;
     assert!(OverlayWindow::for_view(&view).is_none());
+}
+
+#[test]
+fn overlay_order_rechecks_visibility_without_regrouping_or_restoring_filtered_wires() {
+    let scene = Scene::new();
+    let mut view = plan_for_upload_test();
+    let wires: Vec<_> = (0..4096)
+        .map(|i| {
+            let mut wire = WireModel::default();
+            let x = if i % 2 == 0 { 0. } else { 500. };
+            wire.aabb = [x, 0., x + 1., 1.];
+            wire.name = i.to_string().into();
+            if i < 4 {
+                wire.style_mut().follows_scale = true;
+            }
+            wire
+        })
+        .collect();
+    let include = |wire: &WireModel| wire.name.as_ref() != "6";
+    let order = scene.overlay_order(&wires, include);
+    assert_eq!(order.own, [0, 1, 2, 3]);
+    assert_eq!(order.shared.len(), 1);
+    for (offset, start) in [(0., 0), (500., 1), (0., 0)] {
+        view.camera.target.x = offset;
+        let window = OverlayWindow::for_view(&view);
+        let (shown, parts) = order.visible(&wires, window);
+        let expected = (4 + start..wires.len())
+            .step_by(2)
+            .filter(|&i| i != 6)
+            .chain([start, start + 2]);
+        assert!(shown.iter().map(|w| &w.name).eq(expected.map(|i| &wires[i].name)));
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].range, 0..shown.len() - 2);
+    }
 }
 
 /// Short pans reuse the same upload. A changed image list (reload, freeze,
@@ -9632,6 +9692,7 @@ impl Scene {
 }
 
 pub(in crate::scene) struct CachedOverlay {
+    order: Option<WindowOrder>,
     window: Option<OverlayWindow>,
     id: u64,
     wires: Arc<Vec<WireModel>>,
@@ -9650,9 +9711,19 @@ pub(in crate::scene) struct OverlayPart {
 /// own: below it, one more buffer for each view saves less than it costs.
 const SHARED_OVERLAY_PART_BYTES: usize = 256 << 10;
 
+struct WindowOrder {
+    source: std::sync::Weak<Vec<WireModel>>,
+    slots: OverlayOrder,
+}
+
+struct OverlayOrder {
+    shared: Vec<Vec<usize>>,
+    own: Vec<usize>,
+}
+
 impl Scene {
-    /// `overlay` reordered as its shared parts, then the view's own wires.
-    ///
+    /// Group before filtering: a pan must never reorder overlapping objects
+    /// by taking a layer below the sharing threshold.
     /// A sheet's viewports at one scale draw the same objects the scale
     /// reaches. Each froze other layers, though, so their overlays differ as a
     /// whole and each was uploaded on its own: a fence linetype walked along
@@ -9661,18 +9732,18 @@ impl Scene {
     /// parts, which are uploaded once (`MultiPipeline::shared_overlays`). An
     /// object's wires stay together and in their order, but for the walks
     /// inside a reference: those are parts of their own.
-    fn share_overlay_parts(
+    fn overlay_order(
         &self,
-        overlay: Vec<&WireModel>,
-        window: Option<OverlayWindow>,
-    ) -> (Vec<WireModel>, Vec<OverlayPart>) {
+        wires: &[WireModel],
+        include: impl Fn(&WireModel) -> bool,
+    ) -> OverlayOrder {
         let document = &self.session.document;
         let mut layer_of_handle: rustc_hash::FxHashMap<u64, usize> = Default::default();
         let mut layers: rustc_hash::FxHashMap<&str, usize> = Default::default();
         // Two for each layer: what holds still, then the walks inside
         // references, which a zoom changes and must not take the rest along.
         let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
-        for (index, wire) in overlay.iter().enumerate() {
+        for (index, wire) in wires.iter().enumerate().filter(|(_, w)| include(w)) {
             let handle = Scene::handle_from_wire_name(&wire.name).map_or(0, |handle| handle.value());
             let layer = *layer_of_handle.entry(handle).or_insert_with(|| {
                 let layer = document
@@ -9687,21 +9758,42 @@ impl Scene {
             groups[group].0 += wire.estimated_resident_bytes();
             groups[group].1.push(index);
         }
-        // Group the full overlay first. A pan must never reorder overlapping
-        // objects by taking a layer below the sharing threshold.
-        let mut margins = rustc_hash::FxHashMap::default();
-        let mut visible = |wire: &&WireModel| window.is_none_or(|w| w.intersects(wire, &mut margins));
-        if groups.iter().all(|(bytes, _)| *bytes < SHARED_OVERLAY_PART_BYTES) {
-            return (overlay.into_iter().filter(visible).cloned().collect(), Vec::new());
+        let mut order = OverlayOrder { shared: Vec::new(), own: Vec::new() };
+        for (bytes, members) in groups {
+            if bytes >= SHARED_OVERLAY_PART_BYTES {
+                order.shared.push(members);
+            } else if order.own.is_empty() {
+                order.own = members;
+            } else {
+                order.own.extend(members);
+            }
         }
-        let mut slots: Vec<_> = overlay.into_iter().map(Some).collect();
+        // Unshared wires follow the shared parts in original input order.
+        if !order.own.is_sorted() {
+            order.own.sort_unstable();
+        }
+        order
+    }
+}
+
+impl OverlayOrder {
+    fn bytes(&self) -> usize {
+        self.shared.capacity() * std::mem::size_of::<Vec<usize>>()
+            + (self.own.capacity() + self.shared.iter().map(Vec::capacity).sum::<usize>())
+                * std::mem::size_of::<usize>()
+    }
+
+    fn visible(&self, wires: &[WireModel], window: Option<OverlayWindow>) -> (Vec<WireModel>, Vec<OverlayPart>) {
+        let mut margins = rustc_hash::FxHashMap::default();
+        let mut visible = |&slot: &usize| {
+            let wire = &wires[slot];
+            window.is_none_or(|w| w.intersects(wire, &mut margins)).then(|| wire.clone())
+        };
         let mut ordered = Vec::new();
         let mut parts = Vec::new();
-        for (_, members) in groups.iter().filter(|(bytes, _)| *bytes >= SHARED_OVERLAY_PART_BYTES) {
+        for members in &self.shared {
             let start = ordered.len();
-            ordered.extend(
-                members.iter().filter_map(|&index| slots[index].take()).filter(&mut visible).cloned(),
-            );
+            ordered.extend(members.iter().filter_map(&mut visible));
             if ordered.len() == start {
                 continue;
             }
@@ -9712,10 +9804,12 @@ impl Scene {
                 range: start..ordered.len(),
             });
         }
-        ordered.extend(slots.into_iter().flatten().filter(visible).cloned());
+        ordered.extend(self.own.iter().filter_map(visible));
         (ordered, parts)
     }
+}
 
+impl Scene {
     /// `base` without the wires walked along complex linetypes
     /// ([`WireModel::follows_scale`]), kept for its content `gen`, and whether
     /// anything was cut. A base that walks nothing is returned as it is.

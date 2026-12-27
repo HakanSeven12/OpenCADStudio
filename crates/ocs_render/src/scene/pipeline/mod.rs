@@ -1005,6 +1005,7 @@ pub struct Pipeline {
     /// Draw ranges in the same overlay buffers for the pass after text.
     gpu_overlay_late: Vec<WireGpu>,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
+    pub(in crate::scene) overlay_blocks: wire_gpu::OverlayBlocks,
     pub(in crate::scene) gpu_overlay_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
     /// The overlay those lists hold (0 for none).
@@ -2557,7 +2558,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             }
             // The preview partitioner takes nested/block wires out of the
             // ordinary buffer. Keep that geometry when STRETCH hides its source.
-            self.gpu_preview_block_wires = BlockWireGpu::from_wires(
+            self.gpu_preview_block_wires = BlockWireGpu::from_wires_impl(
                 device,
                 queue,
                 &partitioned.instanced,
@@ -2568,7 +2569,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     mode: self.block_wire_mode,
                 },
                 None,
-            );
+                false,
+                self.overlay_blocks.active(),
+            ).0;
             self.gpu_preview_circles = if partitioned.circle_instances.is_empty() {
                 vec![]
             } else {
@@ -5925,6 +5928,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_arena_id = u64::MAX;
         self.see_through.wires = [None; 2];
         self.overlay_id = u64::MAX;
+        self.overlay_blocks = Default::default();
         self.analytic_key = u64::MAX;
         self.analytic_own = false;
         self.cached_selection = (u64::MAX, u64::MAX);
@@ -6009,6 +6013,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_wires.clear();
         self.gpu_overlay_late.clear();
         self.gpu_overlay_block_wires.clear();
+        self.overlay_blocks = Default::default();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
         self.overlay_shared.clear();
@@ -7042,6 +7047,7 @@ impl MultiPipeline {
         self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         for inner in &mut self.inners {
             inner.forget_cached_keys();
         }
@@ -7092,6 +7098,7 @@ impl MultiPipeline {
         self.wire_buffer_cache.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         image_gpu::release_tile_cache();
         live_map_gpu::release_uploaded();
         released
@@ -7107,6 +7114,7 @@ impl MultiPipeline {
         self.mesh_batch_cache
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         self.prune_shared_overlays();
         self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
@@ -7187,6 +7195,7 @@ impl MultiPipeline {
         // Levels of detail off the screen go before any idle view's arena:
         // first, and the budget is weighed again without them.
         if urgent || over_budget {
+            self.previous_overlay = Default::default();
             let lod_now = self.lod_now();
             self.shed_lod_levels(lod_now, 0, reserved);
         }
@@ -7673,6 +7682,7 @@ pub struct MultiPipeline {
     pub gpu_clean_frames: u32,
     /// Definition geometry shared across viewport slots.
     pub block_geometry: wire_gpu::BlockGeometryCache,
+    pub(in crate::scene) previous_overlay: wire_gpu::PreviousOverlay,
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
     /// The shared base's block, circle and ellipse uploads with their recorded
@@ -8517,6 +8527,7 @@ impl MultiPipeline {
     ) -> Self {
         Self {
             block_geometry: Default::default(),
+            previous_overlay: Default::default(),
             inners: vec![Pipeline::new(device, queue, format)],
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),
@@ -8553,6 +8564,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
         record_gpu_adapter(device);
         Self {
             block_geometry: Default::default(),
+            previous_overlay: Default::default(),
             inners: vec![Pipeline::new(device, queue, format)],
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),

@@ -1450,6 +1450,107 @@ pub fn block_arena_bytes(batches: &[BlockWireGpu], seen: &mut rustc_hash::FxHash
 /// `(source_id, mesh_edge, colour bits, base translation bits, rank bits)`.
 pub type BlockGeometryKey = (u64, bool, [u32; 4], [u64; 3], u32);
 
+/// One return trip for the whole renderer. No device buffers or placements
+/// survive here. A zoom in can leave an entire large block outside the view.
+#[derive(Default)]
+pub(in crate::scene) struct PreviousOverlay {
+    source: Option<(u64, u64)>,
+    draws: rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>,
+}
+
+impl PreviousOverlay {
+    pub(in crate::scene) fn forget(&mut self, instance: u64) {
+        if self.source.is_some_and(|(id, _)| id == instance) {
+            *self = Self::default();
+        }
+    }
+}
+
+/// Keep GPU draws only for this slot's current window. Separate arenas
+/// prevent a single hit from pinning the rest of an old window. Small
+/// definitions still pack together to avoid a device page per buffer.
+#[derive(Default)]
+pub(in crate::scene) struct OverlayBlocks {
+    source: Option<(u64, u64)>,
+    rebuilding: bool,
+    current: rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>,
+    next: rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>,
+}
+
+struct OverlayDraw {
+    geom: std::sync::Weak<crate::display::wire_model::WireGeom>,
+    geometry: std::sync::Arc<BlockGeometryRecords>,
+    look: super::analytic_slots::WireLook,
+    bg_rule: ([f32; 4], f32),
+    placements: Vec<BlockWireInstance>,
+    batches: Vec<BlockWireGpu>,
+}
+
+impl OverlayDraw {
+    fn matches(&self, wire: &WireModel) -> bool {
+        self.geom.as_ptr() == std::sync::Arc::as_ptr(&wire.geom)
+            && self.look == wire_look(wire)
+            && self.bg_rule == bg_rule_of(wire, wire.color)
+    }
+}
+
+impl OverlayBlocks {
+    // At least 1 MiB of segment records. Limit the placement copy as well.
+    const MIN_SEGMENTS: usize = (1 << 20) / std::mem::size_of::<BlockWireVertex>();
+
+    pub(in crate::scene) fn begin(&mut self, source: Option<(u64, u64)>, previous: &mut PreviousOverlay) {
+        if self.source != source {
+            self.current.clear();
+        }
+        if source.is_none() {
+            if let Some((id, _)) = self.source {
+                previous.forget(id);
+            }
+        } else if previous.source == source {
+            self.current.extend(previous.draws.drain());
+        }
+        self.source = source;
+        self.rebuilding = source.is_some();
+        self.next.clear();
+    }
+
+    pub(super) fn active(&mut self) -> Option<&mut Self> {
+        self.rebuilding.then_some(self)
+    }
+
+    pub(in crate::scene) fn finish(&mut self, previous: &mut PreviousOverlay) {
+        // Ask the OS only on a real eviction. Share one cap across all views,
+        // and give up on the return trip on machines without known headroom.
+        let budget = if self.current.is_empty() || crate::scene::Scene::low_memory_viewing() {
+            0
+        } else {
+            (ocs_base::sysinfo::available_memory().unwrap_or(0) / 16).min(256 << 20) as usize
+        };
+        self.finish_with_budget(previous, budget);
+    }
+
+    fn finish_with_budget(&mut self, previous: &mut PreviousOverlay, mut budget: usize) {
+        if self.rebuilding {
+            previous.source = self.source;
+            previous.draws.clear();
+            for (key, mut draw) in self.current.drain() {
+                // Empty batches have already had their one chance to return.
+                let bytes = draw.geometry.records.capacity() * std::mem::size_of::<BlockWireVertex>();
+                if draw.batches.is_empty() || bytes > budget || self.next.contains_key(&key) {
+                    continue;
+                }
+                budget -= bytes;
+                draw.batches = Vec::new();
+                draw.placements = Vec::new();
+                previous.draws.insert(key, draw);
+            }
+        }
+        self.rebuilding = false;
+        std::mem::swap(&mut self.current, &mut self.next);
+        self.next.clear();
+    }
+}
+
 /// One block definition's geometry on the host: the constants its every
 /// segment shares, and one record per segment.
 ///
@@ -1553,6 +1654,7 @@ impl BlockWireGpu {
             target,
             cache,
             false,
+            None,
         )
         .0
     }
@@ -1568,10 +1670,10 @@ impl BlockWireGpu {
         target: BlockWireTarget<'_>,
         cache: Option<&mut BlockGeometryCache>,
     ) -> (Vec<Self>, Option<BlockTracking>) {
-        Self::from_wires_impl(device, queue, wires, depth_map, None, target, cache, true)
+        Self::from_wires_impl(device, queue, wires, depth_map, None, target, cache, true, None)
     }
 
-    fn from_wires_impl(
+    pub(super) fn from_wires_impl(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         wires: &[BlockRef<'_>],
@@ -1580,6 +1682,7 @@ impl BlockWireGpu {
         target: BlockWireTarget<'_>,
         mut cache: Option<&mut BlockGeometryCache>,
         track: bool,
+        mut overlay: Option<&mut OverlayBlocks>,
     ) -> (Vec<Self>, Option<BlockTracking>) {
         let BlockWireTarget { const_bgl, mode } = target;
         let block_started = crate::perf::enabled().then(std::time::Instant::now);
@@ -1610,6 +1713,7 @@ impl BlockWireGpu {
         // Records emitted this call, so a cache that is earning its keep is
         // visible rather than assumed.
         let mut emitted_segments = 0usize;
+        let mut large = rustc_hash::FxHashMap::default();
         // Definitions are resolved in order (the cache is mutable), then their
         // placements, which are independent of one another, are built across
         // the cores. They are packed in `pack_order`'s order.
@@ -1639,10 +1743,19 @@ impl BlockWireGpu {
                 rank.to_bits(),
             );
             live_keys.insert(cache_key);
+            let reusable = overlay.is_some()
+                && source.points.len() > OverlayBlocks::MIN_SEGMENTS
+                && source.point_marker.is_none()
+                && group.len() <= 1024;
+            let held = overlay.as_deref_mut()
+                .filter(|_| reusable)
+                .and_then(|o| o.current.remove(&cache_key))
+                .filter(|draw| draw.matches(source));
             // Reuse this definition's records when they are already emitted.
             let geometry = match cache
                 .as_deref()
                 .and_then(|c| c.get(&cache_key))
+                .or_else(|| held.as_ref().map(|draw| &draw.geometry))
                 .map(std::sync::Arc::clone)
             {
                 Some(hit) => hit,
@@ -1683,6 +1796,9 @@ impl BlockWireGpu {
                     built
                 }
             };
+            if reusable && geometry.records.len() >= OverlayBlocks::MIN_SEGMENTS {
+                large.insert(prepared.len(), (cache_key, held));
+            }
             prepared.push((mesh_edge, group, base, geometry));
         }
         block_mark("prepared");
@@ -1709,10 +1825,42 @@ impl BlockWireGpu {
         // Definitions packed, joined ones included: fewer batches than that
         // are drawn.
         let mut definitions = 0usize;
+        let mut out = Vec::new();
+        let mut reused_segments = 0usize;
         for index in pack_order(&prepared, &placed) {
             let (mesh_edge, group, base, geometry) = &prepared[index];
             let instances = &placed[index];
             if instances.is_empty() {
+                continue;
+            }
+            if let Some((key, held)) = large.remove(&index) {
+                // Keep pack_order even for translucent lines. Neither neighbour
+                // may join across this draw, including on the very first upload.
+                previous = None;
+                out.extend(arena.finish(device, queue, const_bgl));
+                let draw = match held.filter(|draw| draw.placements == *instances) {
+                    Some(draw) => {
+                        reused_segments += geometry.records.len();
+                        draw
+                    }
+                    None => {
+                        let source = group[0].wire;
+                        arena.push(geometry, instances, *mesh_edge, Packing::Separate);
+                        OverlayDraw {
+                            geom: std::sync::Arc::downgrade(&source.geom),
+                            geometry: std::sync::Arc::clone(geometry),
+                            look: wire_look(source),
+                            bg_rule: bg_rule_of(source, source.color),
+                            placements: instances.clone(),
+                            batches: arena.finish(device, queue, const_bgl),
+                        }
+                    }
+                };
+                out.extend(draw.batches.iter().cloned());
+                if let Some(window) = overlay.as_deref_mut() {
+                    window.next.insert(key, draw);
+                }
+                definitions += 1;
                 continue;
             }
             let draw = BlockDraw {
@@ -1726,7 +1874,8 @@ impl BlockWireGpu {
                 .as_ref()
                 .is_some_and(|previous| previous.shares_draw_with(&draw));
             previous = Some(draw);
-            let landed = arena.push(geometry, instances, *mesh_edge, join);
+            let packing = if join { Packing::Join } else { Packing::Append };
+            let landed = arena.push(geometry, instances, *mesh_edge, packing);
             definitions += 1;
             let Some(lists) = tracked.as_mut() else {
                 continue;
@@ -1768,12 +1917,17 @@ impl BlockWireGpu {
             cache.retain(|key, _| live_keys.contains(key));
         }
         block_mark("pushed");
-        let out = arena.finish(device, queue, const_bgl);
+        let tail = arena.finish(device, queue, const_bgl);
+        if out.is_empty() {
+            out = tail;
+        } else {
+            out.extend(tail);
+        }
         block_mark("finished");
-        if crate::perf::enabled() && arena.segments > 0 {
+        if crate::perf::enabled() && arena.segments + reused_segments > 0 {
             crate::perf_record!(
                 "[perf] block-wire-geometry mode={} definitions={} arenas={} batches={} \
-segments={} bytes={} bytes_if_per_definition={} emitted={}",
+segments={} bytes={} bytes_if_per_definition={} emitted={} reused={}",
                 if mode.uses_storage() {
                     "storage"
                 } else {
@@ -1782,10 +1936,11 @@ segments={} bytes={} bytes_if_per_definition={} emitted={}",
                 live_keys.len(),
                 arena.arenas,
                 out.len(),
-                arena.segments,
+                arena.segments + reused_segments,
                 arena.bytes,
                 BlockArenaBuilder::per_definition_bytes(definitions),
                 emitted_segments,
+                reused_segments,
             );
         }
         let tracking = tracked.map(|lists| {
@@ -1878,9 +2033,17 @@ struct BlockArenaBuilder {
 #[derive(Default)]
 struct BlockArenaChunk {
     verts: Vec<BlockWireVertex>,
+    /// An isolated storage draw can upload the record slice directly.
+    direct: Option<std::ops::Range<usize>>,
     consts: Vec<WireConst>,
     instances: Vec<BlockWireInstance>,
     batches: Vec<PendingBlockBatch>,
+}
+
+enum Packing {
+    Append,
+    Join,
+    Separate,
 }
 
 /// One definition's slice of an arena, waiting for the arena's buffers.
@@ -1924,7 +2087,7 @@ impl BlockArenaBuilder {
         }
     }
 
-    /// Append one definition and its placements. With `join`, the caller
+    /// Append one definition and its placements. With `Packing::Join`, the caller
     /// vouches that the definition pushed just before has the same constants
     /// and the same placements in the same order ([`BlockDraw::shares_draw_with`]);
     /// its segments then extend that definition's draw when they fit in the
@@ -1934,9 +2097,9 @@ impl BlockArenaBuilder {
         geometry: &std::sync::Arc<BlockGeometryRecords>,
         instances: &[BlockWireInstance],
         mesh_edge: bool,
-        join: bool,
+        packing: Packing,
     ) -> Option<(usize, u32)> {
-        if join {
+        if matches!(packing, Packing::Join) {
             if let Some(landed) = self.extend_last(geometry, instances.len(), mesh_edge) {
                 return Some(landed);
             }
@@ -1962,7 +2125,10 @@ impl BlockArenaBuilder {
                 // six to index the record, packed mode finds the six copies.
                 let first_vertex = (chunk.verts.len() / self.per_segment) as u32 * 6;
                 let records = &geometry.records[placed..placed + take];
-                if self.per_segment == 1 {
+                if self.per_segment == 1 && matches!(packing, Packing::Separate) {
+                    debug_assert!(chunk.batches.is_empty());
+                    chunk.direct = Some(placed..placed + take);
+                } else if self.per_segment == 1 {
                     chunk.verts.extend_from_slice(records);
                 } else {
                     for record in records {
@@ -2045,7 +2211,8 @@ impl BlockArenaBuilder {
     /// never exceeds one arena's budget, so a fresh arena always has room.
     fn chunk_with_room(&mut self, instances: usize) -> usize {
         let fits = self.chunks.last().is_some_and(|chunk| {
-            self.max_verts - chunk.verts.len() >= self.per_segment
+            chunk.direct.is_none()
+                && self.max_verts - chunk.verts.len() >= self.per_segment
                 && chunk.consts.len() < self.max_consts
                 && self.max_instances - chunk.instances.len() >= instances
         });
@@ -2079,6 +2246,10 @@ impl BlockArenaBuilder {
                 std::mem::size_of::<WireConst>(),
                 wgpu::BufferUsages::UNIFORM,
             );
+            let vertices = match &chunk.direct {
+                Some(range) => &chunk.batches[0].geometry.records[range.clone()],
+                None => chunk.verts.as_slice(),
+            };
             let geometry = super::gpu_upload::upload_buffer(
                 device,
                 queue,
@@ -2087,7 +2258,7 @@ impl BlockArenaBuilder {
                 } else {
                     "block_wire.vertices"
                 },
-                &chunk.verts,
+                vertices,
                 if storage {
                     wgpu::BufferUsages::STORAGE
                 } else {
@@ -2955,6 +3126,114 @@ mod block_wire_storage_tests {
 #[cfg(test)]
 mod block_draw_tests {
     use super::{BlockDraw, BlockRef, BlockWireInstance, WireConst, WireModel};
+
+    fn overlay_line(id: u64, segments: usize) -> WireModel {
+        let mut wire = WireModel::solid(
+            id.to_string(),
+            (0..=segments).map(|i| [i as f32, (i % 2) as f32, 0.0]).collect(),
+            [0.25, 0.5, 1.0, 0.4],
+            false,
+        );
+        wire.render_instance = Some(Box::new(crate::scene::model::instance_model::RenderInstance {
+            source_id: id,
+            translation: [0.0; 3],
+        }));
+        wire
+    }
+
+    #[test]
+    fn window_draw_requires_the_same_geometry_and_line_style() {
+        let wire = overlay_line(10, 8);
+        let draw = super::OverlayDraw {
+            geom: std::sync::Arc::downgrade(&wire.geom),
+            geometry: std::sync::Arc::new(super::BlockGeometryRecords {
+                constant: constant(0.25),
+                records: Vec::new(),
+            }),
+            look: super::wire_look(&wire),
+            bg_rule: super::bg_rule_of(&wire, wire.color),
+            placements: Vec::new(),
+            batches: Vec::new(),
+        };
+        assert!(draw.matches(&wire.clone()));
+        let mut changed = wire.clone();
+        changed.geom_mut().points[1][0] += 1.0;
+        assert!(!draw.matches(&changed));
+        let mut dashed = wire.clone();
+        dashed.set_dash_pattern(2.0, [1.0, -1.0, 0., 0., 0., 0., 0., 0.]);
+        assert!(!draw.matches(&dashed));
+        let mut faded = wire.clone();
+        faded.color[3] = 0.2;
+        assert!(!draw.matches(&faded));
+        let mut wide = wire.clone();
+        wide.world_width = 1.0;
+        assert!(!draw.matches(&wide));
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn overlay_windows_keep_the_heavy_draw_in_order_and_release_it_when_it_leaves() {
+        use super::{BlockWireGpu, BlockWireTarget, OverlayBlocks, WirePipelineMode};
+        use std::sync::Arc;
+        let (device, queue) = super::super::gpu_tests::test_device();
+        for mode in [WirePipelineMode::Packed, WirePipelineMode::IndexedStorage] {
+            let layout = super::block_const_bind_group_layout(&device, mode.uses_storage());
+            let target = BlockWireTarget { const_bgl: &layout, mode };
+            let a = overlay_line(1, 2);
+            let b = overlay_line(2, 2 * OverlayBlocks::MIN_SEGMENTS + 1);
+            let c = overlay_line(3, 3);
+            let mut slot = OverlayBlocks::default();
+            let mut previous = super::PreviousOverlay::default();
+            let mut upload = |source, refs: &[BlockRef<'_>], depth| {
+                let mut depths = crate::scene::slot_table::DrawDepthMap::default();
+                depths.insert(2, [depth, 0.01]);
+                slot.begin(Some((11, source)), &mut previous);
+                let (draws, _) = BlockWireGpu::from_wires_impl(
+                    &device, &queue, refs, &depths, None, target, None, false, slot.active(),
+                );
+                slot.finish_with_budget(&mut previous, 4 << 20);
+                draws
+            };
+            let all = [BlockRef::from(&a), BlockRef::from(&b), BlockRef::from(&c)];
+            let first = upload(1, &all, 0.3);
+            let second = upload(1, &all[1..], 0.3);
+            assert_eq!(first.len(), second.len() + 1);
+            assert_eq!(first[0].vertex_count, 12);
+            assert_eq!(second.last().unwrap().vertex_count, 18);
+            for (old, new) in first[1..first.len() - 1].iter().zip(&second) {
+                assert!(Arc::ptr_eq(&old.arena, &new.arena));
+                assert_eq!((old.first_vertex, old.vertex_count), (new.first_vertex, new.vertex_count));
+            }
+            let depth = upload(1, &all[1..], 0.7);
+            assert!(!Arc::ptr_eq(&second[0].arena, &depth[0].arena));
+            assert!(Arc::ptr_eq(&second[0].geometry, &depth[0].geometry));
+            let mut shifted = BlockRef::from(&b);
+            shifted.delta = [6_500_000.1, 1.0, 0.0];
+            let placed = upload(1, &[shifted], 0.7);
+            assert!(!Arc::ptr_eq(&depth[0].arena, &placed[0].arena));
+            let changed = upload(2, &[shifted], 0.7);
+            assert!(!Arc::ptr_eq(&placed[0].arena, &changed[0].arena));
+            let old = Arc::downgrade(&changed[0].arena);
+            let records = Arc::downgrade(&changed[0].geometry);
+            drop(changed);
+            assert!(old.upgrade().is_some());
+            upload(2, &all[..1], 0.7);
+            assert!(old.upgrade().is_none());
+            let back = upload(2, &[shifted], 0.7);
+            assert!(Arc::ptr_eq(&records.upgrade().unwrap(), &back[0].geometry));
+            drop(back);
+            upload(2, &all[..1], 0.7);
+            upload(2, &all[..1], 0.7);
+            assert!(records.upgrade().is_none());
+            let visible = upload(2, &[shifted], 0.7);
+            let records = Arc::downgrade(&visible[0].geometry);
+            drop(visible);
+            slot.begin(Some((11, 2)), &mut previous);
+            slot.finish_with_budget(&mut previous, 1 << 20);
+            assert!(records.upgrade().is_none());
+            queue.submit([]);
+        }
+    }
 
     fn placement(x: f32, depth: f32) -> BlockWireInstance {
         BlockWireInstance {

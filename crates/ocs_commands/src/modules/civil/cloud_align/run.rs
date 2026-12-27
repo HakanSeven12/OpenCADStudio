@@ -255,6 +255,15 @@ fn work(job: &Job, progress: &Progress, kept: &Kept, watch: &Watch<'_>) -> Resul
     })
 }
 
+/// Says that the work ended when it is dropped.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Runs `work`, whose watch counts tenths of a per cent, with its progress
 /// shown in per cent.
 pub(crate) fn watched<T>(progress: &Progress, work: impl FnOnce(&Watch<'_>) -> T) -> T {
@@ -267,9 +276,9 @@ pub(crate) fn watched<T>(progress: &Progress, work: impl FnOnce(&Watch<'_>) -> T
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
-        let end = work(&Watch::new(&progress.stop, &permille));
-        working.store(false, Ordering::Relaxed);
-        end
+        // Also when the fit panics: the scope waits for the thread above.
+        let _done = Done(&working);
+        work(&Watch::new(&progress.stop, &permille))
     })
 }
 

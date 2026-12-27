@@ -157,6 +157,17 @@ fn every_setting_takes_only_what_its_unit_can_be() {
     assert_eq!(Settings::default().get(Setting::Reach), 12.0);
 }
 
+/// A search of a million steps a side would ask for more memory than there is.
+#[test]
+fn a_search_of_too_many_steps_is_not_started() {
+    assert!(Settings::default().in_order());
+    for (setting, value) in [(Setting::ReachStep, 1e-6), (Setting::Reach, 1e6), (Setting::SearchStep, 1e-20), (Setting::SearchEnd, 5.0)] {
+        let mut settings = Settings::default();
+        assert!(settings.set(setting, value));
+        assert!(!settings.in_order(), "{setting:?}");
+    }
+}
+
 #[test]
 fn a_street_is_found_and_scaled_in_plan() {
     let site = Site { scale: 0.9996, ..Site::new("street", street()) };

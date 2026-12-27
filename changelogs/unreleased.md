@@ -23,6 +23,10 @@
 
 - Every row of the Print All dialog picks the paper its layout prints on and its orientation, also in a drawing without named page setups. The sheet is reduced or enlarged whole, and the row shows the scale: an ISO A1 sheet goes on ISO A3 at 1:2. The choice can be given to every ticked layout at once and saved to the layouts.
 
+## Fitting a point cloud onto placed ones
+
+- `POINTCLOUDALIGN`, or *Align…* on a floating cloud in the Point Cloud Manager, fits a scan onto clouds that are placed already. Two or three picked pairs give the start, and the fit then works on all points. The window says how well the place is known and in which direction the cloud could still slide. Where several places fit about as well, it lists them and chooses none. The drawing changes only with *Accept*, in one undo step (#6017, part 3 of #5841).
+
 ## Fixes for scripts, plots and damaged files
 
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).

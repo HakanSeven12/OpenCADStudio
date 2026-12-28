@@ -211,9 +211,12 @@ impl OpenCADStudio {
                 // Checked = open and docked on this edge: unchecking hides it.
                 // Anything else (closed, floating, on the other edge) moves
                 // here and opens, in its own group here if it has one, else
-                // as a new group; adding a pallet ends the menu's job.
+                // as a new group. The menu stays for the next pick, where it is:
+                // a new group moves the + down, and the rows would go with it.
                 // Called from the dock, a pallet in a window of its own comes
                 // back as a pallet.
+                let plus_top = self.dock_strip_layout(side).1;
+                self.dock_ui.dock_edge_menu_y.get_or_insert(plus_top);
                 self.dock_ui.dock.detached.remove(&id);
                 let here = self.dock_ui.dock.location(id).map(|(s, _)| s) == Some(side);
                 if !here {
@@ -223,7 +226,6 @@ impl OpenCADStudio {
                     self.save_config();
                     return task;
                 }
-                self.dock_ui.dock_edge_menu = None;
                 let task = self.dock_set_open(id, true);
                 self.save_config();
                 return task;

@@ -758,14 +758,17 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     let mut app = dock_app();
     app.panels_shown.show_browser = false;
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
+    let plus_top = app.dock_strip_layout(DockSide::Left).1;
     // Checking a closed pallet opens it as a new, shown group here.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(app.panels_shown.show_browser);
     assert_eq!(app.dock_ui.dock.left.len(), 2);
     assert_eq!(app.dock_ui.dock.left[1].panels, vec![PanelId::Browser]);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
-    assert_eq!(app.dock_ui.dock_edge_menu, None, "the menu closes after adding");
-    let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
+    // The menu stays for the next pick, and its rows stay under the pointer.
+    assert_eq!(app.dock_ui.dock_edge_menu, Some(DockSide::Left));
+    assert!(app.dock_strip_layout(DockSide::Left).1 > plus_top);
+    assert_eq!(app.dock_ui.dock_edge_menu_y, Some(plus_top));
     // Unchecking hides it but keeps its place.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(!app.panels_shown.show_browser);

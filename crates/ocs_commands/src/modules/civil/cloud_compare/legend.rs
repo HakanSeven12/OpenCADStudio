@@ -92,6 +92,7 @@ pub fn side_text(side: Side) -> &'static str {
 pub fn way_text(way: Way) -> &'static str {
     match way {
         Way::Square => "square to the surface",
+        Way::AlongNormal => "along the normals of the cloud",
         Way::Height => "height difference",
     }
 }
@@ -104,7 +105,7 @@ pub fn classes_text(outcome: &Outcome, names: &BTreeMap<u8, String>) -> Option<S
 
 /// The legend with its upper left corner at `at`; empty without distances.
 pub fn draw(outcome: &Outcome, painted: &Painted, names: &BTreeMap<u8, String>, at: [f64; 2], height: f64) -> Vec<EntityType> {
-    let distances = &outcome.distances;
+    let Some(distances) = &outcome.distances else { return Vec::new() };
     let cloud = &outcome.view.name;
     let mut out = Vec::new();
     let mut y = at[1];

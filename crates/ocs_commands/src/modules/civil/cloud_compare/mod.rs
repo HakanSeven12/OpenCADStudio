@@ -1,5 +1,6 @@
 //! POINTCLOUDCOMPARE: how far a placed point cloud is from a surface, square
-//! to it or in height, with the colours of the cut/fill map.
+//! to it, along the cloud's own normals or in height, with the colours of the
+//! cut/fill map; and the normals of a cloud whose file has none.
 //!
 //! The measuring itself ([`ocs_cloud_align::compare`]) knows faces, not
 //! surfaces: something else that has faces with a front can be put in its
@@ -14,6 +15,9 @@ pub mod settings;
 mod tests;
 
 pub const NAME: &str = "POINTCLOUDCOMPARE";
+
+/// The internal command that hands the scanner's place back to the window.
+pub const PICKED: &str = "_POINTCLOUDCOMPARE_PICKED";
 
 /// The XDATA application of what the drawing keeps: on the cloud its handle, that
 /// of the surface and the settings, and on every object of the legend the handle

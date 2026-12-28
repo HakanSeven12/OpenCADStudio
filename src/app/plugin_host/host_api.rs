@@ -71,6 +71,9 @@ impl HostApi for HostSession<'_> {
     }
     fn end_undo_group(&mut self) {
         self.end_undo_group();
+        if self.step_lent() {
+            return;
+        }
         // The group closed (a step landed or the closing dropped an empty
         // one): its registry entry goes with it, so a new group on this tab
         // never inherits an old binding or identifier.
@@ -78,7 +81,9 @@ impl HostApi for HostSession<'_> {
     }
     fn begin_undo_group_for_plugin(&mut self, plugin_id: &str, label: &str) {
         self.begin_undo_group(label);
-        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        if !self.step_lent() {
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
     }
     fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
         self.begin_undo_group_joining(label, tab_id, version)
@@ -91,7 +96,9 @@ impl HostApi for HostSession<'_> {
         version: u64,
     ) {
         self.begin_undo_group_joining(label, tab_id, version);
-        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        if !self.step_lent() {
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
     }
     fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
         self.op_close_owned_group(plugin_id)
@@ -1265,6 +1272,9 @@ impl<'a> HostSession<'a> {
     /// — exactly what `end_undo_group` does — and the group's registry
     /// entry goes with it.
     pub(crate) fn op_close_tab_group(&mut self) {
+        if self.step_lent() {
+            return;
+        }
         // Only a plugin's held group: the attribute editor holds its own
         // pending step while its window is open, and a command ending
         // beside it must not land that step.

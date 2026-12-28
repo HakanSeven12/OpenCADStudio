@@ -1514,6 +1514,11 @@ pub enum PluginMsg {
     RunWake,
     /// Ask the plugin command running beside the window to stop.
     RunCancel,
+    /// A plugin that was asked for its title blocks sent something, or the
+    /// check interval passed: serve it.
+    SheetSetupsWake,
+    /// The question with this number has waited long enough for its answers.
+    SheetSetupsLate(u64),
     // ── Plugin Manager window ───────────────────────────────────────────
     ManagerOpen,
     #[allow(dead_code)]

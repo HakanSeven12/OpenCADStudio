@@ -1007,3 +1007,55 @@ fn a_moved_key_plan_stays_while_it_is_on_the_paper() {
     let now = keys_on(&app, "Plan 01").remove(0).insert_point;
     assert!(near(now.x, 500.0) && near(now.y, 380.0), "{now:?}");
 }
+
+/// A set of before has no title block, one with it keeps it in a file, and the
+/// command line changes the set with it.
+#[test]
+fn a_set_keeps_its_title_block_in_a_file_and_on_the_command_line() {
+    use crate::app::plugin_host::plugin_host_tests::sheet_setup::TEST_SHEETS_MADE;
+    let own = Some(TitleBlock {
+        plugin: "test.sheets".into(),
+        id: "drawing:A3 \"x\" \u{e9}".into(),
+    });
+    let mut app = small_set();
+    let i = app.active_tab;
+    assert_eq!(sets(doc(&app))[0].1.title_block, None);
+    let mut settings = sets(doc(&app))[0].1.clone();
+    settings.title_block = own.clone();
+    let handles: Vec<Handle> = sheets(&app, "Plan")
+        .iter()
+        .map(|(_, viewport)| viewport.common.handle)
+        .collect();
+    for (number, handle) in handles.iter().enumerate() {
+        crate::entities::dispatch::set_entity_xdata(
+            &mut app.tabs[i].scene.session.document,
+            *handle,
+            APP,
+            Some(marks("Plan", number + 1, &settings)),
+        );
+    }
+    for format in ["dwg", "dxf"] {
+        let bytes = crate::io::save_to_bytes(doc(&app), format, doc(&app).version).unwrap();
+        let name = format!("plan.{format}");
+        app.tabs[i].scene.session.document = crate::io::load_bytes(&name, bytes).unwrap();
+        assert_eq!(
+            sets(doc(&app)),
+            [("Plan".to_string(), settings.clone())],
+            "{format}"
+        );
+    }
+    let told = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let seen = told.clone();
+    TEST_SHEETS_MADE.with(|act| {
+        *act.borrow_mut() = Some(Box::new(move |_, plugin, request| {
+            *seen.borrow_mut() = Some((plugin.to_string(), request.clone()));
+            Ok(())
+        }));
+    });
+    run(&mut app, &["C", "Plan", "", "", "", ""]);
+    assert_eq!(sets(doc(&app))[0].1.title_block, own);
+    let (plugin, request) = told.take().expect("the plugin was told");
+    assert_eq!(plugin, "test.sheets");
+    assert_eq!(request["id"], "drawing:A3 \"x\" \u{e9}");
+    assert_eq!(request["kept"].as_array().map(Vec::len), Some(4));
+}

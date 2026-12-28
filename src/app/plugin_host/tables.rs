@@ -1126,6 +1126,9 @@ impl<'a> HostSession<'a> {
     fn drawing_open(&mut self, path: &str, layout: Option<&str>) -> Result<Handle, String> {
         use crate::app::Message;
         use crate::ui::messages::{FileOpenMsg, TabMsg};
+        if self.step_lent() {
+            return Err("a plugin that sets up the sheets cannot open a drawing".to_owned());
+        }
         let path = std::path::PathBuf::from(path);
         let tab = match self.app.tab_showing(&path) {
             Some(k) => k,

@@ -13,7 +13,7 @@ use crate::ui::window::plan_sheets::{PlanSheetsMsg, State};
 pub(crate) struct PlanSheetsDialog {
     pub(crate) state: State,
     /// The drawing the settings are for.
-    tab: u64,
+    pub(in crate::app) tab: u64,
 }
 
 impl OpenCADStudio {
@@ -41,11 +41,9 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 match self.plan_sheets_write(i, &request) {
-                    Ok(lines) => {
+                    Ok(written) => {
                         self.close_active_modal();
-                        for line in lines {
-                            self.command_line.push_info(&line);
-                        }
+                        self.plan_sheets_finish(i, &request, written);
                     }
                     Err(error) => {
                         if let Some(dialog) = self.dialogs.plan_sheets.as_mut() {
@@ -54,9 +52,26 @@ impl OpenCADStudio {
                     }
                 }
             }
-            field => dialog.state.edit(field),
+            field => {
+                dialog.state.edit(field);
+                return self.ask_for_title_blocks();
+            }
         }
         Task::none()
+    }
+
+    /// Asks the plugins for their title blocks when the paper in the window
+    /// is one they were not asked about.
+    fn ask_for_title_blocks(&mut self) -> Task<Message> {
+        let dialog = self.dialogs.plan_sheets.as_mut();
+        match dialog.and_then(|dialog| Some((dialog.tab, dialog.state.paper_to_ask()?))) {
+            #[cfg(not(target_arch = "wasm32"))]
+            Some((tab, paper)) => self.ask_sheet_setups(tab, paper),
+            // The web build runs no plugins.
+            #[cfg(target_arch = "wasm32")]
+            Some(_) => Task::none(),
+            None => Task::none(),
+        }
     }
 
     /// Shows the window again after the pick, with `area` as its middle, its
@@ -86,13 +101,18 @@ fn open(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Me
         return Some(Task::none());
     }
     app.ribbon.close_dropdown();
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = app.sheet_setup_plugins();
+    #[cfg(target_arch = "wasm32")]
+    let plugins = Vec::new();
     app.dialogs.plan_sheets = Some(PlanSheetsDialog {
-        state: State::new(drawing(&app.tabs[i].scene)),
+        state: State::new(drawing(&app.tabs[i].scene)).offered_by(plugins),
         tab: app.tabs[i].id,
     });
     app.reset_modal_geometry();
     app.active_modal = Some(ModalKind::PlanSheets);
-    Some(app.finish_dispatch(command_text))
+    let question = app.ask_for_title_blocks();
+    Some(Task::batch([app.finish_dispatch(command_text), question]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(&[NAME], open));

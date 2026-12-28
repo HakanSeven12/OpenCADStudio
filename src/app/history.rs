@@ -1113,6 +1113,7 @@ impl OpenCADStudio {
             transaction_owned: false,
             keep_empty: false,
             held: false,
+            lent: None,
             graph_before: None,
             added_by_replacement: Vec::new(),
             written_records: Default::default(),
@@ -2511,6 +2512,20 @@ impl OpenCADStudio {
         history.undo_group.or(history.command_run)
     }
 
+    /// Whether a plugin adds to a step of the host on the active tab
+    /// ([`PendingHistorySnapshot::lent`]). An undo now would take that step
+    /// away from under both, so it is refused, with a word on why.
+    fn undo_refused(&mut self) -> bool {
+        let pending = self.tabs[self.active_tab].history.pending.as_ref();
+        let refused = pending.is_some_and(|pending| pending.lent.is_some());
+        if refused {
+            self.command_line.push_error(
+                crate::t!("Undo is not available while a plugin sets up the sheets.").as_ref(),
+            );
+        }
+        refused
+    }
+
     pub(super) fn undo_active_tab(&mut self) {
         self.undo_steps(1);
     }
@@ -2527,6 +2542,9 @@ impl OpenCADStudio {
     /// the command-line notice. A step is all the entries of one finished
     /// command run ([`memory::HistoryStack::entries_in_steps`]).
     pub(super) fn undo_steps_reported(&mut self, steps: usize, report: bool) {
+        if self.undo_refused() {
+            return;
+        }
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
         let open_run = self.settle_command_run(i);
@@ -2552,6 +2570,9 @@ impl OpenCADStudio {
     /// UNDO Back: takes back everything down to the last UNDO Mark, and the
     /// mark. False, and nothing undone, when there is no mark.
     pub(super) fn undo_to_mark(&mut self) -> bool {
+        if self.undo_refused() {
+            return true;
+        }
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
         let stack = &self.tabs[i].history.undo_stack;
@@ -2570,6 +2591,9 @@ impl OpenCADStudio {
     /// command runs they belong to (a dialog withdrawing its own live
     /// changes, a failed command's rollback).
     pub(super) fn undo_entries_reported(&mut self, steps: usize, report: bool) {
+        if self.undo_refused() {
+            return;
+        }
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
         let available = self.tabs[i].history.undo_stack.len();
@@ -2710,6 +2734,9 @@ impl OpenCADStudio {
     }
 
     pub(super) fn redo_steps(&mut self, steps: usize) {
+        if self.undo_refused() {
+            return;
+        }
         let i = self.active_tab;
         self.finish_pending_history_inner(i);
         let open_run = self.settle_command_run(i);

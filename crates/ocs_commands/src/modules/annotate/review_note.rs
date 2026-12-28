@@ -164,4 +164,66 @@ mod tests {
             .on_text_input("x")
             .is_none());
     }
+
+    fn dispatched(result: Option<CmdResult>) -> Option<String> {
+        match result {
+            Some(CmdResult::Dispatch(line)) => Some(line),
+            _ => None,
+        }
+    }
+
+    fn keywords(command: &ReviewNotePointCommand) -> Vec<String> {
+        command.options().into_iter().map(|o| o.keyword).collect()
+    }
+
+    #[test]
+    fn a_space_without_notes_has_no_size_keyword() {
+        let mut command = ReviewNotePointCommand::new(None);
+        assert_eq!(keywords(&command), ["RESOLVED"]);
+        assert!(!command.prompt().contains("Size"));
+        assert!(command.on_text_input("S").is_none());
+        assert!(command.on_text_input(" ").is_none());
+        assert!(matches!(command.on_enter(), CmdResult::Cancel));
+        assert!(matches!(command.input_kind(), InputKind::Point));
+    }
+
+    #[test]
+    fn the_size_keyword_asks_for_the_size() {
+        for typed in ["S", "size"] {
+            let mut command = ReviewNotePointCommand::new(Some(2.5));
+            assert_eq!(keywords(&command), ["RESOLVED", "SIZE"]);
+            assert!(command.prompt().contains("[Resolved/Size]"));
+            assert!(matches!(command.on_enter(), CmdResult::Cancel));
+            assert!(matches!(
+                command.on_text_input(typed),
+                Some(CmdResult::NeedPoint)
+            ));
+            assert!(command.prompt().contains("marker size"));
+            assert!(matches!(command.input_kind(), InputKind::SingleToken));
+            assert!(keywords(&command).is_empty());
+            // A click places no note while the size is asked for.
+            assert!(matches!(
+                command.on_point(DVec3::ZERO),
+                CmdResult::NeedPoint
+            ));
+            assert_eq!(
+                dispatched(Some(command.on_enter())).as_deref(),
+                Some("REVIEWNOTE_SIZE 2.5")
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_positive_size_goes_to_the_host() {
+        let mut command = ReviewNotePointCommand::new(Some(2.5));
+        command.on_text_input("S");
+        let typed = command.on_text_input(" 7.5 ");
+        assert_eq!(dispatched(typed).as_deref(), Some("REVIEWNOTE_SIZE 7.5"));
+        for bad in ["0", "-2", "abc", "1e300"] {
+            assert!(
+                matches!(command.on_text_input(bad), Some(CmdResult::ReportError(_))),
+                "{bad}"
+            );
+        }
+    }
 }

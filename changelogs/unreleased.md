@@ -91,6 +91,10 @@
 - **Properties on the ribbon:** the color, linetype and lineweight lists show **\*VARIES\*** when the selected objects differ, as the layer list and the Properties palette do. They kept showing the value of what was selected before (#6167).
 - **Properties on the ribbon:** a click on the panel's title opens **Transparency**, **Plot style** and **List** (#6168). A long linetype or style name is cut in the middle, on one line, and its tooltip has all of it (#6169).
 - **Properties palette:** when the Layer, Linetype or Lineweight list opens, the field goes on naming the current value and the list starts at it. The field turned empty or showed **\*VARIES\***. The three also show the arrow of a list on the selected row, as the other rows do (#6172).
+- **Dimensions:** a label with a space in it stays on one line. It went over two lines when it was wider than 10 drawing units, such as `8'-1 3/8"` at an architectural scale (#6175). Dimensions already saved that way are right once they are edited or drawn again.
+- **Hatch:** selecting one hatch shows the **Hatch** tab with its values. The first change there starts editing it, as `HATCHEDIT` or a double-click does (#6173).
+- **Hatch grip:** the options of the grip in the middle follow the cursor. **Origin Point** puts the origin of the pattern where you click, **Hatch Angle** and **Hatch Scale** show the result while you move, or take a typed value (#6176).
+- **PEDIT:** a closed polyline offers **Open** and an open one **Close**, not both (#6174).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).

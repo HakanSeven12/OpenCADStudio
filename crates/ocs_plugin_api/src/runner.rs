@@ -387,6 +387,7 @@ fn notification_api_version(notification: &crate::host::HostNotification) -> u32
         N::TabActivated { .. } => 65,
         N::PlotWaits { .. } => 110,
         N::SelectionPropertyEdited { .. } => 88,
+        N::LayersChanged { .. } => 111,
         N::DocumentOpened { .. } => 9,
         N::CommandStateChanged { .. } | N::DrawingChanged { .. } => 7,
         N::DocumentChangedV4 { .. }

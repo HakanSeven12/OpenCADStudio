@@ -223,6 +223,17 @@ pub fn publish_document_changed_regions(
     });
 }
 
+/// Announce that a layer of the drawing in front changed (API v111).
+pub fn publish_layers_changed(tab_id: u64) {
+    let notification = HostNotification::LayersChanged { tab_id };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        let gated = notification.clone();
+        mgr.broadcast_for_api(None, &|api: u32| (api >= 111).then(|| gated.clone()));
+    });
+}
+
 /// Announce that another drawing is in front (API v65): the tab that is in
 /// front now. Routed per endpoint by the notification gate: only plugins
 /// whose manifest api major declares the gate version receive it. Best
@@ -720,6 +731,7 @@ fn record_test_dispatch(notification: &HostNotification) {
         HostNotification::EntityActivated { tab_id, handle, kind } => {
             format!("EntityActivated({tab_id}, {:X}, {kind})", handle.value())
         }
+        HostNotification::LayersChanged { tab_id } => format!("LayersChanged({tab_id})"),
         // API v65: one entry per tab that came in front.
         HostNotification::TabActivated { tab_id } => format!("TabActivated({tab_id})"),
         HostNotification::PlotWaits { tab_id } => format!("PlotWaits({tab_id})"),

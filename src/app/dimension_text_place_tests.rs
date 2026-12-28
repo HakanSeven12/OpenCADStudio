@@ -36,3 +36,25 @@ fn the_label_of_a_saved_dimension_is_an_mtext_on_its_text_point() {
         assert!((label.insertion_point.x - at[0]).hypot(label.insertion_point.y - at[1]) < 1e-9, "{:?}", label.insertion_point);
     }
 }
+
+/// A label wider than ten units with a space in it has no width to wrap at
+/// (#6175): only a break typed into it ends a line.
+#[test]
+fn a_wide_label_with_a_space_stays_on_one_line() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    for line in [
+        "DIMLUNIT 4", "DIMFRAC 2", "DIMTAD 1", "DIMDEC 3", "DIMSCALE 48", "DIMTXT 0.09375",
+        "DIMLINEAR 0,0 0,97.375 40,50",
+    ] {
+        let _ = app.run_command_line(line);
+    }
+    let mut document = app.tabs[app.active_tab].scene.session.document.clone();
+    crate::scene::explode::bake_dimension_blocks(&mut document);
+    let label = document
+        .entities()
+        .find_map(|e| if let EntityType::MText(text) = e { Some(text.clone()) } else { None })
+        .expect("a label");
+    assert!(label.value.contains("8'-1 3/8\""), "{}", label.value);
+    assert_eq!(label.rectangle_width, 0.0);
+}

@@ -3974,6 +3974,26 @@ mod tests {
         assert_eq!(announced.len(), 1, "the tab in front is announced again: {log:?}");
     }
 
+    /// API v111: turning a layer off changes no object, so the plugins hear of
+    /// it by itself, once.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_layer_turned_off_is_told_once() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.notify_plugins_document_changed();
+        let told = |app: &mut super::OpenCADStudio| {
+            app.notify_plugins_document_changed();
+            plugin_dispatch_log().iter().filter(|entry| entry.starts_with("LayersChanged")).count()
+        };
+        assert_eq!(told(&mut app), 0);
+        for command in ["-LAYER N WALLS ", "-LAYER OFF WALLS ", "-LAYER F WALLS ", "-LAYER LO WALLS ", "UNDO 1", "LAYOUT S Layout1", "LAYOUT S Model"] {
+            let task = app.run_command_line(command);
+            app.drive_headless_task(task).unwrap();
+            assert_eq!((told(&mut app), told(&mut app)), (1, 0), "{command}");
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn a_file_open_dispatches_document_opened_through_the_message_flow() {

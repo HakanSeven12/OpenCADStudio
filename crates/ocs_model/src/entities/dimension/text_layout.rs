@@ -790,6 +790,8 @@ pub fn dimension_text_entity(
     };
     let mut mtext = MText::with_value(value, pos_f64);
     mtext.height = text_height;
+    // No width to wrap at: the label has only the lines typed into it.
+    mtext.rectangle_width = 0.0;
     mtext.rotation = rotation;
     mtext.style = style_name;
     mtext.attachment_point = attachment_point;

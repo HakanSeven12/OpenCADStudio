@@ -297,6 +297,18 @@ impl PeditCommand {
                 _ => 0,
             })
     }
+    /// Whether the polyline being edited is closed; `None` for several.
+    fn closed(&self) -> Option<bool> {
+        if !self.multiple.is_empty() {
+            return None;
+        }
+        match self.entities.get(&self.target?.value())? {
+            EntityType::LwPolyline(polyline) => Some(polyline.is_closed),
+            EntityType::Polyline2D(polyline) => Some(polyline.flags.is_closed()),
+            _ => None,
+        }
+    }
+
     fn mesh_size(&self) -> Option<(usize, usize)> {
         let handle = self.target?;
         self.info.get(&handle.value())?.mesh_size
@@ -451,6 +463,12 @@ impl CadCommand for PeditCommand {
             ]
             .into_iter()
             .filter(|option| self.multiple.is_empty() || option.keyword != "E")
+            // Close for an open polyline, Open for a closed one.
+            .filter(|option| match option.keyword.as_str() {
+                "C" => self.closed() != Some(true),
+                "O" => self.closed() != Some(false),
+                _ => true,
+            })
             .collect(),
             Mode::MeshVertex(_) => vec![
                 CmdOption::new(t!("Next").as_ref(), "N"),

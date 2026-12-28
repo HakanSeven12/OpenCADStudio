@@ -1,5 +1,5 @@
 //! The contextual visibility controls share the ribbon's buttons, tips and collapse layout.
-use iced::widget::{button, column, container, pick_list, row, text};
+use iced::widget::{button, column, container, row, text};
 use iced::{Element, Fill, Theme};
 
 use super::collapse::{Level, Panel};
@@ -112,16 +112,17 @@ fn view(context: Option<RibbonContext>, compact: bool) -> Element<'static, Messa
         .map(|context| context.names.clone())
         .unwrap_or_default();
     let current = context.as_ref().and_then(|context| context.current.clone());
-    let mut selector = pick_list(current, names, |name: &String| name.clone())
-        .placeholder(crate::t!("Visibility state").into_owned())
-        .text_size(11)
-        .padding([3, 6])
-        .width(Fill);
-    if let Some(target) = target {
-        selector = selector.on_select(move |name| {
-            Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Current(target, name)))
-        });
-    }
+    let selector = super::widgets::text_list(
+        names,
+        current,
+        crate::t!("Visibility state").into_owned(),
+        Fill,
+        target.map(|target| -> Box<dyn Fn(String) -> Message> {
+            Box::new(move |name| {
+                Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Current(target, name)))
+            })
+        }),
+    );
     let selector = container(selector).id("BVSTATE_CURRENT").width(Fill);
     let controls: Element<'static, Message> = if compact {
         column![row![manager, toggles].spacing(3), selector]

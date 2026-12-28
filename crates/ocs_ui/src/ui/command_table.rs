@@ -21,12 +21,14 @@
 //! A `-` form shows the picture of its command (see [`command_icon`]).
 //!
 //! A name or picture the user gave a command comes before the table's
-//! ([`command_name`], [`command_icon`]).
+//! ([`command_name`], [`command_icon`]); the commands and lists on the
+//! ribbon tabs of loaded plugins come after it ([`publish_loaded`]).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
+use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 use crate::ui::cui::ribbon::{PanelItem, PanelRow};
 use crate::ui::cui::{main_cui, CuiFile, Image};
 use crate::ui::ribbon::native::keep;
@@ -41,6 +43,46 @@ pub fn ribbon_commands() -> &'static HashMap<String, Entry> {
     COMMANDS.get_or_init(|| build(main_cui()))
 }
 
+thread_local! {
+    /// Name and picture of what the tabs of the loaded plugins offer, by
+    /// upper-case command line or list id. The window is drawn and the tabs
+    /// change on one thread.
+    static LOADED: RefCell<HashMap<String, Entry>> = RefCell::default();
+}
+
+/// Make the commands and lists on the ribbon tabs `modules` known: every
+/// place that shows a command by its line gives them the name and picture
+/// they have there. Again whenever plugins come or go.
+pub fn publish_loaded(modules: &[Box<dyn CadModule>]) {
+    let mut out = HashMap::new();
+    for group in modules.iter().flat_map(|module| module.ribbon_groups()) {
+        add_group(&mut out, group);
+        // A list goes by its own text, not its first tool's.
+        for item in &group.tools {
+            if let Some((id, face)) = crate::ui::ribbon::locate::list_face(item) {
+                out.insert(id.to_ascii_uppercase(), face);
+            }
+        }
+    }
+    LOADED.set(out);
+}
+
+/// What a loaded plugin's tab has for the command line or list id `line`.
+fn loaded(line: &str) -> Option<Entry> {
+    LOADED.with_borrow(|loaded| {
+        if loaded.is_empty() {
+            return None;
+        }
+        let key = crate::ui::cui::xml::plain_line(line.trim().trim_start_matches('\''));
+        loaded.get(&key.to_ascii_uppercase()).copied()
+    })
+}
+
+/// Whether a loaded plugin's tab offers the command line or list `line`.
+pub fn is_loaded(line: &str) -> bool {
+    loaded(line).is_some()
+}
+
 /// The picture of a command line, for surfaces that show the command
 /// outside the ribbon. A leading `'` (transparent use) or `-` (command-line
 /// variant) is ignored when looking up the base command's picture. The
@@ -49,6 +91,10 @@ pub fn command_icon(command: &str) -> Option<&'static [u8]> {
     crate::ui::user_commands::own_face(command)
         .and_then(|own| own.icon)
         .or_else(|| shipped_icon(command))
+        .or_else(|| match loaded(command)?.1 {
+            IconKind::Svg(bytes) => Some(bytes),
+            IconKind::Glyph(_) => None,
+        })
 }
 
 /// [`command_icon`] for a canvas, which cannot draw a picture from a file:
@@ -59,12 +105,15 @@ pub fn canvas_icon(command: &str) -> Option<&'static [u8]> {
         .or_else(|| shipped_icon(command))
 }
 
-/// The name of a command line, untranslated: the user's, else the table's.
+/// The name of a command line, untranslated: the user's, else the table's,
+/// else a loaded plugin's.
 pub fn command_name(command: &str) -> Option<String> {
     let key = command.trim().trim_start_matches('\'').to_ascii_uppercase();
     crate::ui::user_commands::own_face(&key)
         .and_then(|own| own.name)
         .or_else(|| ribbon_commands().get(&key).map(|(name, _)| name.to_string()))
+        .or_else(|| loaded(&key).map(|(name, _)| name.replace('\n', " ")))
+        .filter(|name| !name.trim().is_empty())
 }
 
 fn shipped_icon(command: &str) -> Option<&'static [u8]> {

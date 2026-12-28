@@ -192,9 +192,10 @@ impl OpenCADStudio {
             }
         }
         // An object snap button leaves the running command's tool lit, as
-        // the Hatch tab's tools do: those show the hatch's settings.
+        // the Hatch and Text Editor tabs' tools do: those show the settings
+        // of the hatch or the text.
         if !matches!(&event, ModuleEvent::Command(cmd) if crate::app::commands::is_point_modifier_token(cmd)
-            || cmd.starts_with(crate::modules::hatch_editor::VERB))
+            || crate::app::commands::is_context_tool(cmd))
         {
             self.ribbon.activate_tool(&tool_id);
         }

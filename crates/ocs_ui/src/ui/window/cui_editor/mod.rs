@@ -261,6 +261,12 @@ pub struct ToolDraft {
 }
 
 impl ToolDraft {
+    /// Its title as shown, translated.
+    pub fn shown_title(&self) -> String {
+        let title = crate::ui::cui::title_or_name(&self.title, "", &self.command);
+        crate::ui::toolbars::button::title(&title)
+    }
+
     pub fn of(tool: &crate::ui::cui::Tool) -> ToolDraft {
         ToolDraft::with_pictures(
             tool.title.clone(),
@@ -1013,7 +1019,7 @@ fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
                 tools::draft_picture(tool),
                 km::ROW_ICON,
             )),
-            crate::ui::toolbars::button::title(&tool.title),
+            tool.shown_title(),
         ),
         Drag::Control(kind) => (Some(tree::control_icon()), tree::control_name(*kind)),
         Drag::Row(target) => tree::dragged(ctx, target)?,

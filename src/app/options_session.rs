@@ -32,9 +32,6 @@ pub(super) struct OptionsSnapshot {
     config: super::config::AppConfig,
     header: Option<HeaderVars>,
     textfill: bool,
-    /// The Quick Access Toolbar of the user's customization file, which
-    /// Restore Defaults puts back as shipped.
-    qat: Option<crate::ui::cui::QatDef>,
 }
 
 impl OpenCADStudio {
@@ -61,7 +58,6 @@ impl OpenCADStudio {
             config,
             header,
             textfill: self.prefs.textfill,
-            qat: self.cui.user().qat.clone(),
         }
     }
 
@@ -93,9 +89,6 @@ impl OpenCADStudio {
     /// The window opens: remember the state to come back to.
     pub(super) fn options_open(&mut self) {
         self.active_modal = Some(super::ModalKind::Options);
-        self.prefs.qat_layer_width = self
-            .qat_layer_width()
-            .unwrap_or(crate::ui::prefs::QAT_LAYER_WIDTH_MIN);
         self.options_dialog.options_saved = Some(self.options_snapshot());
         self.options_dialog.options_restore_confirm = false;
         self.options_dialog.server_input.clear();
@@ -114,13 +107,19 @@ impl OpenCADStudio {
     pub(super) fn options_apply(&mut self) {
         self.options_dialog.options_saved = Some(self.options_snapshot());
         self.options_dialog.options_restore_confirm = false;
-        self.set_qat_layer_width(self.prefs.qat_layer_width);
         self.save_config();
     }
 
     /// Restore Defaults: every preference as a fresh configuration has it,
     /// the recent files kept. Like any change it waits for Apply or OK.
-    pub(super) fn options_restore_defaults(&mut self) {
+    /// What the customization file keeps is no preference: the workspace in
+    /// use, its ribbon, toolbars and palettes and the Quick Access Toolbar
+    /// stay as they are.
+    pub(super) fn options_restore_defaults(&mut self) -> iced::Task<super::Message> {
+        // The workspace is shown again below, as it is on screen now.
+        if self.prefs.ws_autosave {
+            self.keep_workspace_state();
+        }
         let now = self.current_config();
         let mut config = super::config::AppConfig {
             recent: now.recent,
@@ -128,10 +127,26 @@ impl OpenCADStudio {
         };
         config.dock.tool_windows = now.dock.tool_windows;
         config.dock.detached = now.dock.detached;
+        let (old, new) = (now.ribbon.layout, &mut config.ribbon.layout);
+        new.hidden_tabs = old.hidden_tabs;
+        new.hidden_panels = old.hidden_panels;
+        new.panel_order = old.panel_order;
+        new.qat = old.qat;
+        new.qat_position = old.qat_position;
+        new.qat_hidden = old.qat_hidden;
+        new.custom_panels = old.custom_panels;
+        new.user_commands = old.user_commands;
+        let (old, new) = (now.settings, &mut config.settings);
+        new.workspace = old.workspace;
+        new.workspace_switched = old.workspace_switched;
+        new.saved_workspaces = old.saved_workspaces;
+        new.layout_in_cui = old.layout_in_cui;
+        new.show_menu_bar = old.show_menu_bar;
+        new.ribbon_closed = old.ribbon_closed;
+        new.toolbar_layouts = old.toolbar_layouts;
+        new.toolbar_button_sizes = old.toolbar_button_sizes;
         self.apply_config(config);
-        // The toolbar as shipped at once, so the file and what shows agree.
-        self.sync_qat_into_cui();
-        self.show_qat_layer_width(self.prefs.qat_layer_width);
+        self.set_workspace(&self.workspace_name())
     }
 
     /// Close: put everything back to the last commit. The caller closes the
@@ -140,7 +155,6 @@ impl OpenCADStudio {
         self.options_dialog.options_restore_confirm = false;
         if let Some(saved) = self.options_dialog.options_saved.take() {
             self.options_revert_to(saved);
-            self.apply_cui_qat();
         }
     }
 
@@ -164,11 +178,6 @@ impl OpenCADStudio {
             config.dock.tool_windows = placed.tool_windows;
             config.dock.detached = placed.detached;
             self.apply_config(config);
-        }
-        if current.qat != saved.qat {
-            let mut user = self.cui.user().clone();
-            user.qat = saved.qat;
-            self.set_user_cui(user);
         }
         if current.textfill != saved.textfill {
             // The glyph atlas was re-baked for the other setting.
@@ -200,6 +209,7 @@ impl OpenCADStudio {
             }
         }
         self.save_config();
+        self.keep_qat_place();
     }
 }
 
@@ -238,12 +248,12 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::DefaultSaveFormatChanged(standard.into())));
         assert_eq!(app.new_drawing_format(), (standard, None), "the user picked the standard format");
         let config = app.current_config();
-        app.options_restore_defaults();
+        let _ = app.options_restore_defaults();
         assert_eq!(app.new_drawing_format(), ("DXF 2013", Some("Pipes")));
         app.apply_config(config);
         assert_eq!(app.new_drawing_format(), (standard, None), "the choice is kept in the profile");
 
-        app.options_restore_defaults();
+        let _ = app.options_restore_defaults();
         app.plugin_ui.disabled_plugins.insert(plugin.id);
         assert_eq!(app.new_drawing_format(), (standard, None), "the plugin is turned off");
     }
@@ -264,11 +274,11 @@ mod tests {
         assert!(!app.options_dirty());
     }
 
-    /// The width of the toolbar's layer list is in the customization file:
-    /// Close puts it back too, also after Restore Defaults.
+    /// Restore Defaults leaves what the customization file keeps alone.
     #[test]
-    fn the_layer_list_width_is_kept_in_the_customization_file() {
-        use crate::ui::cui::{ControlKind, QatDef, ToolbarItem};
+    fn restore_defaults_leaves_the_customization_alone() {
+        use crate::ui::cui::{ControlKind, QatDef, ToolbarItem, WsQat};
+        use crate::ui::ribbon::QatPosition;
         let _lock = crate::app::update::customization_file_lock();
         let mut app = app();
         let before = app.cui.user().clone();
@@ -278,18 +288,30 @@ mod tests {
             ..Default::default()
         });
         app.set_user_cui(user);
+        // The place of the toolbar goes straight into the workspace.
+        let _ = app.update(Message::Options(OptionsMsg::QatPositionChanged(
+            QatPosition::BelowRibbon,
+        )));
+        let place = |app: &OpenCADStudio| {
+            let name = app.workspace_name();
+            app.cui.resolved().workspace(&name).map(|w| w.qat)
+        };
+        assert_eq!(place(&app), Some(WsQat::At(QatPosition::BelowRibbon)));
+        let mut layout = app.ribbon.layout().clone();
+        layout.hidden_panels.insert("draw/Modify".into());
+        app.ribbon.set_layout(layout);
+        app.save_config();
         let _ = app.update(Message::Options(OptionsMsg::Open));
-        let _ = app.update(Message::Options(OptionsMsg::QatLayerWidthChanged(400)));
-        let _ = app.update(Message::Options(OptionsMsg::Close));
-        assert_eq!(app.qat_layer_width(), Some(300));
-        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let zoom = app.prefs.zoom_factor;
+        let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(zoom + 7)));
+        let kept = app.cui.user().clone();
         let _ = app.update(Message::Options(OptionsMsg::RestoreDefaults));
-        let _ = app.update(Message::Options(OptionsMsg::Close));
-        assert_eq!(app.qat_layer_width(), Some(300));
-        let _ = app.update(Message::Options(OptionsMsg::Open));
-        let _ = app.update(Message::Options(OptionsMsg::QatLayerWidthChanged(400)));
+        assert_eq!(app.prefs.zoom_factor, zoom);
+        assert!(app.ribbon.layout().hidden_panels.contains("draw/Modify"));
+        assert_eq!(app.ribbon.layout().qat_position, QatPosition::BelowRibbon);
         let _ = app.update(Message::Options(OptionsMsg::Ok));
-        assert_eq!(app.qat_layer_width(), Some(400));
+        assert_eq!(app.cui.user().qat, kept.qat);
+        assert_eq!(place(&app), Some(WsQat::At(QatPosition::BelowRibbon)));
         app.set_user_cui(before);
     }
 

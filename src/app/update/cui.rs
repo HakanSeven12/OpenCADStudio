@@ -253,54 +253,27 @@ impl OpenCADStudio {
         qat.map(crate::ui::cui::qat::widths).unwrap_or_default()
     }
 
-    /// The width of the QAT's layer list; `None` when the QAT has none.
-    pub(in crate::app) fn qat_layer_width(&self) -> Option<u16> {
-        self.cui_qat_widths()
-            .iter()
-            .find(|(control, _)| *control == crate::ui::ribbon::QatBuiltin::LayerCombo)
-            .map(|(_, width)| width.unwrap_or(crate::ui::prefs::QAT_LAYER_WIDTH_MIN))
-    }
-
-    /// The QAT shows its layer list `width` wide, without keeping it.
-    pub(in crate::app) fn show_qat_layer_width(&mut self, width: u16) {
-        let mut widths = self.cui_qat_widths();
-        let list = widths
-            .iter_mut()
-            .find(|(control, _)| *control == crate::ui::ribbon::QatBuiltin::LayerCombo);
-        if let Some((_, set)) = list {
-            *set = Some(width);
-        }
-        self.ribbon.set_qat_widths(widths);
-    }
-
-    /// The width of the QAT's layer list goes into the user's customization
-    /// file, as the Customize window puts it.
-    pub(in crate::app) fn set_qat_layer_width(&mut self, width: u16) {
+    /// Settings from before the customization file kept the width of the
+    /// QAT's layer list: it moves there, once, unless the file has one.
+    fn migrate_qat_layer_width(&mut self) {
         use crate::ui::cui::{ControlKind, ToolbarItem};
-        if self.qat_layer_width().is_none_or(|now| now == width) {
+        use crate::ui::prefs::QAT_LAYER_WIDTH_MIN;
+        let saved = std::mem::replace(&mut self.prefs.qat_layer_width, QAT_LAYER_WIDTH_MIN);
+        if saved == QAT_LAYER_WIDTH_MIN {
             return;
         }
         let Some(mut qat) = self.cui.resolved().qat.clone() else {
             return;
         };
-        for item in &mut qat.items {
-            if let ToolbarItem::Control(ControlKind::Layer, set) = item {
-                *set = Some(width);
-                break;
-            }
-        }
-        let mut user = self.cui.user().clone();
-        user.qat = Some(qat);
-        self.set_user_cui(user);
-    }
-
-    /// Settings from before the customization file kept the width of the
-    /// QAT's layer list: it moves there, once, unless the file has one.
-    fn migrate_qat_layer_width(&mut self) {
-        use crate::ui::prefs::QAT_LAYER_WIDTH_MIN;
-        let saved = std::mem::replace(&mut self.prefs.qat_layer_width, QAT_LAYER_WIDTH_MIN);
-        if saved != QAT_LAYER_WIDTH_MIN && self.qat_layer_width() == Some(QAT_LAYER_WIDTH_MIN) {
-            self.set_qat_layer_width(saved);
+        let list = qat.items.iter_mut().find_map(|item| match item {
+            ToolbarItem::Control(ControlKind::Layer, width) => Some(width),
+            _ => None,
+        });
+        if let Some(width @ (None | Some(QAT_LAYER_WIDTH_MIN))) = list {
+            *width = Some(saved);
+            let mut user = self.cui.user().clone();
+            user.qat = Some(qat);
+            self.set_user_cui(user);
         }
     }
 

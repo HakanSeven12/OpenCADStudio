@@ -1,7 +1,7 @@
 ---
 summary: Keeps only what lies inside a section object and removes the rest of the drawing space for good.
 related: SECTIONPLANE, SECTION, SLICE
-ribbon: Model tab › Section panel
+ribbon: Solid tab › Section panel
 ---
 
 ## Usage

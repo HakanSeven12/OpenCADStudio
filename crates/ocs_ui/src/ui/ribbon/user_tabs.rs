@@ -50,6 +50,7 @@ pub(super) fn is_user_tab(id: &str) -> bool {
 pub fn list_title(id: &str, title: &str) -> String {
     match id {
         "home3d" => crate::t!("Home 3D").into_owned(),
+        "home3d_basics" => crate::t!("Home 3D Basics").into_owned(),
         "home_civil" => crate::t!("Home Civil").into_owned(),
         _ => crate::i18n::ribbon_module_title(id, title),
     }
@@ -560,16 +561,19 @@ mod tests {
     #[test]
     fn a_toggle_lights_while_its_state_is_on() {
         let mut ribbon = Ribbon::new();
+        let state = "$(if,$(getvar,GRIDMODE),!.)";
         let mut a = panel("a");
         if let PanelItem::Button { tool, .. } = &mut a.rows[0].items[0] {
-            tool.toggle = Some("$(if,$(getvar,GRIDMODE),!.)".into());
+            tool.toggle = Some(state.into());
         }
+        // The shipped tabs have toggles of their own.
+        let held = |ribbon: &Ribbon| ribbon.toggle_states().iter().any(|s| s == state);
         // A toggle taken off the ribbon is no longer worked out.
         ribbon.set_user_ribbon(&[tab("Mine", &["a"])], &[a.clone()], |_| true);
         ribbon.set_user_ribbon(&[tab("Mine", &["a"])], &[panel("a")], |_| true);
-        assert!(ribbon.toggle_states().is_empty());
+        assert!(!held(&ribbon));
         ribbon.set_user_ribbon(&[tab("Mine", &["a"])], &[a], |_| true);
-        assert_eq!(*ribbon.toggle_states(), ["$(if,$(getvar,GRIDMODE),!.)"]);
+        assert!(held(&ribbon));
         let index = ribbon.user_tab_index("Mine").expect("shown");
         let id = ribbon.modules[index].ribbon_groups()[0]
             .tools
@@ -585,10 +589,98 @@ mod tests {
         assert!(!lit(&ribbon));
         assert!(Ribbon::toggle_is_on("!.Grid"));
         assert!(!Ribbon::toggle_is_on("Grid"));
-        ribbon.set_toggles_on([true]);
+        let switch = |ribbon: &mut Ribbon, on: bool| {
+            let states: Vec<bool> = ribbon
+                .toggle_states()
+                .iter()
+                .map(|s| on && s == state)
+                .collect();
+            ribbon.set_toggles_on(states);
+        };
+        switch(&mut ribbon, true);
         assert!(lit(&ribbon));
-        ribbon.set_toggles_on([false]);
+        switch(&mut ribbon, false);
         assert!(!lit(&ribbon));
+    }
+
+    /// What a plugin's tab offers shows with its name and picture on a
+    /// panel of the user's, a list as the whole list; gone with the plugin,
+    /// it shows its command, grey.
+    #[test]
+    fn a_plugin_tool_and_list_show_on_a_panel_of_the_users() {
+        use crate::modules::{IconKind, ModuleEvent, ToolDef};
+        use crate::ui::cui::tool_title;
+        static ART: &[u8] = b"<svg/>";
+        let plugin = || {
+            let tool = ToolDef {
+                id: "PLG_LINE",
+                label: "Feature\nline",
+                icon: IconKind::Svg(ART),
+                event: ModuleEvent::Command("PLG_LINE".into()),
+            };
+            let list = RibbonItem::LargeDropdown {
+                id: "PLG_MENU",
+                label: "Rail",
+                icon: IconKind::Svg(ART),
+                items: vec![("PLG_A", "Track", IconKind::Svg(ART))],
+                default: "PLG_A",
+            };
+            Box::new(TabModule {
+                id: "plg",
+                title: "Plugin",
+                groups: vec![RibbonGroup {
+                    title: "Tools",
+                    tools: vec![RibbonItem::LargeTool(tool), list],
+                }],
+            }) as Box<dyn CadModule>
+        };
+        let mut own = panel("a");
+        let button = |command: &str, title: &str| PanelItem::Button {
+            tool: Tool {
+                command: command.into(),
+                title: title.into(),
+                ..Tool::default()
+            },
+            style: ButtonStyle::SmallWithText,
+        };
+        // As My Tools (no title) and the Quick Access Toolbar (its command
+        // for one) keep them.
+        own.rows[0].items = vec![button("PLG_LINE", "PLG_LINE"), button("PLG_MENU", "")];
+        let mut ribbon = Ribbon::new();
+        ribbon.set_modules(vec![plugin()]);
+        ribbon.set_user_ribbon(&[tab("Mine", &["a"])], &[own.clone()], |_| true);
+        let tools = |ribbon: &Ribbon| {
+            let index = ribbon.user_tab_index("Mine").expect("shown");
+            ribbon.modules[index].ribbon_groups()[0].tools.clone()
+        };
+        let shown = tools(&ribbon);
+        assert!(matches!(&shown[0], RibbonItem::LabeledTool(t)
+            if t.label == "Feature line" && matches!(t.icon, IconKind::Svg(art) if art == ART)));
+        assert!(
+            matches!(&shown[1], RibbonItem::LabeledDropdown { label: "Rail", items, .. }
+            if items[0].0 == "PLG_A")
+        );
+        // Right-clicked it is the plugin's list, not the copy.
+        assert_eq!(
+            super::super::ribbon_menu::item_qat(&shown[1]),
+            Some(super::super::QatItem::Command("PLG_MENU".into()))
+        );
+        assert_eq!(ribbon.list_command("plg_menu"), Some("PLG_A"));
+        // A command of that name goes before the list.
+        crate::ui::runnable::register("PLG_MENU");
+        assert_eq!(ribbon.list_command("PLG_MENU"), None);
+        crate::ui::runnable::unregister("PLG_MENU");
+        assert!(super::super::widgets::tool_enabled("PLG_LINE"));
+        // The other places look them up by their line.
+        let PanelItem::Button { tool, .. } = &own.rows[0].items[1] else {
+            unreachable!()
+        };
+        assert_eq!(tool_title(tool), "Rail");
+        assert_eq!(crate::ui::cui::tool_icon(tool), Some(ART));
+        ribbon.set_modules(Vec::new());
+        assert_eq!(tool_title(tool), "PLG_MENU");
+        assert!(matches!(&tools(&ribbon)[1], RibbonItem::LabeledTool(t) if t.label == "PLG_MENU"));
+        assert!(!super::super::widgets::tool_enabled("PLG_LINE"));
     }
 
     /// When the tab on show goes, the first tab comes up, not a contextual

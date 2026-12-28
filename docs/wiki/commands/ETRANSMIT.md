@@ -1,6 +1,7 @@
 ---
 summary: Packages the drawing and its external dependencies into one ZIP file.
 related: ARCHIVE, XREF, SAVE
+ribbon: Output tab › Export panel
 web: The ZIP file is downloaded by the browser.
 ---
 

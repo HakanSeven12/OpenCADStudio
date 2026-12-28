@@ -49,7 +49,7 @@ mod keytips;
 pub use keytips::menu_title_anchor;
 pub use keytips::text_width;
 mod layout;
-mod locate;
+pub(crate) mod locate;
 mod minimize;
 mod panel_frame;
 mod preview;
@@ -953,6 +953,7 @@ impl Ribbon {
     /// and panels, and panel titles.
     pub fn is_default_layout(&self) -> bool {
         self.layout.is_default(&self.modules)
+            && crate::ui::cui::edit_ribbon::reordered_tabs(&self.shipped_cui).is_empty()
     }
 
     /// Center the tabs and panels, or keep them at the left edge.
@@ -1549,6 +1550,7 @@ impl Ribbon {
     /// Replace the tab list (e.g. after a plugin is enabled/disabled in the
     /// Plugin Manager). Clamps the active tab so it stays in range.
     pub fn set_modules(&mut self, modules: Vec<Box<dyn CadModule>>) {
+        crate::ui::command_table::publish_loaded(&modules);
         self.modules = modules;
         self.push_user_modules();
         self.forget_qat_looks();
@@ -1820,7 +1822,7 @@ impl Ribbon {
         }
         self.slide_list = None;
         // The extra tools of a peek's panel open inside the peek.
-        if self.peek_extras().is_some_and(|panel| panel.id == id) {
+        if self.peek_slide() == Some(id) {
             self.toggle_peek_extras();
             return;
         }

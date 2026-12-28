@@ -188,11 +188,15 @@ impl Ribbon {
         open
     }
 
-    /// The extra tools of the panel whose peek is open.
-    pub(super) fn peek_extras(&self) -> Option<&'static extras::PanelExtras> {
+    /// The slide-out of the panel whose peek is open: of a panel drawn from
+    /// the CUI, else of one of the ribbon's own.
+    pub(super) fn peek_slide(&self) -> Option<&'static str> {
         let title = self.collapsed_open.as_deref()?;
         let module = self.modules.get(self.active)?;
-        draw_panel::panel_for_group(&extras::panel_key(module.id(), title))
+        match self.user_layout(module.id(), title) {
+            Some(built) => built.slide_id,
+            None => draw_panel::slide_out_id(&extras::panel_key(module.id(), title)),
+        }
     }
 
     /// Show or hide the extra tools in the open peek.
@@ -683,14 +687,20 @@ impl Ribbon {
             .groups_for(self.active)
             .find(|group| group.title == title)?;
         let key = extras::panel_key(module.id(), group.title);
-        let extras = draw_panel::panel_for_group(&key);
+        let built = self.user_layout(module.id(), group.title);
+        let extras = draw_panel::panel_for_group(&key).filter(|_| built.is_none());
         // Its extra tools show under the panel in place of its strip, as a
         // slide-out does on the ribbon.
-        let more = self.min.more && extras.is_some();
+        let more = self.min.more && self.peek_slide().is_some();
         let body = if module.id() == "block_editor" && group.title == "Visibility" {
             visibility_panel::panel(visibility, false, true).full()
-        } else if let Some(built) = self.user_layout(module.id(), group.title) {
-            self.user_peek(module.id(), built, self.toggle_state(show_block_palette))
+        } else if let Some(built) = built {
+            self.user_peek(
+                module.id(),
+                built,
+                self.toggle_state(show_block_palette),
+                more,
+            )
         } else {
             let style_ctx = self.style_context();
             render_group(
@@ -714,8 +724,10 @@ impl Ribbon {
             )
         };
         let mut popup = column![PosReport::new(PEEK_BODY_ID, body)];
-        if let Some(extras) = extras.filter(|_| more) {
-            let width = recent_bounds(PEEK_BODY_ID).map_or(0.0, |body| body.width);
+        let width = recent_bounds(PEEK_BODY_ID).map_or(0.0, |body| body.width);
+        if let Some(built) = built.filter(|_| more) {
+            popup = popup.push(self.user_peek_slide(built, width));
+        } else if let Some(extras) = extras.filter(|_| more) {
             let width = draw_panel::extras_width(extras, width);
             popup = popup
                 .push(draw_panel::extra_tools(self, extras, width))

@@ -1,7 +1,7 @@
 ---
 summary: Creates a solid torus (a ring) from a center, a ring radius and a tube radius.
 related: SPHERE, CYLINDER, BOX, CONE, UNION, SUBTRACT
-ribbon: Model tab › Create panel (Box drop-down)
+ribbon: Solid tab › Primitive panel (Polysolid drop-down)
 ---
 ## Usage
 1. At `Specify center point or [3P/2P/Ttr]:`, pick the center of the torus, or type an option.

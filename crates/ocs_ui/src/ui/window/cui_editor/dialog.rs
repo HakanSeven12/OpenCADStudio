@@ -422,7 +422,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
                 "delete-tool-ask",
                 name = ctx.cui.command(id).map_or_else(
                     || id.clone(),
-                    |c| crate::ui::toolbars::button::title(&c.name)
+                    crate::ui::cui::command::CommandDef::shown_name
                 )
             ),
         ),

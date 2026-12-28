@@ -168,6 +168,7 @@ impl OpenCADStudio {
                 let out = self.ribbon.on_qat(msg);
                 if out.save {
                     self.save_config();
+                    self.keep_qat_place();
                 }
                 if out.customize {
                     return self
@@ -204,6 +205,11 @@ impl OpenCADStudio {
                 Task::batch(tasks)
             }
             Message::MenuCommand(line) => {
+                // A ribbon list on a toolbar or in a menu: what its face runs.
+                let line = match self.ribbon.list_command(&line) {
+                    Some(command) => command.to_string(),
+                    None => line,
+                };
                 // A macro of a customization file types its entries one by
                 // one (`^C^C_LINE;\;\;;`); one that types a single
                 // command runs as that command line. A `$M=` macro is what
@@ -275,8 +281,13 @@ impl OpenCADStudio {
                     RibbonMenuMsg::Customize => Some(Message::Ribbon(RibbonMsg::CustomizeOpen)),
                     _ => None,
                 };
+                let reset = matches!(msg, RibbonMenuMsg::Reset);
                 if self.ribbon.on_menu(msg) {
                     self.save_config();
+                    self.keep_qat_place();
+                    if reset {
+                        self.reset_panel_orders();
+                    }
                 }
                 follow.map_or_else(Task::none, Task::done)
             }
@@ -628,7 +639,10 @@ impl OpenCADStudio {
                     cmd
                 };
                 self.ribbon.select_dropdown_item(dropdown_id, face);
-                self.ribbon.activate_tool(cmd);
+                // These show the settings of the hatch or the text instead.
+                if !crate::app::commands::is_context_tool(cmd) {
+                    self.ribbon.activate_tool(cmd);
+                }
                 if crate::ui::cui::xml::runs_as_macro(cmd) {
                     return self.update(Message::MenuCommand(cmd.to_string()));
                 }

@@ -172,6 +172,20 @@ thread_local! {
     /// Tool ids a plugin greyed out in the active drawing
     /// (`HostApi::set_ribbon_enabled`), set before each ribbon draw.
     static DISABLED_TOOLS: RefCell<std::collections::HashSet<String>> = RefCell::default();
+    /// Tool ids on the user's panels that OCS has no command for: clickable
+    /// only while something runs them (a plugin or LISP file that is loaded).
+    static WATCHED_TOOLS: RefCell<std::collections::HashSet<&'static str>> = RefCell::default();
+}
+
+/// Have tool `id` grey while nothing runs it, or (off) no longer.
+pub(super) fn watch_tool(id: &'static str, on: bool) {
+    WATCHED_TOOLS.with_borrow_mut(|tools| {
+        if on {
+            tools.insert(id);
+        } else {
+            tools.remove(id);
+        }
+    });
 }
 
 /// The tools greyed out in the drawing the ribbon is drawn for.
@@ -186,7 +200,10 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
 
 /// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
-    DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+    !super::hatch_tab::unavailable(id)
+        && !super::text_editor::unavailable(id)
+        && DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+        && (!WATCHED_TOOLS.with_borrow(|tools| tools.contains(id)) || crate::ui::runnable::runs(id))
 }
 
 /// Dropdown items that report a state and cannot be picked.
@@ -786,6 +803,69 @@ pub fn list_box<'a>(
         .padding([0, 8])
         .height(metrics::COMBO_H)
         .width(width)
+}
+
+/// A list of texts in the look of [`list_box`], which opens and picks by
+/// itself: the lists of the contextual tabs (text, hatch, block). Without
+/// `on_select` it is greyed.
+pub(super) fn text_list<'a>(
+    options: Vec<String>,
+    selected: Option<String>,
+    placeholder: String,
+    width: impl Into<Length>,
+    on_select: Option<Box<dyn Fn(String) -> Message + 'a>>,
+) -> Element<'a, Message> {
+    use iced::widget::pick_list::{Handle, Status, Style};
+    const PAD_X: f32 = 8.0;
+    const PAD_Y: f32 = (metrics::COMBO_H - ui_text::UI_LINE) / 2.0;
+    let mut list =
+        crate::ui::dropdown_list::pick_list(selected, options, |value: &String| value.clone())
+            .placeholder(placeholder)
+            .handle(Handle::None)
+            .text_size(ui_text::UI)
+            .line_height(ui_text::line())
+            .padding(Padding {
+                top: PAD_Y,
+                right: PAD_X + metrics::DROPDOWN_ARROW_W + 4.0,
+                bottom: PAD_Y,
+                left: PAD_X,
+            })
+            .width(width)
+            .style(|theme: &Theme, status| {
+                let (open, button) = match status {
+                    Status::Opened { .. } => (true, button::Status::Active),
+                    Status::Hovered => (false, button::Status::Hovered),
+                    Status::Active => (false, button::Status::Active),
+                    Status::Disabled => (false, button::Status::Disabled),
+                };
+                let look = combo_btn_style(theme, open, button, BUTTON_RADIUS);
+                Style {
+                    text_color: if matches!(status, Status::Disabled) {
+                        chrome::muted(theme)
+                    } else {
+                        look.text_color
+                    },
+                    placeholder_color: chrome::muted(theme),
+                    handle_color: look.text_color,
+                    background: look
+                        .background
+                        .unwrap_or(Background::Color(chrome::bar(theme))),
+                    border: look.border,
+                }
+            })
+            .menu_style(crate::ui::kit::pick_menu_style);
+    if let Some(on_select) = on_select {
+        list = list.on_select(on_select);
+    }
+    let arrow = container(icons::dropdown_arrow())
+        .padding(Padding::ZERO.right(PAD_X))
+        .align_right(Fill)
+        .center_y(Fill)
+        .style(|theme: &Theme| container::Style {
+            text_color: Some(chrome::text(theme)),
+            ..Default::default()
+        });
+    iced::widget::stack![list, arrow].into()
 }
 
 /// A list's value on one line, at the UI size; `greyed` when it cannot be

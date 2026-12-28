@@ -90,6 +90,7 @@ impl OpenCADStudio {
             "NAVVCUBEDISPLAY" => {
                 return Some(if self.prefs.show_viewcube { "3" } else { "0" }.to_string())
             }
+            "SELECTIONMODES" => return Some(self.prefs.sub_modes().0.to_string()),
             "UCSICON" => return flag(self.prefs.show_ucs_icon),
             "WSCURRENT" => return Some(crate::ui::cui::workspace_title(&self.workspace_name())),
             _ => {}

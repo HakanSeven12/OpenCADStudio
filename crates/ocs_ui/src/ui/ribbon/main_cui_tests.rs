@@ -48,6 +48,12 @@ fn every_ribbon_command_and_picture_resolves() {
                 if tool.command.trim().is_empty() {
                     bad.push(format!("{panel}: {:?} runs nothing", tool.cmd));
                 }
+                // The `_` is part of the name of a contextual tab's tool.
+                if tool.command.starts_with('_')
+                    && crate::ui::cui::xml::button_line(&tool.command) != tool.command
+                {
+                    bad.push(format!("{panel}: {} loses its `_`", tool.cmd));
+                }
                 match &tool.small {
                     Some(image) if resolves(image) => {}
                     None if !pictured => {}

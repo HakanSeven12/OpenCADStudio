@@ -7,7 +7,9 @@ use iced::widget::{button, container};
 use iced::{Element, Length};
 
 use crate::modules::ModuleEvent;
-use crate::ui::cui::{tool_icon, ButtonSize, CuiFile, Flyout, Image, Tool, ToolbarItem};
+use crate::ui::cui::{
+    tool_icon, tool_title, ButtonSize, CuiFile, Flyout, Image, Tool, ToolbarItem,
+};
 use crate::ui::kit::{flat_button_style, tooltip_after, TipPosition};
 use crate::ui::message::Message;
 use crate::ui::ribbon::RibbonMsg;
@@ -130,7 +132,7 @@ fn square_button(
     .height(Length::Fixed(side))
     .on_press(press)
     .style(flat_button_style(false));
-    self::tip(btn, tool_tip(&title(&tool.title), tool), tip)
+    self::tip(btn, tool_tip(&title(&tool_title(tool)), tool), tip)
 }
 
 /// A flyout button: its face (the last tool picked, or its own picture)
@@ -184,7 +186,11 @@ pub fn flyout_button<'a>(
     if busy {
         return button.into();
     }
-    let name = format!("{} ▸ {}", title(&flyout.title), title(&face_tool.title));
+    let name = format!(
+        "{} ▸ {}",
+        title(&flyout.title),
+        title(&tool_title(face_tool))
+    );
     self::tip(button, tool_tip(&name, face_tool), tip)
 }
 

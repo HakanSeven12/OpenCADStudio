@@ -38,6 +38,12 @@ pub struct CommandDef {
 }
 
 impl CommandDef {
+    /// Its name as shown, translated: see [`super::title_or_name`].
+    pub fn shown_name(&self) -> String {
+        let name = super::title_or_name(&self.name, &self.id, &self.macro_);
+        crate::ui::toolbars::button::title(&name)
+    }
+
     /// The command a whole tool describes, under `id`.
     pub fn of(tool: &Tool, id: String) -> CommandDef {
         CommandDef {

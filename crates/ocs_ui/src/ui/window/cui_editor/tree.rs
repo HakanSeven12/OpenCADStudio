@@ -14,7 +14,9 @@ use crate::ui::style::kit_metrics as km;
 /// An item's line in the tree.
 pub fn item_label(cui: &CuiFile, item: &ToolbarItem) -> String {
     match item {
-        ToolbarItem::Tool(tool) => crate::ui::toolbars::button::title(&tool.title),
+        ToolbarItem::Tool(tool) => {
+            crate::ui::toolbars::button::title(&crate::ui::cui::tool_title(tool))
+        }
         ToolbarItem::Flyout(flyout) => {
             let target = cui.toolbar(&flyout.target).map_or_else(
                 || flyout.target.clone(),
@@ -317,7 +319,7 @@ fn dragged_menu_entry<'a>(
         MenuItem::Item(tool) => (
             crate::ui::cui::tool_icon(tool)
                 .map(|bytes| crate::ui::icons::tool(bytes, km::ROW_ICON)),
-            shown_title(&tool.title),
+            shown_title(&crate::ui::cui::tool_title(tool)),
         ),
         MenuItem::Sub(sub) => (None, shown_title(&sub.title)),
         MenuItem::Kept(text) => (None, kept_label(text)),
@@ -715,9 +717,11 @@ fn menu_rows<'a>(
             MenuItem::Item(tool) => out.push(drop_target(
                 ctx,
                 menu_item_icon(
-                    ctx.row(crate::ui::menu_bar::shown_title(&tool.title))
-                        .depth(ctx.indent(depth + 1))
-                        .caret_room(),
+                    ctx.row(crate::ui::menu_bar::shown_title(
+                        &crate::ui::cui::tool_title(tool),
+                    ))
+                    .depth(ctx.indent(depth + 1))
+                    .caret_room(),
                     tool,
                 )
                 .menu(ctx.row_menu(TreeTarget::Menu((top.to_string(), child.clone()))))

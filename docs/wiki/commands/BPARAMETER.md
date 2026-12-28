@@ -1,6 +1,7 @@
 ---
 summary: In the Block Editor, adds a parameter to the block to make it dynamic.
 related: BACTION, BASSOCIATE, BVSTATE, BLOOKUPTABLE, BGRIPSET, BAUTHORPALETTE, BPARAMETERS
+ribbon: Block Editor tab › Action Parameters panel
 ---
 
 ## Usage

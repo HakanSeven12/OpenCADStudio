@@ -79,14 +79,6 @@ impl OpenCADStudio {
                 frame,
             }
         });
-        if let Some(state) = &state {
-            let current = match state.frame {
-                0 => "_IMAGETAB FRAME 0",
-                2 => "_IMAGETAB FRAME 2",
-                _ => "_IMAGETAB FRAME 1",
-            };
-            self.ribbon.set_dropdown_current("IMAGEFRAME_DROPDOWN", current);
-        }
         self.ribbon.set_image_context(state.is_some());
         crate::ui::ribbon::image_tab::set(state);
     }
@@ -273,6 +265,9 @@ fn start_imagetab_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "_IMAGETAB ",
     start: start_imagetab_args,
+});
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["_IMAGETAB"]
 });
 
 #[cfg(test)]

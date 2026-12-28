@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid box or cube.
 related: WEDGE, CYLINDER, EXTRUDE
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Primitive panel
 ---
 
 ## Usage

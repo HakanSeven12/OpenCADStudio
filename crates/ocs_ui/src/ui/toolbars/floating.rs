@@ -150,7 +150,20 @@ fn buttons<'a>(
         let mut parts: Vec<Element<'a, Message>> = Vec::new();
         for i in line {
             let element = match &toolbar.items[index[i]] {
-                ToolbarItem::Tool(tool) => Some(tool_button(tool, None, ctx.size, tip)),
+                ToolbarItem::Tool(tool) => {
+                    let button = tool_button(tool, None, ctx.size, tip);
+                    let list = pick.is_some_and(|pick| (pick.is_list)(tool));
+                    Some(if list {
+                        let arrow = container(crate::ui::icons::dropdown_arrow())
+                            .center_x(Length::Fixed(
+                                crate::ui::style::ribbon_metrics::QAT_SPLIT_ARROW_W,
+                            ))
+                            .center_y(Length::Fixed(tm::button(ctx.size)));
+                        row![button, arrow].into()
+                    } else {
+                        button
+                    })
+                }
                 ToolbarItem::Flyout(flyout) => {
                     flyout_face(ctx.cui, flyout, ctx.flyout_last).map(|face| {
                         flyout_button(
@@ -229,6 +242,9 @@ pub(crate) fn contour<'a>(inner: impl Into<Element<'a, Message>>) -> Element<'a,
 pub struct ItemPick<'p> {
     pub picked: Option<usize>,
     pub on_pick: &'p dyn Fn(usize) -> Message,
+    /// The tools shown with an arrow beside them: the lists on the Quick
+    /// Access Toolbar.
+    pub is_list: &'p dyn Fn(&crate::ui::cui::Tool) -> bool,
 }
 
 /// The Customize window's preview of `toolbar`: its buttons in the

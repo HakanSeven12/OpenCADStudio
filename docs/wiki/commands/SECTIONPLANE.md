@@ -1,7 +1,7 @@
 ---
 summary: Creates a section object that acts as a cutting plane through 3D solids, surfaces and regions, without changing them.
 related: SECTION, SECTIONCULL, SLICE
-ribbon: Model tab › Section panel
+ribbon: Solid tab › Section panel
 ---
 
 ## Usage

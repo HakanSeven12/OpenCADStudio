@@ -34,6 +34,8 @@ pub struct ColorExtras {
     /// The closed selector as a plain table cell: swatch and name, no
     /// button colour or arrow (the Layer manager's Color column).
     pub flat: bool,
+    /// The closed selector as a list on the ribbon.
+    pub ribbon: bool,
     /// Only the seven standard colours (no greys, no recent colours) before
     /// Select Color..., as a style dialog's colour list.
     pub standard_only: bool,
@@ -203,6 +205,17 @@ fn color_selector_with_indicator<'a>(
 ) -> Element<'a, Message> {
     let on_dismiss = on_toggle.clone();
 
+    if extras.ribbon {
+        let head = crate::ui::ribbon::widgets::list_box(
+            vec![indicator],
+            crate::ui::ribbon::widgets::list_label(name, false),
+            open,
+            Length::Fill,
+        )
+        .on_press(on_toggle);
+        return color_popup(head, current, open, extras, on_select, on_more, on_dismiss);
+    }
+
     // Closed button: current swatch + name + caret.
     let mut head_row = row![
         indicator,
@@ -231,6 +244,19 @@ fn color_selector_with_indicator<'a>(
             });
     }
 
+    color_popup(head, current, open, extras, on_select, on_more, on_dismiss)
+}
+
+/// The closed selector `head`, with the colour list under it while `open`.
+fn color_popup<'a>(
+    head: button::Button<'a, Message>,
+    current: Option<AcadColor>,
+    open: bool,
+    extras: ColorExtras,
+    on_select: impl Fn(AcadColor) -> Message + 'a,
+    on_more: Message,
+    on_dismiss: Message,
+) -> Element<'a, Message> {
     if !open {
         return head.into();
     }

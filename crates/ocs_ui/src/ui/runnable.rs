@@ -66,6 +66,12 @@ pub fn generation() -> u64 {
 /// expression, a command of OCS or one of its aliases, a command of the
 /// user's, or one a plugin or LISP file registered.
 pub fn runs(line: &str) -> bool {
+    runs_within(line, 4) || super::command_table::is_loaded(line)
+}
+
+/// Whether `line` starts something by itself: [`runs`] without what is only
+/// known from a ribbon tab, which may be the id of a list there.
+pub fn is_command(line: &str) -> bool {
     runs_within(line, 4)
 }
 

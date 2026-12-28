@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid cylinder with a circular or elliptical base.
 related: CONE, BOX, SPHERE, EXTRUDE
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Primitive panel
 ---
 
 ## Usage

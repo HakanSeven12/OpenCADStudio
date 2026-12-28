@@ -229,15 +229,7 @@ impl OpenCADStudio {
         {
             return;
         }
-        self.cui.set_user(user);
-        self.cui_changed();
-        if crate::ui::cui::store::save_user(self.cui.user()).is_err()
-            && !self.lifecycle.layout_not_saved_told
-        {
-            self.lifecycle.layout_not_saved_told = true;
-            self.command_line
-                .push_error(&crate::tr!("cui", "layout-not-saved"));
-        }
+        self.keep_user_cui(user);
     }
 
     /// The palettes and side settings `workspace` keeps: those on screen,

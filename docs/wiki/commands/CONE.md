@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid cone, or a truncated cone when you give a top radius.
 related: CYLINDER, BOX, PYRAMID, SPHERE, EXTRUDE
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Primitive panel (Polysolid drop-down)
 ---
 
 ## Usage

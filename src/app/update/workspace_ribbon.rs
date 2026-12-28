@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use crate::app::OpenCADStudio;
 use crate::modules::panel_extras::panel_key;
-use crate::ui::cui::{Workspace, WsRef};
+use crate::ui::cui::{CuiFile, Workspace, WsQat, WsRef};
 
 /// The tabs (by module) and panels (by panel key) a workspace hides.
 pub(crate) type RibbonHidden = (BTreeSet<String>, BTreeSet<String>);
@@ -214,6 +214,55 @@ impl OpenCADStudio {
                 .retain(|module, _| !order_moves.iter().any(|(_, _, m)| m == module));
             self.ribbon.set_layout(layout);
         }
+        self.keep_user_cui(user);
+    }
+
+    /// The ribbon's menu: every tab has its panels in the shipped order
+    /// again.
+    pub(super) fn reset_panel_orders(&mut self) {
+        self.keep_in_user_cui(crate::ui::cui::edit_ribbon::reset_panel_orders);
+    }
+
+    /// The Quick Access Toolbar was moved, hidden or shown: the workspace
+    /// in use keeps that, unless it leaves the toolbar as it is.
+    pub(crate) fn keep_qat_place(&mut self) {
+        let name = self.workspace_name();
+        let now = WsQat::of(self.ribbon.layout());
+        self.keep_in_user_cui(|user, resolved| {
+            let Some(workspace) = resolved.workspace(&name) else {
+                return;
+            };
+            if workspace.qat != WsQat::Keep && workspace.qat != now {
+                let _ =
+                    crate::ui::cui::edit::edit_workspace(user, resolved, &name, |w| w.qat = now);
+            }
+        });
+    }
+
+    /// Make `change` in the user's customization file, and in the working
+    /// copy of an open Customize window, whose Apply would undo it.
+    fn keep_in_user_cui(&mut self, change: impl Fn(&mut CuiFile, &CuiFile)) {
+        // The window's own edits are written once applied.
+        if self.cui_drafting() {
+            return;
+        }
+        let editor = self.cui_editor.as_mut();
+        if let Some(draft) = editor.and_then(|state| state.draft.as_mut()) {
+            let mut user = draft.cui.user().clone();
+            change(&mut user, draft.cui.resolved());
+            draft.cui.set_user(user);
+        }
+        let mut user = self.cui.user().clone();
+        change(&mut user, self.cui.resolved());
+        if user != *self.cui.user() {
+            self.keep_user_cui(user);
+        }
+    }
+
+    /// `user` is the user's customization file from now on: in effect and
+    /// written. One that cannot be written holds for this session, said
+    /// once.
+    pub(super) fn keep_user_cui(&mut self, user: CuiFile) {
         self.cui.set_user(user);
         self.cui_changed();
         if crate::ui::cui::store::save_user(self.cui.user()).is_err()
@@ -377,6 +426,13 @@ mod tests {
             .clone();
         now.reverse();
         assert_eq!(now, tab.panels);
+        // The ribbon's menu puts them back: nothing of the tab stays in
+        // the user's file.
+        assert!(!app.ribbon.is_default_layout());
+        let reset = crate::ui::ribbon::RibbonMenuMsg::Reset;
+        let _ = app.update(crate::app::Message::RibbonMenu(reset));
+        assert!(app.cui.user().ribbon_tab(&tab.alias).is_none());
+        assert!(app.ribbon.is_default_layout());
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 }

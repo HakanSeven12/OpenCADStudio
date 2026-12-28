@@ -711,16 +711,17 @@ fn format_values(template: &str, rendered: &str) -> Option<Vec<String>> {
 /// until they provide their own localization bundle.
 pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
     match id {
-        "draw" | "home3d" | "home_civil" => crate::tr!("ribbon-tab", "home"),
+        "draw" | "home3d" | "home3d_basics" | "home_civil" => crate::tr!("ribbon-tab", "home"),
         "parametric" => crate::tr!("ribbon-tab", "parametric"),
         "annotate" => crate::tr!("ribbon-tab", "annotate"),
         "insert" => crate::tr!("ribbon-tab", "insert"),
-        "model" => crate::tr!("ribbon-tab", "model"),
+        "model" => crate::tr!("ribbon-tab", "solid"),
         "surface" => crate::tr!("ribbon-tab", "surface"),
         "mesh" => crate::tr!("ribbon-tab", "mesh"),
         "civil" => crate::tr!("ribbon-tab", "civil"),
         "layout" => crate::tr!("ribbon-tab", "layout"),
         "manage" => crate::tr!("ribbon-tab", "manage"),
+        "output" => crate::tr!("ribbon-tab", "output"),
         "view" => crate::tr!("ribbon-tab", "view"),
         "block_editor" => crate::tr!("ribbon-tab", "block-editor"),
         "user" => crate::tr!("ribbon-tab", "user"),

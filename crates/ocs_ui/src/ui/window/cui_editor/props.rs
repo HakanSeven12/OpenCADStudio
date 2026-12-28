@@ -265,7 +265,8 @@ pub(super) fn command_props<'a>(
         ),
         prop_marked(
             crate::tr!("cui", "prop-name"),
-            field(CmdField::Name, &command.name, ""),
+            // Without a name of its own, the one its places show, greyed.
+            field(CmdField::Name, &command.name, &command.shown_name()),
             changed(&command.name, |c| c.name.clone()),
         ),
         read_only(crate::tr!("cui", "prop-command-id"), &command.id),
@@ -694,7 +695,6 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
         ),
     ];
     out.extend(menu_in_use(ctx, menu).map(|note| prop_note(note, false)));
-    out.push(prop_note(crate::tr!("cui", "shortcut-menus-hint"), false));
     out
 }
 

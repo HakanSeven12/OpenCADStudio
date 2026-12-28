@@ -856,9 +856,9 @@ pub struct UserSettings {
     /// When true, saving over an existing file first copies it to a sibling
     /// `<name>.bak` so a faulty or accidental save can be recovered (#205).
     pub backup_on_save: bool,
-    /// How wide the layer list of the Quick Access Toolbar is, in pixels, as
-    /// Interface Settings edits it. The customization file keeps it: read
-    /// from older settings once, to move it there, and no longer written.
+    /// How wide the layer list of the Quick Access Toolbar is, in pixels.
+    /// The customization file keeps it: read from older settings once, to
+    /// move it there, and no longer written.
     #[serde(skip_serializing)]
     pub qat_layer_width: u16,
     /// When true (default), the app (re)registers itself as a .dwg/.dxf/.bak

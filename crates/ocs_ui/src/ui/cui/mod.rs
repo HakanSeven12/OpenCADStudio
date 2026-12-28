@@ -94,6 +94,43 @@ pub fn tool_icon(tool: &Tool) -> Option<&'static [u8]> {
     }
 }
 
+/// The title `tool` shows, untranslated: see [`title_or_name`].
+pub fn tool_title(tool: &Tool) -> std::borrow::Cow<'_, str> {
+    title_or_name(&tool.title, &tool.cmd, &tool.command)
+}
+
+/// `title` of command `id`, which runs `macro_`. One without a title, or
+/// with its bare command line for one (added on the ribbon or the Quick
+/// Access Toolbar), shows the name the command has: a shipped one, or a
+/// loaded plugin's. Without a name it shows its command line, never
+/// nothing.
+pub fn title_or_name<'t>(title: &'t str, id: &str, macro_: &str) -> std::borrow::Cow<'t, str> {
+    use std::borrow::Cow;
+    let bare = title.trim();
+    // Most have a title: nothing is looked up for those.
+    if !bare.is_empty() && !bare.eq_ignore_ascii_case(xml::plain_line(macro_)) {
+        return Cow::Borrowed(title);
+    }
+    let line = xml::shown_line(macro_);
+    let shipped = !bare.is_empty() && main_cui().command(id).is_some_and(|c| c.name == title);
+    if shipped || line.is_empty() {
+        return Cow::Borrowed(title);
+    }
+    let verb = crate::ui::ribbon::command_verb(macro_);
+    crate::ui::command_table::command_name(&line)
+        .or_else(|| crate::ui::command_table::command_name(verb))
+        .map_or_else(
+            || {
+                if bare.is_empty() {
+                    Cow::Owned(line)
+                } else {
+                    Cow::Borrowed(title)
+                }
+            },
+            Cow::Owned,
+        )
+}
+
 /// The ribbon icon of the command a macro starts; else the picture of
 /// the shipped file's first command that starts the same command (a
 /// partial file's tool with a picture OCS doesn't have).

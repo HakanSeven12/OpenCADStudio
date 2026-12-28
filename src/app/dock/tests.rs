@@ -1876,6 +1876,10 @@ fn block_actions_set_ribbon_flyout_starts_action_selection_and_uses_preselected_
             "Manage".into(),
         )));
         assert_eq!(app.ribbon.collapsed_open.as_deref(), Some("Manage"));
+        // The command is among the panel's extra tools.
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            "uslide:ribbon/rpBlockEditorManage".into(),
+        )));
         let messages = {
             let mut simulator = iced_test::Simulator::with_size(
                 iced::Settings::default(),

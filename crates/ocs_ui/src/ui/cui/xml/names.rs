@@ -582,11 +582,48 @@ pub fn macro_as_line(macro_: &str) -> Option<String> {
         .then(|| run.rows.join(" "))
 }
 
+/// The steps with a `_` in their name that the shipped ribbon sends as they
+/// are, without a `^C^C`. `_TCELL`, `_PDFUL` and `_PCCROP` start several.
+const CONTEXT_STEPS: [&str; 7] = [
+    "_MTED",
+    "_HATCHTAB",
+    "_IMAGETAB",
+    "_LAYOUTTAB",
+    "_SSMTOGGLE",
+    "_COUNTLISTTOGGLE",
+    "_CIVILPOINTSMENU",
+];
+
+fn is_context_step(line: &str) -> bool {
+    let verb = line.split_whitespace().next().unwrap_or_default();
+    CONTEXT_STEPS.contains(&verb)
+        || ["_TCELL", "_PDFUL", "_PCCROP", "_PCUNCROP"]
+            .iter()
+            .any(|start| verb.starts_with(start))
+}
+
+/// A point modifier a button sends (`_ENDP`, `_FROM`, ...): only these macro
+/// words, so a button running INSERT or INTERSECT stays a command.
+pub fn is_point_modifier(line: &str) -> bool {
+    const WORDS: [&str; 17] = [
+        "_ENDP", "_MID", "_INT", "_APPINT", "_EXT", "_CEN", "_GCEN", "_QUA", "_TAN", "_PER",
+        "_PAR", "_INS", "_NOD", "_NEA", "_NON", "_FROM", "_M2P",
+    ];
+    WORDS
+        .iter()
+        .any(|word| line.trim().eq_ignore_ascii_case(word))
+}
+
 /// The command line a macro types once what runs is cancelled: without
 /// the `^C^C` in front and the `_` or `.` of its first word (`^C^C_LINE` →
-/// `LINE`, `^C^C_ZOOM EXTENTS` → `ZOOM EXTENTS`). A transparent `'` stays.
+/// `LINE`, `^C^C_ZOOM EXTENTS` → `ZOOM EXTENTS`). A transparent `'` stays,
+/// and so does the `_` of a tool of a contextual tab (`_HATCHTAB KIND 1`):
+/// it is part of that name.
 pub fn plain_line(macro_: &str) -> &str {
     let mut line = macro_.trim();
+    if is_context_step(line) {
+        return line;
+    }
     while let Some(rest) = line.get(..2).filter(|c| c.eq_ignore_ascii_case("^C")) {
         line = line[rest.len()..].trim_start();
     }
@@ -608,8 +645,11 @@ pub fn has_other_name(macro_: &str) -> bool {
 /// What a drop-down's item or a panel's launcher holds for a macro: its
 /// command line ([`plain_line`]), or the macro as it is where the line
 /// alone would run something else: another program's name for a command,
-/// a pause, LISP or a control code.
+/// a pause, LISP, a control code or a point modifier.
 pub fn button_line(macro_: &str) -> &str {
+    if is_point_modifier(macro_) {
+        return macro_.trim();
+    }
     let line = plain_line(macro_);
     if line.contains('\\') || line.starts_with(['(', '^']) || has_other_name(macro_) {
         return macro_.trim();

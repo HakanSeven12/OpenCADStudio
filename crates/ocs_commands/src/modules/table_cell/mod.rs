@@ -1,7 +1,7 @@
 //! Contextual "Table Cell" ribbon tab, shown only while table cells are
 //! picked: rows, columns, merging, cell styles and formats, inserts and
 //! linked data. The same tools sit on the floating Table Cell panel, which
-//! the tab's Cell Panel button shows or hides.
+//! the arrow in the title bar of the tab's Cell Styles panel shows or hides.
 
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 

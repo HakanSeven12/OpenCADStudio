@@ -55,7 +55,7 @@ The same commands combine 2D regions.
 
 ## Cutting and sections
 
-The Model tab's Section panel and the **Draw › Section** menu hold Section Plane, Section, Section Cull and Flatshot.
+The Solid tab's Section panel and the **Draw › Section** menu hold Section Plane, Section, Section Cull and Flatshot.
 
 | | Tool | Command | What it does |
 |---|---|---|---|

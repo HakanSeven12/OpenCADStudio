@@ -29,8 +29,7 @@ impl OpenCADStudio {
             }
             OptionsMsg::RestoreDefaults => {
                 self.options_dialog.options_restore_confirm = false;
-                self.options_restore_defaults();
-                Task::none()
+                self.options_restore_defaults()
             }
             OptionsMsg::Ok => {
                 self.options_apply();
@@ -300,13 +299,6 @@ impl OpenCADStudio {
             OptionsMsg::MenuBarPositionChanged(position) => self.on_interface(
                 crate::ui::interface_settings::InterfaceMsg::MenuBarPosition(position),
             ),
-            // The toolbar shows it at once; Apply and OK put it in the
-            // customization file, which keeps it.
-            OptionsMsg::QatLayerWidthChanged(width) => {
-                self.prefs.qat_layer_width = width;
-                self.show_qat_layer_width(width);
-                Task::none()
-            }
             OptionsMsg::QatPositionChanged(position) => self.on_interface(
                 crate::ui::interface_settings::InterfaceMsg::QatPosition(position),
             ),

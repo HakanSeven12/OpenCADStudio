@@ -1,7 +1,7 @@
 ---
 summary: Projects visible edges and silhouettes of 3D solids, surfaces and regions onto the XY plane at Z=0.
 related: FLATTEN, SECTIONPLANE, CONVTOSURFACE
-ribbon: Model tab › Section panel
+ribbon: Solid tab › Section panel
 ---
 
 ## Usage

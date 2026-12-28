@@ -121,6 +121,33 @@ fn dropdown_item_face(
         .map(|(_, label, icon)| (*label, *icon))
 }
 
+/// The list `item` is, if it is one: its id, name and picture.
+pub(crate) fn list_face(item: &RibbonItem) -> Option<(&'static str, (&'static str, IconKind))> {
+    match item {
+        RibbonItem::Dropdown {
+            id,
+            icon,
+            items,
+            default,
+        } => Some((id, (dropdown_name("", items, default), *icon))),
+        RibbonItem::LabeledDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+        }
+        | RibbonItem::LargeDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+        } => Some((id, (dropdown_name(label, items, default), *icon))),
+        _ => None,
+    }
+}
+
 /// The name of a dropdown: its text, or its default item's when its face
 /// follows the choice and it has none.
 fn dropdown_name(
@@ -128,7 +155,7 @@ fn dropdown_name(
     items: &[(&'static str, &'static str, IconKind)],
     default: &str,
 ) -> &'static str {
-    if !text.is_empty() {
+    if !text.is_empty() && text != ocs_plugin_api::ribbon::FOLLOW_CHOSEN {
         return text;
     }
     items
@@ -218,6 +245,36 @@ impl Ribbon {
                     _ => None,
                 })
         })
+    }
+
+    /// The item of the ribbon list `id` (ignoring case), on any tab.
+    pub(super) fn list_item(&self, id: &str) -> Option<&RibbonItem> {
+        let id = id.trim();
+        self.modules
+            .iter()
+            .flat_map(|module| module.ribbon_groups())
+            .flat_map(|group| &group.tools)
+            .find(|item| list_face(item).is_some_and(|(own, _)| own.eq_ignore_ascii_case(id)))
+    }
+
+    /// Whether `line` is no command but a list of the ribbon.
+    pub fn is_list(&self, line: &str) -> bool {
+        self.ribbon_dropdown(line).is_some()
+    }
+
+    /// The command the face of the ribbon list `line` runs, for a place
+    /// that holds the list but shows it as a plain button. `None` for a
+    /// line that is a command itself, as `CIRCLE` is beside its list.
+    pub fn list_command(&self, line: &str) -> Option<&'static str> {
+        if crate::ui::runnable::is_command(line) {
+            return None;
+        }
+        let (_, _, items, default) = self.ribbon_dropdown(line)?;
+        if default.is_empty() {
+            items.first().map(|(command, _, _)| *command)
+        } else {
+            Some(default)
+        }
     }
 
     /// Every button of every tab, with the index of the tab it is on. The

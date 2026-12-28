@@ -1,7 +1,7 @@
 ---
 summary: Draws section lines where an axis-aligned plane cuts one selected 3D solid.
 related: SECTIONPLANE, SLICE, SECTIONCULL
-ribbon: Model tab › Section panel
+ribbon: Solid tab › Section panel
 ---
 
 ## Usage

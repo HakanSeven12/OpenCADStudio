@@ -338,9 +338,11 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     .height(Length::Fill);
     let surface = container(surface).padding([0.0, margin]);
     match preview {
-        // The preview over the surface: an open slide-out drops over the
-        // columns' tops; elsewhere the preview lets the pointer through.
-        Some((preview, reserved)) => iced::widget::stack![
+        // A slide-out higher than its panel moves the columns down.
+        Some((preview, None)) => column![preview, surface].height(Length::Fill).into(),
+        // The preview over the surface, for its shadow; it lets the pointer
+        // through.
+        Some((preview, Some(reserved))) => iced::widget::stack![
             column![Space::new().height(reserved), surface].height(Length::Fill),
             preview,
         ]
@@ -383,10 +385,10 @@ fn tree_head<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
 /// The preview of the page: the picked toolbar, the picked ribbon tab or
 /// panel, or the Quick Access Toolbar, as the app draws them, standing free
 /// from `margin` on, in a row as high as one of them that scrolls sideways
-/// (picking a row never moves the page), and the height it takes above
-/// the columns. A panel with its slide-out open drops over them. The pages
-/// without one get none.
-fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)> {
+/// (picking a row does not move the page), and the height it takes above
+/// the columns. A panel with its slide-out beside it is as high as the
+/// higher of the two and has no height set. The pages without one get none.
+fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, Option<f32>)> {
     let faint =
         |words: String| -> Element<'a, Message> { text(words).size(13).color(pl::FAINT()).into() };
     let size = ctx
@@ -411,6 +413,7 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
                     let pick = ItemPick {
                         picked: ctx.state.item,
                         on_pick: &on_pick,
+                        is_list: &|_| false,
                     };
                     props::toolbar_preview(ctx, toolbar, pick)
                 })
@@ -448,6 +451,7 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
                     ItemPick {
                         picked: ctx.state.qat_item,
                         on_pick: &|index| msg(Msg::Reveal(TreeTarget::QatItem(index))),
+                        is_list: &|tool| ctx.ribbon.is_some_and(|r| r.is_list(&tool.command)),
                     },
                 )
                 .unwrap_or_else(|| Space::new().width(0).height(0).into()),
@@ -459,13 +463,14 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
     let room = km::CUI_SHADOW_ROOM;
     let reserved = height + room * 4.0 / 3.0;
     if open {
-        // Not clipped to its row, and taking the presses it covers.
-        let layer = container(iced::widget::opaque(content)).padding(iced::Padding {
+        // At least as high as the other previews, higher where the slide-out is.
+        let layer = container(content).padding(iced::Padding {
             top: room / 3.0,
             left: margin,
+            bottom: room,
             ..Default::default()
         });
-        return Some((layer.into(), reserved));
+        return Some((row![Space::new().height(reserved), layer].into(), None));
     }
     let free = pl::preview_free(
         content,
@@ -476,7 +481,7 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
         pl::WINDOW(),
         super::PREVIEW_ID,
     );
-    Some((free, reserved))
+    Some((free, Some(reserved)))
 }
 
 /// The `list` key of the open Customization files menu.

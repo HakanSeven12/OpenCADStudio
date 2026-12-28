@@ -222,7 +222,7 @@ fn entry_label(
         WsList::OnSwitch => {
             let id = workspace.on_switch.get(index).cloned().unwrap_or_default();
             match ctx.cui.command(&id) {
-                Some(command) => (command.name.clone(), true),
+                Some(command) => (command.shown_name(), true),
                 None => (missing(&id), false),
             }
         }

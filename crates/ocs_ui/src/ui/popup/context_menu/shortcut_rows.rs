@@ -338,7 +338,7 @@ impl Build<'_> {
         let plain = plain_macro(&tool.command);
         let macro_ = plain.as_deref().unwrap_or(tool.command.trim());
         let upper = macro_.to_ascii_uppercase();
-        let (mut label, mnemonic) = label_of(&tool.title);
+        let (mut label, mnemonic) = label_of(&crate::ui::cui::tool_title(tool));
         if label.trim().is_empty() {
             // A label that is all DIESEL: the command's name.
             if let Some(command) = self.cui.command(&tool.cmd) {

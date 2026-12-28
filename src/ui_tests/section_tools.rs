@@ -1,4 +1,4 @@
-//! The section tools are on the Model tab and in the Model menu, each with an
+//! The section tools are on the Solid tab and in the Model menu, each with an
 //! icon of its own. The test sits in the application because SECTION,
 //! SECTIONCULL and FLATSHOT are registered here, not in the UI crate.
 use crate::modules::{ModuleEvent, RibbonItem};
@@ -6,13 +6,13 @@ use crate::modules::{ModuleEvent, RibbonItem};
 const SECTION_TOOLS: [&str; 4] = ["SECTIONPLANE", "SECTION", "SECTIONCULL", "FLATSHOT"];
 
 #[test]
-fn the_model_tab_has_a_section_panel_that_runs_each_section_tool() {
+fn the_solid_tab_has_a_section_panel_that_runs_each_section_tool() {
     let ribbon = crate::ui::ribbon::Ribbon::new();
     let panel = ribbon
         .module_groups("model")
         .iter()
         .find(|group| group.title == "Section")
-        .expect("a Section panel on the Model tab");
+        .expect("a Section panel on the Solid tab");
     let commands: Vec<String> = panel
         .tools
         .iter()

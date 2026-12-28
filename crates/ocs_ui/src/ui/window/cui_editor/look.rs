@@ -136,7 +136,7 @@ pub(super) fn form_surface<'a>(rows: Vec<(String, Element<'a, Message>)>) -> Ele
 /// The picked tool under the pick list: its picture, name, macro and help.
 pub(super) fn tool_summary<'a>(tool: &super::ToolDraft) -> Element<'a, Message> {
     let picture = crate::ui::icons::tool(super::tools::draft_picture(tool), 32.0);
-    let mut lines = column![text(crate::ui::toolbars::button::title(&tool.title)).size(14)]
+    let mut lines = column![text(tool.shown_title()).size(14)]
         .spacing(3)
         .width(Length::Fill);
     if !tool.command.trim().is_empty() {

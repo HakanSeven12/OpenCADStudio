@@ -60,8 +60,8 @@ Ribbon panels you docked at a side of the window in an earlier version are not c
 | Drawing tabs | `FILETAB` |
 | Layout tabs | `LAYOUTTAB` |
 | Status bar buttons | The menu at the right end of the status bar |
-| Floating Table Cell panel | **Table Cell Panel** on the Table Cell tab |
-| Floating Hatch panel | **Hatch Panel** on the Hatch tab, or `HPDLGMODE` |
+| Floating Table Cell panel | The arrow in the title bar of **Cell Styles** on the Table Cell tab |
+| Floating Hatch panel | The arrow in the title bar of **Options** on the Hatch tab, or `HPDLGMODE` |
 | Palettes | Their commands, or the title bar menu of each palette |
 
 ## The Quick Access Toolbar

@@ -126,6 +126,7 @@ impl OpenCADStudio {
         if layout != *self.ribbon.layout() {
             self.ribbon.set_layout(layout);
             self.save_config();
+            self.keep_qat_place();
         }
     }
 

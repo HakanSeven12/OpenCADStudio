@@ -21,14 +21,26 @@ use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 use crate::ui::cui::ribbon::{
     ButtonStyle, PanelItem, PanelRow, RibbonPanelDef, RowPath, SplitBehavior, SplitDef,
 };
-use crate::ui::cui::{ControlKind, Tool};
+use crate::ui::cui::{tool_title, ControlKind, Tool};
 use crate::ui::message::Message;
+use crate::ui::messages::PanelsMsg;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::{recent_bounds, PosReport};
 use ocs_plugin_api::ribbon::FOLLOW_CHOSEN;
 
 /// The slide-out of a panel: `uslide:<scope>/<panel>`.
 pub(super) const SLIDE: &str = "uslide:";
+
+/// A ribbon list on a panel of the user's that holds the list's id as a
+/// command: `ulist:<scope>/<panel>/<id>`.
+const COPY: &str = "ulist:";
+
+/// The id of the list `id` is a copy of; `id` itself when it is none.
+pub(super) fn list_source(id: &str) -> &str {
+    id.strip_prefix(COPY)
+        .and_then(|rest| rest.splitn(3, '/').nth(2))
+        .unwrap_or(id)
+}
 
 /// Width of a list in a panel row.
 const CONTROL_W: f32 = 160.0;
@@ -55,19 +67,9 @@ pub(super) fn run_line(command: &str) -> &str {
     crate::ui::cui::xml::plain_line(command)
 }
 
-/// A tool's shown name, untranslated: its title, else its command's ribbon
-/// label, else its command. The ribbon translates it when it draws it.
-fn raw_label(tool: &Tool) -> String {
-    if !tool.title.trim().is_empty() {
-        return tool.title.clone();
-    }
-    let verb = command_verb(&tool.command).to_ascii_uppercase();
-    crate::ui::command_table::command_name(&verb).unwrap_or_else(|| tool.command.trim().to_string())
-}
-
 /// A tool's shown name, translated.
 pub fn tool_label(tool: &Tool) -> String {
-    crate::t!(&raw_label(tool)).replace('\n', " ")
+    crate::t!(&tool_title(tool)).replace('\n', " ")
 }
 
 /// A tool's own picture, if it names one: the large one (else the small)
@@ -112,6 +114,8 @@ pub(super) struct Built {
     /// The rows always shown, and those of the slide-out.
     pub main: Vec<Vec<Part>>,
     pub slide: Vec<Vec<Part>>,
+    /// The headings above the slide-out's rows, empty where a row has none.
+    pub slide_titles: Vec<&'static str>,
     /// The slide-out's dropdown id, when it has one.
     pub slide_id: Option<&'static str>,
     /// The launcher: its command and its key tip anchor.
@@ -120,6 +124,14 @@ pub(super) struct Built {
     /// tools and of the launcher under.
     pub slide_scope: &'static str,
     pub launcher_code: &'static str,
+}
+
+impl Built {
+    /// Whether its slide-out shows headings: it has several rows, one of
+    /// them with a heading.
+    fn has_headings(&self) -> bool {
+        self.slide.len() > 1 && self.slide_titles.iter().any(|title| !title.is_empty())
+    }
 }
 
 impl Ribbon {
@@ -134,71 +146,37 @@ impl Ribbon {
     }
 
     /// The picture a tool of the user's shows: its own, else its command's
-    /// icon in the shipped modules, else that of a loaded module (an
-    /// add-on's tool, whose picture comes only with the add-on), else the
-    /// placeholder.
-    fn icon_of(&self, tool: &Tool, large: bool) -> IconKind {
+    /// (a shipped one, or that of a loaded plugin), else the placeholder.
+    fn icon_of(tool: &Tool, large: bool) -> IconKind {
         let verb = command_verb(&tool.command);
         let bytes = own_icon(tool, large)
             .or_else(|| crate::ui::command_table::command_icon(verb))
-            .or_else(|| self.module_icon(verb))
             // A command a file calls something else, or wraps in a test.
             .or_else(|| crate::ui::cui::command_icon(&tool.command));
         IconKind::Svg(bytes.unwrap_or_else(crate::ui::toolbars::button::placeholder_icon))
     }
 
-    /// The icon a loaded module's tool for command `verb` shows.
-    fn module_icon(&self, verb: &str) -> Option<&'static [u8]> {
-        let matches = |def: &ToolDef| {
-            let command = match &def.event {
-                ModuleEvent::Command(command) => command.as_str(),
-                _ => def.id,
-            };
-            command_verb(command).eq_ignore_ascii_case(verb) || def.id.eq_ignore_ascii_case(verb)
-        };
-        let svg = |icon: IconKind| match icon {
-            IconKind::Svg(bytes) => Some(bytes),
-            IconKind::Glyph(_) => None,
-        };
-        for module in &self.modules {
-            for group in module.ribbon_groups() {
-                for item in &group.tools {
-                    let found = match item {
-                        RibbonItem::Tool(def)
-                        | RibbonItem::LabeledTool(def)
-                        | RibbonItem::LargeTool(def) => matches(def).then_some(def.icon),
-                        RibbonItem::Dropdown { items, .. }
-                        | RibbonItem::LabeledDropdown { items, .. }
-                        | RibbonItem::LargeDropdown { items, .. } => items
-                            .iter()
-                            .find(|(command, _, _)| {
-                                command_verb(command).eq_ignore_ascii_case(verb)
-                            })
-                            .map(|(_, _, icon)| *icon),
-                        _ => None,
-                    };
-                    if let Some(bytes) = found.and_then(svg) {
-                        return Some(bytes);
-                    }
-                }
-            }
-        }
-        None
-    }
-
     fn tool_def(&self, tool: &Tool, large: bool, label: bool) -> ToolDef {
         let line = run_line(&tool.command);
+        let id = match &tool.toggle {
+            Some(state) => self.toggle_id(state, line),
+            None => self.name(line),
+        };
+        // One OCS has no name for is grey as long as nothing runs it: a
+        // command of a plugin that is not loaded.
+        let known = tool.toggle.is_some()
+            || crate::ui::cui::main_cui().command(&tool.cmd).is_some()
+            || crate::ui::command_table::command_name(line).is_some()
+            || crate::ui::command_table::command_name(command_verb(line)).is_some();
+        widgets::watch_tool(id, !known);
         ToolDef {
-            id: match &tool.toggle {
-                Some(state) => self.toggle_id(state, line),
-                None => self.name(line),
-            },
+            id,
             label: if label {
-                self.name(&raw_label(tool))
+                self.name(&tool_title(tool))
             } else {
                 ""
             },
-            icon: self.icon_of(tool, large),
+            icon: Self::icon_of(tool, large),
             // The macro as it is: the runner reads its cancels and pauses.
             event: ModuleEvent::Command(tool.command.trim().to_string()),
         }
@@ -218,8 +196,8 @@ impl Ribbon {
             .map(|tool| {
                 (
                     self.name(crate::ui::cui::xml::button_line(&tool.command)),
-                    self.name(&raw_label(tool)),
-                    self.icon_of(tool, large),
+                    self.name(&tool_title(tool)),
+                    Self::icon_of(tool, large),
                 )
             })
             .collect();
@@ -291,6 +269,61 @@ impl Ribbon {
         }
     }
 
+    /// The ribbon list `command` names (a plugin's `ID`, or a shipped one)
+    /// in button style `style`: the whole list, on a panel that holds its
+    /// id as a command. `None` when no tab has such a list, or the line is
+    /// a command itself, as `CIRCLE` is beside its list.
+    fn list_copy(
+        &self,
+        scope: &str,
+        alias: &str,
+        command: &str,
+        style: ButtonStyle,
+    ) -> Option<RibbonItem> {
+        let line = run_line(command);
+        if crate::ui::runnable::is_command(line) {
+            return None;
+        }
+        let (source, name, items, default) = self.ribbon_dropdown(line)?;
+        let (_, (_, icon)) = super::locate::list_face(self.list_item(line)?)?;
+        let id = self.name(&format!("{COPY}{scope}/{alias}/{line}"));
+        let follows = !self.no_follow.borrow().contains(source);
+        if !follows {
+            self.no_follow.borrow_mut().insert(id);
+        }
+        let breaks = self.breaks_of(source);
+        self.keep_breaks(id, &breaks);
+        let of = self.list_name_in_cui(source);
+        self.list_ids.borrow_mut().insert(id, self.name(of));
+        let items = items.to_vec();
+        Some(match style {
+            ButtonStyle::SmallWithoutText => RibbonItem::Dropdown {
+                id,
+                icon,
+                items,
+                default,
+            },
+            ButtonStyle::SmallWithText => RibbonItem::LabeledDropdown {
+                id,
+                label: name,
+                icon,
+                items,
+                default,
+            },
+            _ => RibbonItem::LargeDropdown {
+                id,
+                label: if style == ButtonStyle::LargeWithoutText {
+                    ""
+                } else {
+                    name
+                },
+                icon,
+                items,
+                default,
+            },
+        })
+    }
+
     /// `item` as its face shows now: a list that takes the look of the tool
     /// picked from it has that tool's picture and, without a text of its
     /// own, its name; the first tool's until one is picked.
@@ -339,6 +372,11 @@ impl Ribbon {
                     })
                     .map(|item| match item {
                         PanelItem::Button { tool, style } => {
+                            let list = self.list_copy(scope, alias, &tool.command, *style);
+                            if let Some(item) = list {
+                                let large = matches!(item, RibbonItem::LargeDropdown { .. });
+                                return Part::Item { item, large };
+                            }
                             let (item, large) = match style {
                                 ButtonStyle::LargeVertical => {
                                     (RibbonItem::LargeTool(self.tool_def(tool, true, true)), true)
@@ -427,6 +465,11 @@ impl Ribbon {
             launcher_code: self.name(&def.launcher_anchor),
             main,
             slide,
+            slide_titles: def
+                .slideout_rows()
+                .iter()
+                .map(|row| self.name(row.title.trim()))
+                .collect(),
         }
     }
 
@@ -482,6 +525,30 @@ impl Ribbon {
         }))
         .spacing(ROW_GAP)
         .into()
+    }
+
+    /// The rows of `built`'s slide-out, each under its heading when there are
+    /// several, as the slide-outs of the ribbon's own panels. The lines after
+    /// the headings go to the end of `width`: the box, or the widest row.
+    fn slide_rows<'a>(
+        &'a self,
+        built: &Built,
+        ctx: &RenderCtx<'_>,
+        pick: Option<(&PanelPick<'_>, usize)>,
+        width: Length,
+    ) -> Element<'a, Message> {
+        if !built.has_headings() {
+            return self.user_rows(&built.slide, ctx, false, pick);
+        }
+        let mut rows = column![].spacing(ROW_GAP);
+        for (index, (parts, title)) in built.slide.iter().zip(&built.slide_titles).enumerate() {
+            if !title.is_empty() {
+                rows = rows.push(draw_panel::group_label(title));
+            }
+            let pick = pick.map(|(pick, first)| (pick, vec![first + index]));
+            rows = rows.push(self.user_row(parts, ctx, false, 0, pick));
+        }
+        rows.width(width).into()
     }
 
     /// One row of `parts`; with a `pick`, the row's path in the panel.
@@ -693,6 +760,11 @@ impl Ribbon {
                 super::text_editor::control(kind)
                     .unwrap_or_else(|| iced::widget::Space::new().into()),
             ),
+            // While a text is edited, its own height.
+            ControlKind::TextHeight if super::text_editor::open() => {
+                super::text_editor::control(kind)
+                    .map(|element| container(element).center_y(Length::Fixed(ROW_H)).into())
+            }
             kind => self
                 .control_widget(kind, width.clamp(CONTROL_W))
                 .map(|element| container(element).center_y(Length::Fixed(ROW_H)).into()),
@@ -886,12 +958,14 @@ impl Ribbon {
         .collapse(self.panel_collapse(module, group.title))
     }
 
-    /// The peek of the user's panel `built`: its panel with the thin strip.
+    /// The peek of the user's panel `built`: its panel with the thin strip,
+    /// or without one while its slide-out shows under it (`more`).
     pub(super) fn user_peek<'a>(
         &'a self,
         module: &str,
         built: &Built,
         state: widgets::ToggleState<'_>,
+        more: bool,
     ) -> Element<'a, Message> {
         let style_ctx = self.style_context();
         let ctx = self.render_ctx(state, &style_ctx, false);
@@ -900,11 +974,28 @@ impl Ribbon {
             built,
             &key,
             false,
-            Strip::Peek,
+            if more { Strip::Bare } else { Strip::Peek },
             SlideLook::Closed,
             &ctx,
             None,
         )
+    }
+
+    /// The slide-out of `built` in its peek, under the panel (`width` wide):
+    /// its rows and a footer that folds them back.
+    pub(super) fn user_peek_slide<'a>(&'a self, built: &Built, width: f32) -> Element<'a, Message> {
+        let style_ctx = self.style_context();
+        let ctx = self.render_ctx(self.toggle_state(false), &style_ctx, false);
+        let width = width.max(rows_width(&built.slide) + 2.0 * metrics::CONTENT_PAD_SIDE);
+        let tools = container(self.slide_rows(built, &ctx, None, Length::Fill))
+            .padding(metrics::CONTENT_PAD_SIDE)
+            .width(iced::Fill);
+        let toggle = Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            built.slide_id.unwrap_or_default().to_string(),
+        ));
+        column![tools, user_footer(built, toggle, false, false)]
+            .width(Length::Fixed(width))
+            .into()
     }
 
     fn render_ctx<'c>(
@@ -941,23 +1032,12 @@ impl Ribbon {
         let ctx = self.render_ctx(self.toggle_state(false), &style_ctx, false);
         // Its rows follow the panel's.
         let pick = pick.map(|p| (p, built.main.len()));
-        let tools = container(self.user_rows(&built.slide, &ctx, false, pick))
+        let tools = container(self.slide_rows(built, &ctx, pick, Length::Fill))
             .padding(metrics::CONTENT_PAD_SIDE)
             .width(iced::Fill);
-        let footer = draw_panel::footer_row(
-            FooterParts {
-                key: built.key,
-                title: crate::ui::toolbars::button::title(built.group.title),
-                toggle: Message::RibbonSlideOut(draw_panel::SlideOutMsg::Collapse(built.key)),
-                launcher: built.launcher.map(|(command, anchor)| {
-                    draw_panel::launcher_button(
-                        command,
-                        &command_verb(command).to_ascii_uppercase(),
-                        anchor,
-                        draw_panel::FOOTER_H,
-                    )
-                }),
-            },
+        let footer = user_footer(
+            built,
+            Message::RibbonSlideOut(draw_panel::SlideOutMsg::Collapse(built.key)),
             self.slide.footer == Some(built.key),
             pinned,
         );
@@ -971,8 +1051,9 @@ impl Ribbon {
     }
 
     /// Where the slide-out of `built` shows: under its panel's body, over
-    /// its title strip, one hairline wider; `None` while the panel is not
-    /// on the row at full or compact size.
+    /// its title strip, one hairline wider, or wider still where its rows do
+    /// not fit (a panel without its names); `None` while the panel is not on
+    /// the row at full or compact size.
     fn user_slide_place(&self, built: &Built) -> Option<(f32, f32, f32)> {
         let body = recent_bounds(&draw_panel::panel_box_id(built.key))?;
         let strip = if self.layout.show_panel_titles {
@@ -983,7 +1064,8 @@ impl Ribbon {
         Some((
             body.x,
             body.y + body.height - strip,
-            body.width + crate::ui::icons::hairline(),
+            (body.width + crate::ui::icons::hairline())
+                .max(rows_width(&built.slide) + 2.0 * metrics::CONTENT_PAD_SIDE),
         ))
     }
 
@@ -1016,8 +1098,9 @@ impl Ribbon {
             *id == module && (built.slide_id == Some(open_id) || slide_holds(built, open_id))
         })?;
         let mut layers = Vec::new();
-        // A pinned slide-out shows on its own layer.
-        if !self.layout.pinned_slideouts.contains(built.key) {
+        // A pinned slide-out shows on its own layer, one in a peek in it.
+        let in_peek = built.slide_id.is_some() && self.peek_slide() == built.slide_id;
+        if !in_peek && !self.layout.pinned_slideouts.contains(built.key) {
             let (left, top, width) = self.user_slide_place(built)?;
             let frame = self.user_slide_frame(built, width, false, None);
             layers.push(dropdown_backdrop(position_ribbon_dropdown(
@@ -1054,7 +1137,7 @@ impl Ribbon {
         let style_ctx = self.style_context();
         let ctx = self.render_ctx(self.toggle_state(false), &style_ctx, false);
         let pick = pick.as_ref().map(|p| (p, built.main.len()));
-        let rows = container(self.user_rows(&built.slide, &ctx, false, pick))
+        let rows = container(self.slide_rows(&built, &ctx, pick, Length::Shrink))
             .padding(metrics::CONTENT_PAD_SIDE);
         let framed = container(rows)
             .padding(crate::ui::icons::hairline())
@@ -1135,6 +1218,30 @@ pub struct PanelPick<'p> {
     pub on_pick: &'p dyn Fn(crate::ui::cui::ribbon::Part) -> Message,
 }
 
+/// The footer of `built`'s slide-out: its title (a click sends `toggle`) and
+/// its launcher.
+fn user_footer<'a>(
+    built: &Built,
+    toggle: Message,
+    show_pin: bool,
+    pinned: bool,
+) -> Element<'a, Message> {
+    let parts = FooterParts {
+        key: built.key,
+        title: crate::ui::toolbars::button::title(built.group.title),
+        toggle,
+        launcher: built.launcher.map(|(command, anchor)| {
+            draw_panel::launcher_button(
+                command,
+                &command_verb(command).to_ascii_uppercase(),
+                anchor,
+                draw_panel::FOOTER_H,
+            )
+        }),
+    };
+    draw_panel::footer_row(parts, show_pin, pinned)
+}
+
 /// Whether the list `open` is a split button in `built`'s slide-out.
 fn slide_holds(built: &Built, open: &str) -> bool {
     fn holds(rows: &[Vec<Part>], open: &str) -> bool {
@@ -1150,6 +1257,37 @@ fn slide_holds(built: &Built, open: &str) -> bool {
         })
     }
     holds(&built.slide, open)
+}
+
+/// How wide `rows` are at least: their buttons with the names beside them.
+fn rows_width(rows: &[Vec<Part>]) -> f32 {
+    let part_width = |part: &Part| match part {
+        Part::Item { item, .. } => match item {
+            RibbonItem::LabeledTool(tool) => draw_panel::named_width(tool.label),
+            RibbonItem::LabeledDropdown { label, items, .. } => {
+                // Without a name of its own it shows the tool picked.
+                let names = items.iter().map(|(_, name, _)| *name);
+                let widest = if label.is_empty() {
+                    names.map(draw_panel::named_width).fold(0.0, f32::max)
+                } else {
+                    draw_panel::named_width(label)
+                };
+                widest + metrics::SPLIT_ARROW_W
+            }
+            RibbonItem::Dropdown { .. } => SMALL_W + metrics::SPLIT_ARROW_W,
+            _ => SMALL_W,
+        },
+        Part::Wide(tool) => draw_panel::named_width(tool.label),
+        Part::SubPanel(rows, _) => rows_width(rows),
+        Part::Control(..) => SMALL_W,
+        Part::Separator | Part::Spacer => 0.0,
+    };
+    rows.iter()
+        .map(|parts| {
+            let gaps = parts.len().saturating_sub(1) as f32 * 2.0;
+            (parts.iter().map(part_width).sum::<f32>() + gaps).ceil()
+        })
+        .fold(0.0, f32::max)
 }
 
 /// A small item drawn by the ribbon's widgets, as wide as it needs: laid

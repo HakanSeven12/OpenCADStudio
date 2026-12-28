@@ -981,8 +981,8 @@ fn picked_panel<'a>(ctx: &Ctx<'a>) -> Option<&'a RibbonPanelDef> {
 }
 
 /// The preview of the picked row, as the ribbon draws it: a panel or a
-/// part of one shows that panel with its slide-out beside it (and says so:
-/// it may drop over what is below); a tab, or a panel picked on a tab, shows the
+/// part of one shows that panel with its slide-out beside it (and says so,
+/// as it may be higher than the others); a tab, or a panel picked on a tab, shows the
 /// whole tab, its panels in a row.
 pub fn preview<'a>(ctx: &Ctx<'a>) -> Option<(Element<'a, Message>, bool)> {
     let ribbon = ctx.ribbon?;
@@ -1009,7 +1009,7 @@ pub fn preview<'a>(ctx: &Ctx<'a>) -> Option<(Element<'a, Message>, bool)> {
     };
     let body = ribbon.user_panel_preview(panel, false, true, Some(pick()));
     // The slide-out beside the panel under its own heading; it may be
-    // taller than the row, so it drops over what is below.
+    // taller than the row, which then grows with it.
     let slide = panel
         .slideout_from
         .is_some()
@@ -1169,7 +1169,24 @@ pub(super) fn props<'a>(ctx: &Ctx<'a>) -> Vec<Prop<'a>> {
                     ));
                 }
                 Part::Slideout => out.push(prop_note(crate::tr!("cui", "slideout-hint"), false)),
-                Part::Row(_) => out.push(prop_note(crate::tr!("cui", "row-hint"), false)),
+                Part::Row(path) => {
+                    // A row of the slideout has a heading.
+                    let heading = match path.as_slice() {
+                        [row] if panel.slideout_from.is_some_and(|from| *row >= from) => {
+                            panel.rows.get(*row)
+                        }
+                        _ => None,
+                    };
+                    if let Some(row) = heading {
+                        out.push(prop_head(crate::tr!("cui", "row")));
+                        out.push(prop_row(
+                            crate::tr!("cui", "prop-title"),
+                            field(ctx, Field::Title, &row.title),
+                        ));
+                        out.push(prop_note(crate::tr!("cui", "row-title-hint"), false));
+                    }
+                    out.push(prop_note(crate::tr!("cui", "row-hint"), false));
+                }
                 Part::Item(path, index) => {
                     if let Some(item) = panel.item_at(path, *index) {
                         out.extend(item_props(ctx, item));

@@ -56,7 +56,7 @@ pub fn pick_rows<'a>(ctx: &Ctx<'a>, picked: Option<&ToolDraft>) -> Vec<Element<'
             // Its command, right-aligned in the code font.
             let id = crate::ui::cui::xml::macro_command(&draft.command).unwrap_or_default();
             let row = ctx
-                .row(crate::ui::toolbars::button::title(&draft.title))
+                .row(draft.shown_title())
                 .depth(depth)
                 .caret_room()
                 .icon(crate::ui::icons::tool(draft_picture(&draft), km::ROW_ICON))
@@ -489,7 +489,7 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
                 .no_step()
                 .view(),
             Entry::Command(command) => {
-                let mut title = crate::ui::toolbars::button::title(&command.name);
+                let mut title = command.shown_name();
                 if is_edited(ctx.user, ctx.base, &command.id) {
                     title = format!("{title}  ({edited_mark})");
                 }

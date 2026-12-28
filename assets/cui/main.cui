@@ -18,6 +18,9 @@
           <Name>Civil</Name>
         </WorkspaceConfig>
         <WorkspaceConfig Display="true">
+          <Name>--SEPARATOR--</Name>
+        </WorkspaceConfig>
+        <WorkspaceConfig Display="true">
           <Name>Classic</Name>
         </WorkspaceConfig>
         <WorkspaceConfig Display="true">
@@ -69,6 +72,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtParametric"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -109,10 +113,11 @@
           <WSESWStack StackId="RDOCK" ActivePanel="LIBRARY" Collapse="false"/>
         </WSESWRoot>
         <WSRibbonRoot>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtHome3d"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtHome3dBasics"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsert"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -162,6 +167,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -208,6 +214,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -263,6 +270,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtParametric"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -326,6 +334,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -392,6 +401,7 @@
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -3938,7 +3948,7 @@
         <Macro>
           <Name>Plot Style...</Name>
           <Command>^C^C_PLOTSTYLE</Command>
-          <Image ID="pagesetup"/>
+          <Image ID="plot_styles"/>
           <CLICommand>PLOTSTYLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4036,7 +4046,7 @@
         <Macro>
           <Name>Hide Objects</Name>
           <Command>^C^C_HIDEOBJECTS</Command>
-          <Image ID="isolate"/>
+          <Image ID="objects_hide"/>
           <CLICommand>HIDEOBJECTS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4052,8 +4062,40 @@
         <Macro>
           <Name>End Object Isolation</Name>
           <Command>^C^C_UNISOLATEOBJECTS</Command>
-          <Image ID="isolate"/>
+          <Image ID="objects_show"/>
           <CLICommand>UNISOLATEOBJECTS</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="subobjects_vertices">
+        <Macro>
+          <Name>Vertices</Name>
+          <Command>'_SELECTIONMODES_VERTICES</Command>
+          <Image ID="sub_vertices"/>
+          <CLICommand>SELECTIONMODES</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="subobjects_edges">
+        <Macro>
+          <Name>Edges</Name>
+          <Command>'_SELECTIONMODES_EDGES</Command>
+          <Image ID="sub_edges"/>
+          <CLICommand>SELECTIONMODES</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="subobjects_faces">
+        <Macro>
+          <Name>Faces</Name>
+          <Command>'_SELECTIONMODES_FACES</Command>
+          <Image ID="sub_faces"/>
+          <CLICommand>SELECTIONMODES</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="subobjects_areas">
+        <Macro>
+          <Name>Closed areas</Name>
+          <Command>'_SELECTIONMODES_AREAS</Command>
+          <Image ID="sub_areas"/>
+          <CLICommand>SELECTIONMODES</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="mredo">
@@ -4378,7 +4420,7 @@
         <Macro>
           <Name>STL Out...</Name>
           <Command>^C^C_STLOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_3d"/>
           <CLICommand>STLOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4442,7 +4484,7 @@
         <Macro>
           <Name>eTransmit/Upload...</Name>
           <Command>^C^C_ETRANSMIT</Command>
-          <Image ID="file_export"/>
+          <Image ID="etransmit"/>
           <CLICommand>ETRANSMIT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4498,7 +4540,7 @@
         <Macro>
           <Name>Export STEP AP214</Name>
           <Command>^C^C_STEPOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_3d"/>
           <CLICommand>STEPOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -6106,7 +6148,7 @@
         <Macro>
           <Name>Export PDF</Name>
           <Command>^C^C_EXPORTPDF</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_pdf"/>
           <CLICommand>EXPORTPDF</CLICommand>
         </Macro>
       </MenuMacro>
@@ -6286,6 +6328,14 @@
           <CLICommand>SKETCH</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="sketch_spline">
+        <Macro>
+          <Name>Spline Freehand</Name>
+          <Command>^C^C_SKETCH;_T;_S</Command>
+          <Image ID="sketch"/>
+          <CLICommand>SKETCH</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="snap">
         <Macro>
           <Name>Snap</Name>
@@ -6355,6 +6405,70 @@
           <Name>Action Tool</Name>
           <Command>^C^C_BACTIONTOOL</Command>
           <Image ID="action_tool"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_move">
+        <Macro>
+          <Name>Move</Name>
+          <Command>^C^C_BACTIONTOOL MOVE</Command>
+          <Image ID="move"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_stretch">
+        <Macro>
+          <Name>Stretch</Name>
+          <Command>^C^C_BACTIONTOOL STRETCH</Command>
+          <Image ID="stretch"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_polarstretch">
+        <Macro>
+          <Name>Polar Stretch</Name>
+          <Command>^C^C_BACTIONTOOL POLARSTRETCH</Command>
+          <Image ID="array_polar"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_scale">
+        <Macro>
+          <Name>Scale</Name>
+          <Command>^C^C_BACTIONTOOL SCALE</Command>
+          <Image ID="scale"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_rotate">
+        <Macro>
+          <Name>Rotate</Name>
+          <Command>^C^C_BACTIONTOOL ROTATE</Command>
+          <Image ID="rotate"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_flip">
+        <Macro>
+          <Name>Flip</Name>
+          <Command>^C^C_BACTIONTOOL FLIP</Command>
+          <Image ID="mirror"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_array">
+        <Macro>
+          <Name>Array</Name>
+          <Command>^C^C_BACTIONTOOL ARRAY</Command>
+          <Image ID="array_rect"/>
+          <CLICommand>BACTIONTOOL</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactiontool_lookup">
+        <Macro>
+          <Name>Lookup</Name>
+          <Command>^C^C_BACTIONTOOL LOOKUP</Command>
+          <Image ID="data_extract"/>
           <CLICommand>BACTIONTOOL</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8067,6 +8181,30 @@
           <CLICommand>TCELLMERGE</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="tcellmerge_all">
+        <Macro>
+          <Name>Merge All</Name>
+          <Command>_TCELLMERGE ALL</Command>
+          <Image ID="table_merge"/>
+          <CLICommand>TCELLMERGE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellmerge_row">
+        <Macro>
+          <Name>Merge by Row</Name>
+          <Command>_TCELLMERGE ROW</Command>
+          <Image ID="table_merge_row"/>
+          <CLICommand>TCELLMERGE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellmerge_column">
+        <Macro>
+          <Name>Merge by Column</Name>
+          <Command>_TCELLMERGE COLUMN</Command>
+          <Image ID="table_merge_col"/>
+          <CLICommand>TCELLMERGE</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="tcellunmerge">
         <Macro>
           <Name>Unmerge Cells</Name>
@@ -8171,11 +8309,115 @@
           <CLICommand>TCELLLOCK</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="tcelllock_none">
+        <Macro>
+          <Name>Unlocked</Name>
+          <Command>_TCELLLOCK NONE</Command>
+          <Image ID="table_cell_unlock"/>
+          <CLICommand>TCELLLOCK</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcelllock_content">
+        <Macro>
+          <Name>Content locked</Name>
+          <Command>_TCELLLOCK CONTENT</Command>
+          <Image ID="table_cell_lock_content"/>
+          <CLICommand>TCELLLOCK</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcelllock_format">
+        <Macro>
+          <Name>Format locked</Name>
+          <Command>_TCELLLOCK FORMAT</Command>
+          <Image ID="table_cell_lock_format"/>
+          <CLICommand>TCELLLOCK</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcelllock_both">
+        <Macro>
+          <Name>Content and format locked</Name>
+          <Command>_TCELLLOCK BOTH</Command>
+          <Image ID="table_cell_lock"/>
+          <CLICommand>TCELLLOCK</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="tcellformat">
         <Macro>
           <Name>Data Format</Name>
           <Command>_TCELLFORMAT</Command>
           <Image ID="table_cell_format"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_angle">
+        <Macro>
+          <Name>Angle</Name>
+          <Command>_TCELLFORMAT ANGLE</Command>
+          <Image ID="table_format_angle"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_currency">
+        <Macro>
+          <Name>Currency</Name>
+          <Command>_TCELLFORMAT CURRENCY</Command>
+          <Image ID="table_format_currency"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_date">
+        <Macro>
+          <Name>Date</Name>
+          <Command>_TCELLFORMAT DATE</Command>
+          <Image ID="table_format_date"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_decimal">
+        <Macro>
+          <Name>Decimal Number</Name>
+          <Command>_TCELLFORMAT DECIMAL</Command>
+          <Image ID="table_format_decimal"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_general">
+        <Macro>
+          <Name>General</Name>
+          <Command>_TCELLFORMAT GENERAL</Command>
+          <Image ID="table_format_general"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_percentage">
+        <Macro>
+          <Name>Percentage</Name>
+          <Command>_TCELLFORMAT PERCENTAGE</Command>
+          <Image ID="table_format_percent"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_point">
+        <Macro>
+          <Name>Point</Name>
+          <Command>_TCELLFORMAT POINT</Command>
+          <Image ID="table_format_point"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_text">
+        <Macro>
+          <Name>Text</Name>
+          <Command>_TCELLFORMAT TEXT</Command>
+          <Image ID="table_format_text"/>
+          <CLICommand>TCELLFORMAT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformat_whole">
+        <Macro>
+          <Name>Whole Number</Name>
+          <Command>_TCELLFORMAT WHOLE</Command>
+          <Image ID="table_format_whole"/>
           <CLICommand>TCELLFORMAT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8200,6 +8442,46 @@
           <Name>Formula</Name>
           <Command>_TCELLFORMULA</Command>
           <Image ID="table_cell_formula"/>
+          <CLICommand>TCELLFORMULA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformula_sum">
+        <Macro>
+          <Name>Sum</Name>
+          <Command>_TCELLFORMULA SUM</Command>
+          <Image ID="table_cell_formula"/>
+          <CLICommand>TCELLFORMULA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformula_average">
+        <Macro>
+          <Name>Average</Name>
+          <Command>_TCELLFORMULA AVERAGE</Command>
+          <Image ID="table_formula_average"/>
+          <CLICommand>TCELLFORMULA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformula_count">
+        <Macro>
+          <Name>Count</Name>
+          <Command>_TCELLFORMULA COUNT</Command>
+          <Image ID="table_formula_count"/>
+          <CLICommand>TCELLFORMULA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformula_cell">
+        <Macro>
+          <Name>Cell</Name>
+          <Command>_TCELLFORMULA CELL</Command>
+          <Image ID="table_formula_cell"/>
+          <CLICommand>TCELLFORMULA</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="tcellformula_equation">
+        <Macro>
+          <Name>Equation</Name>
+          <Command>_TCELLFORMULA EQUATION</Command>
+          <Image ID="table_formula_equation"/>
           <CLICommand>TCELLFORMULA</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9439,6 +9721,14 @@
           <CLICommand>_HATCHTAB</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="hatchtab_inherit">
+        <Macro>
+          <Name>Match Properties</Name>
+          <Command>_HATCHTAB INHERIT</Command>
+          <Image ID="match_prop"/>
+          <CLICommand>_HATCHTAB</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="hatchtab_associative">
         <Macro>
           <Name>Associative</Name>
@@ -9523,7 +9813,7 @@
         <Macro>
           <Name>Show clipped</Name>
           <Command>_IMAGETAB CLIPSHOW</Command>
-          <Image ID="xclip"/>
+          <Image ID="image_clip_show"/>
           <CLICommand>_IMAGETAB</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9555,7 +9845,7 @@
         <Macro>
           <Name>Hide frames</Name>
           <Command>_IMAGETAB FRAME 0</Command>
-          <Image ID="underlay_frames"/>
+          <Image ID="image_frame_off"/>
           <CLICommand>_IMAGETAB</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9563,7 +9853,7 @@
         <Macro>
           <Name>Display and plot frames</Name>
           <Command>_IMAGETAB FRAME 1</Command>
-          <Image ID="underlay_frames"/>
+          <Image ID="image_frame_plot"/>
           <CLICommand>_IMAGETAB</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9571,7 +9861,7 @@
         <Macro>
           <Name>Display but don&apos;t plot frames</Name>
           <Command>_IMAGETAB FRAME 2</Command>
-          <Image ID="underlay_frames"/>
+          <Image ID="image_frame_noplot"/>
           <CLICommand>_IMAGETAB</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9601,6 +9891,22 @@
         <Macro>
           <Name>Action Bars</Name>
           <Command>^C^C_BACTIONBAR</Command>
+          <CLICommand>BACTIONBAR</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactionbar_showall">
+        <Macro>
+          <Name>Show All Actions</Name>
+          <Command>^C^C_BACTIONBAR SHOW ALL</Command>
+          <Image ID="eye"/>
+          <CLICommand>BACTIONBAR</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bactionbar_hideall">
+        <Macro>
+          <Name>Hide All Actions</Name>
+          <Command>^C^C_BACTIONBAR HIDE ALL</Command>
+          <Image ID="eye_off"/>
           <CLICommand>BACTIONBAR</CLICommand>
         </Macro>
       </MenuMacro>
@@ -9905,6 +10211,7 @@
         <Macro>
           <Name>Plot Window</Name>
           <Command>^C^C_PLOTWINDOW</Command>
+          <Image ID="plot_window"/>
           <CLICommand>PLOTWINDOW</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10168,7 +10475,7 @@
         <Macro>
           <Name>Archive</Name>
           <Command>^C^C_ARCHIVE</Command>
-          <Image ID="file_export"/>
+          <Image ID="archive"/>
           <CLICommand>ARCHIVE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10217,6 +10524,86 @@
           <Name>Parameter</Name>
           <Command>^C^C_BPARAMETER</Command>
           <Image ID="parameters"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_point">
+        <Macro>
+          <Name>Point</Name>
+          <Command>^C^C_BPARAMETER POINT</Command>
+          <Image ID="point"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_linear">
+        <Macro>
+          <Name>Linear</Name>
+          <Command>^C^C_BPARAMETER LINEAR</Command>
+          <Image ID="dim_linear"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_polar">
+        <Macro>
+          <Name>Polar</Name>
+          <Command>^C^C_BPARAMETER POLAR</Command>
+          <Image ID="array_polar"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_xy">
+        <Macro>
+          <Name>XY</Name>
+          <Command>^C^C_BPARAMETER XY</Command>
+          <Image ID="move"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_rotation">
+        <Macro>
+          <Name>Rotation</Name>
+          <Command>^C^C_BPARAMETER ROTATION</Command>
+          <Image ID="rotate"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_flip">
+        <Macro>
+          <Name>Flip</Name>
+          <Command>^C^C_BPARAMETER FLIP</Command>
+          <Image ID="mirror"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_alignment">
+        <Macro>
+          <Name>Alignment</Name>
+          <Command>^C^C_BPARAMETER ALIGNMENT</Command>
+          <Image ID="modify_align"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_visibility">
+        <Macro>
+          <Name>Visibility</Name>
+          <Command>^C^C_BPARAMETER VISIBILITY</Command>
+          <Image ID="eye"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_lookup">
+        <Macro>
+          <Name>Lookup</Name>
+          <Command>^C^C_BPARAMETER LOOKUP</Command>
+          <Image ID="data_extract"/>
+          <CLICommand>BPARAMETER</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="bparameter_base">
+        <Macro>
+          <Name>Base Point</Name>
+          <Command>^C^C_BPARAMETER BASE</Command>
+          <Image ID="base_point"/>
           <CLICommand>BPARAMETER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10312,7 +10699,7 @@
         <Macro>
           <Name>Export STEP</Name>
           <Command>^C^C_EXPORTSTEP</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_3d"/>
           <CLICommand>EXPORTSTEP</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10320,7 +10707,7 @@
         <Macro>
           <Name>Export STL</Name>
           <Command>^C^C_EXPORTSTL</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_3d"/>
           <CLICommand>EXPORTSTL</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10344,7 +10731,7 @@
         <Macro>
           <Name>Export FBX</Name>
           <Command>^C^C_FBXEXPORT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_3d"/>
           <CLICommand>FBXEXPORT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10456,7 +10843,7 @@
         <Macro>
           <Name>Plot Style Editor</Name>
           <Command>^C^C_PLOTSTYLEEDITOR</Command>
-          <Image ID="pagesetup"/>
+          <Image ID="plot_styles"/>
           <CLICommand>PLOTSTYLEEDITOR</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10664,7 +11051,7 @@
         <Macro>
           <Name>Export BMP</Name>
           <Command>^C^C_BMPOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_image"/>
           <CLICommand>BMPOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10672,7 +11059,7 @@
         <Macro>
           <Name>Export JPEG</Name>
           <Command>^C^C_JPGOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_image"/>
           <CLICommand>JPGOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10680,7 +11067,7 @@
         <Macro>
           <Name>Export PNG</Name>
           <Command>^C^C_PNGOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_image"/>
           <CLICommand>PNGOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10688,7 +11075,7 @@
         <Macro>
           <Name>Export TIFF</Name>
           <Command>^C^C_TIFOUT</Command>
-          <Image ID="file_export"/>
+          <Image ID="export_image"/>
           <CLICommand>TIFOUT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -20229,29 +20616,30 @@
       </ToolbarRoot>
       <RibbonRoot>
         <RibbonPanelSourceCollection>
-          <RibbonPanelSource UID="rpHome3dSolidEditing" Text="Solid Editing" KeyTip="SE">
-            <Name>Home 3D Solid Editing</Name>
+          <RibbonPanelSource UID="rpHome3dSolidEditing" Text="Solid Editing" OcsSlideId="home3d_solid_editing_extension" KeyTip="SE">
+            <Name>Home 3D - Solid Editing</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="union" ButtonStyle="SmallWithText" KeyTip="UN"/>
+                  <RibbonCommandButton MenuMacroID="union" ButtonStyle="SmallWithoutText" KeyTip="UN"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="subtract" ButtonStyle="SmallWithText" KeyTip="SU"/>
+                  <RibbonCommandButton MenuMacroID="subtract" ButtonStyle="SmallWithoutText" KeyTip="SU"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="intersect" ButtonStyle="SmallWithText" KeyTip="IN"/>
+                  <RibbonCommandButton MenuMacroID="intersect" ButtonStyle="SmallWithoutText" KeyTip="IN"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
               <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="slice" ButtonStyle="SmallWithText" KeyTip="SI"/>
+                  <RibbonCommandButton MenuMacroID="interfere" ButtonStyle="SmallWithoutText" KeyTip="IF"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="thicken" ButtonStyle="SmallWithText" KeyTip="TH"/>
+                  <RibbonCommandButton MenuMacroID="slice" ButtonStyle="SmallWithoutText" KeyTip="SI"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="interfere" ButtonStyle="SmallWithText" KeyTip="IF"/>
+                  <RibbonCommandButton MenuMacroID="thicken" ButtonStyle="SmallWithoutText" KeyTip="TH"/>
                 </RibbonRow>
               </RibbonRowPanel>
               <RibbonRowPanel>
@@ -20285,24 +20673,138 @@
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHome3dModify" Text="Modify" OcsSlideId="modify_extension" KeyTip="MD">
-            <Name>Home 3D Modify</Name>
+            <RibbonPanelBreak/>
             <RibbonRow>
+              <RibbonCommandButton MenuMacroID="convtosolid" ButtonStyle="SmallWithoutText" KeyTip="CS"/>
+              <RibbonCommandButton MenuMacroID="convtosurface" ButtonStyle="SmallWithoutText" KeyTip="CV"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
+              <RibbonCommandButton MenuMacroID="filletedge" ButtonStyle="SmallWithoutText" KeyTip="FT"/>
+              <RibbonCommandButton MenuMacroID="chamferedge" Text="Chamfer Edge" ButtonStyle="SmallWithoutText" KeyTip="CM"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dDraw" Text="Draw" OcsSlideId="home3d_draw_extension" KeyTip="DW">
+            <Name>Home 3D - Draw</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="pline" ButtonStyle="SmallWithoutText" KeyTip="PL"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="spline" Text="Spline" ButtonStyle="SmallWithoutText" KeyTip="SF"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="poly" Text="Polygon" ButtonStyle="SmallWithoutText" KeyTip="PO"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="3dpoly" ButtonStyle="SmallWithoutText" KeyTip="3P"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="line" ButtonStyle="SmallWithoutText" KeyTip="LI"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="rect" Text="Rectangle" ButtonStyle="SmallWithoutText" KeyTip="RE"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Arc" OcsId="ARC" OcsImage="arc_3p" OcsDefault="ARC_3P" KeyTip="AR">
+                    <RibbonCommandButton MenuMacroID="arc_3p"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_sce"/>
+                    <RibbonCommandButton MenuMacroID="arc_sca"/>
+                    <RibbonCommandButton MenuMacroID="arc_scl"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_sea"/>
+                    <RibbonCommandButton MenuMacroID="arc_sed"/>
+                    <RibbonCommandButton MenuMacroID="arc_ser"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_cse"/>
+                    <RibbonCommandButton MenuMacroID="arc_csa"/>
+                    <RibbonCommandButton MenuMacroID="arc_csl"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_cont"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Circle" OcsId="CIRCLE" OcsImage="circle_cr" OcsDefault="CIRCLE" KeyTip="CI">
+                    <RibbonCommandButton MenuMacroID="circle"/>
+                    <RibbonCommandButton MenuMacroID="circle_cd"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="circle_2p"/>
+                    <RibbonCommandButton MenuMacroID="circle_3p"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="circle_ttr"/>
+                    <RibbonCommandButton MenuMacroID="circle_ttt"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Ellipse" OcsId="ELLIPSE" OcsImage="ellipse_ctr" OcsDefault="ELLIPSE_CENTER" KeyTip="EL">
+                    <RibbonCommandButton MenuMacroID="ellipse_center"/>
+                    <RibbonCommandButton MenuMacroID="ellipse"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="ellipse_arc"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Lines &amp; Curves">
+              <RibbonCommandButton MenuMacroID="splinecv" ButtonStyle="SmallWithoutText" KeyTip="SJ"/>
+              <RibbonCommandButton MenuMacroID="helix" ButtonStyle="SmallWithoutText" KeyTip="HE"/>
+              <RibbonCommandButton MenuMacroID="xline" ButtonStyle="SmallWithoutText" KeyTip="XL"/>
+              <RibbonCommandButton MenuMacroID="ray" ButtonStyle="SmallWithoutText" KeyTip="RA"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Points">
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
+                <RibbonCommandButton MenuMacroID="multipoint" KeyTip="MP"/>
+                <RibbonCommandButton MenuMacroID="point"/>
+                <RibbonCommandButton MenuMacroID="multipoint"/>
+                <RibbonCommandButton MenuMacroID="ddptype"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="divide_2" ButtonStyle="SmallWithoutText" KeyTip="DI"/>
+              <RibbonCommandButton MenuMacroID="measure_2" ButtonStyle="SmallWithoutText" KeyTip="ME"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Areas">
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
+                <RibbonCommandButton MenuMacroID="hatch" KeyTip="HA"/>
+                <RibbonCommandButton MenuMacroID="hatch"/>
+                <RibbonCommandButton MenuMacroID="gradient"/>
+                <RibbonCommandButton MenuMacroID="boundary_2"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="region_2" ButtonStyle="SmallWithoutText" KeyTip="RG"/>
+              <RibbonCommandButton MenuMacroID="wipeout" ButtonStyle="SmallWithoutText" KeyTip="WI"/>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
+                <RibbonCommandButton MenuMacroID="revcloud_rectangular" Text="Revision Cloud" KeyTip="RV"/>
+                <RibbonCommandButton MenuMacroID="revcloud_rectangular"/>
+                <RibbonCommandButton MenuMacroID="revcloud_polygonal"/>
+                <RibbonCommandButton MenuMacroID="revcloud_freehand"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="donut" ButtonStyle="SmallWithoutText" KeyTip="DO"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dModify" Text="Modify" OcsSlideId="home3d_modify_extension" KeyTip="MD">
+            <Name>Home 3D - Modify</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="3dmirror" ButtonStyle="SmallWithoutText" KeyTip="TI"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="3dalign" ButtonStyle="SmallWithoutText" KeyTip="TA"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="erase_2" Text="Erase" ButtonStyle="SmallWithoutText" KeyTip="ER"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="3dmove" ButtonStyle="SmallWithoutText" KeyTip="TM"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="3drotate" ButtonStyle="SmallWithoutText" KeyTip="TE"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="3dalign" ButtonStyle="SmallWithoutText" KeyTip="TA"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="3dmirror" ButtonStyle="SmallWithoutText" KeyTip="TI"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="3darray" ButtonStyle="SmallWithoutText" KeyTip="TY"/>
@@ -20313,21 +20815,22 @@
                   <RibbonCommandButton MenuMacroID="move_2" ButtonStyle="SmallWithoutText" KeyTip="MO"/>
                 </RibbonRow>
                 <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="rotate_2" ButtonStyle="SmallWithoutText" KeyTip="RO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="scale_2" ButtonStyle="SmallWithoutText" KeyTip="SC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
+              <RibbonRowPanel>
+                <RibbonRow>
                   <RibbonCommandButton MenuMacroID="copy_2" ButtonStyle="SmallWithoutText" KeyTip="CO"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="stretch_2" ButtonStyle="SmallWithoutText" KeyTip="ST"/>
                 </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="rotate_2" ButtonStyle="SmallWithoutText" KeyTip="RO"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="mirror_2" ButtonStyle="SmallWithoutText" KeyTip="MI"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="scale_2" ButtonStyle="SmallWithoutText" KeyTip="SC"/>
+                  <RibbonCommandButton MenuMacroID="offset_2" ButtonStyle="SmallWithoutText" KeyTip="OF"/>
                 </RibbonRow>
               </RibbonRowPanel>
               <RibbonRowPanel>
@@ -20352,30 +20855,19 @@
                   </RibbonSplitButton>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="erase_2" Text="Erase" ButtonStyle="SmallWithoutText" KeyTip="ER"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="explode_2" ButtonStyle="SmallWithoutText" KeyTip="EX"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="offset_2" ButtonStyle="SmallWithoutText" KeyTip="OF"/>
-                </RibbonRow>
-              </RibbonRowPanel>
             </RibbonRow>
             <RibbonPanelBreak/>
-            <RibbonRow OcsTitle="Modify">
+            <RibbonRow>
               <RibbonCommandButton MenuMacroID="setbylayer_2" ButtonStyle="SmallWithoutText" KeyTip="SL"/>
               <RibbonCommandButton MenuMacroID="chspace" ButtonStyle="SmallWithoutText" KeyTip="SP"/>
-              <RibbonCommandButton MenuMacroID="lengthen_2" ButtonStyle="SmallWithoutText" KeyTip="LE"/>
-              <RibbonCommandButton MenuMacroID="pedit_2" ButtonStyle="SmallWithoutText" KeyTip="EP"/>
-              <RibbonCommandButton MenuMacroID="splinedit_2" ButtonStyle="SmallWithoutText" KeyTip="ES"/>
-              <RibbonCommandButton MenuMacroID="hatchedit_2" ButtonStyle="SmallWithoutText" KeyTip="EH"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
+              <RibbonCommandButton MenuMacroID="explode_2" ButtonStyle="SmallWithoutText" KeyTip="EX"/>
+              <RibbonCommandButton MenuMacroID="mirror_2" ButtonStyle="SmallWithoutText" KeyTip="MI"/>
               <RibbonCommandButton MenuMacroID="arrayedit" ButtonStyle="SmallWithoutText" KeyTip="EA"/>
+            </RibbonRow>
+            <RibbonRow>
               <RibbonCommandButton MenuMacroID="align_2" ButtonStyle="SmallWithoutText" KeyTip="AL"/>
-              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
-                <RibbonCommandButton MenuMacroID="alignleft" KeyTip="AE"/>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow" KeyTip="AE">
                 <RibbonCommandButton MenuMacroID="alignleft"/>
                 <RibbonCommandButton MenuMacroID="alignhcenter"/>
                 <RibbonCommandButton MenuMacroID="alignright"/>
@@ -20383,15 +20875,25 @@
                 <RibbonCommandButton MenuMacroID="alignvcenter"/>
                 <RibbonCommandButton MenuMacroID="alignbottom"/>
               </RibbonSplitButton>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
               <RibbonCommandButton MenuMacroID="break_2" ButtonStyle="SmallWithoutText" KeyTip="BR"/>
               <RibbonCommandButton MenuMacroID="breakatpoint_2" ButtonStyle="SmallWithoutText" KeyTip="BP"/>
               <RibbonCommandButton MenuMacroID="join_2" ButtonStyle="SmallWithoutText" KeyTip="JO"/>
+              <RibbonCommandButton MenuMacroID="lengthen_2" ButtonStyle="SmallWithoutText" KeyTip="LE"/>
+            </RibbonRow>
+            <RibbonRow>
               <RibbonCommandButton MenuMacroID="reverse" ButtonStyle="SmallWithoutText" KeyTip="RV"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
+              <RibbonCommandButton MenuMacroID="pedit_2" ButtonStyle="SmallWithoutText" KeyTip="EP"/>
+              <RibbonCommandButton MenuMacroID="splinedit_2" ButtonStyle="SmallWithoutText" KeyTip="ES"/>
+              <RibbonCommandButton MenuMacroID="hatchedit_2" ButtonStyle="SmallWithoutText" KeyTip="EH"/>
+            </RibbonRow>
+            <RibbonRow>
               <RibbonCommandButton MenuMacroID="ncopy" ButtonStyle="SmallWithoutText" KeyTip="CN"/>
               <RibbonCommandButton MenuMacroID="overkill" ButtonStyle="SmallWithoutText" KeyTip="OK"/>
-              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
-                <RibbonCommandButton MenuMacroID="draworder_front_2" KeyTip="DR"/>
-                <RibbonCommandButton MenuMacroID="draworder_front_2"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow" KeyTip="DR">
+                <RibbonCommandButton MenuMacroID="draworder_front_2" Text="Bring to Front"/>
                 <RibbonCommandButton MenuMacroID="draworder_back_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_above_2"/>
                 <RibbonCommandButton MenuMacroID="draworder_under_2"/>
@@ -20403,7 +20905,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHome3dCoordinates" Text="Coordinates" KeyTip="CD">
-            <Name>Home 3D Coordinates</Name>
+            <Name>Home 3D - Coordinates</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="UCS" OcsId="HOME_UCS" OcsImage="ucs_icon" OcsDefault="UCS" KeyTip="UC">
                 <RibbonCommandButton MenuMacroID="ucs"/>
@@ -20431,7 +20933,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHomeCivilGroundData" Text="Ground Data" KeyTip="GD">
-            <Name>Home Civil Ground Data</Name>
+            <Name>Home Civil - Ground Data</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="civilpointsmenu" OcsId="CREATEPOINTS" ButtonStyle="LargeWithText" KeyTip="PI"/>
               <RibbonRowPanel>
@@ -20490,7 +20992,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHomeCivilCreateDesign" Text="Create Design" KeyTip="DE">
-            <Name>Home Civil Create Design</Name>
+            <Name>Home Civil - Create Design</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -20556,7 +21058,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHomeCivilViewsNetworks" Text="Views &amp; Networks" KeyTip="VN">
-            <Name>Home Civil Views &amp; Networks</Name>
+            <Name>Home Civil - Views &amp; Networks</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -20574,7 +21076,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawDraw" Text="Draw" OcsSlideId="draw_extension" KeyTip="DW">
-            <Name>Draw</Name>
+            <Name>Home 2D - Draw</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="line" ButtonStyle="LargeWithText" KeyTip="LI"/>
               <RibbonCommandButton MenuMacroID="pline" ButtonStyle="LargeWithText" KeyTip="PL"/>
@@ -20635,34 +21137,38 @@
               </RibbonRowPanel>
             </RibbonRow>
             <RibbonPanelBreak/>
-            <RibbonRow OcsTitle="Draw">
+            <RibbonRow OcsTitle="Lines &amp; Curves">
               <RibbonCommandButton MenuMacroID="spline" ButtonStyle="SmallWithoutText" KeyTip="SF"/>
               <RibbonCommandButton MenuMacroID="splinecv" ButtonStyle="SmallWithoutText" KeyTip="SC"/>
-              <RibbonCommandButton MenuMacroID="xline" ButtonStyle="SmallWithoutText" KeyTip="XL"/>
-              <RibbonCommandButton MenuMacroID="ray" ButtonStyle="SmallWithoutText" KeyTip="RA"/>
-              <RibbonCommandButton MenuMacroID="divide_2" ButtonStyle="SmallWithoutText" KeyTip="DI"/>
-              <RibbonCommandButton MenuMacroID="measure_2" ButtonStyle="SmallWithoutText" KeyTip="ME"/>
-              <RibbonCommandButton MenuMacroID="region_2" ButtonStyle="SmallWithoutText" KeyTip="RG"/>
-              <RibbonCommandButton MenuMacroID="wipeout" ButtonStyle="SmallWithoutText" KeyTip="WI"/>
               <RibbonCommandButton MenuMacroID="3dpoly" ButtonStyle="SmallWithoutText" KeyTip="3P"/>
               <RibbonCommandButton MenuMacroID="helix" ButtonStyle="SmallWithoutText" KeyTip="HE"/>
-              <RibbonCommandButton MenuMacroID="donut" ButtonStyle="SmallWithoutText" KeyTip="DO"/>
-              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
-                <RibbonCommandButton MenuMacroID="revcloud_rectangular" Text="Revision Cloud" KeyTip="RV"/>
-                <RibbonCommandButton MenuMacroID="revcloud_rectangular"/>
-                <RibbonCommandButton MenuMacroID="revcloud_polygonal"/>
-                <RibbonCommandButton MenuMacroID="revcloud_freehand"/>
-              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="xline" ButtonStyle="SmallWithoutText" KeyTip="XL"/>
+              <RibbonCommandButton MenuMacroID="ray" ButtonStyle="SmallWithoutText" KeyTip="RA"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Points">
               <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
                 <RibbonCommandButton MenuMacroID="multipoint" KeyTip="MP"/>
                 <RibbonCommandButton MenuMacroID="point"/>
                 <RibbonCommandButton MenuMacroID="multipoint"/>
                 <RibbonCommandButton MenuMacroID="ddptype"/>
               </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="divide_2" ButtonStyle="SmallWithoutText" KeyTip="DI"/>
+              <RibbonCommandButton MenuMacroID="measure_2" ButtonStyle="SmallWithoutText" KeyTip="ME"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Areas">
+              <RibbonCommandButton MenuMacroID="region_2" ButtonStyle="SmallWithoutText" KeyTip="RG"/>
+              <RibbonCommandButton MenuMacroID="wipeout" ButtonStyle="SmallWithoutText" KeyTip="WI"/>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
+                <RibbonCommandButton MenuMacroID="revcloud_rectangular" Text="Revision Cloud" KeyTip="RV"/>
+                <RibbonCommandButton MenuMacroID="revcloud_rectangular"/>
+                <RibbonCommandButton MenuMacroID="revcloud_polygonal"/>
+                <RibbonCommandButton MenuMacroID="revcloud_freehand"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="donut" ButtonStyle="SmallWithoutText" KeyTip="DO"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawModify" Text="Modify" OcsSlideId="modify_extension" KeyTip="MD">
-            <Name>Draw Modify</Name>
+            <Name>Home 2D - Modify</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -20721,14 +21227,20 @@
               </RibbonRowPanel>
             </RibbonRow>
             <RibbonPanelBreak/>
-            <RibbonRow OcsTitle="Modify">
-              <RibbonCommandButton MenuMacroID="setbylayer_2" ButtonStyle="SmallWithoutText" KeyTip="SL"/>
-              <RibbonCommandButton MenuMacroID="chspace" ButtonStyle="SmallWithoutText" KeyTip="SP"/>
-              <RibbonCommandButton MenuMacroID="lengthen_2" ButtonStyle="SmallWithoutText" KeyTip="LE"/>
+            <RibbonRow OcsTitle="Edit Objects">
               <RibbonCommandButton MenuMacroID="pedit_2" ButtonStyle="SmallWithoutText" KeyTip="EP"/>
               <RibbonCommandButton MenuMacroID="splinedit_2" ButtonStyle="SmallWithoutText" KeyTip="ES"/>
               <RibbonCommandButton MenuMacroID="hatchedit_2" ButtonStyle="SmallWithoutText" KeyTip="EH"/>
               <RibbonCommandButton MenuMacroID="arrayedit" ButtonStyle="SmallWithoutText" KeyTip="EA"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Shape">
+              <RibbonCommandButton MenuMacroID="lengthen_2" ButtonStyle="SmallWithoutText" KeyTip="LE"/>
+              <RibbonCommandButton MenuMacroID="break_2" ButtonStyle="SmallWithoutText" KeyTip="BR"/>
+              <RibbonCommandButton MenuMacroID="breakatpoint_2" ButtonStyle="SmallWithoutText" KeyTip="BP"/>
+              <RibbonCommandButton MenuMacroID="join_2" ButtonStyle="SmallWithoutText" KeyTip="JO"/>
+              <RibbonCommandButton MenuMacroID="reverse" ButtonStyle="SmallWithoutText" KeyTip="RV"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Arrange &amp; Clean Up">
               <RibbonCommandButton MenuMacroID="align_2" ButtonStyle="SmallWithoutText" KeyTip="AL"/>
               <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
                 <RibbonCommandButton MenuMacroID="alignleft" KeyTip="AE"/>
@@ -20739,12 +21251,6 @@
                 <RibbonCommandButton MenuMacroID="alignvcenter"/>
                 <RibbonCommandButton MenuMacroID="alignbottom"/>
               </RibbonSplitButton>
-              <RibbonCommandButton MenuMacroID="break_2" ButtonStyle="SmallWithoutText" KeyTip="BR"/>
-              <RibbonCommandButton MenuMacroID="breakatpoint_2" ButtonStyle="SmallWithoutText" KeyTip="BP"/>
-              <RibbonCommandButton MenuMacroID="join_2" ButtonStyle="SmallWithoutText" KeyTip="JO"/>
-              <RibbonCommandButton MenuMacroID="reverse" ButtonStyle="SmallWithoutText" KeyTip="RV"/>
-              <RibbonCommandButton MenuMacroID="ncopy" ButtonStyle="SmallWithoutText" KeyTip="CN"/>
-              <RibbonCommandButton MenuMacroID="overkill" ButtonStyle="SmallWithoutText" KeyTip="OK"/>
               <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitNoFollow">
                 <RibbonCommandButton MenuMacroID="draworder_front_2" KeyTip="DR"/>
                 <RibbonCommandButton MenuMacroID="draworder_front_2"/>
@@ -20756,10 +21262,14 @@
                 <RibbonCommandButton MenuMacroID="texttofront_l"/>
                 <RibbonCommandButton MenuMacroID="hatchtoback"/>
               </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="setbylayer_2" ButtonStyle="SmallWithoutText" KeyTip="SL"/>
+              <RibbonCommandButton MenuMacroID="chspace" ButtonStyle="SmallWithoutText" KeyTip="SP"/>
+              <RibbonCommandButton MenuMacroID="ncopy" ButtonStyle="SmallWithoutText" KeyTip="CN"/>
+              <RibbonCommandButton MenuMacroID="overkill" ButtonStyle="SmallWithoutText" KeyTip="OK"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawAnnotation" Text="Annotation" OcsSlideId="annotation_extension" KeyTip="AN">
-            <Name>Draw Annotation</Name>
+            <Name>Home 2D - Annotation</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Text" OcsId="ANNOTATION_TEXT" OcsImage="mtext" OcsDefault="MTEXT" KeyTip="MT">
                 <RibbonCommandButton MenuMacroID="mtext" Text="Multiline Text"/>
@@ -20815,8 +21325,344 @@
               <RibbonControl Id="TableStyleControl" KeyTip="BY"/>
             </RibbonRow>
           </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dModeling" Text="Modeling" KeyTip="CR">
+            <Name>Home 3D - Modeling</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="HOME_PRIMITIVES" OcsImage="box" OcsDefault="BOX" KeyTip="BX">
+                <RibbonCommandButton MenuMacroID="box" KeyTip="BO"/>
+                <RibbonCommandButton MenuMacroID="cylinder" KeyTip="CY"/>
+                <RibbonCommandButton MenuMacroID="cone" KeyTip="CO"/>
+                <RibbonCommandButton MenuMacroID="sphere" KeyTip="SP"/>
+                <RibbonCommandButton MenuMacroID="pyramid" KeyTip="PY"/>
+                <RibbonCommandButton MenuMacroID="wedge" KeyTip="WE"/>
+                <RibbonCommandButton MenuMacroID="torus" KeyTip="TO"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="HOME_SOLIDS" OcsImage="extrude" OcsDefault="EXTRUDE;MO;SO" KeyTip="SX">
+                <RibbonCommandButton MenuMacroID="extrude_mo_so" KeyTip="EX"/>
+                <RibbonCommandButton MenuMacroID="loft_mo_so" KeyTip="LO"/>
+                <RibbonCommandButton MenuMacroID="revolve_mo_so" KeyTip="RV"/>
+                <RibbonCommandButton MenuMacroID="sweep_mo_so" KeyTip="SW"/>
+              </RibbonSplitButton>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="polysolid" ButtonStyle="SmallWithText" KeyTip="PD"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="presspull" ButtonStyle="SmallWithText" KeyTip="PU"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dMesh" Text="Mesh" OcsLauncher="MESHOPTIONS" OcsLauncherText="Tessellation Options" OcsLauncherAnchor="HOME_MESH_LAUNCHER" OcsLauncherKeyTip="MT" KeyTip="MH">
+            <Name>Home 3D - Mesh</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="meshsmooth" ButtonStyle="LargeWithText" KeyTip="SO"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="meshsmoothmore" ButtonStyle="SmallWithoutText" KeyTip="SM"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="meshsmoothless" ButtonStyle="SmallWithoutText" KeyTip="SZ"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="meshrefine" ButtonStyle="SmallWithoutText" KeyTip="MR"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dSection" Text="Section" OcsSlideId="home3d_section_extension" KeyTip="SQ">
+            <Name>Home 3D - Section</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="sectionplane" ButtonStyle="LargeWithText" KeyTip="PN"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="section" ButtonStyle="SmallWithText" KeyTip="SN"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="sectioncull" ButtonStyle="SmallWithText" KeyTip="SK"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="flatshot" ButtonStyle="SmallWithText" KeyTip="FS"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Section">
+              <RibbonCommandButton MenuMacroID="xedges" ButtonStyle="SmallWithText" KeyTip="EE"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dView" Text="View" KeyTip="VW">
+            <Name>Home 3D - View</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonControl Id="VisualStyleControl" KeyTip="VS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonControl Id="ViewControl" KeyTip="NV"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollowStaticText" Text="Viewports" OcsId="HOME_VPORTS" OcsImage="vports_config" OcsDefault="VPORTS SINGLE" KeyTip="VC">
+                    <RibbonCommandButton MenuMacroID="vports_single_2"/>
+                    <RibbonCommandButton MenuMacroID="vports_2v"/>
+                    <RibbonCommandButton MenuMacroID="vports_2h"/>
+                    <RibbonCommandButton MenuMacroID="vports_3r"/>
+                    <RibbonCommandButton MenuMacroID="vports_3l"/>
+                    <RibbonCommandButton MenuMacroID="vports_3a"/>
+                    <RibbonCommandButton MenuMacroID="vports_3b"/>
+                    <RibbonCommandButton MenuMacroID="vports_3v"/>
+                    <RibbonCommandButton MenuMacroID="vports_3h"/>
+                    <RibbonCommandButton MenuMacroID="vports_4_2"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonCommandButton MenuMacroID="viewbase" ButtonStyle="LargeWithText" KeyTip="VB"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHome3dSelection" Text="Selection" KeyTip="SV">
+            <Name>Home 3D - Selection</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonToggleButton MenuMacroID="subobjects_vertices" ButtonStyle="SmallWithText" KeyTip="VX">
+                    <State>$(if,$(and,8,$(getvar,SELECTIONMODES)),!.)</State>
+                  </RibbonToggleButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonToggleButton MenuMacroID="subobjects_edges" ButtonStyle="SmallWithText" KeyTip="EG">
+                    <State>$(if,$(and,1,$(getvar,SELECTIONMODES)),!.)</State>
+                  </RibbonToggleButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonToggleButton MenuMacroID="subobjects_faces" ButtonStyle="SmallWithText" KeyTip="FC">
+                    <State>$(if,$(and,2,$(getvar,SELECTIONMODES)),!.)</State>
+                  </RibbonToggleButton>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="isolateobjects" Text="Isolate" ButtonStyle="SmallWithText" KeyTip="IO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="hideobjects" Text="Hide" ButtonStyle="SmallWithText" KeyTip="HO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="unisolateobjects" Text="End Isolation" ButtonStyle="SmallWithText" KeyTip="EI"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonToggleButton MenuMacroID="subobjects_areas" ButtonStyle="SmallWithText" KeyTip="CA">
+                <State>$(if,$(and,4,$(getvar,SELECTIONMODES)),!.)</State>
+              </RibbonToggleButton>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsCreate" Text="Create" OcsSlideId="basics_create_extension" KeyTip="CR">
+            <Name>Home 3D Basics - Create</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_PRIMITIVES" OcsImage="box" OcsDefault="BOX" KeyTip="BX">
+                <RibbonCommandButton MenuMacroID="box" KeyTip="BO"/>
+                <RibbonCommandButton MenuMacroID="cylinder" KeyTip="CY"/>
+                <RibbonCommandButton MenuMacroID="cone" KeyTip="CO"/>
+                <RibbonCommandButton MenuMacroID="sphere" KeyTip="SP"/>
+                <RibbonCommandButton MenuMacroID="pyramid" KeyTip="PY"/>
+                <RibbonCommandButton MenuMacroID="wedge" KeyTip="WE"/>
+                <RibbonCommandButton MenuMacroID="torus" KeyTip="TO"/>
+                <RibbonCommandButton MenuMacroID="polysolid" KeyTip="PD"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="extrude_mo_so" OcsId="EXTRUDE" ButtonStyle="LargeWithText" KeyTip="EX"/>
+              <RibbonCommandButton MenuMacroID="revolve_mo_so" OcsId="REVOLVE" ButtonStyle="LargeWithText" KeyTip="RV"/>
+              <RibbonCommandButton MenuMacroID="loft_mo_so" OcsId="LOFT" ButtonStyle="LargeWithText" KeyTip="LO"/>
+              <RibbonCommandButton MenuMacroID="sweep_mo_so" OcsId="SWEEP" ButtonStyle="LargeWithText" KeyTip="SW"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Surface">
+              <RibbonCommandButton MenuMacroID="surfnetwork" ButtonStyle="SmallWithoutText" KeyTip="NW"/>
+              <RibbonCommandButton MenuMacroID="planesurf" ButtonStyle="SmallWithoutText" KeyTip="PS"/>
+              <RibbonCommandButton MenuMacroID="surfblend" ButtonStyle="SmallWithoutText" KeyTip="SB"/>
+              <RibbonCommandButton MenuMacroID="surfpatch" ButtonStyle="SmallWithoutText" KeyTip="SA"/>
+              <RibbonCommandButton MenuMacroID="surfoffset" ButtonStyle="SmallWithoutText" KeyTip="SO"/>
+              <RibbonCommandButton MenuMacroID="surfsculpt" ButtonStyle="SmallWithoutText" KeyTip="SC"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Mesh">
+              <RibbonCommandButton MenuMacroID="mesh_box" ButtonStyle="SmallWithoutText" KeyTip="MB"/>
+              <RibbonCommandButton MenuMacroID="mesh_cylinder" ButtonStyle="SmallWithoutText" KeyTip="MC"/>
+              <RibbonCommandButton MenuMacroID="mesh_cone" ButtonStyle="SmallWithoutText" KeyTip="MN"/>
+              <RibbonCommandButton MenuMacroID="mesh_pyramid" ButtonStyle="SmallWithoutText" KeyTip="MP"/>
+              <RibbonCommandButton MenuMacroID="mesh_sphere" ButtonStyle="SmallWithoutText" KeyTip="MS"/>
+              <RibbonCommandButton MenuMacroID="mesh_torus" ButtonStyle="SmallWithoutText" KeyTip="MT"/>
+              <RibbonCommandButton MenuMacroID="mesh_wedge" ButtonStyle="SmallWithoutText" KeyTip="MW"/>
+              <RibbonCommandButton MenuMacroID="edgesurf" ButtonStyle="SmallWithoutText" KeyTip="ED"/>
+              <RibbonCommandButton MenuMacroID="rulesurf" ButtonStyle="SmallWithoutText" KeyTip="RU"/>
+              <RibbonCommandButton MenuMacroID="tabsurf" ButtonStyle="SmallWithoutText" KeyTip="TB"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsEdit" Text="Edit" OcsSlideId="basics_edit_extension" KeyTip="ET">
+            <Name>Home 3D Basics - Edit</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="presspull" ButtonStyle="LargeWithText" KeyTip="PU"/>
+              <RibbonCommandButton MenuMacroID="union" ButtonStyle="LargeWithText" KeyTip="UN"/>
+              <RibbonCommandButton MenuMacroID="subtract" ButtonStyle="LargeWithText" KeyTip="SU"/>
+              <RibbonCommandButton MenuMacroID="intersect" ButtonStyle="LargeWithText" KeyTip="IN"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Edit">
+              <RibbonCommandButton MenuMacroID="filletedge" ButtonStyle="SmallWithoutText" KeyTip="FE"/>
+              <RibbonCommandButton MenuMacroID="chamferedge" ButtonStyle="SmallWithoutText" KeyTip="CE"/>
+              <RibbonCommandButton MenuMacroID="xedges" ButtonStyle="SmallWithoutText" KeyTip="XE"/>
+              <RibbonCommandButton MenuMacroID="slice" ButtonStyle="SmallWithoutText" KeyTip="SI"/>
+              <RibbonCommandButton MenuMacroID="thicken" ButtonStyle="SmallWithoutText" KeyTip="TH"/>
+              <RibbonCommandButton MenuMacroID="solidedit_face_taper" ButtonStyle="SmallWithoutText" KeyTip="TF"/>
+              <RibbonCommandButton MenuMacroID="solidedit_face_extrude" ButtonStyle="SmallWithoutText" KeyTip="EF"/>
+              <RibbonCommandButton MenuMacroID="solidedit_face_offset" ButtonStyle="SmallWithoutText" KeyTip="OA"/>
+              <RibbonCommandButton MenuMacroID="interfere" ButtonStyle="SmallWithoutText" KeyTip="IF"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Surface">
+              <RibbonCommandButton MenuMacroID="surffillet" ButtonStyle="SmallWithoutText" KeyTip="SF"/>
+              <RibbonCommandButton MenuMacroID="surftrim" ButtonStyle="SmallWithoutText" KeyTip="ST"/>
+              <RibbonCommandButton MenuMacroID="surfuntrim" ButtonStyle="SmallWithoutText" KeyTip="UT"/>
+              <RibbonCommandButton MenuMacroID="surfextend" ButtonStyle="SmallWithoutText" KeyTip="SE"/>
+            </RibbonRow>
+            <RibbonRow OcsTitle="Mesh">
+              <RibbonCommandButton MenuMacroID="meshsmooth" ButtonStyle="SmallWithoutText" KeyTip="SM"/>
+              <RibbonCommandButton MenuMacroID="meshsmoothmore" ButtonStyle="SmallWithoutText" KeyTip="MM"/>
+              <RibbonCommandButton MenuMacroID="meshsmoothless" ButtonStyle="SmallWithoutText" KeyTip="ML"/>
+              <RibbonCommandButton MenuMacroID="meshrefine" ButtonStyle="SmallWithoutText" KeyTip="MR"/>
+              <RibbonCommandButton MenuMacroID="meshcrease" ButtonStyle="SmallWithoutText" KeyTip="AC"/>
+              <RibbonCommandButton MenuMacroID="meshuncrease" ButtonStyle="SmallWithoutText" KeyTip="RC"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsDraw" Text="Draw" KeyTip="DW">
+            <Name>Home 3D Basics - Draw</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_LINES" OcsImage="line" OcsDefault="LINE" KeyTip="LI">
+                <RibbonCommandButton MenuMacroID="line" KeyTip="LI"/>
+                <RibbonCommandButton MenuMacroID="arc_3p" Text="Arc" KeyTip="AR"/>
+                <RibbonCommandButton MenuMacroID="pline" KeyTip="PL"/>
+                <RibbonCommandButton MenuMacroID="3dpoly" KeyTip="3P"/>
+                <RibbonCommandButton MenuMacroID="spline" KeyTip="SF"/>
+                <RibbonCommandButton MenuMacroID="splinecv" KeyTip="SC"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_SHAPES" OcsImage="rect" OcsDefault="RECT" KeyTip="SH">
+                <RibbonCommandButton MenuMacroID="poly" Text="Polygon" KeyTip="PO"/>
+                <RibbonCommandButton MenuMacroID="rect" Text="Rectangle" KeyTip="RE"/>
+                <RibbonCommandButton MenuMacroID="circle" Text="Circle" KeyTip="CI"/>
+                <RibbonCommandButton MenuMacroID="ellipse_center" Text="Ellipse" KeyTip="EL"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Arc" OcsId="BASICS_ARC" OcsImage="arc_3p" OcsDefault="ARC_3P" KeyTip="AR">
+                <RibbonCommandButton MenuMacroID="arc_3p"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="arc_sce"/>
+                <RibbonCommandButton MenuMacroID="arc_sca"/>
+                <RibbonCommandButton MenuMacroID="arc_scl"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="arc_sea"/>
+                <RibbonCommandButton MenuMacroID="arc_sed"/>
+                <RibbonCommandButton MenuMacroID="arc_ser"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="arc_cse"/>
+                <RibbonCommandButton MenuMacroID="arc_csa"/>
+                <RibbonCommandButton MenuMacroID="arc_csl"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="arc_cont"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Circle" OcsId="BASICS_CIRCLE" OcsImage="circle_cr" OcsDefault="CIRCLE" KeyTip="CI">
+                <RibbonCommandButton MenuMacroID="circle"/>
+                <RibbonCommandButton MenuMacroID="circle_cd"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="circle_2p"/>
+                <RibbonCommandButton MenuMacroID="circle_3p"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="circle_ttr"/>
+                <RibbonCommandButton MenuMacroID="circle_ttt"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsModify" Text="Modify" OcsSlideId="basics_modify_extension" KeyTip="MD">
+            <Name>Home 3D Basics - Modify</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_MOVE" OcsImage="move" OcsDefault="MOVE" KeyTip="MO">
+                <RibbonCommandButton MenuMacroID="move_2" KeyTip="MO"/>
+                <RibbonCommandButton MenuMacroID="rotate_2" KeyTip="RO"/>
+                <RibbonCommandButton MenuMacroID="scale_2" KeyTip="SC"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="offset_2" ButtonStyle="LargeWithText" KeyTip="OF"/>
+              <RibbonCommandButton MenuMacroID="copy_2" ButtonStyle="LargeWithText" KeyTip="CO"/>
+              <RibbonCommandButton MenuMacroID="erase_2" Text="Erase" ButtonStyle="LargeWithText" KeyTip="ER"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_MODIFY_3D" OcsImage="mirror3d" OcsDefault="3DMIRROR" KeyTip="T3">
+                <RibbonCommandButton MenuMacroID="3dmirror" KeyTip="TI"/>
+                <RibbonCommandButton MenuMacroID="3dalign" KeyTip="TA"/>
+                <RibbonCommandButton MenuMacroID="3darray" KeyTip="TY"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Modify">
+              <RibbonCommandButton MenuMacroID="trim_2" ButtonStyle="SmallWithoutText" KeyTip="TR"/>
+              <RibbonCommandButton MenuMacroID="extend_2" ButtonStyle="SmallWithoutText" KeyTip="EN"/>
+              <RibbonCommandButton MenuMacroID="fillet_2" ButtonStyle="SmallWithoutText" KeyTip="FI"/>
+              <RibbonCommandButton MenuMacroID="chamfer_2" ButtonStyle="SmallWithoutText" KeyTip="CF"/>
+              <RibbonCommandButton MenuMacroID="arrayrect_2" ButtonStyle="SmallWithoutText" KeyTip="AY"/>
+              <RibbonCommandButton MenuMacroID="mirror_2" ButtonStyle="SmallWithoutText" KeyTip="MI"/>
+              <RibbonCommandButton MenuMacroID="align_2" ButtonStyle="SmallWithoutText" KeyTip="AL"/>
+              <RibbonCommandButton MenuMacroID="stretch_2" ButtonStyle="SmallWithoutText" KeyTip="SR"/>
+              <RibbonCommandButton MenuMacroID="break_2" ButtonStyle="SmallWithoutText" KeyTip="BR"/>
+              <RibbonCommandButton MenuMacroID="join_2" ButtonStyle="SmallWithoutText" KeyTip="JO"/>
+              <RibbonCommandButton MenuMacroID="blend_2" ButtonStyle="SmallWithoutText" KeyTip="BL"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsCoordinates" Text="Coordinates" KeyTip="CD">
+            <Name>Home 3D Basics - Coordinates</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="ucs_w" Text="World" ButtonStyle="LargeWithText" KeyTip="UW"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_UCS_ROTATE" OcsImage="ucs_x" OcsDefault="UCS;_X" KeyTip="UR">
+                <RibbonCommandButton MenuMacroID="ucs_x" KeyTip="X"/>
+                <RibbonCommandButton MenuMacroID="ucs_y" KeyTip="Y"/>
+                <RibbonCommandButton MenuMacroID="ucs_z" KeyTip="Z"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="BASICS_UCS_DEFINE" OcsImage="ucs_3point" OcsDefault="UCS;3" KeyTip="U3">
+                <RibbonCommandButton MenuMacroID="ucs_3" KeyTip="3"/>
+                <RibbonCommandButton MenuMacroID="ucs_v" KeyTip="V"/>
+                <RibbonCommandButton MenuMacroID="ucs_f" KeyTip="F"/>
+                <RibbonCommandButton MenuMacroID="ucs_ob" KeyTip="B"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsLayersView" Text="Layers &amp; View" KeyTip="LL">
+            <Name>Home 3D Basics - Layers &amp; View</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="layers_2" ButtonStyle="LargeWithText" KeyTip="LP"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonControl Id="LayerControl" KeyTip="LA" MinWidth="250"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonControl Id="VisualStyleControl" KeyTip="VS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonControl Id="ViewControl" KeyTip="NV"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBasicsSection" Text="Section" OcsSlideId="basics_section_extension" KeyTip="SQ">
+            <Name>Home 3D Basics - Section</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="sectionplane" ButtonStyle="LargeWithText" KeyTip="PN"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow OcsTitle="Section">
+              <RibbonCommandButton MenuMacroID="section" ButtonStyle="SmallWithText" KeyTip="SN"/>
+              <RibbonCommandButton MenuMacroID="sectioncull" ButtonStyle="SmallWithText" KeyTip="SK"/>
+              <RibbonCommandButton MenuMacroID="flatshot" ButtonStyle="SmallWithText" KeyTip="FS"/>
+              <RibbonCommandButton MenuMacroID="xedges" ButtonStyle="SmallWithText" KeyTip="EE"/>
+            </RibbonRow>
+          </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawLayers" Text="Layers" OcsSlideId="layers_extension" KeyTip="LL">
-            <Name>Draw Layers</Name>
+            <Name>Home - Layers</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="layers_2" ButtonStyle="LargeWithText" KeyTip="LP"/>
               <RibbonRowPanel>
@@ -20828,7 +21674,6 @@
                   <RibbonCommandButton MenuMacroID="layiso_2" ButtonStyle="SmallWithoutText" KeyTip="LS"/>
                   <RibbonCommandButton MenuMacroID="layfrz_2" ButtonStyle="SmallWithoutText" KeyTip="LF"/>
                   <RibbonCommandButton MenuMacroID="laylck_2" ButtonStyle="SmallWithoutText" KeyTip="LK"/>
-                  <RibbonSeparator SeparatorStyle="Line"/>
                   <RibbonCommandButton MenuMacroID="laycur_2" ButtonStyle="SmallWithoutText" KeyTip="CH"/>
                   <RibbonCommandButton MenuMacroID="layerp" ButtonStyle="SmallWithoutText" KeyTip="LV"/>
                   <RibbonCommandButton MenuMacroID="laymcur_2" ButtonStyle="SmallWithText" KeyTip="LC"/>
@@ -20838,7 +21683,6 @@
                   <RibbonCommandButton MenuMacroID="layuniso_2" ButtonStyle="SmallWithoutText" KeyTip="LU"/>
                   <RibbonCommandButton MenuMacroID="laythw_2" ButtonStyle="SmallWithoutText" KeyTip="LW"/>
                   <RibbonCommandButton MenuMacroID="layulk_2" ButtonStyle="SmallWithoutText" KeyTip="UL"/>
-                  <RibbonSeparator SeparatorStyle="Line"/>
                   <RibbonCommandButton MenuMacroID="copytolayer_2" ButtonStyle="SmallWithoutText" KeyTip="CP"/>
                   <RibbonCommandButton MenuMacroID="laywalk_2" ButtonStyle="SmallWithoutText" KeyTip="LX"/>
                   <RibbonCommandButton MenuMacroID="laymatch" ButtonStyle="SmallWithText" KeyTip="LM"/>
@@ -20848,13 +21692,13 @@
             <RibbonPanelBreak/>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="layerstate" ButtonStyle="SmallWithoutText" KeyTip="LT"/>
-              <RibbonSeparator SeparatorStyle="Line"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
               <RibbonCommandButton MenuMacroID="laymrg" ButtonStyle="SmallWithoutText" KeyTip="MG"/>
               <RibbonCommandButton MenuMacroID="laydel" ButtonStyle="SmallWithoutText" KeyTip="LD"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawBlock" Text="Block" OcsSlideId="home_block_extension" KeyTip="BK">
-            <Name>Draw Block</Name>
+            <Name>Home 2D - Block</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Insert Block" OcsId="INSERT_GALLERY" OcsImage="insert" OcsDefault="INSERT" KeyTip="IB">
                 <RibbonCommandButton MenuMacroID="insert"/>
@@ -20879,7 +21723,7 @@
               <RibbonCommandButton MenuMacroID="wblock" ButtonStyle="SmallWithoutText" KeyTip="WB"/>
               <RibbonCommandButton MenuMacroID="blockreplace" ButtonStyle="SmallWithoutText" KeyTip="RB"/>
               <RibbonCommandButton MenuMacroID="base_2" ButtonStyle="SmallWithoutText" KeyTip="BA"/>
-              <RibbonSeparator SeparatorStyle="Line"/>
+              <RibbonSeparator SeparatorStyle="Spacer"/>
               <RibbonCommandButton MenuMacroID="attdef" ButtonStyle="SmallWithoutText" KeyTip="AD"/>
               <RibbonCommandButton MenuMacroID="attman" ButtonStyle="SmallWithoutText" KeyTip="AM"/>
               <RibbonCommandButton MenuMacroID="attsync" ButtonStyle="SmallWithoutText" KeyTip="AS"/>
@@ -20891,7 +21735,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawProperties" Text="Properties" OcsLauncher="PROPERTIES" OcsLauncherText="Properties" OcsLauncherAnchor="PROPERTIES_LAUNCHER" OcsLauncherKeyTip="PR" OcsSlideId="properties_extension" KeyTip="PE">
-            <Name>Draw Properties</Name>
+            <Name>Home - Properties</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="matchprop_2" ButtonStyle="LargeWithText" KeyTip="MA"/>
               <RibbonRowPanel>
@@ -20918,7 +21762,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawGroups" Text="Groups" OcsSlideId="groups_extension" KeyTip="GR">
-            <Name>Draw Groups</Name>
+            <Name>Home - Groups</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="group_2" ButtonStyle="LargeWithText" KeyTip="GG"/>
               <RibbonRowPanel>
@@ -20940,7 +21784,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawClipboard" Text="Clipboard" KeyTip="CL">
-            <Name>Draw Clipboard</Name>
+            <Name>Home - Clipboard</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitNoFollow" Text="Paste" OcsId="PASTE_MENU" OcsImage="paste" OcsDefault="PASTECLIP" KeyTip="PA">
                 <RibbonCommandButton MenuMacroID="pasteclip_2"/>
@@ -20966,7 +21810,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawMeasure" Text="Utilities" OcsSlideId="utilities_extension" KeyTip="UT">
-            <Name>Draw Utilities</Name>
+            <Name>Home - Utilities</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Measure" OcsId="MEASURE_MENU" OcsImage="measure" OcsDefault="DIST" KeyTip="DT">
                 <RibbonCommandButton MenuMacroID="measuregeom_q"/>
@@ -20995,13 +21839,13 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawClose" Text="Close" KeyTip="TC">
-            <Name>Draw Close</Name>
+            <Name>Home - Close</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="bclosetestblock" ButtonStyle="LargeWithText" KeyTip="CT"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpParametricGeometric" Text="Geometric" OcsLauncher="CONSTRAINTSETTINGS" OcsLauncherText="Constraint Settings" OcsLauncherAnchor="CONSTRAINT_LAUNCHER" OcsLauncherKeyTip="CG" KeyTip="GE">
-            <Name>Parametric Geometric</Name>
+            <Name>Parametric - Geometric</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="autoconstrain" ButtonStyle="LargeWithText" KeyTip="AC"/>
               <RibbonRowPanel>
@@ -21067,7 +21911,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpParametricDimensional" Text="Dimensional" OcsSlideId="dimensional_extension" KeyTip="DM">
-            <Name>Parametric Dimensional</Name>
+            <Name>Parametric - Dimensional</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="DC_LINEAR_MENU" OcsImage="dc_linear" OcsDefault="DCLINEAR" KeyTip="DC">
                 <RibbonCommandButton MenuMacroID="dclinear"/>
@@ -21110,49 +21954,94 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpParametricManage" Text="Manage" KeyTip="MA">
-            <Name>Parametric Manage</Name>
+            <Name>Parametric - Manage</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="delconstraint" ButtonStyle="LargeWithText" KeyTip="DE"/>
               <RibbonCommandButton MenuMacroID="parameters" ButtonStyle="LargeWithText" KeyTip="PM"/>
               <RibbonCommandButton MenuMacroID="visibilitystatespanelopen" ButtonStyle="LargeWithText" KeyTip="VS"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpModelCreate" Text="Create" KeyTip="CR">
-            <Name>Model Create</Name>
+          <RibbonPanelSource UID="rpModelPrimitive" Text="Primitive" KeyTip="PR">
+            <Name>Solid - Primitive</Name>
             <RibbonRow>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Box" OcsId="MODEL_PRIMITIVES" OcsImage="box" OcsDefault="BOX" KeyTip="SS">
-                <RibbonCommandButton MenuMacroID="box" KeyTip="BO"/>
-                <RibbonCommandButton MenuMacroID="cylinder" KeyTip="CY"/>
-                <RibbonCommandButton MenuMacroID="cone" KeyTip="CO"/>
-                <RibbonCommandButton MenuMacroID="sphere" KeyTip="SP"/>
-                <RibbonCommandButton MenuMacroID="pyramid" KeyTip="PY"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="box" ButtonStyle="SmallWithText" KeyTip="BO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="cylinder" ButtonStyle="SmallWithText" KeyTip="CY"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="sphere" ButtonStyle="SmallWithText" KeyTip="SR"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Polysolid" OcsId="MODEL_PRIMITIVES" OcsImage="polysolid" OcsDefault="POLYSOLID" KeyTip="PS">
+                <RibbonCommandButton MenuMacroID="polysolid" KeyTip="PS"/>
                 <RibbonCommandButton MenuMacroID="wedge" KeyTip="WE"/>
+                <RibbonCommandButton MenuMacroID="cone" KeyTip="CO"/>
+                <RibbonCommandButton MenuMacroID="pyramid" KeyTip="PY"/>
                 <RibbonCommandButton MenuMacroID="torus" KeyTip="TO"/>
-                <RibbonCommandButton MenuMacroID="polysolid" KeyTip="SR"/>
               </RibbonSplitButton>
-              <RibbonCommandButton MenuMacroID="extrude_mo_so" OcsId="EXTRUDE" ButtonStyle="LargeWithText" KeyTip="EX"/>
-              <RibbonCommandButton MenuMacroID="revolve_mo_so" OcsId="REVOLVE" ButtonStyle="LargeWithText" KeyTip="RV"/>
-              <RibbonCommandButton MenuMacroID="loft_mo_so" OcsId="LOFT" ButtonStyle="LargeWithText" KeyTip="LO"/>
-              <RibbonCommandButton MenuMacroID="sweep_mo_so" OcsId="SWEEP" ButtonStyle="LargeWithText" KeyTip="SY"/>
-              <RibbonCommandButton MenuMacroID="presspull" ButtonStyle="LargeWithText" KeyTip="PU"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpModelSolidEditing" Text="Solid Editing" KeyTip="SE">
-            <Name>Model Solid Editing</Name>
+          <RibbonPanelSource UID="rpModelSolids" Text="Solids" KeyTip="SD">
+            <Name>Solid - Solids</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="extrude_mo_so" OcsId="EXTRUDE" ButtonStyle="SmallWithText" KeyTip="EX"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="presspull" ButtonStyle="SmallWithText" KeyTip="PU"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="revolve_mo_so" OcsId="REVOLVE" ButtonStyle="SmallWithText" KeyTip="RV"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Sweep" OcsId="MODEL_SWEEP_LOFT" OcsImage="sweep" OcsDefault="SWEEP;MO;SO" KeyTip="SW">
+                <RibbonCommandButton MenuMacroID="sweep_mo_so" OcsId="SWEEP" KeyTip="SW"/>
+                <RibbonCommandButton MenuMacroID="loft_mo_so" OcsId="LOFT" KeyTip="LO"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModelBoolean" Text="Boolean" KeyTip="BL">
+            <Name>Solid - Boolean</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="union" ButtonStyle="LargeWithText" KeyTip="UN"/>
               <RibbonCommandButton MenuMacroID="subtract" ButtonStyle="LargeWithText" KeyTip="SU"/>
               <RibbonCommandButton MenuMacroID="intersect" ButtonStyle="LargeWithText" KeyTip="IN"/>
-              <RibbonCommandButton MenuMacroID="interfere" ButtonStyle="LargeWithText" KeyTip="IF"/>
-              <RibbonCommandButton MenuMacroID="slice" ButtonStyle="LargeWithText" KeyTip="SL"/>
-              <RibbonCommandButton MenuMacroID="thicken" ButtonStyle="LargeWithText" KeyTip="TH"/>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Extract Edges" OcsId="SOLIDEDIT_EDGES" OcsImage="extract_edges" OcsDefault="XEDGES" KeyTip="XE">
-                <RibbonCommandButton MenuMacroID="xedges" KeyTip="XE"/>
-                <RibbonCommandButton MenuMacroID="imprint" KeyTip="IM"/>
-                <RibbonCommandButton MenuMacroID="solidedit_edge_color" KeyTip="CE"/>
-                <RibbonCommandButton MenuMacroID="solidedit_edge_copy" KeyTip="CO"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModelSolidEditing" Text="Solid Editing" OcsSlideId="model_solid_editing_extension" KeyTip="SE">
+            <Name>Solid - Solid Editing</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="slice" ButtonStyle="SmallWithText" KeyTip="SL"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="thicken" ButtonStyle="SmallWithText" KeyTip="TH"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="imprint" ButtonStyle="SmallWithText" KeyTip="IM"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="interfere" ButtonStyle="SmallWithText" KeyTip="IF"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="xedges" ButtonStyle="SmallWithText" KeyTip="XE"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="offsetedge" ButtonStyle="SmallWithText" KeyTip="OE"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Fillet Edge" OcsId="MODEL_EDGES" OcsImage="solid_fillet" OcsDefault="FILLETEDGE" KeyTip="FT">
+                <RibbonCommandButton MenuMacroID="filletedge" KeyTip="FE"/>
+                <RibbonCommandButton MenuMacroID="chamferedge" Text="Chamfer Edge" KeyTip="CM"/>
               </RibbonSplitButton>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Extrude Faces" OcsId="SOLIDEDIT_FACES" OcsImage="extrude_faces" OcsDefault="SOLIDEDIT FACE EXTRUDE" KeyTip="FE">
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Extrude Faces" OcsId="SOLIDEDIT_FACES" OcsImage="extrude_faces" OcsDefault="SOLIDEDIT FACE EXTRUDE" KeyTip="FA">
                 <RibbonCommandButton MenuMacroID="solidedit_face_extrude" KeyTip="EF"/>
                 <RibbonCommandButton MenuMacroID="solidedit_face_taper" KeyTip="TF"/>
                 <RibbonCommandButton MenuMacroID="solidedit_face_move" KeyTip="MF"/>
@@ -21162,23 +22051,25 @@
                 <RibbonCommandButton MenuMacroID="solidedit_face_rotate" KeyTip="RF"/>
                 <RibbonCommandButton MenuMacroID="solidedit_face_color" KeyTip="LF"/>
               </RibbonSplitButton>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Separate" OcsId="SOLIDEDIT_BODY" OcsImage="separate" OcsDefault="SOLIDEDIT BODY SEPARATE" KeyTip="BE">
-                <RibbonCommandButton MenuMacroID="solidedit_body_separate" KeyTip="SP"/>
-                <RibbonCommandButton MenuMacroID="solidedit_body_clean" KeyTip="CL"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Shell" OcsId="MODEL_BODY" OcsImage="shell" OcsDefault="SHELL" KeyTip="BE">
                 <RibbonCommandButton MenuMacroID="shell" KeyTip="SH"/>
                 <RibbonCommandButton MenuMacroID="solidedit_body_check" KeyTip="CK"/>
+                <RibbonCommandButton MenuMacroID="solidedit_body_separate" KeyTip="SP"/>
+                <RibbonCommandButton MenuMacroID="solidedit_body_clean" KeyTip="CL"/>
               </RibbonSplitButton>
             </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpModelEdges" Text="Edges" KeyTip="EG">
-            <Name>Model Edges</Name>
+            <RibbonPanelBreak/>
             <RibbonRow>
-              <RibbonCommandButton MenuMacroID="filletedge" ButtonStyle="LargeWithText" KeyTip="ED"/>
-              <RibbonCommandButton MenuMacroID="chamferedge" ButtonStyle="LargeWithText" KeyTip="CE"/>
+              <RibbonCommandButton MenuMacroID="solidedit_edge_color" ButtonStyle="SmallWithText" KeyTip="CE"/>
+              <RibbonCommandButton MenuMacroID="solidedit_edge_copy" ButtonStyle="SmallWithText" KeyTip="CO"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="convtosolid" ButtonStyle="SmallWithText" KeyTip="CS"/>
+              <RibbonCommandButton MenuMacroID="convtosurface" ButtonStyle="SmallWithText" KeyTip="CV"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpModelSection" Text="Section" KeyTip="ST">
-            <Name>Model Section</Name>
+          <RibbonPanelSource UID="rpModelSection" Text="Section" OcsSlideId="model_section_extension" KeyTip="ST">
+            <Name>Solid - Section</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="sectionplane" ButtonStyle="LargeWithText" KeyTip="SP"/>
               <RibbonRowPanel>
@@ -21193,23 +22084,29 @@
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="xedges" ButtonStyle="SmallWithText" KeyTip="EE"/>
+            </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceCreate" Text="Create" KeyTip="CR">
-            <Name>Surface Create</Name>
+            <Name>Surface - Create</Name>
             <RibbonRow>
-              <RibbonCommandButton MenuMacroID="surfnetwork" ButtonStyle="LargeWithText" KeyTip="NE"/>
               <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfnetwork" ButtonStyle="SmallWithText" KeyTip="NE"/>
+                </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="loft_mo_su" OcsId="LOFT" ButtonStyle="SmallWithText" KeyTip="LO"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="sweep_mo_su" OcsId="SWEEP" ButtonStyle="SmallWithText" KeyTip="SW"/>
                 </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="planesurf" ButtonStyle="SmallWithText" KeyTip="PL"/>
                 </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="extrude_mo_su" OcsId="EXTRUDE" ButtonStyle="SmallWithText" KeyTip="EX"/>
                 </RibbonRow>
@@ -21217,17 +22114,20 @@
                   <RibbonCommandButton MenuMacroID="revolve_mo_su" OcsId="REVOLVE" ButtonStyle="SmallWithText" KeyTip="RE"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="surfblend" ButtonStyle="LargeWithText" KeyTip="BL"/>
               <RibbonCommandButton MenuMacroID="surfpatch" ButtonStyle="LargeWithText" KeyTip="PA"/>
               <RibbonCommandButton MenuMacroID="surfoffset" ButtonStyle="LargeWithText" KeyTip="OF"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="surfaceassociativity_toggle" OcsId="SURFACEASSOCIATIVITY" ButtonStyle="LargeWithText" KeyTip="SA"/>
               <RibbonCommandButton MenuMacroID="surfacemodelingmode_toggle" OcsId="SURFACEMODELINGMODE" ButtonStyle="LargeWithText" KeyTip="NC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceEdit" Text="Edit" KeyTip="ED">
-            <Name>Surface Edit</Name>
+            <Name>Surface - Edit</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="surffillet" ButtonStyle="LargeWithText" KeyTip="FI"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="surftrim" ButtonStyle="LargeWithText" KeyTip="TR"/>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -21240,21 +22140,20 @@
                   <RibbonCommandButton MenuMacroID="surfsculpt" ButtonStyle="SmallWithText" KeyTip="SC"/>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="extractintersections" ButtonStyle="SmallWithText" KeyTip="EI"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="offsetedge" ButtonStyle="SmallWithText" KeyTip="OE"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="extractintersections" ButtonStyle="SmallWithText" KeyTip="EI"/>
+              <RibbonCommandButton MenuMacroID="offsetedge" ButtonStyle="SmallWithText" KeyTip="OE"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceControlVertices" Text="Control Vertices" KeyTip="CV">
-            <Name>Surface Control Vertices</Name>
+            <Name>Surface - Control Vertices</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="3deditbar" ButtonStyle="LargeWithText" KeyTip="CE"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="convtonurbs" ButtonStyle="LargeWithText" KeyTip="CT"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="cvshow" ButtonStyle="LargeWithText" KeyTip="SH"/>
               <RibbonCommandButton MenuMacroID="cvhide" ButtonStyle="LargeWithText" KeyTip="HC"/>
               <RibbonRowPanel>
@@ -21271,13 +22170,89 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceCurves" Text="Curves" KeyTip="CU">
-            <Name>Surface Curves</Name>
+            <Name>Surface - Curves</Name>
             <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Spline CV" OcsId="SURFACE_SPLINES" OcsImage="spline_cv" OcsDefault="SPLINECV" KeyTip="SP">
+                <RibbonCommandButton MenuMacroID="splinecv" KeyTip="CV"/>
+                <RibbonCommandButton MenuMacroID="splinefit" KeyTip="FT"/>
+                <RibbonCommandButton MenuMacroID="sketch_spline" KeyTip="FR"/>
+              </RibbonSplitButton>
               <RibbonCommandButton MenuMacroID="surfextractcurve" ButtonStyle="LargeWithText" KeyTip="ER"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="3dpoly" ButtonStyle="SmallWithoutText" KeyTip="3P"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="pline" ButtonStyle="SmallWithoutText" KeyTip="PY"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="line" ButtonStyle="SmallWithoutText" KeyTip="LI"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="blend_2" ButtonStyle="SmallWithoutText" KeyTip="BD"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Arc" OcsId="ARC" OcsImage="arc_3p" OcsDefault="ARC_3P" KeyTip="AR">
+                    <RibbonCommandButton MenuMacroID="arc_3p"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_sce"/>
+                    <RibbonCommandButton MenuMacroID="arc_sca"/>
+                    <RibbonCommandButton MenuMacroID="arc_scl"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_sea"/>
+                    <RibbonCommandButton MenuMacroID="arc_sed"/>
+                    <RibbonCommandButton MenuMacroID="arc_ser"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_cse"/>
+                    <RibbonCommandButton MenuMacroID="arc_csa"/>
+                    <RibbonCommandButton MenuMacroID="arc_csl"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="arc_cont"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Circle" OcsId="CIRCLE" OcsImage="circle_cr" OcsDefault="CIRCLE" KeyTip="CI">
+                    <RibbonCommandButton MenuMacroID="circle"/>
+                    <RibbonCommandButton MenuMacroID="circle_cd"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="circle_2p"/>
+                    <RibbonCommandButton MenuMacroID="circle_3p"/>
+                    <RibbonSeparator SeparatorStyle="Line"/>
+                    <RibbonCommandButton MenuMacroID="circle_ttr"/>
+                    <RibbonCommandButton MenuMacroID="circle_ttt"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Ellipse" OcsId="ELLIPSE" OcsImage="ellipse_ctr" OcsDefault="ELLIPSE_CENTER" KeyTip="EL">
+                <RibbonCommandButton MenuMacroID="ellipse_center"/>
+                <RibbonCommandButton MenuMacroID="ellipse"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="ellipse_arc"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="SmallWithoutText" Behavior="SplitFollowStaticText" Text="Multiple Points" OcsId="SURFACE_POINTS" OcsImage="multipoint" OcsDefault="MULTIPOINT" KeyTip="MP">
+                <RibbonCommandButton MenuMacroID="multipoint"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="divide_2"/>
+                <RibbonCommandButton MenuMacroID="measure_2"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="rect" Text="Rectangle" ButtonStyle="SmallWithoutText" KeyTip="RC"/>
+              <RibbonCommandButton MenuMacroID="poly" Text="Polygon" ButtonStyle="SmallWithoutText" KeyTip="PN"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="extend_2" ButtonStyle="SmallWithText" KeyTip="XT"/>
+              <RibbonCommandButton MenuMacroID="join_2" ButtonStyle="SmallWithText" KeyTip="JO"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
+              <RibbonCommandButton MenuMacroID="break_2" ButtonStyle="SmallWithoutText" KeyTip="BR"/>
+              <RibbonCommandButton MenuMacroID="breakatpoint_2" ButtonStyle="SmallWithoutText" KeyTip="BP"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceProjectGeometry" Text="Project Geometry" KeyTip="PG">
-            <Name>Surface Project Geometry</Name>
+            <Name>Surface - Project Geometry</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="surfaceautotrim_toggle" OcsId="SURFACEAUTOTRIM" ButtonStyle="LargeWithText" KeyTip="AT"/>
               <RibbonRowPanel>
@@ -21294,9 +22269,10 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpSurfaceAnalysis" Text="Analysis" KeyTip="AN">
-            <Name>Surface Analysis</Name>
+            <Name>Surface - Analysis</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="analysisoptions" ButtonStyle="LargeWithText" KeyTip="AO"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="analysiszebra" ButtonStyle="SmallWithText" KeyTip="ZE"/>
@@ -21310,15 +22286,15 @@
               </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpMeshPrimitives" Text="Primitives" KeyTip="PR">
-            <Name>Mesh Primitives</Name>
+          <RibbonPanelSource UID="rpMeshPrimitives" Text="Primitives" OcsLauncher="MESHPRIMITIVEOPTIONS" OcsLauncherText="Mesh Primitive Options" OcsLauncherAnchor="MESH_PRIMITIVES_LAUNCHER" OcsLauncherKeyTip="MP" KeyTip="PR">
+            <Name>Mesh - Primitives</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="MESH_PRIMITIVES" OcsImage="mesh_box" OcsDefault="MESH BOX" KeyTip="MB">
                 <RibbonCommandButton MenuMacroID="mesh_box"/>
-                <RibbonCommandButton MenuMacroID="mesh_cylinder"/>
                 <RibbonCommandButton MenuMacroID="mesh_cone"/>
-                <RibbonCommandButton MenuMacroID="mesh_sphere"/>
+                <RibbonCommandButton MenuMacroID="mesh_cylinder"/>
                 <RibbonCommandButton MenuMacroID="mesh_pyramid"/>
+                <RibbonCommandButton MenuMacroID="mesh_sphere"/>
                 <RibbonCommandButton MenuMacroID="mesh_wedge"/>
                 <RibbonCommandButton MenuMacroID="mesh_torus"/>
               </RibbonSplitButton>
@@ -21326,7 +22302,6 @@
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="revsurf" ButtonStyle="SmallWithoutText" KeyTip="RS"/>
                   <RibbonCommandButton MenuMacroID="edgesurf" ButtonStyle="SmallWithoutText" KeyTip="ES"/>
-                  <RibbonCommandButton MenuMacroID="meshprimitiveoptions" ButtonStyle="SmallWithoutText" KeyTip="MP"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="rulesurf" ButtonStyle="SmallWithoutText" KeyTip="RU"/>
@@ -21335,8 +22310,8 @@
               </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpMeshMesh" Text="Mesh" KeyTip="ME">
-            <Name>Mesh</Name>
+          <RibbonPanelSource UID="rpMeshMesh" Text="Mesh" OcsLauncher="MESHOPTIONS" OcsLauncherText="Tessellation Options" OcsLauncherAnchor="MESH_LAUNCHER" OcsLauncherKeyTip="TO" KeyTip="ME">
+            <Name>Mesh - Mesh</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="meshsmooth" ButtonStyle="LargeWithText" KeyTip="SO"/>
               <RibbonRowPanel>
@@ -21350,17 +22325,13 @@
                   <RibbonCommandButton MenuMacroID="meshrefine" ButtonStyle="SmallWithText" KeyTip="RM"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="meshcrease" ButtonStyle="LargeWithText" KeyTip="AC"/>
               <RibbonCommandButton MenuMacroID="meshuncrease" ButtonStyle="LargeWithText" KeyTip="RC"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="meshoptions" ButtonStyle="SmallWithText" KeyTip="TO"/>
-                </RibbonRow>
-              </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpMeshMeshEdit" Text="Mesh Edit" KeyTip="MS">
-            <Name>Mesh Edit</Name>
+          <RibbonPanelSource UID="rpMeshMeshEdit" Text="Mesh Edit" OcsSlideId="mesh_edit_extension" KeyTip="MS">
+            <Name>Mesh - Mesh Edit</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="meshextrude" ButtonStyle="LargeWithText" KeyTip="EF"/>
               <RibbonRowPanel>
@@ -21374,18 +22345,15 @@
                   <RibbonCommandButton MenuMacroID="meshcap" ButtonStyle="SmallWithText" KeyTip="CH"/>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="meshcollapse" ButtonStyle="SmallWithText" KeyTip="CF"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="meshspin" ButtonStyle="SmallWithText" KeyTip="ST"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="meshcollapse" ButtonStyle="SmallWithText" KeyTip="CF"/>
+              <RibbonCommandButton MenuMacroID="meshspin" ButtonStyle="SmallWithText" KeyTip="SX"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpMeshConvertMesh" Text="Convert Mesh" KeyTip="CM">
-            <Name>Mesh Convert Mesh</Name>
+            <Name>Mesh - Convert Mesh</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -21404,7 +22372,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilCreateGroundData" Text="Create Ground Data" KeyTip="GD">
-            <Name>Civil Create Ground Data</Name>
+            <Name>Civil - Create Ground Data</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="civilpointsmenu" OcsId="CREATEPOINTS" ButtonStyle="LargeWithText" KeyTip="PI"/>
               <RibbonCommandButton MenuMacroID="createpointgroup" ButtonStyle="LargeWithText" KeyTip="CP"/>
@@ -21463,7 +22431,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilParcelsGrading" Text="Parcels &amp; Grading" KeyTip="PG">
-            <Name>Civil Parcels &amp; Grading</Name>
+            <Name>Civil - Parcels &amp; Grading</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -21499,7 +22467,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilAlignment" Text="Alignments" KeyTip="AM">
-            <Name>Civil Alignments</Name>
+            <Name>Civil - Alignments</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createalignment" ButtonStyle="LargeWithText" KeyTip="CA"/>
               <RibbonRowPanel>
@@ -21521,7 +22489,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilProfile" Text="Profiles" KeyTip="PF">
-            <Name>Civil Profiles</Name>
+            <Name>Civil - Profiles</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createprofile" ButtonStyle="LargeWithText" KeyTip="CT"/>
               <RibbonRowPanel>
@@ -21539,7 +22507,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilCorridor" Text="Corridors" KeyTip="CZ">
-            <Name>Civil Corridors</Name>
+            <Name>Civil - Corridors</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createassembly" ButtonStyle="LargeWithText" KeyTip="CM"/>
               <RibbonCommandButton MenuMacroID="createcorridor" ButtonStyle="LargeWithText" KeyTip="CC"/>
@@ -21557,7 +22525,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilIntersection" Text="Road Intersections" KeyTip="IT">
-            <Name>Civil Road Intersections</Name>
+            <Name>Civil - Road Intersections</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createintersection" ButtonStyle="LargeWithText" KeyTip="CB"/>
               <RibbonRowPanel>
@@ -21571,7 +22539,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilSections" Text="Sections" KeyTip="SQ">
-            <Name>Civil Sections</Name>
+            <Name>Civil - Sections</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createsamplelines" ButtonStyle="LargeWithText" KeyTip="CN"/>
               <RibbonCommandButton MenuMacroID="createsectionviews" ButtonStyle="LargeWithText" KeyTip="CV"/>
@@ -21589,7 +22557,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilLabels" Text="Labels" KeyTip="LB">
-            <Name>Civil Labels</Name>
+            <Name>Civil - Labels</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Labels" OcsId="CIVIL_LABELS_DROPDOWN" OcsImage="alignmentlabelgroup" KeyTip="AA">
                 <RibbonCommandButton MenuMacroID="addalignmentlabelgroup"/>
@@ -21601,7 +22569,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilNetworks" Text="Networks" KeyTip="NE">
-            <Name>Civil Networks</Name>
+            <Name>Civil - Networks</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="createpipenetwork" ButtonStyle="LargeWithText" KeyTip="CW"/>
               <RibbonCommandButton MenuMacroID="createpressurenetwork" ButtonStyle="LargeWithText" KeyTip="CK"/>
@@ -21620,7 +22588,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilConformance" Text="Conformance" KeyTip="CF">
-            <Name>Civil Conformance</Name>
+            <Name>Civil - Conformance</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="conformsurface" ButtonStyle="LargeWithText" KeyTip="SC"/>
               <RibbonRowPanel>
@@ -21637,31 +22605,13 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpCivilMachineControl" Text="Machine Control" KeyTip="MC">
-            <Name>Civil Machine Control</Name>
+            <Name>Civil - Machine Control</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mcexport" ButtonStyle="LargeWithText" KeyTip="MX"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpModelDrawingViews" Text="Drawing Views" KeyTip="DV">
-            <Name>Model Drawing Views</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="viewbase" ButtonStyle="LargeWithText" KeyTip="VB"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="viewproj" ButtonStyle="SmallWithText" KeyTip="VP"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="viewsection" ButtonStyle="SmallWithText" KeyTip="VS"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="viewdetail" ButtonStyle="SmallWithText" KeyTip="VD"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="viewupdate" ButtonStyle="LargeWithText" KeyTip="VU"/>
-            </RibbonRow>
-          </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertBlock" Text="Block" KeyTip="BK">
-            <Name>Insert Block</Name>
+            <Name>Insert - Block</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="blockpalette" ButtonStyle="LargeWithText" KeyTip="BP"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Insert Block" OcsId="INSERT_GALLERY" OcsImage="insert" OcsDefault="INSERT" KeyTip="BI">
@@ -21688,7 +22638,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertBlockDefinition" Text="Block Definition" OcsSlideId="block_definition_extension" KeyTip="BD">
-            <Name>Insert Block Definition</Name>
+            <Name>Insert - Block Definition</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Create Block" OcsId="CREATE_BLOCK_DROPDOWN" OcsImage="block" OcsDefault="BLOCK" KeyTip="BC">
                 <RibbonCommandButton MenuMacroID="block_2" KeyTip="BC"/>
@@ -21705,7 +22655,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertReference" Text="Reference" OcsLauncher="EXTERNALREFERENCES" OcsLauncherText="External References" OcsLauncherAnchor="XREF_LAUNCHER" OcsLauncherKeyTip="XR" OcsSlideId="reference_extension" KeyTip="RE">
-            <Name>Insert Reference</Name>
+            <Name>Insert - Reference</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitNoFollow" Text="Attach" OcsId="ATTACH_DROPDOWN" OcsImage="attach" OcsDefault="ATTACH" KeyTip="AH">
                 <RibbonCommandButton MenuMacroID="attach" Text="Attach"/>
@@ -21749,7 +22699,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertImport" Text="Import" OcsSlideId="import_extension" KeyTip="IM">
-            <Name>Insert Import</Name>
+            <Name>Insert - Import</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" OcsId="IMPORT_FILE" OcsImage="import_obj" OcsDefault="PDFIMPORT;FILE" KeyTip="IF">
                 <RibbonCommandButton MenuMacroID="pdfimport_file" KeyTip="PI"/>
@@ -21775,7 +22725,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertData" Text="Data" KeyTip="DA">
-            <Name>Insert Data</Name>
+            <Name>Insert - Data</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="field" ButtonStyle="LargeWithText" KeyTip="FI"/>
               <RibbonRowPanel>
@@ -21792,7 +22742,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertLinkingExtraction" Text="Linking &amp; Extraction" KeyTip="LA">
-            <Name>Insert Linking &amp; Extraction</Name>
+            <Name>Insert - Linking &amp; Extraction</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="datalink" ButtonStyle="LargeWithText" KeyTip="DL"/>
               <RibbonRowPanel>
@@ -21809,7 +22759,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertLocation" Text="Location" KeyTip="LO">
-            <Name>Insert Location</Name>
+            <Name>Insert - Location</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="geographiclocation" Text="Geographic Location" ButtonStyle="LargeWithText" KeyTip="ST"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Online Map" OcsId="ONLINE_MAP_DROPDOWN" OcsImage="online_map" OcsDefault="GEOMAP AERIAL" KeyTip="OM">
@@ -21822,13 +22772,13 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertContent" Text="Content" KeyTip="CO">
-            <Name>Insert Content</Name>
+            <Name>Insert - Content</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="adcenter" ButtonStyle="LargeWithText" KeyTip="DC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateText" Text="Text" OcsLauncher="STYLE" OcsLauncherText="Text Style" OcsLauncherAnchor="TEXT_LAUNCHER" OcsLauncherKeyTip="TS" OcsSlideId="text_extension" KeyTip="TE">
-            <Name>Annotate Text</Name>
+            <Name>Annotate - Text</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="ANNOTATE_TEXT" OcsImage="mtext" OcsDefault="MTEXT" KeyTip="MT">
                 <RibbonCommandButton MenuMacroID="mtext" Text="Multiline Text"/>
@@ -21866,7 +22816,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateDimensions" Text="Dimensions" OcsLauncher="DIMSTYLE" OcsLauncherText="Dimension Style" OcsLauncherAnchor="DIMENSION_LAUNCHER" OcsLauncherKeyTip="DS" OcsSlideId="dimensions_extension" KeyTip="DM">
-            <Name>Annotate Dimensions</Name>
+            <Name>Annotate - Dimensions</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="dim" ButtonStyle="LargeWithText" KeyTip="DI"/>
               <RibbonRowPanel>
@@ -21920,7 +22870,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateCenterlines" Text="Centerlines" OcsSlideId="centerlines_extension" KeyTip="CE">
-            <Name>Annotate Centerlines</Name>
+            <Name>Annotate - Centerlines</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="centermark" ButtonStyle="LargeWithText" KeyTip="CM"/>
               <RibbonCommandButton MenuMacroID="centerline" ButtonStyle="LargeWithText" KeyTip="CL"/>
@@ -21936,7 +22886,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateSymbols" Text="Symbols" KeyTip="SY">
-            <Name>Annotate Symbols</Name>
+            <Name>Annotate - Symbols</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="surfsym" ButtonStyle="LargeWithText" KeyTip="SF"/>
               <RibbonCommandButton MenuMacroID="weldsym" ButtonStyle="LargeWithText" KeyTip="WS"/>
@@ -21944,7 +22894,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateLeaders" Text="Leaders" OcsSlideId="leaders_extension" OcsLauncher="MLEADERSTYLE" OcsLauncherText="Multileader Style" OcsLauncherAnchor="LEADER_LAUNCHER" OcsLauncherKeyTip="MS" KeyTip="LE">
-            <Name>Annotate Leaders</Name>
+            <Name>Annotate - Leaders</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mleader" Text="Multileader" ButtonStyle="LargeWithText" KeyTip="ML"/>
               <RibbonRowPanel>
@@ -21968,7 +22918,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateTables" Text="Tables" OcsLauncher="TABLESTYLE" OcsLauncherText="Table Style" OcsLauncherAnchor="TABLE_LAUNCHER" OcsLauncherKeyTip="TT" KeyTip="TP">
-            <Name>Annotate Tables</Name>
+            <Name>Annotate - Tables</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="table" ButtonStyle="LargeWithText" KeyTip="TB"/>
               <RibbonRowPanel>
@@ -21987,7 +22937,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateParts" Text="Parts" KeyTip="PT">
-            <Name>Annotate Parts</Name>
+            <Name>Annotate - Parts</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="partslist" ButtonStyle="LargeWithText" KeyTip="PL"/>
               <RibbonRowPanel>
@@ -22001,7 +22951,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateViewLabels" Text="View Labels" KeyTip="VL">
-            <Name>Annotate View Labels</Name>
+            <Name>Annotate - View Labels</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22014,7 +22964,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateMarkup" Text="Markup" KeyTip="MR">
-            <Name>Annotate Markup</Name>
+            <Name>Annotate - Markup</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="wipeout" ButtonStyle="LargeWithText" KeyTip="WI"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Revision Cloud" OcsId="REVCLOUD" OcsImage="revcloud" OcsDefault="REVCLOUD_RECTANGULAR" KeyTip="RV">
@@ -22027,7 +22977,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpAnnotateAnnotationScaling" Text="Annotation Scaling" KeyTip="AN">
-            <Name>Annotate Annotation Scaling</Name>
+            <Name>Annotate - Annotation Scaling</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="ANNOTATION_CURRENT_SCALE" OcsImage="add_scale" OcsDefault="AIOBJECTSCALEADD" KeyTip="AC">
                 <RibbonCommandButton MenuMacroID="aiobjectscaleadd"/>
@@ -22047,14 +22997,14 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewViewportTools" Text="Viewport Tools" KeyTip="VT">
-            <Name>Viewport Tools</Name>
+            <Name>View - Viewport Tools</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="ucsicon_toggle" OcsId="UCSICON" ButtonStyle="LargeWithText" KeyTip="UI"/>
               <RibbonCommandButton MenuMacroID="navvcube" ButtonStyle="LargeWithText" KeyTip="VC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewNavigate" Text="Navigate" KeyTip="NA">
-            <Name>View Navigate</Name>
+            <Name>View - Navigate</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="zoom_extents" ButtonStyle="LargeWithText" KeyTip="ZE"/>
               <RibbonRowPanel>
@@ -22082,7 +23032,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewModelViewports" Text="Model Viewports" KeyTip="VP">
-            <Name>View Model Viewports</Name>
+            <Name>View - Model Viewports</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Viewport Configuration" OcsId="VPORTS_CONFIG" OcsImage="vports_config" OcsDefault="VPORTS SINGLE" KeyTip="VI">
                 <RibbonCommandButton MenuMacroID="vports_single_2"/>
@@ -22111,7 +23061,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewVisualStyle" Text="Visual Style" KeyTip="VY">
-            <Name>View Visual Style</Name>
+            <Name>View - Visual Style</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Visual Style" OcsId="VISUAL_STYLE" OcsImage="wireframe" OcsDefault="VISUALSTYLES WIREFRAME2D" KeyTip="VS">
                 <RibbonCommandButton MenuMacroID="visualstyles_wireframe2d"/>
@@ -22125,14 +23075,14 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewProjection" Text="Projection" KeyTip="PO">
-            <Name>View Projection</Name>
+            <Name>View - Projection</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="parallel" OcsId="ORTHO" ButtonStyle="LargeWithText" KeyTip="OT"/>
               <RibbonCommandButton MenuMacroID="persp" ButtonStyle="LargeWithText" KeyTip="PE"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewNamedViews" Text="Named Views" KeyTip="PS">
-            <Name>View Named Views</Name>
+            <Name>View - Named Views</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Views" OcsId="VIEW_LIST" OcsImage="view_top" OcsDefault="VIEW TOP" KeyTip="TO">
                 <RibbonCommandButton MenuMacroID="view_top" KeyTip="T"/>
@@ -22158,7 +23108,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewObjectSnap" Text="Object Snap" KeyTip="OS">
-            <Name>View Object Snap</Name>
+            <Name>View - Object Snap</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22226,7 +23176,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewPalettes" Text="Palettes" OcsSlideId="palettes_extension" KeyTip="PT">
-            <Name>View Palettes</Name>
+            <Name>View - Palettes</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="toolpalettes" ButtonStyle="LargeWithText" KeyTip="TP"/>
               <RibbonCommandButton MenuMacroID="properties" ButtonStyle="LargeWithText" KeyTip="PR"/>
@@ -22255,11 +23205,11 @@
             </RibbonRow>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="assistant" ButtonStyle="SmallWithText" KeyTip="AS"/>
-              <RibbonCommandButton MenuMacroID="geometrycleanupopen" ButtonStyle="SmallWithText" KeyTip="GC"/>
+              <RibbonCommandButton MenuMacroID="geometrycleanupopen" ButtonStyle="SmallWithText" KeyTip="GL"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewInterface" Text="Interface" KeyTip="IT">
-            <Name>View Interface</Name>
+            <Name>View - Interface</Name>
             <RibbonRow>
               <RibbonControl Id="SwitchWindowsControl" KeyTip="OD"/>
               <RibbonCommandButton MenuMacroID="filetab" ButtonStyle="LargeWithText" KeyTip="FT"/>
@@ -22278,30 +23228,70 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpViewReview" Text="Review" KeyTip="RW">
-            <Name>View Review</Name>
+            <Name>View - Review</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="compare" ButtonStyle="LargeWithText" KeyTip="CP"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpViewPlot" Text="Plot" KeyTip="PB">
-            <Name>View Plot</Name>
+          <RibbonPanelSource UID="rpOutputPlot" Text="Plot" OcsSlideId="output_plot_extension" KeyTip="PT">
+            <Name>Output - Plot</Name>
             <RibbonRow>
-              <RibbonCommandButton MenuMacroID="plot" ButtonStyle="LargeWithText" KeyTip="LO"/>
+              <RibbonCommandButton MenuMacroID="plot" ButtonStyle="LargeWithText" KeyTip="PL"/>
+              <RibbonCommandButton MenuMacroID="publish" Text="Publish" ButtonStyle="LargeWithText" KeyTip="PB"/>
+              <RibbonCommandButton MenuMacroID="preview" Text="Preview" ButtonStyle="LargeWithText" KeyTip="PV"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="pagesetup" ButtonStyle="SmallWithText" KeyTip="PG"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="publish" Text="Publish" ButtonStyle="SmallWithText" KeyTip="PU"/>
+                  <RibbonCommandButton MenuMacroID="plansheets" ButtonStyle="SmallWithText" KeyTip="PH"/>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="plansheets" ButtonStyle="SmallWithText" KeyTip="PH"/>
+                  <RibbonCommandButton MenuMacroID="plotstyleeditor" ButtonStyle="SmallWithText" KeyTip="PS"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="printall" ButtonStyle="SmallWithText" KeyTip="PR"/>
+              <RibbonCommandButton MenuMacroID="multiplot" Text="MultiPlot" ButtonStyle="SmallWithText" KeyTip="MP"/>
+              <RibbonCommandButton MenuMacroID="plotwindow" ButtonStyle="SmallWithText" KeyTip="PW"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpOutputExport" Text="Export" KeyTip="EX">
+            <Name>Output - Export</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="EXPORT_SHEET_DROPDOWN" OcsImage="export_pdf" OcsDefault="EXPORTPDF" KeyTip="EP">
+                <RibbonCommandButton MenuMacroID="exportpdf" KeyTip="P"/>
+                <RibbonCommandButton MenuMacroID="exportdwf" KeyTip="D"/>
+                <RibbonCommandButton MenuMacroID="exportsvg" KeyTip="S"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="EXPORT_IMAGE_DROPDOWN" OcsImage="export_image" OcsDefault="PNGOUT" KeyTip="EI">
+                <RibbonCommandButton MenuMacroID="pngout" KeyTip="P"/>
+                <RibbonCommandButton MenuMacroID="jpgout" KeyTip="J"/>
+                <RibbonCommandButton MenuMacroID="bmpout" KeyTip="B"/>
+                <RibbonCommandButton MenuMacroID="tifout" KeyTip="T"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="EXPORT_3D_DROPDOWN" OcsImage="export_3d" OcsDefault="EXPORTSTEP" KeyTip="ED">
+                <RibbonCommandButton MenuMacroID="exportstep" KeyTip="E"/>
+                <RibbonCommandButton MenuMacroID="exportstl" KeyTip="L"/>
+                <RibbonCommandButton MenuMacroID="fbxexport" KeyTip="F"/>
+              </RibbonSplitButton>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="export" ButtonStyle="SmallWithText" KeyTip="EA"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="etransmit" Text="eTransmit..." ButtonStyle="SmallWithText" KeyTip="ET"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="archive" ButtonStyle="SmallWithText" KeyTip="AR"/>
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManageCustomization" Text="Customization" KeyTip="CS">
-            <Name>Manage Customization</Name>
+            <Name>Manage - Customization</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="cui" ButtonStyle="LargeWithText" KeyTip="CU"/>
               <RibbonCommandButton MenuMacroID="toolpalettes" ButtonStyle="LargeWithText" KeyTip="TP"/>
@@ -22323,20 +23313,20 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManageApplications" Text="Applications" KeyTip="AL">
-            <Name>Manage Applications</Name>
+            <Name>Manage - Applications</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="appload" ButtonStyle="LargeWithText" KeyTip="LA"/>
               <RibbonCommandButton MenuMacroID="script" ButtonStyle="LargeWithText" KeyTip="RU"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManageStandards" Text="CAD Standards" KeyTip="SD">
-            <Name>Manage CAD Standards</Name>
+            <Name>Manage - CAD Standards</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="laytrans" ButtonStyle="LargeWithText" KeyTip="LT"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManageCleanup" Text="Cleanup" KeyTip="CL">
-            <Name>Manage Cleanup</Name>
+            <Name>Manage - Cleanup</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="geometrycleanupopen" ButtonStyle="LargeWithText" KeyTip="GC"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Purge" OcsId="PURGE_DROPDOWN" OcsImage="purge" OcsDefault="PURGE" KeyTip="PU">
@@ -22354,13 +23344,13 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManagePerformance" Text="Performance" KeyTip="PE">
-            <Name>Manage Performance</Name>
+            <Name>Manage - Performance</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="perf" ButtonStyle="LargeWithText" KeyTip="PF"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpManageApplication" Text="Application" KeyTip="AP">
-            <Name>Manage Application</Name>
+            <Name>Manage - Application</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="options" ButtonStyle="LargeWithText" KeyTip="OP"/>
               <RibbonCommandButton MenuMacroID="about" ButtonStyle="LargeWithText" KeyTip="AB"/>
@@ -22375,7 +23365,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpBlockEditorOpenAndSave" Text="Open and Save" KeyTip="BO">
-            <Name>Block Editor Open and Save</Name>
+            <Name>Block Editor - Open and Save</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="bedit_2" ButtonStyle="LargeWithText" KeyTip="BE"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Save Block" OcsId="BLOCK_SAVE" OcsImage="mt_ok" OcsDefault="BSAVE" KeyTip="SB">
@@ -22383,11 +23373,12 @@
                 <RibbonCommandButton MenuMacroID="bsaveas"/>
                 <RibbonCommandButton MenuMacroID="bsavefile"/>
               </RibbonSplitButton>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="btestblock" ButtonStyle="LargeWithText" KeyTip="TB"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpBlockEditorGeometric" Text="Geometric" KeyTip="GE">
-            <Name>Block Editor Geometric</Name>
+          <RibbonPanelSource UID="rpBlockEditorGeometric" Text="Geometric" OcsLauncher="CONSTRAINTSETTINGS" OcsLauncherText="Constraint Settings" OcsLauncherAnchor="BLOCK_CONSTRAINT_LAUNCHER" OcsLauncherKeyTip="GS" KeyTip="GE">
+            <Name>Block Editor - Geometric</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="autoconstrain" ButtonStyle="LargeWithText" KeyTip="AC"/>
               <RibbonRowPanel>
@@ -22410,9 +23401,10 @@
                   <RibbonCommandButton MenuMacroID="gcequal" ButtonStyle="SmallWithoutText" KeyTip="EQ"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollowStaticText" Text="Show/Hide" OcsId="GCVISIBILITY" OcsImage="eye" OcsDefault="GCSHOW" KeyTip="SH">
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Show/Hide" OcsId="GCVISIBILITY" OcsImage="gc_show_hide" KeyTip="SH">
                     <RibbonCommandButton MenuMacroID="gcshow"/>
                     <RibbonCommandButton MenuMacroID="gchide"/>
                     <RibbonCommandButton MenuMacroID="gcreset"/>
@@ -22427,21 +23419,15 @@
               </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpBlockEditorDimensional" Text="Dimensional" KeyTip="DM">
-            <Name>Block Editor Dimensional</Name>
+          <RibbonPanelSource UID="rpBlockEditorDimensional" Text="Dimensional" OcsSlideId="block_dimensional_extension" KeyTip="DM">
+            <Name>Block Editor - Dimensional</Name>
             <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollowStaticText" Text="Linear" OcsId="DC_LINEAR_MENU" OcsImage="dim_linear" OcsDefault="DCLINEAR" KeyTip="DC">
-                    <RibbonCommandButton MenuMacroID="dclinear"/>
-                    <RibbonCommandButton MenuMacroID="dchorizontal"/>
-                    <RibbonCommandButton MenuMacroID="dcvertical"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="dcaligned" ButtonStyle="SmallWithoutText" KeyTip="AL"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" OcsId="DC_LINEAR_MENU" OcsImage="dc_linear" OcsDefault="DCLINEAR" KeyTip="DC">
+                <RibbonCommandButton MenuMacroID="dclinear"/>
+                <RibbonCommandButton MenuMacroID="dchorizontal"/>
+                <RibbonCommandButton MenuMacroID="dcvertical"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="dcaligned" ButtonStyle="LargeWithText" KeyTip="AL"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="dcradius" ButtonStyle="SmallWithoutText" KeyTip="RA"/>
@@ -22452,61 +23438,104 @@
                   <RibbonCommandButton MenuMacroID="dcconvert" ButtonStyle="SmallWithoutText" KeyTip="BV"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonSeparator SeparatorStyle="Line"/>
+              <RibbonCommandButton MenuMacroID="btable" ButtonStyle="LargeWithText" KeyTip="BT"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Show/Hide" OcsId="DCVISIBILITY" OcsImage="dc_show_hide" KeyTip="SO">
+                <RibbonCommandButton MenuMacroID="dcshow"/>
+                <RibbonCommandButton MenuMacroID="dchide"/>
+              </RibbonSplitButton>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="dcshowall" ButtonStyle="SmallWithText" KeyTip="SW"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="dchideall" ButtonStyle="SmallWithText" KeyTip="HI"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBlockEditorManage" Text="Manage" OcsSlideId="block_manage_extension" OcsLauncher="BESETTINGS" OcsLauncherText="Editor Settings" OcsLauncherAnchor="BLOCK_EDITOR_LAUNCHER" OcsLauncherKeyTip="ES" KeyTip="MA">
+            <Name>Block Editor - Manage</Name>
+            <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollowStaticText" Text="Show/Hide" OcsId="DCVISIBILITY" OcsImage="eye" OcsDefault="DCSHOW" KeyTip="SO">
-                    <RibbonCommandButton MenuMacroID="dcshow"/>
-                    <RibbonCommandButton MenuMacroID="dchide"/>
+                  <RibbonCommandButton MenuMacroID="delconstraint" ButtonStyle="SmallWithText" KeyTip="DE"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollowStaticText" Text="Construction Geometry" OcsId="BLOCK_CONSTRUCTION" OcsImage="eye" OcsDefault="BCONSTRUCTION CONVERT" KeyTip="CG">
+                    <RibbonCommandButton MenuMacroID="bconstruction_convert"/>
+                    <RibbonCommandButton MenuMacroID="bconstruction_revert"/>
+                    <RibbonCommandButton MenuMacroID="bconstruction_show"/>
+                    <RibbonCommandButton MenuMacroID="bconstruction_hide"/>
                   </RibbonSplitButton>
                 </RibbonRow>
                 <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="dcshowall" ButtonStyle="SmallWithText" KeyTip="SW"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="dchideall" ButtonStyle="SmallWithText" KeyTip="HI"/>
+                  <RibbonCommandButton MenuMacroID="bconstatusmode_toggle" ButtonStyle="SmallWithText" KeyTip="CS"/>
                 </RibbonRow>
               </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpBlockEditorManage" Text="Manage" KeyTip="MA">
-            <Name>Block Editor Manage</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="delconstraint" ButtonStyle="LargeWithText" KeyTip="DE"/>
-              <RibbonCommandButton MenuMacroID="visibilitystatespanelopen" ButtonStyle="LargeWithText" KeyTip="VS"/>
-              <RibbonCommandButton MenuMacroID="besettings" ButtonStyle="LargeWithText" KeyTip="ES"/>
-              <RibbonCommandButton MenuMacroID="bgripset" ButtonStyle="LargeWithText" KeyTip="PG"/>
-              <RibbonCommandButton MenuMacroID="bconstatusmode_toggle" ButtonStyle="LargeWithText" KeyTip="CS"/>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Construction Geometry" OcsId="BLOCK_CONSTRUCTION" OcsImage="eye" OcsDefault="BCONSTRUCTION CONVERT" KeyTip="CG">
-                <RibbonCommandButton MenuMacroID="bconstruction_convert"/>
-                <RibbonCommandButton MenuMacroID="bconstruction_revert"/>
-                <RibbonCommandButton MenuMacroID="bconstruction_show"/>
-                <RibbonCommandButton MenuMacroID="bconstruction_hide"/>
-              </RibbonSplitButton>
-              <RibbonCommandButton MenuMacroID="bcycleorder" ButtonStyle="LargeWithText" KeyTip="GC"/>
-              <RibbonCommandButton MenuMacroID="bactionset" ButtonStyle="LargeWithText" KeyTip="AS"/>
-              <RibbonCommandButton MenuMacroID="bassociate" ButtonStyle="LargeWithText" KeyTip="AA"/>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpBlockEditorActionParameters" Text="Action Parameters" KeyTip="AT">
-            <Name>Block Editor Action Parameters</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="bauthorpalette" ButtonStyle="LargeWithText" KeyTip="AP"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="parameters" ButtonStyle="LargeWithText" KeyTip="PM"/>
+              <RibbonCommandButton MenuMacroID="bauthorpalette" ButtonStyle="LargeWithText" KeyTip="AP"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bgripset" ButtonStyle="SmallWithText" KeyTip="PG"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bcycleorder" ButtonStyle="SmallWithText" KeyTip="GC"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bactionset" ButtonStyle="SmallWithText" KeyTip="AS"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bassociate" ButtonStyle="SmallWithText" KeyTip="AA"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpBlockEditorActionParameters" Text="Action Parameters" OcsSlideId="block_action_extension" KeyTip="AT">
+            <Name>Block Editor - Action Parameters</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Parameter" OcsId="BLOCK_PARAMETER" OcsImage="point" OcsDefault="BPARAMETER POINT" KeyTip="PR">
+                <RibbonCommandButton MenuMacroID="bparameter_point"/>
+                <RibbonCommandButton MenuMacroID="bparameter_linear"/>
+                <RibbonCommandButton MenuMacroID="bparameter_polar"/>
+                <RibbonCommandButton MenuMacroID="bparameter_xy"/>
+                <RibbonCommandButton MenuMacroID="bparameter_rotation"/>
+                <RibbonCommandButton MenuMacroID="bparameter_flip"/>
+                <RibbonCommandButton MenuMacroID="bparameter_alignment"/>
+                <RibbonCommandButton MenuMacroID="bparameter_visibility"/>
+                <RibbonCommandButton MenuMacroID="bparameter_lookup"/>
+                <RibbonCommandButton MenuMacroID="bparameter_base"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Action Tool" OcsId="BLOCK_ACTION" OcsImage="move" OcsDefault="BACTIONTOOL MOVE" KeyTip="AX">
+                <RibbonCommandButton MenuMacroID="bactiontool_move"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_stretch"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_polarstretch"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_scale"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_rotate"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_flip"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_array"/>
+                <RibbonCommandButton MenuMacroID="bactiontool_lookup"/>
+              </RibbonSplitButton>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="attdef" Text="Attribute Definition" ButtonStyle="LargeWithText" KeyTip="AD"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bactionbar_showall" ButtonStyle="SmallWithText" KeyTip="SL"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="bactionbar_hideall" ButtonStyle="SmallWithText" KeyTip="HL"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpBlockEditorVisibility" Text="Visibility" KeyTip="VI">
-            <Name>Block Editor Visibility</Name>
+            <Name>Block Editor - Visibility</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="bvstate_dialog" OcsId="BVSTATE_MANAGER" ButtonStyle="LargeWithText" KeyTip="VB"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="bvmode_toggle" OcsId="BVMODE_TOGGLE" ButtonStyle="SmallWithoutText" KeyTip="VM"/>
-                </RibbonRow>
-                <RibbonRow>
                   <RibbonCommandButton MenuMacroID="bvshow" ButtonStyle="SmallWithoutText" KeyTip="MV"/>
-                </RibbonRow>
-                <RibbonRow>
                   <RibbonCommandButton MenuMacroID="bvhide" ButtonStyle="SmallWithoutText" KeyTip="MI"/>
                 </RibbonRow>
               </RibbonRowPanel>
@@ -22514,36 +23543,42 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpBlockEditorClose" Text="Close" KeyTip="CL">
-            <Name>Block Editor Close</Name>
+            <Name>Block Editor - Close</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="bclose" ButtonStyle="LargeWithText" KeyTip="BC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellRows" Text="Rows" KeyTip="RO">
-            <Name>Table Cell Rows</Name>
+            <Name>Table Cell - Rows</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="tcellrowabove" ButtonStyle="LargeWithText" KeyTip="IA"/>
               <RibbonCommandButton MenuMacroID="tcellrowbelow" ButtonStyle="LargeWithText" KeyTip="IB"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="tcelldelrows" ButtonStyle="LargeWithText" KeyTip="DR"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellColumns" Text="Columns" KeyTip="CO">
-            <Name>Table Cell Columns</Name>
+            <Name>Table Cell - Columns</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="tcellcolleft" ButtonStyle="LargeWithText" KeyTip="IL"/>
               <RibbonCommandButton MenuMacroID="tcellcolright" ButtonStyle="LargeWithText" KeyTip="IR"/>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="tcelldelcols" ButtonStyle="LargeWithText" KeyTip="DC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellMerge" Text="Merge" KeyTip="ME">
-            <Name>Table Cell Merge</Name>
+            <Name>Table Cell - Merge</Name>
             <RibbonRow>
-              <RibbonCommandButton MenuMacroID="tcellmerge" ButtonStyle="LargeWithText" KeyTip="MC"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Merge Cells" OcsId="TCELL_MERGE" OcsImage="table_merge" OcsDefault="_TCELLMERGE ALL" KeyTip="MC">
+                <RibbonCommandButton MenuMacroID="tcellmerge_all"/>
+                <RibbonCommandButton MenuMacroID="tcellmerge_row"/>
+                <RibbonCommandButton MenuMacroID="tcellmerge_column"/>
+              </RibbonSplitButton>
               <RibbonCommandButton MenuMacroID="tcellunmerge" ButtonStyle="LargeWithText" KeyTip="UC"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpTableCellCellStyles" Text="Cell Styles" KeyTip="CS">
-            <Name>Table Cell Cell Styles</Name>
+          <RibbonPanelSource UID="rpTableCellCellStyles" Text="Cell Styles" OcsLauncher="_TCELLPANEL" OcsLauncherText="Cell Panel" OcsLauncherAnchor="TCELL_STYLES_LAUNCHER" OcsLauncherKeyTip="CP" KeyTip="CS">
+            <Name>Table Cell - Cell Styles</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="tcellmatch" ButtonStyle="LargeWithText" KeyTip="MA"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Alignment" OcsId="TCELL_ALIGNMENT" OcsImage="table_align_mc" OcsDefault="_TCELLALIGN MC" KeyTip="AL">
@@ -22561,56 +23596,71 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellCellFormat" Text="Cell Format" KeyTip="CF">
-            <Name>Table Cell Cell Format</Name>
+            <Name>Table Cell - Cell Format</Name>
             <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="tcelllock" ButtonStyle="SmallWithText" KeyTip="CL"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="tcellformat" ButtonStyle="SmallWithText" KeyTip="DF"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Cell Locking" OcsId="TCELL_LOCK" OcsImage="table_cell_lock" KeyTip="CL">
+                <RibbonCommandButton MenuMacroID="tcelllock_none"/>
+                <RibbonCommandButton MenuMacroID="tcelllock_content"/>
+                <RibbonCommandButton MenuMacroID="tcelllock_format"/>
+                <RibbonCommandButton MenuMacroID="tcelllock_both"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Data Format" OcsId="TCELL_FORMAT" OcsImage="table_cell_format" KeyTip="DF">
+                <RibbonCommandButton MenuMacroID="tcellformat_angle"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_currency"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_date"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_decimal"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_general"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_percentage"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_point"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_text"/>
+                <RibbonCommandButton MenuMacroID="tcellformat_whole"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="tcellformat" Text="Custom"/>
+              </RibbonSplitButton>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellInsert" Text="Insert" KeyTip="IN">
-            <Name>Table Cell Insert</Name>
+            <Name>Table Cell - Insert</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="tcellblock" ButtonStyle="LargeWithText" KeyTip="BL"/>
               <RibbonCommandButton MenuMacroID="tcellfield" ButtonStyle="LargeWithText" KeyTip="FI"/>
-              <RibbonCommandButton MenuMacroID="tcellformula" ButtonStyle="LargeWithText" KeyTip="FO"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Formula" OcsId="TCELL_FORMULA" OcsImage="table_cell_formula" KeyTip="FO">
+                <RibbonCommandButton MenuMacroID="tcellformula_sum"/>
+                <RibbonCommandButton MenuMacroID="tcellformula_average"/>
+                <RibbonCommandButton MenuMacroID="tcellformula_count"/>
+                <RibbonCommandButton MenuMacroID="tcellformula_cell"/>
+                <RibbonCommandButton MenuMacroID="tcellformula_equation"/>
+              </RibbonSplitButton>
+              <RibbonSeparator SeparatorStyle="Line"/>
               <RibbonCommandButton MenuMacroID="tcellcontents" ButtonStyle="LargeWithText" KeyTip="MN"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTableCellData" Text="Data" KeyTip="DA">
-            <Name>Table Cell Data</Name>
+            <Name>Table Cell - Data</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="tcelllink" ButtonStyle="LargeWithText" KeyTip="LC"/>
               <RibbonCommandButton MenuMacroID="tcelldownload" ButtonStyle="LargeWithText" KeyTip="DO"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpTableCellView" Text="View" KeyTip="VW">
-            <Name>Table Cell View</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="tcellpanel" ButtonStyle="LargeWithText" KeyTip="CP"/>
-            </RibbonRow>
-          </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorStyle" Text="Style" KeyTip="SL">
-            <Name>Text Editor Style</Name>
+            <Name>Text Editor - Style</Name>
             <RibbonRow>
+              <RibbonControl Id="TextStyleGalleryControl" KeyTip="TE"/>
               <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="mted_annotative" ButtonStyle="SmallWithText" KeyTip="AN"/>
                 </RibbonRow>
                 <RibbonRow>
+                  <RibbonControl Id="TextHeightControl" KeyTip="HT"/>
+                </RibbonRow>
+                <RibbonRow>
                   <RibbonCommandButton MenuMacroID="mted_mask" ButtonStyle="SmallWithText" KeyTip="BM"/>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonControl Id="TextStyleGalleryControl" KeyTip="TE"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorFormatting" Text="Formatting" OcsSlideId="mted_format_extension" KeyTip="FM">
-            <Name>Text Editor Formatting</Name>
+            <Name>Text Editor - Formatting</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mted_match" ButtonStyle="LargeWithText" KeyTip="MP"/>
               <RibbonRowPanel>
@@ -22653,7 +23703,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorParagraph" Text="Paragraph" OcsLauncher="_MTED PARAGRAPH" OcsLauncherText="Paragraph" OcsLauncherAnchor="MTED_PARAGRAPH_LAUNCHER" OcsLauncherKeyTip="PH" OcsSlideId="mted_paragraph_extension" KeyTip="PG">
-            <Name>Text Editor Paragraph</Name>
+            <Name>Text Editor - Paragraph</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Justification" OcsId="MTED_JUSTIFY" OcsImage="table_align_tl" OcsDefault="_MTED JUSTIFY TL" KeyTip="JU">
                 <RibbonCommandButton MenuMacroID="mted_justify_tl"/>
@@ -22690,8 +23740,6 @@
                     <RibbonCommandButton MenuMacroID="mted_spacing_clear"/>
                   </RibbonSplitButton>
                 </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="mted_align_default" ButtonStyle="SmallWithoutText" KeyTip="DE"/>
                   <RibbonCommandButton MenuMacroID="mted_align_left" ButtonStyle="SmallWithoutText" KeyTip="LE"/>
@@ -22708,7 +23756,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorInsert" Text="Insert" KeyTip="IN">
-            <Name>Text Editor Insert</Name>
+            <Name>Text Editor - Insert</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Columns" OcsId="MTED_COLUMNS" OcsImage="table_col_right" OcsDefault="_MTED COLUMNSETTINGS" KeyTip="CL">
                 <RibbonCommandButton MenuMacroID="mted_columns_none"/>
@@ -22750,7 +23798,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorSpellCheck" Text="Spell Check" OcsLauncher="_MTED SPELLSETTINGS" OcsLauncherText="Check Spelling Settings" OcsLauncherAnchor="MTED_SPELL_LAUNCHER" OcsSlideId="mted_spell_extension" KeyTip="SC">
-            <Name>Text Editor Spell Check</Name>
+            <Name>Text Editor - Spell Check</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mted_spell" ButtonStyle="LargeWithText" KeyTip="CS"/>
               <RibbonCommandButton MenuMacroID="mted_dictionaries" ButtonStyle="LargeWithText" KeyTip="ED"/>
@@ -22758,22 +23806,19 @@
             <RibbonPanelBreak/>
             <RibbonRow/>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpTextEditorTools" Text="Tools" KeyTip="TO">
-            <Name>Text Editor Tools</Name>
+          <RibbonPanelSource UID="rpTextEditorTools" Text="Tools" OcsSlideId="mted_tools_extension" KeyTip="TO">
+            <Name>Text Editor - Tools</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mted_find" ButtonStyle="LargeWithText" KeyTip="FR"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="mted_import" ButtonStyle="SmallWithText" KeyTip="IE"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="mted_autocaps" ButtonStyle="SmallWithText" KeyTip="AC"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mted_import" ButtonStyle="SmallWithText" KeyTip="IE"/>
+              <RibbonCommandButton MenuMacroID="mted_autocaps" ButtonStyle="SmallWithText" KeyTip="AC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorOptions" Text="Options" KeyTip="OP">
-            <Name>Text Editor Options</Name>
+            <Name>Text Editor - Options</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22791,8 +23836,6 @@
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="mted_ruler" ButtonStyle="SmallWithText" KeyTip="RU"/>
                 </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="mted_undo" ButtonStyle="SmallWithoutText" KeyTip="UN"/>
                   <RibbonCommandButton MenuMacroID="mted_redo" ButtonStyle="SmallWithoutText" KeyTip="RE"/>
@@ -22801,13 +23844,13 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpTextEditorClose" Text="Close" KeyTip="CO">
-            <Name>Text Editor Close</Name>
+            <Name>Text Editor - Close</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="mted_close" ButtonStyle="LargeWithText" KeyTip="MX"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHatchEditorBoundaries" Text="Boundaries" KeyTip="BO">
-            <Name>Hatch Boundaries</Name>
+          <RibbonPanelSource UID="rpHatchEditorBoundaries" Text="Boundaries" OcsSlideId="hatch_boundaries_extension" KeyTip="BO">
+            <Name>Hatch - Boundaries</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="hatchtab_method_0" ButtonStyle="LargeWithText" KeyTip="PP"/>
               <RibbonRowPanel>
@@ -22822,100 +23865,87 @@
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="hatchtab_keep" ButtonStyle="SmallWithText" KeyTip="KB"/>
+            </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHatchEditorPattern" Text="Pattern" KeyTip="PA">
-            <Name>Hatch Pattern</Name>
+            <Name>Hatch - Pattern</Name>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHatchEditorColors" Text="Colors" KeyTip="CO">
-            <Name>Hatch Colors</Name>
+            <Name>Hatch - Colors</Name>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHatchEditorProperties" Text="Properties" KeyTip="PR">
-            <Name>Hatch Properties</Name>
+          <RibbonPanelSource UID="rpHatchEditorProperties" Text="Properties" OcsSlideId="hatch_properties_extension" KeyTip="PR">
+            <Name>Hatch - Properties</Name>
+            <RibbonPanelBreak/>
             <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="hatchtab_annotative" ButtonStyle="SmallWithText" KeyTip="AN"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="hatchtab_double" ButtonStyle="SmallWithText" KeyTip="DB"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+              <RibbonCommandButton MenuMacroID="hatchtab_double" ButtonStyle="SmallWithText" KeyTip="DB"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHatchEditorOptions" Text="Options" KeyTip="OP">
-            <Name>Hatch Options</Name>
-            <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="hatchtab_associative" ButtonStyle="SmallWithText" KeyTip="AS"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="hatchtab_separate" ButtonStyle="SmallWithText" KeyTip="SH"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="hatchtab_keep" ButtonStyle="SmallWithText" KeyTip="KB"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
+          <RibbonPanelSource UID="rpHatchEditorOrigin" Text="Origin" KeyTip="OR">
+            <Name>Hatch - Origin</Name>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHatchEditorView" Text="View" KeyTip="VI">
-            <Name>Hatch View</Name>
+          <RibbonPanelSource UID="rpHatchEditorOptions" Text="Options" OcsSlideId="hatch_options_extension" OcsLauncher="_HATCHTAB PANEL" OcsLauncherText="Hatch Panel" OcsLauncherAnchor="HATCH_OPTIONS_LAUNCHER" OcsLauncherKeyTip="HP" KeyTip="OP">
+            <Name>Hatch - Options</Name>
             <RibbonRow>
-              <RibbonCommandButton MenuMacroID="hatchtab_panel" ButtonStyle="LargeWithText" KeyTip="HP"/>
+              <RibbonCommandButton MenuMacroID="hatchtab_associative" ButtonStyle="LargeWithText" KeyTip="AS"/>
+              <RibbonCommandButton MenuMacroID="hatchtab_annotative" ButtonStyle="LargeWithText" KeyTip="AN"/>
+              <RibbonCommandButton MenuMacroID="hatchtab_inherit" ButtonStyle="LargeWithText" KeyTip="MP"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="hatchtab_separate" ButtonStyle="SmallWithText" KeyTip="SH"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHatchEditorClose" Text="Close" KeyTip="CL">
-            <Name>Hatch Close</Name>
+            <Name>Hatch - Close</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="hatchtab_ok" ButtonStyle="LargeWithText" KeyTip="OK"/>
               <RibbonCommandButton MenuMacroID="hatchtab_cancel" ButtonStyle="LargeWithText" KeyTip="CX"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpImageTabAdjust" Text="Adjust" KeyTip="AD">
-            <Name>Image Adjust</Name>
+            <Name>Image - Adjust</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="imagetab_reset" ButtonStyle="LargeWithText" KeyTip="RA"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpImageTabClipping" Text="Clipping" KeyTip="CP">
-            <Name>Image Clipping</Name>
+          <RibbonPanelSource UID="rpImageTabClipping" Text="Clipping" OcsSlideId="image_clipping_extension" KeyTip="CP">
+            <Name>Image - Clipping</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="imagetab_clip" ButtonStyle="LargeWithText" KeyTip="CB"/>
-              <RibbonCommandButton MenuMacroID="imagetab_outline" ButtonStyle="LargeWithText" KeyTip="CF"/>
               <RibbonCommandButton MenuMacroID="imagetab_unclip" ButtonStyle="LargeWithText" KeyTip="RC"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="imagetab_clipshow" ButtonStyle="SmallWithText" KeyTip="SC"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="imagetab_invert" ButtonStyle="SmallWithText" KeyTip="IC"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+              <RibbonCommandButton MenuMacroID="imagetab_outline" ButtonStyle="LargeWithText" KeyTip="CF"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="imagetab_clipshow" ButtonStyle="SmallWithText" KeyTip="SC"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="imagetab_invert" ButtonStyle="SmallWithText" KeyTip="IC"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpImageTabOptions" Text="Options" KeyTip="OP">
-            <Name>Image Options</Name>
+          <RibbonPanelSource UID="rpImageTabOptions" Text="Options" OcsSlideId="image_options_extension" KeyTip="OP">
+            <Name>Image - Options</Name>
             <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="imagetab_show" ButtonStyle="SmallWithText" KeyTip="SI"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="imagetab_transparency" ButtonStyle="SmallWithText" KeyTip="BT"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitFollow" OcsId="IMAGEFRAME_DROPDOWN" OcsImage="underlay_frames" OcsDefault="_IMAGETAB FRAME 1" KeyTip="IF">
-                    <RibbonCommandButton MenuMacroID="imagetab_frame_0"/>
-                    <RibbonCommandButton MenuMacroID="imagetab_frame_1"/>
-                    <RibbonCommandButton MenuMacroID="imagetab_frame_2"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-              </RibbonRowPanel>
+              <RibbonCommandButton MenuMacroID="imagetab_show" ButtonStyle="LargeWithText" KeyTip="SI"/>
+              <RibbonCommandButton MenuMacroID="imagetab_transparency" ButtonStyle="LargeWithText" KeyTip="BT"/>
               <RibbonCommandButton MenuMacroID="externalreferences" ButtonStyle="LargeWithText" KeyTip="XR"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="imagetab_frame_0" ButtonStyle="SmallWithText" KeyTip="FH"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="imagetab_frame_1" ButtonStyle="SmallWithText" KeyTip="FP"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="imagetab_frame_2" ButtonStyle="SmallWithText" KeyTip="FD"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpLayoutLayout" Text="Layout" KeyTip="LT">
-            <Name>Layout Layout</Name>
+            <Name>Layout - Layout</Name>
             <RibbonRow>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" Text="New Layout" OcsId="LAYOUT_NEW_DROPDOWN" OcsImage="layout_tabs" OcsDefault="LAYOUT N" KeyTip="NL">
                 <RibbonCommandButton MenuMacroID="layout_n" KeyTip="N"/>
@@ -22925,15 +23955,15 @@
               <RibbonCommandButton MenuMacroID="layoutmanager" ButtonStyle="LargeWithText" KeyTip="LM"/>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpLayoutViewport" Text="Viewport" KeyTip="VW">
-            <Name>Layout Viewport</Name>
+          <RibbonPanelSource UID="rpLayoutLayoutViewports" Text="Layout Viewports" OcsSlideId="layout_viewports_extension" KeyTip="VW">
+            <Name>Layout - Layout Viewports</Name>
             <RibbonRow>
+              <RibbonCommandButton MenuMacroID="layouttab_insert" ButtonStyle="LargeWithText" KeyTip="IV"/>
               <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollow" Text="Viewport" OcsId="LAYOUT_VIEWPORT_DROPDOWN" OcsImage="viewport" OcsDefault="MVIEW" KeyTip="VP">
                 <RibbonCommandButton MenuMacroID="mview" Text="Rectangular" KeyTip="R"/>
                 <RibbonCommandButton MenuMacroID="layouttab_polygonal" KeyTip="P"/>
                 <RibbonCommandButton MenuMacroID="layouttab_object" KeyTip="O"/>
                 <RibbonCommandButton MenuMacroID="layouttab_fit" KeyTip="F"/>
-                <RibbonCommandButton MenuMacroID="layouttab_insert" KeyTip="I"/>
               </RibbonSplitButton>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22946,21 +23976,20 @@
                   <RibbonCommandButton MenuMacroID="layouttab_maximize" ButtonStyle="SmallWithText" KeyTip="MX"/>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="alignspace" Text="Align" ButtonStyle="SmallWithText" KeyTip="AL"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="vpsync" ButtonStyle="SmallWithText" KeyTip="SY"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="viewtemplate" ButtonStyle="SmallWithText" KeyTip="VT"/>
-                </RibbonRow>
-              </RibbonRowPanel>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="alignspace" Text="Align" ButtonStyle="SmallWithText" KeyTip="AL"/>
+              <RibbonCommandButton MenuMacroID="vpsync" ButtonStyle="SmallWithText" KeyTip="SY"/>
+              <RibbonCommandButton MenuMacroID="viewtemplate" ButtonStyle="SmallWithText" KeyTip="VT"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="vplayer" ButtonStyle="SmallWithText" KeyTip="VL"/>
+              <RibbonCommandButton MenuMacroID="vpscale" ButtonStyle="SmallWithText" KeyTip="VC"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpLayoutSpace" Text="Space" KeyTip="SP">
-            <Name>Layout Space</Name>
+            <Name>Layout - Space</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22976,7 +24005,7 @@
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpLayoutDrawingViews" Text="Drawing Views" KeyTip="DV">
-            <Name>Layout Drawing Views</Name>
+            <Name>Layout - Drawing Views</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="viewbase" ButtonStyle="LargeWithText" KeyTip="VB"/>
               <RibbonRowPanel>
@@ -22990,13 +24019,26 @@
                   <RibbonCommandButton MenuMacroID="viewdetail" Text="Detail View" ButtonStyle="SmallWithText" KeyTip="VD"/>
                 </RibbonRow>
               </RibbonRowPanel>
+              <RibbonCommandButton MenuMacroID="viewupdate" ButtonStyle="LargeWithText" KeyTip="VU"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpLayoutPlot" Text="Plot" KeyTip="PT">
-            <Name>Layout Plot</Name>
+            <Name>Layout - Plot</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="plot" ButtonStyle="LargeWithText" KeyTip="PL"/>
-              <RibbonCommandButton MenuMacroID="printall" ButtonStyle="LargeWithText" KeyTip="PR"/>
+              <RibbonCommandButton MenuMacroID="publish" Text="Publish" ButtonStyle="LargeWithText" KeyTip="PB"/>
+              <RibbonCommandButton MenuMacroID="preview" Text="Preview" ButtonStyle="LargeWithText" KeyTip="PV"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="printall" ButtonStyle="SmallWithText" KeyTip="PR"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="exportpdf" ButtonStyle="SmallWithText" KeyTip="EP"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="plansheets" ButtonStyle="SmallWithText" KeyTip="PH"/>
+                </RibbonRow>
+              </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
         </RibbonPanelSourceCollection>
@@ -23016,14 +24058,28 @@
           </RibbonTabSource>
           <RibbonTabSource UID="rtHome3d" Text="Home" KeyTip="H">
             <Name>Home 3D</Name>
-            <RibbonPanelSourceReference PanelId="rpModelCreate"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dModeling"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dMesh"/>
             <RibbonPanelSourceReference PanelId="rpHome3dSolidEditing"/>
-            <RibbonPanelSourceReference PanelId="rpDrawDraw"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dDraw"/>
             <RibbonPanelSourceReference PanelId="rpHome3dModify"/>
-            <RibbonPanelSourceReference PanelId="rpModelSection"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dSection"/>
             <RibbonPanelSourceReference PanelId="rpHome3dCoordinates"/>
-            <RibbonPanelSourceReference PanelId="rpViewVisualStyle"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dView"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dSelection"/>
+            <RibbonPanelSourceReference PanelId="rpDrawGroups"/>
             <RibbonPanelSourceReference PanelId="rpDrawLayers"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtHome3dBasics" Text="Home" KeyTip="H">
+            <Name>Home 3D Basics</Name>
+            <RibbonPanelSourceReference PanelId="rpBasicsCreate"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsEdit"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsDraw"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsModify"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dSelection"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsCoordinates"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsLayersView"/>
+            <RibbonPanelSourceReference PanelId="rpBasicsSection"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtHomeCivil" Text="Home" KeyTip="H">
             <Name>Home Civil</Name>
@@ -23042,16 +24098,17 @@
             <RibbonPanelSourceReference PanelId="rpParametricDimensional"/>
             <RibbonPanelSourceReference PanelId="rpParametricManage"/>
           </RibbonTabSource>
-          <RibbonTabSource UID="rtModel" Text="Model" KeyTip="3D">
-            <Name>Model</Name>
-            <RibbonPanelSourceReference PanelId="rpModelCreate"/>
+          <RibbonTabSource UID="rtModel" Text="Solid" KeyTip="3D">
+            <Name>Solid Modeling</Name>
+            <RibbonPanelSourceReference PanelId="rpModelPrimitive"/>
+            <RibbonPanelSourceReference PanelId="rpModelSolids"/>
+            <RibbonPanelSourceReference PanelId="rpModelBoolean"/>
             <RibbonPanelSourceReference PanelId="rpModelSolidEditing"/>
-            <RibbonPanelSourceReference PanelId="rpModelEdges"/>
             <RibbonPanelSourceReference PanelId="rpModelSection"/>
-            <RibbonPanelSourceReference PanelId="rpModelDrawingViews"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dSelection"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtSurface" Text="Surface" KeyTip="SU">
-            <Name>Surface</Name>
+            <Name>Surface Modeling</Name>
             <RibbonPanelSourceReference PanelId="rpSurfaceCreate"/>
             <RibbonPanelSourceReference PanelId="rpSurfaceEdit"/>
             <RibbonPanelSourceReference PanelId="rpSurfaceControlVertices"/>
@@ -23060,11 +24117,13 @@
             <RibbonPanelSourceReference PanelId="rpSurfaceAnalysis"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtMesh" Text="Mesh" KeyTip="ME">
-            <Name>Mesh</Name>
+            <Name>Mesh Modeling</Name>
             <RibbonPanelSourceReference PanelId="rpMeshPrimitives"/>
             <RibbonPanelSourceReference PanelId="rpMeshMesh"/>
             <RibbonPanelSourceReference PanelId="rpMeshMeshEdit"/>
             <RibbonPanelSourceReference PanelId="rpMeshConvertMesh"/>
+            <RibbonPanelSourceReference PanelId="rpModelSection"/>
+            <RibbonPanelSourceReference PanelId="rpHome3dSelection"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="C">
             <Name>Civil</Name>
@@ -23117,7 +24176,6 @@
             <RibbonPanelSourceReference PanelId="rpViewPalettes"/>
             <RibbonPanelSourceReference PanelId="rpViewInterface"/>
             <RibbonPanelSourceReference PanelId="rpViewReview"/>
-            <RibbonPanelSourceReference PanelId="rpViewPlot"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtManage" Text="Manage" KeyTip="MA">
             <Name>Manage</Name>
@@ -23127,6 +24185,11 @@
             <RibbonPanelSourceReference PanelId="rpManageCleanup"/>
             <RibbonPanelSourceReference PanelId="rpManagePerformance"/>
             <RibbonPanelSourceReference PanelId="rpManageApplication"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtOutput" Text="Output" KeyTip="OU">
+            <Name>Output</Name>
+            <RibbonPanelSourceReference PanelId="rpOutputPlot"/>
+            <RibbonPanelSourceReference PanelId="rpOutputExport"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtBlockEditor" Text="Block Editor" KeyTip="BE">
             <Name>Contextual Block Editor</Name>
@@ -23147,7 +24210,6 @@
             <RibbonPanelSourceReference PanelId="rpTableCellCellFormat"/>
             <RibbonPanelSourceReference PanelId="rpTableCellInsert"/>
             <RibbonPanelSourceReference PanelId="rpTableCellData"/>
-            <RibbonPanelSourceReference PanelId="rpTableCellView"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtTextEditor" Text="Text Editor" KeyTip="TE">
             <Name>Contextual Text Editor</Name>
@@ -23166,8 +24228,8 @@
             <RibbonPanelSourceReference PanelId="rpHatchEditorPattern"/>
             <RibbonPanelSourceReference PanelId="rpHatchEditorColors"/>
             <RibbonPanelSourceReference PanelId="rpHatchEditorProperties"/>
+            <RibbonPanelSourceReference PanelId="rpHatchEditorOrigin"/>
             <RibbonPanelSourceReference PanelId="rpHatchEditorOptions"/>
-            <RibbonPanelSourceReference PanelId="rpHatchEditorView"/>
             <RibbonPanelSourceReference PanelId="rpHatchEditorClose"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtImageTab" Text="Image" KeyTip="IM">
@@ -23179,7 +24241,7 @@
           <RibbonTabSource UID="rtLayout" Text="Layout" KeyTip="LA">
             <Name>Contextual Layout</Name>
             <RibbonPanelSourceReference PanelId="rpLayoutLayout"/>
-            <RibbonPanelSourceReference PanelId="rpLayoutViewport"/>
+            <RibbonPanelSourceReference PanelId="rpLayoutLayoutViewports"/>
             <RibbonPanelSourceReference PanelId="rpLayoutSpace"/>
             <RibbonPanelSourceReference PanelId="rpLayoutDrawingViews"/>
             <RibbonPanelSourceReference PanelId="rpLayoutPlot"/>

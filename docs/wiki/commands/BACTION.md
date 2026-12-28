@@ -1,6 +1,7 @@
 ---
 summary: In the Block Editor, adds an action to a parameter of a dynamic block and chooses the objects the action changes.
 related: BPARAMETER, BACTIONSET, BASSOCIATE, BACTIONBAR, BLOOKUPTABLE, BEDIT
+ribbon: Block Editor tab › Action Parameters panel
 ---
 
 ## Usage

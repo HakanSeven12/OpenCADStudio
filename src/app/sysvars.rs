@@ -1859,6 +1859,21 @@ fn setvar_gripsize(
     }
 }
 
+// The ribbon's filter buttons: each turns one kind of SELECTIONMODES on or
+// off and leaves a running command running.
+inventory::submit!(super::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        let bit = match cmd.trim_start_matches(['_', '.']) {
+            "SELECTIONMODES_EDGES" => 1,
+            "SELECTIONMODES_FACES" => 2,
+            "SELECTIONMODES_AREAS" => 4,
+            "SELECTIONMODES_VERTICES" => 8,
+            _ => return None,
+        };
+        Some(app.update(Message::StatusBar(StatusBarMsg::ToggleSubObjectPicks(bit))))
+    },
+});
+
 /// SELECTIONMODES: the parts of objects a Ctrl+click picks.
 fn setvar_selectionmodes(
     app: &mut OpenCADStudio,

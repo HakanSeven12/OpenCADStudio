@@ -1,7 +1,7 @@
 ---
 summary: Opens the Block Editor Settings dialog for the colors, sizes and display options of parameters, actions and grips.
 related: BEDIT, BACTIONBAR, BAUTHORPALETTE
-ribbon: Block Editor tab › Manage panel
+ribbon: Block Editor tab › Manage panel (arrow in the title bar)
 ---
 
 ## Usage

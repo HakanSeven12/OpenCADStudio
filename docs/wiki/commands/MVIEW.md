@@ -1,7 +1,7 @@
 ---
 summary: Creates layout viewports on a paper space sheet: rectangular, polygonal, from an object, fitted to the sheet, from a named view, or from an area picked in model space.
 related: VPCLIP, MVSETUP, VPORTS, MSPACE, PSPACE, VPSCALE
-ribbon: Layout tab › Viewport panel
+ribbon: Layout tab › Layout Viewports panel
 ---
 
 ## Usage

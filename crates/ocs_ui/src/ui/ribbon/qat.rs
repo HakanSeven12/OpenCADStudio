@@ -1466,7 +1466,6 @@ impl Ribbon {
                 self.close_dropdown();
                 self.layout.qat_faces.insert(item, cmd.to_string());
                 QatOutcome {
-                    save: true,
                     run: Some(Message::MenuCommand(cmd.to_string())),
                     ..QatOutcome::default()
                 }
@@ -1821,7 +1820,7 @@ mod tests {
             item: id.to_string(),
             cmd: "AREA",
         });
-        assert!(out.save);
+        assert!(!out.save, "for this session only");
         assert!(matches!(out.run, Some(Message::MenuCommand(ref cmd)) if cmd == "AREA"));
         let (id, _, items, default) = ribbon.ribbon_dropdown(id).unwrap();
         assert_eq!(ribbon.qat_face_command(id, items, default), "AREA");

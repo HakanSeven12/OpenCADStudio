@@ -237,14 +237,18 @@ pub struct RibbonLayout {
     /// written.
     #[serde(skip_serializing)]
     pub qat_position: QatPosition,
-    /// The Quick Access Toolbar is hidden everywhere.
+    /// The Quick Access Toolbar is hidden. Kept in the workspace like
+    /// `qat_position`.
+    #[serde(skip_serializing)]
     pub qat_hidden: bool,
     /// The setting `qat_position` replaced: a settings file that has it
     /// moves the toolbar below the ribbon (see [`Self::migrate_legacy`]).
     /// Read, never written.
     #[serde(skip_serializing)]
     pub qat_below: bool,
-    /// Per split item, the command its face runs (the last one chosen).
+    /// Per split item, the command its face runs (the last one chosen this
+    /// session).
+    #[serde(skip)]
     pub qat_faces: BTreeMap<String, String>,
     /// The panels floating over the drawing.
     pub floating: Vec<FloatingPanel>,

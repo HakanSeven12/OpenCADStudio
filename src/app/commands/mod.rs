@@ -485,14 +485,19 @@ pub(crate) fn publish_runnable() {
     crate::ui::runnable::publish_app(starts_something);
 }
 
+/// Whether `cmd` is a tool of the Hatch or the Text Editor tab: it changes
+/// what is being made and starts no command.
+pub(in crate::app) fn is_context_tool(cmd: &str) -> bool {
+    matches!(
+        cmd.split_whitespace().next(),
+        Some(crate::modules::hatch_editor::VERB | "_MTED")
+    )
+}
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
 pub(crate) fn is_point_modifier_token(cmd: &str) -> bool {
-    const WORDS: [&str; 17] = [
-        "_ENDP", "_MID", "_INT", "_APPINT", "_EXT", "_CEN", "_GCEN", "_QUA", "_TAN", "_PER",
-        "_PAR", "_INS", "_NOD", "_NEA", "_NON", "_FROM", "_M2P",
-    ];
-    WORDS.iter().any(|word| cmd.trim().eq_ignore_ascii_case(word))
+    crate::ui::cui::xml::is_point_modifier(cmd)
 }
 
 impl OpenCADStudio {

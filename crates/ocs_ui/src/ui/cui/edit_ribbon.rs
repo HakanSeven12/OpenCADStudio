@@ -56,6 +56,37 @@ pub fn order_tab_panels(
     Ok(())
 }
 
+/// The tabs of `tabs` whose panels stand in another order than the shipped
+/// file has them, with that order. Panels only one of the two has do not
+/// count: the user added or removed them.
+pub fn reordered_tabs(tabs: &[RibbonTabDef]) -> Vec<(&str, &'static [String])> {
+    let common = |of: &[String], other: &[String]| -> Vec<String> {
+        of.iter()
+            .filter(|p| other.iter().any(|o| o.eq_ignore_ascii_case(p)))
+            .map(|p| p.to_ascii_lowercase())
+            .collect()
+    };
+    tabs.iter()
+        .filter_map(|tab| {
+            let shipped = super::main_cui().ribbon_tab(&tab.alias)?;
+            let moved =
+                common(&tab.panels, &shipped.panels) != common(&shipped.panels, &tab.panels);
+            moved.then_some((tab.alias.as_str(), shipped.panels.as_slice()))
+        })
+        .collect()
+}
+
+/// Every tab's shipped panels in the order they were shipped in. A copy of
+/// the user's that then is the shipped tab goes.
+pub fn reset_panel_orders(user: &mut CuiFile, resolved: &CuiFile) {
+    for (alias, order) in reordered_tabs(&resolved.ribbon_tabs) {
+        let _ = order_tab_panels(user, resolved, alias, order);
+        let shipped = super::main_cui().ribbon_tab(alias);
+        user.ribbon_tabs
+            .retain(|tab| !tab.alias.eq_ignore_ascii_case(alias) || Some(tab) != shipped);
+    }
+}
+
 /// The user's copy of tab `alias`.
 fn own_tab<'u>(
     user: &'u mut CuiFile,
@@ -804,8 +835,7 @@ pub fn toggle_my_tools(
 ) -> Result<bool, EditError> {
     let command = command.trim();
     let same = |item: &PanelItem| match item {
-        PanelItem::Button { tool, .. } => super::xml::macro_as_line(&tool.command)
-            .is_some_and(|line| line.eq_ignore_ascii_case(command)),
+        PanelItem::Button { tool, .. } => super::command::same_macro(&tool.command, command),
         _ => false,
     };
     let make = |resolved: &CuiFile, alias: &str| {

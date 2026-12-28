@@ -1,6 +1,6 @@
 //! The "Hatch" tab's live parts: the settings of the hatch being made or
 //! edited, set by the app after every update, and the lists and boxes the
-//! Pattern, Properties and Options panels draw from them. The panels' plain
+//! Pattern, Colors, Properties, Origin and Options panels draw from them. The panels' plain
 //! buttons come from `modules::hatch_editor`; the edits are those of the
 //! floating Hatch panel (`ui::window::hatch_panel`).
 
@@ -81,12 +81,33 @@ pub fn lit(id: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Whether the tool `id` cannot be used now: the settings of another hatch
+/// are for a new one.
+pub(super) fn unavailable(id: &str) -> bool {
+    action(id).is_some_and(|(name, _)| name == "INHERIT")
+        && with(|state| state.editing).unwrap_or(false)
+}
+
+/// Whether the panel `key` shows controls of this tab, also without a
+/// button of its own.
+pub(super) fn has_trail(key: &str) -> bool {
+    matches!(
+        key,
+        "hatch_editor/Pattern"
+            | "hatch_editor/Colors"
+            | "hatch_editor/Properties"
+            | "hatch_editor/Origin"
+            | "hatch_editor/Options"
+    )
+}
+
 /// What the panel `key` shows after its own buttons.
 pub(super) fn trail<'a>(key: &str) -> Option<Element<'a, Message>> {
     match key {
         "hatch_editor/Pattern" => with(pattern_controls),
         "hatch_editor/Colors" => with(color_controls),
         "hatch_editor/Properties" => with(property_controls),
+        "hatch_editor/Origin" => with(origin_controls),
         "hatch_editor/Options" => with(option_controls),
         _ => None,
     }
@@ -110,13 +131,13 @@ fn list<'a>(
     selected: String,
     on: impl Fn(String) -> HatchPanelMsg + 'a,
 ) -> Element<'a, Message> {
-    let list = crate::ui::dropdown_list::pick_list(Some(selected), options, |value| {
-        value.to_string()
-    })
-    .on_select(move |value| Message::HatchPanel(on(value)))
-    .text_size(ui_text::UI)
-    .padding([2, 8])
-    .width(LIST_W);
+    let list = super::widgets::text_list(
+        options,
+        Some(selected),
+        String::new(),
+        LIST_W,
+        Some(Box::new(move |value| Message::HatchPanel(on(value)))),
+    );
     crate::ui::kit::tooltip(list, tr(key), Position::Bottom)
 }
 
@@ -161,7 +182,10 @@ fn number_box<'a>(
     kind: EntryKind,
     on: fn(String) -> HatchPanelMsg,
 ) -> Element<'a, Message> {
-    let input = checked_box(draft, value, kind, BOX_W, on);
+    captioned_box(key, checked_box(draft, value, kind, BOX_W, on))
+}
+
+fn captioned_box<'a>(key: &str, input: Element<'a, Message>) -> Element<'a, Message> {
     let caption = text(tr(key))
         .size(ui_text::UI)
         .wrapping(iced::advanced::text::Wrapping::None)
@@ -305,7 +329,7 @@ fn pattern_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
     let settings = &state.settings;
     let patterns = |name: &str| -> Element<'a, Message> {
         let more = iced::widget::button(
-            container(crate::ui::icons::themed_arrow_down(9.0))
+            container(crate::ui::icons::dropdown_arrow())
                 .center_x(Fill)
                 .center_y(Fill),
         )
@@ -434,10 +458,6 @@ fn color_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
 fn property_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
     let settings = &state.settings;
     let drafts = &state.drafts;
-    let lined = matches!(
-        settings.fill,
-        HatchFill::Pattern(_) | HatchFill::User { .. }
-    );
     let layers = std::iter::once(current_label())
         .chain(state.layers.iter().cloned())
         .collect();
@@ -509,29 +529,50 @@ fn property_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
         }
         _ => {}
     }
-    let mut controls = row![lists, numbers].spacing(10);
-    if lined {
-        controls = controls.push(
-            column![
-                row_of(number_box(
-                    "origin-x",
-                    &drafts.origin_x,
-                    number(settings.origin[0]),
-                    LENGTH,
-                    HatchPanelMsg::OriginX,
-                )),
-                row_of(number_box(
-                    "origin-y",
-                    &drafts.origin_y,
-                    number(settings.origin[1]),
-                    LENGTH,
-                    HatchPanelMsg::OriginY,
-                )),
-            ]
-            .spacing(2),
-        );
-    }
-    frame(controls)
+    frame(row![lists, numbers].spacing(10))
+}
+
+/// Where the pattern starts. A solid fill or a gradient has no origin: its
+/// boxes take no typing.
+fn origin_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
+    let (settings, drafts) = (&state.settings, &state.drafts);
+    let lined = matches!(
+        settings.fill,
+        HatchFill::Pattern(_) | HatchFill::User { .. }
+    );
+    let origin = |key: &str,
+                  draft: &Option<String>,
+                  value: f64,
+                  on: fn(String) -> HatchPanelMsg|
+     -> Element<'a, Message> {
+        let control = if lined {
+            number_box(key, draft, number(value), LENGTH, on)
+        } else {
+            let input = text_input("", &number(value))
+                .size(ui_text::UI)
+                .padding([2, 6])
+                .width(BOX_W);
+            captioned_box(key, input.into())
+        };
+        container(control).center_y(ROW_H).into()
+    };
+    frame(
+        column![
+            origin(
+                "origin-x",
+                &drafts.origin_x,
+                settings.origin[0],
+                HatchPanelMsg::OriginX,
+            ),
+            origin(
+                "origin-y",
+                &drafts.origin_y,
+                settings.origin[1],
+                HatchPanelMsg::OriginY,
+            ),
+        ]
+        .spacing(2),
+    )
 }
 
 fn option_controls<'a>(state: &HatchTab) -> Element<'a, Message> {

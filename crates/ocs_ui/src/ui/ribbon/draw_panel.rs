@@ -9,7 +9,7 @@ use iced::widget::{
 };
 use iced::{Background, Element, Fill, Length, Padding, Theme};
 
-use super::extras::{self, Layout, MoreGroup, MoreTool, PanelExtras};
+use super::extras::{self, Layout, MoreTool, PanelExtras};
 use super::widgets::{make_icon, tool_btn_style, PANEL_TITLE_H, PANEL_TITLE_SIZE};
 use super::{dropdown_backdrop, keytips, position_ribbon_dropdown, Ribbon, RibbonMinimize};
 use crate::modules::IconKind;
@@ -689,8 +689,8 @@ pub(super) fn extra_tools<'a>(
     let labelled = panel.more.len() > 1;
     let mut groups = column![].spacing(4);
     for group in &panel.more {
-        if labelled {
-            groups = groups.push(group_label(group));
+        if labelled && !group.title.trim().is_empty() {
+            groups = groups.push(group_label(group.title));
         }
         groups = groups.push(tool_rows(ribbon, &group.tools, panel.id, active, inner));
     }
@@ -732,7 +732,7 @@ pub(super) fn extra_special<'a>(
 }
 
 /// The name of a tool group, upper case, with a hairline after it.
-fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
+pub(super) fn group_label<'a>(title: &str) -> Element<'a, Message> {
     let line = container(
         Space::new()
             .width(Fill)
@@ -743,7 +743,7 @@ fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
         ..Default::default()
     });
     row![
-        text(t!(group.title).to_uppercase())
+        text(t!(title).to_uppercase())
             .size(crate::ui::style::text::UI_SMALL)
             .style(|theme: &Theme| text::Style {
                 color: Some(chrome::muted(theme)),
@@ -776,7 +776,12 @@ pub(super) fn extras_width(panel: &PanelExtras, width: f32) -> f32 {
 
 /// Width of the face of `tool` with its name after its picture.
 fn labelled_face_width(tool: &MoreTool) -> f32 {
-    let label = t!(tool.tool.label).replace('\n', " ");
+    named_width(tool.tool.label)
+}
+
+/// Width of a small button with the name `label` after its picture.
+pub(super) fn named_width(label: &str) -> f32 {
+    let label = t!(label).replace('\n', " ");
     metrics::SMALL_PAD
         + CELL_ICON
         + metrics::LABEL_GAP
@@ -784,10 +789,15 @@ fn labelled_face_width(tool: &MoreTool) -> f32 {
         + metrics::LABEL_PAD_RIGHT
 }
 
-/// Whether slide-out tool `tool` is lit: its command runs, or it is the
-/// Group Bounding Box switch and the box is on.
+/// Whether slide-out tool `tool` is lit: its command runs, it is a setting
+/// of the hatch or text being made, or of the picked image, that is on, or
+/// it is the Group Bounding Box switch and the box is on.
 pub(super) fn lit(ribbon: &Ribbon, tool: &MoreTool, active: Option<&str>) -> bool {
-    tool.is_active(active) || (ribbon.group_box && tool.command() == "GROUPDISPLAYMODE TOGGLE")
+    tool.is_active(active)
+        || super::hatch_tab::lit(tool.command())
+        || super::text_editor::lit(tool.command())
+        || super::image_tab::lit(tool.command())
+        || (ribbon.group_box && tool.command() == "GROUPDISPLAYMODE TOGGLE")
 }
 
 /// `tools` as buttons (a picture, or a picture and a name) in rows that

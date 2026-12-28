@@ -721,7 +721,7 @@ pub fn entry_for_line(menus: &[cui::Menu], line: &str) -> Option<(String, Option
                 if cui::xml::macro_as_line(&tool.command)
                     .is_some_and(|own| own.eq_ignore_ascii_case(line)) =>
             {
-                Some((shown_title(&tool.title), item_icon(tool)))
+                Some((shown_title(&cui::tool_title(tool)), item_icon(tool)))
             }
             cui::MenuItem::Sub(sub) => walk(&sub.items, line),
             _ => None,
@@ -738,7 +738,7 @@ pub fn search_entries(menus: &[cui::Menu]) -> Vec<SearchEntry> {
                 // The menu greys out what has no command yet; search leaves
                 // it out rather than offer it as runnable.
                 cui::MenuItem::Item(tool) if runs(&tool.command) => out.push(SearchEntry {
-                    label: shown_title(&tool.title),
+                    label: shown_title(&cui::tool_title(tool)),
                     path: path.to_string(),
                     line: tool.command.clone(),
                     icon: item_icon(tool),
@@ -956,7 +956,7 @@ fn rows(
                     .filter(|part| !part.is_empty())
                     .collect::<Vec<_>>()
                     .join("   ");
-                let (label, ticked, greyed) = marked_title(&tool.title, diesel);
+                let (label, ticked, greyed) = marked_title(&cui::tool_title(tool), diesel);
                 let line = cui::xml::plain_line(command);
                 let (ticked, greyed) = (
                     ticked || state.checked(line),

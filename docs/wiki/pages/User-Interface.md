@@ -28,8 +28,9 @@ The ribbon groups the tools in tabs; [Ribbon Reference](Ribbon-Reference) lists 
 | **Model** | Create · Boolean · Edges |
 | **Insert** | Block · Block Definition · Reference · Import · Data · Linking & Extraction · Content |
 | **Annotate** | Text · Dimensions · Centerlines · Leaders · Tables · Markup · Annotation Scaling |
-| **View** | Viewport Tools · Navigate · Model Viewports · Preset · Palettes · Interface · Plot |
+| **View** | Viewport Tools · Navigate · Model Viewports · Preset · Palettes · Interface |
 | **Manage** | Customization · Cleanup · Application |
+| **Output** | Plot · Export |
 | **Layout** | Viewport · Plot (shown while a sheet layout is active) |
 
 Some tabs appear only when they apply: **Block Editor** while you edit a block, **Table Cell** while table cells are selected.

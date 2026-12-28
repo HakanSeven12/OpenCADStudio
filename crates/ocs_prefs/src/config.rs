@@ -758,6 +758,7 @@ mod tests {
             QatItem::Builtin(QatBuiltin::DimStyle),
         ];
         layout.qat_position = crate::ui::ribbon::QatPosition::BeforeTabs;
+        layout.qat_hidden = true;
         layout
             .qat_faces
             .insert("MEASURE_MENU".into(), "AREA".into());
@@ -767,6 +768,9 @@ mod tests {
         assert!(value["ribbon"].get("qat").is_none());
         // So does its place (the workspace keeps it).
         assert!(value["ribbon"].get("qat_position").is_none());
+        assert!(value["ribbon"].get("qat_hidden").is_none());
+        // The variant last chosen of a split item is the session's.
+        assert!(value["ribbon"].get("qat_faces").is_none());
         // The setting it replaced is no longer written.
         assert!(value["ribbon"].get("qat_below").is_none());
         let mut restored: AppConfig =
@@ -774,6 +778,8 @@ mod tests {
         assert_eq!(restored.ribbon.layout.qat, crate::ui::ribbon::default_qat());
         restored.ribbon.layout.qat = original.ribbon.layout.qat.clone();
         restored.ribbon.layout.qat_position = original.ribbon.layout.qat_position;
+        restored.ribbon.layout.qat_hidden = true;
+        restored.ribbon.layout.qat_faces = original.ribbon.layout.qat_faces.clone();
         assert!(restored.ribbon == original.ribbon);
         // An older file that has them is still read, to move them.
         let old: AppConfig =

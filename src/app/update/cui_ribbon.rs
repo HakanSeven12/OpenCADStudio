@@ -5,7 +5,9 @@ use iced::Task;
 
 use crate::app::OpenCADStudio;
 use crate::ui::cui::edit_ribbon as er;
-use crate::ui::cui::ribbon::{ButtonStyle, PanelItem, PanelRow, Part, SplitDef, SplitEntry};
+use crate::ui::cui::ribbon::{
+    row_at_mut, ButtonStyle, PanelItem, PanelRow, Part, SplitDef, SplitEntry,
+};
 use crate::ui::cui::{ControlKind, CuiFile, Image, Tool};
 use crate::ui::message::Message;
 use crate::ui::window::cui_editor::ribbon::{panel_key, tab_key, AddKind, RibbonClip, RibbonEdit};
@@ -899,6 +901,16 @@ impl OpenCADStudio {
                                 panel.keytip = text;
                             } else {
                                 panel.title = text;
+                            }
+                        })
+                    });
+                }
+                // The heading above a row of the slideout.
+                Some(TreeTarget::PanelPart(alias, Part::Row(path))) if !keytip => {
+                    self.edit_cui(|user, resolved| {
+                        er::set_panel(user, resolved, &alias, |panel| {
+                            if let Some(row) = row_at_mut(&mut panel.rows, &path) {
+                                row.title = text.trim().to_string();
                             }
                         })
                     });

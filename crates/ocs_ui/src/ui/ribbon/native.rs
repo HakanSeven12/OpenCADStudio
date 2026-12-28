@@ -82,11 +82,14 @@ pub fn tab_module(alias: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Whether tab `id` (its CUI ID or its module) is the Home tab of the 3D or
+/// Whether tab `id` (its CUI ID or its module) is the Home tab of a 3D or
 /// the Civil workspaces: only a workspace that lists it shows it.
 pub fn is_other_home(id: &str) -> bool {
     let module = tab_module(id);
-    matches!(module.as_deref().unwrap_or(id), "home3d" | "home_civil")
+    matches!(
+        module.as_deref().unwrap_or(id),
+        "home3d" | "home3d_basics" | "home_civil"
+    )
 }
 
 /// The CUI's ID of panel `title` on the tab of `module`: `rpDrawModify`.
@@ -110,7 +113,6 @@ fn pascal(text: &str) -> String {
 /// The controls the host draws after a panel's buttons, by panel key.
 pub fn trail_for(key: &str) -> Option<ControlKind> {
     match key {
-        "text_editor/Style" => Some(ControlKind::TextStyleGallery),
         "text_editor/Formatting" => Some(ControlKind::TextFormatLists),
         "block_editor/Visibility" => Some(ControlKind::VisibilityState),
         _ => None,
@@ -195,19 +197,13 @@ fn tool_icon(tool: &Tool, intern: Intern<'_>) -> Option<IconKind> {
     }
 }
 
-/// The command line `tool` runs, without the cancels in front.
+/// The command line `tool` runs, without the cancels in front. A point
+/// modifier keeps its `_`, by which the app knows it.
 pub(super) fn run_line(tool: &Tool) -> &str {
-    let line = crate::ui::cui::xml::plain_line(&tool.command);
-    // The Text Editor's `_MTED` has its `_` in its name: kept. The line
-    // is the end of the macro, so the `_` is just before it.
-    if line.split_whitespace().next() == Some("MTED") {
-        let command = tool.command.trim_end();
-        let at = command.len() - line.len();
-        if command[..at].ends_with('_') {
-            return &command[at - 1..];
-        }
+    if crate::ui::cui::xml::is_point_modifier(&tool.command) {
+        return tool.command.trim();
     }
-    line
+    crate::ui::cui::xml::plain_line(&tool.command)
 }
 
 /// The text a tool shows: its own, else its command's name.
@@ -454,19 +450,21 @@ pub fn to_native(
     intern: Intern<'_>,
     lists: InternList<'_>,
 ) -> Option<Native> {
-    let main = panel.main_rows();
-    let [first] = main else {
-        return None;
-    };
     let title = intern(if panel.title.trim().is_empty() {
         &panel.alias
     } else {
         &panel.title
     });
     let key = crate::modules::panel_extras::panel_key(module, title);
+    let items = match panel.main_rows() {
+        [first] => first.items.as_slice(),
+        // Only the controls the running command gives it.
+        [] if super::hatch_tab::has_trail(&key) => &[],
+        _ => return None,
+    };
     let mut tools = Vec::new();
     let mut trail = Vec::new();
-    for item in &first.items {
+    for item in items {
         match item {
             PanelItem::Control { kind, width, .. }
                 if Some(*kind) == trail_for(&key) && width.min.is_none() && width.max.is_none() =>

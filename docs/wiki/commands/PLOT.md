@@ -1,7 +1,7 @@
 ---
 summary: Opens the Plot dialog to print the current layout or model view, or to save it as a PDF or SVG file.
 related: PAGESETUP, PLOTWINDOW, PRINTALL, QUICKPRINT, PLOTSTYLE, PLOTSTYLEEDITOR, PRINTERS, EXPORTPDF
-ribbon: View tab › Plot panel; Layout tab › Plot panel
+ribbon: Output tab › Plot panel; Layout tab › Plot panel
 web: The web app has no system printers; it always saves the plot as a PDF file, and -PLOT opens the Plot dialog instead of asking on the command line.
 ---
 

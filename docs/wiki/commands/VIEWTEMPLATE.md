@@ -1,7 +1,7 @@
 ---
 summary: Makes layout viewports follow a named view template, which sets their layers and, if you like, their scale.
 related: LAYERSTATE, VPLAYER, SYNCPVIEWPORTS, VPAREAS
-ribbon: Layout tab › Viewport panel
+ribbon: Layout tab › Layout Viewports panel
 ---
 
 ## Usage

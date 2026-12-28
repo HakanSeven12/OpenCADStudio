@@ -1,7 +1,7 @@
 ---
 summary: In the Block Editor, changes which objects an existing action of a dynamic block acts on.
 related: BACTION, BASSOCIATE, BACTIONBAR, BEDIT
-ribbon: Block Editor tab › Manage panel
+ribbon: Block Editor tab › Manage panel (slide-out)
 ---
 
 ## Usage

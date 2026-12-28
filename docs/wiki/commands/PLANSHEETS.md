@@ -1,11 +1,11 @@
 ---
 summary: Splits a plan too large for one sheet over several layouts, at any paper size and any scale, with one locked viewport on each, match lines, "continued on" labels and a key plan.
 related: VIEWTEMPLATE, MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
-ribbon: View tab › Plot panel
+ribbon: Output tab › Plot panel; Layout tab › Plot panel
 ---
 
 ## Usage
-1. In model space, run `PLANSHEETS`, or click **Plan Sheets** in the **Plot** group of the **View** tab. A window opens.
+1. In model space, run `PLANSHEETS`, or click **Plan Sheets** in the **Plot** panel of the **Output** tab. A window opens.
 2. Click **Pick area** and pick two corners around the plan. The window comes back.
 3. Choose a paper of the list, or type any width and height. **Turn** changes between landscape and portrait.
 4. Choose a scale of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).

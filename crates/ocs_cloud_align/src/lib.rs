@@ -13,6 +13,8 @@
 //! A cloud can also be measured against faces ([`compare`]), such as the
 //! triangles of a surface ([`faces`]).
 //!
+//! A cloud can be weeded to a spacing, with edges kept finer ([`weed`]).
+//!
 //! Every distance, share and accuracy is handed in by the caller; none has a
 //! default here. The crate works on plain numbers and knows nothing of the
 //! drawing.
@@ -29,5 +31,6 @@ pub mod points_fit;
 pub mod positions;
 pub mod see_through;
 pub mod watch;
+pub mod weed;
 
 pub use error::{AlignError, ErrorKind, Result};

@@ -442,6 +442,8 @@ pub enum Message {
     CloudAdjust(crate::ui::window::cloud_adjust::CloudAdjustMsg),
     /// The Compare Cloud with Surface pallet.
     CloudCompare(crate::ui::window::cloud_compare::CloudCompareMsg),
+    /// The Weed Point Cloud pallet.
+    CloudWeed(crate::ui::window::cloud_weed::CloudWeedMsg),
     SurfaceExplorer(crate::ui::window::surface_explorer::SurfaceExplorerMsg),
     /// The Selection Sets palette (NAMEDSELOPEN).
     NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),

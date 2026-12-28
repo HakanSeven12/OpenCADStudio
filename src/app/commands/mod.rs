@@ -217,6 +217,7 @@ mod cloud_adjust;
 mod cloud_align;
 mod cloud_compare;
 mod cloud_hide;
+mod cloud_weed;
 mod point_cloud;
 mod refedit;
 pub(crate) mod sheet_set;

@@ -1238,6 +1238,12 @@ impl CloudView {
         Shown { view: self, cloud, skipped: skipped_of(cloud, &self.hidden) }
     }
 
+    /// The way `v` of the file, turned and scaled as the cloud is in the drawing.
+    pub fn turned(&self, v: &[f64; 3]) -> [f64; 3] {
+        let w = self.axes[0] * v[0] + self.axes[1] * v[1] + self.axes[2] * v[2];
+        [w.x, w.y, w.z]
+    }
+
     /// Every point of `cloud` the drawing shows, none thinned out, that
     /// `pick` takes (from its place in the drawing), with its colour, in the
     /// cloud's order. A run of the file's points whose plan box `near`

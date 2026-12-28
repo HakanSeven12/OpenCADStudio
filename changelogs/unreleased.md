@@ -7,6 +7,11 @@
 - A point cloud (RCS, RCP) is read in parts and unpacked on all processor cores, straight into the lists that the drawing keeps. The window stands still for a shorter time, and the read takes much less memory. When a disk or network error stops the read, the message names the scan file, and attaching the cloud again reads it again (#6109).
 - Attaching a point cloud reads its file once. It was read twice, for the prompt or the window and again to place it, which took twice the memory (#6109).
 
+## Speed
+
+- **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
+- **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
+
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).

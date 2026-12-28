@@ -1420,6 +1420,15 @@ struct SceneDependencyIndex {
     wipeout_hosts: HashSet<Handle>,
 }
 
+/// Whether `layer` is off, frozen or left out by the LAYWALK set `walk`.
+fn layer_hidden_in(document: &Document, walk: Option<&HashSet<Handle>>, layer: &str) -> bool {
+    document.layers.get(layer).is_some_and(|record| {
+        record.flags.off
+            || record.flags.frozen
+            || walk.is_some_and(|walk| !walk.contains(&record.handle))
+    })
+}
+
 fn hatch_interaction_aabb(hatch: &model::hatch_model::HatchModel) -> Option<[f64; 4]> {
     let mut aabb = [
         f64::INFINITY,
@@ -11369,11 +11378,7 @@ impl Scene {
     /// Also true when the current space's LAYWALK set omits it: every hatch /
     /// fill / mesh consumer funnels through here, so the walk hides them too.
     fn layer_hidden(&self, layer: &str) -> bool {
-        let record = self.session.document.layers.get(layer);
-        record
-            .map(|l| l.flags.off || l.flags.frozen)
-            .unwrap_or(false)
-            || self.layer_walk_hidden(record)
+        layer_hidden_in(&self.session.document, self.interaction_layer_walk(), layer)
     }
 
     /// Handles hidden inside content viewport `vp`: its VP-frozen layers plus
@@ -12602,20 +12607,18 @@ impl Scene {
                 return false;
             }
             let common = entity.common();
-            if self.display_entity_invisible(common)
-                || self.entity_temporarily_hidden(handle)
-                || self.entity_layer_hidden(handle, &common.layer)
-                || self.entity_interaction_layer_frozen(handle, &common.layer)
-                || crate::scene::annotative::annotative_offscale_for(
+            // First: most fills of a drawing with references sit in blocks.
+            self.belongs_to_visible_block(handle, common.owner_handle, block)
+                && !self.display_entity_invisible(common)
+                && !self.entity_temporarily_hidden(handle)
+                && !self.entity_layer_hidden(handle, &common.layer)
+                && !self.entity_interaction_layer_frozen(handle, &common.layer)
+                && !crate::scene::annotative::annotative_offscale_for(
                     &self.session.document,
                     common,
                     scale,
                     all_visible,
                 )
-            {
-                return false;
-            }
-            self.belongs_to_visible_block(handle, common.owner_handle, block)
         }
     }
 
@@ -12753,7 +12756,6 @@ impl Scene {
         }) {
             return HashMap::default();
         }
-        let mut out: HashMap<Handle, Vec<HatchModel>> = HashMap::default();
         // Skip block subtrees that contain no hatch at all. The presence test
         // is memoised across instances.
         let mut hatch_memo: std::collections::HashMap<String, bool> =
@@ -12794,7 +12796,13 @@ impl Scene {
                         render_graph::layer_hides_entity(&self.session.document, host, layer)
                     }))
         };
+        let mut hosts = Vec::new();
         for entity in entities {
+            // Most objects of a drawing with references sit in their blocks.
+            let owner = entity.common().owner_handle;
+            if !owner.is_null() && !interaction_block.is_null() && owner != interaction_block {
+                continue;
+            }
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 &self.session.document,
                 entity,
@@ -12837,49 +12845,76 @@ impl Scene {
             {
                 continue;
             }
-            for block_use in block_uses {
-                graph.walk_block_use(
-                    &block_use,
-                    common.handle,
-                    |_, _| true,
-                    |entity, context| {
-                        let EntityType::Hatch(source) = entity else {
-                            return;
-                        };
-                        let layer = context.effective_layer(&source.common.layer);
-                        if self.entity_layer_hidden(common.handle, &layer) {
-                            return;
-                        }
-                        let mut placed = EntityType::Hatch(source.clone());
-                        crate::entities::transform::place_entity(&mut placed, &context.transform);
-                        let EntityType::Hatch(hatch) = placed else {
-                            return;
-                        };
-                        let color = crate::scene::view::render::adapt_to_bg(
-                            context.style_for(&self.session.document, entity).0,
-                            self.current_bg(),
-                        );
-                        let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
-                            return;
-                        };
-                        model.effective_layer = Some(Arc::from(layer));
-                        for clip in &context.clips {
-                            let clipped = pick::xclip::clip_hatch_boundary(
-                                &model.boundary,
-                                model.world_origin,
-                                clip,
-                            );
-                            if clipped.is_empty() {
+            let revealed = self.session.is_revealed(common.handle);
+            hosts.push((common.handle, revealed, block_uses));
+        }
+        let document = &self.session.document;
+        let layer_walk = self.interaction_layer_walk();
+        let bg = self.current_bg();
+        // Only members that place a block ask for the lock.
+        let hatch_memo = std::sync::Mutex::new(hatch_memo);
+        let holds_hatch = |member: &EntityType| {
+            render_graph::entity_render_block_uses(document, member, 1.0).iter().any(|block_use| {
+                block_use.active
+                    && hatch_memo.lock().is_ok_and(|mut memo| {
+                        render_graph::block_contains_hatch(document, &block_use.insert.block_name, &mut memo)
+                    })
+            })
+        };
+        // One reference can place a whole site plan, and the first hover in
+        // a viewport waits for all of them (#5862).
+        use crate::par::prelude::*;
+        let placed: Vec<(Handle, Vec<HatchModel>)> = hosts
+            .par_iter()
+            .map(|(handle, revealed, block_uses)| {
+                let mut fills = Vec::new();
+                for block_use in block_uses {
+                    graph.walk_block_use(
+                        block_use,
+                        *handle,
+                        |entity, _| {
+                            matches!(entity, EntityType::Hatch(_)) || holds_hatch(entity)
+                        },
+                        |entity, context| {
+                            let EntityType::Hatch(source) = entity else {
+                                return;
+                            };
+                            let layer = context.effective_layer(&source.common.layer);
+                            if !revealed && layer_hidden_in(document, layer_walk, &layer) {
                                 return;
                             }
-                            model.boundary = Arc::new(clipped);
-                        }
-                        out.entry(common.handle).or_default().push(model);
-                    },
-                );
-            }
-        }
-        out
+                            let mut placed = EntityType::Hatch(source.clone());
+                            crate::entities::transform::place_entity(&mut placed, &context.transform);
+                            let EntityType::Hatch(hatch) = placed else {
+                                return;
+                            };
+                            let color = crate::scene::view::render::adapt_to_bg(
+                                context.style_for(document, entity).0,
+                                bg,
+                            );
+                            let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
+                                return;
+                            };
+                            model.effective_layer = Some(Arc::from(layer));
+                            for clip in &context.clips {
+                                let clipped = pick::xclip::clip_hatch_boundary(
+                                    &model.boundary,
+                                    model.world_origin,
+                                    clip,
+                                );
+                                if clipped.is_empty() {
+                                    return;
+                                }
+                                model.boundary = Arc::new(clipped);
+                            }
+                            fills.push(model);
+                        },
+                    );
+                }
+                (*handle, fills)
+            })
+            .collect();
+        placed.into_iter().filter(|(_, fills)| !fills.is_empty()).collect()
     }
 
     /// Wires that should participate in hit-testing, snapping, and selection.
@@ -14223,29 +14258,34 @@ impl Scene {
             }
         }
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let mut entries: Vec<(u64, [f64; 6])> = Vec::new();
+        use crate::par::prelude::*;
+        let boxed = |(handle, hatch): (Handle, &HatchModel)| {
+            hatch_interaction_aabb(hatch).map(|[min_x, min_y, max_x, max_y]| {
+                (handle.value(), [min_x, min_y, 0.0, max_x, max_y, 0.0])
+            })
+        };
         let interactive = self.hatch_interaction_filter();
         // A fill on the sheet is picked where the sheet draws it.
         let drawn = self.sheet_drawn_hatch_model();
-        for (&handle, hatch) in &self.models.hatches {
-            if !interactive(handle) {
-                continue;
-            }
-            let on_sheet = drawn(handle, hatch);
-            if let Some([min_x, min_y, max_x, max_y]) =
-                hatch_interaction_aabb(on_sheet.as_ref().unwrap_or(hatch))
-            {
-                entries.push((handle.value(), [min_x, min_y, 0.0, max_x, max_y, 0.0]));
-            }
-        }
+        let direct: Vec<(Handle, std::borrow::Cow<'_, HatchModel>)> = self
+            .models
+            .hatches
+            .iter()
+            .filter(|(&handle, _)| interactive(handle))
+            .map(|(&handle, hatch)| {
+                let on_sheet = drawn(handle, hatch).map(std::borrow::Cow::Owned);
+                (handle, on_sheet.unwrap_or(std::borrow::Cow::Borrowed(hatch)))
+            })
+            .collect();
+        let mut entries: Vec<(u64, [f64; 6])> =
+            direct.par_iter().filter_map(|(handle, hatch)| boxed((*handle, hatch))).collect();
         let direct_ms = crate::perf::elapsed_ms(rebuild_started);
-        for (&handle, hatches) in self.insert_hatches_for_click().iter() {
-            for hatch in hatches {
-                if let Some([min_x, min_y, max_x, max_y]) = hatch_interaction_aabb(hatch) {
-                    entries.push((handle.value(), [min_x, min_y, 0.0, max_x, max_y, 0.0]));
-                }
-            }
-        }
+        let placed = self.insert_hatches_for_click();
+        let placed: Vec<(Handle, &HatchModel)> = placed
+            .iter()
+            .flat_map(|(&handle, hatches)| hatches.iter().map(move |hatch| (handle, hatch)))
+            .collect();
+        entries.extend(placed.par_iter().filter_map(|&fill| boxed(fill)).collect::<Vec<_>>());
         let inserts_ms = crate::perf::elapsed_ms(rebuild_started);
         let index =
             Arc::new(crate::scene::pick::interaction_index::InteractionHandleIndex::build(entries));

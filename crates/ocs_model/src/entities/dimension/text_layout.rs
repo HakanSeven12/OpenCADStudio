@@ -737,6 +737,9 @@ pub fn dimension_text_width(
     })
 }
 
+/// The code a dimension's label opens with.
+pub(super) const LABEL_ALIGNMENT: &str = "\\A1;";
+
 pub fn dimension_text_entity(
     dim: &Dimension,
     text_height: f64,
@@ -773,6 +776,12 @@ pub fn dimension_text_entity(
             false => value,
         };
         value.replace('\\', "\\\\")
+    };
+    // Letters go by the middle of their line, as in the blocks of other
+    // programs: without the code the label sits a trace lower (#6070).
+    let value = match value.starts_with("\\A") {
+        true => value,
+        false => format!("{LABEL_ALIGNMENT}{value}"),
     };
     use document::entities::dimension::AttachmentPointType as DA;
     use document::entities::AttachmentPoint as MA;

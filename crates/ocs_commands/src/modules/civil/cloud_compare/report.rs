@@ -1,11 +1,14 @@
 //! The report of a comparison, as text and as CSV with the same tables. In
 //! English, as the conformance reports are.
 
+use std::collections::BTreeMap;
+
 use ocs_cloud_align::compare::{Way, Why};
 use ocs_survey::conform::{csv, text, Align, Column, Report};
 
-use super::legend::{share, side_text, way_text};
+use super::legend::{classes_text, share, side_text, way_text};
 use super::run::{Distances, Extreme, Outcome, Painted};
+use super::settings::{class_text, usual_name};
 
 /// What the head of the report says beside the numbers.
 #[derive(Clone, Debug, Default)]
@@ -14,6 +17,8 @@ pub struct Header {
     pub drawing: String,
     /// The surface or the cloud changed after the comparison.
     pub outdated: bool,
+    /// The user's names of classes.
+    pub names: BTreeMap<u8, String>,
 }
 
 pub fn why_text(why: Why) -> &'static str {
@@ -41,6 +46,15 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
     say("Drawing", head.drawing.clone());
     say("Point cloud", outcome.view.name.clone());
     say("Surface", d.surface.clone());
+    let compared = match (outcome.classes.is_empty(), &outcome.only) {
+        (true, None) => "all: the cloud has no classes, so cars and plants are in it".to_string(),
+        (true, Some(only)) => {
+            let only: Vec<String> = only.iter().map(|c| class_text(*c, &head.names)).collect();
+            format!("all: {} was chosen, but the cloud has no classes", only.join(", "))
+        }
+        _ => classes_text(outcome, &head.names).unwrap_or_else(|| "all".to_string()),
+    };
+    say("Classes compared", compared);
     say("Measured", way_text(o.way).to_string());
     say("Greatest distance", format!("{} m", plain(o.most)));
     say("Tolerance", format!("{} above, {} below, in {unit}", painted.text(painted.request.tolerance_down), painted.text(-painted.request.tolerance_up)));
@@ -63,6 +77,9 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
         rows.push(vec![name.to_string(), value, unit.to_string(), e, n, h]);
     };
     row("Points read", outcome.points.to_string(), "", None);
+    if outcome.left_out() > 0 {
+        row("Points left out by class", outcome.left_out().to_string(), "", None);
+    }
     let measured = d.numbers.map_or(0, |n| n.count);
     row("Points measured", measured.to_string(), "", None);
     if let Some(n) = &d.numbers {
@@ -101,7 +118,14 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
     }
 }
 
-fn classes(d: &Distances, painted: &Painted) -> Report {
+fn by_class(outcome: &Outcome, names: &BTreeMap<u8, String>) -> Report {
+    let name = |class: u8| names.get(&class).cloned().or(usual_name(class).map(String::from)).unwrap_or_default();
+    let rows = outcome.classes.iter().map(|c| vec![c.class.to_string(), name(c.class), if c.used { "yes" } else { "no" }.to_string(), c.points.to_string()]);
+    let columns = [("Class", Align::Right), ("Name", Align::Left), ("Compared", Align::Left), ("Points", Align::Right)];
+    Report { title: "Classes".into(), columns: columns.map(|(name, align)| Column::new(name, align)).to_vec(), rows: rows.collect(), ..Default::default() }
+}
+
+fn colours(d: &Distances, painted: &Painted) -> Report {
     let measured = d.numbers.map_or(0, |n| n.count);
     let rows = painted.rows().into_iter().map(|r| {
         let points = r.count.map_or(String::new(), |n| n.to_string());
@@ -131,7 +155,10 @@ fn left_out(d: &Distances) -> Report {
 
 /// The report as text, and its tables as CSV under each other.
 pub fn write(outcome: &Outcome, distances: &Distances, painted: &Painted, head: &Header) -> (String, String) {
-    let mut parts = vec![summary(outcome, distances, painted, head), classes(distances, painted)];
+    let mut parts = vec![summary(outcome, distances, painted, head), colours(distances, painted)];
+    if !outcome.classes.is_empty() {
+        parts.push(by_class(outcome, &head.names));
+    }
     if distances.left.iter().any(|n| *n > 0) {
         parts.push(left_out(distances));
     }

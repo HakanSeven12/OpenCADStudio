@@ -42,7 +42,8 @@ impl CloudCompare {
     pub fn changed(&self) -> bool {
         let Some(work) = &self.work else { return false };
         let same = |d: &Distances| work.surface.as_ref() == Some(&d.surface) && self.typed.measuring() == Ok(d.options) && self.typed.colours().is_ok();
-        work.distances().is_some_and(|d| !same(d))
+        let classes = |o: &Outcome| o.only == self.typed.classes;
+        work.distances().is_some_and(|d| !same(d)) || work.outcome.as_ref().is_some_and(|o| o.distances.is_some() && !classes(o))
     }
 }
 
@@ -81,7 +82,12 @@ pub struct Work {
     /// The state of the drawing when the marks were looked at last, and
     /// whether they had changed.
     pub looked: std::cell::Cell<Option<(u64, bool)>>,
+    /// How many points each class has, for a set of classes by its number.
+    pub counted: std::cell::RefCell<Option<(u64, Classes)>>,
 }
+
+/// Classes with how many points each has.
+pub type Classes = Arc<Vec<(u8, usize)>>;
 
 impl Work {
     pub fn new(tab: u64, generation: u64, metres: f64) -> Self {
@@ -98,6 +104,7 @@ impl Work {
             painted: None,
             said: None,
             looked: Default::default(),
+            counted: Default::default(),
         }
     }
 
@@ -126,6 +133,11 @@ impl Work {
 pub enum CloudCompareMsg {
     Cloud(Handle),
     Surface(String),
+    /// Compare the points of a class, or leave them out.
+    Class(u8),
+    EveryClass,
+    NoClass,
+    ClassName(u8, String),
     Scanner,
     Way(Way),
     Facing,
@@ -158,6 +170,9 @@ fn msg(m: CloudCompareMsg) -> Message {
 pub struct Seen {
     pub clouds: Vec<super::cloud_align::Listed>,
     pub surfaces: Vec<String>,
+    /// The classes of the cloud chosen, empty when it has none; None while its
+    /// file is not read.
+    pub classes: Option<Classes>,
     /// It is known where the scanner of the cloud chosen stood.
     pub scanner_known: bool,
     /// The cloud or the surface changed after the comparison.
@@ -199,6 +214,44 @@ fn what_view<'a>(work: &Work, seen: &Seen) -> Element<'a, Message> {
     let scanner = if seen.scanner_known { crate::tr!("cloud-compare", "scanner-known") } else { crate::tr!("cloud-compare", "scanner-unknown") };
     let pick = kit::text_button(crate::tr!("cloud-compare", "pick-scanner"), work.cloud.map(|_| msg(CloudCompareMsg::Scanner)), false);
     list.push(line(vec![container(small(scanner)).width(Fill).into(), pick])).into()
+}
+
+/// The classes the cloud has, each with a tick and its points.
+fn classes_view<'a>(typed: &'a Typed, seen: &Seen) -> Element<'a, Message> {
+    let mut list = column![kit::form::section(crate::tr!("cloud-compare", "classes"))].spacing(4);
+    let Some(classes) = &seen.classes else {
+        return list.push(small(crate::tr!("cloud-compare", "classes-unread"))).into();
+    };
+    if classes.is_empty() {
+        list = list.push(small(crate::tr!("cloud-compare", "no-classes")));
+        if typed.classes.is_some() {
+            list = list.push(kit::form::hint(crate::tr!("cloud-compare", "classes-gone"), true));
+            list = list.push(line(vec![button(crate::tr!("cloud-compare", "every-class"), CloudCompareMsg::EveryClass, false)]));
+        }
+        return list.into();
+    }
+    for (class, points) in classes.iter().copied() {
+        let on = typed.classes.as_ref().is_none_or(|only| only.contains(&class));
+        let tick = move |name: String| container(kit::form::check(name, on, Some(msg(CloudCompareMsg::Class(class)))));
+        let colour = crate::scene::model::point_cloud::classes::color(class);
+        let mut row = vec![];
+        match words::usual_class(class) {
+            Some(name) => row.push(tick(format!("{class}  {name}")).width(Fill).into()),
+            None => {
+                // a class of the user's own can have a name
+                let name = typed.names.get(&class).map_or("", String::as_str);
+                let input = text_input(&crate::tr!("cloud-compare", "class-name"), name).on_input(move |v| msg(CloudCompareMsg::ClassName(class, v)));
+                row.push(tick(class.to_string()).width(80).into());
+                row.push(input.padding([2, 6]).size(TEXT).width(Fill).into());
+            }
+        }
+        row.extend([small(words::count(points)), swatch(colour)]);
+        list = list.push(line(row));
+    }
+    let all = button(crate::tr!("cloud-compare", "every-class"), CloudCompareMsg::EveryClass, false);
+    let none = button(crate::tr!("cloud-compare", "no-class"), CloudCompareMsg::NoClass, false);
+    list = list.push(line(vec![all, none]));
+    list.push(small(crate::tr!("cloud-compare", "classes-hint"))).into()
 }
 
 fn way_view<'a>(typed: &Typed) -> Element<'a, Message> {
@@ -290,10 +343,17 @@ fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool
                 }
             }
         }
-        if d.left.iter().any(|n| *n > 0) {
+        if d.left.iter().any(|n| *n > 0) || outcome.left_out() > 0 {
             body.push(line(vec![swatch(NOT_MEASURED), label(crate::tr!("cloud-compare", "left"))]));
             body.extend(left_view(&d.left));
         }
+    }
+    if outcome.left_out() > 0 {
+        body.push(small(crate::tr!("cloud-compare", "left-class", count = words::count(outcome.left_out()))));
+    }
+    if outcome.classes.is_empty() {
+        let said = if outcome.only.is_some() { crate::tr!("cloud-compare", "classes-gone") } else { crate::tr!("cloud-compare", "no-classes") };
+        body.push(small(said));
     }
     if let Some(n) = &outcome.normals {
         body.push(label(crate::tr!("cloud-compare", "normals-found", count = words::count(n.good), thick = words::plain(n.thickness * 100.0, 1))));
@@ -358,6 +418,7 @@ pub fn view<'a>(pallet: &'a CloudCompare, tab: u64, seen: &Seen, width: f32, chr
     let ready = work.running.is_none() && work.cloud.is_some();
     let body = column![
         part(crate::tr!("cloud-compare", "step-what"), what_view(work, seen)),
+        container(classes_view(&pallet.typed, seen)).padding([4, 8]),
         part(crate::tr!("cloud-compare", "step-way"), way_view(&pallet.typed)),
         container(normals_view(pallet, ready)).padding([4, 8]),
         part(crate::tr!("cloud-compare", "step-colours"), colours_view(&pallet.typed)),

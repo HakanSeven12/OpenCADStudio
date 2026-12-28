@@ -30,7 +30,7 @@ use crate::scene::ChangeKind;
 use crate::ui::dock::{DockMsg, PanelId};
 use crate::ui::messages::RenderMenuMsg;
 use crate::ui::window::cloud_align::listed;
-use crate::ui::window::cloud_compare::{words, CloudCompareMsg, Running, Seen, Slot, Work};
+use crate::ui::window::cloud_compare::{words, Classes, CloudCompareMsg, Running, Seen, Slot, Work};
 
 fn surface_named(document: &Document, name: &str) -> Option<Handle> {
     super::surfaces::surfaces(document).into_iter().find(|(n, _)| n == name).map(|(_, h)| Handle::new(h))
@@ -50,13 +50,15 @@ fn view_of(document: &Document, handle: Handle) -> Option<CloudView> {
 }
 
 /// What the answer hangs on: the cloud's file, its place and what it shows,
-/// and the triangles of the surface. Its colouring is not in it.
-fn marks_of(document: &Document, work: &Work, surface: Option<&str>) -> String {
+/// the classes found for it when some were chosen (`by_class`), and the
+/// triangles of the surface. Its colouring is not in it.
+fn marks_of(document: &Document, work: &Work, surface: Option<&str>, by_class: bool) -> String {
     let of_cloud = work.cloud.and_then(|handle| {
         let (data, view) = (cloud(document, handle)?, view_of(document, handle)?);
         let modified = std::fs::metadata(&view.source).and_then(|m| m.modified()).ok();
         let crops = data.show_cropping.then_some(&data.croppings);
-        Some(format!("{:?} {modified:?} {:?} {crops:?} {:?}", view.source, view.lie(), point_cloud::hidden(data)))
+        let classes = by_class.then(|| point_cloud::classes::found_generation(&view.source));
+        Some(format!("{:?} {modified:?} {:?} {crops:?} {:?} {classes:?}", view.source, view.lie(), point_cloud::hidden(data)))
     });
     let of_surface = surface.map(|name| {
         let tin = surface_named(document, name).and_then(|h| crate::entities::civil::engine_tin(document, h));
@@ -173,9 +175,26 @@ impl OpenCADStudio {
             }
         }
         let surface = outcome.distances.as_ref().map(|d| d.surface.as_str());
-        let changed = marks_of(&self.tabs[i].scene.session.document, work, surface) != work.marks;
+        let changed = marks_of(&self.tabs[i].scene.session.document, work, surface, outcome.only.is_some()) != work.marks;
         work.looked.set(Some((epoch, changed)));
         changed
+    }
+
+    /// The classes of the cloud chosen, counted once for every set of them.
+    fn cloud_compare_classes(&self, i: usize, work: &Work) -> Option<Classes> {
+        let document = &self.tabs[i].scene.session.document;
+        let source = point_cloud::resolve_source(document, cloud(document, work.cloud?)?)?;
+        let read = point_cloud::cached(&source)?;
+        let Some(classes) = point_cloud::classes::of(&source, &read) else { return Some(Classes::default()) };
+        let mut counted = work.counted.borrow_mut();
+        if let Some((_, counts)) = counted.as_ref().filter(|(generation, _)| *generation == classes.generation) {
+            return Some(Arc::clone(counts));
+        }
+        let mut counts = [0usize; 256];
+        classes.values.iter().for_each(|c| counts[usize::from(*c)] += 1);
+        let counts: Classes = Arc::new((0..=u8::MAX).zip(counts).filter(|(_, n)| *n > 0).collect());
+        *counted = Some((classes.generation, Arc::clone(&counts)));
+        Some(counts)
     }
 
     /// What the pallet shows of the drawing.
@@ -188,6 +207,7 @@ impl OpenCADStudio {
         Seen {
             clouds: listed(document),
             surfaces,
+            classes: work.and_then(|work| self.cloud_compare_classes(i, work)),
             scanner_known: work.is_some_and(|work| scanner(document, work).is_some()),
             outdated: work.is_some_and(|work| self.cloud_compare_outdated(i, work)),
             without_points: self.tabs[i].render_mode == ViewportRenderMode::Wireframe2D,
@@ -234,8 +254,8 @@ impl OpenCADStudio {
             return Task::none();
         };
         let surface = work.surface.as_deref().filter(|_| !normals_alone);
-        let marks = marks_of(document, work, surface);
-        let job = Job { view, scanner: scanner(document, work), task, metres: work.metres };
+        let marks = marks_of(document, work, surface, pallet.typed.classes.is_some());
+        let job = Job { view, scanner: scanner(document, work), task, only: pallet.typed.classes.clone(), metres: work.metres };
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (progress, answer) = (Arc::new(Progress::default()), Slot::default());
@@ -266,8 +286,9 @@ impl OpenCADStudio {
             _ => None,
         };
         let surface = of_distances(&answer);
+        let by_class = matches!(&answer, Some(Answer::Done(o)) if o.only.is_some());
         let done = matches!(answer, Some(Answer::Done(_)));
-        let same = !done || marks_of(&self.tabs[i].scene.session.document, work, surface.as_deref()) == work.marks;
+        let same = !done || marks_of(&self.tabs[i].scene.session.document, work, surface.as_deref(), by_class) == work.marks;
         let Some(work) = self.palettes.cloud_compare.work.as_mut() else { return };
         work.running = None;
         work.looked.set(None);
@@ -276,6 +297,7 @@ impl OpenCADStudio {
             None => return work.forget_answer(Some(crate::tr!("cloud-align", "cancelled"))),
             Some(Answer::Unread) => return work.forget_answer(Some(crate::tr!("cloud-compare", "unread"))),
             Some(Answer::Empty) => return work.forget_answer(Some(crate::tr!("cloud-compare", "empty-cloud"))),
+            Some(Answer::NoneOfClass) => return work.forget_answer(Some(crate::tr!("cloud-compare", "none-of-class"))),
             Some(Answer::NoSurface) => return work.forget_answer(Some(crate::tr!("cloud-compare", "empty-surface"))),
             Some(Answer::Done(outcome)) => outcome,
         };
@@ -353,7 +375,7 @@ impl OpenCADStudio {
         let corners = document::entities::point_cloud_ex_corners(data);
         let right = corners.iter().map(|c| c.x).fold(f64::MIN, f64::max);
         let top = corners.iter().map(|c| c.y).fold(f64::MIN, f64::max);
-        let mut entities = legend::draw(&outcome.view.name, distances, painted, [right + height * 2.0, top], height);
+        let mut entities = legend::draw(outcome, painted, &pallet.typed.names, [right + height * 2.0, top], height);
         entities.iter_mut().for_each(|e| e.common_mut().layer = LAYER_LEGEND.to_string());
         let mut align = CloudAlign::of(document.get_entity(handle).map(EntityType::common).unwrap_or(&Default::default()));
         let picked = work.scanners.get(&handle).copied();
@@ -408,7 +430,7 @@ impl OpenCADStudio {
         let Some(distances) = &outcome.distances else { return };
         let current = self.tabs[i].current_path.as_deref().and_then(Path::file_name);
         let drawing = current.map_or_else(|| self.tabs[i].tab_title.clone(), |n| n.to_string_lossy().into_owned());
-        let head = Header { date: today(), drawing, outdated: self.cloud_compare_outdated(i, work) };
+        let head = Header { date: today(), drawing, outdated: self.cloud_compare_outdated(i, work), names: self.palettes.cloud_compare.typed.names.clone() };
         let (text, table) = write_report(outcome, distances, painted, &head);
         let csv = file.with_extension("csv");
         let file = if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { file.with_extension("txt") } else { file.to_path_buf() };
@@ -436,9 +458,17 @@ impl OpenCADStudio {
             _ => {}
         }
         let tab = self.tabs[i].id;
+        let present = match (&message, &self.palettes.cloud_compare.work) {
+            (M::Class(_), Some(work)) if work.tab == tab => self.cloud_compare_classes(i, work).unwrap_or_default(),
+            _ => Classes::default(),
+        };
         let pallet = &mut self.palettes.cloud_compare;
         let Some(work) = pallet.work.as_mut().filter(|work| work.tab == tab) else { return Task::none() };
         match message {
+            M::Class(class) => pallet.typed.tick(class, &present.iter().map(|c| c.0).collect::<Vec<_>>()),
+            M::EveryClass => pallet.typed.classes = None,
+            M::NoClass => pallet.typed.classes = Some(Default::default()),
+            M::ClassName(class, name) => pallet.typed.name(class, &name),
             M::Compare => return self.cloud_compare_run(i, false),
             M::FindNormals => return self.cloud_compare_run(i, true),
             M::Cloud(handle) => self.cloud_compare_choose(i, handle),

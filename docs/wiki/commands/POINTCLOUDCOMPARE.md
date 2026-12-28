@@ -6,12 +6,24 @@ related: CUTFILLMAP, POINTCLOUDALIGN, POINTCLOUDSTYLIZE, SURFACEFROMPOINTCLOUD
 ## Usage
 1. Run the command. The Compare Cloud with Surface window opens beside the drawing, which stays usable.
 2. Choose the point cloud and the surface.
-3. Choose how to measure, and type the **Greatest distance**.
-4. Press **Compare**. It works in the background, and **Cancel** stops it.
-5. Set the tolerance and the limits of the colours. The points take the new colours at once.
-6. **Save report…** writes the numbers as text and as CSV. **Keep in drawing** draws the legend beside the cloud and keeps the settings on it, as one undo step.
+3. Untick the classes that are not to be compared, if the cloud has classes.
+4. Choose how to measure, and type the **Greatest distance**.
+5. Press **Compare**. It works in the background, and **Cancel** stops it.
+6. Set the tolerance and the limits of the colours. The points take the new colours at once.
+7. **Save report…** writes the numbers as text and as CSV. **Keep in drawing** draws the legend beside the cloud and keeps the settings on it, as one undo step.
 
 Red is where the cloud is above the surface, blue where it is below, and the legend says so in words. The file of the point cloud is never changed.
+
+## Classes to compare
+The window lists the classes the cloud has, each with its points and its colour. All are ticked at first.
+
+- Any class counts, 0 to 255. Those from 64 up are yours to use, for a lining or a slab for example: type a name beside the number, and the report and the legend say it. The names and the ticks are kept on the cloud with the other settings.
+- A class comes from the file of the cloud, or from [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command). To set your own by hand, select the cloud and closed outlines, and type for example `POINTCLOUDCLASSIFY SET=70`.
+- Points of a class left out turn grey, so it shows what was left out and where. They are counted on their own, and they are not used for the normals or for the mean either.
+- Once you tick a choice, a class that comes later is not in it.
+- A cloud without classes is compared whole, with the cars and plants in it. The window and the report say so.
+
+Classes found or set in the program last until it closes. Classes in the file of the cloud stay.
 
 ## How to measure
 | Way | What it does |
@@ -45,9 +57,8 @@ They are grey, and the window and the report count them by their reason: cropped
 
 ## Notes
 - The cloud is measured where it is placed, at its scale.
-- When the cloud or the surface is changed afterwards, the window and the report say that the comparison is out of date. A cloud that was moved shows its own colours again.
+- When the cloud or the surface is changed afterwards, the window and the report say that the comparison is out of date. So they do when classes were chosen and the points got other classes. A cloud that was moved shows its own colours again.
 - The colours are not saved. After the drawing is opened again, run the command and press **Compare**: the settings are on the cloud.
 - The colours belong to the file of the cloud and its place. Another open drawing with the same cloud at the same place shows them too.
 - **Own colours** shows the cloud as before. So does choosing another colouring with [`POINTCLOUDSTYLIZE`](POINTCLOUDSTYLIZE-Command).
 - In the visual style Wireframe 2D no point cloud is shown. The window says so, and **Show points** turns the view to Wireframe 3D.
-- A DXF holds no surfaces. The legend and the settings are kept in it, and there is nothing to compare with.

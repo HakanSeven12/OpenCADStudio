@@ -17,7 +17,7 @@ use crate::modules::civil::cloud_align::run::Progress;
 use crate::modules::civil::cloud_align::test_scans::file;
 use crate::modules::civil::cutfill::bands::Side;
 use crate::modules::civil::cutfill_map::Scheme;
-use crate::scene::model::point_cloud::CloudView;
+use crate::scene::model::point_cloud::{self, CloudView};
 
 const AT: DVec3 = DVec3::new(500_000.0, 6_900_000.0, 0.0);
 
@@ -52,9 +52,13 @@ fn typed() -> Typed {
     t
 }
 
-fn done(view: CloudView, typed: &Typed) -> Outcome {
+fn answer(view: CloudView, typed: &Typed) -> Option<Answer> {
     let task = Task::Distances { surface: "Batter".into(), tin: batter(), options: typed.measuring().expect("settings") };
-    match run(&Job { view, scanner: None, task, metres: 1.0 }, &Progress::default()) {
+    run(&Job { view, scanner: None, task, only: typed.classes.clone(), metres: 1.0 }, &Progress::default())
+}
+
+fn done(view: CloudView, typed: &Typed) -> Outcome {
+    match answer(view, typed) {
         Some(Answer::Done(o)) => *o,
         other => panic!("{other:?}"),
     }
@@ -99,7 +103,7 @@ fn a_batter_is_measured_coloured_and_reported() {
     let other = Painted::of(d, swapped.colours().expect("colours")).expect("bands");
     assert_eq!(other.rows()[0].colour, rows[5].colour);
 
-    let head = Header { date: "28/12/2026".into(), drawing: "site.dwg".into(), outdated: false };
+    let head = Header { date: "28/12/2026".into(), drawing: "site.dwg".into(), outdated: false, ..Default::default() };
     let (text, table) = write(&o, d, &p, &head);
     for said in ["square to the surface", "Greatest distance", "6561", "Highest above", "+27", "outside the surface", "Share within the tolerance"] {
         assert!(text.contains(said), "{said}: {text}");
@@ -107,7 +111,7 @@ fn a_batter_is_measured_coloured_and_reported() {
     assert!(table.contains("# Colours\r\n") && table.contains("Surface,Batter") && table.contains("cloud above the surface"), "{table}");
     assert!(!text.contains("OUT OF DATE"));
     assert!(write(&o, d, &p, &Header { outdated: true, ..head }).0.contains("OUT OF DATE"));
-    let drawn = super::legend::draw("scan", d, &p, [0.0, 0.0], 1.0);
+    let drawn = super::legend::draw(&o, &p, &t.names, [0.0, 0.0], 1.0);
     let solids = drawn.iter().filter(|e| matches!(e, document::EntityType::Hatch(_))).count();
     assert_eq!(solids, 7);
 }
@@ -129,7 +133,7 @@ fn the_other_ways_and_the_normals_alone() {
     // the one far away and the one beside have no neighbours
     assert_eq!(d.left[Why::TooFew as usize], 2);
     let task = Task::Normals(t.normals().expect("normals"));
-    let Some(Answer::Done(o)) = run(&Job { view: lifted, scanner: Some(AT + DVec3::Z * 50.0), task, metres: 1.0 }, &Progress::default()) else { panic!("normals") };
+    let Some(Answer::Done(o)) = run(&Job { view: lifted, scanner: Some(AT + DVec3::Z * 50.0), task, only: None, metres: 1.0 }, &Progress::default()) else { panic!("normals") };
     let found = o.normals.expect("normals");
     assert_eq!((found.good, found.left[Why::TooFew as usize]), (6561, 2));
     assert_eq!(found.values[3000], [(-127.0 / 5f64.sqrt()).round() as i8, 0, (127.0 * square()).round() as i8]);
@@ -140,7 +144,7 @@ fn the_other_ways_and_the_normals_alone() {
 fn a_run_is_stopped_and_a_cloud_without_its_file_is_said() {
     let options = typed().measuring().expect("settings");
     let task = Task::Distances { surface: "Batter".into(), tin: batter(), options };
-    let job = Job { view: view("compare-stop", |_| 0.0), scanner: None, task, metres: 1.0 };
+    let job = Job { view: view("compare-stop", |_| 0.0), scanner: None, task, only: None, metres: 1.0 };
     let progress = Progress::default();
     progress.stop.store(true, Ordering::Relaxed);
     assert!(run(&job, &progress).is_none());
@@ -209,4 +213,111 @@ fn a_step_or_no_limits_colour_too() {
     assert_eq!(texts, ["> +50", "+25 .. +50", "+10 .. +25", "-20 .. +10", "-25 .. -20", "-50 .. -25", "< -50"]);
     t.set(Field::Step, "1".into());
     assert_eq!(Painted::of(&d, t.colours().expect("colours")).err(), Some(Wrong::SmallStep));
+}
+
+/// The user's own class: a lining sprayed on the batter.
+const LINING: u8 = 70;
+
+/// The lining 30 mm thick, and plants (class 5) up to 0.8 m high all over it.
+fn lined(tag: &str) -> CloudView {
+    let mut points = Vec::new();
+    for (i, j) in (0..=80).flat_map(|i| (0..=80).map(move |j| (i, j))) {
+        let (x, y) = (2.0 + f64::from(i) * 0.2, 2.0 + f64::from(j) * 0.2);
+        let on = AT + DVec3::new(x, y, 10.0 + x / 2.0);
+        points.push(on + DVec3::Z * 0.030);
+        points.push(on + DVec3::Z * (0.2 + 0.6 * f64::from((i * 7 + j * 13) % 11) / 10.0));
+    }
+    let view = CloudView::test_as_is("scan", &file(tag, &points));
+    let read = point_cloud::load(&view.source).expect("the cloud");
+    // the points do not keep the order of the file
+    let shown = view.shown(&read);
+    let high = |p: [f64; 3]| p[2] - (10.0 + (p[0] - AT.x) / 2.0);
+    let classes = (0..read.positions.len()).map(|i| if high(shown.at(i).expect("a point")) < 0.1 { LINING } else { 5 }).collect();
+    assert!(point_cloud::classes::set(&view.source, classes));
+    view
+}
+
+#[test]
+fn points_left_out_by_class_are_counted_and_help_no_normal() {
+    let view = lined("compare-classes");
+    let mut t = typed();
+    t.way = Way::AlongNormal;
+    t.set(Field::Radius, "1".into());
+    t.set(Field::Spacing, "0.2".into());
+    // all together: the plants spoil every patch
+    let all = done(view.clone(), &t);
+    let d = all.distances.as_ref().expect("distances");
+    assert!(d.left[Why::NotFlat as usize] > 12_000, "{:?}", d.left);
+    assert_eq!(all.left_out(), 0);
+
+    t.tick(5, &[5, LINING]);
+    t.name(LINING, "lining");
+    let o = done(view.clone(), &t);
+    let d = o.distances.as_ref().expect("distances");
+    let n = d.numbers.expect("numbers");
+    assert_eq!((n.count, o.left_out()), (6561, 6561));
+    assert_eq!(d.left, [0; Why::ALL.len()], "left out by class is no reason of the measuring");
+    assert!((n.mean - 0.030 * square()).abs() < 2e-4 && n.spread < 2e-4, "{n:?}");
+    assert_eq!(o.classes.iter().map(|c| (c.class, c.points, c.used)).collect::<Vec<_>>(), [(5, 6561, false), (LINING, 6561, true)]);
+
+    let p = Painted::of(d, t.colours().expect("colours")).expect("bands");
+    let (places, palette) = p.points(&d.values);
+    let grey = places.iter().filter(|c| palette[usize::from(**c)] == super::run::NOT_MEASURED).count();
+    assert_eq!(grey, 6561);
+    let head = Header { names: t.names.clone(), ..Default::default() };
+    let (text, table) = write(&o, d, &p, &head);
+    for said in ["70 lining", "Points left out by class", "high vegetation"] {
+        assert!(text.contains(said) && table.contains(said), "{said}: {text}");
+    }
+    assert!(table.contains("# Classes\r\n") && table.contains("70,lining,yes,6561") && table.contains("5,high vegetation,no,6561"), "{table}");
+    let drawn = super::legend::draw(&o, &p, &t.names, [0.0, 0.0], 1.0);
+    let texts: Vec<&str> = drawn.iter().filter_map(|e| if let document::EntityType::Text(t) = e { Some(t.value.as_str()) } else { None }).collect();
+    assert!(texts.contains(&"Classes: 70 lining") && texts.contains(&"left out by class"), "{texts:?}");
+
+    // the normals alone leave them out as well
+    let task = Task::Normals(t.normals().expect("normals"));
+    let Some(Answer::Done(o)) = run(&Job { view: view.clone(), scanner: None, task, only: t.classes.clone(), metres: 1.0 }, &Progress::default()) else { panic!("normals") };
+    assert_eq!((o.normals.as_ref().expect("normals").good, o.left_out()), (6561, 6561));
+
+    t.classes = Some([200].into());
+    assert!(matches!(answer(view, &t), Some(Answer::NoneOfClass)));
+}
+
+/// The choice of classes is no condition: without classes all is compared.
+#[test]
+fn a_cloud_without_classes_is_compared_whole() {
+    let mut t = typed();
+    for (only, said) in [(None, "cars and plants are in it"), (Some([LINING].into()), "70 was chosen, but the cloud has no classes")] {
+        t.classes = only;
+        let o = done(view("compare-no-classes", |_| 0.0), &t);
+        let d = o.distances.as_ref().expect("distances");
+        assert_eq!((d.numbers.expect("numbers").count, o.left_out(), o.classes.len()), (6561, 0, 0));
+        let p = Painted::of(d, t.colours().expect("colours")).expect("bands");
+        let text = write(&o, d, &p, &Header::default()).0;
+        assert!(text.contains(said), "{text}");
+    }
+}
+
+#[test]
+fn classes_are_ticked_and_named() {
+    let mut t = Typed::default();
+    let present = [2, 5, LINING];
+    t.tick(5, &present);
+    assert_eq!(t.classes, Some([2, LINING].into()));
+    // all of them again is no choice: a class that comes later is in
+    t.tick(5, &present);
+    assert_eq!(t.classes, None);
+    present.iter().for_each(|c| t.tick(*c, &present));
+    assert_eq!(t.classes, Some([].into()));
+    t.name(LINING, "lining\n=1");
+    t.name(71, " ");
+    assert_eq!(t.names, std::collections::BTreeMap::from([(LINING, "lining=1".to_string())]));
+    // written on a cloud and read again, none ticked included
+    for classes in [Some([].into()), Some((0..=255).collect()), None] {
+        t.classes = classes;
+        let mut doc = document::Document::new();
+        let handle = doc.add_entity(document::EntityType::Point(Default::default())).expect("an entity");
+        t.write("Batter", &mut doc, handle);
+        assert_eq!(Typed::read(&doc, handle), Some((t.clone(), "Batter".to_string())));
+    }
 }

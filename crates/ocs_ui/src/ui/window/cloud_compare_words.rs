@@ -22,6 +22,26 @@ pub fn count(n: usize) -> String {
     head.into_iter().chain(groups).collect::<Vec<_>>().join("\u{a0}")
 }
 
+/// The usual name of a LAS class; the others are the user's to name.
+pub fn usual_class(class: u8) -> Option<String> {
+    Some(match class {
+        0 => crate::tr!("cloud-compare", "class-0"),
+        1 => crate::tr!("cloud-compare", "class-1"),
+        2 => crate::tr!("cloud-compare", "class-2"),
+        3 => crate::tr!("cloud-compare", "class-3"),
+        4 => crate::tr!("cloud-compare", "class-4"),
+        5 => crate::tr!("cloud-compare", "class-5"),
+        6 => crate::tr!("cloud-compare", "class-6"),
+        7 => crate::tr!("cloud-compare", "class-7"),
+        9 => crate::tr!("cloud-compare", "class-9"),
+        10 => crate::tr!("cloud-compare", "class-10"),
+        11 => crate::tr!("cloud-compare", "class-11"),
+        17 => crate::tr!("cloud-compare", "class-17"),
+        18 => crate::tr!("cloud-compare", "class-18"),
+        _ => return None,
+    })
+}
+
 pub fn stage_text(stage: Stage) -> String {
     match stage {
         Stage::Reading => crate::tr!("cloud-compare", "stage-reading"),

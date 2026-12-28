@@ -1,12 +1,15 @@
 //! What the colours stand for: the rows the window, the report and the drawing
 //! share, and the legend in the drawing. In English, as the cut/fill map's.
 
+use std::collections::BTreeMap;
+
 use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge, Text};
 use document::types::{Color, Vector2, Vector3};
 use document::EntityType;
 use ocs_cloud_align::compare::Way;
 
-use super::run::{Distances, Painted, NOT_MEASURED};
+use super::run::{Outcome, Painted, NOT_MEASURED};
+use super::settings::class_text;
 use crate::modules::civil::cutfill::bands::Side;
 use crate::modules::civil::cutfill::label_text::{label_text, unit_name};
 
@@ -94,8 +97,16 @@ pub fn way_text(way: Way) -> &'static str {
     }
 }
 
-/// The legend with its upper left corner at `at`.
-pub fn draw(cloud: &str, distances: &Distances, painted: &Painted, at: [f64; 2], height: f64) -> Vec<EntityType> {
+/// The classes that were compared, with their names; none when all were.
+pub fn classes_text(outcome: &Outcome, names: &BTreeMap<u8, String>) -> Option<String> {
+    let used = outcome.classes.iter().filter(|c| c.used).map(|c| class_text(c.class, names));
+    (outcome.left_out() > 0).then(|| used.collect::<Vec<_>>().join(", "))
+}
+
+/// The legend with its upper left corner at `at`; empty without distances.
+pub fn draw(outcome: &Outcome, painted: &Painted, names: &BTreeMap<u8, String>, at: [f64; 2], height: f64) -> Vec<EntityType> {
+    let Some(distances) = &outcome.distances else { return Vec::new() };
+    let cloud = &outcome.view.name;
     let mut out = Vec::new();
     let mut y = at[1];
     let write = |value: String, x: f64, y: f64| {
@@ -104,6 +115,9 @@ pub fn draw(cloud: &str, distances: &Distances, painted: &Painted, at: [f64; 2],
         EntityType::Text(text)
     };
     let mut lines = vec![format!("{cloud} - {}", distances.surface), format!("Distance in {}, {}", painted.unit(), way_text(distances.options.way))];
+    if let Some(classes) = classes_text(outcome, names) {
+        lines.push(format!("Classes: {classes}"));
+    }
     if let Some(n) = &distances.numbers {
         lines.push(format!("Mean {}, spread {}, {}% within the tolerance", painted.text(n.mean), painted.text(n.spread).trim_start_matches('+'), share(painted.sides()[1], n.count)));
     }
@@ -133,9 +147,13 @@ pub fn draw(cloud: &str, distances: &Distances, painted: &Painted, at: [f64; 2],
     for r in painted.rows() {
         row(r.colour, format!("{}  {}", r.text, side_text(r.side)));
     }
-    if distances.left.iter().sum::<usize>() > 0 {
-        row(NOT_MEASURED, "no distance".to_string());
-    }
+    let said = match (distances.left.iter().any(|n| *n > 0), outcome.left_out() > 0) {
+        (true, true) => "no distance, or left out by class",
+        (true, false) => "no distance",
+        (false, true) => "left out by class",
+        (false, false) => return out,
+    };
+    row(NOT_MEASURED, said.to_string());
     out
 }
 

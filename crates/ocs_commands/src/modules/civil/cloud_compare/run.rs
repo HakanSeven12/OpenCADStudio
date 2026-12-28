@@ -1,6 +1,7 @@
 //! One comparison on a worker: the points of the cloud, the faces of the
 //! surface, the distances and what they come to.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use document::classes::aec::civil::TinSurface;
@@ -31,6 +32,9 @@ pub struct Job {
     /// Where the scanner stood, in drawing units, when that is known.
     pub scanner: Option<DVec3>,
     pub task: Task,
+    /// The classes to use, all when none is chosen. A cloud without classes is
+    /// used whole.
+    pub only: Option<BTreeSet<u8>>,
     /// The length of a drawing unit.
     pub metres: f64,
 }
@@ -80,6 +84,14 @@ pub struct Distances {
     pub left: [usize; Why::ALL.len()],
 }
 
+/// The points a cloud shows of one class.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassCount {
+    pub class: u8,
+    pub points: usize,
+    pub used: bool,
+}
+
 /// What a run came to.
 #[derive(Clone, Debug)]
 pub struct Outcome {
@@ -89,6 +101,10 @@ pub struct Outcome {
     /// thinned out.
     pub points: usize,
     pub in_file: u64,
+    /// The classes asked for.
+    pub only: Option<BTreeSet<u8>>,
+    /// The classes of the points shown; empty for a cloud without classes.
+    pub classes: Vec<ClassCount>,
     pub distances: Option<Distances>,
     pub normals: Option<NormalsFound>,
 }
@@ -100,8 +116,33 @@ pub enum Answer {
     Unread,
     /// The cloud shows no points.
     Empty,
+    /// No point shown has a class that was chosen.
+    NoneOfClass,
     /// The surface has no triangles.
     NoSurface,
+}
+
+impl Outcome {
+    /// The points shown that were left out by their class.
+    pub fn left_out(&self) -> usize {
+        self.classes.iter().filter(|c| !c.used).map(|c| c.points).sum()
+    }
+}
+
+/// How many points `shown` says of each class.
+fn class_counts(values: &[u8], shown: impl Fn(usize) -> bool + Sync, only: Option<&BTreeSet<u8>>) -> Vec<ClassCount> {
+    let of = |(k, share): (usize, &[u8])| {
+        let mut counts = [0usize; 256];
+        share.iter().enumerate().filter(|(i, _)| shown(k * SHARE + i)).for_each(|(_, c)| counts[usize::from(*c)] += 1);
+        counts
+    };
+    let add = |mut a: [usize; 256], b: [usize; 256]| {
+        a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+        a
+    };
+    let counts = values.par_chunks(SHARE).enumerate().map(of).reduce(|| [0; 256], add);
+    let some = (0..=u8::MAX).zip(counts).filter(|(_, points)| *points > 0);
+    some.map(|(class, points)| ClassCount { class, points, used: only.is_none_or(|only| only.contains(&class)) }).collect()
 }
 
 /// How many points one thread takes at a time.
@@ -192,13 +233,19 @@ pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
         }
         let shown = job.view.shown(&file);
         let points = file.positions.len();
-        let point = |i: usize| shown.at(i).map(|p| vec3(DVec3::from(p) * job.metres));
+        let found = point_cloud::classes::of(&job.view.source, &file).map(|c| c.values);
+        // A point left out by its class is as good as not there: it helps no
+        // normal and no mean either.
+        let left_out = |i: usize| found.as_ref().zip(job.only.as_ref()).is_some_and(|(of, only)| !only.contains(&of[i]));
+        let point = |i: usize| (!left_out(i)).then(|| shown.at(i)).flatten().map(|p| vec3(DVec3::from(p) * job.metres));
         let scanner = job.scanner.map(|s| vec3(s * job.metres));
         let mut out = Outcome {
             view: job.view.clone(),
             scanner_known: scanner.is_some(),
             points,
             in_file: file.total.max(points as u64),
+            only: job.only.clone(),
+            classes: found.as_ref().map_or(Vec::new(), |of| class_counts(of, |i| shown.at(i).is_some(), job.only.as_ref())),
             distances: None,
             normals: None,
         };
@@ -221,13 +268,17 @@ pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
             }
         };
         out.normals = places.map(|places| normals_found(points, &point, &places));
-        let hidden = match (&out.distances, &out.normals) {
-            (Some(d), _) => d.left[Why::NotShown as usize],
-            (_, Some(n)) => n.left[Why::NotShown as usize],
-            _ => 0,
-        };
-        if hidden == points {
-            return Some(Answer::Empty);
+        // The measuring knows no classes: what it was not given is hidden, or
+        // left out by its class.
+        let by_class = out.left_out();
+        let hidden = out.distances.iter_mut().map(|d| &mut d.left).chain(out.normals.iter_mut().map(|n| &mut n.left));
+        let used = hidden.map(|left| {
+            let nothing = left[Why::NotShown as usize] == points;
+            left[Why::NotShown as usize] -= by_class;
+            !nothing
+        });
+        if !used.fold(true, |all, one| all && one) {
+            return Some(if by_class > 0 { Answer::NoneOfClass } else { Answer::Empty });
         }
         Some(Answer::Done(Box::new(out)))
     })

@@ -2,6 +2,8 @@
 //! that has no usual value starts empty and is asked for, and the others are
 //! shown with the value they start with.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use document::xdata::XDataValue;
 use document::{Document, Handle};
 pub use ocs_cloud_align::compare::Way;
@@ -112,6 +114,10 @@ pub struct Typed {
     /// Red and blue the other way round.
     pub swap: bool,
     pub millimetres: bool,
+    /// The classes compared; none chosen: all of them.
+    pub classes: Option<BTreeSet<u8>>,
+    /// The user's names of classes.
+    pub names: BTreeMap<u8, String>,
     fields: [String; Field::ALL.len()],
 }
 
@@ -132,12 +138,43 @@ impl Default for Typed {
             scheme: Scheme::RedBlue,
             swap: false,
             millimetres: true,
+            classes: None,
+            names: BTreeMap::new(),
             fields: Field::ALL.each_ref().map(start),
         }
     }
 }
 
 const WAYS: [(Way, &str); 3] = [(Way::Square, "SQUARE"), (Way::AlongNormal, "NORMAL"), (Way::Height, "HEIGHT")];
+
+/// The usual name of a LAS class.
+pub fn usual_name(class: u8) -> Option<&'static str> {
+    Some(match class {
+        0 => "never classified",
+        1 => "not classified",
+        2 => "ground",
+        3 => "low vegetation",
+        4 => "medium vegetation",
+        5 => "high vegetation",
+        6 => "building",
+        7 => "low noise",
+        9 => "water",
+        10 => "rail",
+        11 => "road surface",
+        17 => "bridge deck",
+        18 => "high noise",
+        _ => return None,
+    })
+}
+
+/// The number of a class with its name: the user's, else the usual one.
+pub fn class_text(class: u8, names: &BTreeMap<u8, String>) -> String {
+    let name = names.get(&class).map(String::as_str).or(usual_name(class));
+    name.map_or_else(|| class.to_string(), |name| format!("{class} {name}"))
+}
+
+/// The most letters of a class's name: 192 names fit on a cloud.
+const LONGEST_NAME: usize = 40;
 
 fn parts(text: &str) -> impl Iterator<Item = &str> {
     text.split([',', ' ', ';']).filter(|p| !p.is_empty())
@@ -158,6 +195,26 @@ impl Typed {
 
     pub fn set(&mut self, field: Field, value: String) {
         self.fields[field as usize] = value;
+    }
+
+    /// Takes a class in or leaves it out; `present` are those the cloud has.
+    /// With all of them in, a class that comes later is in too.
+    pub fn tick(&mut self, class: u8, present: &[u8]) {
+        let mut only = self.classes.take().unwrap_or_else(|| present.iter().copied().collect());
+        if !only.remove(&class) {
+            only.insert(class);
+        }
+        self.classes = (!present.iter().all(|c| only.contains(c))).then_some(only);
+    }
+
+    /// Names a class; an empty name takes it away.
+    pub fn name(&mut self, class: u8, name: &str) {
+        let name: String = name.chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
+        if name.trim().is_empty() {
+            self.names.remove(&class);
+        } else {
+            self.names.insert(class, name);
+        }
     }
 
     /// Changes the unit the distances are shown in; what is typed stays the
@@ -303,6 +360,12 @@ impl Typed {
             format!("MM={}", on(self.millimetres)),
         ];
         lines.extend(Field::ALL.iter().map(|f| format!("{}={}", f.key(), self.get(*f))));
+        // a line for each, as a string holds no more than 255 bytes
+        if let Some(only) = &self.classes {
+            lines.push("ONLY=".to_string());
+            lines.extend(only.iter().map(|c| format!("CLASS={c}")));
+        }
+        lines.extend(self.names.iter().map(|(c, name)| format!("NAME{c}={name}")));
         // a string of XDATA holds 255 bytes
         let fits = |mut s: String| {
             while s.len() > 255 {
@@ -329,8 +392,16 @@ impl Typed {
                 "COLORS" => typed.scheme = Scheme::ALL.into_iter().find(|s| s.keyword() == value).unwrap_or_default(),
                 "SWAP" => typed.swap = value == "1",
                 "MM" => typed.millimetres = value == "1",
+                "ONLY" => typed.classes = Some(BTreeSet::new()),
+                "CLASS" => {
+                    if let (Some(only), Ok(class)) = (&mut typed.classes, value.parse()) {
+                        only.insert(class);
+                    }
+                }
                 _ => {
-                    if let Some(field) = Field::ALL.into_iter().find(|f| f.key() == key) {
+                    if let Some(class) = key.strip_prefix("NAME").and_then(|c| c.parse().ok()) {
+                        typed.name(class, value);
+                    } else if let Some(field) = Field::ALL.into_iter().find(|f| f.key() == key) {
                         typed.set(field, value.to_string());
                     }
                 }

@@ -52,12 +52,16 @@ impl Site {
         }
         points.push(DVec3::new(E + 10.0, N + 10.0, 75.0));
         points.push(DVec3::new(E - 6.0, N + 10.0, 50.0));
-        let path = file(tag, &points);
+        Self::on(&file(tag, &points), held)
+    }
+
+    /// The cloud of a file, and the batter.
+    fn on(path: &std::path::Path, held: std::sync::MutexGuard<'static, ()>) -> Self {
         let mut app = new_app();
         let i = app.active_tab;
         app.tabs[i].scene.session.document.header.insertion_units = 6;
-        attach(&mut app, "-POINTCLOUDATTACH", &path);
-        crate::scene::model::point_cloud::load(&path);
+        attach(&mut app, "-POINTCLOUDATTACH", path);
+        crate::scene::model::point_cloud::load(path);
         surface(&mut app, "Batter", 0.0);
         run(&mut app, "POINTCLOUDCOMPARE");
         let mut site = Self { app, _held: held };
@@ -215,14 +219,6 @@ fn the_points_are_coloured_and_what_is_kept_is_one_undo_step() {
         // the window takes them up again, and compares as before
         run(&mut site.app, "POINTCLOUDCOMPARE");
         assert_eq!(site.app.palettes.cloud_compare.typed, kept.0, "{name}");
-        if name.ends_with(".dxf") {
-            // a DXF holds no surfaces: there is nothing to compare with
-            assert!(site.app.cloud_compare_seen(site.app.active_tab).surfaces.is_empty());
-            assert!(site.work().surface.is_none());
-            site.say(M::Compare);
-            assert!(site.work().outcome.is_none());
-            continue;
-        }
         site.say(M::Compare);
         assert_eq!(site.mean_and_count().1, count, "{name}");
         site.say(M::Keep);
@@ -232,6 +228,14 @@ fn the_points_are_coloured_and_what_is_kept_is_one_undo_step() {
     assert_eq!(site.colours(), own);
     site.say(M::Close);
     assert!(site.app.palettes.cloud_compare.work.is_none() && !site.app.palettes.cloud_compare.show);
+    // without a surface there is nothing to compare with, and it is said
+    let i = site.app.active_tab;
+    let gone = super::surfaces::surfaces(site.document())[0].1;
+    site.app.tabs[i].scene.erase_entities(&[Handle::new(gone)]);
+    run(&mut site.app, "POINTCLOUDCOMPARE");
+    assert!(site.app.cloud_compare_seen(i).surfaces.is_empty() && site.work().surface.is_none());
+    site.say(M::Compare);
+    assert!(site.work().outcome.is_none() && site.work().said.is_some());
 }
 
 #[test]
@@ -337,4 +341,92 @@ fn a_cloud_without_normals_gets_them_for_its_colouring() {
     site.say(M::Keep);
     let kept = CloudAlign::of(site.document().get_entity(handle).expect("the cloud").common()).scanner.expect("the scanner");
     assert!((kept[2] - 90.0).abs() < 1e-6);
+}
+
+/// A LAS 1.4 file with a class of the user's own, 70, and plants over it: read,
+/// chosen, named, coloured, changed by hand to another own class, and kept.
+#[test]
+fn a_class_of_the_users_own_is_compared_alone() {
+    use crate::scene::model::point_cloud::classes::color;
+    use crate::scene::model::point_cloud::las::{TestFile, TestPoint};
+    let held = test_held_lock();
+    let mut points = Vec::new();
+    for (i, j) in (0..=70).flat_map(|i| (0..=70).map(move |j| (i, j))) {
+        let (x, y) = (3.0 + f64::from(i) * 0.2, 3.0 + f64::from(j) * 0.2);
+        for (up, class) in [(0.040, 70), (0.5, 5)] {
+            let at = [x, y, 50.0 + x / 2.0 + up].map(|v| (v * 1000.0).round() as i32);
+            points.push(TestPoint { at, class, ..Default::default() });
+        }
+    }
+    let mut las = TestFile::new(4, 7, points);
+    las.offset = [E, N, 0.0];
+    let path = las.write("compare-own-class.las");
+    let mut site = Site::on(&path, held);
+    let i = site.app.active_tab;
+    let half = 71 * 71;
+    let classes = |site: &Site| site.app.cloud_compare_seen(i).classes.expect("read").to_vec();
+    assert_eq!(classes(&site), [(5, half), (70, half)]);
+    // all are in at first
+    site.say(M::Compare);
+    assert_eq!(site.mean_and_count().1, 2 * half);
+    site.say(M::Class(5));
+    assert!(site.app.palettes.cloud_compare.changed(), "the choice waits for Compare");
+    site.say(M::ClassName(70, "lining".into()));
+    site.say(M::Compare);
+    let (mean, count) = site.mean_and_count();
+    assert!(count == half && (mean - 0.040 * square()).abs() < 1e-3, "{mean} {count}");
+    assert!(!site.app.palettes.cloud_compare.changed() && !site.outdated());
+    let shown = site.colours();
+    assert!(shown.contains(&NOT_MEASURED) && shown.len() == 2, "{shown:?}");
+
+    // by hand to another own class, in the south half
+    let handle = cloud(&site.app).1;
+    let mut outline = document::entities::LwPolyline::new();
+    let corners = [(0.0, 0.0), (20.0, 0.0), (20.0, 9.9), (0.0, 9.9)];
+    outline.vertices = corners.map(|(x, y)| document::entities::LwVertex::new(document::types::Vector2::new(E + x, N + y))).into();
+    outline.is_closed = true;
+    let outline = site.app.tabs[i].scene.add_entity(EntityType::LwPolyline(outline));
+    site.app.tabs[i].scene.session.deselect_all();
+    site.app.tabs[i].scene.select_entity(handle, false);
+    site.app.tabs[i].scene.select_entity(outline, false);
+    run(&mut site.app, "POINTCLOUDCLASSIFY SET=255 FROM=70");
+    let south = 35 * 71;
+    assert_eq!(classes(&site), [(5, half), (70, half - south), (255, south)], "{}", history(&site.app));
+    assert!(site.outdated(), "its classes are others now");
+    site.app.stylize_point_clouds_for_test(i, &[handle], 6);
+    let mut own = [5, 70, 255].map(color).to_vec();
+    own.sort();
+    assert_eq!(site.colours(), own);
+    // a class that came after the choice is not in it
+    site.say(M::Compare);
+    assert_eq!(site.mean_and_count().1, half - south);
+    site.say(M::NoClass);
+    site.say(M::Compare);
+    assert!(site.work().outcome.is_none());
+    assert_eq!(site.work().said.as_deref(), Some(crate::tr!("cloud-compare", "none-of-class").as_str()));
+    site.say(M::Class(70));
+    site.say(M::Class(255));
+    site.say(M::Compare);
+    assert_eq!(site.mean_and_count().1, half);
+
+    let folder = tempfile::tempdir().expect("a folder");
+    let report = folder.path().join("lining.txt");
+    site.say(M::ReportFile(Some(report.clone())));
+    let text = std::fs::read_to_string(&report).expect("the report");
+    assert!(text.contains("70 lining, 255"), "{text}");
+    site.say(M::Keep);
+    let kept = Typed::read(site.document(), handle).expect("the settings").0;
+    assert_eq!(kept.classes, Some([70, 255].into()));
+    for name in ["classes.dwg", "classes.dxf"] {
+        for op in ["save", "open"] {
+            let request = serde_json::json!({ "op": op, "path": folder.path().join(name) });
+            let reply = site.app.automation_op(&request.to_string());
+            assert_eq!(reply["ok"], true, "{name}, {op}: {reply}");
+        }
+        run(&mut site.app, "POINTCLOUDCOMPARE");
+        let typed = &site.app.palettes.cloud_compare.typed;
+        assert_eq!((&typed.classes, typed.names[&70].as_str()), (&kept.classes, "lining"), "{name}");
+        assert!(site.texts().iter().any(|t| t == "Classes: 70 lining, 255"), "{name}: {:?}", site.texts());
+    }
+    let _ = std::fs::remove_file(path);
 }

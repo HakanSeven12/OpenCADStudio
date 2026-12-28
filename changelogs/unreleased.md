@@ -16,10 +16,15 @@
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
 - **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
 - **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
+- **Text editor:** typing keeps up in a long text. Spell checking read the whole dictionary again for every word on every key (#6122).
 
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).
+
+## Start page
+
+- The right-click menu of a recent document also has **Clear unpinned documents**, and a line sets the pinned documents apart from the others (#6121).
 
 ## Layer Manager
 
@@ -29,6 +34,8 @@
 
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
 - **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
+- **Hatch:** in a drawing in national grid coordinates that is turned, an associative hatch keeps to its area when a dimension is placed on its outline or an object along it changes. Hatch the area again if it was made before this fix (#6123).
+- **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).
 - **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).
 - **Weed Point Cloud:** a file with another name than the one chosen in the file window is written over only after you tick it. A `site.bak` chosen there wrote over a `site.bak.las` without a question (#6116).

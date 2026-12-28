@@ -1189,6 +1189,7 @@ impl OpenCADStudio {
             grades: [0, 1, 2].map(|k| flags.get(k).copied().unwrap_or(false)),
             styles,
             anchor: None,
+            kept: None,
         };
         if self.dialogs.grading_dialogs.transition {
             return self.grading_transition_values(link, kind, [sx, sy], [value, cut, fill, slope], &criteria);
@@ -1657,7 +1658,7 @@ impl OpenCADStudio {
         let first = gap.and_then(|(_, (a, ..))| doc.get_entity(a).and_then(grading::link_of));
         if let (Some((side, (a, b, lo, hi))), Some(first)) = (gap, first) {
             let spec = grading::Spec { target: grading::Target::Transition(a, b), side, range: Some((lo, hi)), ..first.spec };
-            let link = grading::Link { footprint, group: Handle::new(group), spec, ..first };
+            let link = grading::Link { footprint, group: Handle::new(group), spec, kept: None, ..first };
             self.push_undo_snapshot(i, "CREATEGRADINGTRANSITION");
             let made = self.ensure_layer(i, &layer) && {
                 let doc = &mut self.tabs[i].scene.session.document;

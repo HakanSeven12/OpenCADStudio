@@ -1332,7 +1332,7 @@ pub fn properties(ml: &MultiLeader) -> Vec<PropSection> {
             crate::entities::common::edit_factor_prop(
                 t!("Scale").as_ref(),
                 "block_scale",
-                ml.block_scale.x,
+                unscaled_size(ml, drawn_block_scale(ml).x.abs(), ml.block_scale.x),
             ),
         ],
     };

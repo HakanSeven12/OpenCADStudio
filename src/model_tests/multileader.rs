@@ -880,6 +880,13 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     apply_geom_prop(&mut ml, "block_scale", "3");
     assert!((drawn(&ml).0 + 6.0).abs() < 1e-6, "{:?}", drawn(&ml));
 
+    // A style edit keeps a scale of the leader's own, at the size it is drawn.
+    ml.context.block_content_scale = Vector3::new(46.0, 46.0, 46.0);
+    let style = document::objects::MultiLeaderStyle::new("Balloons");
+    crate::scene::annotative::apply_mleader_style(&mut ml, &style);
+    let expected = 46.0 * ml.context.scale_factor / 2.0;
+    assert!((drawn(&ml).0 - expected).abs() < 1e-6, "{:?}", drawn(&ml));
+
     // Drawings saved before hold the entity's own scale there.
     ml.block_scale = Vector3::new(0.5, 0.5, 0.5);
     ml.context.block_content_scale = ml.block_scale;

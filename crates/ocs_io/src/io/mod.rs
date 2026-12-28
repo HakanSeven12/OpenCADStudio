@@ -577,6 +577,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
     crate::text::sysfont::load_drawing_fonts(path.parent(), &doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(&mut doc, 1, None);
+    ocs_base::memory_trim::trim_soon();
     Ok(doc)
 }
 
@@ -919,6 +920,7 @@ pub fn finalize_loaded_outcome(
     crate::text::sysfont::load_drawing_fonts(path.parent(), doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(doc, 1, None);
+    ocs_base::memory_trim::trim_soon();
     Ok(outcome)
 }
 
@@ -3167,6 +3169,7 @@ where
             path.display(),
         );
     }
+    ocs_base::memory_trim::trim_soon();
     match recovery.and_then(|copy| copy.incomplete) {
         Some(loss) => Err(SaveFailure::other(incomplete_recovery_copy(&loss))),
         None => Ok(()),

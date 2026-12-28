@@ -245,9 +245,10 @@ fn material_document(entity: &EntityType) -> Option<document::entities::acis::Sa
         EntityType::Body(body) => &body.acis_data,
         _ => return None,
     };
-    // Reading a body takes long, and most name none.
+    // Reading a body takes long, and most name none. Binary data keeps the
+    // parts of a record's name apart, so only the first is looked for.
     let data = if acis.is_binary { acis.sab_data.as_slice() } else { acis.sat_data.as_bytes() };
-    let name = FACE_MATERIAL.as_bytes();
+    let name = b"material";
     data.windows(name.len()).any(|part| part == name).then(|| crate::entities::solid3d::acis_document(acis))?
 }
 
@@ -402,6 +403,9 @@ mod material_tests {
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
         let mut entity = EntityType::Solid3D(solid);
+        let binary = document::entities::acis::SabWriter::write(&sat);
+        let binary = EntityType::Solid3D(Solid3D::from_sab(binary));
+        assert_eq!(materials_named(&binary).len(), 2, "binary data too");
         let mut found = materials_named(&entity);
         found.sort_unstable();
         assert_eq!(found, [Handle::new(0x62), Handle::new(0x63)]);

@@ -2452,8 +2452,9 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its
-/// automatic surface (or in a group record with automatic surface
-/// creation on); [`TESSELLATION`] without one.
+/// automatic surface (or in a group record, unless its automatic surface
+/// creation is off: a record's surface is cut by the record's angle,
+/// measured); [`TESSELLATION`] without one.
 pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
     document
         .entities()
@@ -2464,7 +2465,7 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
             }
             _ => None,
         })
-        .or_else(|| group_settings(document, group).filter(|s| s.automatic_surface == Some(true)).map(|s| (s.spacing, s.angle)))
+        .or_else(|| group_settings(document, group).filter(|s| s.automatic_surface != Some(false)).map(|s| (s.spacing, s.angle)))
         .unwrap_or(TESSELLATION)
 }
 
@@ -2680,18 +2681,27 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
     })
 }
 
+/// [`ring_points_by`] at the default angle.
+fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+    ring_points_by(ring, &[ring], spacing, TESSELLATION.1, frame)
+}
+
 /// A face's ring as a grading's record keeps it (each point with the bulge
 /// of the segment that leaves it) as the points the group's surface takes:
 /// each straight side in even pieces, as many as `spacing` goes into it
-/// whole (measured: 25 in two, 20 in two, 50 in five), each arc in pieces
-/// of 3.2 degrees at most (measured: 14 to a corner's arc of 47 to 49
-/// degrees, 29 to one of 90), the elevation running evenly along both;
-/// with its grading's `frame`, a daylight side takes the points across from
-/// the footprint's instead (see [`Frame::daylight_points`]).
+/// whole (measured: 25 in two, 20 in two, 50 in five), each arc by rays
+/// at even angles from the corner it goes round (the point of the
+/// grading's `rings` nearest its center, within half its radius), as
+/// many pieces as the group's `angle` goes into the corner's turn, rounded
+/// up, less one (measured with the
+/// angle at 3 and 6 degrees on turns of 30, 45, 60, 90, 100 and 125: 10,
+/// 14, 20, 29, 33, 41 and 5, 7, 10, 14, 16, 20; the spacing changes none),
+/// the elevation running evenly along both; with its grading's `frame`, a
+/// daylight side takes the points across from the footprint's instead (see
+/// [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
-// rounding past halves and its arc step's dependence on the radius are
-// not measured.
-fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+// rounding past halves is not measured.
+fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
@@ -2702,21 +2712,73 @@ fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) ->
             continue;
         }
         let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
-        let steps = match &arc {
-            Some(arc) => arc.sweep.abs().to_degrees() / 3.2,
-            None if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES),
-            None => 1.0,
-        }
-        .ceil() as usize;
+        // A node of the footprint (any point of the rings without a frame):
+        // the frame keeps its arcs as chords, so a point on one is no node.
+        let node = |p: [f64; 3]| frame.map_or(true, |f| f.footprint.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= 1e-6 * (1.0 + p[0].abs().max(p[1].abs()))));
+        let own = frame.is_some() && node(a) && node(b);
+        // The corner an arc goes round and its turn there, signed as the arc.
+        // Not its center: where the slope changes round the corner the
+        // daylight's circle is off the node (measured: 0.21 off at radius
+        // 2.02, the 95.74 degree arc), so the nearest node within half the
+        // radius; another node is nearer only past an edge shorter than
+        // twice that offset.
+        let corner = arc.as_ref().map(|arc| {
+            // A footprint's own arc goes round none.
+            let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
+            let v = rings
+                .iter()
+                .flat_map(|r| r.iter())
+                .filter(|(p, _)| !own && node(*p))
+                .map(|(p, _)| [p[0], p[1]])
+                .filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0)
+                .min_by(|p, q| near(p).total_cmp(&near(q)));
+            let o = v.unwrap_or(c);
+            let start = (a[1] - o[1]).atan2(a[0] - o[0]);
+            let turn = ((b[1] - o[1]).atan2(b[0] - o[0]) - start).rem_euclid(std::f64::consts::TAU);
+            (o, start, if arc.sweep < 0.0 { turn - std::f64::consts::TAU } else { turn }, v.is_some())
+        });
+        let step = if angle > 0.0 { angle } else { TESSELLATION.1 };
+        let steps = match (&arc, corner) {
+            // An arc no corner holds: a footprint's own arc in as many
+            // pieces as the spacing goes into it, rounded up; the daylight
+            // across from one in its pieces, each cut again the same way
+            // (measured on a half circle of radius 15 at a spacing of 10
+            // and 4: itself 5 and 12, its daylight at radius 25 10 and 24,
+            // at radius 5 5 and 12, whatever the angle).
+            (Some(arc), Some((.., false))) if spacing > 0.0 => {
+                let pieces = |length: f64| (length / spacing).ceil().clamp(1.0, MAX_PIECES);
+                let across = (frame.is_some() && !own)
+                    .then(|| rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].1 != 0.0 && node(w[0].0) && node(w[1].0)))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|w| ocs_geom::geom2d::BulgeArc::from_bulge([w[0].0[0], w[0].0[1]], [w[1].0[0], w[1].0[1]], w[0].1))
+                    .find(|o| (o.center[0] - arc.center[0]).hypot(o.center[1] - arc.center[1]) <= 1e-6 * (1.0 + arc.radius));
+                let length = arc.radius * arc.sweep.abs();
+                match across {
+                    Some(o) => {
+                        let n = pieces(o.radius * o.sweep.abs());
+                        (n * pieces(length / n)).min(MAX_PIECES)
+                    }
+                    None => pieces(length),
+                }
+            }
+            (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
+            (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
+            _ => 1.0,
+        } as usize;
         points.extend((1..steps).map(|k| {
             let t = k as f64 / steps as f64;
             let z = a[2] + (b[2] - a[2]) * t;
-            match &arc {
-                Some(arc) => {
-                    let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
-                    Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, z)
+            match (&arc, corner) {
+                (Some(arc), Some((v, start, turn, _))) => {
+                    // The ray from the corner meets the arc's circle.
+                    let (sin, cos) = (start + turn * t).sin_cos();
+                    let f = [v[0] - arc.center[0], v[1] - arc.center[1]];
+                    let along = f[0] * cos + f[1] * sin;
+                    let r = -along + (along * along - (f[0] * f[0] + f[1] * f[1] - arc.radius * arc.radius)).max(0.0).sqrt();
+                    Vector3::new(v[0] + r * cos, v[1] + r * sin, z)
                 }
-                None => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
+                _ => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
             }
         }));
     }
@@ -2884,7 +2946,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
     let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
     let (mut order, mut split) = (Vec::new(), Vec::new());
-    let spacing = tessellation_of(document, group).0;
+    let (spacing, angle) = tessellation_of(document, group);
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
         // The faces the record keeps (measured: the application builds the
         // surface from those, each side cut in even pieces near the group's
@@ -2898,7 +2960,8 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
             let frame = Frame::of(document, h);
             let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
-            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points(r, spacing, frame.as_ref())).collect();
+            let all: Vec<&[([f64; 3], f64)]> = kept.iter().map(|r| r.as_slice()).collect();
+            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, &all, spacing, angle, frame.as_ref())).collect();
             put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
             faces.push(points);
             continue;

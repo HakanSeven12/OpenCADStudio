@@ -209,11 +209,12 @@ impl Panel {
                 .right(km::MENU_PAD_X),
         )
         .center_y(HEADER_H);
-        container(column![header, column(self.rows).spacing(0).width(Fill)])
-            .width(self.width)
-            .padding(crate::ui::kit::menu::inset(km::MENU_PAD_Y))
-            .style(crate::ui::kit::menu::frame_style)
-            .into()
+        crate::ui::kit::menu::keep_pointer(
+            container(column![header, column(self.rows).spacing(0).width(Fill)])
+                .width(self.width)
+                .padding(crate::ui::kit::menu::inset(km::MENU_PAD_Y))
+                .style(crate::ui::kit::menu::frame_style),
+        )
     }
 }
 

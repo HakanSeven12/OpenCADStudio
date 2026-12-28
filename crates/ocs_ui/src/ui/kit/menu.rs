@@ -367,6 +367,16 @@ pub fn inset(pad_y: f32) -> iced::Padding {
     }
 }
 
+/// `frame` with the plain arrow wherever it names no cursor of its own: a
+/// greyed row, a separator, the edge. Without one the pointer counts as not
+/// over the menu there, and what is under it (the drawing's crosshair)
+/// answers instead.
+pub fn keep_pointer<'a>(frame: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    mouse_area(frame)
+        .interaction(iced::mouse::Interaction::Idle)
+        .into()
+}
+
 pub fn view<'a>(items: Vec<Item>) -> Element<'a, Message> {
     view_at_least(items, 0.0)
 }
@@ -419,11 +429,8 @@ pub fn popup_at<'a>(
     } else {
         view(items)
     };
-    // The bar's gutter and the frame's edge name no cursor of their own;
-    // without one the drawing under the menu would hide the pointer there
-    // (#5393).
-    let body = mouse_area(body).interaction(iced::mouse::Interaction::Idle);
-    let menu = container(body)
+    // The scrolling frame has a gutter beside its rows (#5393).
+    let menu = container(keep_pointer(body))
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(iced::Padding::ZERO.top(y).left(x));
@@ -444,11 +451,12 @@ pub fn popup_width(items: &[Item], area_h: f32) -> f32 {
 /// [`view`], at least `min_width` wide.
 pub fn view_at_least<'a>(items: Vec<Item>, min_width: f32) -> Element<'a, Message> {
     let width = width(&items).max(min_width);
-    container(column(items.into_iter().map(entry)).width(Length::Fill))
-        .width(Length::Fixed(width))
-        .padding(inset(km::MENU_PAD_Y))
-        .style(frame_style)
-        .into()
+    keep_pointer(
+        container(column(items.into_iter().map(entry)).width(Length::Fill))
+            .width(Length::Fixed(width))
+            .padding(inset(km::MENU_PAD_Y))
+            .style(frame_style),
+    )
 }
 
 /// A menu whose submenu rows open their items beside it: the open one's
@@ -517,7 +525,7 @@ pub fn with_submenus<'a>(items: Vec<Item>, close: Message) -> Element<'a, Messag
         }
         None => Space::new().width(Length::Fixed(flyout_w)).into(),
     };
-    row![main, side]
+    row![keep_pointer(main), side]
         .align_y(iced::alignment::Vertical::Top)
         .into()
 }
@@ -662,6 +670,58 @@ mod tests {
         )];
         assert!(width(&sub) > width(&plain));
         assert_eq!(height(&sub), height(&plain));
+    }
+
+    /// The pointer `menu` shows with the mouse at `y`, over its rows.
+    fn pointer_at(mut menu: Element<'_, Message>, y: f32) -> iced::mouse::Interaction {
+        use iced::advanced::{layout, renderer::Headless, widget::Tree, Layout};
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("the software renderer");
+        let area = iced::Size::new(600.0, 600.0);
+        let mut tree = Tree::new(&menu);
+        // The children's trees come from `diff`, not from `Tree::new`.
+        menu.as_widget_mut().diff(&mut tree);
+        let node = menu.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(iced::Size::ZERO, area),
+        );
+        menu.as_widget().mouse_interaction(
+            &tree,
+            Layout::new(&node),
+            iced::mouse::Cursor::Available(iced::Point::new(20.0, y)),
+            &iced::Rectangle::with_size(area),
+            &renderer,
+        )
+    }
+
+    /// Without a pointer of its own there, the menu counts as not under the
+    /// mouse and the drawing's crosshair shows through it.
+    #[test]
+    fn a_menu_keeps_the_pointer_over_greyed_rows_and_separators() {
+        use iced::mouse::Interaction::{Idle, None as Through, Pointer};
+        let items = || {
+            vec![
+                Item::new("Save All", Message::Noop),
+                Item::Separator,
+                Item::new("Copy Full File Path", Message::Noop).enabled(false),
+            ]
+        };
+        let top = km::MENU_PAD_Y + km::line();
+        let action = top + km::MENU_ITEM_H * 0.5;
+        let separator = top + km::MENU_ITEM_H + km::MENU_SEPARATOR_H * 0.5;
+        let greyed = top + km::MENU_ITEM_H * 1.5 + km::MENU_SEPARATOR_H;
+        let menus: [fn(Vec<Item>) -> Element<'static, Message>; 2] =
+            [view, |items| with_submenus(items, Message::Noop)];
+        for menu in menus {
+            assert_eq!(pointer_at(menu(items()), action), Pointer);
+            assert_eq!(pointer_at(menu(items()), separator), Idle);
+            assert_eq!(pointer_at(menu(items()), greyed), Idle);
+            assert_eq!(pointer_at(menu(items()), height(&items()) + 5.0), Through);
+        }
     }
 
     #[test]

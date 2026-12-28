@@ -2132,6 +2132,12 @@ fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> 
 /// the record writer refuses) stays a block reference, and so do the
 /// other gradings of its group.
 pub fn write_real_gradings(document: &mut Document) {
+    write_grading_records(document);
+    write_infill_records(document);
+}
+
+/// The gradings' part of [`write_real_gradings`].
+fn write_grading_records(document: &mut Document) {
     let mut gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
@@ -2148,11 +2154,17 @@ pub fn write_real_gradings(document: &mut Document) {
         crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
         Ok(())
     });
-    // Each infill of a group whose gradings are all records now: the face
-    // it fills becomes the drawing's infill record, keeping the infill
-    // (and its layer, after it) for [`adopt_real_gradings`]. One the
-    // record writer refuses stays a reference.
-    let infills: Vec<(Handle, Infill, String)> = document.entities().filter_map(|e| infill_of(e).map(|i| (e.common().handle, i, e.common().layer.clone()))).collect();
+}
+
+/// The infills' part of [`write_real_gradings`]: each infill of a group
+/// whose gradings are all records now becomes the drawing's infill record
+/// of the face it fills, keeping the infill (and its layer, after it) for
+/// [`adopt_real_gradings`]. One the record writer refuses stays a
+/// reference.
+fn write_infill_records(document: &mut Document) {
+    let mut infills: Vec<(Handle, Infill, String)> = document.entities().filter_map(|e| infill_of(e).map(|i| (e.common().handle, i, e.common().layer.clone()))).collect();
+    // In the order they were made: the group lists its infills so.
+    infills.sort_by_key(|i| i.0.value());
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     for (insert, infill, layer) in infills {
         if document.entities().any(|e| matches!(e, EntityType::Insert(_)) && link_of(e).is_some_and(|l| l.group == infill.group)) {
@@ -2213,7 +2225,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
     // The infill records first (their elements stand among the gradings'):
     // each taken back and drawn as the infill it keeps, on its layer; the
     // record stays its face's. One that does not take back stays a record.
-    let infills: Vec<(Handle, Infill, String)> = document
+    let mut infills: Vec<(Handle, Infill, String)> = document
         .entities()
         .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
         .filter_map(|e| {
@@ -2222,14 +2234,32 @@ pub fn adopt_real_gradings(document: &mut Document) {
             Some((e.common().handle, infill, layer))
         })
         .collect();
-    for (real, infill, layer) in infills {
+    // In their group's order, taken back from the last, and drawn again
+    // from the first: saved again, they are written in the same order.
+    let member_at = |document: &Document, i: &(Handle, Infill, String)| match document.objects.get(&i.1.group) {
+        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group() {
+            Some(c3d::GradingGroupRecord::Group(g)) => g.references.iter().position(|h| *h == i.0.value()).unwrap_or(usize::MAX),
+            _ => usize::MAX,
+        },
+        _ => usize::MAX,
+    };
+    infills.sort_by_cached_key(|i| member_at(document, i));
+    let (start, mut back) = (document.clone(), Vec::new());
+    for (real, infill, layer) in infills.into_iter().rev() {
         let before = document.clone();
-        let back = c3d::create::remove_grading_infill(document, real).map_err(|e| e.to_string()).and_then(|_| {
-            crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, None);
-            place_infill(document, &infill, &layer)
-        });
-        if back.is_err() {
-            *document = before;
+        match c3d::create::remove_grading_infill(document, real) {
+            Ok(()) => {
+                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, None);
+                back.push((infill, layer));
+            }
+            Err(_) => *document = before,
+        }
+    }
+    // One that cannot be drawn leaves them all records, as they were.
+    for (infill, layer) in back.into_iter().rev() {
+        if place_infill(document, &infill, &layer).is_err() {
+            *document = start;
+            break;
         }
     }
     let mut records: Vec<(Handle, Link, String)> = document
@@ -2718,7 +2748,8 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
     // start on the footprint's face, s1, and the face's sides are cut from
     // there).
     let mut written = document.clone();
-    write_real_gradings(&mut written);
+    // The infills stay references: the surface takes their areas from them.
+    write_grading_records(&mut written);
     let definitions = match record_definitions(&written, group) {
         Some(d) => d,
         None => return Ok(None),

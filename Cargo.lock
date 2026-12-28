@@ -3337,10 +3337,11 @@ dependencies = [
 [[package]]
 name = "ifccad"
 version = "2026.51.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=1124e6561df2e009a5534b88179df75d51fb00c9#1124e6561df2e009a5534b88179df75d51fb00c9"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=a18569f9e1e548277425f08e59567625a4ad95dd#a18569f9e1e548277425f08e59567625a4ad95dd"
 dependencies = [
  "base64 0.22.1",
  "fpmath",
+ "getrandom 0.3.4",
  "jsonschema 0.49.9",
  "minicbor",
  "num-bigint",
@@ -3350,6 +3351,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "uriparse",
+ "uuid",
  "zstd",
 ]
 
@@ -5426,9 +5428,10 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=5af79f44dfb8b13151b0af7c3eb80465bb499c2c#5af79f44dfb8b13151b0af7c3eb80465bb499c2c"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=bcd13ec5a1342325fc9d050ca0b9e49f924ad42a#bcd13ec5a1342325fc9d050ca0b9e49f924ad42a"
 dependencies = [
  "acadrust",
+ "base64 0.22.1",
  "ifccad",
  "num-rational",
  "num-traits",

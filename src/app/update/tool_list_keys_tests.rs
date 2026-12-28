@@ -168,6 +168,27 @@ fn find_app(count: usize) -> OpenCADStudio {
     app
 }
 
+#[test]
+fn find_lists_every_match_and_steps_down_the_list() {
+    let mut app = find_app(3);
+    for msg in [
+        FindMsg::ListResults(false),
+        FindMsg::Search("note".into()),
+        FindMsg::Find,
+    ] {
+        let _ = app.update(Message::Find(msg));
+    }
+    assert_eq!(app.dialogs.find_replace.results.len(), 3);
+    assert_eq!(found(&app), ["note 1"]);
+    let _ = app.update(Message::Find(FindMsg::Find));
+    assert_eq!(found(&app), ["note 2"]);
+    // On from the row clicked; past the last one the search ends.
+    let _ = app.update(row(2, false, false));
+    let _ = app.update(Message::Find(FindMsg::Find));
+    assert!(app.dialogs.find_replace.notice.is_some());
+    assert!(found(&app).is_empty());
+}
+
 /// The text of each highlighted result.
 fn found(app: &OpenCADStudio) -> Vec<&str> {
     let state = &app.dialogs.find_replace;

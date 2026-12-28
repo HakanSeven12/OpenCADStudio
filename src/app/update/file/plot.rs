@@ -351,12 +351,12 @@ pub(crate) fn margins_for_settings(
         return stored.margins;
     }
     // A sheet set by size alone, as a plug-in makes one, names no medium and
-    // no device and is printable to its edges. Naming a device for it must
-    // not give it margins: the printable corner is the paper space origin, so
-    // everything on the layout would move against the sheet.
+    // is printable to its edges. Plotting it must not give it margins, also
+    // when an earlier plot already named a device: the printable corner is the
+    // paper space origin, so everything on the layout would move against the
+    // sheet.
     let (width, height) = (stored.paper_width, stored.paper_height);
     if stored.paper_size.is_empty()
-        && stored_device == PlotDevice::None
         && stored.margins == document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0)
         && crate::io::paper_catalog::from_drawing("", width, height).canonical == d.paper
     {
@@ -1673,7 +1673,6 @@ impl OpenCADStudio {
     /// The pages a direct export writes: the current layout's, or one for
     /// every paper layout.
     fn direct_export_pages(&mut self, all_layouts: bool) -> Result<Vec<PdfPageInput>, String> {
-        self.stamp_plot_fields();
         let pages = if all_layouts {
             let i = self.active_tab;
             let saved = self.take_print_all_choices();
@@ -1694,6 +1693,7 @@ impl OpenCADStudio {
             }
             pages
         } else {
+            self.before_plot();
             self.refresh_current_plot_context();
             vec![self.direct_plot_page().ok_or_else(|| {
                 crate::t!("Nothing to plot: model space contains no printable geometry.")
@@ -1715,7 +1715,6 @@ impl OpenCADStudio {
                 crate::t!("Nothing to publish: no paper layouts were selected.").into_owned(),
             );
         }
-        self.stamp_plot_fields();
         let saved = self.take_print_all_choices();
         self.print_all.print_all_layouts = names.iter().cloned().map(|name| (name, true)).collect();
         let result = self.print_all_pages();
@@ -1742,7 +1741,7 @@ impl OpenCADStudio {
         &mut self,
         path: &std::path::Path,
     ) -> Result<(usize, u64, (f64, f64), f64, String), String> {
-        self.stamp_plot_fields();
+        self.before_plot();
         self.refresh_current_plot_context();
         let page = self.direct_plot_page().ok_or_else(|| {
             crate::t!("Nothing to preview: the layout contains no printable geometry.").into_owned()
@@ -1770,6 +1769,7 @@ impl OpenCADStudio {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dwf"));
         let raster = raster_file_format(&path);
+        self.settle_plugins_for_plot();
         self.refresh_current_plot_context();
         let Some(page) = self.direct_plot_page() else {
             self.command_line.push_error(
@@ -1822,6 +1822,7 @@ impl OpenCADStudio {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dwf"));
         let raster = raster_file_format(&path);
+        self.settle_plugins_for_plot();
         let job = match self.plot_ui.plot_dialog.area.as_str() {
             "Display" => self.display_plot_job(),
             "Extents" => self.extents_plot_job(),
@@ -2229,9 +2230,21 @@ impl OpenCADStudio {
         task
     }
 
+    /// What every plot does before it reads the drawing: the plugins that
+    /// asked for it finish the last change, and the fields get the plot time.
+    pub(in crate::app) fn before_plot(&mut self) {
+        self.settle_plugins_for_plot();
+        self.stamp_plot_fields();
+    }
+
+    fn settle_plugins_for_plot(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.settle_plugins(self.active_tab, super::plugins_settle::Waits::Plot);
+    }
+
     /// A plot gives its fields (PlotDate) the plot time, as the reference
     /// stores it; the hosts are redrawn before the plot reads the scene.
-    pub(in crate::app) fn stamp_plot_fields(&mut self) {
+    fn stamp_plot_fields(&mut self) {
         let i = self.active_tab;
         let hosts = crate::entities::field::stamp_plot_fields(&mut self.tabs[i].scene.session.document);
         if !hosts.is_empty() {
@@ -2241,7 +2254,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn print_all_pages(&mut self) -> Result<Vec<crate::output::pdf_export::PdfPageInput>, String> {
-        self.stamp_plot_fields();
+        self.before_plot();
         if self.print_all.print_all_save_to_layouts {
             self.save_print_all_setups_to_layouts()?;
         }
@@ -3015,6 +3028,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_print_to_printer(&mut self) -> Task<Message> {
+        self.settle_plugins_for_plot();
         let Some(page) = self.direct_plot_page() else {
             self.command_line.push_error(
                 crate::t!("Nothing to plot: model space contains no printable geometry.").as_ref(),
@@ -4600,8 +4614,10 @@ impl OpenCADStudio {
         }
         self.active_modal = None;
         self.reset_modal_geometry();
-        if !preview {
-            self.stamp_plot_fields();
+        if preview {
+            self.settle_plugins_for_plot();
+        } else {
+            self.before_plot();
         }
 
         // Extents, Window and Display use one plot path in both spaces. Only

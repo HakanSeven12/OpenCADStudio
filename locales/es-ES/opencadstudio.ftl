@@ -525,6 +525,7 @@ viewport =
 
 plugin-busy =
     .before-save = Estos complementos no han terminado con el último cambio: { $plugins }. El dibujo se guarda tal como está; guárdelo de nuevo cuando terminen.
+    .before-plot = Estos complementos no han terminado con el último cambio: { $plugins }. El dibujo se traza tal como está; trácelo de nuevo cuando terminen.
     .prompt = { $command } en ejecución …
     .pill = { $command }
     .pill-tip = Se está ejecutando un comando de complemento. Los demás comandos esperan hasta que termine.
@@ -11475,11 +11476,6 @@ find =
     .scope-drawing = Todo el dibujo
     .scope-space = Espacio o presentación actual
     .scope-selection = Objetos seleccionados
-    .select-objects = Seleccionar objetos
-    .selected-count = { $count } objetos designados
-    .list-results = List results
-    .more-options = More options
-    .options = Options
     .search-options = Opciones de búsqueda
     .text-types = Text types
     .match-case = Coincidir mayúsculas y minúsculas
@@ -14188,11 +14184,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parcel
+    .parcel-create-parcels = Crear parcelas
     .parcel-parcel-creation-tools = Herramientas de creación de parcelas
     .parcel-create-parcel-from-objects = Crear parcela desde objetos
     .parcel-create-right-of-way = Crear zona de paso
     .parcel-add-parcel-table = Añadir tabla de parcelas
-    .parcel-parcel-layout-tools = Parcel Layout Tools
+    .parcel-lot-lines = Líneas de lote
+    .parcel-subdivide = Subdividir
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Seleccione líneas, arcos o polilíneas que convertir en parcelas o [Xref]:
     .parcel-select-parcels = Seleccione parcelas:
     .parcel-create-parcels-from-objects = Create Parcels - From objects
@@ -14962,6 +14960,7 @@ grading-cmd =
     .gr-fill = Fill: __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Grade <__ocs_fmt_0__>:
+    .gr-create-gradings = Crear explanaciones
     .gr-grading-creation-tools = Herramientas de creación de explanaciones
     .gr-grading-criteria = Grading Criteria - __ocs_fmt_0__
     .gr-grading-criteria-2 = Grading Criteria:  __ocs_fmt_0__
@@ -16033,6 +16032,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Ocultar capa
+    .unload-reference = Descargar referencia
+    .confirm-unload = ¿Descargar la referencia «{ $xref }»?
     .pick-prompt = Seleccione un objeto en una referencia externa
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (anidada)

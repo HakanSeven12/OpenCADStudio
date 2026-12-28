@@ -2483,3 +2483,43 @@ fn a_perspective_of_the_model_plots_as_it_is_seen() {
     }
     assert!(near[0].distance(near[1]) > 1.1 * far[0].distance(far[1]), "{near:?} {far:?}");
 }
+
+/// A plug-in that sets the page of its sheet again after a plot (it brings the
+/// sheet up to date) meets a device but still no medium. The next plot gave the
+/// sheet that device's margins and moved everything on it against the paper.
+#[test]
+fn a_sheet_a_plugin_sets_again_after_a_plot_keeps_its_place_on_the_paper() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let set_page = |app: &mut OpenCADStudio| {
+        crate::app::plugin_host::HostSession::new(app, i)
+            .layout_operation(Op::LayoutSetPage {
+                name: "Layout1".to_owned(),
+                paper_size: Some([297.0, 420.0]),
+                rotation: Some(0),
+                scale: Some([1.0, 1.0]),
+            })
+            .unwrap();
+    };
+    let plot = |app: &mut OpenCADStudio| {
+        let _ = app.on_plot_dialog_open();
+        app.plot_ui.plot_dialog.printer_media = None;
+        let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
+        app.apply_dialog_to_layout();
+    };
+    let starts_at = |app: &OpenCADStudio| app.tabs[i].scene.paper_limits().unwrap().0;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    for _ in 0..2 {
+        set_page(&mut app);
+        plot(&mut app);
+        assert_eq!(starts_at(&app), (0.0, 0.0));
+    }
+    // A sheet that an earlier version left with margins comes back too.
+    let mut moved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    moved.margins = document::objects::PaperMargin::new(5.8, 17.8, 5.8, 17.8);
+    assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &moved));
+    set_page(&mut app);
+    assert_eq!(starts_at(&app), (0.0, 0.0));
+}

@@ -613,9 +613,9 @@ struct AddSelectedRestore {
     tab_active_layer: String,
     tab_layers_current: String,
     ribbon_layer: String,
-    ribbon_color: AcadColor,
+    ribbon_color: Option<AcadColor>,
     ribbon_linetype: String,
-    ribbon_lineweight: LineWeight,
+    ribbon_lineweight: Option<LineWeight>,
 }
 
 /// What the Space / Enter keys currently mean at the command line. One
@@ -1138,7 +1138,7 @@ pub(crate) struct Palettes {
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     /// The civil Traverse Editor pallet.
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
-    /// The Parcel Layout Tools pallet.
+    /// The Create Parcels pallet.
     pub(crate) parcel_layout: crate::ui::window::parcel_dialogs::ParcelLayoutTools,
     /// The other drawings' editors, by tab id, and the drawing `traverse`
     /// belongs to (measured: each drawing has its own editor).
@@ -1777,13 +1777,16 @@ pub(crate) struct PluginUi {
     /// boundaries as well as after plugin-initiated writes.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_document: Option<(u64, u64)>,
-    /// A save is waiting for plugins.
+    /// A save or a plot is waiting for plugins.
     #[cfg(not(target_arch = "wasm32"))]
-    settling_before_save: bool,
+    settling: bool,
     /// The tab the plugins were last told is in front (`HostNotification::TabActivated`,
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_tab_in_front: Option<u64>,
+    /// The tab and the state of its layers the plugins last heard of.
+    #[cfg(not(target_arch = "wasm32"))]
+    last_plugin_layers: Option<(u64, u64)>,
     /// The plugin panels last told to their owner as being on screen.
     #[cfg(not(target_arch = "wasm32"))]
     plugin_panels_on_screen: std::collections::BTreeSet<String>,
@@ -3643,9 +3646,11 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_document: None,
                 #[cfg(not(target_arch = "wasm32"))]
-                settling_before_save: false,
+                settling: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                last_plugin_layers: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_panels_on_screen: std::collections::BTreeSet::new(),
                 external_plugins: Vec::new(),

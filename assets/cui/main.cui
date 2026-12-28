@@ -22180,6 +22180,12 @@
             </RibbonRow>
             <RibbonPanelBreak/>
             <RibbonRow>
+              <RibbonControl Id="PlotStyleControl"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonControl Id="TransparencyControl"/>
+            </RibbonRow>
+            <RibbonRow>
               <RibbonCommandButton MenuMacroID="list" ButtonStyle="SmallWithText" KeyTip="LS"/>
             </RibbonRow>
             <RibbonRow>

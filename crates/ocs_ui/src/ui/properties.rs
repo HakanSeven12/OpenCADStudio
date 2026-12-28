@@ -15,7 +15,7 @@ use crate::ui::style::text as ui_text;
 use document::types::{Color as AcadColor, LineWeight};
 use document::Handle;
 use iced::widget::{
-    button, canvas, column, combo_box, container, mouse_area, row, scrollable, text, text_input,
+    button, canvas, column, container, mouse_area, row, scrollable, text, text_input,
     tooltip,
 };
 use iced::{
@@ -32,6 +32,7 @@ const PATTERN_PREVIEW_H: f32 = 58.0;
 pub const PATTERN_PICKER_W: f32 = 348.0;
 pub const PATTERN_PICKER_H: f32 = 720.0;
 const LINETYPE_MENU_W: f32 = 220.0;
+use crate::ui::dropdown_list::combo_box;
 use crate::ui::message::Message;
 use crate::scene::model::object::{PropSection, PropValue};
 use crate::ui::style::anno_object_scale::AnnoObjectMsg;
@@ -39,7 +40,7 @@ use crate::ui::window::options::OptionsMsg;
 use crate::ui::messages::ColorWindowMsg;
 use crate::ui::messages::ChromeMsg;
 
-const VARIES_LABEL: &str = "*VARIES*";
+pub(crate) const VARIES_LABEL: &str = "*VARIES*";
 
 /// The row with the exceptions of viewports to their view template.
 pub const VIEW_TEMPLATE_EXCEPTIONS: &str = "vp_template_exceptions";
@@ -674,7 +675,7 @@ impl fmt::Display for LocalizedChoice {
 
 /// A choice row's option as shown: translated, except a Civil object's
 /// style names, which are the drawing's own names.
-fn choice_label(field: &str, raw: &str) -> String {
+pub(crate) fn choice_label(field: &str, raw: &str) -> String {
     if field.starts_with("ext_civil_") && field.ends_with("_style") {
         raw.to_string()
     } else {
@@ -1314,14 +1315,14 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
         .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
-        prop_row_widget(label, combo.into())
+        prop_row_widget(label, with_caret(combo))
     }
 
     // ── Color row (custom picker) ─────────────────────────────────────────
@@ -1456,14 +1457,14 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
         .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
-        prop_row_widget(label, self.lw_menu(combo))
+        prop_row_widget(label, with_caret(self.lw_menu(combo)))
     }
 
     fn render_field_lw_row<'a>(
@@ -1488,14 +1489,14 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
         .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
-        prop_row_widget(label, self.lw_menu(combo))
+        prop_row_widget(label, with_caret(self.lw_menu(combo)))
     }
 
     fn render_lw_varies_row<'a>(&'a self, label: &'a str) -> Element<'a, Message> {
@@ -1511,14 +1512,14 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
         .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
-        prop_row_widget(label, self.lw_menu(combo))
+        prop_row_widget(label, with_caret(self.lw_menu(combo)))
     }
 
     fn render_field_lw_varies_row<'a>(
@@ -1541,14 +1542,14 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
         .on_open(Message::Prop(PropMsg::ColorPickerClose))
         .width(Length::Fill);
 
-        prop_row_widget(label, self.lw_menu(combo))
+        prop_row_widget(label, with_caret(self.lw_menu(combo)))
     }
 
     // ── Linetype row (combo_box) ──────────────────────────────────────────
@@ -1560,11 +1561,17 @@ impl PropertiesPanel {
         } else {
             current
         };
-        let selected = self
-            .linetype_items
-            .iter()
-            .find(|item| item.name.eq_ignore_ascii_case(display))
-            .cloned();
+        // A linetype the list does not hold is still the object's own.
+        let selected = (display != VARIES_LABEL).then(|| {
+            self.linetype_items
+                .iter()
+                .find(|item| item.name.eq_ignore_ascii_case(display))
+                .cloned()
+                .unwrap_or_else(|| LinetypeItem {
+                    name: display.to_string(),
+                    art: String::new(),
+                })
+        });
         let combo = combo_box(
             &self.linetype_combo,
             VARIES_LABEL,
@@ -1577,7 +1584,7 @@ impl PropertiesPanel {
             top: crate::ui::kit::FIELD_PAD_Y,
             bottom: crate::ui::kit::FIELD_PAD_Y,
             left: 6.0,
-            right: 6.0,
+            right: caret_room(),
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
@@ -1586,7 +1593,7 @@ impl PropertiesPanel {
 
         prop_row_widget(
             label,
-            crate::ui::wide_menu::wide_menu(combo, LINETYPE_MENU_W),
+            with_caret(crate::ui::wide_menu::wide_menu(combo, LINETYPE_MENU_W)),
         )
     }
 
@@ -2687,6 +2694,26 @@ fn full_label_tooltip<'a>(
 }
 
 /// Build a label | widget property row.
+/// Padding of a combo's right end: room for its arrow where that shows.
+fn caret_room() -> f32 {
+    if crate::ui::kit::row_selected() { 18.0 } else { 6.0 }
+}
+
+/// `combo` with the arrow of a list at its right end, on the selected row
+/// only, as the other lists of the palette have it. The arrow takes no clicks,
+/// and the layers are there on every row, so selecting one keeps its list open.
+fn with_caret<'a>(combo: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let caret = crate::ui::kit::on_selected_row(crate::ui::icons::themed_arrow_down(9.0));
+    iced::widget::stack![
+        combo.into(),
+        container(caret)
+            .align_right(Length::Fill)
+            .center_y(Length::Fill)
+            .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]),
+    ]
+    .into()
+}
+
 fn prop_row_widget<'a>(label: &'a str, widget: Element<'a, Message>) -> Element<'a, Message> {
     prop_row_with_active(label, widget, false)
 }

@@ -230,11 +230,11 @@ pub enum PanelId {
     CreatePoints,
     /// The civil Traverse Editor (TRAVERSEEDITOR).
     TraverseEditor,
-    /// The Parcel Layout Tools of Parcel Creation Tools.
+    /// The layout tools: Create Parcels.
     ParcelLayoutTools,
     /// The layout tools' Sub-entity Editor (Parcel Layout Parameters).
     ParcelLayoutParameters,
-    /// The Grading Creation Tools.
+    /// Create Gradings.
     GradingTools,
     /// The grading group's Grading Volume Tools.
     GradingVolumeTools,
@@ -401,9 +401,9 @@ impl PanelId {
             PanelId::Assistant => "Assistant",
             PanelId::CreatePoints => "Create Points",
             PanelId::TraverseEditor => "Traverse Editor",
-            PanelId::ParcelLayoutTools => "Parcel Layout Tools",
+            PanelId::ParcelLayoutTools => "Create Parcels",
             PanelId::ParcelLayoutParameters => "Parcel Layout Parameters",
-            PanelId::GradingTools => "Grading Creation Tools",
+            PanelId::GradingTools => "Create Gradings",
             PanelId::GradingVolumeTools => "Grading Volume Tools",
             PanelId::GradingEditor => "Grading Editor",
             PanelId::GradingElevationEditor => "Grading Elevation Editor",
@@ -493,9 +493,9 @@ impl PanelId {
             PanelId::Assistant => 380.0,
             PanelId::CreatePoints => 280.0,
             PanelId::TraverseEditor => 1240.0,
-            PanelId::ParcelLayoutTools => 640.0,
+            PanelId::ParcelLayoutTools => 280.0,
             PanelId::ParcelLayoutParameters => 300.0,
-            PanelId::GradingTools => 760.0,
+            PanelId::GradingTools => 280.0,
             PanelId::GradingVolumeTools => 520.0,
             PanelId::GradingEditor => 520.0,
             PanelId::GradingElevationEditor => 760.0,
@@ -510,7 +510,7 @@ impl PanelId {
     fn max_width(self) -> f32 {
         match self {
             PanelId::ExternalReferences | PanelId::Layers | PanelId::Plugin(_) => DOCK_MAX_W * 2.0,
-            PanelId::TraverseEditor | PanelId::ParcelLayoutTools | PanelId::GradingTools | PanelId::GradingVolumeTools | PanelId::GradingEditor | PanelId::GradingElevationEditor => DOCK_MAX_W * 4.0,
+            PanelId::TraverseEditor | PanelId::GradingVolumeTools | PanelId::GradingEditor | PanelId::GradingElevationEditor => DOCK_MAX_W * 4.0,
             _ => DOCK_MAX_W,
         }
     }
@@ -1073,6 +1073,15 @@ impl DockState {
             let len = groups.len();
             let shown = self.shown(side).min(len.saturating_sub(1));
             self.show_group(side, shown);
+        }
+        // These two were wide toolbars: a place kept from then is dropped, so
+        // they open docked at the edge, as wide as the other pallets.
+        for id in [PanelId::ParcelLayoutTools, PanelId::GradingTools] {
+            let settings = self.panels.entry(id).or_insert_with(|| DockPanel::for_id(id));
+            if settings.width > id.max_width() {
+                settings.width = id.default_width();
+            }
+            self.floating.retain(|f| f.id != id || f.w <= id.max_width());
         }
         self.floating.retain(|f| seen.insert(f.id));
         self.floating.iter_mut().for_each(FloatPanel::heal);

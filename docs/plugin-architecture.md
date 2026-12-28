@@ -459,6 +459,12 @@ most, and no longer when your process ends; then it saves the drawing as it is a
 names your plugin in the command line. `"before_save": false` ends the waiting. An
 automatic save does not wait. An older host answers `InvalidRequest`.
 
+`"before_plot": true` (API v110) does the same for a plot, an export or a preview of
+the drawing. Ask for it when you keep something on a sheet that follows the drawing,
+such as a legend or a table: a plot right behind a change then shows the new one. When
+you are not done with the last change, `PlotWaits` tells you that a plot waits for you, so
+work that only paper needs, such as counting a whole drawing, can wait for that moment.
+
 ### Title blocks for new sheets (API v108)
 
 A plugin can offer title blocks where the user makes plan sheets. Add

@@ -549,7 +549,7 @@ fn slide_out_place(ribbon: &Ribbon, panel: &PanelExtras) -> Option<(f32, f32, f3
     // One physical pixel wider than the panel: its right border lies on
     // the line between this panel and the next.
     let width = match panel.layout {
-        Layout::TextLayer | Layout::CenterLayer | Layout::TextEditorFormat => {
+        Layout::Properties | Layout::TextLayer | Layout::CenterLayer | Layout::TextEditorFormat => {
             (body.width + icons::hairline()).max(LIST_MIN_W)
         }
         Layout::Grid | Layout::Reference => body.width + icons::hairline(),
@@ -646,21 +646,26 @@ pub(super) fn extra_tools<'a>(
     let inner = (width - 2.0 * PAD).max(CELL + metrics::SPLIT_ARROW_W);
     let labelled = panel.more.len() > 1;
     let mut groups = column![].spacing(4);
+    let mut special = extra_special(ribbon, panel);
+    // The lists of Properties come before its buttons.
+    if panel.layout == Layout::Properties {
+        groups = groups.push(special.take());
+    }
     for group in &panel.more {
         if labelled && !group.title.trim().is_empty() {
             groups = groups.push(group_label(group.title));
         }
         groups = groups.push(tool_rows(ribbon, &group.tools, panel.id, active, inner));
     }
-    if let Some(special) = extra_special(ribbon, panel) {
+    if let Some(special) = special {
         groups = groups.push(special);
     }
     container(groups).padding(PAD).width(Fill).into()
 }
 
-/// What `panel`'s extra tools show after their buttons: the xref fading
-/// row on Reference, the text layer list on Text or the center layer list
-/// on Centerlines.
+/// What `panel`'s extra tools show beside their buttons: the xref fading
+/// row on Reference, the plot style and transparency on Properties, the text
+/// layer list on Text or the center layer list on Centerlines.
 pub(super) fn extra_special<'a>(
     ribbon: &Ribbon,
     panel: &'static PanelExtras,
@@ -668,6 +673,7 @@ pub(super) fn extra_special<'a>(
     match panel.layout {
         Layout::Grid => None,
         Layout::Reference => Some(fade_row(ribbon.xref_fade, panel.id)),
+        Layout::Properties => Some(property_lists(ribbon)),
         Layout::TextLayer => Some(super::widgets::layer_combo(
             super::widgets::TEXT_LAYER_COMBO,
             &ribbon.text_layer,
@@ -686,6 +692,71 @@ pub(super) fn extra_special<'a>(
                 "CENTERLAYER",
             ),
         )),
+    }
+}
+
+/// Plot style and transparency of the selected objects, or of new ones: the
+/// same rows, and the same change, as in the Properties palette.
+fn property_lists<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
+    let named = |name: String, list| {
+        column![
+            text(name)
+                .size(ui_text::UI)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(chrome::muted(theme)),
+                }),
+            list,
+        ]
+        .spacing(2)
+    };
+    column![
+        named(t!("Plot style").into_owned(), plot_style_list(ribbon)),
+        named(t!("Transparency").into_owned(), transparency_list(ribbon)),
+    ]
+    .spacing(4)
+    .into()
+}
+
+/// The plot style list, grey in a drawing that plots by colour.
+pub(super) fn plot_style_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
+    let (current, styles) = &ribbon.plot_style;
+    property_list("plot_style", current, styles.clone())
+}
+
+/// The transparency list.
+pub(super) fn transparency_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
+    property_list(
+        "transparency",
+        &ribbon.transparency,
+        crate::entities::properties::transparency_options(),
+    )
+}
+
+/// One of them, grey when there is nothing to choose.
+fn property_list<'a>(
+    field: &'static str,
+    current: &str,
+    options: Vec<String>,
+) -> Element<'a, Message> {
+    use crate::ui::properties::{choice_label, PropMsg, VARIES_LABEL};
+    let fixed = options.is_empty();
+    let list = crate::ui::dropdown_list::pick_list(
+        (current != VARIES_LABEL).then(|| current.to_string()),
+        options,
+        move |value: &String| choice_label(field, value),
+    )
+    .placeholder(VARIES_LABEL)
+    .text_size(ui_text::UI)
+    .width(Fill);
+    if fixed {
+        crate::ui::kit::tooltip(
+            list,
+            t!("Plot style is locked to color in Color-Dependent (CTB) mode").into_owned(),
+            tooltip::Position::Bottom,
+        )
+    } else {
+        list.on_select(move |value| Message::Prop(PropMsg::GeomChoiceChanged { field, value }))
+            .into()
     }
 }
 

@@ -171,14 +171,15 @@ pub fn prepare_xref_closure(
     prepare_session_closure(id, source, key, ancestors, access, &HashSet::default())
 }
 
-/// Record the definitions before any child drawing is merged. A shared
-/// source has a distinct set of media occurrences under each attachment.
-fn append_media_rows(
+/// Record the definitions before any child drawing is merged. Filter only
+/// this occurrence's display copy, never the source shared by attachments.
+fn prepare_media(
     rows: &mut Vec<ocs_save::ExternalReferenceRow>,
-    doc: &Document,
+    doc: &mut Document,
     path: &Path,
     parent: u64,
     id: &XrefResourceId,
+    hidden: &HashSet<u64>,
 ) {
     use document::objects::ObjectType;
     use ocs_save::ExternalReferenceKind;
@@ -212,6 +213,7 @@ fn append_media_rows(
         XrefResourceId::Browser(_) => None,
     };
     let image_names = super::rename::image_names(doc);
+    let mut hidden_images = HashSet::default();
     for (handle, locator, pdf, unloaded) in definitions {
         let (tag, kind) = if pdf {
             ("PDF", ExternalReferenceKind::Pdf(directory.clone()))
@@ -242,8 +244,21 @@ fn append_media_rows(
             owner_resource: None,
             source_id: handle.value(),
         };
-        refresh_media(&mut row);
+        if !pdf && hidden.contains(&row.key) {
+            hidden_images.insert(handle);
+            row.status = "Unloaded".into();
+        } else {
+            refresh_media(&mut row);
+        }
         rows.push(row);
+    }
+    if !hidden_images.is_empty() {
+        let placements = doc.entities().filter_map(|entity| match entity {
+            EntityType::RasterImage(image) if image.definition_handle
+                .is_some_and(|handle| hidden_images.contains(&handle)) => Some(image.common.handle),
+            _ => None,
+        }).collect();
+        super::remove_entities(doc, placements);
     }
 }
 
@@ -306,7 +321,8 @@ fn prepare_session_closure(
             ],
         });
     }
-    append_media_rows(&mut rows, &source.document, &source.path, key, &id);
+    let mut display = source.document.clone();
+    prepare_media(&mut rows, &mut display, &source.path, key, &id, hidden);
     access.enter(&id, &source);
     let mut active = ancestors.to_vec();
     active.push(id.clone());
@@ -314,7 +330,7 @@ fn prepare_session_closure(
     cache.insert((id.clone(), String::new()), Arc::clone(&source));
     let mut stack = vec![Frame {
         id,
-        display: source.document.clone(),
+        display,
         edges: edges(&source).into(),
         source,
         key,
@@ -444,12 +460,13 @@ fn prepare_session_closure(
                 diagnostics.push(reason);
             }
             rows.push(row);
-            append_media_rows(&mut rows, &child.document, &child.path, key, &child_id);
+            let mut display = child.document.clone();
+            prepare_media(&mut rows, &mut display, &child.path, key, &child_id, hidden);
             access.enter(&child_id, &child);
             active.push(child_id.clone());
             stack.push(Frame {
                 id: child_id,
-                display: child.document.clone(),
+                display,
                 edges: edges(&child).into(),
                 source: child,
                 key,
@@ -491,7 +508,7 @@ pub(super) fn prepare_read(
     session: Option<&ocs_save::IfccadSession>,
 ) -> Result<(), String> {
     let content = read.source_content();
-    let Some(Ok(outcome)) = &read.outcome else {
+    let Some(Ok(outcome)) = &mut read.outcome else {
         return Ok(());
     };
     if outcome.stats.recovered()
@@ -537,12 +554,13 @@ pub(super) fn prepare_read(
             .any(|r| r.flags.is_xref || r.flags.is_xref_overlay)
     {
         read.nested_rows.clear();
-        append_media_rows(
+        prepare_media(
             &mut read.nested_rows,
-            &outcome.document,
+            &mut outcome.document,
             &path,
             handle.value(),
             &id,
+            &read.session_hidden,
         );
         read.graph_diagnostics.clear();
         return Ok(());

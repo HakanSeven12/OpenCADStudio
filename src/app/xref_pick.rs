@@ -9,7 +9,7 @@
 //! or a nested raster image (e.g. ECW/TIFF orthophoto).
 
 use crate::app::OpenCADStudio;
-use crate::io::xref_model::{RefKind, ReferenceEntry};
+use crate::io::xref_model::{RefKind, ReferenceEntry, UnloadKey};
 use document::entities::Insert;
 use document::objects::ObjectType;
 use document::types::{Matrix3, Matrix4, Vector3};
@@ -23,8 +23,8 @@ use std::collections::HashSet;
 pub struct XrefPickInfo {
     /// Display name of the owning Xref (direct or nested).
     pub xref_name: String,
-    /// Reference key (`Direct` block record handle value, or `Nested` child key).
-    pub xref_key: u64,
+    /// Only a uniquely identified occurrence can be unloaded.
+    pub unload_key: Option<UnloadKey>,
     /// True when the picked object belongs to a nested Xref or nested raster.
     pub is_nested: bool,
     /// Resolved Xref-dependent layer name in `doc.layers` (with layer-0 block inheritance).
@@ -671,26 +671,30 @@ fn file_basename(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-fn descendants_of<'a>(entries: &'a [ReferenceEntry], root_key: u64) -> Vec<&'a ReferenceEntry> {
-    let mut known: HashSet<u64> = HashSet::new();
-    known.insert(root_key);
-    let mut out = Vec::new();
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for entry in entries {
-            if entry.parent_key.is_some_and(|p| known.contains(&p)) && known.insert(entry.key) {
-                out.push(entry);
-                grew = true;
-            }
-        }
+/// Follow the full qualified block or layer prefix. Matching only the last
+/// component could unload a same-named drawing under a different parent.
+fn nested_drawing<'a>(
+    entries: &'a [ReferenceEntry],
+    root: u64,
+    root_name: &str,
+    path: &str,
+) -> Option<&'a ReferenceEntry> {
+    let mut parts = path.split('|');
+    if !parts.next()?.eq_ignore_ascii_case(root_name) {
+        return None;
     }
-    out
-}
-
-fn parent_name_of(entries: &[ReferenceEntry], parent_key: Option<u64>) -> Option<String> {
-    let pk = parent_key?;
-    entries.iter().find(|e| e.key == pk).map(|e| e.name.clone())
+    let mut parent = root;
+    let mut found = None;
+    for name in parts {
+        let row = entries.iter().find(|e| {
+            e.parent_key == Some(parent)
+                && e.kind == RefKind::DwgXref
+                && e.name.eq_ignore_ascii_case(name)
+        })?;
+        parent = row.key;
+        found = Some(row);
+    }
+    found
 }
 
 /// Resolve the XREF sub-entity, effective XREF layer, and owning direct/nested
@@ -769,7 +773,7 @@ fn resolve_xref_pick_scored(
         return Some((
             XrefPickInfo {
                 xref_name: top_name,
-                xref_key: top_key,
+                unload_key: None,
                 is_nested: false,
                 layer_name: None,
                 parent_xref_name: None,
@@ -782,102 +786,75 @@ fn resolve_xref_pick_scored(
     let score = hit.score;
     let is_area_media = hit.is_area_media;
     let layer_name = resolve_layer_from_hit(doc, &hit, &top_name);
-    let descendants = descendants_of(entries, top_key);
+    let layer_owner = layer_name
+        .as_deref()
+        .and_then(|layer| layer.rsplit_once('|'))
+        .map(|(owner, _)| owner);
+    let nested = hit
+        .containers
+        .iter()
+        .rev()
+        .filter(|frame| !frame.is_top_xref)
+        .find_map(|frame| nested_drawing(entries, top_key, &top_name, &frame.block_name))
+        .or_else(|| nested_drawing(entries, top_key, &top_name, layer_owner?));
 
-    // 1. Nested raster image hit (e.g. ECW / TIFF orthophoto inside an XREF).
-    if let Some(raster_path) = &hit.raster_file {
-        let base = file_basename(raster_path);
-        if let Some(entry) = descendants.iter().find(|e| {
-            e.kind == RefKind::Image
-                && (e.saved_path.eq_ignore_ascii_case(raster_path)
-                    || e.found_at
-                        .as_deref()
-                        .is_some_and(|f| f.eq_ignore_ascii_case(raster_path))
-                    || file_basename(&e.saved_path).eq_ignore_ascii_case(base)
-                    || e.name.eq_ignore_ascii_case(base))
-        }) {
-            return Some((
-                XrefPickInfo {
-                    xref_name: entry.name.clone(),
-                    xref_key: entry.key,
-                    is_nested: true,
-                    layer_name,
-                    parent_xref_name: parent_name_of(entries, entry.parent_key)
-                        .or_else(|| Some(top_name)),
-                },
-                score,
-                is_area_media,
-            ));
+    let info = if let Some(path) = &hit.raster_file {
+        let parent = nested.map_or(top_key, |e| e.key);
+        let base = file_basename(path);
+        let images = entries
+            .iter()
+            .filter(|e| e.parent_key == Some(parent) && e.kind == RefKind::Image);
+        // Prefer a complete path. A basename alone is safe only if unique.
+        let mut exact = images.clone().filter(|e| {
+            e.saved_path.eq_ignore_ascii_case(path)
+                || e.found_at
+                    .as_deref()
+                    .is_some_and(|p| p.eq_ignore_ascii_case(path))
+        });
+        let image = if let Some(first) = exact.next() {
+            exact.next().is_none().then_some(first)
+        } else {
+            let mut matching = images.filter(|e| {
+                file_basename(&e.saved_path).eq_ignore_ascii_case(base)
+                    || e.name.eq_ignore_ascii_case(base)
+            });
+            matching.next().filter(|_| matching.next().is_none())
+        };
+        XrefPickInfo {
+            xref_name: image.map_or_else(|| base.to_owned(), |e| e.name.clone()),
+            unload_key: image.map(|e| UnloadKey::Nested(e.key)),
+            is_nested: true,
+            layer_name,
+            parent_xref_name: Some(nested.map_or(top_name, |e| e.name.clone())),
         }
-    }
-
-    // 2. Nested DWG XREF hit: check container block names (innermost first) and
-    //    multi-pipe layer prefix (`TOP|CHILD|LAYER`) against nested DWG entries.
-    for frame in hit.containers.iter().rev() {
-        if frame.is_top_xref {
-            continue;
+    } else if let Some(entry) = nested {
+        XrefPickInfo {
+            xref_name: entry.name.clone(),
+            unload_key: Some(UnloadKey::Nested(entry.key)),
+            is_nested: true,
+            layer_name,
+            parent_xref_name: entry
+                .parent_key
+                .and_then(|key| {
+                    entries
+                        .iter()
+                        .find(|e| e.key == key)
+                        .map(|e| e.name.clone())
+                })
+                .or(Some(top_name)),
         }
-        let seg = frame
-            .block_name
-            .rsplit('|')
-            .next()
-            .unwrap_or(&frame.block_name);
-        if let Some(entry) = descendants.iter().find(|e| {
-            e.kind == RefKind::DwgXref
-                && e.name.eq_ignore_ascii_case(seg)
-        }) {
-            return Some((
-                XrefPickInfo {
-                    xref_name: entry.name.clone(),
-                    xref_key: entry.key,
-                    is_nested: true,
-                    layer_name,
-                    parent_xref_name: parent_name_of(entries, entry.parent_key)
-                        .or_else(|| Some(top_name)),
-                },
-                score,
-                is_area_media,
-            ));
-        }
-    }
-    if let Some(layer) = &layer_name {
-        let parts: Vec<&str> = layer.split('|').collect();
-        if parts.len() >= 3 {
-            // Walk nested prefix segments from innermost XREF outward.
-            for seg in parts[1..parts.len() - 1].iter().rev() {
-                if let Some(entry) = descendants.iter().find(|e| {
-                    e.kind == RefKind::DwgXref
-                        && e.name.eq_ignore_ascii_case(seg)
-                }) {
-                    return Some((
-                        XrefPickInfo {
-                            xref_name: entry.name.clone(),
-                            xref_key: entry.key,
-                            is_nested: true,
-                            layer_name: layer_name.clone(),
-                            parent_xref_name: parent_name_of(entries, entry.parent_key)
-                                .or_else(|| Some(top_name)),
-                        },
-                        score,
-                        is_area_media,
-                    ));
-                }
-            }
-        }
-    }
-
-    // 3. Direct top-level XREF.
-    Some((
+    } else {
+        // An uncached nested layer must never fall back to unloading the root.
+        let unresolved = layer_owner.is_some_and(|prefix| prefix.contains('|'));
         XrefPickInfo {
             xref_name: top_name,
-            xref_key: top_key,
+            unload_key: (!unresolved).then_some(UnloadKey::Direct(top_key)),
             is_nested: false,
             layer_name,
             parent_xref_name: None,
-        },
-        score,
-        is_area_media,
-    ))
+        }
+    };
+    Some((info, score, is_area_media))
 }
 
 impl OpenCADStudio {
@@ -939,7 +916,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| file_basename(&img.file_path).to_string());
                 Some(XrefPickInfo {
                     xref_name: name,
-                    xref_key: def_h.value(),
+                    unload_key: Some(UnloadKey::Direct(def_h.value())),
                     is_nested: false,
                     layer_name: existing_layer_ci(doc, &img.common.layer),
                     parent_xref_name: None,
@@ -963,7 +940,7 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| "Underlay".to_string());
                 Some(XrefPickInfo {
                     xref_name: name,
-                    xref_key: def_h.value(),
+                    unload_key: Some(UnloadKey::Direct(def_h.value())),
                     is_nested: false,
                     layer_name: existing_layer_ci(doc, &underlay.common.layer),
                     parent_xref_name: None,
@@ -1204,7 +1181,7 @@ mod tests {
         let info = resolve_xref_pick(&doc, top_h, DVec3::new(5.0, 0.0, 0.0), 1.0, &entries)
             .expect("xref pick resolves");
         assert_eq!(info.xref_name, "Site");
-        assert_eq!(info.xref_key, site_key);
+        assert_eq!(info.unload_key, Some(UnloadKey::Direct(site_key)));
         assert!(!info.is_nested);
         assert_eq!(info.layer_name.as_deref(), Some("Site|ControlPoints"));
     }
@@ -1223,10 +1200,30 @@ mod tests {
         let info = resolve_xref_pick(&doc, top_h, DVec3::new(5.0, 50.0, 0.0), 1.0, &entries)
             .expect("nested xref pick resolves");
         assert_eq!(info.xref_name, "Roads");
-        assert_eq!(info.xref_key, nested_key);
+        assert_eq!(info.unload_key, Some(UnloadKey::Nested(nested_key)));
         assert!(info.is_nested);
         assert_eq!(info.parent_xref_name.as_deref(), Some("Site"));
         assert_eq!(info.layer_name.as_deref(), Some("Site|Roads|Edges"));
+    }
+
+    #[test]
+    fn a_matching_child_in_another_branch_is_never_an_unload_target() {
+        let (doc, top, root) = make_doc_with_xref_and_nested_block();
+        let mut other = ReferenceEntry::new(700, "Other", RefKind::DwgXref);
+        other.parent_key = Some(root);
+        let mut wrong = ReferenceEntry::new(701, "Roads", RefKind::DwgXref);
+        wrong.parent_key = Some(other.key);
+        let mut entries = vec![other, wrong];
+        let point = DVec3::new(5.0, 50.0, 0.0);
+        let unresolved = resolve_xref_pick(&doc, top, point, 1.0, &entries).unwrap();
+        assert_eq!(unresolved.layer_name.as_deref(), Some("Site|Roads|Edges"));
+        assert_eq!(unresolved.unload_key, None);
+
+        let mut correct = ReferenceEntry::new(702, "Roads", RefKind::DwgXref);
+        correct.parent_key = Some(root);
+        entries.push(correct);
+        let info = resolve_xref_pick(&doc, top, point, 1.0, &entries).unwrap();
+        assert_eq!(info.unload_key, Some(UnloadKey::Nested(702)));
     }
 
     #[test]
@@ -1257,7 +1254,14 @@ mod tests {
         let info = resolve_xref_pick(&doc, top_h, DVec3::new(5.0, 0.0, 0.0), 1.0, &entries)
             .expect("nested raster pick resolves");
         assert_eq!(info.xref_name, "grid.tif");
-        assert_eq!(info.xref_key, img_key);
+        assert_eq!(info.unload_key, Some(UnloadKey::Nested(img_key)));
         assert!(info.is_nested);
+        let mut ambiguous = entries.clone();
+        let mut second_image = entries[1].clone();
+        second_image.key = child_key(site_key, "\0IMAGE:100", "grid.tif");
+        ambiguous.push(second_image);
+        let info =
+            resolve_xref_pick(&doc, top_h, DVec3::new(5.0, 0.0, 0.0), 1.0, &ambiguous).unwrap();
+        assert_eq!(info.unload_key, None);
     }
 }

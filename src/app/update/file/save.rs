@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if purpose != crate::app::SavePurpose::Autosave {
-            self.settle_plugins_before_save(i);
+            self.settle_plugins(i, super::plugins_settle::Waits::Save);
         }
         let mut allow_conversion_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
         if !allow_conversion_loss && purpose != crate::app::SavePurpose::Autosave {
@@ -1484,6 +1484,9 @@ impl OpenCADStudio {
                         if moves {
                             let old_folder = old_path.as_deref().and_then(std::path::Path::parent);
                             own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &destination);
+                        }
+                        if purpose != crate::app::SavePurpose::Autosave {
+                            crate::io::own_folders::name_beside(&mut snapshot, &destination);
                         }
                         let result = crate::io::save_owned_as_version_atomic(
                             snapshot,

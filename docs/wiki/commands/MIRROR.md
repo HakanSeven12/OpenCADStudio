@@ -17,6 +17,6 @@ ribbon: Home tab › Modify panel
 | **No** (`N`) | Keeps the originals and adds mirrored copies. This is the default. |
 
 ## Notes
-- [`MIRRTEXT`](MIRRTEXT-System-Variable) controls text: when it is on, text is reflected like other geometry; when it is off, text keeps reading left to right.
+- [`MIRRTEXT`](MIRRTEXT-System-Variable) controls text: when it is on, text is reflected like other geometry; when it is off, text keeps reading left to right. The attributes of the block at the end of a multileader, such as the number of a balloon, follow it each time they are drawn.
 - The mirror line lies in the current working plane.
 - The first point in the prompt uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `1'-6",6"` where a decimal drawing shows `18.0000,6.0000`.

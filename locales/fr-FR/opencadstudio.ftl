@@ -525,6 +525,7 @@ viewport =
 
 plugin-busy =
     .before-save = Ces extensions n'ont pas terminé avec la dernière modification : { $plugins }. Le dessin est enregistré tel quel ; enregistrez-le à nouveau quand elles auront fini.
+    .before-plot = Ces extensions n'ont pas terminé avec la dernière modification : { $plugins }. Le dessin est tracé tel quel ; tracez-le à nouveau quand elles auront fini.
     .prompt = { $command } en cours …
     .pill = { $command }
     .pill-tip = Une commande de plugin est en cours. Les autres commandes attendent qu’elle soit terminée.
@@ -11475,11 +11476,6 @@ find =
     .scope-drawing = Tout le dessin
     .scope-space = Espace actuel / Mise en page actuelle
     .scope-selection = Objets sélectionnés
-    .select-objects = Sélectionner des objets
-    .selected-count = { $count } objets sélectionnés
-    .list-results = Afficher les résultats
-    .more-options = Plus d'options
-    .options = Options
     .search-options = Options de recherche
     .text-types = Types de texte
     .match-case = Respecter la casse
@@ -14188,11 +14184,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parcelle
+    .parcel-create-parcels = Créer des parcelles
     .parcel-parcel-creation-tools = Outils de création de parcelles
     .parcel-create-parcel-from-objects = Créer une parcelle à partir d'objets
     .parcel-create-right-of-way = Créer une emprise
     .parcel-add-parcel-table = Ajouter un tableau de parcelles
-    .parcel-parcel-layout-tools = Outils de disposition des parcelles
+    .parcel-lot-lines = Limites de parcelle
+    .parcel-subdivide = Subdiviser
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Sélectionner des lignes, des arcs ou des polylignes à convertir en parcelles ou en [Xref] :
     .parcel-select-parcels = Sélectionner des parcelles :
     .parcel-create-parcels-from-objects = Créer des parcelles - À partir d’objets
@@ -14962,6 +14960,7 @@ grading-cmd =
     .gr-fill = Remblayage : __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__> :
     .gr-grade = Pente <__ocs_fmt_0__> :
+    .gr-create-gradings = Créer des nivellements
     .gr-grading-creation-tools = Outils de création de talus
     .gr-grading-criteria = Critères de notation - __ocs_fmt_0__
     .gr-grading-criteria-2 = Critères de notation :  __ocs_fmt_0__
@@ -16033,6 +16032,9 @@ bparameter-type =
     .visibility = Visibilité
 
 xlayer =
+    .hide-layer = Masquer le calque
+    .unload-reference = Décharger la référence
+    .confirm-unload = Décharger la référence « { $xref } » ?
     .pick-prompt = Sélectionnez un objet dans une référence externe
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (imbriquée)

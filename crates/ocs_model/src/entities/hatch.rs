@@ -1030,6 +1030,17 @@ impl Grippable for Hatch {
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
+        if grip_id == ORIGIN_GRIP {
+            let origin = match apply {
+                GripApply::Absolute(point) => document::types::Vector2::new(point.x, point.y),
+                GripApply::Translate(delta) => {
+                    let origin = self.pattern_origin();
+                    document::types::Vector2::new(origin.x + delta.x, origin.y + delta.y)
+                }
+            };
+            self.set_pattern_origin(origin);
+            return;
+        }
         if let Some(segment) = segment_at(self, grip_id) {
             stretch_segment(self, segment, apply);
             return;
@@ -1163,18 +1174,36 @@ impl Grippable for Hatch {
         }
         if let Some(point) = vertex_point_at(self, grip_id) {
             edit_boundary_vertex(self, point, action);
-            return;
         }
-        if grip_id == 0 && matches!(action, A::OriginPoint) {
-            if let (Some((gx, gy)), Some((_ox, _oy))) = (
-                boundary_centroid(self),
-                self.pattern
-                    .lines
-                    .first()
-                    .map(|line| (line.base_point.x, line.base_point.y)),
-            ) {
-                self.set_pattern_origin(document::types::Vector2::new(gx, gy));
+    }
+
+    /// Angle: the direction from the centre grip to the cursor. Scale: 1 time
+    /// the present one with the cursor as far from the grip as the farthest
+    /// corner, half of it at half that distance.
+    fn grip_menu_point_value(
+        &self,
+        _grip_id: usize,
+        action: crate::entities::object::GripMenuAction,
+        point: glam::DVec3,
+    ) -> Option<f64> {
+        use crate::entities::object::GripMenuAction as A;
+        // Next to the grip the pattern would get too dense to draw.
+        const LEAST: f64 = 0.1;
+        let (cx, cy) = boundary_centroid(self)?;
+        let (dx, dy) = (point.x - cx, point.y - cy);
+        let distance = dx.hypot(dy);
+        match action {
+            A::HatchAngle => (distance > 1e-9).then(|| dy.atan2(dx).to_degrees()),
+            A::HatchScale => {
+                let reach = boundary_points(self)
+                    .iter()
+                    .map(|(_, [x, y])| (x - cx).hypot(y - cy))
+                    .fold(0.0, f64::max);
+                let scale = Some(self.pattern_scale).filter(|s| *s > 1e-12).unwrap_or(1.0);
+                (reach > 1e-9 && distance > 1e-9)
+                    .then(|| scale * (distance / reach).max(LEAST))
             }
+            _ => None,
         }
     }
 
@@ -1517,6 +1546,10 @@ fn set_boundary_point(hatch: &mut Hatch, point: BoundaryPoint, x: f64, y: f64) {
 /// boundary, so that a segment keeps its id when its loop changes from
 /// separate edges to a polyline.
 const SEGMENT_GRIPS: usize = 1 << 24;
+
+/// The pattern's origin while it is placed from the grip menu (Origin Point):
+/// not one of the shown grips.
+pub const ORIGIN_GRIP: usize = usize::MAX - 5;
 
 /// A segment of a boundary loop that a grip in its middle edits.
 struct BoundarySegment {

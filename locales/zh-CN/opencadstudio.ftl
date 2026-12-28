@@ -518,6 +518,7 @@ viewport =
 
 plugin-busy =
     .before-save = 以下插件尚未处理完最后一次更改：{ $plugins }。图形已按当前状态保存；待其完成后请再次保存。
+    .before-plot = 以下插件尚未处理完最后一次更改：{ $plugins }。图形按当前状态打印；待其完成后请再次打印。
     .prompt = 正在运行 { $command }…
     .pill = { $command }
     .pill-tip = 正在运行插件命令。其他命令将等待其完成。
@@ -11440,11 +11441,6 @@ find =
     .scope-drawing = 整个图形
     .scope-space = 当前空间/布局
     .scope-selection = 选定对象
-    .select-objects = 选择对象
-    .selected-count = 已拾取 { $count } 个对象
-    .list-results = 列出结果
-    .more-options = 更多选项
-    .options = 选项
     .search-options = 搜索选项
     .text-types = 文字类型
     .match-case = 区分大小写
@@ -14153,11 +14149,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parcel
+    .parcel-create-parcels = 创建地块
     .parcel-parcel-creation-tools = 地块创建工具
     .parcel-create-parcel-from-objects = 从对象创建地块
     .parcel-create-right-of-way = 创建道路用地
     .parcel-add-parcel-table = 添加地块表
-    .parcel-parcel-layout-tools = Parcel Layout Tools
+    .parcel-lot-lines = 地块线
+    .parcel-subdivide = 细分
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Select lines, arcs, or polylines to convert into parcels or [Xref]:
     .parcel-select-parcels = Select parcels:
     .parcel-create-parcels-from-objects = Create Parcels - From objects
@@ -14926,6 +14924,7 @@ grading-cmd =
     .gr-fill = Fill: __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Grade <__ocs_fmt_0__>:
+    .gr-create-gradings = 创建放坡
     .gr-grading-creation-tools = 放坡创建工具
     .gr-grading-criteria = Grading Criteria - __ocs_fmt_0__
     .gr-grading-criteria-2 = Grading Criteria:  __ocs_fmt_0__
@@ -15997,6 +15996,9 @@ bparameter-type =
     .visibility = 可见性
 
 xlayer =
+    .hide-layer = 隐藏图层
+    .unload-reference = 卸载参照
+    .confirm-unload = 是否卸载参照“{ $xref }”？
     .pick-prompt = 选择外部参照中的对象
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (嵌套)

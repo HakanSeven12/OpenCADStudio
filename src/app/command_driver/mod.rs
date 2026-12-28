@@ -924,6 +924,14 @@ impl OpenCADStudio {
                 dispatched = self.open_drop_menu(handles, base, dest);
             }
             CmdResult::Edit(DocumentEdit::SetLayerOn { layer, on }) => self.set_layer_on_from_command(i, &layer, on),
+            CmdResult::Edit(DocumentEdit::HideXrefLayer(layer)) => {
+                self.handle_done();
+                self.set_layer_on_from_command(i, &layer, false);
+            }
+            CmdResult::Edit(DocumentEdit::UnloadReference(key)) => {
+                self.handle_done();
+                self.unload_picked_reference(key);
+            }
             CmdResult::Request(HostRequest::OpenTxt2MtxtSettings) => self.open_txt2mtxt_settings(),
             CmdResult::Request(HostRequest::OpenMatchPropSettings(src)) => self.open_matchprop_settings(src),
             CmdResult::Request(HostRequest::OpenAutoConstrainSettings) => {

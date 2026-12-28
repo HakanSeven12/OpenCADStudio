@@ -1,4 +1,4 @@
-//! The command line of the Grading Creation Tools: the criteria a grading
+//! The command line of the Create Gradings pallet: the criteria a grading
 //! is made with, Create Grading's prompts (measured; Copy Create Grading's
 //! and Edit Grading's too), Create Infill's, Create Transition's, the
 //! prompts for a point in a grading and the windows' picks in the drawing. What needs the
@@ -63,7 +63,7 @@ pub const GRADING_TRANSITION: &str = "_GRADING_TRANSITION";
 /// A window's pick in the drawing: `<what> [<handle hex>]` (no handle:
 /// Enter or Esc, back to the window unchanged).
 pub const GRADING_PICK: &str = "_GRADING_PICK";
-/// A button of the Grading Creation Tools or Grading Volume Tools: `<id>`.
+/// A button of the Create Gradings pallet or Grading Volume Tools: `<id>`.
 pub const GRADING_BUTTON: &str = "_GRADINGTOOLS_BUTTON";
 
 /// What a criteria grades to.

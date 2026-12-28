@@ -720,10 +720,12 @@ pub enum ControlKind {
     TextFind,
     /// The height new text takes (TEXTSIZE).
     TextHeight,
+    /// The transparency of the selected objects, or of new ones.
+    Transparency,
 }
 
 impl ControlKind {
-    pub const ALL: [ControlKind; 29] = [
+    pub const ALL: [ControlKind; 30] = [
         ControlKind::Layer,
         ControlKind::Color,
         ControlKind::Linetype,
@@ -753,6 +755,7 @@ impl ControlKind {
         ControlKind::TextLayer,
         ControlKind::TextFind,
         ControlKind::TextHeight,
+        ControlKind::Transparency,
     ];
 
     pub fn key(self) -> &'static str {
@@ -786,11 +789,13 @@ impl ControlKind {
             ControlKind::TextLayer => "text-layer",
             ControlKind::TextFind => "text-find",
             ControlKind::TextHeight => "text-height",
+            ControlKind::Transparency => "transparency",
         }
     }
 
     /// Whether the control works only on its own contextual tab (the text
-    /// editor's and the block editor's), so only a ribbon panel takes it.
+    /// editor's and the block editor's) or has no toolbar list, so only a
+    /// ribbon panel takes it.
     pub fn ribbon_only(self) -> bool {
         matches!(
             self,
@@ -798,6 +803,7 @@ impl ControlKind {
                 | ControlKind::TextFormatLists
                 | ControlKind::TextFormat
                 | ControlKind::VisibilityState
+                | ControlKind::Transparency
         )
     }
 

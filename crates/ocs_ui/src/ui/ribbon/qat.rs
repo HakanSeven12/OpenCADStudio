@@ -1086,24 +1086,15 @@ impl Ribbon {
         let (label, swatch) = match control {
             QatBuiltin::Color => {
                 // ByLayer shows the current layer's colour, as on the ribbon.
-                let swatch = super::layer_color(&self.layer_infos, &self.active_layer)
-                    .filter(|_| self.active_color == document::types::Color::ByLayer)
-                    .unwrap_or_else(|| {
-                        crate::ui::properties::acad_color_display(self.active_color).0
-                    });
-                (
-                    crate::ui::color_select::color_display_name(self.active_color),
-                    Some(Some(swatch)),
-                )
+                let (name, swatch) =
+                    Self::color_label(self.active_color, &self.layer_infos, &self.active_layer);
+                (name, Some(swatch))
             }
             QatBuiltin::Linetype => (
                 crate::ui::properties::linetype_display_name(&self.active_linetype),
                 None,
             ),
-            QatBuiltin::Lineweight => (
-                crate::ui::properties::LwItem(self.active_lineweight).to_string(),
-                None,
-            ),
+            QatBuiltin::Lineweight => (Self::lineweight_label(self.active_lineweight), None),
             QatBuiltin::TextStyle => (style(StyleKey::TextStyle), None),
             QatBuiltin::DimStyle => (style(StyleKey::DimStyle), None),
             QatBuiltin::MleaderStyle => (style(StyleKey::MLeaderStyle), None),

@@ -1023,6 +1023,51 @@ fn find_in_view(app: &OpenCADStudio, label: &str) -> iced::Point {
     try_find_in_view(app, label).unwrap_or_else(|| panic!("{label} not found"))
 }
 
+/// More drawings than the tab bar holds: the bar scrolls to the one in front.
+#[test]
+fn the_tab_bar_scrolls_to_the_drawing_in_front() {
+    use iced_test::core::widget::{operation::Outcome, Operation};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::Selector;
+    let mut app = dock_app();
+    for n in app.tabs.len()..40 {
+        app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(n));
+    }
+    let mut renderer = headless_renderer();
+    for front in [39, 20] {
+        app.active_tab = front;
+        let mut ui = UserInterface::build(app.view_main(), VIEW_SIZE, Cache::default(), &mut renderer);
+        let label = app.tabs[front].tab_display_name();
+        let mut shown = |scroll: bool| {
+            let mut next: Option<Box<dyn Operation<()>>> =
+                scroll.then(|| Box::new(crate::app::view::show_doc_tab(app.tabs[front].id)) as _);
+            while let Some(mut operation) = next.take() {
+                ui.operate(&renderer, operation.as_mut());
+                if let Outcome::Chain(more) = operation.finish() {
+                    next = Some(more);
+                }
+            }
+            let mut find = Selector::find(crate::app::view::doc_tab_id(app.tabs[front].id));
+            ui.operate(&renderer, &mut iced_test::core::widget::operation::black_box(&mut find));
+            let Outcome::Some(Some(target)) = Operation::finish(&find) else { panic!("no tab {label}") };
+            target.visible_bounds().is_some_and(|seen| seen.width >= target.bounds().width - 0.5)
+        };
+        assert!(!shown(false), "{label} is past the end of the bar");
+        assert!(shown(true), "{label} came into view");
+        // Its place on the screen, where its list opens and a tab is dropped.
+        ui.draw(
+            &mut renderer,
+            &iced::Theme::Dark,
+            &iced_test::core::renderer::Style { text_color: iced::Color::WHITE },
+            iced_test::core::mouse::Cursor::Unavailable,
+        );
+        let tab = crate::ui::wrap_bar::doc_tab_on_screen(front).unwrap();
+        assert!(tab.x >= 0.0 && tab.x + tab.width <= VIEW_SIZE.width, "{tab:?}");
+        let slot = app.tab_bar_drop_slot_at(iced::Point::new(tab.x + 2.0, tab.center_y()));
+        assert_eq!(slot, Some(Some(front)));
+    }
+}
+
 /// Centre of the first text `label` in the real view, if it is there.
 fn try_find_in_view(app: &OpenCADStudio, label: &str) -> Option<iced::Point> {
     use iced_test::core::widget;
@@ -4747,4 +4792,55 @@ fn wayland_drag_floats_or_stays_detached_outside_main_window() {
     assert!(!app.dock_ui.dock.is_separate(id));
     assert!(app.dock_ui.dock.float_rect(id).is_some());
     assert!(!has_window(&app, win));
+}
+
+/// Part of a paragraph gets a colour of its own: with the word selected, a
+/// colour picked from the Text Editor ribbon's list goes to that word, and
+/// the list shows it (#6163).
+#[test]
+fn a_colour_picked_in_the_text_editor_ribbon_goes_to_the_selected_word() {
+    with_stack(|| {
+        use document::types::Color;
+        let mut app = dock_app();
+        app.panels_shown.show_properties = false;
+        app.panels_shown.show_block_palette = false;
+        app.automation_op(r#"{"op":"new"}"#);
+        let tab = app.active_tab;
+        let text = document::MText::with_value("red word", document::types::Vector3::new(0., 0., 0.));
+        let h = app.tabs[tab]
+            .scene
+            .session
+            .document
+            .add_entity(document::EntityType::MText(Box::new(text)))
+            .unwrap();
+        app.open_mtext_editor(glam::DVec3::ZERO, Some(h), "red word", 2.5, None);
+        app.mtext_select_word(1);
+        app.sync_text_editor_ribbon();
+        let click = |app: &mut OpenCADStudio, label: &str| {
+            use iced::mouse::{Button, Event};
+            let at = find_in_view(app, label);
+            drive_view(
+                app,
+                at,
+                &[
+                    iced::Event::Mouse(Event::ButtonPressed(Button::Left)),
+                    iced::Event::Mouse(Event::ButtonReleased(Button::Left)),
+                ],
+            );
+        };
+        click(&mut app, "ByLayer");
+        assert!(app.mtext_editor.as_ref().unwrap().color_picker_open);
+        click(&mut app, "Red");
+        let ed = app.mtext_editor.as_ref().unwrap();
+        assert_eq!(ed.color_field(), Color::Index(1));
+        assert_eq!(ed.object_color, None);
+        assert!(app.mtext_commit());
+        let Some(document::EntityType::MText(m)) =
+            app.tabs[tab].scene.session.document.get_entity(h)
+        else {
+            panic!("the paragraph");
+        };
+        assert_eq!(m.value, r"{\C1;red} word");
+        assert_eq!(m.common.color, Color::ByLayer);
+    });
 }

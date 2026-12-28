@@ -651,7 +651,7 @@ impl OpenCADStudio {
         let paper = self.resolve_multiplot_paper();
         let options = Self::pdf_plot_options(&self.plot_ui.plot_dialog);
 
-        self.stamp_plot_fields();
+        self.before_plot();
         let i = self.active_tab;
         let original_layout = self.tabs[i].scene.session.current_layout.clone();
         let original_viewport = self.tabs[i].scene.session.active_viewport;

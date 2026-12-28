@@ -419,7 +419,7 @@ pub enum Message {
     TraverseAdjustSettings(crate::ui::window::traverse_adjust::AdjustSettingsMsg),
     /// An edit in a window of the Surfaces menu.
     SurfaceDialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg),
-    /// An edit in a window of the Parcel menu or the Parcel Layout Tools.
+    /// An edit in a window of the Parcel menu or the Create Parcels pallet.
     ParcelDialog(crate::ui::window::parcel_dialogs::ParcelDialogMsg),
     /// An edit in a window of the Feature Line menu.
     FeatureLineDialog(crate::ui::window::feature_line_dialogs::FeatureLineDialogMsg),

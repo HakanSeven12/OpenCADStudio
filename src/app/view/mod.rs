@@ -1378,6 +1378,9 @@ impl OpenCADStudio {
                 ]
                 .into()
             } else {
+                // Gets the first drawing's shaders ready meanwhile.
+                #[cfg(not(target_arch = "wasm32"))]
+                let page = stack![page, shader(crate::scene::pipeline::warm::WarmViewports).width(1).height(1)].into();
                 page
             }
         } else if is_paper {
@@ -2894,27 +2897,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .and_then(|c| c.dynamic_input().and_then(|c| c.dyn_live_value(w)))
                 .or_else(|| {
                     let grip = tab.active_grip.as_ref()?;
-                    let action = match grip.mode {
-                        crate::scene::pick::grip::GripEditMode::Lengthen => {
-                            crate::scene::model::object::GripMenuAction::Lengthen
-                        }
-                        crate::scene::pick::grip::GripEditMode::Radius => {
-                            crate::scene::model::object::GripMenuAction::Radius
-                        }
-                        crate::scene::pick::grip::GripEditMode::ArcLength => {
-                            crate::scene::model::object::GripMenuAction::ArcLength
-                        }
-                        crate::scene::pick::grip::GripEditMode::RectangleWidth => {
-                            crate::scene::model::object::GripMenuAction::RectangleWidth
-                        }
-                        crate::scene::pick::grip::GripEditMode::RectangleHeight => {
-                            crate::scene::model::object::GripMenuAction::RectangleHeight
-                        }
-                        crate::scene::pick::grip::GripEditMode::MoveParallel => {
-                            crate::scene::model::object::GripMenuAction::MoveParallel
-                        }
-                        _ => return None,
-                    };
+                    let action = grip.mode.menu_action()?;
                     let original = self
                         .grip_edit.grip_originals
                         .iter()
@@ -6031,7 +6014,7 @@ impl OpenCADStudio {
         use crate::ui::style::kit_metrics as km;
         let layer = self.doc_tabs_ui.doc_tab_layouts.and_then(|idx| {
             let tab = self.tabs.get(idx)?;
-            let bounds = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}"))?;
+            let bounds = crate::ui::wrap_bar::doc_tab_on_screen(idx)?;
             let items = doc_tab_layout_items(tab, idx, idx == self.active_tab);
             let width = crate::ui::kit::menu::width(&items);
             let x = bounds.x.min(self.win_size.0 - width).max(0.0);
@@ -6128,6 +6111,19 @@ fn tab_bar_button_style(theme: &Theme, status: button::Status) -> button::Style 
         text_color: chrome::text(theme),
         ..Default::default()
     }
+}
+
+const DOC_TABS_SCROLL_ID: &str = "DOC_TABS_SCROLL";
+
+/// The widget id of the tab of the drawing `tab_id`.
+pub(in crate::app) fn doc_tab_id(tab_id: u64) -> iced::advanced::widget::Id {
+    format!("DOC_TAB_OF:{tab_id}").into()
+}
+
+/// Scrolls the drawing tabs until that of the drawing `tab_id` is in view
+/// (#6154).
+pub(in crate::app) fn show_doc_tab<T: 'static>(tab_id: u64) -> impl iced::advanced::widget::Operation<T> {
+    crate::ui::show_in_strip::show_in_strip(DOC_TABS_SCROLL_ID.into(), doc_tab_id(tab_id))
 }
 
 /// The drawing-tab bar (variant C of the prototype): 24 px on `strip`,
@@ -6295,14 +6291,12 @@ pub(super) fn doc_tab_bar<'a>(
             }),
         )
         .into();
-        items.push(
-            mouse_area(tab_element)
-                .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
-                .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
-                // A middle click closes the tab, as in a browser.
-                .on_middle_press(Message::Tab(TabMsg::Close(tab.id)))
-                .into(),
-        );
+        let tab_element = mouse_area(tab_element)
+            .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
+            .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
+            // A middle click closes the tab, as in a browser.
+            .on_middle_press(Message::Tab(TabMsg::Close(tab.id)));
+        items.push(container(tab_element).id(doc_tab_id(tab.id)).into());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -6374,7 +6368,8 @@ pub(super) fn doc_tab_bar<'a>(
     } else {
         // Between the docks: one line, its height part of the docks'
         // workspace (`dock_workspace_size`). Tabs past the end scroll
-        // sideways and are all listed in the ☰ menu; a right-click on the
+        // sideways and are all listed in the ☰ menu; switching to one
+        // brings it into view (`show_doc_tab`). A right-click on the
         // bar outside a tab opens that menu at the pointer.
         // The bar's menu lies under the tabs: a right-click on a tab is taken
         // by the tab and opens only the tab's own menu.
@@ -6384,7 +6379,12 @@ pub(super) fn doc_tab_bar<'a>(
                 .height(iced::Length::Fixed(km::TAB_H)),
             move || menu::view(doc_tab_menu_items(tabs, active_tab, above_docks)),
         );
+        let tabs_row = crate::ui::wrap_bar::PosReport::scrolled(
+            crate::ui::wrap_bar::DOC_TABS_SCROLLED_ID,
+            tabs_row,
+        );
         let strip = scrollable(tabs_row)
+            .id(DOC_TABS_SCROLL_ID)
             .direction(iced::widget::scrollable::Direction::Horizontal(
                 iced::widget::scrollable::Scrollbar::new()
                     .width(0.0)
@@ -8290,15 +8290,7 @@ impl OpenCADStudio {
         // The MText preview also captures keystrokes (typing edits it), so the
         // command line must likewise release its on_input there.
         let interactive_value_grip = tab.active_grip.as_ref().is_some_and(|grip| {
-            matches!(
-                grip.mode,
-                crate::scene::pick::grip::GripEditMode::Lengthen
-                    | crate::scene::pick::grip::GripEditMode::Radius
-                    | crate::scene::pick::grip::GripEditMode::ArcLength
-                    | crate::scene::pick::grip::GripEditMode::RectangleWidth
-                    | crate::scene::pick::grip::GripEditMode::RectangleHeight
-                    | crate::scene::pick::grip::GripEditMode::MoveParallel
-            )
+            grip.mode.uses_scalar_dynamic_input()
         });
         // A plugin's custom grip shows the same distance/angle fields
         // (`dyn_boxes_shown`), so its digits must stay in them too.

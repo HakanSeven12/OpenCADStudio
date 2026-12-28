@@ -522,6 +522,7 @@ viewport =
 
 plugin-busy =
     .before-save = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi kaydedildi; bitirdiklerinde yeniden kaydedin.
+    .before-plot = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi çıktılanıyor; bitirdiklerinde yeniden çıktı alın.
     .prompt = { $command } çalışıyor …
     .pill = { $command }
     .pill-tip = Bir eklenti komutu çalışıyor. Diğer komutlar bitmesini bekler.
@@ -11387,11 +11388,6 @@ find =
     .scope-drawing = Tüm çizim
     .scope-space = Geçerli alan/düzen
     .scope-selection = Seçili nesneler
-    .select-objects = Nesne seç
-    .selected-count = { $count } nesne seçildi
-    .list-results = Sonuçları listele
-    .more-options = Diğer seçenekler
-    .options = Seçenekler
     .search-options = Arama seçenekleri
     .text-types = Metin türleri
     .match-case = Büyük/küçük harf duyarlı
@@ -14100,11 +14096,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parsel
+    .parcel-create-parcels = Parsel Oluştur
     .parcel-parcel-creation-tools = Parsel Oluşturma Araçları
     .parcel-create-parcel-from-objects = Nesnelerden Parsel Oluştur
     .parcel-create-right-of-way = Yol Hakkı Oluştur
     .parcel-add-parcel-table = Parsel Tablosu Ekle
-    .parcel-parcel-layout-tools = Parsel Yerleşim Araçları
+    .parcel-lot-lines = Parsel Çizgileri
+    .parcel-subdivide = Böl
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Parsele dönüştürülecek çizgileri, yayları veya çoklu çizgileri seçin veya [Xref]:
     .parcel-select-parcels = Parselleri seçin:
     .parcel-create-parcels-from-objects = Parsel Oluştur - Nesnelerden
@@ -14873,6 +14871,7 @@ grading-cmd =
     .gr-fill = Dolgu: __ocs_fmt_0__
     .gr-format-grade-slope = Biçim [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Eğim (%) <__ocs_fmt_0__>:
+    .gr-create-gradings = Derecelendirme Oluştur
     .gr-grading-creation-tools = Derecelendirme Oluşturma Araçları
     .gr-grading-criteria = Derecelendirme Kriteri - __ocs_fmt_0__
     .gr-grading-criteria-2 = Derecelendirme Kriteri:  __ocs_fmt_0__
@@ -15944,6 +15943,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Katmanı gizle
+    .unload-reference = Referansı bellekten kaldır
+    .confirm-unload = “{ $xref }” referansı bellekten kaldırılsın mı?
     .pick-prompt = Bir dış referanstaki nesneyi seçin
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (iç içe)

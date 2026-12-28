@@ -19,6 +19,8 @@ pub enum Layout {
     Grid,
     /// The icon buttons, then the xref fading switch and amount.
     Reference,
+    /// The plot style and the transparency, then the icon buttons.
+    Properties,
     /// The icon buttons, then the list of layers new text goes on.
     TextLayer,
     /// No buttons: the Text Editor's oblique angle, tracking and width
@@ -121,7 +123,10 @@ impl PanelExtras {
         self.tools().next().is_some()
             || matches!(
                 self.layout,
-                Layout::TextLayer | Layout::CenterLayer | Layout::TextEditorFormat
+                Layout::Properties
+                    | Layout::TextLayer
+                    | Layout::CenterLayer
+                    | Layout::TextEditorFormat
             )
     }
 }

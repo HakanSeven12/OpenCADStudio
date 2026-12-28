@@ -1,4 +1,4 @@
-//! The Grading menu: Create Grading Group, the Grading Creation Tools
+//! The Grading menu: Create Grading Group, the Create Gradings
 //! pallet (with Create Grading, Create Infill and Delete Grading) and the
 //! Grading Volume Tools pallet. The gradings themselves are the scene's
 //! grading engine's.
@@ -19,7 +19,7 @@ use crate::modules::civil::grading_tools::{
 use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
-    button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, EndCriteriaWindow, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
+    button_label, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, EndCriteriaWindow, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor,
     Folds, FromSurfaceWindow, GradingPropsWindow, GradingStyleDetailWindow, GradingStyleWindow, GradingTools, GradingWindow, GroupPropsWindow, InfillStyleWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow,
     SelectSurfaceWindow, StyleAct, StyleMsg, ToolNames, VolumeTools, GRADING_COMPONENTS, MARKER_SIZES,
 };
@@ -796,25 +796,13 @@ impl OpenCADStudio {
         let _ = self.grading_doc();
         let tools = &mut self.dialogs.grading_dialogs.tools;
         tools.open = true;
-        tools.menu = None;
-        let expanded = self.grading_doc().expanded;
         let id = PanelId::GradingTools;
-        // A first height; the content's measure then fits it.
-        let h = if expanded { 330.0 } else { 100.0 };
-        let left = self.grading_float_left();
-        if !self.dock_ui.dock.is_placed(id) {
-            self.grading_float(id, (left, 24.0, 760.0, h));
-        } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
-            // It does not cover the pallets docked on the left.
-            self.grading_float(id, (f.x.max(left), f.y, f.w, f.h));
-        }
         self.dock_ui.dock.raise_float(id);
-        self.dock_reveal(id);
+        self.dock_open_at_default(id);
     }
 
     pub(in crate::app) fn close_grading_tools(&mut self) -> Task<Message> {
         self.dialogs.grading_dialogs.tools.open = false;
-        self.dialogs.grading_dialogs.tools.menu = None;
         self.dock_set_open(PanelId::GradingTools, false)
     }
 
@@ -1848,7 +1836,6 @@ impl OpenCADStudio {
 
     /// A pallet button (or `_GRADINGTOOLS_BUTTON <id>`).
     pub(in crate::app) fn grading_button(&mut self, id: &str) -> Task<Message> {
-        self.dialogs.grading_dialogs.tools.menu = None;
         let i = self.active_tab;
         match id {
             "GROUP" => self.open_select_grading_group(),
@@ -1947,7 +1934,6 @@ impl OpenCADStudio {
             "VOLUME" => self.open_grading_volume_tools(),
             "VSELECTION" => self.dialogs.grading_dialogs.volume.selection = true,
             "DETACHED" => self.start_detached_grading_surface(),
-            // The content's measure fits the height.
             "EXPAND" => {
                 let d = self.grading_doc();
                 d.expanded = !d.expanded;
@@ -1990,29 +1976,15 @@ impl OpenCADStudio {
         let top = d.windows.last_mut();
         match message {
             G::Button(id) => return self.grading_button(id),
-            G::Menu(menu) => {
+            G::ToolFold(k) => {
                 let tools = &mut self.dialogs.grading_dialogs.tools;
-                tools.menu = (tools.menu != Some(menu)).then_some(menu);
-            }
-            G::MenuPick(menu, k) => {
-                let tools = &mut self.dialogs.grading_dialogs.tools;
-                match menu {
-                    GradingMenu::Create => tools.create = k,
-                    GradingMenu::Edit => tools.edit = k,
-                    GradingMenu::More => tools.more = k,
-                    GradingMenu::Criteria => {}
-                }
-                if let Some((id, _)) = menu_items(menu).get(k) {
-                    return self.grading_button(id);
-                }
+                tools.fold = (tools.fold != Some(k)).then_some(k);
             }
             G::PickCriteria(name) => {
                 let d = self.grading_doc();
                 if let Some(k) = d.sets.get(d.set).and_then(|s| s.1.iter().position(|c| c.name == name)) {
                     d.criteria = k;
                     d.edits.clear();
-                    // The cards' style lists are shown anew.
-                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                     self.grading_keep_criteria();
                 }
             }
@@ -2207,11 +2179,8 @@ impl OpenCADStudio {
                 self.grading_doc().styles[usize::from(k.min(2))] = Some(name);
             }
             G::ToolStyleMenu(k) => self.dialogs.grading_dialogs.tools.style_menu = k,
-            // Measured: the item run is checked and becomes the button's face.
             G::ToolStyleAct(k, act) => {
-                let tools = &mut self.dialogs.grading_dialogs.tools;
-                tools.style_menu = None;
-                tools.style_last[usize::from(k.min(2))] = act;
+                self.dialogs.grading_dialogs.tools.style_menu = None;
                 match act {
                     StyleAct::Pick => {
                         self.dialogs.grading_dialogs.tools.style_pick = Some(k);
@@ -2223,20 +2192,6 @@ impl OpenCADStudio {
                         let current = tool_styles(&tab.scene.session.document, &chosen)[usize::from(k.min(2))].clone();
                         self.open_grading_style_of(current, k == 2, Some(k), act);
                     }
-                }
-            }
-            // The pallet fits its content (and the floating bar's inset).
-            G::ToolsMeasured(room, h) => {
-                let fit = &mut self.dialogs.grading_dialogs.tools.fit;
-                if room {
-                    fit.1 = h;
-                } else {
-                    fit.0 = h;
-                }
-                let (content, room) = *fit;
-                let id = PanelId::GradingTools;
-                if let Some(f) = self.dock_ui.dock.float_rect(id).filter(|_| room > 0.0 && content > 0.0 && (content - room).abs() > 0.5) {
-                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, f.h + content - room));
                 }
             }
             G::GradingStyle(m) => self.grading_style_msg(m),
@@ -2427,7 +2382,6 @@ impl OpenCADStudio {
                     d.set = w.set.min(d.sets.len().saturating_sub(1));
                     d.criteria = 0;
                     d.edits.clear();
-                    self.dialogs.grading_dialogs.tools.style_last = Default::default();
                     self.grading_keep_criteria();
                 }
                 self.grading_pop();
@@ -3832,7 +3786,7 @@ impl OpenCADStudio {
         crate::ui::window::grading_dialogs::view_elevations_panel(&self.dialogs.grading_dialogs.elevations, self.grading_editors_both(), self.elevation_rows(), surfaces, relative, width, chrome)
     }
 
-    /// The Grading Creation Tools pallet of the drawing `tab`.
+    /// The Create Gradings pallet of the drawing `tab`.
     pub(in crate::app) fn grading_tools_view<'a>(&'a self, tab: &'a crate::app::DocumentTab, width: f32, chrome: crate::ui::dock::Chrome) -> iced::Element<'a, Message> {
         let state = self.dialogs.grading_dialogs.docs.get(&tab.id);
         let doc = &tab.scene.session.document;

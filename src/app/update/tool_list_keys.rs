@@ -96,7 +96,7 @@ impl OpenCADStudio {
     /// A step shows the match in the drawing, as a click does.
     fn find_list_step(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
         let state = &mut self.dialogs.find_replace;
-        if !state.list_keys.active || !state.list_results || state.busy() {
+        if !state.list_keys.active || state.busy() {
             return None;
         }
         let at = state

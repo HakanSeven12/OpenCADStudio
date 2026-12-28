@@ -77,6 +77,19 @@ pub fn recent_bounds(id: &str) -> Option<Rectangle> {
     })
 }
 
+/// Where the drawing tab `idx` was last drawn in the window. A tab reports its
+/// place in the strip as if that were not scrolled, which is the place the
+/// pointer has inside the strip.
+pub fn doc_tab_on_screen(idx: usize) -> Option<Rectangle> {
+    let bounds = dropdown_bounds(&format!("DOC_TAB:{idx}"))?;
+    let scrolled = recent_bounds(DOC_TABS_SCROLLED_ID).map_or(0.0, |scrolled| scrolled.x);
+    Some(Rectangle { x: bounds.x - scrolled, ..bounds })
+}
+
+/// Holds, as `x`, how far the strip of drawing tabs was scrolled when it was
+/// drawn (`PosReport::scrolled`).
+pub const DOC_TABS_SCROLLED_ID: &str = "DOC_TABS_SCROLLED";
+
 /// Record `bounds` for the widget `id` as if it had just been drawn.
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn set_drawn_bounds(id: &str, bounds: Rectangle) {
@@ -1187,6 +1200,8 @@ pub struct PosReport<'a> {
     child: Element<'a, Message>,
     /// Receives the laid-out width plus the extra px (`report_width`).
     width_out: Option<(Arc<AtomicU32>, f32)>,
+    /// Report how far the child is scrolled instead of its bounds.
+    scrolled: bool,
 }
 
 impl<'a> PosReport<'a> {
@@ -1195,6 +1210,7 @@ impl<'a> PosReport<'a> {
             id: std::borrow::Cow::Borrowed(id),
             child: child.into(),
             width_out: None,
+            scrolled: false,
         }
     }
 
@@ -1204,7 +1220,14 @@ impl<'a> PosReport<'a> {
             id: std::borrow::Cow::Owned(id),
             child: child.into(),
             width_out: None,
+            scrolled: false,
         }
+    }
+
+    /// For the content of a scrolled view: report as `x` how far it is
+    /// scrolled.
+    pub fn scrolled(id: &'static str, child: impl Into<Element<'a, Message>>) -> Self {
+        Self { scrolled: true, ..Self::new(id, child) }
     }
 
     /// Also write the child's width, plus `extra` px (a gap beside it, say),
@@ -1300,11 +1323,14 @@ impl<'a> Widget<Message, Theme, Renderer> for PosReport<'a> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let mut bounds = layout.bounds();
+        if self.scrolled {
+            // A scrolled view hands on its visible part in the coordinates of
+            // its content, which starts where the view starts.
+            bounds.x = viewport.x - bounds.x;
+        }
         DD_BOUNDS.with(|m| {
-            m.borrow_mut().insert(
-                self.id.to_string(),
-                (layout.bounds(), FRAME.with(Cell::get)),
-            );
+            m.borrow_mut().insert(self.id.to_string(), (bounds, FRAME.with(Cell::get)));
         });
         self.child.as_widget().draw(
             &tree.children[0],

@@ -525,6 +525,7 @@ viewport =
 
 plugin-busy =
     .before-save = Эти плагины ещё не закончили с последним изменением: { $plugins }. Чертёж сохранён как есть; сохраните его ещё раз, когда они закончат.
+    .before-plot = Эти плагины ещё не закончили с последним изменением: { $plugins }. Чертёж выводится на печать как есть; напечатайте его ещё раз, когда они закончат.
     .prompt = { $command } выполняется …
     .pill = { $command }
     .pill-tip = Выполняется команда плагина. Другие команды ждут её завершения.
@@ -11480,11 +11481,6 @@ find =
     .scope-drawing = Весь чертёж
     .scope-space = Текущее пространство или лист
     .scope-selection = Выбранные объекты
-    .select-objects = Выбрать объекты
-    .selected-count = Выбрано объектов: { $count }
-    .list-results = Показать список результатов
-    .more-options = Дополнительные параметры
-    .options = Options
     .search-options = Параметры поиска
     .text-types = Типы текста
     .match-case = Учитывать регистр
@@ -14193,11 +14189,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parcel
+    .parcel-create-parcels = Создать участки
     .parcel-parcel-creation-tools = Инструменты создания участков
     .parcel-create-parcel-from-objects = Создать участок из объектов
     .parcel-create-right-of-way = Создать полосу отвода
     .parcel-add-parcel-table = Добавить таблицу участков
-    .parcel-parcel-layout-tools = Parcel Layout Tools
+    .parcel-lot-lines = Линии участков
+    .parcel-subdivide = Разделить
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Select lines, arcs, or polylines to convert into parcels or [Xref]:
     .parcel-select-parcels = Select parcels:
     .parcel-create-parcels-from-objects = Create Parcels - From objects
@@ -14966,6 +14964,7 @@ grading-cmd =
     .gr-fill = Fill: __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Grade <__ocs_fmt_0__>:
+    .gr-create-gradings = Создать откосы
     .gr-grading-creation-tools = Инструменты профилирования
     .gr-grading-criteria = Grading Criteria - __ocs_fmt_0__
     .gr-grading-criteria-2 = Grading Criteria:  __ocs_fmt_0__
@@ -16037,6 +16036,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Скрыть слой
+    .unload-reference = Выгрузить ссылку
+    .confirm-unload = Выгрузить ссылку «{ $xref }» из памяти?
     .pick-prompt = Выберите объект во внешней ссылке
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (вложенная)

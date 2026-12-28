@@ -337,6 +337,8 @@ impl OpenCADStudio {
     /// The update iced runs: one message, then open tools parked again.
     pub fn update_root(&mut self, msg: Message) -> Task<Message> {
         let msg = self.route_tool_keyboard(msg);
+        let front = |app: &Self| app.tabs.get(app.active_tab).map(|tab| tab.id);
+        let front_before = front(self);
         let windows_before = (
             self.tool_ui.tool_windows.len(),
             self.os_window_count(),
@@ -380,7 +382,16 @@ impl OpenCADStudio {
         {
             crate::ui::overlay::note_window_close();
         }
-        Task::batch([task, settled])
+        // Here and not in `update`: a request over the bridge waits for the
+        // tasks its messages return, and this one is for the window alone.
+        let front_after = front(self);
+        let shown = match front_after {
+            Some(id) if front_after != front_before => {
+                iced::advanced::widget::operate(crate::app::view::show_doc_tab(id))
+            }
+            _ => Task::none(),
+        };
+        Task::batch([task, settled, shown])
     }
 
     /// Whether the active modal may park: the colour picker is drawn over
@@ -1957,11 +1968,11 @@ const LEAST_WINDOW: Size = Size::new(240.0, 160.0);
 
 /// What a dialog's window adds around its content: padding and slack, or
 /// nothing for the dialogs that draw their own edge to edge (Customize User
-/// Interface and Options fill their window like the approved prototypes).
+/// Interface, Options, and Find and Replace fill their window).
 #[cfg(not(target_arch = "wasm32"))]
 fn window_frame(kind: ModalKind) -> f32 {
     match kind {
-        ModalKind::Options | ModalKind::Cui => 0.0,
+        ModalKind::Options | ModalKind::Cui | ModalKind::FindReplace => 0.0,
         _ => 2.0 * WINDOW_PAD + WINDOW_SLACK,
     }
 }
@@ -2567,7 +2578,7 @@ impl OpenCADStudio {
             if tab.is_start || self.is_tab_detached(tab.id) {
                 continue;
             }
-            if let Some(b) = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}")) {
+            if let Some(b) = crate::ui::wrap_bar::doc_tab_on_screen(idx) {
                 bar_top = bar_top.min(b.y);
                 bar_bottom = bar_bottom.max(b.y + b.height);
                 tabs_with_bounds.push((idx, b));

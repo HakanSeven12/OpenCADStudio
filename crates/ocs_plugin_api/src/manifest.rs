@@ -646,8 +646,17 @@
 /// that scrolls past a height of its own (#6132). A v108 host cannot decode
 /// it, so a plugin that sends it declares v109.
 ///
+/// v110 lets `drawing.drawn@1` take a `"before_plot"` that makes plots wait
+/// for the plugin, as `"before_save"` does saves; an older host answers
+/// `InvalidRequest`. It appends `HostNotification::PlotWaits` (wire tag 21),
+/// which tells such a plugin that a plot waits for it.
+///
+/// v111 appends `HostNotification::LayersChanged` (wire tag 22): a layer was
+/// turned off, frozen, locked, renamed, added or removed, or the other way
+/// round, or another layout came in front.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 109;
+pub const API_VERSION: u32 = 111;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

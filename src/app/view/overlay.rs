@@ -1427,7 +1427,7 @@ fn mtext_editor_content<'a>(
     // Same colour picker as the Properties panel (named swatches + "More…" full
     // palette), applied to the selection or the whole text.
     let color_pl = iced::widget::container(crate::ui::color_select::color_selector(
-        ed.whole_text_color(),
+        ed.color_field(),
         ed.color_picker_open,
         crate::ui::color_select::ColorExtras {
             by_layer: true,
@@ -1436,7 +1436,7 @@ fn mtext_editor_content<'a>(
         },
         |v0| Message::MText(MTextMsg::ColorChanged(v0)),
         Message::MText(MTextMsg::ColorPickerToggle),
-        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.whole_text_color())),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.color_field())),
     ))
     .width(iced::Length::Fixed(if toolbar_only {
         110.0

@@ -780,6 +780,16 @@ impl Ribbon {
                 super::text_editor::control(kind)
                     .map(|element| container(element).center_y(Length::Fixed(ROW_H)).into())
             }
+            // The lists of the Properties panel's slide-out.
+            ControlKind::PlotStyle | ControlKind::Transparency => {
+                let list = if kind == ControlKind::PlotStyle {
+                    draw_panel::plot_style_list(self)
+                } else {
+                    draw_panel::transparency_list(self)
+                };
+                let list = container(list).width(width.clamp(CONTROL_W));
+                Some(list.center_y(Length::Fixed(ROW_H)).into())
+            }
             kind => self
                 .control_widget(kind, width.clamp(CONTROL_W))
                 .map(|element| container(element).center_y(Length::Fixed(ROW_H)).into()),
@@ -1362,7 +1372,6 @@ fn control_command(kind: ControlKind) -> &'static str {
         ControlKind::Workspace => "WSCURRENT",
         ControlKind::UndoList => "UNDO",
         ControlKind::RedoList => "REDO",
-        ControlKind::PlotStyle => "PLOTSTYLE",
         ControlKind::VisibilityState => "BVSTATE",
         _ => "PROPERTIES",
     }

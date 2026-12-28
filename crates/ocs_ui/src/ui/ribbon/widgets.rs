@@ -21,7 +21,7 @@ use crate::modules::{IconKind, ModuleEvent, RibbonItem, StyleKey, ToolDef};
 use crate::t;
 use crate::ui::icons;
 use crate::ui::message::Message;
-use crate::ui::properties::{acad_color_display, linetype_display_name, LwItem};
+use crate::ui::properties::linetype_display_name;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::PosReport;
 
@@ -868,12 +868,10 @@ pub(super) fn text_list<'a>(
     iced::widget::stack![list, arrow].into()
 }
 
-/// A list's value on one line, at the UI size; `greyed` when it cannot be
+/// A list's value on one line, cut in the middle, at the UI size; `greyed` when it cannot be
 /// changed.
 pub fn list_label<'a>(value: impl Into<String>, greyed: bool) -> iced::widget::Text<'a> {
-    let label = text(value.into())
-        .size(ui_text::UI)
-        .wrapping(iced::advanced::text::Wrapping::None);
+    let label = crate::ui::kit::one_line_middle(text(value.into())).size(ui_text::UI);
     if greyed {
         label.style(|theme: &Theme| text::Style {
             color: Some(chrome::muted(theme)),
@@ -1516,9 +1514,9 @@ pub(super) struct RenderCtx<'a> {
     pub state: ToggleState<'a>,
     pub layer_infos: &'a [LayerInfo],
     pub active_layer: &'a str,
-    pub active_color: AcadColor,
+    pub active_color: Option<AcadColor>,
     pub active_linetype: &'a str,
-    pub active_lineweight: LineWeight,
+    pub active_lineweight: Option<LineWeight>,
     pub style_ctx: &'a StyleContext<'a>,
     /// When compact, the Properties panel's Match button shrinks to a small icon
     /// and small tools show without their names.
@@ -2048,8 +2046,13 @@ fn large_item<'a>(
             };
 
             const PROP_W: f32 = 130.0;
+            /// Characters of a name that fit it.
+            const PROP_CHARS: usize = 14;
 
-            let prop_row = |label: String, dd_id: &'static str, swatch: Option<Color>| {
+            let prop_row = |label: String,
+                            dd_id: &'static str,
+                            swatch: Option<Color>|
+             -> Element<'a, Message> {
                 let is_open = open_dd.as_deref() == Some(dd_id);
                 let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
                     container(text(""))
@@ -2068,7 +2071,10 @@ fn large_item<'a>(
                 } else {
                     iced::widget::Space::new().width(0).into()
                 };
-                list_box(
+                // A name too long for the list is cut in the middle, and its
+                // tooltip has all of it.
+                let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
+                let combo = list_box(
                     vec![swatch_el],
                     super::keytips::label_anchor(
                         || super::keytips::label_id(dd_id),
@@ -2079,24 +2085,27 @@ fn large_item<'a>(
                 )
                 .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
                     dd_id.to_string(),
-                )))
+                )));
+                match tip {
+                    Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
+                    None => combo.into(),
+                }
             };
 
             // ByLayer shows the current layer's colour.
-            let color_swatch = super::layer_color(layer_infos, active_layer)
-                .filter(|_| active_color == AcadColor::ByLayer)
-                .unwrap_or_else(|| acad_color_display(active_color).0);
-            let color_row = prop_row(
-                crate::ui::color_select::color_display_name(active_color),
-                PROP_COLOR_ID,
-                Some(color_swatch),
-            );
+            let (color_name, color_swatch) =
+                super::Ribbon::color_label(active_color, layer_infos, active_layer);
+            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch);
             let lt_row = prop_row(
                 linetype_display_name(active_linetype),
                 PROP_LINETYPE_ID,
                 None,
             );
-            let lw_row = prop_row(LwItem(active_lineweight).to_string(), PROP_LW_ID, None);
+            let lw_row = prop_row(
+                super::Ribbon::lineweight_label(active_lineweight),
+                PROP_LW_ID,
+                None,
+            );
 
             // Each combo is led by a button with the icon of the property it
             // sets, which opens that property's command (COLOR, LINETYPE,

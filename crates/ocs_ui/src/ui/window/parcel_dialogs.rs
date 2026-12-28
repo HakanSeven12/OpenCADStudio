@@ -1,17 +1,24 @@
 //! The windows of the Parcel menu: Create Parcels (from objects, and the
-//! layout tools' own form), Create Right of Way, and the Parcel Layout
-//! Tools pallet.
+//! layout tools' own form), Create Right of Way, and the Create Parcels
+//! pallet (the layout tools).
 
-use crate::ui::window::grading_dialogs::bar;
 use crate::ui::window::grading_dialogs::heading;
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
 use crate::t;
+use crate::ui::kit;
 use crate::ui::message::Message;
+use crate::ui::tool_pallet::{self, e, Entry, Tool, RULE};
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button, field_style};
 use crate::ui::window::pdf_dialogs::card;
+
+macro_rules! tool_icon {
+    ($name:literal) => {
+        include_bytes!(concat!("../../../../../assets/icons/civil/parcel/", $name, ".svg"))
+    };
+}
 
 /// Which command the Create Parcels window serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -632,23 +639,18 @@ impl Cleanup {
     }
 }
 
-/// The Parcel Layout Tools pallet.
-#[derive(Debug, Clone, Default)]
+/// The Create Parcels pallet.
+#[derive(Debug, Clone)]
 pub struct ParcelLayoutTools {
     pub open: bool,
-    pub expanded: bool,
+    /// The one group of [`LAYOUT_GROUPS`] folded open, if any.
+    pub fold: Option<usize>,
+    /// Whether each of [`PARAMETER_GROUPS`] is folded open.
+    pub parameters_shown: [bool; 2],
     /// The Create Parcels - Layout form was answered since the pallet opened
     /// (measured: the first drawing tool asks it otherwise).
     pub settled: bool,
-    /// The item each split button runs (measured: the face follows the
-    /// one last chosen).
-    pub curve: usize,
-    pub slide: usize,
-    pub pi: usize,
-    pub union: usize,
-    /// The split button whose list is open.
-    pub menu: Option<LayoutMenu>,
-    /// The tool running; the status line names it.
+    /// The tool running; its row is lit and the status line names it.
     pub current: Option<&'static str>,
     /// Parcel Sizing / Automatic Layout values, as shown.
     pub parameters: Vec<String>,
@@ -662,29 +664,81 @@ pub struct ParcelLayoutTools {
     pub parameters_open: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayoutMenu {
-    Curve,
-    Slide,
-    Pi,
-    Union,
-}
-
-/// The tools of a split button's list: (tool, label).
-pub fn layout_menu(menu: LayoutMenu) -> &'static [(&'static str, &'static str)] {
-    match menu {
-        LayoutMenu::Curve => &[("CURVE3", "Fixed Curve ( Three point )"), ("CURVE2R", "Fixed Curve ( Two points and radius )")],
-        LayoutMenu::Slide => &[
-            ("SLIDECREATE", "Slide Line - Create"),
-            ("SLIDEEDIT", "Slide Line - Edit"),
-            ("SWINGCREATE", "Swing Line - Create"),
-            ("SWINGEDIT", "Swing Line - Edit"),
-            ("FREEFORM", "Free Form Create"),
-        ],
-        LayoutMenu::Pi => &[("INSERTPI", "Insert PI"), ("DELETEPI", "Delete PI"), ("BREAKPI", "Break Apart PI")],
-        LayoutMenu::Union => &[("UNION", "Parcel Union"), ("DISSOLVE", "Dissolve Parcel Union")],
+impl Default for ParcelLayoutTools {
+    /// The tools that draw lot lines start open, the parameters at their
+    /// defaults.
+    fn default() -> Self {
+        Self {
+            open: false,
+            fold: Some(0),
+            parameters_shown: [false; 2],
+            settled: false,
+            current: None,
+            parameters: LAYOUT_PARAMETERS.iter().map(|p| p.2.to_string()).collect(),
+            undo: 0,
+            redo: 0,
+            sub_entity: Vec::new(),
+            parameters_open: false,
+        }
     }
 }
+
+impl ParcelLayoutTools {
+    /// Folds bar `k` open or shut: a group of tools (one is open at a time),
+    /// after them the groups of parameters, each on its own.
+    pub fn toggle(&mut self, k: usize) {
+        match k.checked_sub(LAYOUT_GROUPS.len()) {
+            None => self.fold = (self.fold != Some(k)).then_some(k),
+            Some(p) => {
+                if let Some(shown) = self.parameters_shown.get_mut(p) {
+                    *shown = !*shown;
+                }
+            }
+        }
+    }
+}
+
+/// The groups of layout tools: (title, tools); a tool's command is its
+/// keyword.
+pub const LAYOUT_GROUPS: &[(&str, &[Option<Entry>])] = &[
+    (
+        "Lot Lines",
+        &[
+            e("Add Fixed Line - Two Points", tool_icon!("fixedline"), "FIXEDLINE"),
+            e("Fixed Curve ( Three point )", tool_icon!("curve3"), "CURVE3"),
+            e("Fixed Curve ( Two points and radius )", tool_icon!("curve2r"), "CURVE2R"),
+            e("Draw Tangent-Tangent with No Curves", tool_icon!("tangents"), "TANGENTS"),
+        ],
+    ),
+    (
+        "Subdivide",
+        &[
+            e("Slide Line - Create", tool_icon!("slide"), "SLIDECREATE"),
+            e("Slide Line - Edit", tool_icon!("slideedit"), "SLIDEEDIT"),
+            RULE,
+            e("Swing Line - Create", tool_icon!("swing"), "SWINGCREATE"),
+            e("Swing Line - Edit", tool_icon!("swingedit"), "SWINGEDIT"),
+            RULE,
+            e("Free Form Create", tool_icon!("freeform"), "FREEFORM"),
+        ],
+    ),
+    (
+        "Edit",
+        &[
+            e("Insert PI", tool_icon!("pi"), "INSERTPI"),
+            e("Delete PI", tool_icon!("deletepi"), "DELETEPI"),
+            e("Break Apart PI", tool_icon!("breakpi"), "BREAKPI"),
+            RULE,
+            e("Delete Sub-entity", tool_icon!("deletesub"), "DELETESUB"),
+            RULE,
+            e("Parcel Union", tool_icon!("parcel_union"), "UNION"),
+            e("Dissolve Parcel Union", tool_icon!("dissolve"), "DISSOLVE"),
+        ],
+    ),
+];
+
+/// The groups of [`LAYOUT_PARAMETERS`].
+pub const PARAMETER_GROUPS: [&str; 2] = ["Parcel Sizing", "Automatic Layout"];
 
 /// The parameter grid's rows: (group, label, default) (measured metric
 /// defaults).
@@ -822,11 +876,9 @@ pub enum ParcelDialogMsg {
     RowOk,
     /// A layout tool: its command keyword.
     Tool(&'static str),
-    /// Opens (or closes) a split button's list.
-    Menu(LayoutMenu),
-    /// The item of a list: it runs and the face follows it.
-    MenuPick(LayoutMenu, usize),
-    Expand,
+    /// Folds a bar of the pallet open or shut (see
+    /// [`ParcelLayoutTools::toggle`]).
+    Fold(usize),
     Parameter(usize, String),
     Undo,
     Redo,
@@ -1787,145 +1839,52 @@ pub fn view_row<'a>(state: &'a RowWindow, sizing: crate::ui::modal::ModalSizing)
     column![scrollable(body).height(Fill), footer("row", msg(ParcelDialogMsg::RowOk))].spacing(10).padding([10, 12]).width(sizing.width).into()
 }
 
-macro_rules! tool_icon {
-    ($name:literal) => {
-        include_bytes!(concat!("../../../../../assets/icons/civil/parcel/", $name, ".svg"))
+/// The label of a layout tool keyword.
+pub fn tool_label(tool: &str) -> String {
+    let label = match tool {
+        "CREATE" => "Create Parcel",
+        "PICKSUB" => "Pick Sub-entity",
+        "SUBEDITOR" => "Sub-entity Editor",
+        _ => LAYOUT_GROUPS.iter().flat_map(|g| g.1.iter().flatten()).find(|e| e.command == tool).map_or("", |e| e.label),
     };
+    t!(label).into_owned()
 }
 
-/// One toolbar button: its icon, tooltip and message; `on` marks the
-/// running tool.
-fn tool_button<'a>(icon: &'static [u8], tip: &'static str, m: Option<ParcelDialogMsg>, on: bool) -> Element<'a, Message> {
-    tooltip(
-        button(crate::ui::icons::themed(icon, 16.0)).on_press_maybe(m.map(msg)).style(button_style(on)).padding([4, 6]),
-        container(small(t!(tip).into_owned())).padding(4).style(container::rounded_box),
-        tooltip::Position::Bottom,
-    )
-    .into()
-}
-
-/// A split button: the face runs its current item, the arrow opens the list.
-fn split<'a>(state: &'a ParcelLayoutTools, menu: LayoutMenu, current: usize, icon: &'static [u8]) -> Element<'a, Message> {
-    let (tool, tip) = layout_menu(menu)[current];
-    let on = state.current == Some(tool);
-    row![
-        tool_button(icon, tip, Some(ParcelDialogMsg::Tool(tool)), on),
-        button(text("▾").size(10)).on_press(msg(ParcelDialogMsg::Menu(menu))).style(button_style(state.menu == Some(menu))).padding([4, 3]),
-    ]
-    .spacing(0)
-    .into()
-}
-
-/// The pallet: the tools, the open list, the status line and (expanded)
-/// the parameter grid.
-pub fn view_layout_tools<'a>(state: &'a ParcelLayoutTools) -> Element<'a, Message> {
-    let current = |tool: &'static str| state.current == Some(tool);
-    let tools = row![
-        tool_button(tool_icon!("parcel_create"), "Create Parcel", Some(ParcelDialogMsg::Tool("CREATE")), false),
-        bar(),
-        tool_button(tool_icon!("fixedline"), "Add Fixed Line - Two Points", Some(ParcelDialogMsg::Tool("FIXEDLINE")), current("FIXEDLINE")),
-        split(state, LayoutMenu::Curve, state.curve, if state.curve == 0 { tool_icon!("curve3") } else { tool_icon!("curve2r") }),
-        tool_button(tool_icon!("tangents"), "Draw Tangent-Tangent with No Curves", Some(ParcelDialogMsg::Tool("TANGENTS")), current("TANGENTS")),
-        split(state, LayoutMenu::Slide, state.slide, tool_icon!("slide")),
-        bar(),
-        split(state, LayoutMenu::Pi, state.pi, tool_icon!("pi")),
-        tool_button(tool_icon!("deletesub"), "Delete Sub-entity", Some(ParcelDialogMsg::Tool("DELETESUB")), current("DELETESUB")),
-        split(state, LayoutMenu::Union, state.union, tool_icon!("parcel_union")),
-        bar(),
-        tool_button(tool_icon!("picksub"), "Pick Sub-entity", Some(ParcelDialogMsg::Tool("PICKSUB")), current("PICKSUB")),
-        tool_button(tool_icon!("subeditor"), "Sub-entity Editor", Some(ParcelDialogMsg::Tool("SUBEDITOR")), false),
-        bar(),
-        tool_button(tool_icon!("parcel_undo"), "Undo", (state.undo > 0).then_some(ParcelDialogMsg::Undo), false),
-        tool_button(tool_icon!("parcel_redo"), "Redo", (state.redo > 0).then_some(ParcelDialogMsg::Redo), false),
-        bar(),
-        tool_button(
-            if state.expanded { tool_icon!("parcel_collapse") } else { tool_icon!("expand") },
-            if state.expanded { "Collapse the toolbar" } else { "Expand the toolbar" },
-            Some(ParcelDialogMsg::Expand),
-            false,
-        ),
-    ]
-    .spacing(3)
-    .align_y(iced::Center);
-    let mut col: iced::widget::Column<'a, Message> = column![tools].spacing(6);
-    if let Some(menu) = state.menu {
-        let picked = match menu {
-            LayoutMenu::Curve => state.curve,
-            LayoutMenu::Slide => state.slide,
-            LayoutMenu::Pi => state.pi,
-            LayoutMenu::Union => state.union,
-        };
-        let items: Vec<Element<'a, Message>> = layout_menu(menu)
-            .iter()
-            .enumerate()
-            .map(|(k, (_, label))| {
-                let mark = if k == picked { "✓ " } else { "   " };
-                button(small(format!("{mark}{}", t!(*label)))).on_press(msg(ParcelDialogMsg::MenuPick(menu, k))).style(button_style(false)).width(Fill).padding([3, 8]).into()
-            })
-            .collect();
-        col = col.push(container(iced::widget::Column::with_children(items).spacing(1)).padding(3).width(Length::Fixed(300.0)).style(crate::ui::window::pdf_dialogs::well_style));
+/// The Create Parcels pallet: the groups of layout tools and the
+/// parameters they work by, each under a bar that folds, then the status
+/// line and the other tools at the foot.
+pub fn view_layout_panel<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::ParcelLayoutTools, t!("Create Parcels").into_owned(), chrome);
+    let mut list = column![];
+    for (k, (title, tools)) in LAYOUT_GROUPS.iter().enumerate() {
+        list = list.push(tool_pallet::group(tool_pallet::label(title), tools, state.fold == Some(k), msg(ParcelDialogMsg::Fold(k)), state.current, |tool| msg(ParcelDialogMsg::Tool(tool))));
+    }
+    for (g, title) in PARAMETER_GROUPS.iter().enumerate() {
+        let shown = state.parameters_shown[g];
+        list = list.push(kit::category_bar(tool_pallet::label(title), !shown, msg(ParcelDialogMsg::Fold(LAYOUT_GROUPS.len() + g))));
+        for (k, (_, name, _)) in LAYOUT_PARAMETERS.iter().enumerate().filter(|(_, p)| shown && p.0 == *title) {
+            let value = state.parameters.get(k).map_or("", String::as_str);
+            let set = move |s| msg(ParcelDialogMsg::Parameter(k, s));
+            let value = match parameter_choices(k) {
+                Some(options) => tool_pallet::choice(t!(value).into_owned(), options.iter().map(|o| t!(*o).into_owned()).collect(), set),
+                None => tool_pallet::field(value, set),
+            };
+            list = list.push(tool_pallet::value_row(name, value));
+        }
     }
     let status = match state.current {
         Some(tool) => crate::tf!("Current command: {}", tool_label(tool)).into_owned(),
         None => t!("Select a command from the layout tools").into_owned(),
     };
-    col = col.push(container(small(status).style(muted_style)).padding([2, 4]).width(Fill));
-    if state.expanded {
-        let mut grid = column![row![small(t!("Parameter").into_owned()).width(Fill), small(t!("Value").into_owned()).width(Length::Fixed(200.0))].spacing(8)].spacing(3);
-        let mut group = "";
-        for (k, (g, label, _)) in LAYOUT_PARAMETERS.iter().enumerate() {
-            if *g != group {
-                group = g;
-                grid = grid.push(text(t!(*g).into_owned()).size(11).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT }));
-            }
-            let value = state.parameters.get(k).cloned().unwrap_or_default();
-            let cell: Element<'a, Message> = match parameter_choices(k) {
-                Some(options) => pick_list(Some(t!(value.as_str()).into_owned()), options.iter().map(|o| t!(*o).into_owned()).collect::<Vec<_>>(), |s: &String| s.clone())
-                    .on_select(move |s| msg(ParcelDialogMsg::Parameter(k, s)))
-                    .text_size(11)
-                    .padding([2, 6])
-                    .width(Length::Fixed(200.0))
-                    .into(),
-                None => text_input("", state.parameters.get(k).map(String::as_str).unwrap_or(""))
-                    .on_input(move |s| msg(ParcelDialogMsg::Parameter(k, s)))
-                    .size(11)
-                    .padding([2, 6])
-                    .width(Length::Fixed(200.0))
-                    .style(field_style)
-                    .into(),
-            };
-            grid = grid.push(row![small(t!(*label).into_owned()).width(Fill), cell].spacing(8).align_y(iced::Center).padding(iced::Padding { left: 12.0, ..iced::Padding::ZERO }));
-        }
-        col = col.push(container(grid).padding(6).width(Fill).style(crate::ui::window::pdf_dialogs::well_style));
-    }
-    container(col).padding(6).width(Fill).into()
-}
-
-/// The label of a layout tool keyword.
-pub fn tool_label(tool: &str) -> String {
-    let label = match tool {
-        "CREATE" => "Create Parcel",
-        "FIXEDLINE" => "Add Fixed Line - Two Points",
-        "TANGENTS" => "Draw Tangent-Tangent with No Curves",
-        "DELETESUB" => "Delete Sub-entity",
-        "PICKSUB" => "Pick Sub-entity",
-        "SUBEDITOR" => "Sub-entity Editor",
-        _ => {
-            return [LayoutMenu::Curve, LayoutMenu::Slide, LayoutMenu::Pi, LayoutMenu::Union]
-                .iter()
-                .flat_map(|m| layout_menu(*m).iter())
-                .find(|(t, _)| *t == tool)
-                .map(|(_, l)| t!(*l).into_owned())
-                .unwrap_or_else(|| tool.to_string());
-        }
-    };
-    t!(label).into_owned()
-}
-
-/// The pallet with its title bar.
-pub fn view_layout_panel<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'a, Message> {
-    let title_bar = crate::ui::dock::title_bar(crate::ui::dock::PanelId::ParcelLayoutTools, t!("Parcel Layout Tools").into_owned(), chrome);
-    crate::ui::kit::palette(title_bar, scrollable(view_layout_tools(state)).height(Fill), width)
+    let tool = |label, icon, on, press: Option<ParcelDialogMsg>| Tool { label, icon, on, press: press.map(msg) };
+    let tools = vec![
+        tool("Create Parcels - Layout", crate::ui::icons::GEAR, false, Some(ParcelDialogMsg::Tool("CREATE"))),
+        tool("Pick Sub-entity", tool_icon!("picksub"), state.current == Some("PICKSUB"), Some(ParcelDialogMsg::Tool("PICKSUB"))),
+        tool("Sub-entity Editor", tool_icon!("subeditor"), state.parameters_open, Some(ParcelDialogMsg::Tool("SUBEDITOR"))),
+        tool("Undo", tool_icon!("parcel_undo"), false, (state.undo > 0).then_some(ParcelDialogMsg::Undo)),
+        tool("Redo", tool_icon!("parcel_redo"), false, (state.redo > 0).then_some(ParcelDialogMsg::Redo)),
+    ];
+    kit::palette(title_bar, column![kit::scroll_area(list), kit::footer(kit::footer_text(status)), tool_pallet::tools_bar(tools, 60.0)], width)
 }
 
 /// Parcel Layout Parameters (the layout tools' Sub-entity Editor): the

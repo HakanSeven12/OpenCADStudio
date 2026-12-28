@@ -518,6 +518,7 @@ viewport =
 
 plugin-busy =
     .before-save = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában mentődik; mentse újra, ha elkészültek.
+    .before-plot = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában nyomtatódik; nyomtassa újra, ha elkészültek.
     .prompt = { $command } fut …
     .pill = { $command }
     .pill-tip = Egy bővítményparancs fut. A többi parancs vár, amíg befejeződik.
@@ -11453,11 +11454,6 @@ find =
     .scope-drawing = Teljes rajz
     .scope-space = Aktuális tér/elrendezés
     .scope-selection = Kijelölt objektumok
-    .select-objects = Objektumok kijelölése
-    .selected-count = { $count } objektum kijelölve
-    .list-results = Eredmények listázása
-    .more-options = További beállítások
-    .options = Beállítások
     .search-options = Keresési beállítások
     .text-types = Szövegtípusok
     .match-case = Kis- és nagybetűk megkülönböztetése
@@ -14166,11 +14162,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Parcel
+    .parcel-create-parcels = Telkek létrehozása
     .parcel-parcel-creation-tools = Telekkészítő eszközök
     .parcel-create-parcel-from-objects = Telek létrehozása objektumokból
     .parcel-create-right-of-way = Útterület létrehozása
     .parcel-add-parcel-table = Telektábla hozzáadása
-    .parcel-parcel-layout-tools = Parcel Layout Tools
+    .parcel-lot-lines = Telekhatárok
+    .parcel-subdivide = Felosztás
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Select lines, arcs, or polylines to convert into parcels or [Xref]:
     .parcel-select-parcels = Select parcels:
     .parcel-create-parcels-from-objects = Create Parcels - From objects
@@ -14939,6 +14937,7 @@ grading-cmd =
     .gr-fill = Fill: __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Grade <__ocs_fmt_0__>:
+    .gr-create-gradings = Rézsűk létrehozása
     .gr-grading-creation-tools = Rézsűkészítő eszközök
     .gr-grading-criteria = Grading Criteria - __ocs_fmt_0__
     .gr-grading-criteria-2 = Grading Criteria:  __ocs_fmt_0__
@@ -16010,6 +16009,9 @@ bparameter-type =
     .visibility = Láthatóság
 
 xlayer =
+    .hide-layer = Fólia elrejtése
+    .unload-reference = Hivatkozás eltávolítása a memóriából
+    .confirm-unload = Eltávolítja a(z) „{ $xref }” hivatkozást a memóriából?
     .pick-prompt = Jelöljön ki egy objektumot egy külső hivatkozásban
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (beágyazott)

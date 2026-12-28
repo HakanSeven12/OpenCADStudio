@@ -547,7 +547,7 @@ impl<'a> HostSession<'a> {
     /// Paper-space layout operations (create, rename, delete, switch, page).
     /// They act on the active document because switching layouts drives the
     /// application's view state.
-    pub(super) fn layout_operation(
+    pub(in crate::app) fn layout_operation(
         &mut self,
         operation: ocs_plugin_api::host::TableOperation,
     ) -> Result<Handle, String> {
@@ -810,6 +810,14 @@ impl<'a> HostSession<'a> {
                         layout.paper_width = width;
                         layout.paper_height = height;
                         layout.paper_size = String::new();
+                        // A sheet set by size alone is printable to its edges,
+                        // also when a plot gave the earlier one margins.
+                        layout.plot_margin_left = 0.0;
+                        layout.plot_margin_bottom = 0.0;
+                        layout.plot_margin_right = 0.0;
+                        layout.plot_margin_top = 0.0;
+                        layout.plot_origin_x = 0.0;
+                        layout.plot_origin_y = 0.0;
                     }
                     if let Some(code) = rotation_code {
                         layout.plot_rotation = code.to_code();

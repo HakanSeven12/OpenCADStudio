@@ -65,22 +65,60 @@ impl OpenCADStudio {
         }
     }
 
-    /// The Hatch tab follows the running command.
-    pub(in crate::app) fn sync_hatch_ribbon(&mut self) {
-        let state = self
-            .running_hatch_settings()
-            .map(|settings| hatch_tab::HatchTab {
-                defaults: self.hatch_defaults(&settings),
-                settings,
-                drafts: self.hatch_ui.hatch_drafts.clone(),
-                layers: self.hatch_layer_names(),
-                panel: self.hatch_panel_visible(),
-                editing: self.tabs[self.active_tab]
-                    .active_cmd
-                    .as_ref()
-                    .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
-                    .is_some(),
-            });
+    /// The one selected hatch, when no command runs and it can be edited.
+    fn selected_hatch(&self) -> Option<document::Handle> {
+        let tab = self.tabs.get(self.active_tab)?;
+        let selected = &tab.scene.session.selection_set.selected;
+        if tab.is_start || tab.active_cmd.is_some() || selected.len() != 1 {
+            return None;
+        }
+        let handle = *selected.iter().next()?;
+        let hatch = matches!(
+            tab.scene.session.document.get_entity(handle),
+            Some(document::EntityType::Hatch(_))
+        );
+        (hatch && !tab.scene.is_layer_locked(handle)).then_some(handle)
+    }
+
+    /// The settings of the selected hatch, as HATCHEDIT would show them.
+    fn selected_hatch_settings(&self) -> Option<HatchSettings> {
+        use crate::command::CadCommand;
+        self.hatchedit_on(self.active_tab, self.selected_hatch()?)?
+            .hatch_panel()?
+            .hatch_settings()
+    }
+
+    /// The first change made on the tab to a hatch that is only selected
+    /// starts HATCHEDIT on it. Returns whether an edit now runs.
+    pub(in crate::app) fn edit_selected_hatch(&mut self) -> bool {
+        if self.selected_hatch().is_none() {
+            return false;
+        }
+        let _ = self.dispatch_command("HATCHEDIT");
+        self.running_hatch_settings().is_some()
+    }
+
+    /// The Hatch tab follows the running command, or the hatch selected.
+    /// `blocked`: an editor of its own holds the ribbon.
+    pub(in crate::app) fn sync_hatch_ribbon(&mut self, blocked: bool) {
+        let running = self.running_hatch_settings();
+        let editing = running.is_none()
+            || self.tabs[self.active_tab]
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.hatch_panel()?.hatch_panel_edit())
+                .is_some();
+        let settings = running.or_else(|| {
+            (!blocked).then(|| self.selected_hatch_settings()).flatten()
+        });
+        let state = settings.map(|settings| hatch_tab::HatchTab {
+            defaults: self.hatch_defaults(&settings),
+            settings,
+            drafts: self.hatch_ui.hatch_drafts.clone(),
+            layers: self.hatch_layer_names(),
+            panel: self.hatch_panel_visible(),
+            editing,
+        });
         self.ribbon.set_hatch_context(state.is_some());
         hatch_tab::set(state);
     }
@@ -92,10 +130,27 @@ impl OpenCADStudio {
         if words.next()? != VERB {
             return None;
         }
-        let Some(settings) = self.running_hatch_settings() else {
+        let action = words.next().unwrap_or("");
+        // A hatch that is only selected: OK and Cancel let go of it, the
+        // panel's switch stands alone, and a change starts its edit.
+        if self.running_hatch_settings().is_none() && self.selected_hatch().is_some() {
+            match action {
+                "OK" | "CANCEL" => {
+                    let i = self.active_tab;
+                    self.tabs[i].scene.session.deselect_all();
+                    self.refresh_properties();
+                    return Some(Task::none());
+                }
+                "PANEL" => {}
+                _ => {
+                    self.edit_selected_hatch();
+                }
+            }
+        }
+        let Some(settings) = self.running_hatch_settings().or_else(|| self.selected_hatch_settings())
+        else {
             return Some(Task::none());
         };
-        let action = words.next().unwrap_or("");
         let code: u8 = words.next().and_then(|code| code.parse().ok()).unwrap_or(0);
         let msg = match action {
             "METHOD" => HatchPanelMsg::Method(code),

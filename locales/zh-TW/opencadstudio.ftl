@@ -524,6 +524,7 @@ viewport =
 
 plugin-busy =
     .before-save = 以下外掛程式尚未處理完最後一次變更：{ $plugins }。圖面已依目前狀態儲存；待其完成後請再次儲存。
+    .before-plot = 以下外掛程式尚未處理完最後一次變更：{ $plugins }。圖面依目前狀態出圖；待其完成後請再次出圖。
     .prompt = 正在執行 { $command }…
     .pill = { $command }
     .pill-tip = 正在執行外掛程式指令。其他指令會等待其完成。
@@ -11521,11 +11522,6 @@ find =
     .scope-drawing = 整個圖面
     .scope-space = 目前空間/配置
     .scope-selection = 選取的物件
-    .select-objects = 選取物件
-    .selected-count = 已選取 { $count } 個物件
-    .list-results = 列出結果
-    .more-options = 更多選項
-    .options = 選項
     .search-options = 搜尋選項
     .text-types = 文字類型
     .match-case = 區分大小寫
@@ -14232,11 +14228,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = 宗地
+    .parcel-create-parcels = 建立宗地
     .parcel-parcel-creation-tools = 宗地建立工具
     .parcel-create-parcel-from-objects = 從物件建立宗地
     .parcel-create-right-of-way = 建立通行權
     .parcel-add-parcel-table = 新增宗地表格
-    .parcel-parcel-layout-tools = 宗地配置工具
+    .parcel-lot-lines = 宗地線
+    .parcel-subdivide = 細分
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = 選取線段、弧或聚合線以轉換為宗地，或 [外部參考(Xref)]：
     .parcel-select-parcels = 選取宗地：
     .parcel-create-parcels-from-objects = 建立宗地 - 從物件
@@ -14946,6 +14944,7 @@ grading-cmd =
     .gr-fill = 填方：__ocs_fmt_0__
     .gr-format-grade-slope = 格式 [坡度比(Grade)/斜率(Slope)] <__ocs_fmt_0__>:
     .gr-grade = 坡度比 <__ocs_fmt_0__>:
+    .gr-create-gradings = 建立分級
     .gr-grading-creation-tools = 分級建立工具
     .gr-grading-criteria = 分級準則 - __ocs_fmt_0__
     .gr-grading-criteria-2 = 分級準則：__ocs_fmt_0__
@@ -16017,6 +16016,9 @@ bparameter-type =
     .visibility = 可見性
 
 xlayer =
+    .hide-layer = 隱藏圖層
+    .unload-reference = 卸載參考
+    .confirm-unload = 是否卸載參考「{ $xref }」？
     .pick-prompt = 選取外部參考中的物件
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (巢狀)

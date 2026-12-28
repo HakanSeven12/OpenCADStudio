@@ -110,11 +110,15 @@ pub(crate) fn edits(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Res
 
 /// Serves `drawing.drawn@1`.
 pub(crate) fn drawn(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Result<OpResponse, String> {
-    serve(context, request, &["version", "before_save"], |context, args| {
+    serve(context, request, &["version", "before_save", "before_plot"], |context, args| {
         let version = whole(args, "version")?;
         if let Some(wait) = args.get("before_save") {
             let wait = wait.as_bool().ok_or("\"before_save\" is true or false")?;
             context.session.set_save_waits_for(context.plugin_id, wait);
+        }
+        if let Some(wait) = args.get("before_plot") {
+            let wait = wait.as_bool().ok_or("\"before_plot\" is true or false")?;
+            context.session.set_plot_waits_for(context.plugin_id, wait);
         }
         Ok(json!({ "version": context.session.note_plugin_drawn(context.plugin_id, version) }))
     })

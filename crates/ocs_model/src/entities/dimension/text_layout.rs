@@ -789,6 +789,9 @@ pub fn dimension_text_entity(
         DA::BottomRight => MA::BottomRight,
     };
     let mut mtext = MText::with_value(value, pos_f64);
+    // No width: the label wraps nowhere but at a break of its own. The 10 units
+    // a new MTEXT has broke `8'-1 3/8"` in two at a large DIMSCALE (#6175).
+    mtext.rectangle_width = 0.0;
     mtext.height = text_height;
     mtext.rotation = rotation;
     mtext.style = style_name;

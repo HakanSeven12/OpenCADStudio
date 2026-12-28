@@ -1046,6 +1046,46 @@ mod tests {
         assert!((above(&after) - above(&ml)).abs() < 1e-6);
     }
 
+    /// Turned and then mirrored, the text goes on reading the way up it did, and the
+    /// plane goes on the way it went: it turns back only when the mirror takes it further
+    /// than a right angle (measured).
+    #[rstest]
+    #[case(20.0, 90.0, 340.0, 340.0)]
+    #[case(70.0, 90.0, 290.0, 110.0)]
+    #[case(110.0, 90.0, 250.0, 70.0)]
+    #[case(50.0, 0.0, 310.0, 130.0)]
+    #[case(110.0, 0.0, 250.0, 70.0)]
+    #[case(160.0, 30.0, 260.0, 80.0)]
+    #[case(340.0, 30.0, 80.0, 260.0)]
+    fn a_turned_label_is_mirrored(
+        #[case] turn: f64,
+        #[case] axis: f64,
+        #[case] reads: f64,
+        #[case] plane: f64,
+    ) {
+        let document = bear_shx_drawing();
+        let mut ml = label(&document, "BB", true);
+        ml.context.base_direction = Vector3::new(1.0, 0.0, 0.0);
+        ml.context.base_vertical = Vector3::new(0.0, 1.0, 0.0);
+        settle(&mut ml, &document);
+        let mut entity = EntityType::MultiLeader(Box::new(ml));
+        let turned = EntityTransform::Rotate {
+            center: glam::DVec3::ZERO,
+            axis: glam::DVec3::Z,
+            angle_rad: turn.to_radians(),
+        };
+        transform_in(&mut entity, &turned, &document);
+        transform_in(&mut entity, &mirror(axis), &document);
+        let EntityType::MultiLeader(after) = entity else {
+            panic!("still a label");
+        };
+        let same = |angle: f64, want: f64| ((angle - want.to_radians()) / 2.0).sin().abs() < 1e-9;
+        assert!(same(reading_angle(&after), reads), "its text");
+        let [along, up] = [after.context.base_direction, after.context.base_vertical];
+        assert!(same(along.y.atan2(along.x), plane), "its plane");
+        assert!(along.cross(&up).z > 0.0);
+    }
+
     /// One that its leader meets at the top or the bottom stands over the point
     /// the leader comes up to, or under the one it comes down to, a gap of two
     /// away; a level mirror takes it to the other side (measured). An exported

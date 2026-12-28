@@ -692,18 +692,7 @@ impl OpenCADStudio {
         if !self.tabs[i].scene.session.document.header.plotstyle_mode {
             let doc = &self.tabs[i].scene.session.document;
             let common = entity.common();
-            let mut options = vec![
-                "ByLayer".to_string(),
-                "ByBlock".to_string(),
-                "Normal".to_string(),
-            ];
-            if let Some(entries) = plot_style_entries(doc) {
-                for (n, _) in entries {
-                    if !options.contains(n) {
-                        options.push(n.clone());
-                    }
-                }
-            }
+            let options = plot_style_options(doc);
             let selected = plot_style_name(doc, common.plotstyle_flags, common.plotstyle_handle);
             for section in sections.iter_mut() {
                 if let Some(row) = section.props.iter_mut().find(|p| p.field == "plot_style") {
@@ -3145,9 +3134,9 @@ impl OpenCADStudio {
                             .active_block_edit_session()
                             .map(|session| session.br_handle),
                         sections,
-                        layer_combo: iced::widget::combo_box::State::new(layer_names.clone()),
-                        linetype_combo: iced::widget::combo_box::State::new(linetype_items.clone()),
-                        lineweight_combo: iced::widget::combo_box::State::new(
+                        layer_combo: crate::ui::dropdown_list::combo_box::State::new(layer_names.clone()),
+                        linetype_combo: crate::ui::dropdown_list::combo_box::State::new(linetype_items.clone()),
+                        lineweight_combo: crate::ui::dropdown_list::combo_box::State::new(
                             ui::properties::lw_options(),
                         ),
                         linetype_items,
@@ -3187,9 +3176,9 @@ impl OpenCADStudio {
                     ui::PropertiesPanel {
                         sections,
                         title,
-                        layer_combo: iced::widget::combo_box::State::new(layer_names.clone()),
-                        linetype_combo: iced::widget::combo_box::State::new(linetype_items.clone()),
-                        lineweight_combo: iced::widget::combo_box::State::new(
+                        layer_combo: crate::ui::dropdown_list::combo_box::State::new(layer_names.clone()),
+                        linetype_combo: crate::ui::dropdown_list::combo_box::State::new(linetype_items.clone()),
+                        lineweight_combo: crate::ui::dropdown_list::combo_box::State::new(
                             ui::properties::lw_options(),
                         ),
                         linetype_items,
@@ -3202,9 +3191,9 @@ impl OpenCADStudio {
                 // count-only panel; bulk edits still go through the ribbon.
                 n if n > MAX_PROP_AGGREGATE => ui::PropertiesPanel {
                     title: t!("%{count} objects selected", count = n).into_owned(),
-                    layer_combo: iced::widget::combo_box::State::new(layer_names.clone()),
-                    linetype_combo: iced::widget::combo_box::State::new(linetype_items.clone()),
-                    lineweight_combo: iced::widget::combo_box::State::new(
+                    layer_combo: crate::ui::dropdown_list::combo_box::State::new(layer_names.clone()),
+                    linetype_combo: crate::ui::dropdown_list::combo_box::State::new(linetype_items.clone()),
+                    lineweight_combo: crate::ui::dropdown_list::combo_box::State::new(
                         ui::properties::lw_options(),
                     ),
                     linetype_items,
@@ -3374,12 +3363,12 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                     ui::PropertiesPanel {
                         sections,
                         title: t!("%{count} objects selected", count = selected.len()).into_owned(),
-                        selection_group_combo: iced::widget::combo_box::State::new(groups.clone()),
+                        selection_group_combo: crate::ui::dropdown_list::combo_box::State::new(groups.clone()),
                         selection_groups: groups,
                         selected_group: active_group,
-                        layer_combo: iced::widget::combo_box::State::new(layer_names.clone()),
-                        linetype_combo: iced::widget::combo_box::State::new(linetype_items.clone()),
-                        lineweight_combo: iced::widget::combo_box::State::new(
+                        layer_combo: crate::ui::dropdown_list::combo_box::State::new(layer_names.clone()),
+                        linetype_combo: crate::ui::dropdown_list::combo_box::State::new(linetype_items.clone()),
+                        lineweight_combo: crate::ui::dropdown_list::combo_box::State::new(
                             ui::properties::lw_options(),
                         ),
                         linetype_items,
@@ -4203,11 +4192,56 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
     }
 
+    /// The lists under the Properties panel's title: the transparency and the
+    /// plot style of the selected objects, or of new ones, and the plot styles
+    /// to choose from.
+    fn ribbon_more_properties(&self, i: usize) -> (String, (String, Vec<String>)) {
+        use crate::scene::creation_style::current_transparency_label;
+        /// The value all have, or *VARIES*.
+        fn shared<T: PartialEq>(
+            mut values: impl Iterator<Item = T>,
+            name: impl Fn(T) -> String,
+        ) -> String {
+            match values.next() {
+                Some(first) if values.all(|v| v == first) => name(first),
+                Some(_) => VARIES_LABEL.to_string(),
+                None => String::new(),
+            }
+        }
+        let doc = &self.tabs[i].scene.session.document;
+        let header = &doc.header;
+        let selected = self.tabs[i].scene.selected_entities();
+        let commons = || selected.iter().map(|(_, e)| e.common());
+        let transparency = if selected.is_empty() {
+            current_transparency_label(doc.current_entity_transparency())
+        } else {
+            shared(commons().map(|c| c.transparency), current_transparency_label)
+        };
+        if header.plotstyle_mode {
+            return (transparency, ("ByColor".to_string(), Vec::new()));
+        }
+        if selected.is_empty() {
+            // New objects take no named style (see the Properties palette).
+            let current = match header.current_plotstyle_type {
+                1 => "ByBlock",
+                2 => "Normal",
+                _ => "ByLayer",
+            };
+            let options = ["ByLayer", "ByBlock", "Normal"].map(String::from).into();
+            return (transparency, (current.to_string(), options));
+        }
+        let style = shared(
+            commons().map(|c| (c.plotstyle_flags, c.plotstyle_handle)),
+            |(flags, handle)| plot_style_name(doc, flags, handle),
+        );
+        (transparency, (style, plot_style_options(doc)))
+    }
+
     /// Drive the Home-ribbon Layer / Color / Linetype / Lineweight dropdowns
     /// from the current entity selection. With no selection the ribbon falls
     /// back to the active creation defaults (per-tab active_layer + ByLayer).
-    /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
-    /// linetypes and lineweights keep the prior value.
+    /// A list whose value differs between the selected objects shows *VARIES*,
+    /// as in Properties.
     pub(super) fn sync_ribbon_from_selection(&mut self) {
         self.sync_ribbon_property_styles();
         let i = self.active_tab;
@@ -4216,6 +4250,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             self.ribbon.active_layer = String::new();
             return;
         }
+        let (transparency, plot_style) = self.ribbon_more_properties(i);
+        self.ribbon.transparency = transparency;
+        self.ribbon.plot_style = plot_style;
         let selected = self.tabs[i].scene.selected_entities();
         if selected.is_empty() {
             // Creation defaults: prefer the file's saved CECOLOR / CELTYPE /
@@ -4230,9 +4267,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             self.ribbon.active_layer = layer;
             let color = header.current_entity_color;
             let lineweight = document::types::LineWeight::from_value(header.current_line_weight);
-            self.ribbon.active_color = color;
+            self.ribbon.active_color = Some(color);
             self.ribbon.active_linetype = self.current_linetype_name(i);
-            self.ribbon.active_lineweight = lineweight;
+            self.ribbon.active_lineweight = Some(lineweight);
             return;
         }
 
@@ -4279,27 +4316,17 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             }
         }
         if layer_mixed {
-            // Different layers: *VARIES* (as in Properties), not the current
-            // layer's name. A layer name cannot hold '*', so no layer matches.
+            // *VARIES*, not the current layer's name. A layer or linetype name
+            // cannot hold '*', so none matches.
             self.ribbon.active_layer = VARIES_LABEL.to_string();
         } else if let Some(l) = layer {
             self.ribbon.active_layer = l;
         }
-        if !color_mixed {
-            if let Some(c) = color {
-                self.ribbon.active_color = c;
-            }
-        }
-        if !linetype_mixed {
-            if let Some(l) = linetype {
-                self.ribbon.active_linetype = l;
-            }
-        }
-        if !lineweight_mixed {
-            if let Some(lw) = lineweight {
-                self.ribbon.active_lineweight = lw;
-            }
-        }
+        self.ribbon.active_color = color.filter(|_| !color_mixed);
+        self.ribbon.active_linetype = linetype
+            .filter(|_| !linetype_mixed)
+            .unwrap_or_else(|| VARIES_LABEL.to_string());
+        self.ribbon.active_lineweight = lineweight.filter(|_| !lineweight_mixed);
     }
 
     /// Rebuild the cached selected_grips from the current entity selection.
@@ -6483,6 +6510,17 @@ fn update_row_color(
     }
 }
 
+/// The plot styles an object of the drawing can have.
+fn plot_style_options(doc: &document::Document) -> Vec<String> {
+    let mut options: Vec<String> = ["ByLayer", "ByBlock", "Normal"].map(String::from).into();
+    for (name, _) in plot_style_entries(doc).into_iter().flatten() {
+        if !options.contains(name) {
+            options.push(name.clone());
+        }
+    }
+    options
+}
+
 /// The lineweight dropdown options (named defaults + the standard millimetre
 /// steps), matching the labels `dim_lineweight_label` produces.
 /// An object's named plot style as the drawing calls it: ByLayer, ByBlock,
@@ -7390,7 +7428,7 @@ mod chprop_integration_tests {
 
         let new_lw = LineWeight::from_value(50);
         let _ = app.update(Message::Ribbon(RibbonMsg::LineweightChanged(new_lw)));
-        assert_eq!(app.ribbon.active_lineweight, new_lw);
+        assert_eq!(app.ribbon.active_lineweight, Some(new_lw));
     }
 }
 
@@ -7456,7 +7494,7 @@ mod new_object_appearance_tests {
             app.tabs[i].scene.deselect_entities(&everything);
             app.tabs[i].scene.select_entity(circle, false);
             app.sync_ribbon_from_selection();
-            assert_eq!(app.ribbon.active_color, Color::Index(1), "{command}");
+            assert_eq!(app.ribbon.active_color, Some(Color::Index(1)), "{command}");
 
             let _ = app.run_command_line(command);
 
@@ -7845,6 +7883,85 @@ mod aggregation_tests {
         let sections = aggregate_sections(&selected, &[]);
         let layer = row(&sections, "layer").expect("a layer row");
         assert!(format!("{:?}", layer.value).contains("WALLS"));
+    }
+
+    // The colour, linetype and lineweight lists beside it do the same (#6167):
+    // they kept the value of whatever was selected before.
+    #[test]
+    fn a_selection_that_differs_shows_varies_in_the_toolbar_property_lists() {
+        use document::types::{Color, LineWeight};
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut add = |color: i16, linetype: &str, weight: i16| {
+            let mut entity = line("0", color);
+            entity.common_mut().linetype = linetype.into();
+            entity.common_mut().line_weight = LineWeight::Value(weight);
+            app.tabs[i].scene.add_entity(entity)
+        };
+        let (a, b) = (add(1, "ByLayer", 25), add(2, "Continuous", 50));
+        app.tabs[i].scene.select_entity(a, true);
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::Index(1)));
+        assert_eq!(app.ribbon.active_lineweight, Some(LineWeight::Value(25)));
+        app.tabs[i].scene.select_entity(b, false);
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, None);
+        assert_eq!(app.ribbon.active_linetype, "*VARIES*");
+        assert_eq!(app.ribbon.active_lineweight, None);
+        // One value for all of them, and they show it. A pick goes to the
+        // objects of the Properties panel, which follows the selection.
+        app.refresh_properties();
+        assert_eq!(app.ribbon.active_color, None);
+        let _ = app.on_ribbon_color_changed(Color::Index(3));
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::Index(3)));
+        assert_eq!(app.ribbon.active_lineweight, None);
+        // Nothing selected: what new objects get.
+        app.tabs[i].scene.session.deselect_all();
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::ByLayer));
+        assert_eq!(app.ribbon.active_linetype, "ByLayer");
+    }
+
+    // The lists under the panel's title: a transparency picked there goes to
+    // the selected objects, or to new ones (#6168).
+    #[test]
+    fn the_ribbon_shows_and_sets_the_transparency_and_the_plot_style() {
+        use crate::ui::message::Message;
+        use crate::ui::properties::PropMsg;
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let a = app.tabs[i].scene.add_entity(line("0", 1));
+        let b = app.tabs[i].scene.add_entity(line("0", 1));
+        let pick = |app: &mut crate::app::OpenCADStudio, field, value: &str| {
+            let _ = app.update(Message::Prop(PropMsg::GeomChoiceChanged {
+                field,
+                value: value.into(),
+            }));
+            app.sync_ribbon_from_selection();
+        };
+        app.refresh_properties();
+        pick(&mut app, "transparency", "30");
+        assert_eq!(app.ribbon.transparency, "30");
+        app.tabs[i].scene.select_entity(a, true);
+        app.refresh_properties();
+        assert_eq!(app.ribbon.transparency, "ByLayer");
+        pick(&mut app, "transparency", "50");
+        assert_eq!(app.ribbon.transparency, "50");
+        app.tabs[i].scene.select_entity(b, false);
+        app.refresh_properties();
+        assert_eq!(app.ribbon.transparency, "*VARIES*");
+        // A drawing that plots by colour has no style to choose.
+        app.tabs[i].scene.session.document.header.plotstyle_mode = true;
+        app.refresh_properties();
+        assert_eq!(app.ribbon.plot_style, ("ByColor".to_string(), Vec::new()));
+        app.tabs[i].scene.session.document.header.plotstyle_mode = false;
+        app.refresh_properties();
+        assert_eq!(app.ribbon.plot_style.0, "ByLayer");
+        pick(&mut app, "plot_style", "ByBlock");
+        assert_eq!(app.ribbon.plot_style.0, "ByBlock");
     }
 
     // Objects on two layers: the toolbar layer combo shows *VARIES* instead of

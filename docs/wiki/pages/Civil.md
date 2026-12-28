@@ -95,7 +95,7 @@ Select a surface and open [`PROPERTIES`](PROPERTIES-Command):
 | Command | What it does |
 |---|---|
 | **Parcel** list | |
-| [`CREATEPARCELBYLAYOUT`](CREATEPARCELBYLAYOUT-Command) | **Parcel Creation Tools**: draws lot lines and subdivides, joins and edits parcels. |
+| [`CREATEPARCELBYLAYOUT`](CREATEPARCELBYLAYOUT-Command) | **Create Parcels** opens a palette of layout tools: draws lot lines and subdivides, joins and edits parcels. |
 | [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command) | Converts lines, arcs and polylines into lot lines and parcels. |
 | [`CREATEPARCELROW`](CREATEPARCELROW-Command) | Creates right of way parcels along alignments. |
 | [`ADDPARCELTABLE`](ADDPARCELTABLE-Command) | Places a parcel area table. |

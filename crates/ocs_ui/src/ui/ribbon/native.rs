@@ -109,7 +109,8 @@ pub fn trail_for(key: &str) -> Option<ControlKind> {
 
 fn layout_control(layout: Layout) -> Option<ControlKind> {
     match layout {
-        Layout::Grid => None,
+        // Properties has two: see `property_rows`.
+        Layout::Grid | Layout::Properties => None,
         Layout::Reference => Some(ControlKind::XrefFade),
         Layout::TextLayer => Some(ControlKind::TextLayer),
         Layout::TextEditorFormat => Some(ControlKind::TextFormat),
@@ -257,6 +258,19 @@ fn single_control(row: &PanelRow) -> Option<ControlKind> {
         }
         _ => None,
     }
+}
+
+/// The rows after the plot style and transparency lists, for a slide-out
+/// that starts with them.
+fn property_rows(rows: &[PanelRow]) -> Option<&[PanelRow]> {
+    let [first, second, rest @ ..] = rows else {
+        return None;
+    };
+    let lists = first.title.is_empty()
+        && second.title.is_empty()
+        && single_control(first) == Some(ControlKind::PlotStyle)
+        && single_control(second) == Some(ControlKind::Transparency);
+    lists.then_some(rest)
 }
 
 fn sub_to_item(rows: &[PanelRow], intern: Intern<'_>) -> Option<RibbonItem> {
@@ -480,9 +494,13 @@ pub fn to_native(
     } else {
         let mut more = Vec::new();
         let mut layout = Layout::Grid;
-        let rows = panel.slideout_rows();
+        let mut rows = panel.slideout_rows();
+        if let Some(rest) = property_rows(rows) {
+            layout = Layout::Properties;
+            rows = rest;
+        }
         for (n, row) in rows.iter().enumerate() {
-            if n + 1 == rows.len() && row.title.is_empty() {
+            if layout == Layout::Grid && n + 1 == rows.len() && row.title.is_empty() {
                 if let Some(found) = single_control(row).and_then(control_layout) {
                     layout = found;
                     continue;

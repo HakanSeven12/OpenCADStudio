@@ -59,7 +59,8 @@ pub const OP_DRAWING_EDITS: &str = "drawing.edits@1";
 /// An automation client waits for it with `plugin_wait`. With
 /// `"before_save": true` in the item (API v107, #6026) a save of this drawing
 /// waits for the plugin from then on, until it has said this for the last
-/// change; `false` ends that.
+/// change; `false` ends that. `"before_plot"` (API v110) does the same for a
+/// plot, an export or a preview of the drawing.
 pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
 
 /// Changes the drawing. Each item is a [`DrawingChange`]; the request is

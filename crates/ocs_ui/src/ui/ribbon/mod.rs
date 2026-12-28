@@ -19,7 +19,9 @@ use iced::{Background, Border, Color, Element, Fill, Length, Padding, Theme};
 
 use crate::modules::{CadModule, IconKind, RibbonGroup, RibbonItem, ToolDef};
 use crate::ui::message::Message;
-use crate::ui::properties::{linetype_display_name, lw_options, LinetypeItem};
+use crate::ui::properties::{
+    acad_color_display, linetype_display_name, lw_options, LinetypeItem, LwItem,
+};
 
 mod draw_panel;
 pub mod native;
@@ -487,15 +489,22 @@ pub struct Ribbon {
     layer_initial_row: Option<usize>,
     /// The drawing's saved layer states, restored from the layer dropdown.
     pub layer_states: Vec<String>,
-    /// Active object color — ACI / ByLayer / ByBlock.
-    pub active_color: AcadColor,
+    /// Active object color — ACI / ByLayer / ByBlock; `None` while the selected
+    /// objects differ (shown as *VARIES*).
+    pub active_color: Option<AcadColor>,
     /// Colour-book identity (`BOOK$NAME`) of a colour picked from a colour
     /// book, with the colour it was picked as; see `active_color_name`.
     pub active_color_book: Option<(AcadColor, String)>,
-    /// Active linetype override ("ByLayer", "Continuous", …).
+    /// Active linetype override ("ByLayer", "Continuous", …), or *VARIES*.
     pub active_linetype: String,
-    /// Active lineweight.
-    pub active_lineweight: LineWeight,
+    /// Active lineweight; `None` while the selected objects differ.
+    pub active_lineweight: Option<LineWeight>,
+    /// Transparency of the selected objects or of new ones ("ByLayer", "50"),
+    /// or *VARIES*.
+    pub transparency: String,
+    /// Their plot style with the ones to choose from (none in a drawing that
+    /// plots by colour), or *VARIES*.
+    pub plot_style: (String, Vec<String>),
     /// Linetypes loaded from the current document (with ASCII art).
     pub available_linetypes: Vec<LinetypeItem>,
     /// Whether the full ACI palette is expanded inside the color picker overlay.
@@ -707,6 +716,30 @@ type Collapses =
 type CodeMap = HashMap<(String, String), String>;
 
 impl Ribbon {
+    /// What the colour list shows: the name and the swatch, which for ByLayer
+    /// is the layer's colour and which *VARIES* does not have.
+    fn color_label(
+        active_color: Option<AcadColor>,
+        layer_infos: &[LayerInfo],
+        active_layer: &str,
+    ) -> (String, Option<Color>) {
+        let Some(color) = active_color else {
+            return (crate::ui::properties::VARIES_LABEL.to_string(), None);
+        };
+        let swatch = layer_color(layer_infos, active_layer)
+            .filter(|_| color == AcadColor::ByLayer)
+            .unwrap_or_else(|| acad_color_display(color).0);
+        (crate::ui::color_select::color_display_name(color), Some(swatch))
+    }
+
+    /// What the lineweight list shows.
+    fn lineweight_label(active_lineweight: Option<LineWeight>) -> String {
+        active_lineweight.map_or_else(
+            || crate::ui::properties::VARIES_LABEL.to_string(),
+            |lw| LwItem(lw).to_string(),
+        )
+    }
+
     /// The current layer's colour: what ByLayer looks like for new objects.
     pub fn active_layer_color(&self) -> Option<Color> {
         layer_color(&self.layer_infos, &self.active_layer)
@@ -717,7 +750,7 @@ impl Ribbon {
     pub fn active_color_name(&self) -> Option<String> {
         self.active_color_book
             .as_ref()
-            .filter(|(color, _)| *color == self.active_color)
+            .filter(|(color, _)| Some(*color) == self.active_color)
             .map(|(_, name)| name.clone())
     }
 
@@ -798,10 +831,12 @@ impl Ribbon {
             layer_list_offset: 0.0,
             layer_initial_row: None,
             layer_states: Vec::new(),
-            active_color: AcadColor::ByLayer,
+            active_color: Some(AcadColor::ByLayer),
             active_color_book: None,
             active_linetype: "ByLayer".to_string(),
-            active_lineweight: LineWeight::ByLayer,
+            active_lineweight: Some(LineWeight::ByLayer),
+            transparency: "ByLayer".to_string(),
+            plot_style: ("ByColor".to_string(), Vec::new()),
             available_linetypes: vec![LinetypeItem {
                 name: "Continuous".to_string(),
                 art: String::new(),
@@ -1163,8 +1198,8 @@ impl Ribbon {
         self.set_context(&ContextRule::TextEdit, editing);
     }
 
-    /// Show the Hatch tab while a hatch is made or edited, and return to the
-    /// previous tab when the command ends.
+    /// Show the Hatch tab while a hatch is made, edited or selected, and
+    /// return to the previous tab after it.
     pub fn set_hatch_context(&mut self, hatching: bool) {
         self.set_context(&ContextRule::HatchEdit, hatching);
     }
@@ -1205,7 +1240,7 @@ impl Ribbon {
             .is_some_and(|module| self.in_context(rule, module.id()));
         let last = self.modules.len().saturating_sub(1);
         // A selection's tab the user hid is not brought forward.
-        let hidden = *rule == ContextRule::ImageSelect
+        let hidden = matches!(rule, ContextRule::ImageSelect | ContextRule::HatchEdit)
             && self
                 .layout
                 .hidden_tabs
@@ -3322,7 +3357,7 @@ impl Ribbon {
             .into_iter()
             .enumerate()
             .map(|(idx, item)| {
-                let is_cur = item.0 == active_lw;
+                let is_cur = Some(item.0) == active_lw;
                 if is_cur && initial_selected.is_none() {
                     initial_selected = Some(idx);
                 }
@@ -3489,9 +3524,9 @@ fn render_group<'a>(
     state: widgets::ToggleState<'_>,
     layer_infos: &'a [LayerInfo],
     active_layer: &'a str,
-    active_color: AcadColor,
+    active_color: Option<AcadColor>,
     active_linetype: &'a str,
-    active_lineweight: LineWeight,
+    active_lineweight: Option<LineWeight>,
     style_ctx: &StyleContext<'_>,
 ) -> Element<'a, Message> {
     let mut items_row: Vec<Element<Message>> = lead;

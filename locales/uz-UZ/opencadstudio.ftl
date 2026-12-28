@@ -524,6 +524,7 @@ viewport =
 
 plugin-busy =
     .before-save = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida saqlandi; ular tugatgach, qayta saqlang.
+    .before-plot = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida chop etiladi; ular tugatgach, qayta chop eting.
     .prompt = { $command } bajarilmoqda …
     .pill = { $command }
     .pill-tip = Plagin buyrug‘i bajarilmoqda. Boshqa buyruqlar u tugashini kutadi.
@@ -11474,11 +11475,6 @@ find =
     .scope-drawing = Butun çizma
     .scope-space = Joriy fazo/varaq
     .scope-selection = Tanlangan obyektlar
-    .select-objects = Obyektlarni tanlaş
-    .selected-count = { $count } ta obyekt tanlandi
-    .list-results = Natijalarni röyxatga oliş
-    .more-options = Köproq parametrlar
-    .options = Parametrlar
     .search-options = Qidiruv parametrlari
     .text-types = Matn turlari
     .match-case = Registrni hisobga oliş
@@ -14187,11 +14183,13 @@ traverse =
 
 parcel-cmd =
     .parcel-parcel = Uçastka
+    .parcel-create-parcels = Uçastkalar yaratiş
     .parcel-parcel-creation-tools = Uçastka yaratiş asboblari
     .parcel-create-parcel-from-objects = Obyektlardan uçastka yaratiş
     .parcel-create-right-of-way = Ajratilgan mintaqa yaratiş
     .parcel-add-parcel-table = Uçastka jadvalini qöşiş
-    .parcel-parcel-layout-tools = Uçastka loyihalaş asboblari
+    .parcel-lot-lines = Uçastka çiziqlari
+    .parcel-subdivide = Boʻliş
     .parcel-select-lines-arcs-or-polylines-to-convert-into-p = Uçastkalarga aylantiriş uçun çiziqlar, yoylar yoki poliçiziqlarni tanlang yoki [Xref]:
     .parcel-select-parcels = Uçastkalarni tanlang:
     .parcel-create-parcels-from-objects = Uçastkalar yaratiş - Obyektlardan
@@ -14961,6 +14959,7 @@ grading-cmd =
     .gr-fill = Fill: __ocs_fmt_0__
     .gr-format-grade-slope = Format [Grade/Slope] <__ocs_fmt_0__>:
     .gr-grade = Grade <__ocs_fmt_0__>:
+    .gr-create-gradings = Nişabliklar yaratiş
     .gr-grading-creation-tools = Qiyalik yaratiş asboblari
     .gr-grading-criteria = Grading Criteria - __ocs_fmt_0__
     .gr-grading-criteria-2 = Grading Criteria:  __ocs_fmt_0__
@@ -16032,6 +16031,9 @@ bparameter-type =
     .visibility = Köriniş
 
 xlayer =
+    .hide-layer = Qatlamni yashirish
+    .unload-reference = Havolani xotiradan chiqarish
+    .confirm-unload = “{ $xref }” havolasi xotiradan chiqarilsinmi?
     .pick-prompt = Tashqi havoladagi obyektni tanlang
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (ichki havola)

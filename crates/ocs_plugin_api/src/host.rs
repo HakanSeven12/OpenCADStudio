@@ -1100,6 +1100,13 @@ pub enum HostNotification {
     /// per endpoint to plugins that declare v65 (`notification_api_version`
     /// gate). Discriminant 18.
     TabActivated { tab_id: u64 },
+    /// v111: a layer of the drawing in front was turned on or off, frozen,
+    /// thawed, locked, unlocked, renamed, added or removed. None of these is a
+    /// change of an object, so no `DocumentChangedDelta` tells of them. Read
+    /// the layers with `drawing.layers@1`. Also sent when another layout of the
+    /// drawing comes in front: its viewports can freeze layers of their own.
+    /// Discriminant 22.
+    LayersChanged { tab_id: u64 },
     /// v88: the user changed a row the plugin gave with
     /// [`HostApi::set_editable_selection_properties`] and committed it
     /// (Enter, leaving the field, or a pick in a choice list). Sent to that
@@ -1124,6 +1131,11 @@ pub enum HostNotification {
         source: String,
         tiles: Vec<crate::live_map::MapTileId>,
     },
+    /// v110: a plot, an export or a preview of the drawing waits for this
+    /// plugin, which asked for it (`before_plot` of `drawing.drawn@1`) and has
+    /// not said it is done with the last change. Finish what was left for this
+    /// moment, then say so with `drawing.drawn@1`. Discriminant 21.
+    PlotWaits { tab_id: u64 },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1168,7 +1180,9 @@ impl HostNotification {
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
+            | Self::LayersChanged { tab_id }
             | Self::SelectionPropertyEdited { tab_id, .. }
+            | Self::PlotWaits { tab_id }
             | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
@@ -1308,8 +1322,16 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::LayersChanged { tab_id } => {
+                bytes.push(22);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::PlotWaits { tab_id } => {
+                bytes.push(21);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::MapTilesWanted { tab_id, source, tiles } => {
@@ -1483,6 +1505,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                     kind,
                 })
                 .map_err(serde::de::Error::custom),
+            22 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::LayersChanged { tab_id })
+                .map_err(serde::de::Error::custom),
             18 => bincode::deserialize(rest)
                 .map(|tab_id| HostNotification::TabActivated { tab_id })
                 .map_err(serde::de::Error::custom),
@@ -1500,6 +1525,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                 .map_err(serde::de::Error::custom),
             20 => bincode::deserialize(rest)
                 .map(|(tab_id, source, tiles)| HostNotification::MapTilesWanted { tab_id, source, tiles })
+                .map_err(serde::de::Error::custom),
+            21 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::PlotWaits { tab_id })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -2586,7 +2614,13 @@ macro_rules! export_plugin {
             })) {
                 ::std::result::Result::Ok(::std::result::Result::Ok(())) => 0,
                 ::std::result::Result::Ok(::std::result::Result::Err(e)) => {
-                    eprintln!("[plugin] {e}");
+                    // The host reads this process's stderr. When it is gone the
+                    // write fails, and `eprintln!` would panic out of this
+                    // `extern "C"` function: an abort and a crash report.
+                    let _ = ::std::io::Write::write_fmt(
+                        &mut ::std::io::stderr(),
+                        ::std::format_args!("[plugin] {e}\n"),
+                    );
                     1
                 }
                 ::std::result::Result::Err(_) => 2,
@@ -5094,6 +5128,15 @@ mod tests {
 mod notification_tab_tests {
     use super::HostNotification;
 
+    #[test]
+    fn the_layers_changed_notification_is_tag_twenty_two() {
+        let notification = HostNotification::LayersChanged { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        assert_eq!(bytes[8], 22);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!((back.tab(), back), (Some(5), notification));
+    }
+
     /// The notifications that concern one drawing name its tab; the ones
     /// that concern the application name none.
     /// The tab-activated notification is pinned at tag 18, after the entity
@@ -5106,6 +5149,15 @@ mod notification_tab_tests {
         assert_eq!(bytes[8], 18);
         let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
         assert!(matches!(back, HostNotification::TabActivated { tab_id: 5 }));
+    }
+
+    #[test]
+    fn the_plot_waits_notification_is_tag_twenty_one() {
+        let notification = HostNotification::PlotWaits { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        assert_eq!(bytes[8], 21);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!((back.tab(), back), (Some(5), notification));
     }
 
     /// The edit of a plugin's Properties row is pinned at tag 19 and

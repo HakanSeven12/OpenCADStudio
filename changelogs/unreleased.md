@@ -94,6 +94,7 @@
 
 ## Speed
 
+- **First drawing:** its window shows sooner after the start of the program. The shaders are made ready while the Start page is up, except with OpenGL (#6177).
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
 - **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
 - **Large clipped references:** opening and `REGENALL` take less time and memory, because the parts outside the clip boundary are no longer kept until the end. Going back to Model after the cursor was over the drawing is faster too (#6144).
@@ -103,6 +104,10 @@
 - **Plugins in a large drawing:** a command that adds blocks, layers and many objects takes less time and memory. Each new block, layer lock and question about the units had the whole drawing looked at again (#6151).
 - **Plugins without a window:** a session started with `--headless-session` answers a plugin at once. It looked ten times a second (#6151).
 - **Draw order:** a label under a line of the same command keeps its edge. It lost a few pixels until `REGEN` (#6151).
+
+## External References
+
+- After `XLA` or `XLAYER` reports the reference and layer under the cursor, **Hide layer** turns off just that reference layer. **Unload reference** asks for confirmation before unloading the named reference. Enter keeps the drawing as it was. Undo restores either change.
 
 ## Design Center
 
@@ -122,6 +127,10 @@
 
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
+## Civil palettes
+
+- **Create Parcels** and **Create Gradings** are palettes like **Create Points** now: docked at the right edge, with the commands by name in groups that fold open. They were wide toolbars of icons over the drawing, named Parcel Creation Tools and Grading Creation Tools. The layout parameters and the criteria's values are in the same palette, each under a bar of its own. A wide place kept from before is dropped once.
+
 ## Grading
 
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
@@ -136,11 +145,31 @@
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
 
+## Find and Replace
+
+- The window has a new layout, in the look of **Options**: where to look and all options by name in a column on the left, the texts and the results beside it. Nothing moves when an option is pressed, and a larger window gives its room to the results (#6165).
+- **Find** always lists every match and steps down the list. **Selected objects** picks the objects itself. The list of earlier texts is as wide as its field (#6165).
+
 ## Fixes
 
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
-- **Palettes:** Quick Profile, Surface Explorer, the parcel layout tools and the grading tools and editors are open again after a restart when they were open before (#6152).
+- **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
+- **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
+- **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
+- **Balloons (multileaders with a block):** the number is read along its leader however the balloon is turned or mirrored, with the slant and width of its text style, and it follows `MIRRTEXT`. An exploded balloon keeps the tag of its number (#6171).
+- **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).
+- **Find and Replace:** with wildcards, a `*` at the end of the search takes the rest of the word: `door*` finds all of "doors". `*25` finds what ends in 25 and `25*` what starts with it. A replacement leaves the formatting codes of multiline text alone; it could remove a colour (#6164).
+- **Text Editor:** the **Color** list shows the colour of the selected characters. It went on showing the colour of the whole text after a part had been given its own (#6163).
+- **Closing the program:** the list of unsaved drawings has **Select All** and **Deselect All** buttons in place of the tick on its heading, when there are two or more (#6166).
+- **Gradings:** a surface made from the grading records of a drawing cuts the arcs at its corners by the tessellation angle of the group (#6162).
+- **Properties on the ribbon:** the color, linetype and lineweight lists show **\*VARIES\*** when the selected objects differ, as the layer list and the Properties palette do. They kept showing the value of what was selected before (#6167).
+- **Properties on the ribbon:** a click on the panel's title opens **Transparency**, **Plot style** and **List** (#6168). A long linetype or style name is cut in the middle, on one line, and its tooltip has all of it (#6169).
+- **Properties palette:** when the Layer, Linetype or Lineweight list opens, the field goes on naming the current value and the list starts at it. The field turned empty or showed **\*VARIES\***. The three also show the arrow of a list on the selected row, as the other rows do (#6172).
+- **Dimensions:** a label with a space in it stays on one line. It went over two lines when it was wider than 10 drawing units, such as `8'-1 3/8"` at an architectural scale (#6175). Dimensions already saved that way are right once they are edited or drawn again.
+- **Hatch:** selecting one hatch shows the **Hatch** tab with its values. The first change there starts editing it, as `HATCHEDIT` or a double-click does (#6173).
+- **Hatch grip:** the options of the grip in the middle follow the cursor. **Origin Point** puts the origin of the pattern where you click, **Hatch Angle** and **Hatch Scale** show the result while you move, or take a typed value (#6176).
+- **PEDIT:** a closed polyline offers **Open** and an open one **Close**, not both (#6174).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).

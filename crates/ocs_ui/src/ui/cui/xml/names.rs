@@ -36,6 +36,7 @@ pub fn control_name(kind: ControlKind) -> &'static str {
         ControlKind::TextLayer => "TextLayerControl",
         ControlKind::TextFind => "TextFindControl",
         ControlKind::TextHeight => "TextHeightControl",
+        ControlKind::Transparency => "TransparencyControl",
     }
 }
 
@@ -73,6 +74,7 @@ pub(super) const OTHER_CONTROLS: &[(&str, ControlKind)] = &[
     ("AcTextLayerCombo", ControlKind::TextLayer),
     ("AcTextStyleCombo", ControlKind::TextStyle),
     ("AcTFontSizeCombo", ControlKind::TextHeight),
+    ("AcTransparencySlider", ControlKind::Transparency),
     ("AcVisualStyleGalleryControl", ControlKind::VisualStyle),
     ("AcXDwgFadingSlider", ControlKind::XrefFade),
 ];

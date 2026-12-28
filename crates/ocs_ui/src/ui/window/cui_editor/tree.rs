@@ -75,6 +75,7 @@ pub fn control_name(kind: ControlKind) -> String {
         ControlKind::TextLayer => return crate::tr!("cui", "control-text-layer"),
         ControlKind::TextFind => "Find text",
         ControlKind::TextHeight => "Text height",
+        ControlKind::Transparency => "Transparency",
     };
     crate::t!(key).into_owned()
 }

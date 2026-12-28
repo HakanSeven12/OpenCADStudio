@@ -142,6 +142,8 @@
 - **Surface contours:** no contour runs along the edge of a flat area when that edge lies exactly east-west (#6119).
 - **Customize User Interface:** its window stops at a size where every page still shows its fields and buttons (#6112), and the table of the keyboard shortcuts takes the width of the window (#6113).
 - **Menus:** the pointer stays on the menu over a greyed row or a separator. It disappeared there, and the drawing's crosshair moved behind the menu (#6110).
+- **REFEDIT:** editing a large external reference starts sooner, and `REFCLOSE` takes seconds instead of minutes. Saving keeps the names of its dimension styles, and lines of `FOLLOWLINE` stay with their source (#6197).
+- **Parts lists:** the same part in several blocks, such as `NUT`, `NUT_1` and `NUT_2`, is one item of `PARTSLIST` with one number for its balloons (#6196).
 - **Quad menu:** Tab goes round all tabs, **Recent** too (#6143).
 - **DXF R12:** a multileader keeps its balloon with the number, and an arrowhead that is a block (hakanaktt/acadrust#1966).
 - **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).

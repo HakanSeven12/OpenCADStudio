@@ -592,10 +592,11 @@ pub fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     measured::release_unreferenced(keep);
 }
 
-/// Whether `path` is a LAS file, which holds its points at the coordinates of
-/// a survey.
+/// Whether `path` is a LAS file, compressed or not, which holds its points at
+/// the coordinates of a survey.
 pub fn is_las(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("las"))
+    let is = |kind| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(kind));
+    is("las") || is("laz")
 }
 
 /// The identity of a cloud read now.
@@ -2256,8 +2257,12 @@ mod tests {
         let mut file = las::TestFile::new(2, 3, vec![point(1, 2), point(4, 6)]);
         file.scale = [1.0; 3];
         let corners = [[1.0, 2.0, 3.0], [4.0, 2.0, 3.0]];
-        for name in ["fills.las", "FILLS.LAS"] {
-            let path = file.write(name);
+        for name in ["fills.las", "FILLS.LAS", "fills.laz", "FILLS.LAZ"] {
+            let path = if name.ends_with(['z', 'Z']) {
+                file.write_compressed(name)
+            } else {
+                file.write(name)
+            };
             let cloud = load(&path).expect(name);
             let _ = std::fs::remove_file(&path);
             assert_eq!(cloud.positions, corners);

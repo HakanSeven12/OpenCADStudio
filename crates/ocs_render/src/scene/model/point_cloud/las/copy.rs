@@ -1,4 +1,5 @@
-//! Writes some of the points of a LAS file to a new one.
+//! Writes some of the points of a LAS file to a new one, which is not
+//! compressed also when the old one is.
 //!
 //! The records of the points are copied as they are, so every point keeps its
 //! place to the last bit, and its intensity, colour, time and extra bytes. So
@@ -13,6 +14,8 @@
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+
+use ::laz::DecompressionSelection;
 
 use super::{fields, head, read_with, Head, BLOCK, MOST_POINTS};
 
@@ -91,6 +94,15 @@ impl Source {
     /// Gives the points in blocks: the place of the first one, and their bytes.
     fn each_block(&mut self, go: Go<'_>, mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>) -> Result<(), Failed> {
         let (size, total) = (self.head.size, self.head.total);
+        if let Some(packed) = &self.head.packed {
+            let all = DecompressionSelection::all();
+            return packed.each_block(&mut self.file, &self.head, all, |next, bytes| {
+                if !go(next as f64 / total as f64) {
+                    return Err(Failed::Stopped);
+                }
+                Ok(visit(next, bytes)?)
+            });
+        }
         let mut block = vec![0u8; (BLOCK / size).max(1) * size];
         self.file.seek(SeekFrom::Start(self.head.start))?;
         let mut next = 0;
@@ -110,7 +122,9 @@ impl Source {
     pub fn points(&mut self, go: Go<'_>) -> Result<Points, Failed> {
         let (size, total) = (self.head.size, self.head.total as usize);
         let (class, withheld) = (self.head.fields.class, self.head.fields.withheld);
-        let mut points = Points { at: Vec::with_capacity(total), classes: Vec::with_capacity(total), withheld: Vec::new() };
+        // The number of compressed points is not held against the bytes of the file.
+        let room = if self.head.packed.is_some() { 0 } else { total };
+        let mut points = Points { at: Vec::with_capacity(room), classes: Vec::with_capacity(room), withheld: Vec::new() };
         self.each_block(go, |from, bytes| {
             for (i, p) in (from..).zip(bytes.chunks_exact(size)) {
                 points.at.push([0, 4, 8].map(|k| i32::from_le_bytes([p[k], p[k + 1], p[k + 2], p[k + 3]])));
@@ -165,6 +179,14 @@ impl Source {
         let mut before = vec![0u8; self.head.start as usize];
         self.file.seek(SeekFrom::Start(0))?;
         self.file.read_exact(&mut before)?;
+        // Where the records after the points start.
+        let end = if let Some(packed) = &self.head.packed {
+            packed.take_out(&mut before);
+            let places = pointers(&before).map(|at| long(&before, at));
+            places.filter(|at| *at > self.head.start).min().unwrap_or(self.length).min(self.length)
+        } else {
+            self.head.start + self.head.total * self.head.size as u64
+        };
         let old = before[104];
         let newer = old < 6 && class.is_some_and(|class| kept.iter().any(|i| class(*i) > MOST_OLD_CLASS));
         let format = if newer { newer_format(old) } else { old };
@@ -209,7 +231,6 @@ impl Source {
         })?;
 
         // The records after the points, as they are.
-        let end = self.head.start + self.head.total * old_size as u64;
         let new_end = start + sums.points * size as u64;
         self.file.seek(SeekFrom::Start(end))?;
         let mut left = self.length - end;
@@ -321,12 +342,18 @@ fn long(header: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(std::array::from_fn(|k| header[at + k]))
 }
 
-/// Says where the records after the points start now: they moved with the end
-/// of the points.
-fn move_pointers(header: &mut [u8], end: u64, new_end: u64) {
+/// The places in a header that say where the records after the points start,
+/// those that its version has.
+fn pointers(header: &[u8]) -> impl Iterator<Item = usize> {
     let has = header_size(header);
     let of_version = [(227, header[25] >= 3 && has >= 235), (235, header[25] >= 4 && has >= 243)];
-    for (at, _) in of_version.into_iter().filter(|(_, there)| *there) {
+    of_version.into_iter().filter(|(_, there)| *there).map(|(at, _)| at)
+}
+
+/// Says where the records after the points start now: they moved with the end
+/// of the points.
+pub(super) fn move_pointers(header: &mut [u8], end: u64, new_end: u64) {
+    for at in pointers(header) {
         let was = long(header, at);
         if was >= end {
             header[at..at + 8].copy_from_slice(&(was - end + new_end).to_le_bytes());

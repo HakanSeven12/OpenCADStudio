@@ -7,7 +7,8 @@
 //   96   u32      where the points start
 //   100  u32      records between the header and the points: 54 bytes (user
 //                 at +2, number at +18, length at +20), then their data
-//   104  u8       point format, 0 to 10; the top bit marks compressed points
+//   104  u8       point format, 0 to 10; the top bit marks compressed points,
+//                 which is a LAZ file (see `laz.rs`)
 //   105  u16      bytes of one point: its format's, or more
 //   107  u32      points (0 in a 1.4 file that needs 64 bits for them)
 //   131  3 × f64  scale, then 3 × f64 offset
@@ -29,6 +30,9 @@ use crate::entities::units::insunits_to_mm;
 use super::{bounds_of, OctreeNode};
 
 pub mod copy;
+mod laz;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod test_support;
 
 /// The most points read from one file: about 1.5 GB as they are kept. A larger
 /// file is thinned evenly.
@@ -123,6 +127,51 @@ struct Records {
     extended: bool,
 }
 
+/// One of them: who it is from, its number and where its data are.
+struct Record {
+    user: [u8; 16],
+    number: u16,
+    data: std::ops::Range<u64>,
+}
+
+impl Record {
+    fn user(&self) -> &[u8] {
+        self.user.split(|b| *b == 0).next().unwrap_or_default()
+    }
+}
+
+impl Records {
+    /// Those that start in their bytes.
+    fn read(&self, file: &mut (impl Read + Seek)) -> Option<Vec<Record>> {
+        let mut at = self.within.start;
+        let mut about = vec![0u8; if self.extended { 60 } else { 54 }];
+        let mut found = Vec::new();
+        for _ in 0..self.count {
+            let data = at.saturating_add(about.len() as u64);
+            if data > self.within.end {
+                break;
+            }
+            file.seek(SeekFrom::Start(at)).ok()?;
+            file.read_exact(&mut about).ok()?;
+            let length = if self.extended {
+                u64::from_le_bytes(bytes(&about, 20)?)
+            } else {
+                u16::from_le_bytes(bytes(&about, 20)?).into()
+            };
+            at = data.saturating_add(length);
+            found.push(Record {
+                user: bytes(&about, 2)?,
+                number: u16::from_le_bytes(bytes(&about, 18)?),
+                data: data..at,
+            });
+        }
+        Some(found)
+    }
+}
+
+/// The bit of the point format that marks compressed points.
+const PACKED: u8 = 128;
+
 /// What a header says of the points.
 struct Head {
     /// The records before the points and those after them.
@@ -131,6 +180,8 @@ struct Head {
     total: u64,
     /// The bytes of one point.
     size: usize,
+    /// How they are compressed, if they are.
+    packed: Option<laz::Packed>,
     fields: Fields,
     scale: [f64; 3],
     offset: [f64; 3],
@@ -159,7 +210,8 @@ fn head(file: &mut (impl Read + Seek)) -> Option<Head> {
     };
     let header = u16_at(94)?;
     let start = u64::from(u32_at(96)?);
-    let fields = fields(*head.get(104)?)?;
+    let format = *head.get(104)?;
+    let fields = fields(format & !PACKED)?;
     let size = usize::from(u16_at(105)?);
     let (scale, offset) = (vec3_at(131)?, vec3_at(155)?);
     // Or some point would be at no number.
@@ -175,7 +227,11 @@ fn head(file: &mut (impl Read + Seek)) -> Option<Head> {
     let total = late(u64_at(247)).filter(|total| *total > 0);
     let total = total.or(u32_at(107).map(u64::from))?;
     let end = total.checked_mul(size as u64)?.checked_add(start)?;
-    (total > 0 && end <= length).then_some(Head {
+    let packed = format & PACKED != 0;
+    if total == 0 || start > length || !packed && end > length {
+        return None;
+    }
+    let mut head = Head {
         records: [
             Records {
                 within: u64::from(header)..start,
@@ -191,12 +247,17 @@ fn head(file: &mut (impl Read + Seek)) -> Option<Head> {
         start,
         total,
         size,
+        packed: None,
         fields,
         scale,
         offset,
         low: [f64_at(187)?, f64_at(203)?],
         high: [f64_at(179)?, f64_at(195)?],
-    })
+    };
+    if packed {
+        head.packed = Some(laz::Packed::of(file, &head)?);
+    }
+    Some(head)
 }
 
 /// The plan of a cloud in tiles of about a chunk of points each.
@@ -342,13 +403,17 @@ fn put<T: Copy>(items: &mut [T], order: &[u32]) {
 /// second point of it is read, or every third, and so on. The points of a
 /// place come together, whatever the order of the file, so that a view on part
 /// of the cloud can give them its budget.
-pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
+pub fn read(file: &mut (impl Read + Seek + Send + Sync), most: usize) -> Option<Cloud> {
     read_with(file, most, false)
 }
 
 /// [`read`], and with `order` which point of the file each one is: none for a
 /// file with more points than 32 bits can number.
-fn read_with(file: &mut (impl Read + Seek), most: usize, order: bool) -> Option<Cloud> {
+fn read_with(
+    file: &mut (impl Read + Seek + Send + Sync),
+    most: usize,
+    order: bool,
+) -> Option<Cloud> {
     let head = head(file)?;
     if order && head.total > u32::MAX.into() {
         return None;
@@ -356,8 +421,26 @@ fn read_with(file: &mut (impl Read + Seek), most: usize, order: bool) -> Option<
     let (fields, size, total) = (&head.fields, head.size, head.total);
     let step = total.div_ceil(most.max(1) as u64);
 
+    // The points to keep among some that follow each other, `first` on.
+    let every = usize::try_from(step).ok()?;
+    let kept = |first: u64, points: &[u8], visit: &mut dyn FnMut(u64, &[u8])| {
+        let skip = first.next_multiple_of(step) - first;
+        (first..)
+            .zip(points.chunks_exact(size))
+            .skip(skip as usize)
+            .step_by(every)
+            .filter(|(_, p)| p[fields.withheld.0] & fields.withheld.1 == 0)
+            .for_each(|(i, p)| visit(i, p));
+    };
     let mut block = vec![0u8; (BLOCK / size).max(1) * size];
     let mut each = |visit: &mut dyn FnMut(u64, &[u8])| {
+        if let Some(packed) = &head.packed {
+            let give = |first, points: &[u8]| {
+                kept(first, points, visit);
+                std::io::Result::Ok(())
+            };
+            return packed.each_block(file, &head, laz::SHOWN, give).ok();
+        }
         let mut next = 0u64;
         while next < total {
             // A block starts at a point to keep, so none is carried to the
@@ -367,11 +450,7 @@ fn read_with(file: &mut (impl Read + Seek), most: usize, order: bool) -> Option<
             file.seek(SeekFrom::Start(head.start + next * size as u64))
                 .ok()?;
             file.read_exact(read).ok()?;
-            (next..)
-                .zip(read.chunks_exact(size))
-                .step_by(usize::try_from(step).ok()?)
-                .filter(|(_, p)| p[fields.withheld.0] & fields.withheld.1 == 0)
-                .for_each(|(i, p)| visit(i, p));
+            kept(next, read, visit);
             next += here.div_ceil(step) * step;
         }
         Some(())
@@ -501,23 +580,8 @@ fn eight_bits(intensity: &[u16]) -> Vec<u8> {
 fn coordinate_system(file: &mut (impl Read + Seek), records: &[Records]) -> Option<Crs> {
     let (mut keys, mut names, mut text) = (Vec::new(), Vec::new(), Vec::new());
     for records in records {
-        let mut at = records.within.start;
-        let mut record = vec![0u8; if records.extended { 60 } else { 54 }];
-        for _ in 0..records.count {
-            let data = at.saturating_add(record.len() as u64);
-            if data > records.within.end {
-                break;
-            }
-            file.seek(SeekFrom::Start(at)).ok()?;
-            file.read_exact(&mut record).ok()?;
-            let length = if records.extended {
-                u64::from_le_bytes(bytes(&record, 20)?)
-            } else {
-                u16::from_le_bytes(bytes(&record, 20)?).into()
-            };
-            at = data.saturating_add(length);
-            let user = record[2..18].split(|b| *b == 0).next().unwrap_or_default();
-            let into = match (user, u16::from_le_bytes(bytes(&record, 18)?)) {
+        for record in records.read(file)? {
+            let into = match (record.user(), record.number) {
                 (b"LASF_Projection", 34735) => &mut keys,
                 (b"LASF_Projection", 34737) => &mut names,
                 (b"LASF_Projection" | b"liblas", 2112) => &mut text,
@@ -525,7 +589,8 @@ fn coordinate_system(file: &mut (impl Read + Seek), records: &[Records]) -> Opti
             };
             into.clear();
             // As much as a record before the points can hold.
-            let length = length.min(u16::MAX.into());
+            let length = (record.data.end - record.data.start).min(u16::MAX.into());
+            file.seek(SeekFrom::Start(record.data.start)).ok()?;
             file.by_ref().take(length).read_to_end(into).ok()?;
         }
     }
@@ -721,8 +786,18 @@ impl TestFile {
 
     /// The file in the temp folder, `name` after a number of this process.
     pub fn write(&self, name: &str) -> std::path::PathBuf {
+        Self::write_bytes(name, &self.bytes())
+    }
+
+    /// [`TestFile::write`] with its points compressed, in chunks of a thousand.
+    pub fn write_compressed(&self, name: &str) -> std::path::PathBuf {
+        let cut = test_support::Cut::Every(1000);
+        Self::write_bytes(name, &test_support::compressed(&self.bytes(), cut))
+    }
+
+    fn write_bytes(name: &str, bytes: &[u8]) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!("ocs-{}-{name}", std::process::id()));
-        std::fs::write(&path, self.bytes()).expect("write the file");
+        std::fs::write(&path, bytes).expect("write the file");
         path
     }
 }

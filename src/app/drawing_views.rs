@@ -1,7 +1,7 @@
 //! Drawing views of the 3D model on a layout, as drawing views are commonly made:
 //! VIEWBASE (a base view and its projected views), VIEWPROJ (more projected views of a view),
 //! VIEWSECTION (a full section through a view), VIEWDETAIL (an enlarged detail of a circled
-//! part of a view), VIEWUPDATE (regenerate the views after the model changed) and
+//! part of a view; `viewport_details` has the one of a viewport or the model), VIEWUPDATE (regenerate the views after the model changed) and
 //! VIEWUPDATEAUTO (regenerate them on their own when a layout opens).
 //!
 //! A view is an INSERT on the layout of a block that holds its 2D geometry: the visible edges
@@ -2136,11 +2136,28 @@ impl OpenCADStudio {
         }
     }
 
+    /// The first identifier free for a detail in a viewport.
+    pub(in crate::app) fn next_detail_label(&self, i: usize) -> String {
+        self.next_label(i, &self.placed_views(i))
+    }
+
+    /// Whether the current layout has a drawing view made by VIEWBASE.
+    fn layout_has_views(&self, i: usize) -> bool {
+        let layout = self.tabs[i].scene.current_layout_block_handle_pub();
+        let views = self.placed_views(i);
+        views
+            .iter()
+            .any(|v| v.owner == layout && !v.spec.kind.is_marking())
+    }
+
     /// The first identifier no section or detail uses yet.
     fn next_label(&self, i: usize, views: &[PlacedView]) -> String {
+        let details = super::commands::view_marks::detail_letters(&self.tabs[i].scene);
         LABELS
             .iter()
-            .find(|l| !views.iter().any(|v| v.spec.label == **l))
+            .find(|l| {
+                !views.iter().any(|v| v.spec.label == **l) && !details.iter().any(|d| d == **l)
+            })
             .map(|l| l.to_string())
             .unwrap_or_else(|| format!("S{}", self.next_view_id(i)))
     }
@@ -2560,7 +2577,7 @@ pub(crate) fn default_detail_scale(parent: f64) -> f64 {
 // Interactive commands
 // ---------------------------------------------------------------------------------------------
 
-fn circle_wire(centre: DVec2, radius: f64) -> crate::scene::WireModel {
+pub(in crate::app) fn circle_wire(centre: DVec2, radius: f64) -> crate::scene::WireModel {
     let points = (0..=64)
         .map(|k| {
             let a = std::f64::consts::TAU * k as f64 / 64.0;
@@ -3183,6 +3200,8 @@ enum DetailStep {
 pub(crate) struct DetailCommand {
     info: ModelInfo,
     parent: Option<usize>,
+    /// The viewports of the layout, which can be the parent too.
+    viewports: Vec<Handle>,
     /// The detail's scale once typed; twice the parent's until then.
     scale: Option<f64>,
     step: DetailStep,
@@ -3198,6 +3217,7 @@ impl DetailCommand {
         Self {
             info,
             parent,
+            viewports: Vec::new(),
             scale: None,
             step: if parent.is_some() {
                 DetailStep::Centre
@@ -3285,6 +3305,9 @@ impl CadCommand for DetailCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if self.viewports.contains(&handle) {
+            return super::viewport_details::detail_of(handle);
+        }
         let Some(index) = self.info.views.iter().position(|v| v.handle == handle) else {
             return CmdResult::ReportError(
                 crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
@@ -3518,6 +3541,11 @@ fn start_viewdetail(
     command_text: &str,
     i: usize,
 ) -> Option<Task<Message>> {
+    // Of the model, or of what a viewport shows. On a layout with drawing views
+    // the parent is asked for: it is one of them or a viewport.
+    if !app.tabs[i].is_start && !(app.in_paper_space(i) && app.layout_has_views(i)) {
+        return Some(super::viewport_details::start(app, i, None));
+    }
     let (info, switched) = match app.drawing_view_start(i, "VIEWDETAIL") {
         Ok(found) => found,
         Err(task) => return Some(task),
@@ -3530,7 +3558,8 @@ fn start_viewdetail(
     }
     let parent = preselected_view(app, i, &info);
     app.tabs[i].scene.session.deselect_all();
-    let command = DetailCommand::new(info, parent);
+    let mut command = DetailCommand::new(info, parent);
+    command.viewports = app.tabs[i].scene.layout_viewport_handles();
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(Task::batch([switched, app.finish_dispatch(command_text)]))

@@ -128,6 +128,21 @@ fn the_hovered_objects_offer_does_not_blink_while_the_cursor_trembles() {
     assert_eq!(marker, None);
 }
 
+/// In open space beside a line no far point of it is offered: a click there
+/// went to the midpoint instead of where the cursor was.
+#[test]
+fn only_an_object_under_the_cursor_offers_a_point_outside_the_aperture() {
+    for (beside, offered) in [(6.0, Some(SnapType::Midpoint)), (20.0, None)] {
+        let mut app = hovered_line();
+        let at = screen(&app, DVec3::new(30.0, 0.0, 0.0));
+        let _ = move_to(&mut app, Point::new(at.x, at.y + 80.0));
+        let _ = move_to(&mut app, Point::new(at.x, at.y + beside));
+        assert_eq!(rest(&mut app), offered, "{beside} px beside the line");
+        let marker = move_to(&mut app, Point::new(at.x + 1.0, at.y + beside));
+        assert_eq!(marker, offered, "{beside} px beside the line, after a move");
+    }
+}
+
 /// A line (0,0)-(100,0) and LINE at its first point, with `modes` on.
 fn first_point_with(modes: &[SnapType]) -> OpenCADStudio {
     let mut app = hovered_line();

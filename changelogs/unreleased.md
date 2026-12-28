@@ -80,6 +80,7 @@
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
 - **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
+- **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Balloons (multileaders with a block):** the number is read along its leader however the balloon is turned or mirrored, with the slant and width of its text style, and it follows `MIRRTEXT`. An exploded balloon keeps the tag of its number (#6171).
 - **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).

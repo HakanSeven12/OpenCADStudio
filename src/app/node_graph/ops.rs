@@ -472,11 +472,10 @@ impl AppHost<'_> {
                     let defaults = crate::scene::creation_style::current_dimension_defaults(
                         &self.scene().session.document,
                     );
-                    let multiplier = self.scene().creation_annotation_multiplier();
                     self.drive(
                         Box::new(
                             crate::modules::annotate::jogged_radius_dim::JoggedRadiusDimensionCommand::new(
-                                defaults, multiplier,
+                                defaults,
                             ),
                         ),
                         Some((&a[0], location)),

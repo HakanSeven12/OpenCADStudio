@@ -1,3 +1,4 @@
+use crate::curve::cross3 as cross_vec3;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -4869,14 +4870,6 @@ fn normalize_vec3(v: [f64; 3]) -> [f64; 3] {
     } else {
         [v[0] / len, v[1] / len, v[2] / len]
     }
-}
-
-fn cross_vec3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn dot_vec3(a: [f64; 3], b: [f64; 3]) -> f64 {

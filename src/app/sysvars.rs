@@ -3,6 +3,7 @@
 //! SETVAR reads and writes them through this table; each row names the
 //! variables and the function that answers for them.
 
+use ocs_model::entities::header_vars::parse_bool;
 use super::*;
 use crate::entities::prompt_values;
 use crate::ui::messages::StatusBarMsg;
@@ -345,15 +346,6 @@ pub(crate) const APP_VARS: &[AppVar] = &[
 /// The application-setting variable called `name` (upper case), if it is one.
 pub(crate) fn find(name: &str) -> Option<&'static AppVar> {
     APP_VARS.iter().find(|var| var.names.contains(&name))
-}
-
-/// A boolean given as 0/1 or ON/OFF.
-fn parse_bool(s: &str) -> Option<bool> {
-    match s.to_uppercase().as_str() {
-        "1" | "ON" | "TRUE" => Some(true),
-        "0" | "OFF" | "FALSE" => Some(false),
-        _ => None,
-    }
 }
 
 /// DYNMODE.

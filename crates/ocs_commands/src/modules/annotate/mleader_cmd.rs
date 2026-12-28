@@ -1,5 +1,6 @@
 // MLEADER: pick the arrow and elbow, then edit the text.
 
+use crate::modules::annotate::leader_cmd::arrowhead_wings;
 use document::entities::{
     AttributeDefinition, LeaderContentType, MultiLeader, MultiLeaderPathType,
 };
@@ -1540,26 +1541,6 @@ fn preview_wire(pts: &[Vec3], arrow_size: f32) -> WireModel {
         }),
         ..Default::default()
     }
-}
-
-fn arrowhead_wings(tip: Vec3, next: Vec3, size: f32) -> [Vec3; 2] {
-    let d = next - tip;
-    let len = (d.x * d.x + d.y * d.y).sqrt().max(1e-9);
-    let (dx, dy) = (d.x / len, d.y / len);
-    let angle = std::f32::consts::PI / 6.0;
-    let (s, c) = angle.sin_cos();
-    [
-        Vec3::new(
-            tip.x + (dx * c - dy * s) * size,
-            tip.y + (dx * s + dy * c) * size,
-            tip.z,
-        ),
-        Vec3::new(
-            tip.x + (dx * c + dy * s) * size,
-            tip.y + (-dx * s + dy * c) * size,
-            tip.z,
-        ),
-    ]
 }
 
 // ── Autocomplete registry ─────────────────────────────────

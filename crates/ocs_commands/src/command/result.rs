@@ -195,6 +195,9 @@ pub enum HostRequest {
         initial: String,
         height: f64,
     },
+    /// Collect a new dimension's text the same way, at the height the current
+    /// dimension style draws it.
+    SuspendForDimensionText { pos: glam::DVec3, initial: String },
     /// Open the in-place single-line TEXT editor (a plain text-entry box, no
     /// formatting toolbar). `handle` is `Some` when editing an existing Text,
     /// `None` when creating a new one at `pos`.

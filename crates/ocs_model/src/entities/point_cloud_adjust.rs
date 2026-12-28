@@ -5,6 +5,7 @@
 //! Each is XDATA of the cloud under an application name of its own. A cloud
 //! without them was never linked, marked or adjusted.
 
+use crate::entities::point_cloud_align::cut;
 use document::entities::EntityCommon;
 use document::xdata::XDataValue;
 
@@ -14,17 +15,6 @@ pub const TARGETS_APP: &str = "OCS_POINTCLOUD_TARGETS";
 pub const ADJUST_APP: &str = "OCS_POINTCLOUD_ADJUST";
 
 const VERSION: i16 = 1;
-
-/// What a string of XDATA holds at most, in bytes.
-const LONGEST: usize = 255;
-
-fn cut(name: &str) -> String {
-    let mut end = name.len().min(LONGEST);
-    while !name.is_char_boundary(end) {
-        end -= 1;
-    }
-    name[..end].to_string()
-}
 
 fn flag(on: bool) -> XDataValue {
     XDataValue::Integer16(i16::from(on))

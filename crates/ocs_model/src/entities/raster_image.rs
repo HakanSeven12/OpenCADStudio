@@ -91,6 +91,16 @@ pub fn reflect_vec3(vx: &mut f64, vy: &mut f64, ax: f64, ay: f64, len2: f64) {
     *vy = 2.0 * dot * ay / len2 - *vy;
 }
 
+/// Mirrors the two sides of a picture on the line `p1`–`p2`.
+fn reflect_axes(u: &mut document::types::Vector3, v: &mut document::types::Vector3, p1: glam::DVec3, p2: glam::DVec3) {
+    let (ax, ay) = (p2.x - p1.x, p2.y - p1.y);
+    let len2 = ax * ax + ay * ay;
+    if len2 > 1e-12 {
+        reflect_vec3(&mut u.x, &mut u.y, ax, ay, len2);
+        reflect_vec3(&mut v.x, &mut v.y, ax, ay, len2);
+    }
+}
+
 /// The first grip of a shown clip boundary: vertex `k` is
 /// `CLIP_GRIP_BASE + k`, clear of the four corner grips.
 pub const CLIP_GRIP_BASE: usize = 1000;
@@ -213,18 +223,7 @@ impl Grippable for RasterImage {
             return;
         }
         if grip_id == 0 {
-            match apply {
-                GripApply::Translate(d) => {
-                    self.insertion_point.x += d.x;
-                    self.insertion_point.y += d.y;
-                    self.insertion_point.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    self.insertion_point.x = p.x;
-                    self.insertion_point.y = p.y;
-                    self.insertion_point.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(&mut self.insertion_point, &apply);
             return;
         }
         // Corner grips 1-3 scale the image about the opposite corner and keep
@@ -516,13 +515,7 @@ impl Transformable for RasterImage {
                     p1,
                     p2,
                 );
-                let ax = p2.x - p1.x;
-                let ay = p2.y - p1.y;
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-12 {
-                    reflect_vec3(&mut entity.u_vector.x, &mut entity.u_vector.y, ax, ay, len2);
-                    reflect_vec3(&mut entity.v_vector.x, &mut entity.v_vector.y, ax, ay, len2);
-                }
+                reflect_axes(&mut entity.u_vector, &mut entity.v_vector, p1, p2);
             },
         );
     }
@@ -952,13 +945,7 @@ impl Transformable for Wipeout {
                     p1,
                     p2,
                 );
-                let ax = p2.x - p1.x;
-                let ay = p2.y - p1.y;
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-12 {
-                    reflect_vec3(&mut entity.u_vector.x, &mut entity.u_vector.y, ax, ay, len2);
-                    reflect_vec3(&mut entity.v_vector.x, &mut entity.v_vector.y, ax, ay, len2);
-                }
+                reflect_axes(&mut entity.u_vector, &mut entity.v_vector, p1, p2);
             },
         );
     }

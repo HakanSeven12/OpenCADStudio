@@ -994,7 +994,7 @@ fn run_mutation<H: RestHost>(
 
 /// Drop the bulky `state` snapshot from settle responses; REST clients read
 /// it explicitly from GET /state.
-fn compact(response: Value) -> Value {
+pub(crate) fn compact(response: Value) -> Value {
     if let Some(object) = response.as_object() {
         let trimmed: serde_json::Map<String, Value> = object
             .iter()

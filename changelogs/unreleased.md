@@ -49,6 +49,7 @@
 
 - `PARTSLIST` places a table of the parts a layout viewport shows, with their quantities, and `AUTOBALLOON` numbers the parts in view with balloons whose leaders keep clear of each other. `PARTSLISTEDIT`, or a double click on either, changes numbers, names and order, and leaves parts out (#6050).
 - A parts list can stop at a level of the assembly: **Level** of `PARTSLIST`, or *Detail level* in `PARTSLISTEDIT`, lists the subassemblies that deep as one item each, and *Take Assembly Apart* and *List Assembly as One* change a single one. The balloons follow the list (#6085).
+- `AUTOBALLOON` places its balloons many times faster. On a large sheet it could take several seconds for each part.
 
 ## Gaps in hatch boundaries
 
@@ -64,7 +65,7 @@
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
 - **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).
-- **Parts of objects:** Ctrl+click also picks vertices, segments of 3D polylines and the faces, edges and vertices of meshes, and with Closed areas on the area between objects. `SELECTIONMODES`, or the menu of Selection Filtering, sets which kinds. After Ctrl is let go, Tab steps through every part under the cursor. `MOVE` and `ROTATE` move the corners and edges of flat-faced solids, `ERASE`, `PRESSPULL`, `FILLETEDGE`, `CHAMFEREDGE`, `HATCH` and `BOUNDARY` take the picked parts, a material can go to a single face, Quick Select can pick the vertices, edges or faces of what it finds, and Properties counts and measures them (#6077).
+- **Parts of objects:** Ctrl+click also picks vertices, segments of 3D polylines and the faces, edges and vertices of meshes, and with Closed areas on the area between objects. `SELECTIONMODES`, or the menu of Selection Filtering, sets which kinds. After Ctrl is let go, Tab steps through every part under the cursor. `MOVE` and `ROTATE` move the corners and edges of flat-faced solids, `ERASE`, `PRESSPULL`, `FILLETEDGE`, `CHAMFEREDGE`, `HATCH` and `BOUNDARY` take the picked parts, a material can go to a single face (and materials come along when objects are pasted or inserted into another drawing), Quick Select can pick the vertices, edges or faces of what it finds, and Properties counts and measures them (#6077).
 - **3D polylines:** `LINETYPE3DPLINE` 2 runs the linetype from end to end through every vertex, so short segments keep their dashes (#6078).
 - **Home › Properties:** lists for the text, dimension and multileader style. With texts, dimensions or multileaders selected, the list for them shows and changes their style; with nothing selected it sets the style of new ones (#6084).
 - **Layer Manager:** the right-click menu of a layer has Select All, Invert Selection and Isolate Layer. Select All and Ctrl+A take the layers the list shows and leave out those a filter hides, and after a click in the drawing Ctrl+A selects its objects again, not the layers. Descriptions and viewport settings also apply to every selected layer in one undo step (#6074).
@@ -279,6 +280,14 @@ Linear and aligned dimensions can reuse a current spatial index to find geometry
 
 `DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
 
+The MTEXT option of `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, `DIMANGULAR`, `DIMORDINATE` and `DIMJOGGED` opens the editor at the height the current dimension style draws the text. All but `DIMJOGGED` opened it 2.5 units high whatever the style said, and `DIMJOGGED` ignored a fixed height of the text style (#6087).
+
+A text angle that cannot be read is refused and asked for again in every dimension command, as in `DIMLINEAR`; the others dropped it without a word (#6087).
+
+`DIMDIAMETER` answers a point it cannot read with "Invalid point input.", as `DIMRADIUS` does (#6090).
+
+`DIMLAYER` and `MLEADERLAYER` with a name that is no valid layer name (`bad/name`) mean the current layer. They made a layer other programs cannot name. Setting them can be undone, as with the other layer variables (#6090).
+
 ## Find and Replace
 
 A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).
@@ -302,6 +311,8 @@ A multileader's bounds include its text, so block `local_bounds` cover leader te
 A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin. What a plugin asks outside a command is answered when it arrives, no longer at the next 100 ms tick, and the window gets time to draw between two turns. A plugin command in a minimized window no longer waits 300 ms for a frame that does not come.
 - Data that a plugin stores on objects for its own use no longer makes the program redraw the drawing, and neither does undoing or redoing it: an export that gave 23,846 objects an identity took 8.8 s instead of 21.4 s.
 
+A plugin whose request for the drawing fails once asks for it again on its next read. It worked on an empty drawing until its command ended (#6088).
+
 ## Dynamic blocks
 
 A Stretch action's selection can now take other parameters (point, linear and flip), by their markers, the selection window or `Parameter "name"`, as chained-action tutorials do. A carried parameter with Chain Actions set runs its own actions with the movement the Stretch gave it (#5344).
@@ -315,6 +326,8 @@ XDWGFADECTL now fades the hatches of an attached drawing and a reference attache
 While TEXT and MTEXT are being edited, the editor skips idle rollover picks and avoids rechecking unchanged history entries.
 
 Text copied in the MTEXT editor and pasted back at the end of the text, a line with its break, no longer goes one formatting group deeper with every paste; the ninth paste was refused at the nesting limit (#5354). A submenu opened near the bottom of a long right-click menu no longer moves the whole menu up to stay on screen (#5355). The MTEXT editor's Style list and the table and dimension style dialogs no longer list the unnamed shape-file style loaded for complex linetypes (#5356). A recent document without a preview shows a larger icon with a badge naming its file type (#5353). In a drawing with very many texts, changing, moving, adding or erasing a text, and undoing it, no longer rebuilds and uploads the glyphs of all of them: only the chunk of text it lies in is made again. Text under a hatch shows whole right after HATCHTOBACK; parts of it stayed hidden until the next text edit.
+
+The text editor that `ATTEDIT` opens on a multi-line attribute value writes at the height of the attribute. It was always 2.5 units high (#6089).
 
 ## Surfaces
 

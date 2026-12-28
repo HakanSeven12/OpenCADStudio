@@ -1,8 +1,10 @@
 //! Workspace status menu: the workspaces WSCURRENT switches between, and
 //! the ways to save and set them up (#4930).
 
-use iced::widget::{button, container, row, text, Space};
-use iced::{Background, Element, Fill, Theme};
+use crate::ui::popup::units_popup::link;
+use crate::ui::popup::units_popup::divider;
+use iced::widget::{button, row, text};
+use iced::{Element, Fill};
 
 use crate::t;
 use crate::ui::message::Message;
@@ -75,22 +77,3 @@ fn check_row(label: String, active: bool, msg: Message) -> Element<'static, Mess
         .into()
 }
 
-fn link(label: String, command: &'static str) -> Element<'static, Message> {
-    button(text(label).size(11))
-        .on_press(Message::Command(command.into()))
-        .style(button::subtle)
-        .width(Fill)
-        .padding([4, 10])
-        .into()
-}
-
-fn divider() -> Element<'static, Message> {
-    container(Space::new().height(1))
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().background.weak.color)),
-            ..Default::default()
-        })
-        .width(Fill)
-        .padding([0, 4])
-        .into()
-}

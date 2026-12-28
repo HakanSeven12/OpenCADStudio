@@ -352,18 +352,7 @@ impl Grippable for Underlay {
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
         if grip_id == 0 {
             // Insertion point grip.
-            match apply {
-                GripApply::Translate(d) => {
-                    self.insertion_point.x += d.x;
-                    self.insertion_point.y += d.y;
-                    self.insertion_point.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    self.insertion_point.x = p.x;
-                    self.insertion_point.y = p.y;
-                    self.insertion_point.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(&mut self.insertion_point, &apply);
         } else {
             // Clip boundary vertex grip (grip_id = vertex_index + 1).
             let idx = grip_id - 1;

@@ -622,6 +622,11 @@ impl OpenCADStudio {
         // Every mutation below belongs to the one INSERT FILE undo step.
         self.push_undo_snapshot(i, "INSERT FILE");
         self.merge_dependencies(i, &deps);
+        crate::app::command_driver::clipboard::adopt_definitions(
+            &mut self.tabs[i].scene.session.document,
+            &deps,
+            entities.iter_mut().chain(defs.iter_mut().flat_map(|def| def.entities.iter_mut())),
+        );
         for def in &defs {
             self.tabs[i]
                 .scene

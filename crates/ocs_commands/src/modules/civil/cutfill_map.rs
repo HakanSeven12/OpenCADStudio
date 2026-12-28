@@ -310,7 +310,7 @@ fn positive(keyword: &str, text: &str) -> Result<f64, String> {
     Some(number(keyword, text)?).filter(|v| *v > 0.0).ok_or_else(|| format!("{keyword} is a positive number, not \"{text}\"."))
 }
 
-fn yes(keyword: &str, text: &str) -> Result<bool, String> {
+pub(crate) fn yes(keyword: &str, text: &str) -> Result<bool, String> {
     match text.to_ascii_uppercase().as_str() {
         "YES" => Ok(true),
         "NO" => Ok(false),

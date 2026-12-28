@@ -5,6 +5,7 @@
 //! (6 vertices for a 2-triangle quad), eliminating CPU re-tessellation on zoom and providing
 //! mathematically exact curvature at any magnification.
 
+use crate::scene::pipeline::circle_gpu::split_ds_xyz;
 use iced::wgpu;
 
 #[repr(C)]
@@ -382,16 +383,6 @@ pub fn extract_ellipse_instance(
     } else {
         None
     }
-}
-
-fn split_ds_xyz(x: f64, y: f64, z: f64) -> ([f32; 3], [f32; 3]) {
-    let hx = x as f32;
-    let lx = (x - hx as f64) as f32;
-    let hy = y as f32;
-    let ly = (y - hy as f64) as f32;
-    let hz = z as f32;
-    let lz = (z - hz as f64) as f32;
-    ([hx, hy, hz], [lx, ly, lz])
 }
 
 #[cfg(test)]

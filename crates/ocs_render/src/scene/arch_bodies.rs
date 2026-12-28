@@ -1,6 +1,7 @@
 //! The bodies of architectural and civil objects in views that do not look straight
 //! down. A plan shows their lines alone, as the drawing does.
 
+use ocs_model::entities::civil::civil_data;
 use super::*;
 use crate::entities::{arch, civil};
 use super::off_plan::looks_different;
@@ -248,12 +249,6 @@ impl Scene {
         }
         sets
     }
-}
-
-fn civil_data(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-    let EntityType::Extended(entity) = entity else { return None };
-    let document::entities::ExtendedEntityData::Civil(data) = &entity.data else { return None };
-    Some(data)
 }
 
 /// The mesh of `body`, each face shaded flat.

@@ -1,6 +1,7 @@
 //! Making and copying layouts behind the `vla-` functions: `Add` on the layouts collection,
 //! `Block` and `CopyFrom` of a layout, and `CopyObjects` of the document.
 
+use crate::activex_items::text as string;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -210,13 +211,6 @@ fn whole_in(val: &Value, range: std::ops::RangeInclusive<i64>, what: &str) -> Re
             range.start(),
             range.end()
         ))),
-    }
-}
-
-fn string(val: &Value) -> Result<String, LispError> {
-    match val {
-        Value::Str(s) => Ok(s.clone()),
-        other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
     }
 }
 

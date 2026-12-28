@@ -4,6 +4,7 @@
 //! shared cell definitions. Element fields are little-endian; coordinates
 //! are UORs.
 
+use crate::media::vector::dgn7::apply;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
@@ -1520,13 +1521,6 @@ fn read_run(run: &[&[u8]], styles: &Styles, xf: &Xf) -> Raw {
 }
 
 type Affine = [f64; 6];
-
-fn apply(m: &Affine, p: [f64; 2]) -> [f64; 2] {
-    [
-        m[0] * p[0] + m[1] * p[1] + m[4],
-        m[2] * p[0] + m[3] * p[1] + m[5],
-    ]
-}
 
 /// Places plan geometry through the sheet mapping `m`, and the shared cells
 /// it instances (each definition read through its own placement); the

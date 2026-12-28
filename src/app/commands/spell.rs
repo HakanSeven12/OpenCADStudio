@@ -6,6 +6,8 @@
 //! (here or everywhere) or added to the user's dictionary, and each change
 //! can be taken back with Undo while the window is open.
 
+use ocs_commands::modules::annotate::text_edit::parse_handles;
+use ocs_commands::modules::annotate::text_edit::hex;
 use std::cell::RefCell;
 
 use crate::app::control::spellcheck::SystemSpeller;
@@ -147,20 +149,6 @@ fn available_languages() -> Vec<(String, String)> {
             s.is_available() && s.language().eq_ignore_ascii_case(tag)
         })
         .map(|(tag, name)| (tag.to_string(), name.to_string()))
-        .collect()
-}
-
-fn hex(handles: &[Handle]) -> String {
-    handles
-        .iter()
-        .map(|h| format!("{:X}", h.value()))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-fn parse_handles(text: &str) -> Vec<Handle> {
-    text.split(',')
-        .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok().map(Handle::new))
         .collect()
 }
 

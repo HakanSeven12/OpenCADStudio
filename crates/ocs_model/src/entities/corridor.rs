@@ -11,6 +11,7 @@
 //! whose change cannot be told keeps the assembly's shape, and [`Note`]
 //! says so.
 
+pub(super) use crate::entities::civil::arch_of as civil;
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
@@ -76,16 +77,6 @@ pub struct Rebuilt {
 
 fn refuse(message: impl Into<String>) -> Error {
     Error(message.into())
-}
-
-pub(super) fn civil(document: &Document, handle: u64, kind: CivilKind) -> Option<&ToolsetEntity> {
-    let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
-        return None;
-    };
-    let ExtendedEntityData::Civil(data) = &entity.data else {
-        return None;
-    };
-    (data.civil_kind() == Some(kind)).then_some(data)
 }
 
 /// The alignment by station.

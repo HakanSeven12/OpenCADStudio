@@ -14,8 +14,9 @@
 //! `iced::Theme::ALL`. Anything enumerating themes must go through
 //! [`crate::ui::prefs::all_themes`] instead.
 
+use crate::ui::style::studio_theme::rgb;
 use iced::theme::palette::Seed;
-use iced::{Color, Theme};
+use iced::Theme;
 
 /// Display name of the black-chrome theme. Persisted verbatim in
 /// `settings.json` as `theme.name`, so changing it orphans a user's choice.
@@ -31,14 +32,6 @@ pub const FUSION_BLACK_CANVAS: [u8; 3] = [250, 250, 250];
 
 /// Model-space canvas for [`FUSION_WHITE`].
 pub const FUSION_WHITE_CANVAS: [u8; 3] = [255, 255, 255];
-
-fn rgb(hex: u32) -> Color {
-    Color::from_rgb8(
-        ((hex >> 16) & 0xFF) as u8,
-        ((hex >> 8) & 0xFF) as u8,
-        (hex & 0xFF) as u8,
-    )
-}
 
 /// Near-black chrome, white text, blue accent.
 #[must_use]
@@ -93,6 +86,7 @@ pub fn fusion_canvas(theme: &Theme) -> Option<[u8; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::Color;
     use crate::ui::style::common::wcag_contrast;
 
     /// The same bar `theme_accessibility_tests` holds the built-in themes to.

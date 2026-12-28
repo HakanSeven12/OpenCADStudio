@@ -3,6 +3,7 @@
 //! Grading Criteria and Auto-Balance Volumes, the Grading Creation Tools
 //! pallet and the Grading Volume Tools pallet.
 
+use crate::ui::window::point_tools::labelled;
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
@@ -849,10 +850,6 @@ fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Me
     .into()
 }
 
-fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![small(label).style(muted_style).width(Length::Fixed(130.0)), content.into()].spacing(8).align_y(iced::Center).into()
-}
-
 fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
     let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
     if let Some(on) = on {
@@ -917,7 +914,7 @@ fn footer<'a>(help: &'static str, ok: Option<Message>) -> Element<'a, Message> {
 }
 
 /// A heading with a round badge.
-fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
+pub(crate) fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
     let badge = container(crate::ui::icons::themed(icon, 18.0))
         .width(34)
         .height(34)
@@ -1797,7 +1794,7 @@ fn split<'a>(open: Option<GradingMenu>, menu: GradingMenu, current: usize, icon:
     .into()
 }
 
-fn bar<'a>() -> Element<'a, Message> {
+pub(crate) fn bar<'a>() -> Element<'a, Message> {
     container(Space::new().width(1).height(20))
         .style(|th: &Theme| container::Style {
             background: Some(Background::Color(th.palette().background.strong.color)),

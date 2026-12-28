@@ -7,9 +7,8 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use super::angular_dim::AngularDimensionCommand;
-use super::diameter_dim::DiameterDimensionCommand;
 use super::ordinate_dim::OrdinateDimCommand;
-use super::radius_dim::RadiusDimensionCommand;
+use super::radius_dim::RadialDimensionCommand;
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdResult};
 
@@ -41,8 +40,8 @@ fn on_circle(mut command: impl CadCommand) -> Dimension {
 #[test]
 fn radius_and_diameter_text_stands_at_the_circle() {
     for dimension in [
-        on_circle(RadiusDimensionCommand::new()),
-        on_circle(DiameterDimensionCommand::new()),
+        on_circle(RadialDimensionCommand::radius()),
+        on_circle(RadialDimensionCommand::diameter()),
     ] {
         let text = dimension.base().text_middle_point;
         assert!(

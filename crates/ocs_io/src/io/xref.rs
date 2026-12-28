@@ -3083,6 +3083,8 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
         unremapped += null_handle(&mut c.edge_visual_style_handle);
         unremapped += null_handle(&mut c.color_book_handle);
     }
+    // Materials stay behind, so those of single faces go like the object's.
+    crate::entities::acis_import::repoint_materials(entity, |_| None);
 
     match entity {
         EntityType::Tolerance(t) => {

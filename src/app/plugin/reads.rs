@@ -258,7 +258,7 @@ pub(super) fn parsed_args(args_json: &str) -> Result<serde_json::Map<String, Val
 /// Field errors for every argument key the op does not take (at most
 /// [`MAX_OP_FIELD_ERRORS`] of them), the way `entity.describe@1` refuses
 /// unknown keys.
-pub(super) fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Vec<OpFieldError> {
+pub(crate) fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Vec<OpFieldError> {
     map.keys()
         .filter(|key| !allowed.contains(&key.as_str()))
         .take(MAX_OP_FIELD_ERRORS)

@@ -36,7 +36,7 @@ pub struct CloudAlign {
     pub fit: Option<CloudFit>,
 }
 
-fn cut(name: &str) -> String {
+pub(crate) fn cut(name: &str) -> String {
     let mut end = name.len().min(LONGEST);
     while !name.is_char_boundary(end) {
         end -= 1;

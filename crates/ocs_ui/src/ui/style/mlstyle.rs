@@ -99,7 +99,7 @@ fn toggle<'a>(label: Cow<'static, str>, value: bool, field: &'static str) -> Ele
         .into()
 }
 
-fn aci_color(value: &str, fallback: Color) -> Color {
+pub(crate) fn aci_color(value: &str, fallback: Color) -> Color {
     crate::ui::color_select::aci_string_to_color(value)
         .rgb()
         .map(|(r, g, b)| Color::from_rgb8(r, g, b))

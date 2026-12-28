@@ -14,8 +14,8 @@
 //! This module is the pure part: the command that takes the line, and the
 //! section, grades and differences worked out from the drawing.
 
+use ocs_model::entities::civil::civil_data as arch;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use document::entities::ExtendedEntityData;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -155,16 +155,6 @@ pub fn parse_picked(rest: &str) -> Option<Picked> {
         ["L", a, b, c, d] => Some(Picked::Points([a.parse().ok()?, b.parse().ok()?], [c.parse().ok()?, d.parse().ok()?])),
         ["O", h] => u64::from_str_radix(h, 16).ok().map(|h| Picked::Object(Handle::new(h))),
         ["A", h, x, y] => Some(Picked::Across(Handle::new(u64::from_str_radix(h, 16).ok()?), [x.parse().ok()?, y.parse().ok()?])),
-        _ => None,
-    }
-}
-
-fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
         _ => None,
     }
 }

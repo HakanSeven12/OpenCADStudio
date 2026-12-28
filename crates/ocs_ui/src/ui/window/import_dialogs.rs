@@ -431,7 +431,7 @@ pub struct ImportDialogs {
     pub recent: Vec<String>,
 }
 
-fn file_name(path: &str) -> String {
+pub fn file_name(path: &str) -> String {
     std::path::Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

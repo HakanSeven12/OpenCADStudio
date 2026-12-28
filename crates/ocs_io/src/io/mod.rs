@@ -776,7 +776,7 @@ impl ReaderFailure {
     fn from_reader(error: document::DxfError) -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            recoverable: recoverable_reader_error(&error),
+            recoverable: ocs_save::recoverable_reader_error(&error),
             message: error.to_string(),
         }
     }
@@ -799,25 +799,6 @@ impl ReaderFailure {
             recoverable: false,
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recoverable_reader_error(error: &document::DxfError) -> bool {
-    matches!(
-        error,
-        document::DxfError::Compression(_)
-            | document::DxfError::Parse(_)
-            | document::DxfError::InvalidDxfCode(_)
-            | document::DxfError::InvalidHandle(_)
-            | document::DxfError::ObjectNotFound(_)
-            | document::DxfError::InvalidEntityType(_)
-            | document::DxfError::ChecksumMismatch { .. }
-            | document::DxfError::InvalidHeader(_)
-            | document::DxfError::InvalidFormat(_)
-            | document::DxfError::InvalidSentinel(_)
-            | document::DxfError::Decompression(_)
-            | document::DxfError::Encoding(_)
-    )
 }
 
 pub fn merge_read_diagnostics(target: &mut document::ReadStats, source: document::ReadStats) {

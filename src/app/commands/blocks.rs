@@ -1367,6 +1367,11 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         for entity in &mut entities {
             super::super::command_driver::clipboard::remap_mleader(entity, &mleaders);
         }
+        super::super::command_driver::clipboard::adopt_definitions(
+            &mut app.tabs[i].scene.session.document,
+            &deps,
+            &mut entities,
+        );
         for (&idx, &root) in &ext_roots {
             if let Some(e) = entities.get_mut(idx) {
                 e.common_mut().xdictionary_handle = Some(root);

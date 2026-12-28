@@ -2371,6 +2371,17 @@ enum FilletStep {
 /// arc to add.
 const NO_TRIM_FILLET_ZERO: &str = "A zero radius with No trim leaves nothing to add.";
 
+/// Gives the entities still without a handle the ones the drawing gave them,
+/// in order.
+fn take_handles(entities: &mut [EntityType], mut handles: impl Iterator<Item = Handle>) {
+    for entity in entities.iter_mut().filter(|e| e.common().handle.is_null()) {
+        let Some(handle) = handles.next() else {
+            break;
+        };
+        entity.common_mut().handle = handle;
+    }
+}
+
 pub struct FilletCommand {
     radius: f64,
     /// Whether the picked source entities are shortened to the tangent points
@@ -2901,31 +2912,11 @@ impl crate::command::DocumentFeedback for FilletCommand {
         self.resume_second = None;
     }
     fn on_entities_committed(&mut self, entities: &[EntityType]) {
-        let mut handles = entities.iter().map(|entity| entity.common().handle);
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
+        take_handles(&mut self.all_entities, entities.iter().map(|e| e.common().handle));
         self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
     fn on_entity_replaced(&mut self, _old: Handle, new_handles: &[Handle]) {
-        let mut handles = new_handles.iter().copied();
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
+        take_handles(&mut self.all_entities, new_handles.iter().copied());
         self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
 }
@@ -3964,31 +3955,11 @@ impl crate::command::DocumentFeedback for ChamferCommand {
         self.resume_pick = None;
     }
     fn on_entity_replaced(&mut self, _old: Handle, new_handles: &[Handle]) {
-        let mut handles = new_handles.iter().copied();
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
+        take_handles(&mut self.all_entities, new_handles.iter().copied());
         self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
     fn on_entities_committed(&mut self, entities: &[EntityType]) {
-        let mut handles = entities.iter().map(|entity| entity.common().handle);
-        for entity in self
-            .all_entities
-            .iter_mut()
-            .filter(|entity| entity.common().handle.is_null())
-        {
-            let Some(handle) = handles.next() else {
-                break;
-            };
-            entity.common_mut().handle = handle;
-        }
+        take_handles(&mut self.all_entities, entities.iter().map(|e| e.common().handle));
         self.entity_index = ModifyEntityIndex::build(&self.all_entities);
     }
 }

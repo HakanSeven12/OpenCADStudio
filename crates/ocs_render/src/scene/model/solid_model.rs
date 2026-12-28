@@ -1,5 +1,6 @@
 // Solidcore records built, moved, measured and meshed for display.
 
+use ocs_solid::model::regular_polygon;
 use glam::DVec3;
 use ocs_solid::model::{self, r, BooleanOp, Brep};
 
@@ -162,15 +163,6 @@ pub fn sphere_solid(center: [f64; 3], radius: f64) -> Option<Brep> {
 /// Solid torus in the z = base plane (tube revolved about the Z axis).
 pub fn torus_solid(center: [f64; 3], major: f64, minor: f64) -> Option<Brep> {
     model::make_torus(center, major, minor).ok()
-}
-
-fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
-    (0..sides)
-        .map(|i| {
-            let angle = std::f64::consts::TAU * i as f64 / sides as f64;
-            [centre[0] + radius * angle.cos(), centre[1] + radius * angle.sin(), centre[2]]
-        })
-        .collect()
 }
 
 /// Solid pyramid on a regular polygon of `sides` corners.

@@ -20,8 +20,8 @@
 //! One that cannot be worked out again keeps its old shape; the session
 //! remembers that ([`CompositeRebuilds`]), the drawing stores nothing of it.
 
+use ocs_model::entities::civil::civil_data as arch;
 use document::classes::aec::civil as c3d;
-use document::entities::ExtendedEntityData;
 use document::types::Color;
 use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
@@ -102,16 +102,6 @@ pub struct CompositeProperties {
     pub layer: String,
     /// The colour; ByLayer when `None`.
     pub color: Option<Color>,
-}
-
-fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-    let EntityType::Extended(x) = entity else {
-        return None;
-    };
-    let ExtendedEntityData::Civil(a) = &x.data else {
-        return None;
-    };
-    Some(a)
 }
 
 /// The TIN surface record at `handle`.

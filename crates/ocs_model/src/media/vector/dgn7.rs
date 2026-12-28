@@ -817,7 +817,7 @@ fn polyline(
 /// x' = a·x + b·y + e, y' = c·x + d·y + f.
 type Affine = [f64; 6];
 
-fn apply(m: &Affine, p: [f64; 2]) -> [f64; 2] {
+pub(crate) fn apply(m: &Affine, p: [f64; 2]) -> [f64; 2] {
     [
         m[0] * p[0] + m[1] * p[1] + m[4],
         m[2] * p[0] + m[3] * p[1] + m[5],

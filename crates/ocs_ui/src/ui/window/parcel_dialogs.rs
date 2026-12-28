@@ -2,6 +2,8 @@
 //! layout tools' own form), Create Right of Way, and the Parcel Layout
 //! Tools pallet.
 
+use crate::ui::window::grading_dialogs::bar;
+use crate::ui::window::grading_dialogs::heading;
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
@@ -904,31 +906,6 @@ static MENU_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/pencil.
 static DETAIL_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/search.svg");
 static NEW_ICON: &[u8] = include_bytes!("../../../../../assets/icons/ui/plus.svg");
 static LAYER_ICON: &[u8] = include_bytes!("../../../../../assets/icons/bylayer.svg");
-
-/// A heading with a round badge.
-fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
-    let badge = container(crate::ui::icons::themed(icon, 18.0))
-        .width(34)
-        .height(34)
-        .center_x(34)
-        .center_y(34)
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(theme.palette().primary.base.color.scale_alpha(0.13))),
-            border: Border { radius: 17.0.into(), ..Default::default() },
-            ..Default::default()
-        });
-    row![
-        badge,
-        column![
-            text(title).size(13).font(iced::Font { weight: iced::font::Weight::Bold, ..iced::Font::DEFAULT }),
-            small(line).style(muted_style),
-        ]
-        .spacing(3),
-    ]
-    .spacing(10)
-    .align_y(iced::Center)
-    .into()
-}
 
 pub fn view_create<'a>(state: &'a ParcelCreateWindow, sizing: crate::ui::modal::ModalSizing) -> Element<'a, Message> {
     let (title, line) = match state.form {
@@ -1836,14 +1813,6 @@ fn split<'a>(state: &'a ParcelLayoutTools, menu: LayoutMenu, current: usize, ico
         button(text("▾").size(10)).on_press(msg(ParcelDialogMsg::Menu(menu))).style(button_style(state.menu == Some(menu))).padding([4, 3]),
     ]
     .spacing(0)
-    .into()
-}
-
-fn bar<'a>() -> Element<'a, Message> {
-    container(Space::new().width(1).height(20)).style(|th: &Theme| container::Style {
-        background: Some(Background::Color(th.palette().background.strong.color)),
-        ..Default::default()
-    })
     .into()
 }
 

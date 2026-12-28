@@ -13,12 +13,13 @@
 //! into corners at intersection points by the same step that reads a design
 //! file ([`landxml_read::horizontal`]), for the corners table.
 
+use ocs_model::entities::civil::civil_data as arch;
+use crate::modules::civil::point_alignment::circumcentre;
 use super::chainage::Chainages;
 use super::horizontal::{self, ElementKind, Horizontal, PieceIn, Unread};
 use super::transition::{Shape, Transition};
 use crate::modules::civil::point_alignment::{self, AlignmentParts};
 use document::classes::aec::civil::{AlignmentElementKind as Kind, AlignmentPiece as Piece, ProfileForm, VerticalCurve};
-use document::entities::ExtendedEntityData;
 use document::EntityType;
 use glam::DVec2;
 use ocs_survey::alignment_in::{Alignment, Crest, Profile, StationEquation};
@@ -46,16 +47,6 @@ pub const SAME_PLACE: f64 = 0.001;
 /// An equation this close after the start (the drawing's own way of
 /// storing a start chainage with equations) is read as the start chainage.
 const START_EQUATION_WITHIN: f64 = 0.001 + 1e-9;
-
-fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 
 /// Alignment `e` of `document` with its layout profiles.
 pub fn read(document: &document::Document, e: &EntityType) -> Result<FromDrawing, String> {
@@ -597,13 +588,6 @@ fn arc(a: DVec2, points: &[DVec2], curvature: f64) -> Option<(DVec2, bool)> {
     let rise = (radius * radius - half * half).max(0.0).sqrt();
     let side = if (through - middle).dot(normal) >= 0.0 { 1.0 } else { -1.0 };
     Some((middle + normal * rise * side, clockwise))
-}
-
-/// The centre of the circle through three points; none when they are in line.
-fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
-    let (u, v) = (b - a, c - a);
-    let d = 2.0 * u.perp_dot(v);
-    (d.abs() > 1e-12).then(|| a + (u.perp() * v.length_squared() - v.perp() * u.length_squared()) / d)
 }
 
 /// The length of the spiral `i`, between a line and a curve: a clothoid

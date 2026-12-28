@@ -954,10 +954,24 @@ fn part_choices(points: &[DVec2], own: u32, free: &[DVec2], room: &BalloonRoom) 
         let mine = Choice { tip, middle, cost: 0.0 };
         cost + room.fixed.iter().map(|&(tip, middle)| conflict(&mine, &Choice { tip, middle, cost: 0.0 }, radius)).sum::<f64>()
     };
-    // The best two arrow places for each balloon place, and the best of those.
-    let mut found: Vec<[Choice; 2]> = free
+    // A leader costs its length at least: from the place with the shortest one
+    // on, until no more of them can be among the best.
+    let mut places: Vec<(f64, DVec2)> = free
         .iter()
         .map(|&middle| {
+            let lengths = tips.iter().map(|&tip| tip.distance(leader_end(tip, middle, radius)));
+            (lengths.fold(f64::INFINITY, f64::min), middle)
+        })
+        .collect();
+    places.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The best two arrow places for each balloon place, and the best of those.
+    let mut found: Vec<[Choice; 2]> = Vec::new();
+    for some in places.chunks(PLACES_KEPT) {
+        let full = found.len() == PLACES_KEPT;
+        if full && some[0].0 > found[PLACES_KEPT - 1][0].cost {
+            break;
+        }
+        for &(_, middle) in some {
             let none = Choice { tip: middle, middle, cost: f64::INFINITY };
             let mut best = [none; 2];
             for &tip in &tips {
@@ -968,11 +982,11 @@ fn part_choices(points: &[DVec2], own: u32, free: &[DVec2], room: &BalloonRoom) 
                     best[1] = Choice { tip, middle, cost };
                 }
             }
-            best
-        })
-        .collect();
-    found.sort_by(|a, b| a[0].cost.total_cmp(&b[0].cost));
-    found.truncate(PLACES_KEPT);
+            found.push(best);
+        }
+        found.sort_by(|a, b| a[0].cost.total_cmp(&b[0].cost));
+        found.truncate(PLACES_KEPT);
+    }
     let mut found: Vec<Choice> = found.into_iter().flatten().filter(|c| c.cost.is_finite()).collect();
     found.sort_by(|a, b| a.cost.total_cmp(&b.cost));
     found

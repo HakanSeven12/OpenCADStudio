@@ -334,6 +334,7 @@ impl OpenCADStudio {
             && deps.mleader_styles.is_empty()
             && deps.linetype_styles.is_empty()
             && deps.image_definitions.is_empty()
+            && deps.materials.is_empty()
             && deps.table_fields.is_empty()
             && deps.layers.iter().all(|record| document.layers.contains(&record.name))
             && deps.linetypes.iter().all(|record| document.line_types.contains(&record.name))
@@ -391,7 +392,7 @@ impl OpenCADStudio {
         let first_new_handle = document.next_handle();
         merge_app_ids(document, deps);
         let apps = eed_app_map(document, deps);
-        let images = merge_image_definitions(document, deps);
+        let images = merge_definitions(document, deps);
         // Single shared copy — see `merge_block_defs`. One batched geometry
         // rebuild instead of one per definition; same end state as the
         // per-definition bumps `Scene::define_block_raw` used to run.
@@ -949,6 +950,51 @@ mod paste_entities_kernel_tests {
             crate::app::PasteSpace::Model,
         );
         assert_eq!(shape_styles(&dst).len(), 1);
+    }
+
+    #[test]
+    fn a_pasted_solid_and_its_face_name_the_targets_materials() {
+        use crate::entities::acis_import::{materials_named, paint_materials};
+        use document::objects::{Material, ObjectType};
+        let add = |doc: &mut document::Document, name: &str| {
+            let mut material = Material::new();
+            (material.handle, material.name) = (doc.allocate_handle(), name.into());
+            let handle = material.handle;
+            doc.objects.insert(handle, ObjectType::Material(Box::new(material)));
+            handle
+        };
+        let mut seed = document::Document::new();
+        let (oak, steel) = (add(&mut seed, "Oak"), add(&mut seed, "Steel"));
+        let body = crate::scene::model::solid_model::box_solid([0.0; 3], 6.0, 6.0, 6.0).expect("box");
+        let mut sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+        paint_materials(&mut sat, &body, &[(2, oak)].into_iter().collect());
+        let mut solid = document::entities::Solid3D::new();
+        solid.set_sat_document(&sat);
+        (solid.common.material_flags, solid.common.material_handle) = (3, Some(steel));
+        let source = seed.add_entity(document::EntityType::Solid3D(solid)).unwrap();
+        let (entities, deps) = copy_to_clipboard_kernel(&seed, &[source]);
+
+        // The target has a Steel of its own and no Oak.
+        let mut dst = document::Document::new();
+        for _ in 0..50 {
+            dst.allocate_handle();
+        }
+        let own_steel = add(&mut dst, "STEEL");
+        let mut first = None;
+        for _ in 0..2 {
+            let (handles, _) =
+                paste_entities_kernel(&mut dst, &entities, &deps, None, crate::app::PasteSpace::Model);
+            let pasted = dst.get_entity(handles[0]).unwrap();
+            assert_eq!(pasted.common().material_handle, Some(own_steel));
+            let named = materials_named(pasted);
+            let [face] = named[..] else { panic!("{named:?}") };
+            let Some(ObjectType::Material(material)) = dst.objects.get(&face) else {
+                panic!("the face names no material of the target");
+            };
+            assert_eq!(material.name, "Oak");
+            assert!(matches!(dst.objects.get(&material.owner), Some(ObjectType::Dictionary(d)) if d.get("Oak") == Some(face)));
+            assert_eq!(*first.get_or_insert(face), face, "made once");
+        }
     }
 
     #[test]

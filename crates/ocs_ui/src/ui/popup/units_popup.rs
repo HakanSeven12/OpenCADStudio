@@ -43,7 +43,7 @@ pub fn menu_entries(current: i16) -> Vec<Entry<'static>> {
     entries
 }
 
-fn divider() -> Element<'static, Message> {
+pub(crate) fn divider() -> Element<'static, Message> {
     container(Space::new().height(1))
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(theme.palette().background.weak.color)),
@@ -54,7 +54,7 @@ fn divider() -> Element<'static, Message> {
         .into()
 }
 
-fn link(label: String, command: &'static str) -> Element<'static, Message> {
+pub(crate) fn link(label: String, command: &'static str) -> Element<'static, Message> {
     button(text(label).size(11))
         .on_press(Message::Command(command.into()))
         .style(button::subtle)

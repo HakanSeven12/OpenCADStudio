@@ -1,6 +1,7 @@
 //! The TABLE object behind the `vla-` functions: argument checks here, the
 //! table itself in the host ([`CadBridge::table_edit`], [`CadBridge::table_get`]).
 
+use crate::activex_items::text as string;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -68,13 +69,6 @@ fn margin(val: &Value) -> Result<f64, LispError> {
         Ok(n)
     } else {
         Err(LispError::TypeError { expected: "number from 0", actual: val.to_string() })
-    }
-}
-
-fn string(val: &Value) -> Result<String, LispError> {
-    match val {
-        Value::Str(s) => Ok(s.clone()),
-        other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),
     }
 }
 

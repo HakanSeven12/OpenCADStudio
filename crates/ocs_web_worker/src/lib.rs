@@ -75,7 +75,7 @@ pub fn parse_document(
             // failsafe retry has the same budget.
             let over_budget = ocs_save::is_dwg_decompression_budget_error(&error);
             let recoverable_parse_error =
-                !recovery_mode && !over_budget && recoverable_reader_error(&error);
+                !recovery_mode && !over_budget && ocs_save::recoverable_reader_error(&error);
             let source_sha256 = recovery_mode.then(|| sha256_document_bytes(&bytes));
             let message = if over_budget {
                 ocs_save::dwg_decompression_budget_message(bytes.len() as u64)
@@ -165,24 +165,6 @@ pub fn serialize_document(
 
 fn report_fingerprint_needed(stats: &document::ReadStats) -> bool {
     stats.recovered() || stats.skipped_source_records > 0 || !stats.stream_completed
-}
-
-fn recoverable_reader_error(error: &document::DxfError) -> bool {
-    matches!(
-        error,
-        document::DxfError::Compression(_)
-            | document::DxfError::Parse(_)
-            | document::DxfError::InvalidDxfCode(_)
-            | document::DxfError::InvalidHandle(_)
-            | document::DxfError::ObjectNotFound(_)
-            | document::DxfError::InvalidEntityType(_)
-            | document::DxfError::ChecksumMismatch { .. }
-            | document::DxfError::InvalidHeader(_)
-            | document::DxfError::InvalidFormat(_)
-            | document::DxfError::InvalidSentinel(_)
-            | document::DxfError::Decompression(_)
-            | document::DxfError::Encoding(_)
-    )
 }
 
 fn encode_result(

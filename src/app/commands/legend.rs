@@ -3,6 +3,7 @@
 //! per block in use with a scaled sample of it, each named beside its sample.
 //! Sizes follow the text height times the current annotation scale.
 
+use crate::app::commands::topo_grid::parse_xy;
 use document::entities::{Insert, Line, Text};
 use document::types::Vector3;
 use document::EntityType;
@@ -10,11 +11,6 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::command::{PromptAnswers, PromptStep, ScriptPromptCommand};
-
-fn parse_xy(text: &str) -> Option<[f64; 2]> {
-    let mut parts = text.split(',');
-    Some([parts.next()?.trim().parse().ok()?, parts.next()?.trim().parse().ok()?])
-}
 
 fn flow(answers: &[String]) -> PromptStep {
     let mut q = PromptAnswers::new(answers);

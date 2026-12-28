@@ -10,6 +10,7 @@ use document::Handle;
 use glam::Mat4;
 use iced::{Point, Rectangle};
 
+use crate::scene::model::solid_history::codec_matrix;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
 use crate::scene::model::wire_model::WireModel;
@@ -1020,7 +1021,7 @@ pub fn mesh_edge_hits_all<'a>(
 /// from above. `None` for a mesh without edges.
 pub fn mesh_edge_plan_distance(mesh: MeshEdgePickItem<'_>, point: glam::DVec2) -> Option<f64> {
     let (_, edges, edges_low, transform) = mesh;
-    let model = transform.map(codec_transform_matrix);
+    let model = transform.map(|t| codec_matrix(&t));
     let plan_point = |index: usize| {
         let high = glam::Vec3::from(edges[index]).as_dvec3();
         let low = glam::Vec3::from(edges_low.get(index).copied().unwrap_or([0.0; 3])).as_dvec3();
@@ -1096,7 +1097,7 @@ fn mesh_edge_click_result<'a>(
         if edges.len() < 2 {
             continue;
         }
-        let model = transform.map(codec_transform_matrix);
+        let model = transform.map(|t| codec_matrix(&t));
         if model.is_some_and(|matrix| !matrix.is_finite() || matrix.determinant().abs() <= 1e-18) {
             continue;
         }
@@ -1321,7 +1322,7 @@ fn mesh_click_result<'a>(
         if best.is_some_and(|(distance, _, _)| near_t > distance) {
             continue;
         }
-        let model = set.instance_transform.map(codec_transform_matrix);
+        let model = set.instance_transform.map(|t| codec_matrix(&t));
         let (origin, direction) = if let Some(model) = model {
             if !model.is_finite() || model.determinant().abs() <= 1e-18 {
                 continue;
@@ -1417,28 +1418,6 @@ fn mesh_click_result<'a>(
         );
     }
     best
-}
-
-fn codec_transform_matrix(transform: document::types::Transform) -> glam::DMat4 {
-    let matrix = transform.matrix.m;
-    glam::DMat4::from_cols_array(&[
-        matrix[0][0],
-        matrix[1][0],
-        matrix[2][0],
-        matrix[3][0],
-        matrix[0][1],
-        matrix[1][1],
-        matrix[2][1],
-        matrix[3][1],
-        matrix[0][2],
-        matrix[1][2],
-        matrix[2][2],
-        matrix[3][2],
-        matrix[0][3],
-        matrix[1][3],
-        matrix[2][3],
-        matrix[3][3],
-    ])
 }
 
 fn ray_aabb(origin: glam::DVec3, direction: glam::DVec3, aabb: [f64; 6]) -> Option<(f64, f64)> {
@@ -1817,7 +1796,7 @@ fn projected_wire_triangle(
             view_rot,
             eye,
             bounds,
-            wp64(points[offset], low, start + offset),
+            mesh_vert(points[offset], low, start + offset),
         )?;
     }
     Some(screen)
@@ -2851,20 +2830,6 @@ pub fn world_to_screen(
     Point::new(
         (ndc.x + 1.0) * 0.5 * bounds.width,
         (1.0 - ndc.y) * 0.5 * bounds.height,
-    )
-}
-
-/// Reconstruct the absolute-f64 world position of wire vertex `i` from its
-/// double-single high (`points`) + low (`points_low`) pair. At UTM scale the
-/// high f32 alone is ~0.5 m off, which throws box / lasso / click selection
-/// edges off by metres; adding the low residual restores f64 precision.
-#[inline]
-fn wp64(hi: [f32; 3], low: &[[f32; 3]], i: usize) -> glam::DVec3 {
-    let l = low.get(i).copied().unwrap_or([0.0; 3]);
-    glam::DVec3::new(
-        hi[0] as f64 + l[0] as f64,
-        hi[1] as f64 + l[1] as f64,
-        hi[2] as f64 + l[2] as f64,
     )
 }
 

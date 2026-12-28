@@ -1,8 +1,9 @@
+use super::horizontal_command::ellipse_reference;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::scene::parametric_constraints::{directional_axis_endpoints, ParametricRef};
+use crate::scene::parametric_constraints::ParametricRef;
 use crate::t;
 use crate::command::result::DocumentEdit;
 
@@ -42,33 +43,6 @@ impl PerpendicularConstraintCommand {
         )
     }
 
-    fn distance_to_axis(point: DVec3, endpoints: [document::types::Vector3; 2]) -> f64 {
-        ocs_geom::space::Vec3::from(point.to_array())
-            .distance_to_line(
-                ocs_geom::space::Vec3::new(endpoints[0].x, endpoints[0].y, endpoints[0].z),
-                ocs_geom::space::Vec3::new(endpoints[1].x, endpoints[1].y, endpoints[1].z),
-            )
-            .unwrap_or(f64::INFINITY)
-    }
-
-    fn ellipse_reference(
-        entity: &EntityType,
-        handle: Handle,
-        point: DVec3,
-    ) -> Option<ParametricRef> {
-        let major = ParametricRef::ellipse_major_axis(handle);
-        let minor = ParametricRef::ellipse_minor_axis(handle);
-        let major_distance =
-            Self::distance_to_axis(point, directional_axis_endpoints(entity, major)?);
-        let minor_distance =
-            Self::distance_to_axis(point, directional_axis_endpoints(entity, minor)?);
-        Some(if minor_distance < major_distance {
-            minor
-        } else {
-            major
-        })
-    }
-
     fn picked_reference(
         entity: &EntityType,
         handle: Handle,
@@ -96,7 +70,7 @@ impl PerpendicularConstraintCommand {
                 ParametricRef::point(handle, 0),
             ),
             EntityType::Ellipse(_) => (
-                Self::ellipse_reference(entity, handle, point)?,
+                ellipse_reference(entity, handle, point)?,
                 ParametricRef::whole(handle),
                 ParametricRef::center(handle),
             ),

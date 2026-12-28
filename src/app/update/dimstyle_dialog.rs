@@ -23,7 +23,7 @@ use iced::Task;
 use crate::ui::messages::ColorWindowMsg;
 
 /// The characters a style name may not hold.
-fn unsupported_name(name: &str) -> bool {
+pub(crate) fn unsupported_name(name: &str) -> bool {
     name.trim().is_empty()
         || name.chars().any(|c| {
             matches!(

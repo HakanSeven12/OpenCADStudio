@@ -2252,8 +2252,8 @@ fn apply_sphere_geometry_property(
     Some(true)
 }
 
-fn apply_cone_position_property(
-    value: &mut SolidHistoryCone,
+fn apply_position_property(
+    transform: &mut [f64; 16],
     field: &str,
     text: &str,
 ) -> Option<bool> {
@@ -2267,7 +2267,7 @@ fn apply_cone_position_property(
     if !target.is_finite() {
         return Some(false);
     }
-    let current = matrix(value.base.transform)?;
+    let current = matrix(*transform)?;
     let origin = current.transform_point3(glam::DVec3::ZERO);
     if !origin.is_finite() || (target - origin[axis]).abs() <= 1e-12 {
         return Some(false);
@@ -2278,37 +2278,7 @@ fn apply_cone_position_property(
     if !updated.is_finite() || updated.determinant().abs() <= 1e-12 {
         return Some(false);
     }
-    value.base.transform = updated.to_cols_array();
-    Some(true)
-}
-
-fn apply_cylinder_position_property(
-    value: &mut SolidHistoryCylinder,
-    field: &str,
-    text: &str,
-) -> Option<bool> {
-    let axis = match field {
-        PROP_POSITION_X => 0,
-        PROP_POSITION_Y => 1,
-        PROP_POSITION_Z => 2,
-        _ => return None,
-    };
-    let target = crate::entities::common::parse_length(text)?;
-    if !target.is_finite() {
-        return Some(false);
-    }
-    let current = matrix(value.base.transform)?;
-    let origin = current.transform_point3(glam::DVec3::ZERO);
-    if !origin.is_finite() || (target - origin[axis]).abs() <= 1e-12 {
-        return Some(false);
-    }
-    let mut delta = glam::DVec3::ZERO;
-    delta[axis] = target - origin[axis];
-    let updated = glam::DMat4::from_translation(delta) * current;
-    if !updated.is_finite() || updated.determinant().abs() <= 1e-12 {
-        return Some(false);
-    }
-    value.base.transform = updated.to_cols_array();
+    *transform = updated.to_cols_array();
     Some(true)
 }
 
@@ -2424,36 +2394,6 @@ fn apply_loft_geometry_property(
         return Some(false);
     }
     value.parameters = Some(parameters);
-    Some(true)
-}
-
-fn apply_torus_position_property(
-    value: &mut SolidHistoryTorus,
-    field: &str,
-    text: &str,
-) -> Option<bool> {
-    let axis = match field {
-        PROP_POSITION_X => 0,
-        PROP_POSITION_Y => 1,
-        PROP_POSITION_Z => 2,
-        _ => return None,
-    };
-    let target = crate::entities::common::parse_length(text)?;
-    if !target.is_finite() {
-        return Some(false);
-    }
-    let current = matrix(value.base.transform)?;
-    let origin = current.transform_point3(glam::DVec3::ZERO);
-    if !origin.is_finite() || (target - origin[axis]).abs() <= 1e-12 {
-        return Some(false);
-    }
-    let mut delta = glam::DVec3::ZERO;
-    delta[axis] = target - origin[axis];
-    let updated = glam::DMat4::from_translation(delta) * current;
-    if !updated.is_finite() || updated.determinant().abs() <= 1e-12 {
-        return Some(false);
-    }
-    value.base.transform = updated.to_cols_array();
     Some(true)
 }
 
@@ -2666,12 +2606,12 @@ fn apply_primitive_property_at_corner(
         }
     }
     if let SolidHistoryOperation::Cone(cone_value) = operation {
-        if let Some(applied) = apply_cone_position_property(cone_value, field, value) {
+        if let Some(applied) = apply_position_property(&mut cone_value.base.transform, field, value) {
             return applied;
         }
     }
     if let SolidHistoryOperation::Cylinder(cylinder_value) = operation {
-        if let Some(applied) = apply_cylinder_position_property(cylinder_value, field, value) {
+        if let Some(applied) = apply_position_property(&mut cylinder_value.base.transform, field, value) {
             return applied;
         }
     }
@@ -2696,7 +2636,7 @@ fn apply_primitive_property_at_corner(
         }
     }
     if let SolidHistoryOperation::Torus(torus_value) = operation {
-        if let Some(applied) = apply_torus_position_property(torus_value, field, value) {
+        if let Some(applied) = apply_position_property(&mut torus_value.base.transform, field, value) {
             return applied;
         }
     }
@@ -2896,7 +2836,7 @@ fn matrix(transform: [f64; 16]) -> Option<glam::DMat4> {
     (matrix.is_finite() && matrix.determinant().abs() > 1e-12).then_some(matrix)
 }
 
-fn codec_matrix(transform: &document::types::Transform) -> glam::DMat4 {
+pub(crate) fn codec_matrix(transform: &document::types::Transform) -> glam::DMat4 {
     let matrix = transform.matrix.m;
     glam::DMat4::from_cols_array(&[
         matrix[0][0],

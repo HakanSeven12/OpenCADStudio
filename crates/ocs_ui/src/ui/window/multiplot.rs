@@ -1,5 +1,6 @@
 //! MultiPlot dialog — automatic Model Space drawing-frame detection and batch PDF output (#2326).
 
+use ocs_commands::output::multiplot::format_short_dim as format_dim;
 use std::fmt;
 
 use iced::widget::{
@@ -134,14 +135,6 @@ impl Default for MultiPlotState {
             status_message: None,
             publishing: false,
         }
-    }
-}
-
-fn format_dim(v: f64) -> String {
-    if (v - v.round()).abs() < 0.05 {
-        format!("{}", v.round() as i64)
-    } else {
-        format!("{v:.1}")
     }
 }
 

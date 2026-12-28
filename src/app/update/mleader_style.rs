@@ -5,6 +5,7 @@
 //! one undo step. Cancel in Modify (or its ✕) puts the style back as it was
 //! when Modify opened; a style made by New is dropped again.
 
+use crate::app::update::dimstyle_dialog::unsupported_name;
 use crate::app::{Message, ModalKind, OpenCADStudio, StyleKind};
 use crate::ui::style::mleaderstyle::{
     field_id, field_tab, trim_number, CreateDraft, LoadDraft, MlsMsg, Modify, Notice, Pick,
@@ -88,17 +89,6 @@ fn attachment(value: &str) -> TextAttachmentType {
         "CenterOfTextOverline" => TextAttachmentType::CenterOfTextOverline,
         _ => TextAttachmentType::MiddleOfTopLine,
     }
-}
-
-/// The characters a style name may not hold.
-fn unsupported_name(name: &str) -> bool {
-    name.trim().is_empty()
-        || name.chars().any(|c| {
-            matches!(
-                c,
-                '\\' | '<' | '>' | '/' | '?' | '"' | ':' | ';' | '*' | '|' | ',' | '=' | '`'
-            )
-        })
 }
 
 /// The drawing's blocks a user arrow or content block can be: no layouts,

@@ -611,6 +611,25 @@ impl Scene {
         }
     }
 
+    /// The height a new dimension's text is drawn at in the current space:
+    /// the current dimension style's, or its text style's fixed height, times
+    /// DIMSCALE or the annotation scale.
+    pub fn creation_dimension_text_height(&self) -> f64 {
+        let document = &self.session.document;
+        let defaults = crate::scene::creation_style::current_dimension_defaults(document);
+        let height = document
+            .text_styles
+            .get(&defaults.text_style_name)
+            .filter(|style| style.has_fixed_height())
+            .map_or(defaults.text_height, |style| style.height);
+        let scale = if defaults.annotative {
+            self.creation_annotation_multiplier()
+        } else {
+            defaults.scale
+        };
+        height * scale
+    }
+
     pub fn set_annotation_scale_named(&mut self, name: &str) -> Option<Handle> {
         let handle = self.scale_handle_ensuring(name)?;
 

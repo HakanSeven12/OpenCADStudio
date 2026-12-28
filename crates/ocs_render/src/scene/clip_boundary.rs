@@ -63,7 +63,7 @@ fn lerp(a: Point3, b: Point3, t: f64) -> Point3 {
     std::array::from_fn(|axis| a[axis] + (b[axis] - a[axis]) * t)
 }
 
-fn cross(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+pub fn cross(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 }
 

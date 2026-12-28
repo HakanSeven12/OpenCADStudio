@@ -218,7 +218,7 @@ fn keyword(text: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn hex(handles: &[Handle]) -> String {
+pub fn hex(handles: &[Handle]) -> String {
     handles
         .iter()
         .map(|h| format!("{:X}", h.value()))

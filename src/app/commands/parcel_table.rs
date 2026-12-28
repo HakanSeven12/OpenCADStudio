@@ -20,13 +20,7 @@ const STYLE: &str = "Area Perimeter Length and Bearing";
 const TEXT_MM: [f64; 3] = [3.5, 2.5, 2.5];
 
 fn arch(doc: &Document, h: Handle) -> Option<&document::classes::ToolsetEntity> {
-    match doc.get_entity(h)? {
-        EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
+    ocs_model::entities::civil::civil_data(doc.get_entity(h)?)
 }
 
 /// A parcel (not its site, which is a record of the same class).

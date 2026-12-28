@@ -13548,6 +13548,7 @@ keynote-palette =
     .empty = Žádné klíčové poznámky. Klikněte na Nový nebo importujte seznam.
     .place = Umístit
     .legend = Legenda
+    .update-legend = Update Legend
     .not-used = Nepoužito
     .convert = Převést odkazy
     .show-text = Zobrazit text

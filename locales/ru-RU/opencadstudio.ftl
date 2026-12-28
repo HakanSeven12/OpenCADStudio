@@ -13546,6 +13546,7 @@ keynote-palette =
     .empty = Нет ключевых примечаний. Нажмите «Новый» или импортируйте список.
     .place = Разместить
     .legend = Легенда
+    .update-legend = Update Legend
     .not-used = Не используется
     .convert = Преобразовать выноски
     .show-text = Показывать текст

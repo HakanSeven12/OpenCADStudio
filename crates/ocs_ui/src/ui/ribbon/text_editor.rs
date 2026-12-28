@@ -257,7 +257,7 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
             ..Default::default()
         },
         |v0| Message::MText(MTextMsg::ColorChanged(v0)),
-        Message::MText(MTextMsg::ColorPickerToggle),
+        Message::MText(MTextMsg::ColorPickerToggle(crate::ui::messages::MTextColorList::Ribbon)),
         Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::MText, state.color)),
     ))
     .width(LIST_W);

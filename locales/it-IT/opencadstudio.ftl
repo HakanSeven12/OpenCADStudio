@@ -13540,6 +13540,7 @@ keynote-palette =
     .empty = Nessuna nota chiave. Fare clic su Nuovo o importare un elenco.
     .place = Posiziona
     .legend = Legenda
+    .update-legend = Update Legend
     .not-used = Non usata
     .convert = Converti direttrici
     .show-text = Mostra testo

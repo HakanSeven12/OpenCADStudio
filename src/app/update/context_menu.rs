@@ -115,6 +115,10 @@ impl OpenCADStudio {
                             if crate::io::ole_embed::has_extractable_ole_file(ole)
                     )
                 }),
+            keynote_legend: matches!(
+                tab.scene.selected_entities().as_slice(),
+                [(_, entity)] if ocs_session::keynotes::is_legend(entity.common())
+            ),
             single_composite: crate::app::commands::composite_surface::selected_composite(&tab.scene)
                 .is_some(),
             single_viewport: match tab.scene.selected_handles_in_order().as_slice() {

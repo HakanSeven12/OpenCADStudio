@@ -1429,14 +1429,14 @@ fn mtext_editor_content<'a>(
     // palette), applied to the selection or the whole text.
     let color_pl = iced::widget::container(crate::ui::color_select::color_selector(
         ed.color_field(),
-        ed.color_picker_open,
+        ed.color_list_open == Some(crate::ui::messages::MTextColorList::Toolbar),
         crate::ui::color_select::ColorExtras {
             by_layer: true,
             by_block: false,
             ..Default::default()
         },
         |v0| Message::MText(MTextMsg::ColorChanged(v0)),
-        Message::MText(MTextMsg::ColorPickerToggle),
+        Message::MText(MTextMsg::ColorPickerToggle(crate::ui::messages::MTextColorList::Toolbar)),
         Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::app::ColorPickTarget::MText, ed.color_field())),
     ))
     .width(iced::Length::Fixed(if toolbar_only {

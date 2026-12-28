@@ -13548,6 +13548,7 @@ keynote-palette =
     .empty = لا توجد ملاحظات مفتاحية. انقر فوق جديد أو استورد قائمة.
     .place = وضع
     .legend = وسيلة الإيضاح
+    .update-legend = Update Legend
     .not-used = غير مستخدمة
     .convert = تحويل خطوط الإشارة
     .show-text = إظهار النص

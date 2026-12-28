@@ -13585,6 +13585,7 @@ keynote-palette =
     .empty = 沒有關鍵註記。請按一下「新增」或匯入清單。
     .place = 放置
     .legend = 圖例
+    .update-legend = Update Legend
     .not-used = 未使用
     .convert = 轉換引線
     .show-text = 顯示文字

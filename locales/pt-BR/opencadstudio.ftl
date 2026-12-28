@@ -13541,6 +13541,7 @@ keynote-palette =
     .empty = Nenhuma nota-chave. Clique em Novo ou importe uma lista.
     .place = Colocar
     .legend = Legenda
+    .update-legend = Update Legend
     .not-used = Não usada
     .convert = Converter chamadas
     .show-text = Mostrar texto

@@ -13538,6 +13538,7 @@ keynote-palette =
     .empty = Chưa có ghi chú khóa. Nhấp Mới hoặc nhập một danh sách.
     .place = Đặt
     .legend = Bảng chú giải
+    .update-legend = Update Legend
     .not-used = Không dùng
     .convert = Chuyển đổi đường dẫn
     .show-text = Hiện văn bản

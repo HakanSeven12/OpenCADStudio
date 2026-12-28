@@ -34,7 +34,7 @@ A tag is an ordinary multileader in the current multileader style. While tags ar
 ## Legends
 A legend lists the notes whose tags show on its sheet: those in the layout's viewports, with the frozen layers of each viewport left out, and those on the sheet itself. Notes that are not used are listed too. In Model it lists the notes of model space.
 
-The legend follows the list when you change a note while its sheet is open, and when you open its sheet. To bring it up to date after you moved or erased tags, run `KEYNOTE UPDATE`. A plot of several sheets uses each legend as it last was.
+The legend follows the list when you change a note while its sheet is open, and when you open its sheet. To bring it up to date after you placed, moved or erased tags, right-click the selected legend and choose **Update Legend**, or run `KEYNOTE UPDATE`. There is nothing to select again: the legend finds the tags of its sheet itself. A plot of several sheets uses each legend as it last was.
 
 ## Options at the command line
 `KEYNOTE` also takes one step on the line. Put a key with spaces in quotes.

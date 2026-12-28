@@ -13541,6 +13541,7 @@ keynote-palette =
     .empty = Δεν υπάρχουν βασικές σημειώσεις. Κάντε κλικ στο Νέο ή εισαγάγετε μια λίστα.
     .place = Τοποθέτηση
     .legend = Υπόμνημα
+    .update-legend = Update Legend
     .not-used = Δεν χρησιμοποιείται
     .convert = Μετατροπή οδηγών
     .show-text = Εμφάνιση κειμένου

@@ -13453,6 +13453,7 @@ keynote-palette =
     .empty = Anahtar not yok. Yeni'ye tıklayın veya bir liste içe aktarın.
     .place = Yerleştir
     .legend = Açıklama Tablosu
+    .update-legend = Lejantı Güncelle
     .not-used = Kullanılmıyor
     .convert = Liderleri Dönüştür
     .show-text = Metni göster

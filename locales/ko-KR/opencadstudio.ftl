@@ -13530,6 +13530,7 @@ keynote-palette =
     .empty = 키노트가 없습니다. 새로 만들기를 클릭하거나 목록을 가져오십시오.
     .place = 배치
     .legend = 범례
+    .update-legend = Update Legend
     .not-used = 사용 안 함
     .convert = 지시선 변환
     .show-text = 문자 표시

@@ -80,6 +80,8 @@
 
 ## Fixes
 
+- **Colour of part of a text:** with the editor's own toolbar on show (`MTEXTTOOLBAR` 1), both colour lists opened at once and closed at the click, so no colour was taken and *Select Color…* did nothing. Each list opens by itself now (#6192).
+- **Keynote legend:** right-click the selected legend and choose **Update Legend** to bring it up to date with the tags of its sheet.
 - **Viewport height:** a height typed in Properties keeps the scale of the viewport, as a typed width did. A sheet at 1:500 became another scale without a word (#6189).
 - **Recovery copy:** pictures and references beside the drawing are found when its autosave copy is opened (#6190). A picture that a relative path no longer reaches is looked for in its subfolder beside the drawing (#6191).
 - **Mesh parts** (vertices and faces of a polyface mesh) keep the data of other programs when a DWG is saved in another version, and their copies keep it too (hakanaktt/acadrust#1987).

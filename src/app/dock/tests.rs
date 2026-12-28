@@ -4546,51 +4546,55 @@ fn wayland_drag_floats_or_stays_detached_outside_main_window() {
 
 /// Part of a paragraph gets a colour of its own: with the word selected, a
 /// colour picked from the Text Editor ribbon's list goes to that word, and
-/// the list shows it (#6163).
+/// the list shows it (#6163), also with the editor's own toolbar on show, whose
+/// colour list stays closed then (#6192).
 #[test]
 fn a_colour_picked_in_the_text_editor_ribbon_goes_to_the_selected_word() {
     with_stack(|| {
         use document::types::Color;
-        let mut app = dock_app();
-        app.panels_shown.show_properties = false;
-        app.panels_shown.show_block_palette = false;
-        app.automation_op(r#"{"op":"new"}"#);
-        let tab = app.active_tab;
-        let text = document::MText::with_value("red word", document::types::Vector3::new(0., 0., 0.));
-        let h = app.tabs[tab]
-            .scene
-            .session
-            .document
-            .add_entity(document::EntityType::MText(Box::new(text)))
-            .unwrap();
-        app.open_mtext_editor(glam::DVec3::ZERO, Some(h), "red word", 2.5, None);
-        app.mtext_select_word(1);
-        app.sync_text_editor_ribbon();
-        let click = |app: &mut OpenCADStudio, label: &str| {
-            use iced::mouse::{Button, Event};
-            let at = find_in_view(app, label);
-            drive_view(
-                app,
-                at,
-                &[
-                    iced::Event::Mouse(Event::ButtonPressed(Button::Left)),
-                    iced::Event::Mouse(Event::ButtonReleased(Button::Left)),
-                ],
-            );
-        };
-        click(&mut app, "ByLayer");
-        assert!(app.mtext_editor.as_ref().unwrap().color_picker_open);
-        click(&mut app, "Red");
-        let ed = app.mtext_editor.as_ref().unwrap();
-        assert_eq!(ed.color_field(), Color::Index(1));
-        assert_eq!(ed.object_color, None);
-        assert!(app.mtext_commit());
-        let Some(document::EntityType::MText(m)) =
-            app.tabs[tab].scene.session.document.get_entity(h)
-        else {
-            panic!("the paragraph");
-        };
-        assert_eq!(m.value, r"{\C1;red} word");
-        assert_eq!(m.common.color, Color::ByLayer);
+        for toolbar in [2, 1] {
+            let mut app = dock_app();
+            app.prefs.mtext_toolbar = toolbar;
+            app.panels_shown.show_properties = false;
+            app.panels_shown.show_block_palette = false;
+            app.automation_op(r#"{"op":"new"}"#);
+            let tab = app.active_tab;
+            let text = document::MText::with_value("red word", document::types::Vector3::new(0., 0., 0.));
+            let h = app.tabs[tab]
+                .scene
+                .session
+                .document
+                .add_entity(document::EntityType::MText(Box::new(text)))
+                .unwrap();
+            app.open_mtext_editor(glam::DVec3::ZERO, Some(h), "red word", 2.5, None);
+            app.mtext_select_word(1);
+            app.sync_text_editor_ribbon();
+            let click = |app: &mut OpenCADStudio, label: &str| {
+                use iced::mouse::{Button, Event};
+                let at = find_in_view(app, label);
+                drive_view(
+                    app,
+                    at,
+                    &[
+                        iced::Event::Mouse(Event::ButtonPressed(Button::Left)),
+                        iced::Event::Mouse(Event::ButtonReleased(Button::Left)),
+                    ],
+                );
+            };
+            click(&mut app, "ByLayer");
+            assert!(app.mtext_editor.as_ref().unwrap().color_list_open.is_some());
+            click(&mut app, "Red");
+            let ed = app.mtext_editor.as_ref().unwrap();
+            assert_eq!(ed.color_field(), Color::Index(1));
+            assert_eq!(ed.object_color, None);
+            assert!(app.mtext_commit());
+            let Some(document::EntityType::MText(m)) =
+                app.tabs[tab].scene.session.document.get_entity(h)
+            else {
+                panic!("the paragraph");
+            };
+            assert_eq!(m.value, r"{\C1;red} word");
+            assert_eq!(m.common.color, Color::ByLayer);
+        }
     });
 }

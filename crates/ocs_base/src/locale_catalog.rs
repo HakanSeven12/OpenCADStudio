@@ -10389,6 +10389,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No keynotes. Click New, or import a list." => Some(("keynote-palette", "empty")),
         "Place" => Some(("keynote-palette", "place")),
         "Legend" => Some(("keynote-palette", "legend")),
+        "Update Legend" => Some(("keynote-palette", "update-legend")),
         "Not used" => Some(("keynote-palette", "not-used")),
         "Convert Leaders" => Some(("keynote-palette", "convert")),
         "Show text" => Some(("keynote-palette", "show-text")),

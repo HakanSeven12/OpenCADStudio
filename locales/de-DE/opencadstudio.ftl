@@ -13539,6 +13539,7 @@ keynote-palette =
     .empty = Keine Schlüsselnotizen. Klicken Sie auf Neu oder importieren Sie eine Liste.
     .place = Platzieren
     .legend = Legende
+    .update-legend = Update Legend
     .not-used = Nicht verwendet
     .convert = Führungen umwandeln
     .show-text = Text anzeigen

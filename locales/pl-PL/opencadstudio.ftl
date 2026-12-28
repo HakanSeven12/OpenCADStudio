@@ -13543,6 +13543,7 @@ keynote-palette =
     .empty = Brak not kluczowych. Kliknij Nowy lub zaimportuj listę.
     .place = Umieść
     .legend = Legenda
+    .update-legend = Update Legend
     .not-used = Nieużywana
     .convert = Konwertuj odnośniki
     .show-text = Pokaż tekst

@@ -13540,6 +13540,7 @@ keynote-palette =
     .empty = Kalit izohlar yo'q. Yangi tugmasini bosing yoki ro'yxatni import qiling.
     .place = Joylashtirish
     .legend = Shartli belgilar
+    .update-legend = Update Legend
     .not-used = Ishlatilmaydi
     .convert = Yo'naltiruvchilarni aylantirish
     .show-text = Matnni ko'rsatish

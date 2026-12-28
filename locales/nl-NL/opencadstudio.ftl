@@ -13539,6 +13539,7 @@ keynote-palette =
     .empty = Geen sleutelnotities. Klik op Nieuw of importeer een lijst.
     .place = Plaatsen
     .legend = Legenda
+    .update-legend = Update Legend
     .not-used = Niet gebruikt
     .convert = Leiders omzetten
     .show-text = Tekst tonen

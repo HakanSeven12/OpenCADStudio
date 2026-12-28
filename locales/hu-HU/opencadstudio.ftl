@@ -13519,6 +13519,7 @@ keynote-palette =
     .empty = Nincsenek kulcsjegyzetek. Kattintson az Új gombra, vagy importáljon egy listát.
     .place = Elhelyezés
     .legend = Jelmagyarázat
+    .update-legend = Update Legend
     .not-used = Nem használt
     .convert = Mutatók átalakítása
     .show-text = Szöveg megjelenítése

@@ -190,8 +190,8 @@ pub struct MTextEditorState {
     /// When true the panel shows the rendered preview; when false the raw
     /// code/text input. Toggled so the two never stack.
     pub show_preview: bool,
-    /// Whether the toolbar colour picker popup is open.
-    pub color_picker_open: bool,
+    /// The colour list that is open.
+    pub color_list_open: Option<crate::ui::messages::MTextColorList>,
     /// The toolbar font picker.
     pub font_picker: crate::ui::font_picker::FontPickerState,
     /// The open toolbar menu.
@@ -299,7 +299,7 @@ impl MTextEditorState {
             object_color: None,
             preview_wires: Vec::new(),
             show_preview: true,
-            color_picker_open: false,
+            color_list_open: None,
             font_picker: Default::default(),
             menu: None,
             fraction: None,
@@ -1370,7 +1370,7 @@ impl super::OpenCADStudio {
             });
         }
         if let Some(ed) = self.mtext_editor.as_mut() {
-            ed.color_picker_open = false;
+            ed.color_list_open = None;
         }
         self.rebuild_mtext_preview();
     }

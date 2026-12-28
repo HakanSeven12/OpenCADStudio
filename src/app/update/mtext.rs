@@ -26,10 +26,10 @@ impl OpenCADStudio {
                 self.mtext_apply_color(color);
                 Task::none()
             }
-            MTextMsg::ColorPickerToggle => {
+            MTextMsg::ColorPickerToggle(list) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.menu = None;
-                    ed.color_picker_open = !ed.color_picker_open;
+                    ed.color_list_open = (ed.color_list_open != Some(list)).then_some(list);
                 }
                 Task::none()
             }
@@ -148,7 +148,7 @@ impl OpenCADStudio {
             MTextMsg::Menu(menu) => {
                 if let Some(ed) = self.mtext_editor.as_mut() {
                     ed.menu = if ed.menu == menu { None } else { menu };
-                    ed.color_picker_open = false;
+                    ed.color_list_open = None;
                 }
                 Task::none()
             }

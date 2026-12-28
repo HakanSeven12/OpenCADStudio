@@ -13532,6 +13532,7 @@ keynote-palette =
     .empty = ບໍ່ມີໝາຍເຫດຫຼັກ. ຄລິກ ໃໝ່ ຫຼື ນຳເຂົ້າລາຍການ.
     .place = ວາງ
     .legend = ຄຳອະທິບາຍສັນຍາລັກ
+    .update-legend = Update Legend
     .not-used = ບໍ່ໄດ້ໃຊ້
     .convert = ແປງເສັ້ນຊີ້
     .show-text = ສະແດງຂໍ້ຄວາມ

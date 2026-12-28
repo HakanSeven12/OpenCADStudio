@@ -13540,6 +13540,7 @@ keynote-palette =
     .empty = No keynotes. Click New, or import a list.
     .place = Place
     .legend = Legend
+    .update-legend = Update Legend
     .not-used = Not used
     .convert = Convert Leaders
     .show-text = Show text

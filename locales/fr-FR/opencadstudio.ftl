@@ -13541,6 +13541,7 @@ keynote-palette =
     .empty = Aucune note d'identification. Cliquez sur Nouveau ou importez une liste.
     .place = Placer
     .legend = Légende
+    .update-legend = Update Legend
     .not-used = Non utilisée
     .convert = Convertir les repères
     .show-text = Afficher le texte

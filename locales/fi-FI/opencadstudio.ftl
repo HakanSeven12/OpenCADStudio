@@ -13538,6 +13538,7 @@ keynote-palette =
     .empty = Ei avainhuomautuksia. Napsauta Uusi tai tuo luettelo.
     .place = Sijoita
     .legend = Selite
+    .update-legend = Update Legend
     .not-used = Ei käytössä
     .convert = Muunna viiteviivat
     .show-text = Näytä teksti

@@ -13516,6 +13516,7 @@ keynote-palette =
     .empty = キーノートがありません。[新規] をクリックするか、リストを読み込んでください。
     .place = 配置
     .legend = 凡例
+    .update-legend = Update Legend
     .not-used = 未使用
     .convert = 引出線を変換
     .show-text = 文字を表示

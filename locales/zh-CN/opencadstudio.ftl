@@ -13506,6 +13506,7 @@ keynote-palette =
     .empty = 没有主题注释。请单击“新建”或导入列表。
     .place = 放置
     .legend = 图例
+    .update-legend = Update Legend
     .not-used = 未使用
     .convert = 转换引线
     .show-text = 显示文字

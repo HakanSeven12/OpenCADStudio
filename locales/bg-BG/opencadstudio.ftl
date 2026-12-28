@@ -13541,6 +13541,7 @@ keynote-palette =
     .empty = Няма ключови бележки. Щракнете върху Нов или импортирайте списък.
     .place = Поставяне
     .legend = Легенда
+    .update-legend = Update Legend
     .not-used = Не се използва
     .convert = Преобразуване на износки
     .show-text = Показване на текста

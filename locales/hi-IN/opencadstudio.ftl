@@ -13525,6 +13525,7 @@ keynote-palette =
     .empty = कोई मुख्य टिप्पणी नहीं। नया पर क्लिक करें या सूची आयात करें।
     .place = रखें
     .legend = लेजेंड
+    .update-legend = Update Legend
     .not-used = उपयोग में नहीं
     .convert = लीडर बदलें
     .show-text = पाठ दिखाएँ

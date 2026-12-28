@@ -30,6 +30,7 @@
 ## Start page
 
 - The right-click menu of a recent document also has **Clear unpinned documents**, and a line sets the pinned documents apart from the others (#6121).
+- **From Template** also lists the drawings (`.dwg`, `.dxf`) of the template folder, not only templates (`.dwt`). With drawings alone in the folder it did the same as **New Drawing** (#6135).
 
 ## Layer Manager
 

@@ -6657,9 +6657,11 @@ fn start_page_content<'a>(
                 Some(templates) => {
                     let mut list = column![].spacing(1);
                     for path in templates {
-                        let name = path
-                            .file_stem()
-                            .map(|stem| stem.to_string_lossy().into_owned())
+                        // A plain drawing keeps its extension: it can have
+                        // the name of a template beside it.
+                        let template = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwt"));
+                        let name = if template { path.file_stem() } else { path.file_name() }
+                            .map(|name| name.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         list = list.push(
                             button(text(name).size(crate::ui::style::text::UI_TITLE))

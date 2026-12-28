@@ -63,3 +63,20 @@ fn qnew_draws_on_the_current_layer_of_the_default_template() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(layers(&mut app), ["0"; 4]);
 }
+
+/// From Template on the Start page lists plain drawings of the template folder
+/// too, not only `.dwt` files (#6135).
+#[test]
+fn the_template_list_has_plain_drawings() {
+    let dir = std::env::temp_dir().join(format!("ocs_template_list_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["b.DWG", "a.dwt", "c.dxf", "notes.txt"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.qnew_template = dir.join("a.dwt").to_string_lossy().into_owned();
+    let listed = app.template_folder_files();
+    let _ = std::fs::remove_dir_all(&dir);
+    let names: Vec<_> = listed.iter().filter_map(|path| path.file_name()?.to_str()).collect();
+    assert_eq!(names, ["a.dwt", "b.DWG", "c.dxf"]);
+}

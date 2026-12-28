@@ -140,6 +140,8 @@
 - Blocks palette, Libraries tab: the two **Browse** buttons open in the library that the path box shows, instead of the folder the system used last (#6101).
 - Color fields and other gradients in the windows are drawn with OpenGL on older GeForce cards and OpenGL versions, too (#5946).
 - Review notes in a space get the same marker size at any zoom. `REVIEWNOTE` › **Size** changes the size of all of them (#6103).
+- A DWG of an imperial drawing keeps the page of its empty template section; other programs reported the section as missing (hakanaktt/acadrust#1964).
+- **DXF R12:** the text of an MTEXT and the text and arrowhead of a multileader stay in their plane, for example on a wall (hakanaktt/acadrust#1962).
 - Design Center: right-click a drawing you loaded with **Browse** to reload it or take it off the list, alone or with all the others. A file you load again takes its old place instead of being listed twice (#6099).
 - An MTEXT that runs straight up or down a wall keeps its direction in a DXF, in a multi-line attribute and after a turn. LISP reads and sets the direction of a paragraph in any plane (#6100).
 - Large drawings with a clipped reference: going back and forth between Model and a sheet no longer builds the blocks again each time, and opening takes less time (#6102).

@@ -998,10 +998,10 @@ impl Ribbon {
     }
 
     /// Whether the current workspace does not list tab `id`. One that lists
-    /// none shows them all, with one Home tab.
+    /// none shows them all, but for those made for other workspaces.
     pub(super) fn unlisted(&self, id: &str) -> bool {
         match &self.workspace_tabs {
-            None => native::is_other_home(id),
+            None => native::is_workspace_tab(id),
             Some(tabs) => {
                 !self.is_contextual(id)
                     && !user_tabs::is_user_tab(id)

@@ -209,12 +209,13 @@
         </WSESWRoot>
         <WSRibbonRoot>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtHomeCivil"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtCivil"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsert"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsertCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotateCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModifyCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnalyzeCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutputCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -396,12 +397,13 @@
         </WSESWRoot>
         <WSRibbonRoot>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtHomeCivil"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtCivil"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsert"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsertCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotateCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModifyCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnalyzeCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
-          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutputCivil"/>
           <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
         </WSRibbonRoot>
       </Workspace>
@@ -5250,6 +5252,7 @@
         <Macro>
           <Name>Classify Point Cloud</Name>
           <Command>^C^C_POINTCLOUDCLASSIFY</Command>
+          <Image ID="cloud_classify"/>
           <CLICommand>POINTCLOUDCLASSIFY</CLICommand>
         </Macro>
       </MenuMacro>
@@ -20932,8 +20935,25 @@
               </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHomeCivilGroundData" Text="Ground Data" KeyTip="GD">
-            <Name>Home Civil - Ground Data</Name>
+          <RibbonPanelSource UID="rpHomeCivilPalettes" Text="Palettes" KeyTip="PO">
+            <Name>Home Civil - Palettes</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="surfaceexplorer" ButtonStyle="LargeWithText" KeyTip="SX"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="properties" ButtonStyle="SmallWithoutText" KeyTip="PR"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="toolpalettes" ButtonStyle="SmallWithoutText" KeyTip="TP"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="layers_2" ButtonStyle="SmallWithoutText" KeyTip="LQ"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpHomeCivilGroundData" Text="Create Ground Data" OcsSlideId="civil_ground_data_extension" KeyTip="GD">
+            <Name>Home Civil - Create Ground Data</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="civilpointsmenu" OcsId="CREATEPOINTS" ButtonStyle="LargeWithText" KeyTip="PI"/>
               <RibbonRowPanel>
@@ -20943,43 +20963,13 @@
                     <RibbonSeparator SeparatorStyle="Line"/>
                     <RibbonCommandButton MenuMacroID="createsurfacegridfromdem"/>
                     <RibbonCommandButton MenuMacroID="surfacefrompointcloud"/>
-                    <RibbonCommandButton MenuMacroID="createsurfacefromtin"/>
-                    <RibbonCommandButton MenuMacroID="createsurfacefromgisdata"/>
                     <RibbonSeparator SeparatorStyle="Line"/>
                     <RibbonCommandButton MenuMacroID="createdetachedgradingsurf"/>
                     <RibbonCommandButton MenuMacroID="corridorextractsurfaces"/>
                     <RibbonCommandButton MenuMacroID="createcropsurface"/>
-                    <RibbonCommandButton MenuMacroID="dash_createsurface"/>
                     <RibbonCommandButton MenuMacroID="createcompositesurface"/>
-                    <RibbonCommandButton MenuMacroID="surfaceexplorer"/>
-                    <RibbonCommandButton MenuMacroID="surfacetie"/>
-                    <RibbonCommandButton MenuMacroID="surfaceintersect"/>
-                    <RibbonCommandButton MenuMacroID="waterdrop"/>
-                    <RibbonCommandButton MenuMacroID="surfacewatersheds"/>
-                    <RibbonCommandButton MenuMacroID="surfacecatchment"/>
-                    <RibbonCommandButton MenuMacroID="surfaceslopebands"/>
-                    <RibbonCommandButton MenuMacroID="surfaceelevations"/>
-                    <RibbonCommandButton MenuMacroID="surfaceelevationbands"/>
-                    <RibbonCommandButton MenuMacroID="surfaceaspects"/>
-                    <RibbonCommandButton MenuMacroID="surfaceslopearrows"/>
-                    <RibbonCommandButton MenuMacroID="surfaceextract"/>
-                    <RibbonCommandButton MenuMacroID="surfacedrape"/>
-                    <RibbonCommandButton MenuMacroID="changeelevation"/>
-                    <RibbonCommandButton MenuMacroID="addsurfacebreaklines"/>
-                    <RibbonCommandButton MenuMacroID="addsurfaceboundaries"/>
-                    <RibbonCommandButton MenuMacroID="surfaceaddpoint"/>
-                    <RibbonCommandButton MenuMacroID="surfacedeletepoint"/>
-                    <RibbonCommandButton MenuMacroID="surfaceswapedge"/>
-                    <RibbonCommandButton MenuMacroID="surfaceraise"/>
-                    <RibbonCommandButton MenuMacroID="surfaceoffset"/>
-                    <RibbonCommandButton MenuMacroID="cutfillmap"/>
-                    <RibbonCommandButton MenuMacroID="surfaceboundedvolume"/>
-                    <RibbonCommandButton MenuMacroID="surfacesmooth"/>
-                    <RibbonCommandButton MenuMacroID="surfacesimplify"/>
+                    <RibbonCommandButton MenuMacroID="dash_createsurface"/>
                   </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="surfaceexplorer" ButtonStyle="SmallWithText" KeyTip="SX"/>
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Traverse" OcsId="TRAVERSE_DROPDOWN" OcsImage="traverse" KeyTip="TV">
@@ -20987,8 +20977,18 @@
                     <RibbonCommandButton MenuMacroID="traverseadjustment"/>
                   </RibbonSplitButton>
                 </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="createsurveyfigure" ButtonStyle="SmallWithText" KeyTip="CE"/>
+                </RibbonRow>
               </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="createsurveyfigure" ButtonStyle="LargeWithText" KeyTip="CE"/>
+            </RibbonRow>
+            <RibbonPanelBreak/>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="createpointgroup" ButtonStyle="SmallWithText" KeyTip="GR"/>
+              <RibbonCommandButton MenuMacroID="createpointlabelstyle" ButtonStyle="SmallWithText" KeyTip="GL"/>
+            </RibbonRow>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="createsite" ButtonStyle="SmallWithText" KeyTip="GS"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpHomeCivilCreateDesign" Text="Create Design" KeyTip="DE">
@@ -20996,41 +20996,11 @@
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Alignment" OcsId="ALIGNMENT_DROPDOWN" OcsImage="alignment" KeyTip="CA">
-                    <RibbonCommandButton MenuMacroID="createalignment"/>
-                    <RibbonCommandButton MenuMacroID="createoffsetalignment"/>
-                    <RibbonCommandButton MenuMacroID="editalignmentgeometry"/>
-                    <RibbonCommandButton MenuMacroID="addalignmentlabelgroup"/>
-                    <RibbonCommandButton MenuMacroID="alignmentreport"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Profile" OcsId="PROFILE_DROPDOWN" OcsImage="profile" KeyTip="CT">
-                    <RibbonCommandButton MenuMacroID="createprofile"/>
-                    <RibbonCommandButton MenuMacroID="createsurfaceprofile"/>
-                    <RibbonCommandButton MenuMacroID="createoffsetprofile"/>
-                    <RibbonCommandButton MenuMacroID="editprofilegeometry"/>
-                    <RibbonCommandButton MenuMacroID="addprofilelabelgroup"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Corridor" OcsId="CORRIDOR_DROPDOWN" OcsImage="corridor" KeyTip="CB">
-                    <RibbonCommandButton MenuMacroID="createassembly"/>
-                    <RibbonCommandButton MenuMacroID="createcorridor"/>
-                    <RibbonCommandButton MenuMacroID="rebuildcorridor"/>
-                    <RibbonCommandButton MenuMacroID="editcorridorproperties"/>
-                    <RibbonCommandButton MenuMacroID="vieweditcorridorsection"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonRowPanel>
-                <RibbonRow>
                   <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Parcel" OcsId="PARCEL_DROPDOWN" OcsImage="parcel" KeyTip="PX">
                     <RibbonCommandButton MenuMacroID="createparcel"/>
                     <RibbonSeparator SeparatorStyle="Line"/>
                     <RibbonCommandButton MenuMacroID="createparcelfromobjects"/>
                     <RibbonCommandButton MenuMacroID="createparcelrow"/>
-                    <RibbonCommandButton MenuMacroID="addparceltable"/>
                   </RibbonSplitButton>
                 </RibbonRow>
                 <RibbonRow>
@@ -21041,7 +21011,6 @@
                     <RibbonCommandButton MenuMacroID="createfeaturelinefromalign"/>
                     <RibbonCommandButton MenuMacroID="featurelinesfromcorridor"/>
                     <RibbonCommandButton MenuMacroID="offsetfeature"/>
-                    <RibbonCommandButton MenuMacroID="editfeatureline"/>
                   </RibbonSplitButton>
                 </RibbonRow>
                 <RibbonRow>
@@ -21050,15 +21019,48 @@
                     <RibbonCommandButton MenuMacroID="creategradinginfill"/>
                     <RibbonSeparator SeparatorStyle="Line"/>
                     <RibbonCommandButton MenuMacroID="creategradinggroup"/>
-                    <RibbonCommandButton MenuMacroID="extendgrade"/>
                   </RibbonSplitButton>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="createintersection" ButtonStyle="LargeWithText" KeyTip="CS"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Alignment" OcsId="ALIGNMENT_DROPDOWN" OcsImage="alignment" KeyTip="CA">
+                    <RibbonCommandButton MenuMacroID="createalignment"/>
+                    <RibbonCommandButton MenuMacroID="createoffsetalignment"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Profile" OcsId="PROFILE_DROPDOWN" OcsImage="profile" KeyTip="CT">
+                    <RibbonCommandButton MenuMacroID="createprofile"/>
+                    <RibbonCommandButton MenuMacroID="createsurfaceprofile"/>
+                    <RibbonCommandButton MenuMacroID="createoffsetprofile"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="createcorridor" Text="Corridor" ButtonStyle="SmallWithText" KeyTip="CB"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Intersections" OcsId="INTERSECTION_DROPDOWN" OcsImage="civil_intersection" KeyTip="CS">
+                    <RibbonCommandButton MenuMacroID="createintersection"/>
+                    <RibbonCommandButton MenuMacroID="createcurbreturn"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="createassembly" Text="Assembly" ButtonStyle="SmallWithText" KeyTip="CM"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Pipe Network" OcsId="PIPE_NETWORK_DROPDOWN" OcsImage="pipenetwork" KeyTip="CW">
+                    <RibbonCommandButton MenuMacroID="createpipenetwork"/>
+                    <RibbonCommandButton MenuMacroID="createpressurenetwork"/>
+                  </RibbonSplitButton>
+                </RibbonRow>
+              </RibbonRowPanel>
             </RibbonRow>
           </RibbonPanelSource>
-          <RibbonPanelSource UID="rpHomeCivilViewsNetworks" Text="Views &amp; Networks" KeyTip="VN">
-            <Name>Home Civil - Views &amp; Networks</Name>
+          <RibbonPanelSource UID="rpHomeCivilViews" Text="Profile &amp; Section Views" KeyTip="VN">
+            <Name>Home Civil - Profile &amp; Section Views</Name>
             <RibbonRow>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -21071,8 +21073,269 @@
                   <RibbonCommandButton MenuMacroID="createsectionviews" ButtonStyle="SmallWithText" KeyTip="VC"/>
                 </RibbonRow>
               </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="createpipenetwork" ButtonStyle="LargeWithText" KeyTip="CW"/>
-              <RibbonCommandButton MenuMacroID="createpressurenetwork" ButtonStyle="LargeWithText" KeyTip="CK"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModifyCivilSurface" Text="Surface" KeyTip="SF">
+            <Name>Modify Civil - Surface</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="addsurfacebreaklines" ButtonStyle="LargeWithText" KeyTip="AB"/>
+              <RibbonCommandButton MenuMacroID="addsurfaceboundaries" ButtonStyle="LargeWithText" KeyTip="AU"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceaddpoint" ButtonStyle="SmallWithText" KeyTip="AP"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacedeletepoint" ButtonStyle="SmallWithText" KeyTip="DP"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceswapedge" ButtonStyle="SmallWithText" KeyTip="SW"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceraise" ButtonStyle="SmallWithText" KeyTip="RS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceoffset" ButtonStyle="SmallWithText" KeyTip="OS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacetie" ButtonStyle="SmallWithText" KeyTip="TI"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacesmooth" ButtonStyle="SmallWithText" KeyTip="SM"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacesimplify" ButtonStyle="SmallWithText" KeyTip="SI"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModifyCivilDesign" Text="Design" KeyTip="DS">
+            <Name>Modify Civil - Design</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="editalignmentgeometry" ButtonStyle="SmallWithText" KeyTip="GA"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="editprofilegeometry" ButtonStyle="SmallWithText" KeyTip="GP"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="editcorridorproperties" ButtonStyle="SmallWithText" KeyTip="EC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="adddesignspeeds" ButtonStyle="SmallWithText" KeyTip="DD"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="addstationequations" ButtonStyle="SmallWithText" KeyTip="SE"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="addsuperelevation" ButtonStyle="SmallWithText" KeyTip="SU"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="rebuildcorridor" ButtonStyle="SmallWithText" KeyTip="RB"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="vieweditcorridorsection" ButtonStyle="SmallWithText" KeyTip="VC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModifyCivilGrading" Text="Grading" KeyTip="GX">
+            <Name>Modify Civil - Grading</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="editfeatureline" ButtonStyle="LargeWithText" KeyTip="EF"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="offsetfeature" ButtonStyle="SmallWithText" KeyTip="FO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="extendgrade" ButtonStyle="SmallWithText" KeyTip="EG"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="changeelevation" ButtonStyle="SmallWithText" KeyTip="CL"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpModifyCivilNetworks" Text="Networks" KeyTip="NE">
+            <Name>Modify Civil - Networks</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="addpressurepart" ButtonStyle="LargeWithText" KeyTip="AF"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilGroundData" Text="Ground Data" KeyTip="GD">
+            <Name>Analyze Civil - Ground Data</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="quickprofile" ButtonStyle="LargeWithText" KeyTip="QP"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="waterdrop" ButtonStyle="SmallWithText" KeyTip="WD"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacewatersheds" ButtonStyle="SmallWithText" KeyTip="WS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacecatchment" ButtonStyle="SmallWithText" KeyTip="CC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceintersect" ButtonStyle="SmallWithText" KeyTip="SX"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfacedrape" ButtonStyle="SmallWithText" KeyTip="DO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceextract" ButtonStyle="SmallWithText" KeyTip="EX"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilSurfaceAnalysis" Text="Surface Analysis" KeyTip="SA">
+            <Name>Analyze Civil - Surface Analysis</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="surfaceelevations" ButtonStyle="LargeWithText" KeyTip="EL"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceelevationbands" ButtonStyle="SmallWithText" KeyTip="EB"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceslopebands" ButtonStyle="SmallWithText" KeyTip="SB"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceslopearrows" ButtonStyle="SmallWithText" KeyTip="SO"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceaspects" ButtonStyle="SmallWithText" KeyTip="AS"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilDesign" Text="Design" KeyTip="DS">
+            <Name>Analyze Civil - Design</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="sweptpath" ButtonStyle="LargeWithText" KeyTip="SW"/>
+              <RibbonCommandButton MenuMacroID="alignmentreport" ButtonStyle="LargeWithText" KeyTip="AR"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilVolumes" Text="Volumes" KeyTip="VO">
+            <Name>Analyze Civil - Volumes</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="cutfillmap" ButtonStyle="LargeWithText" KeyTip="CF"/>
+              <RibbonCommandButton MenuMacroID="stockpilevolume" ButtonStyle="LargeWithText" KeyTip="SK"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surfaceboundedvolume" ButtonStyle="SmallWithText" KeyTip="BV"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="sectionvolumes" ButtonStyle="SmallWithText" KeyTip="SV"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="createmasshaulline" ButtonStyle="SmallWithText" KeyTip="MH"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilConformance" Text="Conformance" KeyTip="CO">
+            <Name>Analyze Civil - Conformance</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="conformsurface" ButtonStyle="LargeWithText" KeyTip="SC"/>
+              <RibbonCommandButton MenuMacroID="pointcloudcompare" ButtonStyle="LargeWithText" KeyTip="PP"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="conformstring" ButtonStyle="SmallWithText" KeyTip="ST"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="conformdrainage" ButtonStyle="SmallWithText" KeyTip="DR"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="conformpoint" ButtonStyle="SmallWithText" KeyTip="PC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnalyzeCivilInquiry" Text="Inquiry" KeyTip="IQ">
+            <Name>Analyze Civil - Inquiry</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Measure" OcsId="MEASURE_MENU" OcsImage="measure" OcsDefault="DIST" KeyTip="DT">
+                <RibbonCommandButton MenuMacroID="measuregeom_q"/>
+                <RibbonCommandButton MenuMacroID="dist_2"/>
+                <RibbonCommandButton MenuMacroID="measureradius_2"/>
+                <RibbonCommandButton MenuMacroID="measureangle_2"/>
+                <RibbonCommandButton MenuMacroID="area_2"/>
+                <RibbonCommandButton MenuMacroID="measuregeom_v"/>
+              </RibbonSplitButton>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="list" ButtonStyle="SmallWithText" KeyTip="LS"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="id" ButtonStyle="SmallWithText" KeyTip="ID"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="quickcalc" ButtonStyle="SmallWithText" KeyTip="QC"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnnotateCivilLabelsTables" Text="Labels &amp; Tables" KeyTip="LT">
+            <Name>Annotate Civil - Labels &amp; Tables</Name>
+            <RibbonRow>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Labels" OcsId="CIVIL_LABELS_DROPDOWN" OcsImage="alignmentlabelgroup" KeyTip="LA">
+                <RibbonCommandButton MenuMacroID="addalignmentlabelgroup"/>
+                <RibbonCommandButton MenuMacroID="addprofilelabelgroup"/>
+                <RibbonCommandButton MenuMacroID="addsectionband"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="addsegmentlabel"/>
+                <RibbonCommandButton MenuMacroID="addparcelsegmentlabel"/>
+                <RibbonCommandButton MenuMacroID="surveylabel"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="addnetworkpartplanlabel"/>
+                <RibbonCommandButton MenuMacroID="addspanningpipeplanlabel"/>
+                <RibbonCommandButton MenuMacroID="addnetworkpartproflabel"/>
+              </RibbonSplitButton>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Tables" OcsId="CIVIL_TABLES_DROPDOWN" OcsImage="pointtable" KeyTip="LB">
+                <RibbonCommandButton MenuMacroID="addpointtable"/>
+                <RibbonCommandButton MenuMacroID="addparceltable"/>
+              </RibbonSplitButton>
+              <RibbonCommandButton MenuMacroID="topogrid" ButtonStyle="LargeWithText" KeyTip="CG"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpInsertCivilGroundData" Text="Ground Data" KeyTip="GD">
+            <Name>Insert Civil - Ground Data</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="importpoints" ButtonStyle="LargeWithText" KeyTip="IP"/>
+              <RibbonCommandButton MenuMacroID="landxmlimport" ButtonStyle="LargeWithText" KeyTip="LX"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="surveysymbols" ButtonStyle="SmallWithText" KeyTip="SY"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="pointcloudclassify" ButtonStyle="SmallWithText" KeyTip="CP"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpOutputCivilPlanProduction" Text="Plan Production" KeyTip="PP">
+            <Name>Output Civil - Plan Production</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="plansheets" ButtonStyle="LargeWithText" KeyTip="PN"/>
+              <RibbonCommandButton MenuMacroID="sectionsheets" ButtonStyle="LargeWithText" KeyTip="SS"/>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpOutputCivilMachineControl" Text="Machine Control" KeyTip="MC">
+            <Name>Output Civil - Machine Control</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="mcexport" ButtonStyle="LargeWithText" KeyTip="MX"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpDrawDraw" Text="Draw" OcsSlideId="draw_extension" KeyTip="DW">
@@ -22369,245 +22632,6 @@
                 <RibbonCommandButton MenuMacroID="smoothmeshconvert_2"/>
                 <RibbonCommandButton MenuMacroID="smoothmeshconvert_3"/>
               </RibbonSplitButton>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilCreateGroundData" Text="Create Ground Data" KeyTip="GD">
-            <Name>Civil - Create Ground Data</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="civilpointsmenu" OcsId="CREATEPOINTS" ButtonStyle="LargeWithText" KeyTip="PI"/>
-              <RibbonCommandButton MenuMacroID="createpointgroup" ButtonStyle="LargeWithText" KeyTip="CP"/>
-              <RibbonCommandButton MenuMacroID="createpointlabelstyle" ButtonStyle="LargeWithText" KeyTip="CR"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Surfaces" OcsId="SURFACES_DROPDOWN" OcsImage="terrain_create" KeyTip="SR">
-                    <RibbonCommandButton MenuMacroID="createsurface"/>
-                    <RibbonSeparator SeparatorStyle="Line"/>
-                    <RibbonCommandButton MenuMacroID="createsurfacegridfromdem"/>
-                    <RibbonCommandButton MenuMacroID="surfacefrompointcloud"/>
-                    <RibbonCommandButton MenuMacroID="createsurfacefromtin"/>
-                    <RibbonCommandButton MenuMacroID="createsurfacefromgisdata"/>
-                    <RibbonSeparator SeparatorStyle="Line"/>
-                    <RibbonCommandButton MenuMacroID="createdetachedgradingsurf"/>
-                    <RibbonCommandButton MenuMacroID="corridorextractsurfaces"/>
-                    <RibbonCommandButton MenuMacroID="createcropsurface"/>
-                    <RibbonCommandButton MenuMacroID="dash_createsurface"/>
-                    <RibbonCommandButton MenuMacroID="createcompositesurface"/>
-                    <RibbonCommandButton MenuMacroID="surfaceexplorer"/>
-                    <RibbonCommandButton MenuMacroID="surfacetie"/>
-                    <RibbonCommandButton MenuMacroID="surfaceintersect"/>
-                    <RibbonCommandButton MenuMacroID="waterdrop"/>
-                    <RibbonCommandButton MenuMacroID="surfacewatersheds"/>
-                    <RibbonCommandButton MenuMacroID="surfacecatchment"/>
-                    <RibbonCommandButton MenuMacroID="surfaceslopebands"/>
-                    <RibbonCommandButton MenuMacroID="surfaceelevations"/>
-                    <RibbonCommandButton MenuMacroID="surfaceelevationbands"/>
-                    <RibbonCommandButton MenuMacroID="surfaceaspects"/>
-                    <RibbonCommandButton MenuMacroID="surfaceslopearrows"/>
-                    <RibbonCommandButton MenuMacroID="surfaceextract"/>
-                    <RibbonCommandButton MenuMacroID="surfacedrape"/>
-                    <RibbonCommandButton MenuMacroID="changeelevation"/>
-                    <RibbonCommandButton MenuMacroID="addsurfacebreaklines"/>
-                    <RibbonCommandButton MenuMacroID="addsurfaceboundaries"/>
-                    <RibbonCommandButton MenuMacroID="surfaceaddpoint"/>
-                    <RibbonCommandButton MenuMacroID="surfacedeletepoint"/>
-                    <RibbonCommandButton MenuMacroID="surfaceswapedge"/>
-                    <RibbonCommandButton MenuMacroID="surfaceraise"/>
-                    <RibbonCommandButton MenuMacroID="surfaceoffset"/>
-                    <RibbonCommandButton MenuMacroID="cutfillmap"/>
-                    <RibbonCommandButton MenuMacroID="surfaceboundedvolume"/>
-                    <RibbonCommandButton MenuMacroID="surfacesmooth"/>
-                    <RibbonCommandButton MenuMacroID="surfacesimplify"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Traverse" OcsId="TRAVERSE_DROPDOWN" OcsImage="traverse" KeyTip="TR">
-                    <RibbonCommandButton MenuMacroID="traverseeditor"/>
-                    <RibbonCommandButton MenuMacroID="traverseadjustment"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="createsite" ButtonStyle="LargeWithText" KeyTip="CS"/>
-              <RibbonCommandButton MenuMacroID="createsurveyfigure" ButtonStyle="LargeWithText" KeyTip="CE"/>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilParcelsGrading" Text="Parcels &amp; Grading" KeyTip="PG">
-            <Name>Civil - Parcels &amp; Grading</Name>
-            <RibbonRow>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Parcel" OcsId="PARCEL_DROPDOWN" OcsImage="parcel" KeyTip="PX">
-                    <RibbonCommandButton MenuMacroID="createparcel"/>
-                    <RibbonSeparator SeparatorStyle="Line"/>
-                    <RibbonCommandButton MenuMacroID="createparcelfromobjects"/>
-                    <RibbonCommandButton MenuMacroID="createparcelrow"/>
-                    <RibbonCommandButton MenuMacroID="addparceltable"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Feature Line" OcsId="FEATURE_LINE_DROPDOWN" OcsImage="featureline" KeyTip="FL">
-                    <RibbonCommandButton MenuMacroID="drawfeatureline"/>
-                    <RibbonSeparator SeparatorStyle="Line"/>
-                    <RibbonCommandButton MenuMacroID="createfeaturelines"/>
-                    <RibbonCommandButton MenuMacroID="createfeaturelinefromalign"/>
-                    <RibbonCommandButton MenuMacroID="featurelinesfromcorridor"/>
-                    <RibbonCommandButton MenuMacroID="offsetfeature"/>
-                    <RibbonCommandButton MenuMacroID="editfeatureline"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Grading" OcsId="GRADING_DROPDOWN" OcsImage="civil/grading_create" KeyTip="GA">
-                    <RibbonCommandButton MenuMacroID="gradingtools"/>
-                    <RibbonCommandButton MenuMacroID="creategradinginfill"/>
-                    <RibbonSeparator SeparatorStyle="Line"/>
-                    <RibbonCommandButton MenuMacroID="creategradinggroup"/>
-                    <RibbonCommandButton MenuMacroID="extendgrade"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilAlignment" Text="Alignments" KeyTip="AM">
-            <Name>Civil - Alignments</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createalignment" ButtonStyle="LargeWithText" KeyTip="CA"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="createoffsetalignment" ButtonStyle="SmallWithText" KeyTip="CO"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="editalignmentgeometry" ButtonStyle="SmallWithText" KeyTip="EA"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonSplitButton ButtonStyle="SmallWithText" Behavior="SplitNoFollow" Text="Alignment Tools" OcsId="ALIGNMENT_TOOLS_DROPDOWN" OcsImage="designspeeds" KeyTip="AT">
-                    <RibbonCommandButton MenuMacroID="adddesignspeeds"/>
-                    <RibbonCommandButton MenuMacroID="addstationequations"/>
-                    <RibbonCommandButton MenuMacroID="addsuperelevation"/>
-                    <RibbonCommandButton MenuMacroID="alignmentreport"/>
-                  </RibbonSplitButton>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilProfile" Text="Profiles" KeyTip="PF">
-            <Name>Civil - Profiles</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createprofile" ButtonStyle="LargeWithText" KeyTip="CT"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="createsurfaceprofile" ButtonStyle="SmallWithText" KeyTip="CU"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="createoffsetprofile" ButtonStyle="SmallWithText" KeyTip="OP"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="editprofilegeometry" ButtonStyle="SmallWithText" KeyTip="EP"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="createprofileview" ButtonStyle="LargeWithText" KeyTip="CI"/>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilCorridor" Text="Corridors" KeyTip="CZ">
-            <Name>Civil - Corridors</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createassembly" ButtonStyle="LargeWithText" KeyTip="CM"/>
-              <RibbonCommandButton MenuMacroID="createcorridor" ButtonStyle="LargeWithText" KeyTip="CC"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="rebuildcorridor" ButtonStyle="SmallWithText" KeyTip="RB"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="editcorridorproperties" ButtonStyle="SmallWithText" KeyTip="EC"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="vieweditcorridorsection" ButtonStyle="SmallWithText" KeyTip="VC"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilIntersection" Text="Road Intersections" KeyTip="IT">
-            <Name>Civil - Road Intersections</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createintersection" ButtonStyle="LargeWithText" KeyTip="CB"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="createcurbreturn" ButtonStyle="SmallWithText" KeyTip="CD"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="sweptpath" ButtonStyle="SmallWithText" KeyTip="SW"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilSections" Text="Sections" KeyTip="SQ">
-            <Name>Civil - Sections</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createsamplelines" ButtonStyle="LargeWithText" KeyTip="CN"/>
-              <RibbonCommandButton MenuMacroID="createsectionviews" ButtonStyle="LargeWithText" KeyTip="CV"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="sectionvolumes" ButtonStyle="SmallWithText" KeyTip="SV"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="sectionsheets" ButtonStyle="SmallWithText" KeyTip="SH"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="createmasshaulline" ButtonStyle="SmallWithText" KeyTip="CH"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilLabels" Text="Labels" KeyTip="LB">
-            <Name>Civil - Labels</Name>
-            <RibbonRow>
-              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="DropDownNoFollow" Text="Labels" OcsId="CIVIL_LABELS_DROPDOWN" OcsImage="alignmentlabelgroup" KeyTip="AA">
-                <RibbonCommandButton MenuMacroID="addalignmentlabelgroup"/>
-                <RibbonCommandButton MenuMacroID="addprofilelabelgroup"/>
-                <RibbonCommandButton MenuMacroID="addsectionband"/>
-                <RibbonCommandButton MenuMacroID="addsegmentlabel"/>
-                <RibbonCommandButton MenuMacroID="addparcelsegmentlabel"/>
-              </RibbonSplitButton>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilNetworks" Text="Networks" KeyTip="NE">
-            <Name>Civil - Networks</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="createpipenetwork" ButtonStyle="LargeWithText" KeyTip="CW"/>
-              <RibbonCommandButton MenuMacroID="createpressurenetwork" ButtonStyle="LargeWithText" KeyTip="CK"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="addnetworkpartplanlabel" ButtonStyle="SmallWithText" KeyTip="AN"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="addspanningpipeplanlabel" ButtonStyle="SmallWithText" KeyTip="AI"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="addnetworkpartproflabel" ButtonStyle="SmallWithText" KeyTip="AL"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-              <RibbonCommandButton MenuMacroID="addpressurepart" ButtonStyle="SmallWithText" KeyTip="AF"/>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilConformance" Text="Conformance" KeyTip="CF">
-            <Name>Civil - Conformance</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="conformsurface" ButtonStyle="LargeWithText" KeyTip="SC"/>
-              <RibbonRowPanel>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="conformstring" ButtonStyle="SmallWithText" KeyTip="ST"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="conformdrainage" ButtonStyle="SmallWithText" KeyTip="DR"/>
-                </RibbonRow>
-                <RibbonRow>
-                  <RibbonCommandButton MenuMacroID="conformpoint" ButtonStyle="SmallWithText" KeyTip="PC"/>
-                </RibbonRow>
-              </RibbonRowPanel>
-            </RibbonRow>
-          </RibbonPanelSource>
-          <RibbonPanelSource UID="rpCivilMachineControl" Text="Machine Control" KeyTip="MC">
-            <Name>Civil - Machine Control</Name>
-            <RibbonRow>
-              <RibbonCommandButton MenuMacroID="mcexport" ButtonStyle="LargeWithText" KeyTip="MX"/>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertBlock" Text="Block" KeyTip="BK">
@@ -24083,14 +24107,65 @@
           </RibbonTabSource>
           <RibbonTabSource UID="rtHomeCivil" Text="Home" KeyTip="H">
             <Name>Home Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilPalettes"/>
             <RibbonPanelSourceReference PanelId="rpHomeCivilGroundData"/>
             <RibbonPanelSourceReference PanelId="rpHomeCivilCreateDesign"/>
-            <RibbonPanelSourceReference PanelId="rpHomeCivilViewsNetworks"/>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilViews"/>
             <RibbonPanelSourceReference PanelId="rpDrawDraw"/>
             <RibbonPanelSourceReference PanelId="rpDrawModify"/>
             <RibbonPanelSourceReference PanelId="rpDrawLayers"/>
             <RibbonPanelSourceReference PanelId="rpDrawProperties"/>
             <RibbonPanelSourceReference PanelId="rpDrawClipboard"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtInsertCivil" Text="Insert" KeyTip="IN">
+            <Name>Insert Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpInsertBlock"/>
+            <RibbonPanelSourceReference PanelId="rpInsertBlockDefinition"/>
+            <RibbonPanelSourceReference PanelId="rpInsertReference"/>
+            <RibbonPanelSourceReference PanelId="rpInsertImport"/>
+            <RibbonPanelSourceReference PanelId="rpInsertCivilGroundData"/>
+            <RibbonPanelSourceReference PanelId="rpInsertData"/>
+            <RibbonPanelSourceReference PanelId="rpInsertLinkingExtraction"/>
+            <RibbonPanelSourceReference PanelId="rpInsertLocation"/>
+            <RibbonPanelSourceReference PanelId="rpInsertContent"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtAnnotateCivil" Text="Annotate" KeyTip="AN">
+            <Name>Annotate Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpAnnotateCivilLabelsTables"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateText"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateDimensions"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateCenterlines"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateSymbols"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateLeaders"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateTables"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateParts"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateViewLabels"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateMarkup"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateAnnotationScaling"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtModifyCivil" Text="Modify" KeyTip="MO">
+            <Name>Modify Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpModifyCivilSurface"/>
+            <RibbonPanelSourceReference PanelId="rpModifyCivilDesign"/>
+            <RibbonPanelSourceReference PanelId="rpModifyCivilGrading"/>
+            <RibbonPanelSourceReference PanelId="rpModifyCivilNetworks"/>
+            <RibbonPanelSourceReference PanelId="rpDrawModify"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtAnalyzeCivil" Text="Analyze" KeyTip="AZ">
+            <Name>Analyze Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilGroundData"/>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilSurfaceAnalysis"/>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilDesign"/>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilVolumes"/>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilConformance"/>
+            <RibbonPanelSourceReference PanelId="rpAnalyzeCivilInquiry"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtOutputCivil" Text="Output" KeyTip="OU">
+            <Name>Output Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpOutputCivilPlanProduction"/>
+            <RibbonPanelSourceReference PanelId="rpOutputPlot"/>
+            <RibbonPanelSourceReference PanelId="rpOutputExport"/>
+            <RibbonPanelSourceReference PanelId="rpOutputCivilMachineControl"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtParametric" Text="Parametric" KeyTip="PA">
             <Name>Parametric</Name>
@@ -24124,20 +24199,6 @@
             <RibbonPanelSourceReference PanelId="rpMeshConvertMesh"/>
             <RibbonPanelSourceReference PanelId="rpModelSection"/>
             <RibbonPanelSourceReference PanelId="rpHome3dSelection"/>
-          </RibbonTabSource>
-          <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="C">
-            <Name>Civil</Name>
-            <RibbonPanelSourceReference PanelId="rpCivilCreateGroundData"/>
-            <RibbonPanelSourceReference PanelId="rpCivilParcelsGrading"/>
-            <RibbonPanelSourceReference PanelId="rpCivilAlignment"/>
-            <RibbonPanelSourceReference PanelId="rpCivilProfile"/>
-            <RibbonPanelSourceReference PanelId="rpCivilCorridor"/>
-            <RibbonPanelSourceReference PanelId="rpCivilIntersection"/>
-            <RibbonPanelSourceReference PanelId="rpCivilSections"/>
-            <RibbonPanelSourceReference PanelId="rpCivilLabels"/>
-            <RibbonPanelSourceReference PanelId="rpCivilNetworks"/>
-            <RibbonPanelSourceReference PanelId="rpCivilConformance"/>
-            <RibbonPanelSourceReference PanelId="rpCivilMachineControl"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtInsert" Text="Insert" KeyTip="IN">
             <Name>Insert</Name>

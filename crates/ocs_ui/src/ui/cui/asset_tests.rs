@@ -274,7 +274,8 @@ fn the_ribbon_workspaces_show_their_tabs() {
     }
     assert!(!tabs("wsDraftingAnnotation").contains(&"rtModel"));
     assert!(tabs("ws3dModeling").contains(&"rtModel"));
-    assert!(tabs("wsCivil").contains(&"rtCivil"));
+    assert!(tabs("wsCivil").contains(&"rtModifyCivil"));
+    assert!(!tabs("wsDraftingAnnotation").contains(&"rtModifyCivil"));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 ---
 summary: Drives a design vehicle along a path and draws its swept envelope, wheel and body corner tracks and body outlines, with warnings where the vehicle cannot follow.
 related: CREATEALIGNMENT, CREATEINTERSECTION, CREATECURBRETURN
-ribbon: Civil tab › Road Intersections panel
+ribbon: Analyze tab (Civil workspace) › Design panel
 ---
 ## Usage
 1. Give the path the middle of the front axle follows, one of:

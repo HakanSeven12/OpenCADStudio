@@ -46,12 +46,18 @@ pub(super) fn is_user_tab(id: &str) -> bool {
     id.starts_with("user:")
 }
 
-/// Tab `id` as a list of tabs names it: each of the Home tabs its own way.
+/// Tab `id` as a list of tabs names it: the tabs of one kind, such as Home,
+/// each their own way.
 pub fn list_title(id: &str, title: &str) -> String {
     match id {
         "home3d" => crate::t!("Home 3D").into_owned(),
         "home3d_basics" => crate::t!("Home 3D Basics").into_owned(),
         "home_civil" => crate::t!("Home Civil").into_owned(),
+        "insert_civil" => crate::t!("Insert Civil").into_owned(),
+        "annotate_civil" => crate::t!("Annotate Civil").into_owned(),
+        "modify_civil" => crate::t!("Modify Civil").into_owned(),
+        "analyze_civil" => crate::t!("Analyze Civil").into_owned(),
+        "output_civil" => crate::t!("Output Civil").into_owned(),
         _ => crate::i18n::ribbon_module_title(id, title),
     }
 }

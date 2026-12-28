@@ -1,8 +1,8 @@
 # Civil
 
-The **Civil** tab holds the tools for land, road and site design: survey points, ground surfaces, road centrelines with their profiles and cross sections, lots, and pipe networks. These objects are kept in the drawing as native design objects, so a DWG file that already has them opens with them, and the ones you make are saved the same way.
+The **Civil** workspace holds the tools for land, road and site design: survey points, ground surfaces, road centrelines with their profiles and cross sections, lots, and pipe networks. These objects are kept in the drawing as native design objects, so a DWG file that already has them opens with them, and the ones you make are saved the same way.
 
-This page explains what the objects are, the usual order of work, and every command on the tab.
+This page explains what the objects are, the usual order of work, and every command. **Home** has the tools that make objects, **Modify** those that change them and **Analyze** the checks and volumes; labels and tables are on **Annotate**, sheets and machine control on **Output**. [Ribbon Reference](Ribbon-Reference#the-civil-workspace) lists them per panel.
 
 ## The objects
 

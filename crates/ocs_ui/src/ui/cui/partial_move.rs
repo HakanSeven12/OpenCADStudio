@@ -134,7 +134,7 @@ fn all_tabs(resolved: &CuiFile, partials: &[CuiFile]) -> Vec<WsRef> {
     let tabs = resolved.ribbon_tabs.iter().map(|t| &t.alias);
     for id in resolved.shipped_tabs.iter().chain(tabs) {
         if owner(partials, id).is_none()
-            && !crate::ui::ribbon::native::is_other_home(id)
+            && !crate::ui::ribbon::native::is_workspace_tab(id)
             && !out.iter().any(|t| same(&t.id, id))
         {
             out.push(WsRef::new(id.clone()));

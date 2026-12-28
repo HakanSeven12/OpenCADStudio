@@ -82,14 +82,13 @@ pub fn tab_module(alias: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// Whether tab `id` (its CUI ID or its module) is the Home tab of a 3D or
-/// the Civil workspaces: only a workspace that lists it shows it.
-pub fn is_other_home(id: &str) -> bool {
+/// Whether tab `id` (its CUI ID or its module) is made for the 3D or the
+/// Civil workspaces, such as their Home tab: only a workspace that lists it
+/// shows it.
+pub fn is_workspace_tab(id: &str) -> bool {
     let module = tab_module(id);
-    matches!(
-        module.as_deref().unwrap_or(id),
-        "home3d" | "home3d_basics" | "home_civil"
-    )
+    let module = module.as_deref().unwrap_or(id);
+    matches!(module, "home3d" | "home3d_basics") || module.ends_with("_civil")
 }
 
 /// The CUI's ID of panel `title` on the tab of `module`: `rpDrawModify`.

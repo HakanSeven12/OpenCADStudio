@@ -1049,7 +1049,7 @@ fn add_newer_entries(out: &mut CuiFile, main: &CuiFile, partials: &[CuiFile]) {
                         let of_ocs = main.ribbon_tab(id).or(main.ribbon_tab(&alias));
                         of_ocs.is_some_and(|tab| !s.iter().any(|r| same_id(&r.id, &tab.alias)))
                     }
-                    None => native::is_other_home(id),
+                    None => native::is_workspace_tab(id),
                 };
                 known.extend(tabs.iter().filter(left_out).cloned());
             }

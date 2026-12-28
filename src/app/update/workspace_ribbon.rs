@@ -137,7 +137,7 @@ impl OpenCADStudio {
                 continue;
             }
             modules.insert(module);
-            if crate::ui::ribbon::native::is_other_home(&tab.alias) {
+            if crate::ui::ribbon::native::is_workspace_tab(&tab.alias) {
                 continue;
             }
             refs.push(WsRef::new(tab.alias.clone()));

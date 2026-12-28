@@ -14,7 +14,7 @@ related: WORKSPACE, WSSAVE, WSSETTINGS, WSAUTOSAVE, RIBBON, MENUBAR, TOOLBAR, TO
 | **Drafting & Annotation** (`R`) | The ribbon with the tabs Home, Insert, Annotate, Parametric, View, Manage and My Tools. |
 | **3D Basics** | The ribbon with a simple Home tab for 3D, and Insert, View, Manage and My Tools. |
 | **3D Modeling** | The ribbon with a full Home tab for 3D, and Model, Surface, Mesh, Parametric, Insert, Annotate, View, Manage and My Tools. |
-| **Civil** | The ribbon with a Home tab for civil work, and Civil, Insert, Annotate, View, Manage and My Tools. |
+| **Civil** | The ribbon with Home, Insert, Annotate and Output tabs for civil work, and Modify, Analyze, View, Manage and My Tools. |
 | **Classic** (`C`) | The menu bar and toolbars: Standard and Styles at the top, with Workspaces, Layers and Properties under them; Draw on the left; Modify and Draw Order on the right. |
 | **3D Modeling Classic** | The toolbars of Classic; Modeling and Solid Editing beside Draw; Surface Creation and Smooth Mesh beside Modify. |
 | **Civil Classic** | The toolbars of Classic, and two more rows at the top: Civil Survey, Points, Surfaces, Parcels and Grading, then Civil Alignments, Profiles, Corridors, Sections and Pipe Networks. |

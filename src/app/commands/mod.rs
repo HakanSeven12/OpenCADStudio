@@ -223,8 +223,8 @@ mod refedit;
 pub(crate) mod sheet_set;
 mod spell;
 pub(crate) use spell::{
-    custom_words, dictionary_languages, misspelled, read_word_file, spelling_suggestions,
-    write_word_file,
+    custom_words, dictionary_languages, misspelled, read_word_file, release_speller,
+    spelling_suggestions, write_word_file,
 };
 mod styleprops;
 pub(in crate::app) mod table_cells;

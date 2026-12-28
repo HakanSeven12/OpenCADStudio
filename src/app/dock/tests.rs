@@ -988,8 +988,8 @@ fn the_tab_bar_scrolls_to_the_drawing_in_front() {
     use iced_test::runtime::user_interface::{Cache, UserInterface};
     use iced_test::Selector;
     let mut app = dock_app();
-    while app.tabs.len() < 40 {
-        app.automation_op(r#"{"op":"new"}"#);
+    for n in app.tabs.len()..40 {
+        app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(n));
     }
     for (k, tab) in app.tabs.iter_mut().enumerate() {
         tab.tab_title = format!("sheet {k}.");

@@ -63,10 +63,9 @@ enum Tok {
     Word,
 }
 
-/// A character `*` takes at an end of the pattern. The marks of a formatting
-/// code end the word, so replacing leaves the codes alone.
+/// A character `*` takes at an end of the pattern.
 fn in_word(c: Option<char>) -> bool {
-    c.is_some_and(|c| !c.is_whitespace() && !matches!(c, '\\' | '{' | '}'))
+    c.is_some_and(|c| !c.is_whitespace())
 }
 
 fn tokens(pattern: &str, wildcards: bool) -> Vec<Tok> {
@@ -196,13 +195,62 @@ pub fn find_ranges(
 
 /// The matches in a string, as byte ranges.
 pub fn str_ranges(text: &str, pattern: &str, o: &MatchOptions) -> Vec<(usize, usize)> {
-    let mut offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
-    offsets.push(text.len());
-    let chars: Vec<Option<char>> = text.chars().map(Some).collect();
+    let cells = text.char_indices().map(|(at, c)| (Some(c), at, at + c.len_utf8()));
+    cell_ranges(&cells.collect::<Vec<_>>(), pattern, o)
+}
+
+/// The matches in a multiline text as stored, as byte ranges. Its formatting
+/// codes never match, so a replacement leaves them alone.
+pub fn formatted_ranges(raw: &str, pattern: &str, o: &MatchOptions) -> Vec<(usize, usize)> {
+    cell_ranges(&formatted_cells(raw), pattern, o)
+}
+
+/// A character (`None` in a formatting code) and the bytes it is stored in.
+type Cell = (Option<char>, usize, usize);
+
+fn cell_ranges(cells: &[Cell], pattern: &str, o: &MatchOptions) -> Vec<(usize, usize)> {
+    let chars: Vec<Option<char>> = cells.iter().map(|c| c.0).collect();
     find_ranges(&chars, pattern, o)
         .into_iter()
-        .map(|(s, e)| (offsets[s], offsets[e]))
+        .map(|(s, e)| (cells[s].1, cells[e - 1].2))
         .collect()
+}
+
+fn formatted_cells(raw: &str) -> Vec<Cell> {
+    let mut out: Vec<Cell> = Vec::new();
+    // The `;` that ends an open stack.
+    let mut stack_end = None;
+    let mut at = 0;
+    while let Some(c) = raw[at..].chars().next() {
+        let rest = &raw[at..];
+        let to_semicolon = rest.find(';').map_or(rest.len(), |n| n + 1);
+        let mut after = rest[c.len_utf8()..].chars();
+        let (shown, len) = match (c, after.next()) {
+            ('{' | '}', _) => (None, 1),
+            (';', _) if stack_end == Some(at) => (None, 1),
+            // An escaped character reads as itself.
+            ('\\', Some(e @ ('\\' | '{' | '}'))) => (Some(e), 2),
+            // A stack's own characters can be searched.
+            ('\\', Some('S')) => {
+                stack_end = Some(at + to_semicolon - 1);
+                (None, 2)
+            }
+            ('\\', Some('U')) if after.next() == Some('+') => (None, 7),
+            ('\\', Some('M')) if after.next() == Some('+') => (None, 8),
+            ('\\', Some('A' | 'C' | 'c' | 'F' | 'f' | 'H' | 'Q' | 'T' | 'W' | 'p')) => {
+                (None, to_semicolon)
+            }
+            ('\\', Some(e)) => (None, 1 + e.len_utf8()),
+            _ => (Some(c), c.len_utf8()),
+        };
+        let mut end = (at + len).min(raw.len());
+        while !raw.is_char_boundary(end) {
+            end += 1;
+        }
+        out.push((shown, at, end));
+        at = end;
+    }
+    out
 }
 
 /// `text` with the given byte ranges (left to right) replaced.
@@ -262,8 +310,20 @@ mod tests {
         assert_eq!(found("old doors", "*"), ["old", "doors"]);
         // Between two parts it takes whatever lies there.
         assert_eq!(found("door 12 open", "door*open"), ["door 12 open"]);
-        // The codes of a formatted text stay out of it.
-        assert_eq!(found("{\\C1;doors\\Pnext}", "door*"), ["doors"]);
+    }
+
+    #[test]
+    fn a_replacement_leaves_formatting_codes_alone() {
+        let swap = |raw: &str, pattern: &str| {
+            let o = MatchOptions { wildcards: true, ..Default::default() };
+            replace_ranges(raw, &formatted_ranges(raw, pattern, &o), "X")
+        };
+        assert_eq!(swap(r"{\C1;doors\Pnext line}", "*oor*"), r"{\C1;X\Pnext line}");
+        assert_eq!(swap(r"{\C1;doors\Pnext line}", "*ext"), r"{\C1;doors\PX line}");
+        assert_eq!(swap(r"{\fArial|b0;area}\H2x; a", "a"), r"{\fArial|b0;XreX}\H2x; X");
+        assert_eq!(swap(r"a\\b \{c\} \U+00B2", "*"), r"X X \U+00B2");
+        assert_eq!(swap(r"\S1/2; door", "2"), r"\S1/X; door");
+        assert_eq!(swap(r"door\", "door*"), r"X");
     }
 
     #[test]

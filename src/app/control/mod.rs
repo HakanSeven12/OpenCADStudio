@@ -1840,7 +1840,8 @@ impl OpenCADStudio {
                     Some(&path),
                 )
                 .map_err(|error| failure("invalid_target", error))?;
-                let losses = super::automation::SaveLosses::of(
+                let losses = super::automation::SaveLosses::at(
+                    Some(&path),
                     &self.tabs[i].scene.session.document,
                     version,
                     is_dxf,
@@ -1913,7 +1914,8 @@ impl OpenCADStudio {
                     None,
                 )
                 .map_err(|error| failure("invalid_target", error))?;
-                let losses = super::automation::SaveLosses::of(
+                let losses = super::automation::SaveLosses::at(
+                    None,
                     &self.tabs[i].scene.session.document,
                     version,
                     is_dxf,

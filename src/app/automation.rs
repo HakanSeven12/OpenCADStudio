@@ -795,6 +795,7 @@ struct Matched<'a> {
 
 /// What a save to one target would lose: unsupported passthrough records and
 /// MTEXT data the DWG/DXF writer cannot store there. Either needs `allow_lossy`.
+/// A converter's format has no such losses: it finds its own while it writes.
 pub(super) struct SaveLosses {
     pub dropped: usize,
     pub records: Vec<crate::io::DroppedRecord>,
@@ -802,7 +803,15 @@ pub(super) struct SaveLosses {
 }
 
 impl SaveLosses {
-    pub fn of(doc: &document::Document, version: document::DxfVersion, is_dxf: bool) -> Self {
+    pub fn at(
+        path: Option<&std::path::Path>,
+        doc: &document::Document,
+        version: document::DxfVersion,
+        is_dxf: bool,
+    ) -> Self {
+        if path.is_some_and(crate::io::is_converted_path) {
+            return Self { dropped: 0, records: Vec::new(), mtext: Vec::new() };
+        }
         let records = crate::io::dropped_on_save(doc, version, is_dxf);
         Self {
             dropped: records.len(),
@@ -1788,7 +1797,7 @@ impl OpenCADStudio {
                     Ok(target) => target,
                     Err(error) => return err(format!("save: {error}")),
                 };
-                let losses = SaveLosses::of(&self.tabs[i].scene.session.document, version, is_dxf);
+                let losses = SaveLosses::at(Some(&path), &self.tabs[i].scene.session.document, version, is_dxf);
                 let dropped = losses.dropped;
                 if !losses.lossless() && req["allow_lossy"].as_bool() != Some(true) {
                     return err(format!("save: {}", losses.refusal()));
@@ -3147,7 +3156,7 @@ impl OpenCADStudio {
             }
         }
 
-        let losses = SaveLosses::of(document, target_version, target_is_dxf);
+        let losses = SaveLosses::at(None, document, target_version, target_is_dxf);
         let dropped = losses.dropped;
         let mut issues = Vec::new();
         if !missing_layers.is_empty() {
@@ -3297,7 +3306,7 @@ impl OpenCADStudio {
                 "error":"pre-save structural audit failed","audit":audit,
             }));
         }
-        let losses = SaveLosses::of(document, version, is_dxf);
+        let losses = SaveLosses::at(Some(&path), document, version, is_dxf);
         let dropped = losses.dropped;
         if !losses.lossless() && req["allow_lossy"].as_bool() != Some(true) {
             return Err(json!({
@@ -9185,6 +9194,19 @@ mod mtext_loss_tests {
         );
         assert_eq!(dxf["ok"], true, "{dxf}");
         assert_eq!(dxf["mtext_losses"], json!([]));
+        // So does IFCX, whatever the version of the drawing.
+        let path = dir.join("new.ifcx");
+        let ifcx = app.automation_op(
+            &json!({"op": "save", "path": path, "target_version": "2004"}).to_string(),
+        );
+        assert_eq!(ifcx["ok"], true, "{ifcx}");
+        assert_eq!(ifcx["mtext_losses"], json!([]));
+        let written = crate::io::load_file(&path).unwrap();
+        let columns = written.entities().find_map(|entity| match entity {
+            EntityType::MText(text) => Some(text.column_data.column_count),
+            _ => None,
+        });
+        assert_eq!(columns, Some(2));
         std::fs::remove_dir_all(&dir).ok();
     }
 

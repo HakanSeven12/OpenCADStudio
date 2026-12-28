@@ -1874,6 +1874,11 @@ pub fn dropped_on_save_count(
     dropped_on_save(doc, target_version, is_dxf).len()
 }
 
+/// Whether a converter writes `path`, not the DWG or DXF writer.
+pub fn is_converted_path(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ocs_save::external_format(ext).is_some())
+}
+
 /// A record a save leaves out: its type, as its class names it, and its handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DroppedRecord {

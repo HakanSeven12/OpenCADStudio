@@ -419,8 +419,8 @@ impl OpenCADStudio {
         self.save_tab_unattended(i, path, version, set_current_path)
     }
 
-    /// A synchronous save with nobody to ask first: when the DXF it writes
-    /// cannot hold everything, the command line says what is not in it.
+    /// A synchronous save with nobody to ask first: when the DWG or DXF it
+    /// writes cannot hold everything, the command line says what is not in it.
     #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn save_tab_unattended(
         &mut self,
@@ -430,6 +430,7 @@ impl OpenCADStudio {
         set_current_path: bool,
     ) -> Result<(), crate::io::SaveFailure> {
         let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
+        let is_converted = crate::io::is_converted_path(&path);
         let name = path.display().to_string();
         // Before the save, which uses up the options that ask for R12.
         let templates_lost = is_dxf
@@ -444,6 +445,9 @@ impl OpenCADStudio {
         if let Some(loss) = templates_lost {
             self.command_line
                 .push_error(&format!("{name} would lose {loss}"));
+        }
+        if is_converted {
+            return Ok(());
         }
         let document = &self.tabs[i].scene.session.document;
         let dropped = crate::io::dropped_on_save(document, version, is_dxf);

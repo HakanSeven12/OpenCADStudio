@@ -33,6 +33,8 @@ macro_rules! draw_order_shader {
 mod analytic_slots;
 #[cfg(test)]
 mod arena_prewarm_tests;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod warm;
 #[cfg(test)]
 mod backdrop_tests;
 #[cfg(test)]
@@ -8929,6 +8931,8 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
         install_gpu_error_handler(device);
         init_msaa_samples(device);
         record_gpu_adapter(device);
+        #[cfg(not(target_arch = "wasm32"))]
+        warm::take(device);
         Self {
             block_geometry: Default::default(),
             previous_overlay: Default::default(),
@@ -9022,6 +9026,24 @@ struct SharedGpuObjects {
     render_pipelines: rustc_hash::FxHashMap<u64, wgpu::RenderPipeline>,
 }
 
+impl SharedGpuObjects {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn add(&mut self, other: Self) {
+        self.shaders.extend(other.shaders);
+        self.bind_group_layouts.extend(other.bind_group_layouts);
+        self.pipeline_layouts.extend(other.pipeline_layouts);
+        self.render_pipelines.extend(other.render_pipelines);
+    }
+}
+
+// Per thread: GPU objects are made on the render thread, and on the web a
+// device cannot cross threads at all. What `warm` builds ahead on a worker is
+// moved here.
+thread_local! {
+    static SHARED_GPU_OBJECTS: std::cell::RefCell<Option<(wgpu::Device, SharedGpuObjects)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 fn with_shared_gpu_objects<T>(
     device: &wgpu::Device,
     key: &dyn std::fmt::Debug,
@@ -9038,12 +9060,6 @@ where
     if *DISABLED.get_or_init(|| std::env::var_os("OCS_NO_SHARED_GPU").is_some()) {
         return create();
     }
-    // Per thread: GPU objects are made on the render thread, and on the web
-    // a device cannot cross threads at all.
-    thread_local! {
-        static OBJECTS: std::cell::RefCell<Option<(wgpu::Device, SharedGpuObjects)>> =
-            const { std::cell::RefCell::new(None) };
-    }
     let mut hasher = rustc_hash::FxHasher::default();
     {
         use std::fmt::Write;
@@ -9057,7 +9073,7 @@ where
         let _ = write!(Feed(&mut hasher), "{key:?}");
     }
     let hash = hasher.finish();
-    let cached = OBJECTS.with_borrow_mut(|objects| {
+    let cached = SHARED_GPU_OBJECTS.with_borrow_mut(|objects| {
         if objects.as_ref().is_none_or(|(owner, _)| owner != device) {
             *objects = Some((device.clone(), SharedGpuObjects::default()));
         }
@@ -9068,7 +9084,7 @@ where
     }
     // Created outside the borrow: creating an object may build another.
     let object = create();
-    OBJECTS.with_borrow_mut(|objects| {
+    SHARED_GPU_OBJECTS.with_borrow_mut(|objects| {
         if let Some((_, shared)) = objects.as_mut() {
             pick(shared).insert(hash, object.clone());
         }

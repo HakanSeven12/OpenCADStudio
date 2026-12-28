@@ -2340,8 +2340,9 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its
-/// automatic surface (or in a group record with automatic surface
-/// creation on); [`TESSELLATION`] without one.
+/// automatic surface (or in a group record, unless its automatic surface
+/// creation is off: a record's surface is cut by the record's angle,
+/// measured); [`TESSELLATION`] without one.
 pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
     document
         .entities()
@@ -2352,7 +2353,7 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
             }
             _ => None,
         })
-        .or_else(|| group_settings(document, group).filter(|s| s.automatic_surface == Some(true)).map(|s| (s.spacing, s.angle)))
+        .or_else(|| group_settings(document, group).filter(|s| s.automatic_surface != Some(false)).map(|s| (s.spacing, s.angle)))
         .unwrap_or(TESSELLATION)
 }
 

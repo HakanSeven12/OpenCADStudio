@@ -15492,6 +15492,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Katmanı gizle
+    .unload-reference = Referansı bellekten kaldır
+    .confirm-unload = “{ $xref }” referansı bellekten kaldırılsın mı?
     .pick-prompt = Bir dış referanstaki nesneyi seçin
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (iç içe)

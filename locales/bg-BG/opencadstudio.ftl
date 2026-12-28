@@ -15580,6 +15580,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Скрий слоя
+    .unload-reference = Разтовари препратката
+    .confirm-unload = Да се разтовари ли препратката „{ $xref }“?
     .pick-prompt = Изберете обект във външна препратка
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (вложена)

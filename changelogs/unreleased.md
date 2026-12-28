@@ -29,6 +29,10 @@
 - **Plugins without a window:** a session started with `--headless-session` answers a plugin at once. It looked ten times a second (#6151).
 - **Draw order:** a label under a line of the same command keeps its edge. It lost a few pixels until `REGEN` (#6151).
 
+## External References
+
+- After `XLA` or `XLAYER` reports the reference and layer under the cursor, **Hide layer** turns off just that reference layer. **Unload reference** asks for confirmation before unloading the named reference. Enter keeps the drawing as it was. Undo restores either change.
+
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).

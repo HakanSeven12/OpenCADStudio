@@ -15545,6 +15545,9 @@ bparameter-type =
     .visibility = 可见性
 
 xlayer =
+    .hide-layer = 隐藏图层
+    .unload-reference = 卸载参照
+    .confirm-unload = 是否卸载参照“{ $xref }”？
     .pick-prompt = 选择外部参照中的对象
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (嵌套)

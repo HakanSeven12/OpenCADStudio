@@ -15571,6 +15571,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = ເຊື່ອງຊັ້ນ
+    .unload-reference = ເອົາໄຟລ໌ອ້າງອີງອອກຈາກໜ່ວຍຄວາມຈຳ
+    .confirm-unload = ເອົາໄຟລ໌ອ້າງອີງ “{ $xref }” ອອກຈາກໜ່ວຍຄວາມຈຳບໍ?
     .pick-prompt = ເລືອກວັດຖຸໃນການອ້າງອີງພາຍນອກ
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (ຊ້ອນກັນ)

@@ -15580,6 +15580,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Απόκρυψη επιπέδου
+    .unload-reference = Αποφόρτωση αναφοράς
+    .confirm-unload = Να αποφορτωθεί η αναφορά «{ $xref }»;
     .pick-prompt = Επιλέξτε ένα αντικείμενο σε εξωτερική αναφορά
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (ένθετη)

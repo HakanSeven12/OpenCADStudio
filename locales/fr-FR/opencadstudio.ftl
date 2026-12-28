@@ -15580,6 +15580,9 @@ bparameter-type =
     .visibility = Visibilité
 
 xlayer =
+    .hide-layer = Masquer le calque
+    .unload-reference = Décharger la référence
+    .confirm-unload = Décharger la référence « { $xref } » ?
     .pick-prompt = Sélectionnez un objet dans une référence externe
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (imbriquée)

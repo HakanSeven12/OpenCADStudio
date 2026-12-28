@@ -15577,6 +15577,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Piilota taso
+    .unload-reference = Poista viite muistista
+    .confirm-unload = Poistetaanko viite ”{ $xref }” muistista?
     .pick-prompt = Valitse objekti ulkoisesta viitteestä
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (sisäkkäinen)

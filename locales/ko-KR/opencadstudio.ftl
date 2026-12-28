@@ -15569,6 +15569,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = 도면층 숨기기
+    .unload-reference = 참조 언로드
+    .confirm-unload = ‘{ $xref }’ 참조를 언로드하시겠습니까?
     .pick-prompt = 외부 참조에서 객체 선택
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (내포됨)

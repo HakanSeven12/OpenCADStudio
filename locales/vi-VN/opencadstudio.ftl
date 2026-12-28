@@ -15577,6 +15577,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Ẩn lớp
+    .unload-reference = Dỡ tham chiếu
+    .confirm-unload = Dỡ tham chiếu “{ $xref }” khỏi bộ nhớ?
     .pick-prompt = Chọn một đối tượng trong tham chiếu ngoài
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (lồng nhau)

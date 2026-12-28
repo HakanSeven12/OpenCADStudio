@@ -15587,6 +15587,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Skrýt hladinu
+    .unload-reference = Uvolnit referenci
+    .confirm-unload = Uvolnit referenci „{ $xref }“ z paměti?
     .pick-prompt = Vyberte objekt v externí referenci
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (vnořená)

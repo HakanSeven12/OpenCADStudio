@@ -384,6 +384,9 @@ pub enum DocumentEdit {
         definition: document::Handle,
         location: glam::DVec3,
     },
+    /// Finish XLA with the layer or reference resolved at the pick.
+    HideXrefLayer(String),
+    UnloadReference(crate::io::xref_model::UnloadKey),
     /// Turn a layer off (or back on) and keep the command for its next pick.
     SetLayerOn {
         layer: String,

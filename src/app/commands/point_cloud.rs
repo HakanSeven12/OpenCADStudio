@@ -1024,5 +1024,8 @@ mod cloud_hide_tests;
 #[path = "cloud_adjust_tests.rs"]
 mod cloud_adjust_tests;
 #[cfg(test)]
+#[path = "cloud_compare_tests.rs"]
+mod cloud_compare_tests;
+#[cfg(test)]
 #[path = "cloud_align_tests.rs"]
 mod cloud_align_tests;

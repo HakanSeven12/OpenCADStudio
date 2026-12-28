@@ -7,6 +7,7 @@ pub use crate::entities::point_cloud::register_source;
 
 pub mod classes;
 pub mod las;
+pub mod measured;
 mod rcp;
 mod rcs;
 
@@ -519,6 +520,7 @@ pub fn unit(path: &Path) -> i16 {
 /// gives the files that its open drawings refer to.
 pub fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     held_clouds().retain(|path, _| keep(path));
+    measured::release_unreferenced(keep);
 }
 
 /// Whether `path` is a LAS file, which holds its points at the coordinates of
@@ -846,6 +848,7 @@ struct Painter<'a> {
     cloud: &'a CloudPoints,
     style: &'a Stylization,
     found: Option<&'a classes::Classes>,
+    measured: Option<&'a measured::Colours>,
     object_color: [u8; 3],
     axes: [Vector3; 3],
     /// The elevations an elevation ramp runs over, and whether they are a
@@ -884,6 +887,9 @@ impl Painter<'_> {
     /// its colour scheme hides.
     fn color(&self, i: usize, z: f64) -> Option<[u8; 3]> {
         let cloud = self.cloud;
+        if let Some(by) = self.measured {
+            return Some(by.palette[usize::from(by.values[i])]);
+        }
         Some(match self.style {
             Stylization::Object(c) => *c,
             Stylization::Normal => match cloud.normals.get(i) {
@@ -986,6 +992,7 @@ pub fn placed(
         .max(1) as usize;
     let style = Stylization::of(document, data, object_color, found.as_ref().map(|f| f.generation));
     let (origin, axes) = frame_of(data, transform);
+    let measured = measured::colours_of(&source, measured::Lie::of(&origin, &axes), cloud.positions.len(), data.stylization_type);
     let crops = crops_of(data);
     let world = |p: &[f64; 3]| origin + axes[0] * p[0] + axes[1] * p[1] + axes[2] * p[2];
     let kept = |i: usize, p: &[f64; 3]| {
@@ -1055,6 +1062,7 @@ pub fn placed(
         in_view.hash(&mut h);
     }
     style.hash(&mut h);
+    measured.as_ref().map(|c| c.generation).hash(&mut h);
     skipped.hash(&mut h);
     let key = h.finish();
 
@@ -1072,6 +1080,7 @@ pub fn placed(
         cloud: &cloud,
         style: &style,
         found: found.as_ref(),
+        measured: measured.as_ref(),
         object_color,
         axes,
         low,
@@ -1147,6 +1156,7 @@ pub struct CloudView {
     crops: Vec<PointCloudExCrop>,
     hidden: Vec<String>,
     style: Stylization,
+    stylization: i16,
     object_color: [u8; 3],
     fixed: Option<(f64, f64)>,
 }
@@ -1174,6 +1184,7 @@ impl CloudView {
             // By class wherever the classes are found when the points are
             // read; scan colours without them, as the drawing does.
             style: Stylization::of(document, data, object_color, Some(0)),
+            stylization: data.stylization_type,
             object_color,
             fixed: data
                 .elevation_apply_to_fixed_range
@@ -1200,6 +1211,7 @@ impl CloudView {
             crops: Vec::new(),
             hidden: Vec::new(),
             style: Stylization::Scan,
+            stylization: 1,
             object_color: [255; 3],
             fixed: None,
         }
@@ -1209,6 +1221,21 @@ impl CloudView {
     pub fn world(&self, p: &[f64; 3]) -> [f64; 3] {
         let w = self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
         [w.x, w.y, w.z]
+    }
+
+    /// Where the cloud lies: what was found for its points holds there.
+    pub fn lie(&self) -> measured::Lie {
+        measured::Lie::of(&self.origin, &self.axes)
+    }
+
+    /// How the drawing colours the cloud.
+    pub fn stylization(&self) -> i16 {
+        self.stylization
+    }
+
+    /// The points of `cloud` one by one, by their place in it.
+    pub fn shown<'a>(&'a self, cloud: &'a CloudPoints) -> Shown<'a> {
+        Shown { view: self, cloud, skipped: skipped_of(cloud, &self.hidden) }
     }
 
     /// Every point of `cloud` the drawing shows, none thinned out, that
@@ -1226,6 +1253,7 @@ impl CloudView {
         use crate::par::prelude::*;
         use std::sync::atomic::Ordering;
         let found = classes::of(&self.source, cloud);
+        let measured = measured::colours_of(&self.source, self.lie(), cloud.positions.len(), self.stylization);
         let skipped = skipped_of(cloud, &self.hidden);
         let world = |p: &[f64; 3]| self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
         let ramp_by_elevation = matches!(self.style, Stylization::Ramp { intensity: false, .. });
@@ -1244,6 +1272,7 @@ impl CloudView {
             cloud,
             style: &self.style,
             found: found.as_ref(),
+            measured: measured.as_ref(),
             object_color: self.object_color,
             axes: self.axes,
             low,
@@ -1296,6 +1325,23 @@ impl CloudView {
             return None;
         }
         Some(runs?.into_iter().flatten().collect())
+    }
+}
+
+/// The points of a cloud where they are placed, by their place in the file.
+pub struct Shown<'a> {
+    view: &'a CloudView,
+    cloud: &'a CloudPoints,
+    skipped: Vec<std::ops::Range<usize>>,
+}
+
+impl Shown<'_> {
+    /// Point `i` in the drawing; none for one that a crop or a hidden scan
+    /// leaves out.
+    pub fn at(&self, i: usize) -> Option<[f64; 3]> {
+        let p = &self.cloud.positions[i];
+        let kept = !self.skipped.iter().any(|r| r.contains(&i)) && self.view.crops.iter().all(|crop| keeps(crop, p));
+        kept.then(|| self.view.world(p))
     }
 }
 
@@ -2010,6 +2056,46 @@ mod tests {
             cost
         };
         assert_eq!(cost(2), cost(1) + 1000);
+    }
+
+    #[test]
+    fn what_was_measured_colours_a_cloud_only_where_it_lies() {
+        let points: Vec<[f64; 3]> = (0..4).map(|k| [f64::from(k), 0.0, 0.0]).collect();
+        let path = test_scan_file_of("measured", &points);
+        let cloud = load(&path).expect("read");
+        let axes = [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)];
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let of = |view: &CloudView, cloud: &CloudPoints| -> Vec<[u8; 3]> {
+            view.points(cloud, |_, _| true, Some, &stop).expect("points").into_iter().map(|(_, c)| c).collect()
+        };
+        let colours = |view: &CloudView| of(view, &cloud);
+        let mut view = CloudView::test_placed("a", &path, Vector3::new(500_000.0, 6_900_000.0, 0.0), axes);
+        let own = colours(&view);
+        let (red, blue) = ([200, 0, 0], [0, 0, 200]);
+        assert!(measured::set_colours(&path, view.lie(), vec![0, 1, 1, 0], vec![red, blue], 1));
+        assert_eq!(colours(&view), [red, blue, blue, red]);
+        // moved, or coloured another way in the drawing: not these
+        let moved = CloudView::test_placed("a", &path, Vector3::new(500_000.0, 6_900_000.0, 0.001), axes);
+        assert_eq!(colours(&moved), own);
+        view.stylization = 2;
+        assert_eq!(colours(&view), own);
+        // a file with other points
+        assert!(measured::colours_of(&path, view.lie(), 5, 1).is_none());
+        assert!(measured::colours_of(&path, view.lie(), 4, 1).is_none());
+        // points one by one, by their place, and one the crop leaves out
+        view.crops = vec![PointCloudExCrop {
+            crop_type: 1,
+            inside: true,
+            inverted: false,
+            plane: Vector3::new(0.0, 0.0, 0.0),
+            x_direction: axes[0],
+            y_direction: axes[1],
+            points: vec![Vector3::new(0.5, -1.0, 0.0), Vector3::new(9.0, -1.0, 0.0), Vector3::new(9.0, 1.0, 0.0), Vector3::new(0.5, 1.0, 0.0)],
+        }];
+        let shown = view.shown(&cloud);
+        assert!(shown.at(0).is_none());
+        assert!((shown.at(1).expect("shown")[0] - 500_001.0).abs() < 1e-6);
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]

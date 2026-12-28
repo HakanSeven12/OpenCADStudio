@@ -1,0 +1,337 @@
+//! What the user types and chooses. Nothing is decided out of sight: a number
+//! that has no usual value starts empty and is asked for, and the others are
+//! shown with the value they start with.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use document::xdata::XDataValue;
+use document::{Document, Handle};
+pub use ocs_cloud_align::compare::Way;
+use ocs_cloud_align::compare::CompareOptions;
+
+use super::APP;
+use crate::modules::civil::cutfill_map::{Request, Scheme};
+
+/// A field the user types in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The greatest distance.
+    Most,
+    ToleranceAbove,
+    ToleranceBelow,
+    LimitsAbove,
+    LimitsBelow,
+    Step,
+    Decimals,
+    TextHeight,
+}
+
+impl Field {
+    pub const ALL: [Field; 8] = [
+        Field::Most,
+        Field::ToleranceAbove,
+        Field::ToleranceBelow,
+        Field::LimitsAbove,
+        Field::LimitsBelow,
+        Field::Step,
+        Field::Decimals,
+        Field::TextHeight,
+    ];
+
+    /// The name in the drawing.
+    fn key(self) -> &'static str {
+        match self {
+            Field::Most => "MOST",
+            Field::ToleranceAbove => "TOLABOVE",
+            Field::ToleranceBelow => "TOLBELOW",
+            Field::LimitsAbove => "LIMITSABOVE",
+            Field::LimitsBelow => "LIMITSBELOW",
+            Field::Step => "STEP",
+            Field::Decimals => "DECIMALS",
+            Field::TextHeight => "HEIGHT",
+        }
+    }
+
+    /// Typed as a distance in the unit the distances are shown in, as the
+    /// cut/fill map has it. The other lengths are metres.
+    pub fn in_shown_unit(self) -> bool {
+        matches!(self, Field::ToleranceAbove | Field::ToleranceBelow | Field::LimitsAbove | Field::LimitsBelow | Field::Step)
+    }
+
+    /// Changes how the distances are shown, not what they are.
+    pub fn of_colours(self) -> bool {
+        self.in_shown_unit() || matches!(self, Field::Decimals | Field::TextHeight)
+    }
+}
+
+/// What does not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// A number is asked for here.
+    Missing(Field),
+    /// Not a number this field can have.
+    Number(Field),
+    /// A limit inside its side's tolerance.
+    Limits(Field),
+    /// More limits than colours can be told apart.
+    TooMany(Field),
+    /// A step so small that it gives too many colours.
+    SmallStep,
+}
+
+/// The most limits on one side: those of the cut/fill map.
+const MOST_LIMITS: usize = 30;
+
+/// The tallest text of the legend, in drawing units.
+const MOST_HEIGHT: f64 = 1e6;
+
+/// Everything typed and chosen, as typed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typed {
+    pub way: Way,
+    pub scheme: Scheme,
+    /// Red and blue the other way round.
+    pub swap: bool,
+    pub millimetres: bool,
+    /// The classes compared; none chosen: all of them.
+    pub classes: Option<BTreeSet<u8>>,
+    /// The user's names of classes.
+    pub names: BTreeMap<u8, String>,
+    fields: [String; Field::ALL.len()],
+}
+
+impl Default for Typed {
+    fn default() -> Self {
+        Self {
+            way: Way::Square,
+            scheme: Scheme::RedBlue,
+            swap: false,
+            millimetres: true,
+            classes: None,
+            names: BTreeMap::new(),
+            fields: Default::default(),
+        }
+    }
+}
+
+pub(super) const WAYS: [(Way, &str); 2] = [(Way::Square, "SQUARE"), (Way::Height, "HEIGHT")];
+
+/// The usual name of a LAS class.
+pub fn usual_name(class: u8) -> Option<&'static str> {
+    Some(match class {
+        0 => "never classified",
+        1 => "not classified",
+        2 => "ground",
+        3 => "low vegetation",
+        4 => "medium vegetation",
+        5 => "high vegetation",
+        6 => "building",
+        7 => "low noise",
+        9 => "water",
+        10 => "rail",
+        11 => "road surface",
+        17 => "bridge deck",
+        18 => "high noise",
+        _ => return None,
+    })
+}
+
+/// The number of a class with its name: the user's, else the usual one.
+pub fn class_text(class: u8, names: &BTreeMap<u8, String>) -> String {
+    let name = names.get(&class).map(String::as_str).or(usual_name(class));
+    name.map_or_else(|| class.to_string(), |name| format!("{class} {name}"))
+}
+
+/// The most letters of a class's name: 192 names fit on a cloud.
+const LONGEST_NAME: usize = 40;
+
+pub(super) fn parts(text: &str) -> impl Iterator<Item = &str> {
+    text.split([',', ' ', ';']).filter(|p| !p.is_empty())
+}
+
+/// The numbers of `text` times `factor`; text that is not numbers stays.
+pub(super) fn scaled(text: &str, factor: f64) -> String {
+    let numbers: Option<Vec<String>> = parts(text)
+        .map(|p| p.parse::<f64>().ok().map(|v| format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor).to_string()))
+        .collect();
+    numbers.map_or_else(|| text.to_string(), |n| n.join(", "))
+}
+
+impl Typed {
+    pub fn get(&self, field: Field) -> &str {
+        &self.fields[field as usize]
+    }
+
+    pub fn set(&mut self, field: Field, value: String) {
+        self.fields[field as usize] = value;
+    }
+
+    /// Takes a class in or leaves it out; `present` are those the cloud has.
+    /// With all of them in, a class that comes later is in too.
+    pub fn tick(&mut self, class: u8, present: &[u8]) {
+        let mut only = self.classes.take().unwrap_or_else(|| present.iter().copied().collect());
+        if !only.remove(&class) {
+            only.insert(class);
+        }
+        self.classes = (!present.iter().all(|c| only.contains(c))).then_some(only);
+    }
+
+    /// Names a class; an empty name takes it away.
+    pub fn name(&mut self, class: u8, name: &str) {
+        let name: String = name.chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
+        if name.trim().is_empty() {
+            self.names.remove(&class);
+        } else {
+            self.names.insert(class, name);
+        }
+    }
+
+    /// Changes the unit the distances are shown in; what is typed stays the
+    /// same length.
+    pub fn show_in(&mut self, millimetres: bool) {
+        if self.millimetres == millimetres {
+            return;
+        }
+        self.millimetres = millimetres;
+        let factor = if millimetres { 1000.0 } else { 0.001 };
+        for field in Field::ALL.into_iter().filter(|f| f.in_shown_unit()) {
+            self.set(field, scaled(self.get(field), factor));
+        }
+    }
+
+    fn number(&self, field: Field) -> Result<Option<f64>, Wrong> {
+        let text = self.get(field).trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        text.parse::<f64>().ok().filter(|v| v.is_finite()).map(Some).ok_or(Wrong::Number(field))
+    }
+
+    /// A number above zero, and not above `most`.
+    fn positive(&self, field: Field, most: f64) -> Result<Option<f64>, Wrong> {
+        match self.number(field)? {
+            Some(v) if v <= 0.0 || v > most => Err(Wrong::Number(field)),
+            v => Ok(v),
+        }
+    }
+
+    fn asked(&self, field: Field, most: f64) -> Result<f64, Wrong> {
+        self.positive(field, most)?.ok_or(Wrong::Missing(field))
+    }
+
+    /// How the distances are measured, in metres.
+    pub fn measuring(&self) -> Result<CompareOptions, Wrong> {
+        Ok(CompareOptions { way: self.way, most: self.asked(Field::Most, f64::MAX)? })
+    }
+
+    fn limits(&self, field: Field, tolerance: f64, metres: f64) -> Result<Vec<f64>, Wrong> {
+        let numbers: Option<Vec<f64>> = parts(self.get(field)).map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite() && *v != 0.0)).collect();
+        // a sign says which side, and the field says that already
+        let mut limits: Vec<f64> = numbers.ok_or(Wrong::Number(field))?.into_iter().map(|v| v.abs() * metres).collect();
+        limits.sort_by(f64::total_cmp);
+        limits.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        // a limit on the tolerance is the edge of that band already
+        limits.retain(|l| (l - tolerance).abs() > 1e-9);
+        if limits.iter().any(|l| *l < tolerance) {
+            return Err(Wrong::Limits(field));
+        }
+        if limits.len() > MOST_LIMITS {
+            return Err(Wrong::TooMany(field));
+        }
+        Ok(limits)
+    }
+
+    /// The colours as the cut/fill map takes them, in metres. Its difference is
+    /// the design less the cloud: cut is where the cloud is above the design.
+    pub fn colours(&self) -> Result<Request, Wrong> {
+        let metres = if self.millimetres { 0.001 } else { 1.0 };
+        let tolerance = |field: Field| match self.number(field)? {
+            Some(v) if v < 0.0 => Err(Wrong::Number(field)),
+            v => Ok(v.unwrap_or(0.0) * metres),
+        };
+        let (above, below) = (tolerance(Field::ToleranceAbove)?, tolerance(Field::ToleranceBelow)?);
+        let decimals = match self.number(Field::Decimals)? {
+            Some(v) if v.fract() != 0.0 || !(0.0..=6.0).contains(&v) => return Err(Wrong::Number(Field::Decimals)),
+            v => v.map(|v| v as usize),
+        };
+        Ok(Request {
+            tolerance_down: above,
+            tolerance_up: below,
+            cut_limits: self.limits(Field::LimitsAbove, above, metres)?,
+            fill_limits: self.limits(Field::LimitsBelow, below, metres)?,
+            step: self.positive(Field::Step, f64::MAX)?.map(|v| v * metres),
+            colors: self.scheme,
+            red_high: self.swap,
+            millimetres: self.millimetres,
+            decimals,
+            plus: true,
+            ..Request::default()
+        })
+    }
+
+    /// The height of the legend's text, in drawing units.
+    pub fn text_height(&self) -> Result<f64, Wrong> {
+        self.asked(Field::TextHeight, MOST_HEIGHT)
+    }
+
+    /// Keeps the settings on a cloud, after its handle and that of the surface.
+    pub fn write(&self, surface: Handle, document: &mut Document, cloud: Handle) {
+        let way = WAYS.iter().find(|(way, _)| *way == self.way).map_or("", |(_, key)| key);
+        let on = |on: bool| if on { "1" } else { "0" }.to_string();
+        let mut lines = vec![
+            format!("WAY={way}"),
+            format!("COLORS={}", self.scheme.keyword()),
+            format!("SWAP={}", on(self.swap)),
+            format!("MM={}", on(self.millimetres)),
+        ];
+        lines.extend(Field::ALL.iter().map(|f| format!("{}={}", f.key(), self.get(*f))));
+        // a line for each, as a string holds no more than 255 bytes
+        if let Some(only) = &self.classes {
+            lines.push("ONLY=".to_string());
+            lines.extend(only.iter().map(|c| format!("CLASS={c}")));
+        }
+        lines.extend(self.names.iter().map(|(c, name)| format!("NAME{c}={name}")));
+        // a string of XDATA holds 255 bytes
+        let fits = |mut s: String| {
+            while s.len() > 255 {
+                s.pop();
+            }
+            XDataValue::String(s)
+        };
+        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some([cloud, surface].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(fits)).collect()));
+    }
+
+    /// The settings a cloud keeps, and the handle of the surface.
+    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, Handle)> {
+        let record = document.get_entity(cloud)?.common().extended_data.get_record(APP)?;
+        let handles = record.values.iter().filter_map(|v| if let XDataValue::Handle(h) = v { Some(*h) } else { None });
+        let surface = handles.skip(1).next()?;
+        let lines = record.values.iter().filter_map(|v| match v {
+            XDataValue::String(s) => Some(s.as_str()),
+            _ => None,
+        });
+        let mut typed = Typed::default();
+        for (key, value) in lines.filter_map(|l| l.split_once('=')) {
+            match key {
+                "WAY" => typed.way = WAYS.iter().find(|(_, k)| *k == value).map_or(typed.way, |(way, _)| *way),
+                "COLORS" => typed.scheme = Scheme::ALL.into_iter().find(|s| s.keyword() == value).unwrap_or_default(),
+                "SWAP" => typed.swap = value == "1",
+                "MM" => typed.millimetres = value == "1",
+                "ONLY" => typed.classes = Some(BTreeSet::new()),
+                "CLASS" => {
+                    if let (Some(only), Ok(class)) = (&mut typed.classes, value.parse()) {
+                        only.insert(class);
+                    }
+                }
+                _ => {
+                    if let Some(class) = key.strip_prefix("NAME").and_then(|c| c.parse().ok()) {
+                        typed.name(class, value);
+                    } else if let Some(field) = Field::ALL.into_iter().find(|f| f.key() == key) {
+                        typed.set(field, value.to_string());
+                    }
+                }
+            }
+        }
+        Some((typed, surface))
+    }
+}

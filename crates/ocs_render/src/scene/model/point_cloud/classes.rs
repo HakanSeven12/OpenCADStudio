@@ -86,8 +86,16 @@ pub fn clear(path: &Path) {
     store().remove(path);
 }
 
-/// The colour a class is shown in: the usual colours of the LAS classes, a
-/// grey for a class without its own colour.
+/// Tells one set found for the cloud of `path` from another; none while it
+/// shows the classes of its file.
+pub fn found_generation(path: &Path) -> Option<u64> {
+    let stamp = modified(path)?;
+    store().get(path).filter(|(at, _)| *at == stamp).map(|(_, classes)| classes.generation)
+}
+
+/// The colour a class is shown in: the usual colours of the LAS classes, one
+/// of its own for each class that LAS leaves to the user (64 and up), and a
+/// grey for the others.
 pub fn color(class: u8) -> [u8; 3] {
     match class {
         0 | 1 => [200, 200, 200],
@@ -100,8 +108,21 @@ pub fn color(class: u8) -> [u8; 3] {
         9 => [40, 110, 230],
         17 => [255, 200, 0],
         18 => [140, 0, 140],
+        64.. => own_color(class),
         _ => [120, 120, 120],
     }
+}
+
+/// A turn by the golden share of the colour circle for each class: neighbours
+/// are far apart, and none comes twice. The greens are left to the plants.
+fn own_color(class: u8) -> [u8; 3] {
+    let hue = (160.0 + f64::from(class - 64) * 106.95 % 280.0) / 60.0;
+    // three depths, for the classes whose hues come close
+    let value = [235.0, 185.0, 140.0][usize::from(class - 64) / 64];
+    [5.0, 3.0, 1.0].map(|n: f64| {
+        let k = (n + hue) % 6.0;
+        (value * (1.0 - 0.75 * k.min(4.0 - k).clamp(0.0, 1.0))).round() as u8
+    })
 }
 
 #[cfg(test)]
@@ -152,5 +173,11 @@ mod tests {
         assert_ne!(color(2), color(5));
         assert_ne!(color(2), color(1));
         assert_eq!(color(42), color(43));
+        // the user's own classes can be told apart
+        let own: std::collections::HashSet<[u8; 3]> = (64..=255).map(color).collect();
+        assert_eq!(own.len(), 192);
+        let apart = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+        assert!((64..=255).map(color).all(|[r, g, b]| g <= r.max(b) || g - r.max(b) < 60), "no green of plants");
+        assert!((64..255).all(|c| apart(color(c), color(c + 1)) > 80));
     }
 }

@@ -145,6 +145,7 @@ impl OpenCADStudio {
             Message::QuickProfile(message) => self.on_quick_profile(message),
             Message::CloudAlign(message) => self.on_cloud_align(message),
             Message::CloudAdjust(message) => self.on_cloud_adjust(message),
+            Message::CloudCompare(message) => self.on_cloud_compare(message),
             Message::SurfaceExplorer(message) => self.on_surface_explorer(message),
             Message::NamedSelections(message) => self.on_named_selections(message),
             Message::Keynotes(message) => self.on_keynotes(message),

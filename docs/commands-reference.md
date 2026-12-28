@@ -587,6 +587,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `PCEXTRACTEDGE` | — | Point cloud: extracts an edge. † |
 | `PCEXTRACTSECTION` | — | Point cloud: extracts a section. † |
 | `POINTCLOUDADJUST` | — | Adjusts all placed point clouds together, cloud to cloud, so that a loop of scans closes, with a report. |
+| `POINTCLOUDCOMPARE` | — | Colours a placed point cloud by its distance from a surface, with a legend and a report. |
 | `POINTCLOUDALIGN` | — | Fits a point cloud onto clouds that are placed already, in a window with three views. |
 | `POINTCLOUDATTACH` | — | Attaches a point cloud. † |
 | `POINTCLOUDCOLORMAP` | — | Point cloud: colour mapping. † |

@@ -758,6 +758,7 @@ impl OpenCADStudio {
                     PanelId::QuickProfile => self.palettes.quick_profile.show = true,
                     PanelId::CloudAlign => task = self.dispatch_command("POINTCLOUDALIGN"),
                     PanelId::CloudAdjust => task = self.dispatch_command("POINTCLOUDADJUST"),
+                    PanelId::CloudCompare => task = self.dispatch_command("POINTCLOUDCOMPARE"),
                     PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
@@ -884,6 +885,7 @@ impl OpenCADStudio {
             PanelId::QuickProfile => self.quick_profile_closed(),
             PanelId::CloudAlign => self.cloud_align_closed(),
             PanelId::CloudAdjust => self.cloud_adjust_closed(),
+            PanelId::CloudCompare => self.cloud_compare_closed(),
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
@@ -1140,6 +1142,7 @@ impl OpenCADStudio {
             PanelId::QuickProfile => self.palettes.quick_profile.show,
             PanelId::CloudAlign => self.palettes.cloud_align.show,
             PanelId::CloudAdjust => self.palettes.cloud_adjust.show,
+            PanelId::CloudCompare => self.palettes.cloud_compare.show,
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::Keynotes => self.palettes.keynotes.show,

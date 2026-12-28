@@ -2026,6 +2026,7 @@ impl OpenCADStudio {
             // With or without the `_` a script writes before it.
             || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDHIDE")
             || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDALIGN")
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDCOMPARE")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

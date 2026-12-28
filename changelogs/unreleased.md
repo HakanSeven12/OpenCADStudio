@@ -35,10 +35,17 @@
 
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
+## Plugins
+
+- Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
+
 ## Fixes
 
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
+- **Dimensions:** the block of a saved angular or arc length dimension holds a true arc that ends at its arrows, not a row of short lines. Every saved dimension also has its definition points on the Defpoints layer (#6133).
 - **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
+- **Selection:** a line, circle or fill selected together with a solid keeps its halo also where it lies inside the solid's outline. The solid's halo hid it (#6130).
+- **Closing the program:** the list of unsaved drawings has a **Discard & Quit** button that drops all changes at once, without unticking each drawing first (#6131).
 - **Hatch:** in a drawing in national grid coordinates that is turned, an associative hatch keeps to its area when a dimension is placed on its outline or an object along it changes. Hatch the area again if it was made before this fix (#6123).
 - **Circle grips:** at a quadrant grip Dynamic Input also shows how much the radius changes, and that box comes first: `3` makes the radius 3 larger, `-3` smaller. **Tab** goes on to the radius itself. After `D` both are of the diameter. DYNDIGRIP without 2 shows the radius alone, as before (#6129).
 - **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).

@@ -143,5 +143,6 @@ pub fn view(
         block = block.push(text(crate::t!(&detail).into_owned()).size(11).width(Fill));
     }
     rows.push(Setting::block(crate::t!("Connection details"), block));
-    vec![Section::new(crate::t!("SpaceMouse"), rows)]
+    vec![Section::new(crate::t!("SpaceMouse"), rows)
+        .restores(super::OptionsSection::SpaceMouse)]
 }

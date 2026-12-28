@@ -935,12 +935,34 @@ fn skipped_of(cloud: &CloudPoints, hidden: &[String]) -> Vec<std::ops::Range<usi
     }
 }
 
+/// What was found for the points of a cloud where it lies ([`measured`]), as
+/// far as its colouring shows it.
+#[derive(Default)]
+struct Measured {
+    colours: Option<measured::Colours>,
+    normals: Option<measured::Normals>,
+}
+
+impl Measured {
+    fn of(source: &Path, cloud: &CloudPoints, lie: measured::Lie, stylization: i16) -> Self {
+        let points = cloud.positions.len();
+        let colours = measured::colours_of(source, lie, points).filter(|c| c.over == stylization);
+        let by_normal = colours.is_none() && stylization == 3 && cloud.normals.is_empty();
+        Self { normals: by_normal.then(|| measured::normals_of(source, lie, points)).flatten(), colours }
+    }
+
+    /// Tells one set from another, for the key of the placed points.
+    fn generations(&self) -> [u64; 2] {
+        [self.colours.as_ref().map_or(0, |c| c.generation), self.normals.as_ref().map_or(0, |n| n.generation)]
+    }
+}
+
 /// The colour of each point of one cloud as the drawing shows it.
 struct Painter<'a> {
     cloud: &'a CloudPoints,
     style: &'a Stylization,
     found: Option<&'a classes::Classes>,
-    measured: Option<&'a measured::Colours>,
+    measured: &'a Measured,
     object_color: [u8; 3],
     axes: [Vector3; 3],
     /// The elevations an elevation ramp runs over, and whether they are a
@@ -979,7 +1001,7 @@ impl Painter<'_> {
     /// its colour scheme hides.
     fn color(&self, i: usize, z: f64) -> Option<[u8; 3]> {
         let cloud = self.cloud;
-        if let Some(by) = self.measured {
+        if let Some(by) = &self.measured.colours {
             return Some(by.palette[usize::from(by.values[i])]);
         }
         Some(match self.style {
@@ -993,7 +1015,10 @@ impl Painter<'_> {
                     let w = w / w.length().max(1e-12);
                     [w.x, w.y, w.z].map(|v| ((v + 1.0) * 127.5).round().clamp(0.0, 255.0) as u8)
                 }
-                _ => self.object_color,
+                _ => match self.measured.normals.as_ref().map(|n| n.values[i]) {
+                    Some(n) if n != [0; 3] => n.map(|v| (f64::from(v) + 127.0).round() as u8),
+                    _ => self.object_color,
+                },
             },
             Stylization::Ramp {
                 colors,
@@ -1084,7 +1109,7 @@ pub fn placed(
         .max(1) as usize;
     let style = Stylization::of(document, data, object_color, found.as_ref().map(|f| f.generation));
     let (origin, axes) = frame_of(data, transform);
-    let measured = measured::colours_of(&source, measured::Lie::of(&origin, &axes), cloud.positions.len(), data.stylization_type);
+    let measured = Measured::of(&source, &cloud, measured::Lie::of(&origin, &axes), data.stylization_type);
     let crops = crops_of(data);
     let world = |p: &[f64; 3]| origin + axes[0] * p[0] + axes[1] * p[1] + axes[2] * p[2];
     let kept = |i: usize, p: &[f64; 3]| {
@@ -1154,7 +1179,7 @@ pub fn placed(
         in_view.hash(&mut h);
     }
     style.hash(&mut h);
-    measured.as_ref().map(|c| c.generation).hash(&mut h);
+    measured.generations().hash(&mut h);
     skipped.hash(&mut h);
     let key = h.finish();
 
@@ -1172,7 +1197,7 @@ pub fn placed(
         cloud: &cloud,
         style: &style,
         found: found.as_ref(),
-        measured: measured.as_ref(),
+        measured: &measured,
         object_color,
         axes,
         low,
@@ -1351,7 +1376,7 @@ impl CloudView {
         use crate::par::prelude::*;
         use std::sync::atomic::Ordering;
         let found = classes::of(&self.source, cloud);
-        let measured = measured::colours_of(&self.source, self.lie(), cloud.positions.len(), self.stylization);
+        let measured = Measured::of(&self.source, cloud, self.lie(), self.stylization);
         let skipped = skipped_of(cloud, &self.hidden);
         let world = |p: &[f64; 3]| self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
         let ramp_by_elevation = matches!(self.style, Stylization::Ramp { intensity: false, .. });
@@ -1370,7 +1395,7 @@ impl CloudView {
             cloud,
             style: &self.style,
             found: found.as_ref(),
-            measured: measured.as_ref(),
+            measured: &measured,
             object_color: self.object_color,
             axes: self.axes,
             low,
@@ -2300,9 +2325,19 @@ mod tests {
         assert_eq!(colours(&moved), own);
         view.stylization = 2;
         assert_eq!(colours(&view), own);
+        // normals found, for the colouring by normal
+        measured::clear_colours(&path);
+        (view.stylization, view.style) = (3, Stylization::Normal);
+        assert!(measured::set_normals(&path, view.lie(), vec![[0, 0, 127], [0, 0, -127], [0; 3], [127, 0, 0]]));
+        assert!(cloud.normals.is_empty() && !cloud.has_normals);
+        assert_eq!(colours(&view), [[127, 127, 254], [127, 127, 0], [255; 3], [254, 127, 127]]);
+        // those of the file win, also where one of its scans has none
+        let mut with = decode(&path).expect("read");
+        (with.normals, with.has_normals) = (vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0; 3], [0.0; 3]], true);
+        assert_eq!(of(&view, &with), [[255, 128, 128], [128, 255, 128], [255; 3], [255; 3]]);
         // a file with other points
-        assert!(measured::colours_of(&path, view.lie(), 5, 1).is_none());
-        assert!(measured::colours_of(&path, view.lie(), 4, 1).is_none());
+        assert!(measured::normals_of(&path, view.lie(), 5).is_none());
+        assert!(!measured::has_normals(&path));
         // points one by one, by their place, and one the crop leaves out
         view.crops = vec![PointCloudExCrop {
             crop_type: 1,

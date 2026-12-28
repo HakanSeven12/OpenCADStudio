@@ -71,6 +71,8 @@ mod command_line_claim_tests;
 #[cfg(test)]
 mod hatch_imperial_tests;
 #[cfg(test)]
+mod hatch_boundary_source_tests;
+#[cfg(test)]
 mod hatch_tab_tests;
 #[cfg(test)]
 mod measurement_setvar_tests;

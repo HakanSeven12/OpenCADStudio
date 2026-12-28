@@ -13,6 +13,7 @@ ribbon: Draw tab › Layers panel
 - Use **New** to add a layer, **Set Current** to make the selected layer current, and **Delete** to remove it. **Rename** changes a layer's name.
 - A click on a row selects it, and Ctrl or Shift adds more. **Ctrl+A** (**Cmd+A** on Mac) selects all layers that match the search and filter, including rows outside the visible area. In a text field the shortcut selects the text.
 - A change to one selected layer applies to the whole selection. Click a closed padlock to unlock the selected layers. A change in a viewport column applies to that viewport alone.
+- Drag the header of a column with the mouse to move the column; a line shows where it lands. **Move Left** and **Move Right** in its right-click menu do the same. The order is kept.
 - A right-click on a row has **Select All**, **Invert Selection** and **Isolate Layer**, which turns off or locks every layer that is not selected, as [`LAYISO`](LAYISO-Command) does. [`LAYUNISO`](LAYUNISO-Command) brings them back.
 - The tree on the left holds filters and groups: all layers, used and unused layers, layers of selected objects, xref layers, and your own property filters.
 - The more menu also offers **Layer States**, **Turn all on**, **Thaw all**, **Unlock all** and similar actions.

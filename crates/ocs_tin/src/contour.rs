@@ -67,12 +67,11 @@ impl Tin {
                     // Beside a flat triangle only when the rising one is
                     // west of the edge (measured on six pads, i1 and v1 to
                     // v5: a flat corner's edge with the rise east of it
-                    // draws nothing).
-                    // ponytail: an edge along x keeps drawing either way;
-                    // not measured.
+                    // draws nothing); an edge along x draws nothing with
+                    // the rise north or south of it (measured on a pad).
                     let (p, q, r) = (self.vertices[a], self.vertices[b], self.vertices[c]);
                     let (p, q) = if q.y < p.y { (q, p) } else { (p, q) };
-                    let west = q.y == p.y || (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) > 0.0;
+                    let west = q.y != p.y && (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x) > 0.0;
                     if z[k] == h && z[(k + 1) % 3] == h && z[(k + 2) % 3] > h && flat_across && (across.is_empty() || west) {
                         // Keyed by the corners themselves, so that the edges
                         // round a flat area join into one line.
@@ -143,7 +142,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_contour_round_a_flat_pad_with_rising_sides_leaves_its_east_side() {
+    fn the_contour_round_a_flat_pad_with_rising_sides_keeps_its_west_side() {
         let square = |r: f64, z: f64| [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(x, y)| Vector3::new(x, y, z));
         let vertices: Vec<Vector3> = square(1.0, 0.0).into_iter().chain(square(2.0, 1.0)).collect();
         let mut triangles = vec![[0, 1, 2], [0, 2, 3]];
@@ -155,7 +154,7 @@ mod tests {
         let contours = Tin { vertices, triangles, drawn }.contours(5.0);
         assert_eq!(contours.len(), 1, "{contours:?}");
         let line = &contours[0].1;
-        assert_eq!(line.len(), 4);
-        assert_ne!(line.first(), line.last());
+        assert_eq!(line.len(), 2, "{line:?}");
+        assert!(line.iter().all(|p| p.x == -1.0), "{line:?}");
     }
 }

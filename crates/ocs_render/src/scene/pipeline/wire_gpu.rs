@@ -1727,83 +1727,67 @@ impl BlockWireGpu {
             crate::scene::model::instance_model::RenderInstance,
             _,
         )> = Vec::new();
-        for (mesh_edge, group) in groups {
-            // A copy reached through a stub carries the prototype's
-            // geometry at the prototype's placement, which is what `base`
-            // means; its own `delta` only moves the instance.
-            let Some(source) = group.first().map(|block| block.wire) else {
-                continue;
-            };
-            let Some(base) = source.render_instance.as_deref().copied() else {
-                continue;
-            };
-            let color = color_override.unwrap_or(source.color);
-            let rank = group_rank(&group, mesh_edge);
-            let cache_key = (
-                base.source_id,
-                mesh_edge,
-                color.map(f32::to_bits),
-                base.translation.map(f64::to_bits),
-                rank.to_bits(),
-            );
-            live_keys.insert(cache_key);
-            let reusable = overlay.is_some()
-                && source.points.len() > OverlayBlocks::MIN_SEGMENTS
-                && source.point_marker.is_none()
-                && group.len() <= 1024;
+        let plans: Vec<BlockPlan<'_>> = groups
+            .into_iter()
+            .filter_map(|(mesh_edge, group)| {
+                BlockPlan::of(mesh_edge, group, color_override, overlay.is_some())
+            })
+            .collect();
+        // A definition whose records are held already keeps them; the others
+        // are emitted across the cores, which on a switch between Model and a
+        // layout is every line of every block (#5862).
+        let emitted: Vec<Option<std::sync::Arc<BlockGeometryRecords>>> = {
+            use crate::par::prelude::*;
+            let cache = cache.as_deref();
+            let held = overlay.as_deref().map(|window| &window.current);
+            plans
+                .par_iter()
+                .map(|plan| {
+                    let kept = cache.is_some_and(|cache| cache.contains_key(&plan.key))
+                        || plan.reusable
+                            && held
+                                .and_then(|held| held.get(&plan.key))
+                                .is_some_and(|draw| draw.matches(plan.source()));
+                    if kept { None } else { plan.emit() }
+                })
+                .collect()
+        };
+        block_mark("emitted");
+        for (plan, emitted) in plans.into_iter().zip(emitted) {
+            live_keys.insert(plan.key);
             let held = overlay.as_deref_mut()
-                .filter(|_| reusable)
-                .and_then(|o| o.current.remove(&cache_key))
-                .filter(|draw| draw.matches(source));
+                .filter(|_| plan.reusable)
+                .and_then(|o| o.current.remove(&plan.key))
+                .filter(|draw| draw.matches(plan.source()));
             // Reuse this definition's records when they are already emitted.
             let geometry = match cache
                 .as_deref()
-                .and_then(|c| c.get(&cache_key))
+                .and_then(|c| c.get(&plan.key))
                 .or_else(|| held.as_ref().map(|draw| &draw.geometry))
                 .map(std::sync::Arc::clone)
             {
                 Some(hit) => hit,
                 None => {
-                    let (segments, mut constant) = emit_wire_native(source, 0, color, 0.0);
-                    if segments.is_empty() {
+                    // Two groups can share a key, and the first took the draw
+                    // that was held: the second is emitted here.
+                    let Some(built) = emitted.or_else(|| plan.emit()) else {
                         continue;
-                    }
-                    constant.draw_depth = 0.0;
-                    // A thin line's records carry their own run layout, and
-                    // the shaders read the constant's only for a band
-                    // (`WireConst`): kept, it would set dashed lines of one
-                    // look but of other lengths apart.
-                    if constant.world_half_width <= 0.0 {
-                        constant.align_total = 0.0;
-                    }
-                    let records: Vec<BlockWireVertex> = segments
-                        .iter()
-                        .map(|segment| BlockWireVertex {
-                            pos_a: segment.pos_a,
-                            pos_a_low: segment.pos_a_low,
-                            pos_b: segment.pos_b,
-                            pos_b_low: segment.pos_b_low,
-                            distances: [segment.distance_a, segment.distance_b],
-                            taper_ratio: segment.taper_ratio,
-                            rank,
-                        })
-                        .collect();
-                    emitted_segments += records.len();
-                    let built = std::sync::Arc::new(BlockGeometryRecords { constant, records });
+                    };
+                    emitted_segments += built.records.len();
                     // Records are device-independent, so a build the device
                     // rejected poisons nothing: the next one packs these same
                     // records into fresh buffers instead of caching a buffer
                     // the device condemned under a key that keeps hitting it.
                     if let Some(cache) = cache.as_deref_mut() {
-                        cache.insert(cache_key, std::sync::Arc::clone(&built));
+                        cache.insert(plan.key, std::sync::Arc::clone(&built));
                     }
                     built
                 }
             };
-            if reusable && geometry.records.len() >= OverlayBlocks::MIN_SEGMENTS {
-                large.insert(prepared.len(), (cache_key, held));
+            if plan.reusable && geometry.records.len() >= OverlayBlocks::MIN_SEGMENTS {
+                large.insert(prepared.len(), (plan.key, held));
             }
-            prepared.push((mesh_edge, group, base, geometry));
+            prepared.push((plan.mesh_edge, plan.group, plan.base, geometry));
         }
         block_mark("prepared");
         let placed: Vec<Vec<BlockWireInstance>> = {
@@ -1966,6 +1950,81 @@ segments={} bytes={} bytes_if_per_definition={} emitted={} reused={}",
             }
         });
         (out, tracking)
+    }
+}
+
+/// One definition of a block upload, before its records are looked up or
+/// emitted.
+struct BlockPlan<'a> {
+    mesh_edge: bool,
+    /// The placements, never empty.
+    group: Vec<BlockRef<'a>>,
+    base: crate::scene::model::instance_model::RenderInstance,
+    color: [f32; 4],
+    rank: f32,
+    key: BlockGeometryKey,
+    /// Whether a viewport's overlay may keep this draw for its next window.
+    reusable: bool,
+}
+
+impl<'a> BlockPlan<'a> {
+    fn of(
+        mesh_edge: bool,
+        group: Vec<BlockRef<'a>>,
+        color_override: Option<[f32; 4]>,
+        windowed: bool,
+    ) -> Option<Self> {
+        // A copy reached through a stub carries the prototype's geometry at
+        // the prototype's placement, which is what `base` means; its own
+        // `delta` only moves the instance.
+        let source = group.first()?.wire;
+        let base = source.render_instance.as_deref().copied()?;
+        let color = color_override.unwrap_or(source.color);
+        let rank = group_rank(&group, mesh_edge);
+        let key = (
+            base.source_id,
+            mesh_edge,
+            color.map(f32::to_bits),
+            base.translation.map(f64::to_bits),
+            rank.to_bits(),
+        );
+        let reusable = windowed
+            && source.points.len() > OverlayBlocks::MIN_SEGMENTS
+            && source.point_marker.is_none()
+            && group.len() <= 1024;
+        Some(Self { mesh_edge, group, base, color, rank, key, reusable })
+    }
+
+    fn source(&self) -> &'a WireModel {
+        self.group[0].wire
+    }
+
+    /// The definition's records, `None` when it draws no segment.
+    fn emit(&self) -> Option<std::sync::Arc<BlockGeometryRecords>> {
+        let (segments, mut constant) = emit_wire_native(self.source(), 0, self.color, 0.0);
+        if segments.is_empty() {
+            return None;
+        }
+        constant.draw_depth = 0.0;
+        // A thin line's records carry their own run layout, and the shaders
+        // read the constant's only for a band (`WireConst`): kept, it would
+        // set dashed lines of one look but of other lengths apart.
+        if constant.world_half_width <= 0.0 {
+            constant.align_total = 0.0;
+        }
+        let records = segments
+            .iter()
+            .map(|segment| BlockWireVertex {
+                pos_a: segment.pos_a,
+                pos_a_low: segment.pos_a_low,
+                pos_b: segment.pos_b,
+                pos_b_low: segment.pos_b_low,
+                distances: [segment.distance_a, segment.distance_b],
+                taper_ratio: segment.taper_ratio,
+                rank: self.rank,
+            })
+            .collect();
+        Some(std::sync::Arc::new(BlockGeometryRecords { constant, records }))
     }
 }
 

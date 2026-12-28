@@ -93,6 +93,9 @@ impl ScenePlacement for AlignPick {
 /// Asks where the scanner of a cloud stood: a point, on the cloud where one
 /// is under the cursor, and the height of the scanner above it.
 pub struct ScannerPick {
+    /// The command that asks, and the one that takes the answer.
+    name: &'static str,
+    picked: &'static str,
     cloud: document::Handle,
     clouds: Clouds,
     context: Option<PointPickContext>,
@@ -100,14 +103,14 @@ pub struct ScannerPick {
 }
 
 impl ScannerPick {
-    pub fn new(cloud: document::Handle, clouds: Clouds) -> Self {
-        Self { cloud, clouds, context: None, ground: None }
+    pub fn new(name: &'static str, picked: &'static str, cloud: document::Handle, clouds: Clouds) -> Self {
+        Self { name, picked, cloud, clouds, context: None, ground: None }
     }
 }
 
 impl CadCommand for ScannerPick {
     fn name(&self) -> &'static str {
-        NAME
+        self.name
     }
 
     fn prompt(&self) -> String {
@@ -162,7 +165,8 @@ impl CadCommand for ScannerPick {
 
 impl ScannerPick {
     fn done(&self, ground: DVec3, height: f64) -> CmdResult {
-        picked(&format!("scanner {:X}", self.cloud.value()), ground + DVec3::Z * height)
+        let at = ground + DVec3::Z * height;
+        CmdResult::Dispatch(format!("{} scanner {:X} {} {} {}", self.picked, self.cloud.value(), at.x, at.y, at.z))
     }
 }
 

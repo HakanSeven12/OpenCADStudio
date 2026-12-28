@@ -31,7 +31,7 @@ fn the_label_of_a_saved_dimension_is_an_mtext_on_its_text_point() {
             _ => None,
         });
         let label = label.expect("a label");
-        assert!(label.value.starts_with(value), "{}", label.value);
+        assert!(label.value.starts_with(&format!("\\A1;{value}")), "{}", label.value);
         assert_eq!(label.attachment_point, AttachmentPoint::MiddleCenter);
         assert!((label.insertion_point.x - at[0]).hypot(label.insertion_point.y - at[1]) < 1e-9, "{:?}", label.insertion_point);
     }

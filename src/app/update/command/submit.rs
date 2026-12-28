@@ -109,6 +109,9 @@ impl OpenCADStudio {
                     // The typed letter goes with the old field.
                     self.tabs[i].dyn_fields.clear();
                     self.sync_dyn_fields();
+                    // Asked for by name: the next number is that size, not
+                    // its change.
+                    self.tabs[i].dyn_active = self.tabs[i].dyn_fields.len().saturating_sub(1);
                     let prompt = if diameter {
                         crate::t!("Specify point or enter diameter or [Radius]:")
                     } else {
@@ -127,6 +130,18 @@ impl OpenCADStudio {
                     self.grip_edit.grip_pending = Some(pending);
                     return self.focus_cmd_input();
                 }
+            };
+            let v = match self.typed_radius_change(i, v) {
+                Some(radius) if radius <= 1.0e-9 => {
+                    self.command_line.push_error(
+                        crate::t!("Enter a radius greater than zero, or pick a point on the circle.")
+                            .as_ref(),
+                    );
+                    self.grip_edit.grip_pending = Some(pending);
+                    return self.focus_cmd_input();
+                }
+                Some(radius) => radius,
+                None => v,
             };
             let interactive_value_grip = self.tabs[i].active_grip.as_ref().is_some_and(|grip| {
                 matches!(

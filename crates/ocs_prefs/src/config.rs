@@ -269,6 +269,48 @@ impl AppConfig {
         (config, notice)
     }
 
+    /// These settings with what belongs to a person or a computer taken from
+    /// `own`: recent files, window places, folders, plugins, and everything
+    /// that says whom to trust. Used both ways, so that an exported file does
+    /// not hold them and an imported one cannot change them.
+    pub fn portable(mut self, own: &Self) -> Self {
+        macro_rules! keep {
+            ($($field:ident),+ $(,)?) => {
+                $(self.settings.$field = own.settings.$field.clone();)+
+            };
+        }
+        keep!(
+            trusted_servers, allow_all_servers, plugin_repos, disabled_plugins, script_commands,
+            font_source_url, fonts_folder, plot_styles_folder, support_folders, backup_folder,
+            save_file_path, log_file_path, log_file_mode, linework_table, linework_output,
+            qnew_template, block_libraries, block_library_folder, files_palette_folder,
+            block_favorites, block_recent, block_mru, block_freq, review_note_name,
+            file_assoc_enabled, default_assoc_prompted, donation_prompt_version,
+            gpu_warning_silenced,
+        );
+        self.recent = own.recent.clone();
+        self.dock.tool_windows = own.dock.tool_windows.clone();
+        self.dock.detached = own.dock.detached.clone();
+        self.geometry_cleanup_file = own.geometry_cleanup_file.clone();
+        self.geometry_cleanup_kept = own.geometry_cleanup_kept.clone();
+        self.mcp_enabled = own.mcp_enabled;
+        self
+    }
+
+    /// Read a file written from [`Self::portable`] settings, for a user whose
+    /// settings are `own`.
+    pub fn from_export(text: &str, own: &Self) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|error| error.to_string())?;
+        // Every field has a default, so any other JSON would read as well.
+        if !value.get("settings").is_some_and(serde_json::Value::is_object) {
+            return Err(ocs_base::tr!("options", "settings-file-not"));
+        }
+        let mut config: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        config.migrate();
+        Ok(config.portable(own))
+    }
+
     /// Bring settings read from an older file up to date, so they look the
     /// same after an update. A toolbar kept below the ribbon showed the
     /// pull-down menus in the title bar: they stay there.

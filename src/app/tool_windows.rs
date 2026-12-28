@@ -1473,6 +1473,13 @@ impl OpenCADStudio {
                         h,
                     }
                 });
+            // A size remembered from before the least size grows to it.
+            let least = least_window_size(kind, placement);
+            let placement = WindowPlacement {
+                w: placement.w.max(least.width),
+                h: placement.h.max(least.height),
+                ..placement
+            };
             // A dialog without a place of its own, and every prompt (save on
             // exit and the like), comes up over the main window.
             let placement =
@@ -1492,7 +1499,7 @@ impl OpenCADStudio {
                 placement,
                 self.modal_title_for(kind),
                 true,
-                kind.fixed_size(),
+                least,
                 false,
                 kind != ModalKind::TraverseNotice,
             );
@@ -1537,7 +1544,7 @@ impl OpenCADStudio {
                     h: h.max(PALLET_WINDOW_MIN_H),
                 };
             }
-            let (id, open) = open_window(placement, panel.title().to_string(), false, false, true, true);
+            let (id, open) = open_window(placement, panel.title().to_string(), false, LEAST_WINDOW, true, true);
             self.windows.os_windows
                 .push(OsWindow::new(id, Detached::Panel(panel), placement, None));
             tasks.push(
@@ -1832,6 +1839,28 @@ const WINDOW_SLACK: f32 = 8.0;
 fn fills_its_window(kind: ModalKind) -> bool {
     kind == ModalKind::RibbonCustomize
 }
+
+/// The smallest a dialog's own window can be made. One that opens at its
+/// content's size (`placement`) cannot be made smaller, so its buttons are
+/// never clipped (#3241); one that fills its window stops where its pages
+/// would lose fields and buttons.
+#[cfg(not(target_arch = "wasm32"))]
+fn least_window_size(kind: ModalKind, placement: WindowPlacement) -> Size {
+    use crate::ui::window::ribbon_customize as customize;
+    if kind.fixed_size() {
+        // A question is as tall as its content: no floor that leaves an
+        // empty band under its buttons.
+        Size::new(placement.w.max(240.0), placement.h.max(80.0))
+    } else if fills_its_window(kind) {
+        Size::new(customize::LEAST_WIDTH, customize::LEAST_HEIGHT)
+    } else {
+        LEAST_WINDOW
+    }
+}
+
+/// The least size of a window with no larger one of its own.
+#[cfg(not(target_arch = "wasm32"))]
+const LEAST_WINDOW: Size = Size::new(240.0, 160.0);
 
 /// What a dialog's window adds around its content: padding and slack, or
 /// nothing for the dialogs that draw their own edge to edge (Customize User
@@ -2164,7 +2193,7 @@ fn open_window(
     placement: WindowPlacement,
     _title: String,
     focus: bool,
-    fixed: bool,
+    least: Size,
     own_title_bar: bool,
     resizable: bool,
 ) -> (iced::window::Id, Task<Message>) {
@@ -2177,19 +2206,11 @@ fn open_window(
         iced::window::Position::Centered
     };
     let (id, open) = iced::window::open(iced::window::Settings {
-        // A question is as tall as its content: no floor that leaves an
-        // empty band under its buttons.
-        size: Size::new(placement.w.max(240.0), placement.h.max(if fixed { 80.0 } else { 160.0 })),
+        size: Size::new(placement.w.max(least.width), placement.h.max(least.height)),
         position,
-        // A question opens at its content's size and cannot be made smaller,
-        // so its buttons are never clipped (#3241). It can still be made
-        // larger: where the content measured short of what it draws, its
-        // buttons stay reachable (#3557).
-        min_size: Some(if fixed {
-            Size::new(placement.w.max(240.0), placement.h.max(80.0))
-        } else {
-            Size::new(240.0, 160.0)
-        }),
+        // Not a fixed size: where a question's content measured short of what
+        // it draws, making it larger keeps its buttons reachable (#3557).
+        min_size: Some(least),
         resizable,
         // A pallet's window draws its own title bar (see
         // `pallet_window_frameless`).
@@ -2632,6 +2653,23 @@ pub(in crate::app) mod tests {
         assert_eq!((placed.w, placed.h), (400.0, 200.0));
         let unknown = centred_over_main(prompt, None, (1600.0, 900.0), 1.5);
         assert!(unknown.x.is_nan() && unknown.y.is_nan());
+    }
+
+    /// The Customize window stops where its pages still fit; a question
+    /// keeps the size of its content and other dialogs the general floor.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_customize_window_has_a_least_size_of_its_own() {
+        use crate::ui::window::ribbon_customize as customize;
+        let small = WindowPlacement { x: 0.0, y: 0.0, w: 600.0, h: 90.0 };
+        assert_eq!(
+            least_window_size(ModalKind::RibbonCustomize, small),
+            Size::new(customize::LEAST_WIDTH, customize::LEAST_HEIGHT)
+        );
+        let question = ModalKind::TraverseNotice;
+        assert!(question.fixed_size());
+        assert_eq!(least_window_size(question, small), Size::new(600.0, 90.0));
+        assert_eq!(least_window_size(ModalKind::PlanSheets, small), LEAST_WINDOW);
     }
 
     /// An unplaced window must not make the whole settings file unreadable.

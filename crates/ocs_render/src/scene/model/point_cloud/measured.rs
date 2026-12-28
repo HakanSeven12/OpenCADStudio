@@ -1,10 +1,10 @@
 //! What POINTCLOUDCOMPARE found for the points of a cloud: the colour of its
-//! distance.
+//! distance, and the normals of a cloud whose file has none.
 //!
 //! As with the classes ([`super::classes`]), the file is never changed: this
-//! is kept in memory for as long as the program is open. The distances hold
-//! where the cloud lies now, so they go with its place too: a cloud that is
-//! moved is shown in its own colours again.
+//! is kept in memory for as long as the program is open. The distances and the
+//! normals hold where the cloud lies now, so they go with its place too: a
+//! cloud that is moved is shown in its own colours again.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,14 +41,31 @@ pub struct Colours {
     pub generation: u64,
 }
 
-struct Kept {
-    modified: SystemTime,
-    lie: Lie,
-    what: Colours,
+/// The normal of every point where the cloud lies, 127 long; zero for a point
+/// without one.
+#[derive(Debug, Clone)]
+pub struct Normals {
+    pub values: Arc<Vec<[i8; 3]>>,
+    /// Unique per set.
+    pub generation: u64,
 }
 
-fn colours() -> MutexGuard<'static, HashMap<PathBuf, Kept>> {
-    static STORE: OnceLock<Mutex<HashMap<PathBuf, Kept>>> = OnceLock::new();
+struct Kept<T> {
+    modified: SystemTime,
+    lie: Lie,
+    points: usize,
+    what: T,
+}
+
+type Store<T> = Mutex<HashMap<PathBuf, Kept<T>>>;
+
+fn colours() -> MutexGuard<'static, HashMap<PathBuf, Kept<Colours>>> {
+    static STORE: OnceLock<Store<Colours>> = OnceLock::new();
+    STORE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn normals() -> MutexGuard<'static, HashMap<PathBuf, Kept<Normals>>> {
+    static STORE: OnceLock<Store<Normals>> = OnceLock::new();
     STORE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -61,26 +78,29 @@ fn next() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Keeps the colours of the cloud read from `path` that lies at `lie`. False
-/// when the file cannot be found.
-pub fn set_colours(path: &Path, lie: Lie, values: Vec<u8>, palette: Vec<[u8; 3]>, over: i16) -> bool {
-    let Some(modified) = modified(path) else { return false };
-    let what = Colours { values: Arc::new(values), palette: Arc::new(palette), over, generation: next() };
-    colours().insert(path.to_path_buf(), Kept { modified, lie, what });
-    true
-}
-
-/// The colours for a cloud of `points` points that lies at `lie` and that the
-/// drawing colours by `stylization`.
-pub fn colours_of(path: &Path, lie: Lie, points: usize, stylization: i16) -> Option<Colours> {
-    let mut store = colours();
+fn get<T: Clone>(mut store: MutexGuard<'_, HashMap<PathBuf, Kept<T>>>, path: &Path, lie: Lie, points: usize) -> Option<T> {
     let kept = store.get(path)?;
-    if modified(path) != Some(kept.modified) || kept.what.values.len() != points {
+    if modified(path) != Some(kept.modified) || kept.points != points {
         // another file now, or gone
         store.remove(path);
         return None;
     }
-    (kept.lie == lie && kept.what.over == stylization).then(|| kept.what.clone())
+    (kept.lie == lie).then(|| kept.what.clone())
+}
+
+/// Keeps the colours of the cloud read from `path` that lies at `lie`. False
+/// when the file cannot be found.
+pub fn set_colours(path: &Path, lie: Lie, values: Vec<u8>, palette: Vec<[u8; 3]>, over: i16) -> bool {
+    let Some(modified) = modified(path) else { return false };
+    let points = values.len();
+    let what = Colours { values: Arc::new(values), palette: Arc::new(palette), over, generation: next() };
+    colours().insert(path.to_path_buf(), Kept { modified, lie, points, what });
+    true
+}
+
+/// The colours for a cloud of `points` points that lies at `lie`.
+pub fn colours_of(path: &Path, lie: Lie, points: usize) -> Option<Colours> {
+    get(colours(), path, lie, points)
 }
 
 /// Shows the cloud of `path` in its own colours again.
@@ -88,8 +108,27 @@ pub fn clear_colours(path: &Path) {
     colours().remove(path);
 }
 
+/// Keeps the normals found for the cloud read from `path` that lies at `lie`.
+pub fn set_normals(path: &Path, lie: Lie, values: Vec<[i8; 3]>) -> bool {
+    let Some(modified) = modified(path) else { return false };
+    let points = values.len();
+    normals().insert(path.to_path_buf(), Kept { modified, lie, points, what: Normals { values: Arc::new(values), generation: next() } });
+    true
+}
+
+/// The normals found for a cloud of `points` points that lies at `lie`.
+pub fn normals_of(path: &Path, lie: Lie, points: usize) -> Option<Normals> {
+    get(normals(), path, lie, points)
+}
+
+/// Whether normals were found for the cloud of `path`, wherever it lies.
+pub fn has_normals(path: &Path) -> bool {
+    normals().contains_key(path)
+}
+
 /// Drops what was found for the files for which `keep` is false: the app gives
 /// the files that its open drawings refer to.
 pub(super) fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     colours().retain(|path, _| keep(path));
+    normals().retain(|path, _| keep(path));
 }

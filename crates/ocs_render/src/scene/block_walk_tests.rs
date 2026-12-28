@@ -81,6 +81,9 @@ fn the_fill_walk_skips_block_members_that_hold_no_fill() {
     let (visited, fills) = members_visited(|| scene.hatch_models_arc());
     assert_eq!(fills.len(), 1, "the one fill is placed");
     assert_plain_blocks_skipped(visited, "fill");
+    let (visited, picked) = members_visited(|| scene.insert_hatches_for_click());
+    assert_eq!(picked.values().map(Vec::len).sum::<usize>(), 1, "the one fill can be picked");
+    assert_plain_blocks_skipped(visited, "fill to pick");
 }
 
 #[test]

@@ -2968,7 +2968,7 @@ mod tests {
         app.theme.model_space.mode = crate::app::config::ModelSpaceMode::Custom;
         app.theme.model_space.custom_bg = Some([10, 20, 30]);
         app.theme.model_space.selection_opacity = 99;
-        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreModelSpaceDisplayDefaults));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSection(crate::ui::window::options::OptionsSection::ModelSpace)));
         assert_eq!(
             app.theme.model_space.mode,
             crate::app::config::ModelSpaceMode::MatchTheme
@@ -2986,7 +2986,7 @@ mod tests {
         assert_eq!(app.theme.model_space.selection_halo_width, 14, "the halo width stops at 14 px");
         let _ = app.update(crate::app::Message::Selection(SelectionMsg::HaloWidthChanged(0)));
         assert_eq!(app.theme.model_space.selection_halo_width, 0, "the halo width can be 0, leaving the extra width alone");
-        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSection(crate::ui::window::options::OptionsSection::VisualEffects)));
         assert_eq!(
             app.theme.model_space.selection_opacity, 12,
             "Selection restore resets selection visual defaults"
@@ -3035,7 +3035,7 @@ mod tests {
         assert_eq!(app.theme.model_space.grip_color, 5);
 
         // Restore defaults resets grips
-        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults));
+        let _ = app.update(crate::app::Message::Options(crate::ui::window::options::OptionsMsg::RestoreSection(crate::ui::window::options::OptionsSection::Grips)));
         assert_eq!(app.theme.model_space.grip_size, 5);
         assert_eq!(app.theme.model_space.grip_color, 0);
         assert_eq!(app.theme.model_space.grip_hot, 0);
@@ -3080,7 +3080,7 @@ mod tests {
             document::types::Color::Rgb { r: 1, g: 1, b: 1 },
         );
         let _ = app.update(crate::app::Message::Options(
-            crate::ui::window::options::OptionsMsg::RestoreSelectionVisualDefaults,
+            crate::ui::window::options::OptionsMsg::RestoreSection(crate::ui::window::options::OptionsSection::Grips),
         ));
         assert_eq!(app.theme.model_space.grip_rgb, None);
         // Not a highlight colour: left to the interface colour path.

@@ -2499,7 +2499,13 @@ pub(super) fn viewport_context_menu_overlay(
         -(menu.default_row_y() + MENU_ROW_H * 0.5),
     );
     let fitted = placed.get();
-    let main = position_canvas_overlay_placed(pos, bottom_inset, offset, placed, panel.into());
+    let main = position_canvas_overlay_placed(
+        pos,
+        bottom_inset,
+        offset,
+        placed,
+        crate::ui::kit::menu::keep_pointer(panel),
+    );
     let Some(row_y) = menu.open_submenu_row_y().filter(|_| !flyout.is_empty()) else {
         return main;
     };
@@ -2516,7 +2522,12 @@ pub(super) fn viewport_context_menu_overlay(
     let anchor = iced::Point::new(at.x + menu.width - overlap, at.y + row_y - frame.top);
     iced::widget::stack![
         main,
-        position_menu_flyout(anchor, bottom_inset, menu.width - overlap, flyout_panel.into()),
+        position_menu_flyout(
+            anchor,
+            bottom_inset,
+            menu.width - overlap,
+            crate::ui::kit::menu::keep_pointer(flyout_panel),
+        ),
     ]
     .into()
 }
@@ -2759,7 +2770,7 @@ pub(super) fn context_menu_editor_overlay(
         pos,
         bottom_inset,
         Vector::new(-MENU_CURSOR_INSET_X, 0.0),
-        panel.into(),
+        crate::ui::kit::menu::keep_pointer(panel),
     )
 }
 

@@ -35,6 +35,7 @@ use iced::{
 use crate::ui::message::Message;
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::TabMsg;
+use crate::ui::window::layers::{LayerMsg, LayerSortCol};
 
 thread_local! {
     /// Screen bounds of every ribbon dropdown button, keyed by dropdown id, so
@@ -1352,6 +1353,12 @@ enum ReorderSource {
         from: String,
         targets: Arc<[String]>,
     },
+    /// A Layer Manager column by its header. `columns`: every movable column
+    /// shown, with its left edge from a common origin and its width.
+    LayerColumn {
+        from: LayerSortCol,
+        columns: Arc<[(LayerSortCol, f32, f32)]>,
+    },
 }
 
 #[derive(Default)]
@@ -1393,8 +1400,42 @@ impl<'a> ReorderTab<'a> {
         }
     }
 
-    fn drop_target(&self, point: Point) -> Option<(Message, Rectangle, bool)> {
+    pub fn layer_column(
+        from: LayerSortCol,
+        columns: Arc<[(LayerSortCol, f32, f32)]>,
+        child: impl Into<Element<'a, Message>>,
+    ) -> Self {
+        Self {
+            source: ReorderSource::LayerColumn { from, columns },
+            child: child.into(),
+        }
+    }
+
+    /// What a drop at `point` does, with the target's bounds and whether the
+    /// tab lands after it. `own`: the bounds of this wrapper.
+    fn drop_target(&self, point: Point, own: Rectangle) -> Option<(Message, Rectangle, bool)> {
         match &self.source {
+            ReorderSource::LayerColumn { from, columns } => {
+                // The hand may leave the low header a little; further away
+                // the drop does nothing.
+                if point.y < own.y - 2.0 * own.height || point.y > own.y + 3.0 * own.height {
+                    return None;
+                }
+                let at = columns.iter().position(|(col, ..)| col == from)?;
+                let origin = own.x - columns[at].1;
+                // The column under the pointer, or the nearest one beside it.
+                let away = |&(_, x, w): &(LayerSortCol, f32, f32)| {
+                    let x = origin + x;
+                    (x - point.x).max(point.x - (x + w)).max(0.0)
+                };
+                let to = (0..columns.len())
+                    .min_by(|&a, &b| away(&columns[a]).total_cmp(&away(&columns[b])))?;
+                let (past, x, width) = columns[to];
+                (to != at).then(|| {
+                    let bounds = Rectangle { x: origin + x, width, ..own };
+                    (Message::Layer(LayerMsg::ColumnMove(*from, past)), bounds, to > at)
+                })
+            }
             ReorderSource::Document { from, targets } => targets.iter().find_map(|&to| {
                 if to == *from {
                     return None;
@@ -1485,6 +1526,9 @@ impl<'a> Widget<Message, Theme, Renderer> for ReorderTab<'a> {
             }
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 if let Some(start) = state.pressed_at {
+                    // The cursor, not the event: inside a scrolled view only
+                    // the cursor is in the coordinates of the layout.
+                    let position = cursor.land().position().unwrap_or(*position);
                     let dx = position.x - start.x;
                     let dy = position.y - start.y;
                     #[cfg(not(target_arch = "wasm32"))]
@@ -1520,11 +1564,22 @@ impl<'a> Widget<Message, Theme, Renderer> for ReorderTab<'a> {
                 state.pressed_at = None;
                 state.dragging = false;
                 if was_dragging {
-                    if let Some(point) = cursor.position() {
-                        if let Some((message, _, _)) = self.drop_target(point) {
+                    if let Some(point) = cursor.land().position() {
+                        if let Some((message, _, _)) = self.drop_target(point, layout.bounds()) {
                             shell.publish(message);
                         }
                     }
+                    // The child saw the press: it hears of the release too,
+                    // away from it, so a later one over it is no click.
+                    self.child.as_widget_mut().update(
+                        &mut tree.children[0],
+                        event,
+                        layout,
+                        mouse::Cursor::Unavailable,
+                        renderer,
+                        shell,
+                        viewport,
+                    );
                     shell.capture_event();
                     shell.request_redraw();
                     return;
@@ -1601,27 +1656,32 @@ impl<'a> Widget<Message, Theme, Renderer> for ReorderTab<'a> {
 
         let state = tree.state.downcast_ref::<ReorderState>();
         if state.dragging {
-            if let Some(point) = cursor.position() {
-                if let Some((_, bounds, after)) = self.drop_target(point) {
+            if let Some(point) = cursor.land().position() {
+                if let Some((_, bounds, after)) = self.drop_target(point, layout.bounds()) {
                     let x = if after {
                         bounds.x + bounds.width - 1.0
                     } else {
                         bounds.x - 1.0
                     };
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds: Rectangle {
-                                x,
-                                y: bounds.y + 2.0,
-                                width: 2.0,
-                                height: (bounds.height - 4.0).max(1.0),
+                    let line = Rectangle {
+                        x,
+                        y: bounds.y + 2.0,
+                        width: 2.0,
+                        height: (bounds.height - 4.0).max(1.0),
+                    };
+                    // On a layer of its own: the tabs after this one are
+                    // drawn later and would cover it.
+                    renderer.with_layer(line, |renderer| {
+                        renderer.fill_quad(
+                            renderer::Quad {
+                                bounds: line,
+                                border: Border::default(),
+                                shadow: Shadow::default(),
+                                snap: true,
                             },
-                            border: Border::default(),
-                            shadow: Shadow::default(),
-                            snap: true,
-                        },
-                        Background::Color(theme.palette().primary.base.color),
-                    );
+                            Background::Color(theme.palette().primary.base.color),
+                        );
+                    });
                 }
             }
         }

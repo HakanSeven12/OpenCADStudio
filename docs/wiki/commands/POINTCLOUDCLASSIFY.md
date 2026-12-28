@@ -45,7 +45,7 @@ Lengths are in drawing units and take unit names and arithmetic.
 | `SUPPORTRADIUS` | Radius in which the ground holds up a point |
 | `SLOPEFIT`, `SLOPEPASSES` | Height difference and passes of the slope post-processing; `SLOPEFIT=OFF` turns it off |
 | `PLANEFIT`, `PLANEPOINTS`, `PLANEPASSES` | Radius, fewest points and passes of the plane fit on steep breaks; `PLANEFIT=OFF` turns it off |
-| `INDEXCELL` | Cell size of the neighbour search |
+| `INDEXCELL` | Cell size of the neighbour search. It only decides which of two neighbours at the same distance comes first, and does not change the time. |
 | `SURFACECELL` | Cell size of the ground surface the heights are measured from |
 | `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `VEGTOP` | Heights above ground where low, medium and high vegetation start, and where high vegetation ends. They have to rise in that order. |
 | `BUILDINGHEIGHT` | Height above ground where the building search starts |
@@ -72,6 +72,6 @@ A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `
 - The attached file is never changed. The classes are kept with the open program, for that file as it is on disk. Closing the program forgets them; a file that changes on disk drops them. A LAS file that has classes shows its own until a run or a change by hand.
 - Colour the cloud by class with [`POINTCLOUDSTYLIZE`](POINTCLOUDSTYLIZE-Command) › Classification. Make a surface from the ground with [`SURFACEFROMPOINTCLOUD`](SURFACEFROMPOINTCLOUD-Command) › Non-Ground Point Filtering › **Ground points only**.
 - Every point of the file is used, whatever crops or hidden scans the cloud shows.
-- Time and memory grow with the number of points. On a made-up drone cloud of 25 points per m², 10 million points took about 4 minutes and 1.4 GB of memory on a 16-thread computer.
+- Time and memory grow with the number of points, not with how dense the cloud is. On a made-up site with buildings, trees and cars, 10 million points took about 25 seconds and 2 GB of memory, and 40 million about 2 minutes and 7 GB, on a 16-thread computer. The cloth also covers the whole rectangle around the cloud, so a long narrow strip that runs across the corner takes extra time and memory: use a larger `CLOTHSIZE` there.
 - No classifier is perfect: a hedge or a low wall can be partly called ground. Check the result coloured by class.
 - Measure stockpiles on the ground points with [`STOCKPILEVOLUME`](STOCKPILEVOLUME-Command) `POINTS=GROUND`.

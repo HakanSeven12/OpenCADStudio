@@ -76,6 +76,52 @@ impl OpenCADStudio {
             .collect()
     }
 
+    /// The boxes of a hot radius grip: how much the radius or the diameter
+    /// changes (DYNDIGRIP 2), then the one it gets.
+    pub(super) fn grip_size_roles(&self, i: usize, size: DynRole) -> Vec<DynRole> {
+        let change = self.dyn_dimension_input()
+            && self.prefs.dyn_grip_dimensions & 2 != 0
+            && self.grip_radius_change(i, glam::DVec3::ZERO).is_some();
+        change
+            .then_some(DynRole::LengthChange)
+            .into_iter()
+            .chain([size])
+            .collect()
+    }
+
+    /// The radius a hot radius grip had when it was picked up, and how much
+    /// `point` changes it.
+    fn grip_radius_change(&self, i: usize, point: glam::DVec3) -> Option<(f64, f64)> {
+        let grip = self.tabs[i].active_grip.as_ref()?;
+        if grip.mode != GripEditMode::Radius {
+            return None;
+        }
+        let (_, original) = self
+            .grip_edit
+            .grip_originals
+            .iter()
+            .find(|(handle, _)| *handle == grip.handle)?;
+        let radius = |at| {
+            crate::scene::view::dispatch::grip_menu_point_value(
+                original,
+                grip.grip_id,
+                crate::scene::model::object::GripMenuAction::Radius,
+                at,
+            )
+        };
+        let had = radius(grip.origin_world)?;
+        Some((had, radius(point).unwrap_or(had) - had))
+    }
+
+    /// The radius for a change typed at a hot radius grip, `None` when the
+    /// typed value is no change.
+    pub(super) fn typed_radius_change(&self, i: usize, change: f64) -> Option<f64> {
+        let typed = self.tabs[i].dyn_fields.iter().find(|field| field.locked())?;
+        (typed.role == DynRole::LengthChange)
+            .then(|| self.grip_radius_change(i, glam::DVec3::ZERO))?
+            .map(|(had, _)| had + change)
+    }
+
     /// The hot grip, when it is one that Dynamic Input can dimension: a
     /// single one being stretched, with DYNMODE's dimension input on.
     pub(super) fn measurable_grip(&self, i: usize) -> Option<&GripEdit> {
@@ -214,7 +260,12 @@ impl OpenCADStudio {
     /// it holds the grip. Every other step shows all its boxes.
     pub(in crate::app) fn dyn_box_visible(&self, i: usize, index: usize) -> bool {
         if !self.grip_dimensions_shown(i) {
-            return true;
+            let tab = &self.tabs[i];
+            // A radius and its change are the two of one pair.
+            return self.prefs.dyn_grip_visible != 0
+                || index == tab.dyn_active
+                || self.grip_radius_change(i, glam::DVec3::ZERO).is_none()
+                || tab.dyn_fields.get(index).is_none_or(|field| field.locked());
         }
         let tab = &self.tabs[i];
         let (Some(field), Some(focus)) = (
@@ -242,6 +293,12 @@ impl OpenCADStudio {
         cursor: glam::DVec3,
     ) -> Option<String> {
         use crate::entities::common::{format_angle, format_length};
+        if let (DynRole::LengthChange, Some((_, change))) =
+            (role, self.grip_radius_change(i, cursor))
+        {
+            let diameter = self.grip_edit.grip_pending.as_ref().is_some_and(|p| p.diameter);
+            return Some(format_length(clean_zero(if diameter { change * 2.0 } else { change })));
+        }
         if let Some(arc) = self.grip_arc(i) {
             return self
                 .grip_dimensions_shown(i)
@@ -328,6 +385,14 @@ impl OpenCADStudio {
     /// where its end is, and only the radius goes with one of them.
     pub(super) fn release_rival_dimensions(&mut self, i: usize, typed: usize) {
         if !self.grip_dimensions_shown(i) {
+            if self.grip_radius_change(i, glam::DVec3::ZERO).is_some() {
+                // The radius and its change.
+                for (index, field) in self.tabs[i].dyn_fields.iter_mut().enumerate() {
+                    if index != typed {
+                        field.buffer = None;
+                    }
+                }
+            }
             return;
         }
         let arc = self.grip_arc(i).is_some();

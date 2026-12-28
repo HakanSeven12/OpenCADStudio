@@ -248,6 +248,34 @@ fn a_run_that_is_cancelled_or_fails_leaves_everything_as_it_was() {
     assert_eq!((site.files(), site.undo_steps(), site.handles().len()), (vec!["flight.las".to_string()], steps, 1));
 }
 
+/// The system asks about the file that is chosen there. When the new file gets
+/// another name than that, nobody has asked about it yet.
+#[test]
+fn only_the_very_file_the_system_asked_about_is_written_over() {
+    let mut site = Site::new();
+    let named = ["site.bak", "site.bak.las", "site.laz", "site.las", "own.LAS"].map(|name| site.file(name));
+    named.iter().for_each(|file| std::fs::write(file, b"somebody's").expect("a file"));
+    let [bak, bak_las, laz, las, own] = named;
+    for (chosen, written) in [(&bak, &bak_las), (&laz, &las)] {
+        site.say(M::ToFile(Some(chosen.clone())));
+        assert!(site.work().exists && !site.work().write_over, "{chosen:?}");
+        site.say(M::Weed);
+        assert!(site.work().told.is_none());
+        assert_eq!(std::fs::read(written).expect("there"), b"somebody's");
+    }
+    // the very files, whatever the letters of their ending
+    for chosen in [&las, &own] {
+        site.say(M::ToFile(Some(chosen.clone())));
+        assert!(site.work().exists && site.work().write_over, "{chosen:?}");
+        site.say(M::Weed);
+        assert!(site.work().told.is_some(), "{:?}", site.work().said);
+        assert_ne!(std::fs::read(chosen).expect("there"), b"somebody's");
+    }
+    // one that is not there yet needs no asking
+    site.say(M::ToFile(Some(site.file("new.las"))));
+    assert!(!site.work().exists && !site.work().write_over);
+}
+
 /// The cloud is erased while it is weeded: the file is written and the drawing
 /// is left alone.
 #[test]

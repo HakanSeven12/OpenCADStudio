@@ -61,4 +61,5 @@ pub fn section<'a>(prefs: &AppPrefs) -> Section<'a> {
             Setting::block(crate::t!("Allowed servers"), list),
         ],
     )
+    .restores(super::OptionsSection::Servers)
 }

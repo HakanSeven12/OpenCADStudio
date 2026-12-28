@@ -1637,6 +1637,16 @@ impl LayerPanel {
                 header_row = header_row.push(cell);
             }
         }
+        // Where each column's header is, for dragging one past the others.
+        let mut x = 0.0;
+        let places: std::sync::Arc<[(LayerSortCol, f32, f32)]> = columns
+            .iter()
+            .map(|&col| {
+                let (at, w) = (x, column_width(col_w, col));
+                x += w + km::TOOL_GAP;
+                (col, at, w)
+            })
+            .collect();
         for (n, col) in columns.iter().enumerate() {
             // Its neighbours as the header shows them, which the menu moves
             // it past.
@@ -1644,7 +1654,12 @@ impl LayerPanel {
             let right = columns.get(n + 1).copied();
             header_row = header_row.push(with_column_menu(
                 header_cell(
-                    sortable_header(col.label(), *col, Fill, sc, sa),
+                    crate::ui::wrap_bar::ReorderTab::layer_column(
+                        *col,
+                        places.clone(),
+                        sortable_header(col.label(), *col, Fill, sc, sa),
+                    )
+                    .into(),
                     column_width(col_w, *col),
                     Message::Layer(LayerMsg::ColGrab(*col)),
                 ),
@@ -3279,6 +3294,76 @@ mod table_scroll_tests {
             name_after.is_none(),
             "the table scrolls sideways, taking Name out at the left"
         );
+    }
+
+    /// #6055: a header dragged past others takes its column there; a plain
+    /// click still sorts. Also with the table scrolled sideways, where the
+    /// pointer and the headers have different origins.
+    #[test]
+    fn a_dragged_header_moves_its_column() {
+        use iced::mouse::{Button, Event as Mouse};
+        let widths = HashMap::new();
+        let at = |ui: &mut Simulator<'static, Message>, col: LayerSortCol| {
+            ui.find(col.label().into_owned())
+                .expect("the header")
+                .visible_bounds()
+                .expect("in view")
+                .center()
+        };
+        let mouse = |ui: &mut Simulator<'static, Message>, to: iced::Point, event: Mouse| {
+            ui.point_at(to);
+            ui.simulate([iced::Event::Mouse(event)]);
+        };
+        let layer_msgs = |ui: Simulator<'static, Message>| {
+            ui.into_messages()
+                .filter_map(|m| match m {
+                    Message::Layer(m @ (LayerMsg::ColumnMove(..) | LayerMsg::Sort(_))) => Some(m),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for scroll in [0.0, 150.0] {
+            set_column_layout_names(&[]);
+            let drag = |from: LayerSortCol, to: LayerSortCol, down: f32| {
+                let mut ui = ui_at(700.0, &widths);
+                if scroll > 0.0 {
+                    let over = at(&mut ui, LayerSortCol::Color);
+                    mouse(&mut ui, over, Mouse::WheelScrolled {
+                        delta: iced::mouse::ScrollDelta::Pixels { x: -scroll, y: 0.0 },
+                    });
+                }
+                let (a, b) = (at(&mut ui, from), at(&mut ui, to));
+                let b = iced::Point::new(b.x, b.y + down);
+                mouse(&mut ui, a, Mouse::ButtonPressed(Button::Left));
+                mouse(&mut ui, b, Mouse::CursorMoved { position: b });
+                mouse(&mut ui, b, Mouse::ButtonReleased(Button::Left));
+                // A release over the header later is no click on it.
+                mouse(&mut ui, a, Mouse::ButtonReleased(Button::Left));
+                layer_msgs(ui)
+            };
+            use LayerSortCol::{Color, Linetype};
+            let moved = drag(Color, Linetype, 0.0);
+            assert!(matches!(moved[..], [LayerMsg::ColumnMove(Color, Linetype)]), "{moved:?}");
+            let moved = drag(Linetype, Color, 10.0);
+            assert!(matches!(moved[..], [LayerMsg::ColumnMove(Linetype, Color)]), "{moved:?}");
+            assert!(drag(Color, Color, 10.0).is_empty(), "dropped on its own place");
+            assert!(drag(Color, Linetype, 200.0).is_empty(), "dropped far below the header");
+
+            let mut ui = ui_at(700.0, &widths);
+            if scroll > 0.0 {
+                let over = at(&mut ui, Color);
+                mouse(&mut ui, over, Mouse::WheelScrolled {
+                    delta: iced::mouse::ScrollDelta::Pixels { x: -scroll, y: 0.0 },
+                });
+            }
+            let a = at(&mut ui, Color);
+            let b = iced::Point::new(a.x + 1.0, a.y);
+            mouse(&mut ui, a, Mouse::ButtonPressed(Button::Left));
+            mouse(&mut ui, b, Mouse::CursorMoved { position: b });
+            mouse(&mut ui, b, Mouse::ButtonReleased(Button::Left));
+            let clicked = layer_msgs(ui);
+            assert!(matches!(clicked[..], [LayerMsg::Sort(Color)]), "{clicked:?}");
+        }
     }
 
     /// The worked-out width covers every cell of a row.

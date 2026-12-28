@@ -162,6 +162,17 @@ fn a_typed_length_moves_the_vertex_along_its_segment() {
     assert_eq!(tab.history.undo_stack.len(), 1, "one undo step");
 }
 
+/// Tab all the way round is back at the length change: a typed value makes the
+/// segment longer and leaves its direction.
+#[test]
+fn a_full_round_of_tab_is_back_at_the_length_change() {
+    let (mut app, handle) = hot_vertex(0, &[], false);
+    tab(&mut app, 4);
+    type_chars(&mut app, "3");
+    enter(&mut app);
+    assert_at(vertex(&app, handle, 0), -3.0, 0.0);
+}
+
 /// Typing in the second segment frees what was typed for the first one.
 #[test]
 fn a_value_typed_for_one_segment_frees_the_other() {

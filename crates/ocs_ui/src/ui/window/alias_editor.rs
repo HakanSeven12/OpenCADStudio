@@ -595,6 +595,9 @@ pub fn page_rows(rows: &[(String, String)], filter: &str, pending_add: bool) -> 
         .collect()
 }
 
+/// Width of the Command aliases page's search box.
+const PAGE_SEARCH: f32 = 260.0;
+
 /// The Command aliases page: a search with the page's buttons, then one
 /// row per alias (alias › command, a note when the alias is used twice or
 /// the command is unknown, a delete button), and the count.
@@ -652,19 +655,25 @@ pub fn page<'a>(view: &AliasView<'a>) -> Element<'a, Message> {
         });
         pl::list_well(rows)
     };
-    let tools = row![
+    // Two groups, one line; in a narrow window the second moves below the
+    // first instead of squeezing its buttons.
+    let find = row![
         container(pl::search(
             &crate::tr!("ribbon-customize", "aliases-search"),
             view.filter,
             |typed| Message::Alias(AliasMsg::EditorFilter(typed)),
         ))
-        .width(Length::Fill),
+        .width(Length::Fixed(PAGE_SEARCH)),
         pl::tool_button(
             pl::art::PLUS,
             crate::tr!("ribbon-customize", "add-alias"),
             (!view.pending_add).then_some(am(AliasMsg::EditorAdd)),
             false,
         ),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let files = row![
         pl::tool_button(
             pl::art::DOWNLOAD,
             t!("Import PGP…").into_owned(),
@@ -686,6 +695,7 @@ pub fn page<'a>(view: &AliasView<'a>) -> Element<'a, Message> {
     ]
     .spacing(8)
     .align_y(iced::Center);
+    let tools = row![find, files].spacing(8).align_y(iced::Center).wrap().vertical_spacing(8);
     let head = row![
         container(sort_head(t!("Alias").into_owned(), AliasField::Alias, view.sort))
             .width(Length::Fixed(164.0)),
@@ -734,6 +744,53 @@ mod page_tests {
             .iter()
             .map(|(a, c)| (a.to_string(), c.to_string()))
             .collect()
+    }
+
+    /// At the window's least width every button of the page is whole: one
+    /// line high, inside the page, and the command box has room to type in.
+    #[test]
+    fn the_page_fits_the_least_window() {
+        use super::*;
+        use crate::ui::window::ribbon_customize::LEAST_WIDTH;
+        let _guard = crate::ui::headless_ui_lock();
+        let rows = rows();
+        // The page list and the page's padding take the rest of the window.
+        let least = LEAST_WIDTH - crate::ui::style::panel_look::RAIL_W - 56.0;
+        for width in [least, 824.0, 1400.0] {
+            let view = AliasView {
+                rows: &rows,
+                filter: "",
+                pending_add: false,
+                reset_confirm: false,
+                duplicate_aliases: Default::default(),
+                unknown_commands: Default::default(),
+                import_report: "",
+                dirty: false,
+                sort: AliasField::Alias,
+            };
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(width, 400.0),
+                page(&view),
+            );
+            let mut label = |name: &str| ui.find(name).expect(name).bounds();
+            let add = label(crate::tr!("ribbon-customize", "add-alias").as_str());
+            let buttons = [
+                label(&t!("Import PGP…")),
+                label(&t!("Export PGP…")),
+                label(&t!("Reset to defaults")),
+            ];
+            for button in buttons.iter().chain([&add]) {
+                assert!(button.height < 24.0, "wrapped at {width}: {button:?}");
+                assert!(button.x + button.width <= width - 10.0, "cut at {width}: {button:?}");
+            }
+            for pair in buttons.windows(2) {
+                assert!(pair[0].x + pair[0].width < pair[1].x);
+                assert!((pair[0].y - pair[1].y).abs() < 1.0);
+            }
+            // One line where there is room, two in the least window.
+            assert_eq!(buttons[0].y > add.y + 20.0, width < 700.0, "{width}");
+        }
     }
 
     /// The search keeps rows whose alias or command contains it, in any

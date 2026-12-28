@@ -5,9 +5,10 @@ use super::csf::{self, ClothSettings};
 use super::height_above_ground::{self, HeightBands};
 use super::noise::{self, NoiseSettings};
 use super::params::CellSize;
-use super::points::{Change, Class, GridIndex, Point, PointCloud};
+use super::points::{Change, Class, Point, PointCloud};
 use super::report::Report;
 use super::surface::GroundSurface;
+use super::tree::Tree;
 use super::watch::Watch;
 use std::time::Instant;
 
@@ -18,7 +19,8 @@ pub struct PipelineSettings {
     pub noise: NoiseSettings,
     /// The settings of the cloth.
     pub csf: ClothSettings,
-    /// The size of the cells of the neighbour index.
+    /// The size of the cells that say which of two neighbours at the same
+    /// distance comes first.
     pub index_cell: CellSize,
     /// The size of the cells of the ground surface.
     pub surface_cell: CellSize,
@@ -74,10 +76,8 @@ pub struct PipelineResult {
 /// the ground, build the ground surface, give the noise its class, sort the
 /// vegetation by height above ground and mark the buildings.
 ///
-/// The cloth runs twice. The first run finds the ground and the surface, the
-/// noise is then judged against that surface, and the second run finds the
-/// ground again without the noise. A point that hangs below the ground would
-/// otherwise hold the cloth down.
+/// The points that hang below the cloud are found first and kept out of the
+/// cloth, because they would hold it down.
 pub fn run(points: Vec<Point>, settings: &PipelineSettings) -> PipelineResult {
     // A watch that is never stopped always comes back with a result.
     run_watched(points, settings, &Watch::never())
@@ -92,38 +92,19 @@ pub fn run_watched(
 ) -> Option<PipelineResult> {
     let started = Instant::now();
     let mut cloud = PointCloud::new(points);
-    let index = GridIndex::build(&cloud.points, settings.index_cell, cloud.origin);
+    let tree = Tree::build(&cloud.points, cloud.origin, settings.index_cell.get());
+    watch.at(0.05);
 
     // The points that are worth looking at twice: they sit far from their
     // neighbours, they are alone, or they hang below the cloud.
-    let means = noise::mean_neighbour_distance_watched(
-        &cloud.points,
-        &index,
-        settings.noise.neighbours,
-        settings.noise.radius,
-        &watch.part(0.0, 0.15),
-    )?;
-    let outliers = noise::outliers_of(&means, settings.noise.sigma, settings.noise.rounds);
+    let around = noise::look_around(&tree, cloud.points.len(), &settings.noise, &watch.part(0.05, 0.25))?;
+    let outliers = noise::outliers_of(&around.means, settings.noise.sigma, settings.noise.rounds);
+    let noise::Neighbourhood { means, alone, low: below } = around;
     drop(means);
-    let isolated = noise::isolated_points_watched(
-        &cloud.points,
-        &index,
-        settings.noise.radius,
-        settings.noise.min_neighbours,
-        &watch.part(0.15, 0.25),
-    )?;
-    let dropped = noise::low_outliers_watched(
-        &cloud.points,
-        &index,
-        settings.noise.neighbours,
-        settings.noise.radius,
-        settings.noise.drop,
-        &watch.part(0.25, 0.4),
-    )?;
-    let mut suspect: Vec<bool> = outliers
+    let suspect: Vec<bool> = outliers
         .iter()
-        .zip(&isolated)
-        .zip(&dropped)
+        .zip(&alone)
+        .zip(&below)
         .map(|((outlier, alone), low)| *outlier || *alone || *low)
         .collect();
 
@@ -132,28 +113,19 @@ pub fn run_watched(
     // that floats above the cloud never holds the cloth down; only a point
     // below the ground does. The other suspects still get their noise class
     // later on.
-    let below: Vec<bool> = dropped;
+    let csf::ClothResult { ground, cloth } =
+        csf::filter_ground_watched(&cloud.points, &tree, &below, &settings.csf, &watch.part(0.25, 0.75))?;
+    let surface = surface_of(&cloud.points, &ground, settings.surface_cell, cloth.as_ref());
+    drop(cloth);
 
-    // The first run of the cloth, on the points that are not below the ground.
-    let (mut ground, mut cloth) =
-        cloth_ground(&cloud.points, &settings.csf, &below, &watch.part(0.4, 0.65))?;
-    let mut surface = surface_of(&cloud.points, &ground, settings.surface_cell, cloth.as_ref());
-
-    // The noise is judged against the surface of the first run.
+    // The noise is judged against the ground found.
     let noise_changes = noise::classify_noise(
         &mut cloud.points,
         &surface,
         &suspect,
-        &isolated,
+        &alone,
         &settings.noise,
     );
-    for change in &noise_changes {
-        suspect[change.index] = true;
-    }
-
-    // The second run of the cloth, without the noise.
-    (ground, cloth) = cloth_ground(&cloud.points, &settings.csf, &below, &watch.part(0.65, 0.9))?;
-    surface = surface_of(&cloud.points, &ground, settings.surface_cell, cloth.as_ref());
     if watch.stopped() {
         return None;
     }
@@ -175,13 +147,13 @@ pub fn run_watched(
         &surface,
         &settings.bands,
     ));
-    watch.at(0.92);
     changes.extend(buildings::detect_buildings(
         &mut cloud.points,
+        &tree,
         &surface,
-        &index,
         &settings.buildings,
-    ));
+        &watch.part(0.77, 1.0),
+    )?);
     watch.at(1.0);
 
     let elapsed = started.elapsed();
@@ -195,35 +167,6 @@ pub fn run_watched(
         changes,
         report,
     })
-}
-
-/// Run the cloth on the points that are not marked.
-///
-/// The cloth comes back with the result, because it bridges the holes in the
-/// ground and the surface is filled with it.
-fn cloth_ground(
-    points: &[Point],
-    settings: &ClothSettings,
-    out: &[bool],
-    watch: &Watch,
-) -> Option<(Vec<bool>, Option<csf::Cloth>)> {
-    let kept: Vec<Point> = points
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !out[*index])
-        .map(|(_, point)| *point)
-        .collect();
-    let result = csf::filter_ground_watched(&kept, settings, watch)?;
-    let mut ground = vec![false; points.len()];
-    let mut position = 0;
-    for (index, is_out) in out.iter().enumerate() {
-        if *is_out {
-            continue;
-        }
-        ground[index] = result.ground[position];
-        position += 1;
-    }
-    Some((ground, result.cloth))
 }
 
 /// The surface made from the ground points.

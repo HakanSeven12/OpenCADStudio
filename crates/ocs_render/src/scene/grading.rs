@@ -2568,6 +2568,12 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
     })
 }
 
+/// [`ring_points_by`] at the default angle.
+#[allow(dead_code)]
+fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+    ring_points_by(ring, spacing, TESSELLATION.1, frame)
+}
+
 /// A face's ring as a grading's record keeps it (each point with the bulge
 /// of the segment that leaves it) as the points the group's surface takes:
 /// each straight side in even pieces, as many as `spacing` goes into it
@@ -2582,7 +2588,7 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
 // rounding past halves is not measured.
-fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
@@ -2801,7 +2807,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
             let frame = Frame::of(document, h);
             let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
-            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points(r, spacing, angle, frame.as_ref())).collect();
+            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, spacing, angle, frame.as_ref())).collect();
             put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
             faces.push(points);
             continue;
@@ -3194,7 +3200,7 @@ mod ring_tests {
     fn the_arcs_of_a_face_ring_are_points_along_them() {
         let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
         for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
-            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, TESSELLATION.1, None);
+            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, None);
             assert_eq!(points.len(), 29 + 3);
             assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
@@ -3207,7 +3213,7 @@ mod ring_tests {
     #[test]
     fn the_straight_sides_of_a_face_ring_are_cut_by_the_spacing() {
         for (length, pieces) in [(25.0, 2), (20.0, 2), (50.0, 5), (9.0, 1)] {
-            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, TESSELLATION.1, None);
+            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, None);
             assert_eq!(points.len(), pieces + 1);
             assert!(points.iter().all(|p| (p.z - p.x * 10.0 / length).abs() < 1e-9));
         }

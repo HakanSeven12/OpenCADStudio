@@ -3186,7 +3186,7 @@ mod tests {
                 })
                 .collect();
             assert_eq!(texts.len(), 2, "{texts:?}");
-            assert!(texts[0].starts_with("40") && texts[1].contains("03"), "{texts:?}");
+            assert!(texts[0].starts_with("\\A1;40") && texts[1].contains("03"), "{texts:?}");
         }
     }
 

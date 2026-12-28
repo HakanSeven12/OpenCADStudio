@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use document::classes::aec::civil as c3d;
 use document::types::Vector3;
+use document::xdata::XDataValue;
 use glam::DVec3;
 use ocs_cloud_align::compare::{Way, Why};
 
@@ -14,6 +15,7 @@ use super::line::{read, write as write_line};
 use super::report::{write, Header};
 use super::run::{run, Answer, Job, Outcome, Painted, Task};
 use super::settings::{Field, Typed, Wrong};
+use super::APP;
 use crate::modules::civil::cloud_align::run::Progress;
 use crate::modules::civil::cloud_align::test_scans::file;
 use crate::modules::civil::cutfill::bands::Side;
@@ -212,6 +214,50 @@ fn the_settings_are_kept_on_the_cloud() {
     t.show_in(false);
     t.write(SURFACE, &mut doc, cloud);
     assert_eq!(Typed::read(&doc, cloud), Some((t, SURFACE)));
+}
+
+/// The strings a cloud keeps of `t`, and what is read back from them.
+fn kept(t: &Typed) -> (Vec<String>, Option<(Typed, document::Handle)>) {
+    let mut doc = document::Document::new();
+    let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
+    t.write(SURFACE, &mut doc, cloud);
+    let record = doc.get_entity(cloud).and_then(|e| e.common().extended_data.get_record(APP)).expect("the data");
+    let strings = record.values.iter().filter_map(|v| if let XDataValue::String(s) = v { Some(s.clone()) } else { None }).collect();
+    (strings, Typed::read(&doc, cloud))
+}
+
+#[test]
+fn settings_longer_than_a_string_are_kept_whole() {
+    let mut t = typed();
+    for (field, between) in [(Field::LimitsAbove, ", "), (Field::LimitsBelow, " ")] {
+        let limits: Vec<String> = (0..30).map(|k| format!("{}.123456", 21 + k)).collect();
+        t.set(field, limits.join(between));
+    }
+    t.colours().expect("as many limits as there can be");
+    // a letter that the file has no code for is seven bytes in an older DWG
+    t.name(255, &"\u{3a9}".repeat(40));
+    t.name(70, &"\\".repeat(40));
+    t.classes = Some((0..=200).collect());
+    let (strings, read) = kept(&t);
+    assert_eq!(read, Some((t, SURFACE)));
+    for s in strings {
+        let bytes: usize = s.chars().map(|c| if c.is_ascii() && c != '\\' { 1 } else { 7 }).sum();
+        assert!(bytes <= 255, "{bytes}: {s}");
+    }
+}
+
+/// What drawings have from before a setting could take more than one string.
+#[test]
+fn settings_of_one_string_each_are_read_as_before() {
+    let mut doc = document::Document::new();
+    let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
+    let lines = ["WAY=HEIGHT", "MM=1", "MOST=2", "LIMITSABOVE=20, 50", "ONLY=", "CLASS=2", "CLASS=70", "NAME70=a = b"];
+    let handles = [cloud, SURFACE].map(XDataValue::Handle);
+    let values = handles.into_iter().chain(lines.map(|l| XDataValue::String(l.into()))).collect();
+    crate::entities::dispatch::set_entity_xdata(&mut doc, cloud, APP, Some(values));
+    let (t, surface) = Typed::read(&doc, cloud).expect("the settings");
+    assert_eq!((t.way, t.get(Field::Most), t.get(Field::LimitsAbove), surface), (Way::Height, "2", "20, 50", SURFACE));
+    assert_eq!((t.classes, t.names[&70].as_str()), (Some([2, 70].into()), "a = b"));
 }
 
 #[test]

@@ -278,6 +278,88 @@ fn a_cloud_or_a_surface_that_changes_makes_it_out_of_date() {
     assert_eq!(site.legend(), legend);
 }
 
+/// The scan file is written anew, ten seconds later, and nothing else happens.
+fn replace_the_scan(site: &Site) -> std::path::PathBuf {
+    let path = point_cloud::resolve_source(site.document(), cloud(&site.app).2).expect("its file");
+    let bytes = std::fs::read(&path).expect("the scan");
+    std::fs::write(&path, bytes).expect("written");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+    std::fs::OpenOptions::new().write(true).open(&path).and_then(|f| f.set_modified(later)).expect("its time");
+    path
+}
+
+#[test]
+fn a_scan_file_that_was_replaced_is_out_of_date() {
+    let mut site = Site::new("compare-replaced");
+    site.say(M::Compare);
+    assert!(!site.outdated());
+    let path = replace_the_scan(&site);
+    assert!(site.outdated(), "the window sees it");
+    crate::scene::model::point_cloud::test_wait_for_read(&path);
+    assert!(site.outdated(), "read again, it still is another file");
+    site.say(M::Compare);
+    assert!(!site.outdated());
+}
+
+#[test]
+fn keep_and_the_report_look_for_a_replaced_scan_file() {
+    let mut site = Site::new("compare-replaced-keep");
+    site.say(M::Compare);
+    assert!(!site.outdated());
+    // the window is not drawn again before the press
+    replace_the_scan(&site);
+    site.say(M::Keep);
+    assert_eq!(site.legend(), 0);
+    let folder = tempfile::tempdir().expect("a folder");
+    let report = folder.path().join("replaced.txt");
+    site.say(M::ReportFile(Some(report.clone())));
+    assert!(std::fs::read_to_string(&report).expect("the report").contains("OUT OF DATE"));
+}
+
+#[test]
+fn colours_of_other_settings_are_not_kept() {
+    let mut site = Site::new("compare-step");
+    site.say(M::Compare);
+    site.typed(&[(Field::LimitsAbove, ""), (Field::LimitsBelow, "")]);
+    let before = site.colours();
+    assert!(site.app.palettes.cloud_compare.colours_as_typed());
+    // it reads as a number, and gives more colours than there can be
+    site.typed(&[(Field::Step, "0.0001")]);
+    assert!(site.app.palettes.cloud_compare.typed.colours().is_ok());
+    assert!(site.colours() == before && site.work().said.is_some());
+    site.say(M::Keep);
+    assert!(site.legend() == 0 && Typed::read(site.document(), cloud(&site.app).1).is_none());
+    assert!(!site.app.palettes.cloud_compare.colours_as_typed());
+    let folder = tempfile::tempdir().expect("a folder");
+    let report = folder.path().join("step.txt");
+    site.say(M::ReportFile(Some(report.clone())));
+    assert!(!report.exists());
+    site.typed(&[(Field::Step, "20")]);
+    assert!(site.app.palettes.cloud_compare.colours_as_typed());
+    site.say(M::ReportFile(Some(report.clone())));
+    assert!(report.exists());
+    site.say(M::Keep);
+    assert_eq!(Typed::read(site.document(), cloud(&site.app).1).expect("the settings").0.get(Field::Step), "20");
+}
+
+#[test]
+fn thirty_limits_are_there_after_a_save() {
+    let mut site = Site::new("compare-many");
+    let limits = (0..30).map(|k| format!("{}.123456", 11 + k)).collect::<Vec<_>>().join(" ");
+    site.typed(&[(Field::LimitsAbove, &limits), (Field::LimitsBelow, &limits)]);
+    site.say(M::Compare);
+    site.say(M::Keep);
+    let folder = tempfile::tempdir().expect("a folder");
+    for name in ["many.dwg", "many.dxf"] {
+        for op in ["save", "open"] {
+            let request = serde_json::json!({ "op": op, "path": folder.path().join(name) });
+            assert_eq!(site.app.automation_op(&request.to_string())["ok"], true, "{name}, {op}");
+        }
+        let (kept, _) = Typed::read(site.document(), cloud(&site.app).1).expect("the settings");
+        assert_eq!([Field::LimitsAbove, Field::LimitsBelow].map(|f| kept.get(f).to_string()), [limits.clone(), limits.clone()], "{name}");
+    }
+}
+
 #[test]
 fn a_run_is_cancelled_and_an_old_answer_is_not_used() {
     let mut site = Site::new("compare-stop");

@@ -61,6 +61,11 @@
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
 
+## Find and Replace
+
+- The window has a new layout, in the look of **Options**: where to look and all options by name in a column on the left, the texts and the results beside it. Nothing moves when an option is pressed, and a larger window gives its room to the results (#6165).
+- **Find** always lists every match and steps down the list. **Selected objects** picks the objects itself. The list of earlier texts is as wide as its field (#6165).
+
 ## Fixes
 
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).

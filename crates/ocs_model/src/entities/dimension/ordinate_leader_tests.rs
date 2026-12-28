@@ -49,40 +49,47 @@ fn reach(dimension: &Dimension, doc: &Document, is_x: bool) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
-// "10" is two characters: 2 x 2.5 x 0.66 = 3.3 wide, so its far edge is 1.65
-// past its middle.
-const HALF_TEXT: f32 = 1.65;
+/// Half the width "10" is drawn with: its far edge is as far past its middle.
+fn half_text(doc: &Document) -> f32 {
+    let dimension = ordinate(true, (0.0, 0.0));
+    let style = dimension_source_style(doc, &dimension)
+        .map(|style| resolved_dimension_style(style, &dimension, doc));
+    (dimension_text_width(&dimension, style.as_ref(), 2.5, Some(doc)) * 0.5) as f32
+}
 
 #[test]
 fn x_ordinate_leader_runs_on_under_text_above_it() {
     let doc = drawing(1);
-    let middle = -20.0 - 0.625 - HALF_TEXT;
+    let half_text = half_text(&doc);
+    let middle = -20.0 - 0.625 - half_text;
     let dimension = ordinate(true, (8.125, middle as f64));
     let reach = reach(&dimension, &doc, true);
     assert!(
-        (reach - (middle - HALF_TEXT)).abs() < 1.0e-3,
+        (reach - (middle - half_text)).abs() < 1.0e-3,
         "DIMTAD 1: X ordinate leader reaches y {reach:.3}, expected the text's far edge {:.3}",
-        middle - HALF_TEXT
+        middle - half_text
     );
 }
 
 #[test]
 fn y_ordinate_leader_runs_on_under_text_above_it() {
     let doc = drawing(1);
-    let middle = -20.0 - 0.625 - HALF_TEXT;
+    let half_text = half_text(&doc);
+    let middle = -20.0 - 0.625 - half_text;
     let dimension = ordinate(false, (middle as f64, 11.875));
     let reach = reach(&dimension, &doc, false);
     assert!(
-        (reach - (middle - HALF_TEXT)).abs() < 1.0e-3,
+        (reach - (middle - half_text)).abs() < 1.0e-3,
         "DIMTAD 1: Y ordinate leader reaches x {reach:.3}, expected the text's far edge {:.3}",
-        middle - HALF_TEXT
+        middle - half_text
     );
 }
 
 #[test]
 fn leader_stops_at_its_end_when_the_text_is_on_it() {
     let doc = drawing(0);
-    let middle = -20.0 - 0.625 - HALF_TEXT;
+    let half_text = half_text(&doc);
+    let middle = -20.0 - 0.625 - half_text;
     let dimension = ordinate(true, (10.0, middle as f64));
     let reach = reach(&dimension, &doc, true);
     assert!(

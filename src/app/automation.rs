@@ -3683,6 +3683,8 @@ mod tests {
                 // it is done.
                 ocs_plugin_api::drawing::OP_DRAWING_EDITS,
                 ocs_plugin_api::drawing::OP_DRAWING_DRAWN,
+                // v112: what a plugin says of objects while the drawing is open.
+                ocs_plugin_api::drawing::OP_DRAWING_MARKS,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");

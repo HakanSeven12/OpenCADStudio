@@ -582,8 +582,8 @@ fn preparing_nested_display_does_not_change_live_reference_merge_index() {
     let mut access = Access::default();
     access.sources.insert(id("C"), source(&[]));
     prepare_xref_closure(id("B"), Arc::new(root), 10, &[], &mut access).unwrap();
-    let observed = merged_copies().lock().unwrap().remove(&handle).unwrap();
-    assert_eq!(observed, sentinel);
+    let observed = merged_copies().lock().unwrap().0.remove(&handle).unwrap();
+    assert_eq!(observed, [sentinel]);
 }
 
 #[test]

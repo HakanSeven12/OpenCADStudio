@@ -979,10 +979,8 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
         .collect();
     assert!(host::matches_block(&dwg, block, &sentinel));
     let source = *sentinel.iter().find(|(_, h)| **h == copy).unwrap().0;
-    let old = host::merged_copies()
-        .lock()
-        .unwrap()
-        .insert(block, sentinel);
+    host::merged_copies().lock().unwrap().insert(block, sentinel);
+    let with_copies = dwg.clone();
     let mut control = dwg.clone();
     host::strip_resolved_xref_content(&mut control);
     assert_eq!(
@@ -1001,14 +999,7 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
     let (fresh, loss) = document::Dwg.read(&saved).unwrap();
     assert!(loss.is_empty(), "{loss:?}");
     let reopened_paths = reference(&fresh, dim).xref_paths.clone();
-    {
-        let mut map = host::merged_copies().lock().unwrap();
-        if let Some(old) = old {
-            map.insert(block, old);
-        } else {
-            map.remove(&block);
-        }
-    }
+    host::merged_copies().lock().unwrap().take(&with_copies, block);
     assert_eq!(infos[0].status, XrefStatus::Loaded);
     assert_eq!(
         paths,

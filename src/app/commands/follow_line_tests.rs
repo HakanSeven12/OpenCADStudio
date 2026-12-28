@@ -169,6 +169,22 @@ fn a_reload_and_a_moved_reference_take_the_line_along() {
     assert_eq!(ends(doc(&app), finish), [15.0, 0.0, 15.0, 800.0]);
 }
 
+/// Two open drawings whose reference has the same block handle: each keeps its
+/// own way from the objects of the reference to those of the file.
+#[test]
+fn a_second_drawing_with_the_same_reference_does_not_take_the_first_ones_place() {
+    let first = Plan::new();
+    let (mut app, [low, _]) = first.host();
+    let mut second = Plan::new();
+    second.source.add_entity(EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 1.0, 0.0)))).unwrap();
+    second.write();
+    let (other, _) = second.host();
+    let block = |app: &OpenCADStudio| doc(app).block_records.get("PLAN").unwrap().handle;
+    assert_eq!(block(&app), block(&other));
+    let finish = follow(&mut app, "15", low, [300.0, 1.0], [300.0, 40.0]);
+    assert_eq!(ends(doc(&app), finish), [100.0, 15.0, 500.0, 15.0]);
+}
+
 #[test]
 fn the_relation_survives_a_save_and_finds_its_own_occurrence() {
     for format in ["dwg", "dxf"] {

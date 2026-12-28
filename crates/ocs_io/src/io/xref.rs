@@ -18,12 +18,12 @@ pub use rename::rename_reference;
 pub mod graph_tests;
 mod source_read;
 
-pub struct ReferenceMergeCheckpoint(Vec<(Handle, Option<HashMap<Handle, Handle>>)>);
+pub struct ReferenceMergeCheckpoint(Vec<(Handle, Option<Vec<HashMap<Handle, Handle>>>)>);
 pub fn capture_reference_merges(handles: &HashSet<Handle>) -> ReferenceMergeCheckpoint {
     ReferenceMergeCheckpoint(
         merged_copies()
             .lock()
-            .map(|m| handles.iter().map(|h| (*h, m.get(h).cloned())).collect())
+            .map(|m| handles.iter().map(|h| (*h, m.0.get(h).cloned())).collect())
             .unwrap_or_default(),
     )
 }
@@ -31,9 +31,9 @@ pub fn restore_reference_merges(checkpoint: ReferenceMergeCheckpoint) {
     if let Ok(mut copies) = merged_copies().lock() {
         for (handle, previous) in checkpoint.0 {
             if let Some(previous) = previous {
-                copies.insert(handle, previous);
+                copies.0.insert(handle, previous);
             } else {
-                copies.remove(&handle);
+                copies.0.remove(&handle);
             }
         }
     }
@@ -648,13 +648,45 @@ fn source_cache() -> &'static Mutex<(HashMap<String, Arc<Vec<u8>>>, VecDeque<Str
 /// re-links the dimension references that point at the old copies through
 /// the source handle, which the source file keeps. A save writes those
 /// references by that handle ([`store_references_by_source`]).
-// ponytail: process-global and session-only. Hosts whose xref blocks share a
-// handle share a slot (a map that does not match the block is ignored, see
-// `matches_block`) and closed tabs keep theirs. A reopened host starts empty
-// and fills it as its xrefs are merged.
-pub fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>>> {
-    static MERGED: OnceLock<Mutex<HashMap<Handle, HashMap<Handle, Handle>>>> = OnceLock::new();
-    MERGED.get_or_init(|| Mutex::new(HashMap::default()))
+// ponytail: process-global and session-only. Open drawings whose xref blocks
+// share a handle (two made from one template) each keep their own map, told
+// apart by `matches_block`; closed ones keep theirs until `MERGES_KEPT` newer
+// ones came. A reopened host starts empty and fills it as its xrefs are merged.
+#[derive(Default)]
+pub struct MergedCopies(HashMap<Handle, Vec<HashMap<Handle, Handle>>>);
+
+/// The maps kept for one block record handle.
+const MERGES_KEPT: usize = 32;
+
+impl MergedCopies {
+    pub fn insert(&mut self, br_handle: Handle, copies: HashMap<Handle, Handle>) {
+        let kept = self.0.entry(br_handle).or_default();
+        if kept.len() >= MERGES_KEPT {
+            kept.remove(0);
+        }
+        kept.push(copies);
+    }
+
+    fn position(&self, doc: &Document, br_handle: Handle) -> Option<usize> {
+        let kept = self.0.get(&br_handle)?;
+        kept.iter().rposition(|copies| matches_block(doc, br_handle, copies))
+    }
+
+    /// The map of the copies `doc` holds in `br_handle` now.
+    fn of(&self, doc: &Document, br_handle: Handle) -> Option<&HashMap<Handle, Handle>> {
+        Some(&self.0.get(&br_handle)?[self.position(doc, br_handle)?])
+    }
+
+    /// Takes the map of the copies `doc` holds in `br_handle` out.
+    pub fn take(&mut self, doc: &Document, br_handle: Handle) -> Option<HashMap<Handle, Handle>> {
+        let at = self.position(doc, br_handle)?;
+        Some(self.0.get_mut(&br_handle)?.remove(at))
+    }
+}
+
+pub fn merged_copies() -> &'static Mutex<MergedCopies> {
+    static MERGED: OnceLock<Mutex<MergedCopies>> = OnceLock::new();
+    MERGED.get_or_init(Mutex::default)
 }
 
 /// The plot style each dependent layer has in its own drawing, by name, keyed
@@ -729,7 +761,7 @@ fn relink_reloaded_references(
     previous: HashMap<Handle, Handle>,
 ) {
     let current = match merged_copies().lock() {
-        Ok(map) => map.get(&br_handle).cloned().unwrap_or_default(),
+        Ok(map) => map.of(doc, br_handle).cloned().unwrap_or_default(),
         Err(_) => return,
     };
     let moved: HashMap<Handle, Handle> = previous
@@ -774,11 +806,6 @@ fn relink_reloaded_references(
 /// Whether `copies` is the map of the copies `doc` holds in `br_handle` now:
 /// every copy is still there, and it names exactly the block's own entities.
 fn matches_block(doc: &Document, br_handle: Handle, copies: &HashMap<Handle, Handle>) -> bool {
-    let owned: HashSet<Handle> = doc
-        .entities()
-        .filter(|e| e.common().owner_handle == br_handle)
-        .map(|e| e.common().handle)
-        .collect();
     let mut direct = 0usize;
     for copy in copies.values() {
         let Some(entity) = doc.get_entity(*copy) else {
@@ -788,7 +815,7 @@ fn matches_block(doc: &Document, br_handle: Handle, copies: &HashMap<Handle, Han
             direct += 1;
         }
     }
-    direct == owned.len()
+    direct == doc.entities().filter(|e| e.common().owner_handle == br_handle).count()
 }
 
 /// The INSERTs that place the xref block `br_handle`.
@@ -815,9 +842,7 @@ pub fn source_handles(doc: &Document, br_handle: Handle) -> Option<HashMap<Handl
         return Some(keys);
     }
     let map = merged_copies().lock().ok()?;
-    let copies = map
-        .get(&br_handle)
-        .filter(|copies| matches_block(doc, br_handle, copies))?;
+    let copies = map.of(doc, br_handle)?;
     Some(copies.iter().map(|(source, copy)| (*copy, *source)).collect())
 }
 
@@ -2189,8 +2214,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     let is_ifc = ifc_slice::is_ifc(Path::new(&raw_path));
                     let previous = if is_ifc { None } else {
                         merged_copies().lock().ok()
-                            .and_then(|mut map| map.remove(&br_handle))
-                            .filter(|copies| matches_block(doc, br_handle, copies))
+                            .and_then(|mut map| map.take(doc, br_handle))
                     };
                     // A second read of this handle must unload the first one's copies.
                     let _ =
@@ -7189,7 +7213,7 @@ mod tests {
             strip_resolved_xref_content(&mut saved);
             let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
             // Nothing is left of the copies of the session that saved it.
-            merged_copies().lock().unwrap().remove(&self.br_handle);
+            merged_copies().lock().unwrap().take(&self.host, self.br_handle);
             let host_path = self.dir.join(format!("host.{format}"));
             let mut reopened = crate::io::load_bytes_finalized(&host_path, bytes).unwrap();
             let br = reopened.block_records.get("WALLS").unwrap().handle;
@@ -7276,7 +7300,7 @@ mod tests {
         let mut saved = fixture.host.clone();
         strip_resolved_xref_content(&mut saved);
         let bytes = crate::io::save_to_bytes(&saved, "dwg", saved.version).unwrap();
-        merged_copies().lock().unwrap().remove(&fixture.br_handle);
+        merged_copies().lock().unwrap().take(&fixture.host, fixture.br_handle);
         // The source is drawn again: its line has another handle.
         let stored = format!("{:X}", fixture.source_line.value());
         fixture.source = document::Document::new();

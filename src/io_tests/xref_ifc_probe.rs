@@ -326,7 +326,7 @@ fn probe_case(name: &str, modified: &[u8], y: f64, legacy: bool) {
         for format in ["dwg", "dxf"] {
             let host = dir.join(format!("host.{format}"));
             let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
-            merged_copies().lock().unwrap().remove(&block);
+            merged_copies().lock().unwrap().take(&scene.session.document, block);
             let mut reopened = Scene::new();
             reopened.session.document = crate::io::load_bytes_finalized(&host, bytes).unwrap();
             let block = reopened.session.document.block_records.get(BLOCK).unwrap();
@@ -478,7 +478,7 @@ fn browser_ifc_xref_reloads_registered_source_and_preserves_dimensions() {
     strip_resolved_xref_content(&mut saved);
     for format in ["dwg", "dxf"] {
         let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
-        merged_copies().lock().unwrap().remove(&block);
+        merged_copies().lock().unwrap().take(&scene.session.document, block);
         let mut reopened = Scene::new();
         reopened.session.document =
             crate::io::load_bytes_finalized(Path::new(&format!("browser.{format}")), bytes)

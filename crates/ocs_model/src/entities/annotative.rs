@@ -399,7 +399,8 @@ pub fn scale_handle_by_name(doc: &Document, name: &str) -> Option<Handle> {
 }
 
 /// The annotation scales an object currently carries a per-object context for,
-/// as `(scale name, scale handle)` pairs (one per representation). Empty when
+/// as `(scale name, scale handle)` pairs (one per representation), the default
+/// one first: a copy is given them in this order. Empty when
 /// the object has no per-object context chain.
 pub fn object_scale_memberships(doc: &Document, entity: Handle) -> Vec<(String, Handle)> {
     let mut out = Vec::new();
@@ -410,7 +411,8 @@ pub fn object_scale_memberships(doc: &Document, entity: Handle) -> Vec<(String, 
         for (_, lh) in &coll.entries {
             if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get(lh) {
                 if let Some(ObjectType::Scale(s)) = doc.objects.get(&leaf.scale) {
-                    out.push((s.name.clone(), leaf.scale));
+                    let at = if leaf.is_default { 0 } else { out.len() };
+                    out.insert(at, (s.name.clone(), leaf.scale));
                 }
             }
         }

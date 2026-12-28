@@ -51,7 +51,7 @@ fn definitions_dictionary(document: &mut document::Document) -> Option<Handle> {
 /// The definition for a file: the existing one, or a new one registered
 /// under the file's name ("Chair", "Chair(2)" …). Its point count and
 /// extents come from the file.
-fn ensure_definition(
+pub(super) fn ensure_definition(
     document: &mut document::Document,
     path: &str,
     name: &str,
@@ -116,7 +116,7 @@ fn ensure_definition(
 /// The name a new cloud of file `stem` takes: the stem, or with a number
 /// when a cloud of the drawing has it already. Measured: the same scan
 /// attached again is named "<stem> (1)".
-fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
+pub(super) fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
     let taken: std::collections::HashSet<String> = document
         .entities()
         .filter_map(|entity| match entity {
@@ -131,6 +131,39 @@ fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
         .chain((1..).map(|n| format!("{stem} ({n})")))
         .find(|name| !taken.contains(&name.to_lowercase()))
         .unwrap_or_default()
+}
+
+/// The path stored for the file of a cloud, and whether it is to be made
+/// relative on the first save: as it is, or relative to the drawing once that
+/// has a file.
+pub(super) fn stored_path(file: &std::path::Path, relative: bool, host: Option<&std::path::Path>) -> (String, bool) {
+    use crate::io::xref_model::{to_pathtype_result, Pathtype};
+    let path = file.to_string_lossy().into_owned();
+    let made = host.filter(|_| relative).and_then(|host| to_pathtype_result(&path, host, Pathtype::Relative).ok());
+    let stored = made.map_or_else(|| path.clone(), |relative| relative.replace('/', "\\"));
+    if stored != path {
+        point_cloud::register_source(&stored, file.to_path_buf());
+    }
+    (stored, relative && host.is_none())
+}
+
+/// Gives the cloud `cloud` its reactor, which tells the definition who uses it.
+pub(super) fn link_reactor(document: &mut document::Document, cloud: Handle, definition: Handle) {
+    let reactor = document.allocate_handle();
+    let mut object = ClassObject::new(ClassObjectData::PointCloudDefinitionReactorEx(
+        PointCloudDefinitionReactor { class_version: 1 },
+    ));
+    object.handle = reactor;
+    object.owner = cloud;
+    document.objects.insert(reactor, ObjectType::ClassObject(object));
+    if let Some(ObjectType::ClassObject(definition)) = document.objects.get_mut(&definition) {
+        definition.reactors.push(reactor);
+    }
+    if let Some(document::EntityType::Extended(extended)) = document.get_entity_mut(cloud) {
+        if let document::entities::ExtendedEntityData::PointCloudEx(data) = &mut extended.data {
+            data.reactor_handle = reactor;
+        }
+    }
 }
 
 /// The clouds of a drawing whose file is found, each with the file.
@@ -376,26 +409,15 @@ impl OpenCADStudio {
         // The path stored: as chosen; relative to the drawing once it has a
         // file (until then the full path, made relative on the first save).
         let host = self.tabs[i].current_path.clone();
-        let stored = match &options.stored {
-            Some(stored) => stored.clone(),
-            None if options.relative => host
-                .as_deref()
-                .and_then(|host| {
-                    crate::io::xref_model::to_pathtype_result(
-                        &path,
-                        host,
-                        crate::io::xref_model::Pathtype::Relative,
-                    )
-                    .ok()
-                })
-                .map(|relative| relative.replace('/', "\\"))
-                .unwrap_or_else(|| path.clone()),
-            None => path.clone(),
+        let (stored, relative_later) = match &options.stored {
+            Some(stored) => {
+                if *stored != path {
+                    crate::scene::model::point_cloud::register_source(stored, placement.path.clone());
+                }
+                (stored.clone(), false)
+            }
+            None => stored_path(&placement.path, options.relative, host.as_deref()),
         };
-        if stored != path {
-            crate::scene::model::point_cloud::register_source(&stored, placement.path.clone());
-        }
-        let relative_later = options.relative && options.stored.is_none() && host.is_none();
         let stem = placement
             .path
             .file_stem()
@@ -453,28 +475,7 @@ impl OpenCADStudio {
         point_cloud::hold(&placement.path, &points);
         self.point_ui.held_clouds.insert(placement.path.clone());
         if let Some(cloud) = self.commit_entity_handle(entity) {
-            // The reactor, owned by the cloud, tells the definition who uses it.
-            let document = &mut self.tabs[i].scene.session.document;
-            let reactor = document.allocate_handle();
-            let mut object = ClassObject::new(ClassObjectData::PointCloudDefinitionReactorEx(
-                PointCloudDefinitionReactor { class_version: 1 },
-            ));
-            object.handle = reactor;
-            object.owner = cloud;
-            document
-                .objects
-                .insert(reactor, ObjectType::ClassObject(object));
-            if let Some(ObjectType::ClassObject(definition)) = document.objects.get_mut(&definition)
-            {
-                definition.reactors.push(reactor);
-            }
-            if let Some(document::EntityType::Extended(extended)) = document.get_entity_mut(cloud) {
-                if let document::entities::ExtendedEntityData::PointCloudEx(data) =
-                    &mut extended.data
-                {
-                    data.reactor_handle = reactor;
-                }
-            }
+            link_reactor(&mut self.tabs[i].scene.session.document, cloud, definition);
             state.write(&mut self.tabs[i].scene.session.document, cloud);
             // Those of an attach that was undone go now.
             self.release_point_clouds();
@@ -1023,6 +1024,9 @@ mod cloud_hide_tests;
 #[cfg(test)]
 #[path = "cloud_adjust_tests.rs"]
 mod cloud_adjust_tests;
+#[cfg(test)]
+#[path = "cloud_weed_tests.rs"]
+mod cloud_weed_tests;
 #[cfg(test)]
 #[path = "cloud_align_tests.rs"]
 mod cloud_align_tests;

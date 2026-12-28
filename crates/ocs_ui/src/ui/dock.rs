@@ -200,6 +200,8 @@ pub enum PanelId {
     CloudAlign,
     /// Adjusts all placed point clouds together (POINTCLOUDADJUST).
     CloudAdjust,
+    /// Writes a copy of a point cloud with a typed spacing (POINTCLOUDWEED).
+    CloudWeed,
     /// Every surface, composites with their sources (SURFACEEXPLORER).
     SurfaceExplorer,
     /// The selection sets saved by name (NAMEDSELOPEN).
@@ -246,7 +248,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 35] = [
+    pub const ALL: [PanelId; 36] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -263,6 +265,7 @@ impl PanelId {
         PanelId::QuickProfile,
         PanelId::CloudAlign,
         PanelId::CloudAdjust,
+        PanelId::CloudWeed,
         PanelId::SurfaceExplorer,
         PanelId::NamedSelections,
         PanelId::Keynotes,
@@ -302,6 +305,7 @@ impl PanelId {
             PanelId::QuickProfile => "Quick Profile",
             PanelId::CloudAlign => "Align Point Cloud",
             PanelId::CloudAdjust => "Adjust Point Clouds",
+            PanelId::CloudWeed => "Weed Point Cloud",
             PanelId::SurfaceExplorer => "Surface Explorer",
             PanelId::NamedSelections => "Selection Sets",
             PanelId::Keynotes => "Keynotes",
@@ -346,6 +350,7 @@ impl PanelId {
             PanelId::QuickProfile => crate::ui::window::quick_profile::ICON,
             PanelId::CloudAlign => crate::ui::window::cloud_align::ICON,
             PanelId::CloudAdjust => crate::ui::window::cloud_adjust::ICON,
+            PanelId::CloudWeed => crate::ui::window::cloud_weed::ICON,
             PanelId::SurfaceExplorer => crate::ui::window::surface_explorer::ICON,
             PanelId::NamedSelections => {
                 include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
@@ -390,6 +395,7 @@ impl PanelId {
             PanelId::QuickProfile => 420.0,
             PanelId::CloudAlign => 400.0,
             PanelId::CloudAdjust => 440.0,
+            PanelId::CloudWeed => 440.0,
             PanelId::SurfaceExplorer => 360.0,
             PanelId::NamedSelections => 280.0,
             PanelId::Keynotes => 320.0,

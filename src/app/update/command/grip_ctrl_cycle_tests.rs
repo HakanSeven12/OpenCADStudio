@@ -228,6 +228,74 @@ fn space_in_the_focused_command_line_steps_a_hot_grip_too() {
     assert!(app.tabs[i].active_grip.is_some(), "hot again in Stretch");
 }
 
+/// SPACE bound to FINALIZE steps the mode too, with the caret in the command
+/// line (where the space arrives as text first) and without it. It placed the
+/// grip (#5060).
+#[test]
+fn space_bound_to_finalize_steps_a_hot_grip_too() {
+    use crate::ui::command_line::CommandLineMsg;
+    use crate::ui::window::shortcuts::ShortcutMsg;
+    for focused in [false, true] {
+        for circle in [false, true] {
+            let (mut app, i, handle) = if circle { app_with_circle() } else { app_with_line() };
+            app.shortcut_editor
+                .shortcut_bindings
+                .insert("SPACE".to_string(), "FINALIZE".to_string());
+            let before = app.tabs[i].scene.session.document.get_entity(handle).cloned();
+            if circle {
+                pick_up(&mut app, i, handle, 1, DVec3::new(5.0, 0.0, 0.0));
+            } else {
+                pick_up(&mut app, i, handle, 0, DVec3::ZERO);
+            }
+            for expected in [Some("MOVE"), Some("ROTATE"), Some("SCALE"), Some("MIRROR"), None] {
+                let _ = if focused {
+                    // What the field's text and the key's probe leave.
+                    app.command_line.input = " ".into();
+                    if app.tabs[i].active_grip.is_some() {
+                        if let Some(field) = app.tabs[i].dyn_fields.first_mut() {
+                            field.buffer = Some(" ".into());
+                        }
+                    }
+                    app.update(Message::CommandLine(CommandLineMsg::SpaceResolved))
+                } else {
+                    app.update(Message::Shortcut(ShortcutMsg::Pressed("SPACE".into())))
+                };
+                assert_eq!(command_name(&app, i), expected, "focused {focused}, circle {circle}");
+                assert!(app.command_line.input.is_empty());
+            }
+            assert!(app.tabs[i].active_grip.is_some(), "hot again");
+            assert_eq!(app.tabs[i].scene.session.document.get_entity(handle).cloned(), before);
+        }
+    }
+}
+
+/// The letters of a mode work at a circle's quadrant as at any other grip.
+#[test]
+fn typed_modes_at_the_quadrant_grip_of_a_circle() {
+    use crate::ui::command_line::CommandLineMsg;
+    let (mut app, i, handle) = app_with_circle();
+    for (word, expected) in [("MO", "MOVE"), ("RO", "ROTATE"), ("SC", "SCALE"), ("MI", "MIRROR")] {
+        pick_up(&mut app, i, handle, 1, DVec3::new(5.0, 0.0, 0.0));
+        let _ = app.update(Message::CommandInput(word.into()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        assert_eq!(command_name(&app, i), Some(expected));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        app.refresh_selected_grips();
+    }
+}
+
+fn app_with_circle() -> (OpenCADStudio, usize, Handle) {
+    let (mut app, i, _) = app_with_line();
+    let circle = document::entities::Circle::from_center_radius(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        5.0,
+    );
+    let handle = app.tabs[i].scene.add_entity(EntityType::Circle(circle));
+    app.tabs[i].scene.session.selection_set.selected = [handle].into_iter().collect();
+    app.refresh_selected_grips();
+    (app, i, handle)
+}
+
 /// A circle's quadrant grip starts in Radius, and steps on from there.
 #[test]
 fn space_steps_the_quadrant_grip_of_a_circle() {

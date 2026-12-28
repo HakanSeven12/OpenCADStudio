@@ -1881,6 +1881,20 @@ impl OpenCADStudio {
                 {
                     return self.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Space));
                 }
+                // SPACE bound to FINALIZE ends a prompt as Enter does, but at
+                // a hot grip it is still the key for the next mode (#5060).
+                if key == "SPACE"
+                    && self.text_entry_mode() == crate::app::TextEntryMode::Command
+                    && self
+                        .shortcut_editor
+                        .shortcut_bindings
+                        .get("SPACE")
+                        .is_some_and(|action| action == "FINALIZE")
+                {
+                    if let Some(task) = self.grip_mode_space() {
+                        return task;
+                    }
+                }
                 if key == "ESCAPE" && self.cancel_layer_manager_edit() {
                     return Task::none();
                 }

@@ -303,7 +303,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn grip_mode_space(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
         if !self.command_line.input.trim().is_empty()
-            || self.tabs[i].dyn_fields.iter().any(|field| field.buffer.is_some())
+            || self.tabs[i]
+                .dyn_fields
+                .iter()
+                .any(|field| field.buffer.as_ref().is_some_and(|typed| !typed.trim().is_empty()))
         {
             return None;
         }
@@ -332,7 +335,7 @@ impl OpenCADStudio {
             || !self.tabs[i]
                 .active_grip
                 .as_ref()
-                .is_some_and(|grip| grip.mode == GripEditMode::Stretch && !grip.gizmo)
+                .is_some_and(|grip| !grip.gizmo)
         {
             return None;
         }
@@ -355,6 +358,10 @@ impl OpenCADStudio {
             _ => return None,
         };
         self.command_line.input.clear();
+        // A radius or a width takes the typed text into its own field too.
+        for field in &mut self.tabs[i].dyn_fields {
+            field.buffer = None;
+        }
         Some(match cmd {
             GripMenuCmd::Move | GripMenuCmd::Rotate | GripMenuCmd::Scale | GripMenuCmd::Mirror => {
                 self.set_grip_mode(Some(cmd))

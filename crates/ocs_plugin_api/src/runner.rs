@@ -1467,6 +1467,90 @@ mod tests {
         drop(host_stream);
     }
 
+    /// Both sheet setup calls answer through the runner. A plugin of an older
+    /// API is not called, and a panic or a request that is no JSON is an
+    /// error.
+    #[test]
+    fn v4_runner_serves_sheet_setups() {
+        #[derive(Default)]
+        struct SheetPlugin {
+            calls: usize,
+        }
+        impl BuiltinPlugin for SheetPlugin {
+            fn manifest(&self) -> &'static PluginManifest {
+                &TEST_MANIFEST
+            }
+            fn ribbon(&self) -> Box<dyn CadModule> {
+                Box::new(EmptyModule)
+            }
+            fn dispatch(&self, _host: &mut dyn HostApi, _cmd: &str) -> bool {
+                false
+            }
+            fn sheet_setups(
+                &mut self,
+                _host: &mut dyn HostApi,
+                request: &serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                self.calls += 1;
+                Ok(serde_json::json!([{ "id": request["paper"]["width"] }]))
+            }
+            fn on_sheets_made(
+                &mut self,
+                _host: &mut dyn HostApi,
+                request: &serde_json::Value,
+            ) -> Result<(), String> {
+                self.calls += 1;
+                match request["id"].as_str() {
+                    Some("good") => Ok(()),
+                    Some("panic") => panic!("a fault of the plugin"),
+                    _ => Err("no such title block".to_string()),
+                }
+            }
+        }
+        let (host_stream, runner_stream) = connect_pair();
+        let client = V4Client::from_stream_for_test(runner_stream);
+        let interactive: InteractiveRegistry = Rc::new(RefCell::new(HashMap::new()));
+        let mut plugin = SheetPlugin::default();
+        let mut answer = |api, req| match handle_host_request_v4(
+            &mut plugin,
+            &interactive,
+            &client,
+            1,
+            api,
+            req,
+        ) {
+            Some(HostResponse::ToolResult(answer)) => (answer, plugin.calls),
+            other => panic!("unexpected: {other:?}"),
+        };
+        let ask = |request: &str| HostRequest::SheetSetups {
+            tab_index: 0,
+            request: request.to_string(),
+        };
+        let made = |id: &str| HostRequest::SheetsMade {
+            tab_index: 0,
+            request: serde_json::json!({ "id": id }).to_string(),
+        };
+        let paper = r#"{"paper":{"width":420.0}}"#;
+
+        let (old, calls) = answer(107, ask(paper));
+        assert!(old.is_err() && calls == 0, "a v107 plugin has no slot");
+        let (old, calls) = answer(107, made("good"));
+        assert!(old.is_err() && calls == 0, "a v107 plugin has no slot");
+
+        assert_eq!(
+            answer(108, ask(paper)).0,
+            Ok(r#"[{"id":420.0}]"#.to_string())
+        );
+        assert!(answer(108, ask("{")).0.is_err());
+        assert_eq!(answer(108, made("good")).0, Ok(String::new()));
+        assert_eq!(
+            answer(108, made("other")).0,
+            Err("no such title block".to_string())
+        );
+        assert!(answer(108, made("panic")).0.is_err());
+        drop(host_stream);
+    }
+
     #[test]
     fn v4_runner_execute_code_unsupported_returns_error() {
         let (host_stream, runner_stream) = connect_pair();

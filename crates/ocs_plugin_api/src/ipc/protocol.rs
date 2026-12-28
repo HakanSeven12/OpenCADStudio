@@ -1243,6 +1243,37 @@ mod tests {
         ));
     }
 
+    /// The API v108 sheet setup requests append at the request wire tail, one
+    /// past the v71 drafting base.
+    #[test]
+    fn sheet_setup_v108_wire_tail_is_pinned() {
+        assert_eq!(
+            discriminant_of(&HostRequest::GetDraftingBase { command_id: 1 }),
+            27
+        );
+        let text = r#"{"paper":{"width":420.0,"height":297.0}}"#;
+        let ask = HostRequest::SheetSetups {
+            tab_index: 1,
+            request: text.to_owned(),
+        };
+        assert_eq!(discriminant_of(&ask), 28);
+        let bytes = bincode::serialize(&ask).expect("request encodes");
+        assert!(matches!(
+            bincode::deserialize(&bytes).expect("request decodes"),
+            HostRequest::SheetSetups { tab_index: 1, request } if request == text
+        ));
+        let made = HostRequest::SheetsMade {
+            tab_index: 2,
+            request: text.to_owned(),
+        };
+        assert_eq!(discriminant_of(&made), 29);
+        let bytes = bincode::serialize(&made).expect("request encodes");
+        assert!(matches!(
+            bincode::deserialize(&bytes).expect("request decodes"),
+            HostRequest::SheetsMade { tab_index: 2, request } if request == text
+        ));
+    }
+
     /// API v47 host-operation frames append at the wire tail without shifting
     /// earlier discriminants: request 72 and response 59.
     #[test]

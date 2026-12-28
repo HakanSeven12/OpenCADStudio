@@ -157,3 +157,88 @@ fn offers(api_version: u32, declarations: Option<&serde_json::Value>) -> bool {
     api_version >= SINCE
         && declarations.and_then(|json| json.get("sheet_setup")) == Some(&serde_json::json!(true))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn entry(id: &str, label: &str, margins: [f64; 4]) -> serde_json::Value {
+        let [left, right, top, bottom] = margins;
+        json!({
+            "id": id,
+            "label": label,
+            "margins": { "left": left, "right": right, "top": top, "bottom": bottom },
+        })
+    }
+
+    #[test]
+    fn choices_that_cannot_be_used_are_left_out() {
+        const A3: [f64; 2] = [420.0, 297.0];
+        const FINE: [f64; 4] = [10.0, 11.0, 12.0, 60.0];
+        let one = |entry: serde_json::Value| read_setups(&json!([entry]), A3);
+        assert_eq!(
+            one(entry("drawing:A3 \"x\"", "Office A3", FINE)),
+            [SheetSetup {
+                id: "drawing:A3 \"x\"".into(),
+                label: "Office A3".into(),
+                margins: FINE,
+            }]
+        );
+        for margins in [
+            [-1.0, 10.0, 10.0, 10.0],
+            [10.0, 10.0, 10.0, -0.1],
+            [210.0, 210.0, 10.0, 10.0],
+            [10.0, 10.0, 150.0, 146.5],
+        ] {
+            assert_eq!(one(entry("a", "A", margins)), [], "{margins:?}");
+        }
+        // Room for a view of one millimetre is the least.
+        assert_eq!(one(entry("a", "A", [10.0, 10.0, 150.0, 146.0])).len(), 1);
+        assert_eq!(one(entry("a", "A", [0.0; 4])).len(), 1);
+        for broken in [
+            json!({ "id": "a", "label": "A" }),
+            json!({ "id": "a", "label": "A", "margins": { "left": 1, "right": 1, "top": 1 } }),
+            json!({ "id": "a", "label": "A", "margins":
+                { "left": "1", "right": 1, "top": 1, "bottom": 1 } }),
+            json!({ "id": "a", "label": "A", "margins":
+                { "left": null, "right": 1, "top": 1, "bottom": 1 } }),
+            json!({ "label": "A", "margins": entry("a", "A", FINE)["margins"] }),
+            json!({ "id": 7, "label": "A", "margins": entry("a", "A", FINE)["margins"] }),
+            entry("", "A", FINE),
+            entry("a", " \n ", FINE),
+            entry("a\nb", "A", FINE),
+            entry(&"x".repeat(256), "A", FINE),
+            json!("text"),
+        ] {
+            assert_eq!(one(broken.clone()), [], "{broken}");
+        }
+        assert_eq!(one(entry(&"x".repeat(255), "A", FINE)).len(), 1);
+
+        let twice = json!([
+            entry("a", "First", FINE),
+            entry("a", "Second", FINE),
+            entry("b", "Third", FINE),
+        ]);
+        let labels: Vec<_> = read_setups(&twice, A3)
+            .into_iter()
+            .map(|own| own.label)
+            .collect();
+        assert_eq!(labels, ["First", "Third"]);
+        assert_eq!(one(entry("a", "Two\r\n lines", FINE))[0].label, "Two lines");
+        let long = one(entry("a", &"\u{e9}".repeat(10_000), FINE));
+        assert_eq!(long[0].label.chars().count(), 200);
+        assert_eq!(read_setups(&json!({ "id": "a" }), A3), []);
+    }
+
+    #[test]
+    fn only_a_plugin_that_declares_it_is_asked() {
+        let yes = json!({ "sheet_setup": true });
+        assert!(offers(108, Some(&yes)));
+        assert!(!offers(107, Some(&yes)));
+        assert!(!offers(108, Some(&json!({ "sheet_setup": false }))));
+        assert!(!offers(108, Some(&json!({ "sheet_setup": "true" }))));
+        assert!(!offers(108, Some(&json!({ "commands": [] }))));
+        assert!(!offers(108, None));
+    }
+}

@@ -1838,6 +1838,126 @@ mod tests {
         restore_test_env();
     }
 
+    /// What the host answers to each of `asked`, which the plugin sends while
+    /// the host waits for nothing: during a question, or during a dispatch.
+    fn answers_while_detached(question: bool, asked: Vec<PluginRequest>) -> Vec<PluginResponse> {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected the call");
+            };
+            let mut answers = Vec::new();
+            for (n, payload) in asked.into_iter().enumerate() {
+                let request = PluginToHostV4::Request {
+                    id: 100 + n as u64,
+                    tab_id: Some(4),
+                    payload,
+                };
+                send(&mut runner_stream, &request).unwrap();
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response { payload, .. } => answers.push(payload),
+                    other => panic!("unexpected: {other:?}"),
+                }
+            }
+            let done = PluginToHostV4::Response {
+                id,
+                payload: HostResponse::ToolResult(Ok("[]".into())),
+            };
+            send(&mut runner_stream, &done).unwrap();
+            answers
+        });
+        let (waker, wakes) = waker();
+        if question {
+            let ask = HostRequest::SheetSetups {
+                tab_index: 0,
+                request: "{}".into(),
+            };
+            conn.begin_question(ask, waker).unwrap();
+        } else {
+            conn.begin_dispatch("LONG", waker).unwrap();
+        }
+        assert!(conn.dispatch_running());
+        let mut host = DummyHost::with_tab_id(4);
+        let answer = poll_until(&conn, &mut host, &wakes).unwrap();
+        assert!(matches!(answer, HostResponse::ToolResult(Ok(text)) if text == "[]"));
+        assert!(!conn.dispatch_running(), "the answer ends it");
+        let answers = runner.join().unwrap();
+        restore_test_env();
+        answers
+    }
+
+    #[test]
+    fn a_question_reads_the_drawing_and_does_not_wait() {
+        let answers = answers_while_detached(
+            true,
+            vec![
+                PluginRequest::GetSystemVariable {
+                    name: "LTSCALE".into(),
+                },
+                PluginRequest::PushInfo("note".into()),
+                PluginRequest::GetTabId,
+            ],
+        );
+        assert!(
+            !answers
+                .iter()
+                .any(|answer| matches!(answer, PluginResponse::Error(_))),
+            "{answers:?}"
+        );
+    }
+
+    /// Requests that change the drawing or the program.
+    fn changes() -> Vec<PluginRequest> {
+        vec![
+            PluginRequest::BeginUndoGroup { label: "x".into() },
+            PluginRequest::EndUndoGroup,
+            PluginRequest::PushUndo { label: "x".into() },
+            PluginRequest::SetDirty,
+            PluginRequest::BumpGeometry,
+        ]
+    }
+
+    #[test]
+    fn a_question_changes_nothing() {
+        let mut asked = changes();
+        // The test host panics when these reach it.
+        asked.extend([
+            PluginRequest::AddEntity(document::EntityType::Point(document::entities::Point::new())),
+            PluginRequest::RemoveEntity {
+                handle: Handle::new(0x2A),
+            },
+            PluginRequest::TableOperation {
+                operation: crate::host::TableOperation::LayoutCreate { name: "A".into() },
+            },
+            PluginRequest::RunCommand {
+                request: crate::host::CommandRequest::Run { line: "U".into() },
+            },
+        ]);
+        for (n, answer) in answers_while_detached(true, asked).iter().enumerate() {
+            assert!(
+                matches!(answer, PluginResponse::Error(text) if text.contains("only reads")),
+                "request {n}: {answer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dispatch_still_carries_out_everything() {
+        for (n, answer) in answers_while_detached(false, changes()).iter().enumerate() {
+            assert!(
+                matches!(answer, PluginResponse::Ok),
+                "request {n}: {answer:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_drain_serves_requests_that_each_wait_for_the_last_answer() {
         const REQUESTS: u64 = 40;

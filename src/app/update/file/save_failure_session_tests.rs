@@ -513,6 +513,42 @@ fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     assert!(app.autosave_target(i).is_file());
 }
 
+/// The recovery copy lies in its own folder, and a picture beside the
+/// drawing is still found from there.
+#[test]
+fn a_recovery_copy_finds_the_picture_beside_the_drawing() {
+    use document::objects::{ImageDefinition, ObjectType};
+    let scratch = Scratch::new("autosave-picture");
+    let (mut app, drawing) = app_with_drawing_saved_as(&scratch, "dwg");
+    let picture = drawing.with_file_name("pictures").join("tile.png");
+    std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+    std::fs::write(&picture, b"a picture").unwrap();
+    let i = app.active_tab;
+    let document = &mut app.tabs[i].scene.session.document;
+    let handle = document.allocate_handle();
+    let mut definition = ImageDefinition::with_dimensions("pictures/tile.png", 8, 8);
+    definition.handle = handle;
+    document.objects.insert(handle, ObjectType::ImageDefinition(definition));
+
+    let autosaved = autosave(&mut app);
+    let _ = app.on_save_finished(autosaved);
+
+    let copy = app.autosave_target(i);
+    let stored = |document: &document::Document| {
+        document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::ImageDefinition(definition) => Some(definition.file_name.replace('\\', "/")),
+                _ => None,
+            })
+            .expect("the picture is in the drawing")
+    };
+    let recovered = stored(&crate::io::load_file(&copy).unwrap());
+    assert!(copy.with_file_name(&recovered).is_file(), "{recovered}");
+    assert_eq!(stored(&app.tabs[i].scene.session.document), "pictures/tile.png");
+}
+
 #[test]
 fn the_copy_of_an_ended_session_is_moved_aside_and_reported() {
     let scratch = Scratch::new("ended-session");

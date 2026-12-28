@@ -8,7 +8,7 @@ use iced::widget::{Space, button, column, container, row, text, toggler};
 use iced::{Border, Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;
-use crate::scene::model::wire_model::WireModel;
+use crate::ui::window::block_palette::BlockPreview;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::form::{button_style, dialog_button};
 use crate::ui::window::pdf_dialogs::{card, well_style};
@@ -37,8 +37,8 @@ pub struct RefEditLevel {
     /// definition-owned reference below it.
     pub insert: document::Handle,
     pub name: String,
-    /// The definition's preview.
-    pub wires: Vec<WireModel>,
+    /// Built on first selection and reused across dialog redraws.
+    pub preview: BlockPreview,
     /// The definition holds attribute definitions (the attribute switch is
     /// only offered then).
     pub has_attdefs: bool,
@@ -129,7 +129,7 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let current = state.levels.get(state.level);
     let preview: Element<'a, Message> = container(match current {
-        Some(level) => crate::ui::window::block_palette::preview_canvas(&level.wires, 104.0),
+        Some(level) => level.preview.canvas(104.0),
         None => Space::new().into(),
     })
     .width(Length::Fixed(150.0))

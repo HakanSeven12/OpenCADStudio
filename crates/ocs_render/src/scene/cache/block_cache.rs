@@ -880,6 +880,10 @@ impl BlockCache {
         warnings.drain().collect()
     }
 
+    pub(in crate::scene) fn definition_names(&self) -> impl Iterator<Item = &String> {
+        self.defns.keys()
+    }
+
     pub fn defn(&self, block_name: &str) -> Option<&Arc<BlockDefn>> {
         self.defns
             .get(block_name)

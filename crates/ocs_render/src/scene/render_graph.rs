@@ -848,14 +848,18 @@ pub fn entity_block_uses(
 ) -> Vec<BlockUse> {
     let mut uses = entity_owned_block_uses(document, entity, annotation_scale);
 
-    let line_type = crate::scene::view::render::linetype_name_for(document, entity);
-    for symbol in crate::scene::convert::dgn_linestyle::symbol_blocks(document, line_type) {
-        push_dependency_use(
-            &mut uses,
-            document,
-            symbol.block,
-            BlockRole::LineStyleSymbol,
-        );
+    // Resolving a ByLayer linetype for every entity in a reference scan is
+    // unnecessary when no DGN line style can contribute a block.
+    if !document.dgn_ls_definitions.is_empty() {
+        let line_type = crate::scene::view::render::linetype_name_for(document, entity);
+        for symbol in crate::scene::convert::dgn_linestyle::symbol_blocks(document, line_type) {
+            push_dependency_use(
+                &mut uses,
+                document,
+                symbol.block,
+                BlockRole::LineStyleSymbol,
+            );
+        }
     }
 
     match entity {
@@ -872,6 +876,9 @@ pub fn entity_block_uses(
                     push_dependency_use(&mut uses, document, handle, BlockRole::ArrowHead);
                 }
                 for name in [style.dimblk_name, style.dimblk1_name, style.dimblk2_name] {
+                    if name.is_empty() {
+                        continue;
+                    }
                     if let Some(record) = block_record_by_name(document, &name) {
                         push_dependency_use(
                             &mut uses,

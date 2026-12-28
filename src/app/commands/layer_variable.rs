@@ -132,9 +132,9 @@ mod tests {
         let i = app.active_tab;
         let current = app.tabs[i].active_layer.clone();
         for name in ["DIMLAYER", "MLEADERLAYER"] {
-            let _ = app.dispatch_command(&format!("{name} bad/name"));
+            let _ = app.dispatch_layer_variable(&format!("{name} bad/name"), i);
             assert_eq!(app.new_variable_layer(i, name), current);
-            let _ = app.dispatch_command(&format!("SETVAR {name} Notes"));
+            let _ = app.dispatch_layer_variable(&format!("SETVAR {name} Notes"), i);
             assert_eq!(app.new_variable_layer(i, name), "Notes");
             app.finish_all_pending_history();
             app.undo_active_tab();

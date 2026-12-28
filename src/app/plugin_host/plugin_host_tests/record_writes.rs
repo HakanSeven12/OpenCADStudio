@@ -160,6 +160,29 @@ fn an_edit_after_a_record_write_names_the_edited_object_alone() {
     }
 }
 
+/// A plugin may open its group again before each write, in case a command of the
+/// user closed it. The group's own writes push the joined version out of what is
+/// remembered.
+#[test]
+fn a_joined_group_opened_again_after_many_writes_stays_joined() {
+    let (mut app, handle) = drawing();
+    app.finish_pending_history(0);
+    let steps = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.step_labels(None).len();
+    let before = steps(&app);
+    write_undoable(&mut app, handle, record(FOREIGN, "a"));
+    app.tabs[0].take_document_boundary(None, false);
+    let (tab, told) = (app.tabs[0].id, app.tabs[0].scene.epochs.document_epoch());
+
+    for _ in 0..12 {
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group_joining("Follow", tab, told);
+        host.add_entity(EntityType::Point(Point::new()));
+        app.tabs[0].take_document_boundary(None, false);
+    }
+    HostSession::new(&mut app, 0).end_undo_group();
+    assert_eq!(steps(&app), before + 1, "the write and its follow-up are one step");
+}
+
 #[test]
 fn a_follow_up_joins_the_record_write_it_answers() {
     let (mut app, handle) = drawing();

@@ -71,9 +71,14 @@ impl<'a> HostSession<'a> {
     }
 
     /// [`Self::begin_undo_group`] for a follow-up to the change the
-    /// `DocumentChangedDelta` of `version` on `tab_id` told of (#5445).
+    /// `DocumentChangedDelta` of `version` on `tab_id` told of (#5445). A
+    /// group that is open and joined already stays so: only the last few
+    /// versions are remembered, and the group itself adds to them.
     pub fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
         let tab = &self.app.tabs[self.tab];
+        if tab.id == tab_id && tab.plugin_group_join.is_some() && self.undo_group_open() {
+            return;
+        }
         let mark = (tab.id == tab_id)
             .then(|| tab.plugin_undo_marks.iter().rev().find(|mark| mark.0 == version))
             .flatten()

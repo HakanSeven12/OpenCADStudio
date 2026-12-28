@@ -143,6 +143,26 @@ fn only_an_object_under_the_cursor_offers_a_point_outside_the_aperture() {
     }
 }
 
+/// Tab still steps to the far point of a line in the aperture, and that point
+/// does not blink off while the cursor trembles.
+#[test]
+fn a_far_point_tab_stepped_to_does_not_blink_while_the_cursor_trembles() {
+    use crate::ui::command_line::CommandLineMsg;
+    let mut app = hovered_line();
+    let end = screen(&app, DVec3::ZERO);
+    let _ = move_to(&mut app, Point::new(end.x, end.y + 80.0));
+    let at = Point::new(end.x + 2.0, end.y + 20.0);
+    let _ = move_to(&mut app, at);
+    assert_eq!(rest(&mut app), Some(SnapType::Endpoint));
+    let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
+    let shown = app.tabs[app.active_tab].snap_result.map(|s| s.snap_type);
+    assert_eq!(shown, Some(SnapType::Midpoint), "Tab");
+    for dx in [1.0, 0.0, 2.0] {
+        let marker = move_to(&mut app, Point::new(at.x + dx, at.y));
+        assert_eq!(marker, Some(SnapType::Midpoint), "after a {dx}px move");
+    }
+}
+
 /// A line (0,0)-(100,0) and LINE at its first point, with `modes` on.
 fn first_point_with(modes: &[SnapType]) -> OpenCADStudio {
     let mut app = hovered_line();

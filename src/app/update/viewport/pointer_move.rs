@@ -1936,6 +1936,7 @@ impl OpenCADStudio {
                     hit
                 });
                 let radius = self.snapper.osnap_radius_px;
+                let reach = self.snapper.hover_reach_px();
                 let kept = crate::snap::keep_settled_only(snap, previous, p, radius, |hit| {
                     crate::snap::hovers_source(
                         hit,
@@ -1945,7 +1946,7 @@ impl OpenCADStudio {
                         view_rot,
                         eye,
                         bounds,
-                        radius,
+                        reach,
                     )
                 });
                 crate::snap::merge_deferred(kept, deferred, p)

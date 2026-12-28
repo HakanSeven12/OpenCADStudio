@@ -408,12 +408,14 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
     None
 }
 
-/// The cut and fill style names of a picked grading or infill (an infill's
-/// fill style empty): one of these tools', or a drawing's record.
-fn picked_styles(doc: &document::Document, entity: Option<&document::EntityType>) -> Option<[String; 2]> {
+/// The style a picked grading or infill gives a style list, the cut and
+/// the fill one alike: its cut style (measured: a cut and fill grading
+/// picked for a fill style gives its cut style). One of these tools', or a
+/// drawing's record.
+fn picked_style(doc: &document::Document, entity: Option<&document::EntityType>) -> Option<String> {
     let e = entity?;
-    let ours = grading::link_of(e).map(|l| l.styles).or_else(|| grading::infill_of(e).map(|f| [f.style, String::new()]));
-    ours.or_else(|| grading::record_styles(doc, e.common().handle))
+    let ours = grading::link_of(e).map(|l| l.styles[0].clone()).or_else(|| grading::infill_of(e).map(|f| f.style));
+    ours.or_else(|| grading::record_styles(doc, e.common().handle).map(|[cut, _]| cut)).filter(|s| !s.is_empty())
 }
 
 /// A drawing's pallet state before its first use: no group and no target
@@ -1763,9 +1765,9 @@ impl OpenCADStudio {
         });
         let group = entity.and_then(group_of).map(|g| g.value());
         let surface = entity.and_then(arch_entity).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").and(picked);
-        // The pallet's style list: the picked grading's cut (or fill) style.
+        // The pallet's style list: the picked grading's style.
         if let Some(k) = self.dialogs.grading_dialogs.tools.style_pick.take().filter(|_| what == "cutstyle" || what == "fillstyle") {
-            if let Some(style) = picked_styles(doc, entity).map(|s| s[usize::from(k == 2)].clone()).filter(|s| !s.is_empty()) {
+            if let Some(style) = picked_style(doc, entity) {
                 self.grading_doc().styles[usize::from(k.min(2))] = Some(style);
             }
             return;
@@ -1795,16 +1797,15 @@ impl OpenCADStudio {
                     w.surface = k;
                 }
             }
-            // A style list's Pick from Drawing: the picked grading's cut
-            // (or fill) style.
+            // A style list's Pick from Drawing: the picked grading's style.
             Some(GradingWindow::InfillStyle(w)) if what == "cutstyle" => {
-                if let Some(k) = picked_styles(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l[0])) {
+                if let Some(k) = picked_style(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l)) {
                     w.style = k;
                 }
             }
             Some(GradingWindow::GradingProps(w)) if what == "cutstyle" || what == "fillstyle" => {
                 let fill = usize::from(what == "fillstyle");
-                if let Some(k) = picked_styles(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l[fill])) {
+                if let Some(k) = picked_style(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l)) {
                     *if fill == 1 { &mut w.fill_style } else { &mut w.cut_style } = k;
                 }
             }
@@ -2140,7 +2141,6 @@ impl OpenCADStudio {
                 }
             }
             // Measured: the window closes and the prompt asks again.
-            G::PickStyle(fill) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
             G::Tab(k) => {
                 if let Some(GradingWindow::CreateGroup(w)) = top {
                     w.tab = k;
@@ -3953,7 +3953,8 @@ impl OpenCADStudio {
             (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
             (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
-            (GradingWindow::GradingProps(_), "pick_style") => m(G::PickStyle(value == "fill")),
+            // As the list's menu picks it: its face then shows Pick from Drawing.
+            (GradingWindow::GradingProps(_), "pick_style") => m(G::StyleAct(value == "fill", StyleAct::Pick)),
             (GradingWindow::GradingProps(_), "style_new" | "style_copy" | "style_edit") => m(G::StyleAct(
                 value == "fill",
                 match key {

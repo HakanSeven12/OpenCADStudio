@@ -504,8 +504,16 @@ pub struct KeysView<'a> {
     pub dirty: bool,
 }
 
-/// Width of the Key and Command columns of the page.
-const PAGE_COLUMN: f32 = 160.0;
+/// The shares of the page's width its Key, Command and Does columns take, so
+/// a wider window spreads the table instead of leaving it on the left.
+const PAGE_COLUMNS: [Length; 3] = [
+    Length::FillPortion(4),
+    Length::FillPortion(5),
+    Length::FillPortion(6),
+];
+
+/// Width of the list of commands offered under a row.
+const PAGE_SUGGESTIONS: f32 = 440.0;
 
 /// The id of the page's list, to scroll it to the row an arrow key reaches.
 pub const PAGE_LIST_ID: &str = "shortcuts-page-list";
@@ -523,13 +531,16 @@ pub fn page<'a>(
     use crate::ui::style::panel_look as pl;
     let sm = Message::Shortcut;
     let head = row![
-        container(pl::label(crate::tr!("ribbon-customize", "key")))
-            .width(Length::Fixed(PAGE_COLUMN)),
-        container(pl::label(crate::tr!("ribbon-customize", "command")))
-            .width(Length::Fixed(PAGE_COLUMN)),
-        pl::label(crate::tr!("ribbon-customize", "does")),
+        container(pl::label(crate::tr!("ribbon-customize", "key"))).width(PAGE_COLUMNS[0]),
+        container(pl::label(crate::tr!("ribbon-customize", "command"))).width(PAGE_COLUMNS[1]),
+        container(pl::label(crate::tr!("ribbon-customize", "does"))).width(PAGE_COLUMNS[2]),
     ]
-    .padding([0, 14]);
+    // The rows' insets, and on the right the room of their scroll bar.
+    .padding(iced::Padding {
+        left: 14.0,
+        right: 26.0,
+        ..iced::Padding::ZERO
+    });
 
     let shown = visible_rows(view.rows, view.filter, view.pending_add);
     let list: Element<'a, Message> = if shown.is_empty() && !view.rows.is_empty() {
@@ -589,7 +600,7 @@ pub fn page<'a>(
                 })
                 .size(13)
                 .padding(0)
-                .width(Length::Fixed(PAGE_COLUMN - 12.0))
+                .width(Length::Fill)
                 .style(move |theme: &Theme, status| {
                     let mut style = pl::input_style(theme, status);
                     let focused = matches!(status, text_input::Status::Focused { .. });
@@ -603,17 +614,18 @@ pub fn page<'a>(
                     style
                 });
             let draft = view.pending_add && idx == 0;
-            let mut cells = row![
-                container(key_cell).width(Length::Fixed(PAGE_COLUMN)),
-                container(command_box).width(Length::Fixed(PAGE_COLUMN)),
+            // The draft's buttons sit inside the last column: its row keeps
+            // the columns of the others.
+            let mut last = row![
                 container(text(does(command)).size(13).color(pl::MUTED()))
                     .width(Length::Fill)
                     .clip(true),
             ]
+            .width(PAGE_COLUMNS[2])
             .align_y(iced::Center);
             if draft {
                 let done_ok = !key.is_empty() && !command.is_empty() && !duplicate && !unknown;
-                cells = cells
+                last = last
                     .push(pl::icon_button(
                         pl::art::CHECK,
                         t!("Done").into_owned(),
@@ -625,6 +637,14 @@ pub fn page<'a>(
                         Some(sm(ShortcutMsg::CaptureCancel)),
                     ));
             }
+            let cells = row![
+                container(key_cell).width(PAGE_COLUMNS[0]).clip(true),
+                container(command_box)
+                    .width(PAGE_COLUMNS[1])
+                    .padding(iced::Padding::ZERO.right(12)),
+                last,
+            ]
+            .align_y(iced::Center);
             let picked = view.selected == Some(idx) || draft;
             list = list.push(
                 button(cells)
@@ -653,7 +673,7 @@ pub fn page<'a>(
                 list = list.push(
                     container(offered)
                         .padding(4)
-                        .width(Length::Fixed(2.0 * PAGE_COLUMN + 120.0))
+                        .width(Length::Fixed(PAGE_SUGGESTIONS))
                         .style(pl::well_style),
                 );
             }
@@ -1100,5 +1120,66 @@ mod layout_tests {
             gap <= km::TOOL_H + 16.0,
             "the Command box ends {gap} px before the right edge ({command:?}, {add:?})"
         );
+    }
+
+    /// The page's columns grow with the window, the titles stay over them,
+    /// and a draft row keeps the columns of the others.
+    #[test]
+    fn the_page_spreads_its_columns_over_the_width() {
+        let _guard = crate::ui::headless_ui_lock();
+        let rows = vec![
+            ("CTRL+8".to_owned(), "LINE".to_owned()),
+            ("CTRL+9".to_owned(), "COMMANDLINETOGGLE".to_owned()),
+        ];
+        let columns = |width: f32| {
+            let view = KeysView {
+                rows: &rows,
+                filter: "",
+                capture_row: None,
+                suggest_row: None,
+                suggestions: Vec::new(),
+                pending_add: true,
+                reset_confirm: false,
+                duplicate_keys: Default::default(),
+                duplicate_conflicts: Vec::new(),
+                unknown_commands: Default::default(),
+                selected: None,
+                dirty: false,
+            };
+            let mut ui = iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(width, 600.0),
+                page(
+                    &view,
+                    &|command| format!("does {command}"),
+                    |_| Message::Noop,
+                    |_| Message::Noop,
+                ),
+            );
+            let title = ui
+                .find(crate::tr!("ribbon-customize", "command").as_str())
+                .expect("the Command title")
+                .bounds();
+            let does = ui
+                .find("does COMMANDLINETOGGLE")
+                .expect("the last column")
+                .bounds();
+            let boxes = [0, 1].map(|idx| {
+                ui.find(command_input_id(idx))
+                    .expect("the Command box")
+                    .bounds()
+            });
+            for command in boxes {
+                assert!((command.x - title.x).abs() < 1.0, "{title:?} {command:?}");
+                assert!(command.x + command.width < does.x);
+            }
+            assert!((boxes[0].width - boxes[1].width).abs() < 1.0);
+            (boxes[1], does.x)
+        };
+        let (narrow, narrow_does) = columns(700.0);
+        let (wide, wide_does) = columns(1400.0);
+        assert!(wide.x > 1.8 * narrow.x, "{narrow:?} {wide:?}");
+        assert!(wide.width > 1.8 * narrow.width, "{narrow:?} {wide:?}");
+        assert!(wide_does > 1.8 * narrow_does);
     }
 }

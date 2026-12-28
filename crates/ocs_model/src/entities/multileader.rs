@@ -2489,9 +2489,8 @@ pub fn block_content_insert(
                 document::entities::attribute_definition::VerticalAlignment::Baseline
             )
         ) {
-            if let Some(value) = &value {
-                shown.tag.clone_from(value);
-            }
+            // Without a stored value the attribute shows the default one.
+            shown.tag.clone_from(value.as_ref().unwrap_or(&definition.default_value));
             shown.insertion_point = crate::entities::attribute::definition_text_start(&shown);
         }
         let attribute = document::entities::AttributeEntity::from_definition(&shown, value);

@@ -88,6 +88,16 @@ impl Scene {
         (page.min_element() > 1.0).then_some(page)
     }
 
+    /// The unit the page setup of layout `name` is in.
+    pub fn layout_page_units(&self, name: &str) -> PaperUnits {
+        match self.paper_layout(name) {
+            Some(layout) if layout.plot_paper_units == PlotPaperUnits::Inches.to_code() => {
+                PaperUnits::Inches
+            }
+            _ => PaperUnits::Millimeters,
+        }
+    }
+
     /// Gives layout `name` a page of `paper` millimetres, plotted 1:1. A page
     /// that has that size already is left as it is, with the printer and the
     /// margins the user chose.

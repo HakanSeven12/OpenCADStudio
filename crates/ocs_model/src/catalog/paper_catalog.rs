@@ -54,6 +54,23 @@ impl PaperUnits {
             .filter(|value| value.is_finite())
     }
 
+    /// The unit system of the last unit named in a typed paper distance: inches
+    /// for `24in` or `2'6"`, millimetres for `60cm`, none for a plain number.
+    pub fn named_in(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.ends_with(['"', '\'']) {
+            return Some(PaperUnits::Inches);
+        }
+        let number = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+        match text[number.len()..].to_ascii_lowercase().as_str() {
+            "in" | "inch" | "inches" | "ft" | "foot" | "feet" | "yd" | "yard" | "yards" => {
+                Some(PaperUnits::Inches)
+            }
+            "mm" | "cm" | "dm" | "m" => Some(PaperUnits::Millimeters),
+            _ => None,
+        }
+    }
+
     /// The unit token the source application writes inside the media name.
     fn canonical_suffix(self) -> &'static str {
         match self {
@@ -697,6 +714,24 @@ mod tests {
 
     fn a4() -> PaperSize {
         resolve("ISO_A4_(210.00_x_297.00_MM)").unwrap()
+    }
+
+    #[test]
+    fn a_typed_unit_says_if_the_paper_is_in_inches() {
+        for text in ["24in", "24 IN ", "2'6\"", "2'", "2ft", "1 yard"] {
+            assert_eq!(
+                PaperUnits::named_in(text),
+                Some(PaperUnits::Inches),
+                "{text}"
+            );
+        }
+        for text in ["600mm", "60 cm", "0.6M", "6dm"] {
+            let units = PaperUnits::named_in(text);
+            assert_eq!(units, Some(PaperUnits::Millimeters), "{text}");
+        }
+        for text in ["", "24", "24.", "tall", "24i"] {
+            assert_eq!(PaperUnits::named_in(text), None, "{text}");
+        }
     }
 
     #[test]

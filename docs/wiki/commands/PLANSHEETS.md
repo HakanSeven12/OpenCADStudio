@@ -65,7 +65,9 @@ A set of one sheet has no match lines and no key plan.
 
 ## Notes
 - One UNDO takes back the whole run.
-- A distance or a paper size without a unit is in millimetres, or in inches in a drawing with imperial units. A unit name converts it (`15mm`, `0.5in`).
+- The paper sizes, margins and overlap are in the unit of the paper: millimetres for ISO and JIS sizes, inches for ANSI, ARCH, Letter and the like, whatever the units of the drawing. A paper size of your own uses the unit you type with it (`24in,36in`); without one it stays in the unit of the paper before.
+- When you choose a paper in the other unit, the margins and the overlap keep their length. In a new set, the usual 10 mm becomes half an inch, and back.
+- A unit name converts any of these distances (`15mm`, `0.5in`).
 - In a turned plan view (`DVIEW` Twist, or a rotated UCS) the sheets are turned the same way.
 - At a scale that is not in the scale list, annotative objects use the nearest scale of the list.
 - A page setup you changed on a sheet stays when the paper size stays the same.

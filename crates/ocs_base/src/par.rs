@@ -95,6 +95,10 @@ pub mod prelude {
 #[cfg(not(target_arch = "wasm32"))]
 pub use rayon::join;
 
+/// The pool of [`background`], started by its first job.
+#[cfg(not(target_arch = "wasm32"))]
+static BACKGROUND: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+
 /// Run `work` with every parallel iterator and `join` inside it on a pool of
 /// its own, apart from the global pool the UI thread uses.
 ///
@@ -108,8 +112,7 @@ pub use rayon::join;
 /// are no threads, `work` simply runs.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn background<R: Send>(work: impl FnOnce() -> R + Send) -> R {
-    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
-    let pool = POOL.get_or_init(|| {
+    let pool = BACKGROUND.get_or_init(|| {
         // One core less than the machine has: the UI thread keeps one while
         // both pools are busy.
         let threads =
@@ -124,6 +127,16 @@ pub fn background<R: Send>(work: impl FnOnce() -> R + Send) -> R {
         Some(pool) => pool.install(work),
         // No pool could be started: the global one still does the work.
         None => work(),
+    }
+}
+
+/// Run `work` once on every worker of the global pool and of the background
+/// pool, and wait for them. A worker that is busy runs it when it is free.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn on_every_worker(work: impl Fn() + Sync) {
+    rayon::broadcast(|_| work());
+    if let Some(Some(pool)) = BACKGROUND.get() {
+        pool.broadcast(|_| work());
     }
 }
 

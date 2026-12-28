@@ -1091,6 +1091,8 @@ pub struct Pipeline {
     /// The chunks nothing of which is on the screen.
     mesh_hidden_chunks: rustc_hash::FxHashSet<usize>,
     mesh_highlight_draws: Vec<MeshHighlightDraw>,
+    /// The objects whose faces those draws put into the halo mask.
+    mesh_highlight_handles: rustc_hash::FxHashSet<document::Handle>,
     /// `(geometry_epoch, selection_generation)` the highlight overlay was built for.
     pub cached_highlight_key: (u64, u64),
     /// `hover_generation` the mesh highlight ranges were last built for. A
@@ -2142,12 +2144,11 @@ impl Pipeline {
         // O(highlighted), no per-wire string parse or deep geometry clone.
         let mut selected_wires: Vec<&WireModel> = Vec::new();
         let mut hover_wires: Vec<&WireModel> = Vec::new();
-        // The lines of an object whose faces go into the mask of the solids. A
-        // solid picked by one part comes with that part's own wires below.
+        // The lines of an object whose faces go into the mask of the solids.
         let mut selected_solids: Vec<&WireModel> = Vec::new();
         let mut hover_solids: Vec<&WireModel> = Vec::new();
         for h in selected {
-            let into = if self.mesh_ranges_by_handle.contains_key(h) {
+            let into = if self.mesh_highlight_handles.contains(h) {
                 &mut selected_solids
             } else {
                 &mut selected_wires
@@ -2168,7 +2169,7 @@ impl Pipeline {
             }
         }
         for h in hovered.iter().filter(|handle| !hover_exclude.contains(handle)) {
-            let into = if self.mesh_ranges_by_handle.contains_key(h) {
+            let into = if self.mesh_highlight_handles.contains(h) {
                 &mut hover_solids
             } else {
                 &mut hover_wires
@@ -2188,10 +2189,14 @@ impl Pipeline {
             if !wire.display_visible {
                 continue;
             }
-            if wire.selected {
-                selected_wires.push(wire);
-            } else {
-                hover_wires.push(wire);
+            let solid = !self.mesh_highlight_handles.is_empty()
+                && crate::scene::Scene::handle_from_wire_name(&wire.name)
+                    .is_some_and(|handle| self.mesh_highlight_handles.contains(&handle));
+            match (solid, wire.selected) {
+                (true, true) => selected_solids.push(wire),
+                (true, false) => hover_solids.push(wire),
+                (false, true) => selected_wires.push(wire),
+                (false, false) => hover_wires.push(wire),
             }
         }
         let t_gather = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
@@ -3491,6 +3496,14 @@ impl Pipeline {
             .chain(selected_edge_wires)
             .filter_map(|wire| wire.name.parse::<u64>().ok())
             .map(document::Handle::new)
+            .collect();
+        self.mesh_highlight_handles = selected
+            .iter()
+            .chain(hovered)
+            .filter(|handle| {
+                self.mesh_ranges_by_handle.contains_key(handle) && !part_picked.contains(handle)
+            })
+            .copied()
             .collect();
         self.mesh_highlight_draws = Self::mesh_highlight_draws(
             &self.mesh_ranges_by_handle,

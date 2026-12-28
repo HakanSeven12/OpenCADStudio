@@ -2519,6 +2519,7 @@ impl Pipeline {
             mesh_lod_draws: rustc_hash::FxHashMap::default(),
             mesh_hidden_chunks: Default::default(),
             mesh_highlight_draws: vec![],
+            mesh_highlight_handles: Default::default(),
             cached_highlight_key: (u64::MAX, u64::MAX),
             cached_mesh_hover_generation: None,
             gpu_face3d_fill: None,

@@ -236,3 +236,49 @@ fn a_focused_drop_down_draws_a_ring_in_its_text_colour() {
     assert_eq!(ring.border.width, FOCUS_RING_WIDTH);
     assert_eq!(ring.border.radius, style.border.radius);
 }
+
+#[test]
+fn a_drop_down_over_a_text_field_opens_from_its_arrow_as_wide_as_the_field() {
+    let mut ui = Ui::new(true);
+    ui.drop_down = drop_down(true).width(Length::Fill).arrow_only(32.0);
+    let limits = Limits::new(Size::ZERO, Size::new(200.0, 40.0));
+    ui.node =
+        Widget::<Msg, Theme, ()>::layout(&mut ui.drop_down, &mut ui.tree, &(), &limits);
+    let press = |ui: &mut Ui, x: f32| {
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(
+            &iced_core::window::Headless,
+            iced_core::shell::Waker::noop(),
+            &mut messages,
+        );
+        Widget::<Msg, Theme, ()>::update(
+            &mut ui.drop_down,
+            &mut ui.tree,
+            &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Layout::new(&ui.node),
+            mouse::Cursor::Available(Point::new(x, 10.0)),
+            &(),
+            &mut shell,
+            &Rectangle::with_size(Size::new(200.0, 40.0)),
+        );
+        shell.is_event_captured()
+    };
+
+    assert!(!press(&mut ui, 100.0), "the text field gets the press");
+    assert!(!ui.is_open());
+    assert!(press(&mut ui, 190.0));
+    assert!(ui.is_open());
+
+    let screen = Rectangle::with_size(Size::new(400.0, 400.0));
+    let mut menu = Widget::<Msg, Theme, ()>::overlay(
+        &mut ui.drop_down,
+        &mut ui.tree,
+        Layout::new(&ui.node),
+        &(),
+        &screen,
+        Vector::ZERO,
+    )
+    .expect("the open list");
+    let node = menu.as_overlay_mut().layout(&(), screen.size());
+    assert_eq!(node.size().width, 200.0);
+}

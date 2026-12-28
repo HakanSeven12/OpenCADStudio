@@ -1864,11 +1864,11 @@ const LEAST_WINDOW: Size = Size::new(240.0, 160.0);
 
 /// What a dialog's window adds around its content: padding and slack, or
 /// nothing for the dialogs that draw their own edge to edge (Customize User
-/// Interface and Options fill their window like the approved prototypes).
+/// Interface, Options, and Find and Replace fill their window).
 #[cfg(not(target_arch = "wasm32"))]
 fn window_frame(kind: ModalKind) -> f32 {
     match kind {
-        ModalKind::RibbonCustomize | ModalKind::Options => 0.0,
+        ModalKind::RibbonCustomize | ModalKind::Options | ModalKind::FindReplace => 0.0,
         _ => 2.0 * WINDOW_PAD + WINDOW_SLACK,
     }
 }

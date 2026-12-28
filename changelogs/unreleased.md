@@ -51,6 +51,10 @@
 
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
+## Civil palettes
+
+- **Create Parcels** and **Create Gradings** are palettes like **Create Points** now: docked at the right edge, with the commands by name in groups that fold open. They were wide toolbars of icons over the drawing, named Parcel Creation Tools and Grading Creation Tools. The layout parameters and the criteria's values are in the same palette, each under a bar of its own. A wide place kept from before is dropped once.
+
 ## Grading
 
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
@@ -65,10 +69,15 @@
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
 
+## Find and Replace
+
+- The window has a new layout, in the look of **Options**: where to look and all options by name in a column on the left, the texts and the results beside it. Nothing moves when an option is pressed, and a larger window gives its room to the results (#6165).
+- **Find** always lists every match and steps down the list. **Selected objects** picks the objects itself. The list of earlier texts is as wide as its field (#6165).
+
 ## Fixes
 
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
-- **Palettes:** Quick Profile, Surface Explorer, the parcel layout tools and the grading tools and editors are open again after a restart when they were open before (#6152).
+- **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
 - **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).

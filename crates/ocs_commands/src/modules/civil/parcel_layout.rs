@@ -1,4 +1,4 @@
-//! The command line of Parcel Creation Tools: "Select from the layout
+//! The command line of the Create Parcels pallet: "Select from the layout
 //! tools or [eXit]:" and the drawing tools the pallet starts (measured
 //! prompts). A drawn lot line is handed back to the application, which
 //! adds it and starts the tool again for the next one.

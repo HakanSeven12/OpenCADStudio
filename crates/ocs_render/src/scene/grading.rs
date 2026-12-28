@@ -1,4 +1,4 @@
-//! Gradings of the Grading Creation Tools: a footprint (feature line) graded
+//! Gradings of the Create Gradings pallet: a footprint (feature line) graded
 //! on one side to a target (a surface, an elevation, a relative elevation or
 //! a distance), kept live like a surface tie.
 //!

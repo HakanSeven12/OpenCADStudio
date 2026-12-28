@@ -92,7 +92,6 @@ impl OpenCADStudio {
                 self.dialogs.find_replace.list_results = on;
                 self.reset_find_search();
             }
-            FindMsg::MoreOptions(on) => self.dialogs.find_replace.more_options = on,
             FindMsg::Option(opt, on) => {
                 *opt.slot(&mut self.dialogs.find_replace.options) = on;
                 self.reset_find_search();
@@ -217,8 +216,9 @@ impl OpenCADStudio {
         }
     }
 
-    /// Find: with List results every match at once, else the next match;
-    /// past the last one the search reports it has finished.
+    /// Find: lists every match and shows the first, then the next one each
+    /// time; past the last one the search reports it has finished. With List
+    /// results it reports at once and stays on the first.
     pub(super) fn find_replace_find(&mut self) -> Task<Message> {
         if self.dialogs.find_replace.search.trim().is_empty() {
             return Task::none();
@@ -241,7 +241,7 @@ impl OpenCADStudio {
         }
         let next = match self.dialogs.find_replace.current_match {
             None => {
-                self.dialogs.find_replace.matches = self.collect_find_matches(i);
+                self.list_find_matches(i);
                 0
             }
             Some(current) => self
@@ -254,12 +254,28 @@ impl OpenCADStudio {
         self.show_find_match(next)
     }
 
-    /// Show match `index` of the running search, or end the search.
+    /// Search again and list what is found.
+    fn list_find_matches(&mut self, i: usize) {
+        let matches = self.collect_find_matches(i);
+        let state = &mut self.dialogs.find_replace;
+        state.results = matches.clone();
+        state.matches = matches;
+        state.highlighted.clear();
+        state.anchor = None;
+    }
+
+    /// Show match `index` of the running search and its row in the list, or
+    /// end the search.
     fn show_find_match(&mut self, index: usize) -> Task<Message> {
         match self.dialogs.find_replace.matches.get(index).cloned() {
             Some(result) => {
-                self.dialogs.find_replace.current_match = Some(result.key);
-                self.visit_find_result(&result)
+                let state = &mut self.dialogs.find_replace;
+                state.current_match = Some(result.key);
+                state.highlighted = vec![result.key];
+                state.anchor = Some(index);
+                let count = state.results.len();
+                let scroll = state.list_keys.show_row(crate::ui::window::find_replace::list_id(), index, count);
+                Task::batch([self.visit_find_result(&result), scroll])
             }
             None => {
                 self.dialogs.find_replace.notice = Some(FindNotice::Finished {
@@ -267,6 +283,7 @@ impl OpenCADStudio {
                     changed: self.dialogs.find_replace.changed.len(),
                 });
                 self.dialogs.find_replace.current_match = None;
+                self.dialogs.find_replace.highlighted.clear();
                 self.clear_find_highlight();
                 Task::none()
             }
@@ -600,7 +617,7 @@ impl OpenCADStudio {
                 .iter()
                 .position(|r| r.key == run.matches[0].key)
                 .unwrap_or(0);
-            self.dialogs.find_replace.matches = self.collect_find_matches(i);
+            self.list_find_matches(i);
             let still = self
                 .dialogs.find_replace
                 .matches
@@ -1441,7 +1458,7 @@ fn stored_ranges(
 /// A text on one line, shortened, for the result list.
 fn one_line(value: &str) -> String {
     let mut text = value.replace("\\P", " ").replace(['\r', '\n'], " ");
-    if let Some((cut, _)) = text.char_indices().nth(80) {
+    if let Some((cut, _)) = text.char_indices().nth(400) {
         text.truncate(cut);
         text.push('…');
     }

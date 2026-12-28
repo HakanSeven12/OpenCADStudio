@@ -1125,7 +1125,7 @@ pub(crate) struct Palettes {
     pub(crate) points_menu: crate::ui::points_menu::PointsMenu,
     /// The civil Traverse Editor pallet.
     pub(crate) traverse: crate::ui::traverse_editor::TraverseEditor,
-    /// The Parcel Layout Tools pallet.
+    /// The Create Parcels pallet.
     pub(crate) parcel_layout: crate::ui::window::parcel_dialogs::ParcelLayoutTools,
     /// The other drawings' editors, by tab id, and the drawing `traverse`
     /// belongs to (measured: each drawing has its own editor).

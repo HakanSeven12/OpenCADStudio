@@ -12,8 +12,9 @@ use crate::ui::window::gradient_editor::{GradientEditorState, GradientMsg};
 use document::entities::{EntityCommon, Hatch, HatchGradientPattern};
 use document::types::{Color as AcadColor, LineWeight, Transparency};
 use document::{Document, EntityType, Handle};
+use crate::ui::dropdown_list::combo_box;
 use iced::widget::{
-    Space, button, column, combo_box, container, image, row, slider, text, text_input,
+    Space, button, column, container, image, row, slider, text, text_input,
 };
 use iced::{Background, Border, Element, Fill, Length, Theme};
 use rustc_hash::{FxHashMap, FxHashSet};

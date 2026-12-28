@@ -711,7 +711,7 @@ impl CadModule for CivilModule {
                             label: "Parcel",
                             icon: icon!("parcel"),
                             items: vec![
-                                ("CREATEPARCELBYLAYOUT", "Parcel Creation Tools", icon!("parcel")),
+                                ("CREATEPARCELBYLAYOUT", "Create Parcels", icon!("parcel")),
                                 ("CREATEPARCELFROMOBJECTS", "Create Parcel from Objects", icon!("parcel/objects")),
                                 ("CREATEPARCELROW", "Create Right of Way", icon!("parcel/row")),
                                 ("ADDPARCELTABLE", "Add Parcel Table", icon!("parcel")),
@@ -737,7 +737,7 @@ impl CadModule for CivilModule {
                             label: "Grading",
                             icon: icon!("grading"),
                             items: vec![
-                                ("GRADINGTOOLS", "Grading Creation Tools", icon!("grading")),
+                                ("GRADINGTOOLS", "Create Gradings", icon!("grading")),
                                 ("CREATEGRADINGINFILL", "Create Grading Infill", icon!("gradinginfill")),
                                 ("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
                                 ("EXTENDGRADE", "Extend Grade", icon!("extendgrade")),

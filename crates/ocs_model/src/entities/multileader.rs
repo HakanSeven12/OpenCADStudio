@@ -1511,15 +1511,13 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
                 if v > 0.0 {
                     let old = ml.context.scale_factor.max(1.0e-12);
                     let ratio = v / old;
+                    let block = drawn_block_scale(ml);
                     ml.scale_factor = v;
                     ml.context.scale_factor = v;
                     ml.context.arrowhead_size *= ratio;
                     ml.context.text_height *= ratio;
                     ml.context.landing_gap *= ratio;
-                    ml.block_scale.x *= ratio;
-                    ml.block_scale.y *= ratio;
-                    ml.block_scale.z *= ratio;
-                    ml.context.block_content_scale = ml.block_scale;
+                    ml.context.block_content_scale = block * ratio;
                     if let Some(root) = ml.context.leader_roots.first() {
                         let anchor = root.connection_point;
                         for point in [
@@ -1571,8 +1569,14 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
         "block_scale" => {
             if let Some(v) = f64(value) {
                 if v > 0.0 {
+                    let was = drawn_block_scale(ml);
                     ml.block_scale = document::types::Vector3::new(v, v, v);
-                    ml.context.block_content_scale = ml.block_scale;
+                    let scale = scaled_block(ml);
+                    ml.context.block_content_scale = Vector3::new(
+                        scale.x.copysign(was.x),
+                        scale.y.copysign(was.y),
+                        scale.z.copysign(was.z),
+                    );
                     ml.property_override_flags
                         .insert(MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT_SCALE);
                 }
@@ -2372,6 +2376,26 @@ pub fn set_block_attribute_value(
     }
 }
 
+/// The own block scale of `ml` at its overall scale.
+pub fn scaled_block(ml: &MultiLeader) -> Vector3 {
+    let overall = ml.context.scale_factor;
+    ml.block_scale * if overall.abs() > 1.0e-12 { overall } else { 1.0 }
+}
+
+/// The scale the block of `ml` is drawn at. The context keeps it (measured: a
+/// 0.5 balloon at 1:30 holds 15), and it alone takes a SCALE or a MIRROR; the
+/// entity holds the scale of the style.
+pub fn drawn_block_scale(ml: &MultiLeader) -> Vector3 {
+    let kept = ml.context.block_content_scale;
+    // Before it kept the drawn scale, this program wrote the own one there.
+    let unscaled = kept == ml.block_scale;
+    if unscaled || kept.x * kept.y * kept.z == 0.0 {
+        scaled_block(ml)
+    } else {
+        kept
+    }
+}
+
 pub fn block_content_insert(
     document: &document::Document,
     ml: &MultiLeader,
@@ -2388,18 +2412,8 @@ pub fn block_content_insert(
     // A reference stores its place in the object coordinates of its normal.
     let (level, plane) = leveled(ml);
     let ml = &*level;
-    // The entity keeps the style's block scale; drawn, it is scaled by the
-    // context's overall scale as well (a 0.5 balloon at 1:30 is 15 units).
-    let factor = if ml.context.scale_factor.abs() > 1.0e-12 {
-        ml.context.scale_factor
-    } else {
-        1.0
-    };
-    let scale = document::types::Vector3::new(
-        ml.block_scale.x * factor,
-        ml.block_scale.y * factor,
-        ml.block_scale.z * factor,
-    );
+    let scale = drawn_block_scale(ml);
+    let rotation = ml.context.block_rotation;
     let mut insertion = ml.context.block_content_location;
     if ml.block_connection_type == BlockContentConnectionType::BlockExtents {
         // The block's edge facing the arrow sits at the end of the first
@@ -2418,15 +2432,16 @@ pub fn block_content_insert(
             let toward = toward_the_text(ml, root);
             let end = landing_end(ml, root, 1.0);
             [insertion.x, insertion.y] = [end.x, end.y];
-            let to_block = Transform::rotation(-ml.block_rotation);
-            from_left = to_block.apply_vector([toward.x, toward.y])[0] >= 0.0;
+            let to_block = Transform::rotation(-rotation);
+            // A mirrored block turns its other side to the arrow.
+            from_left = to_block.apply_vector([toward.x, toward.y])[0] * scale.x >= 0.0;
         }
         if let Some(bounds) = block_content_bounds(document, record) {
             let anchor_x = if from_left { bounds[0] } else { bounds[2] };
             let anchor_y = (bounds[1] + bounds[3]) * 0.5;
             let local_x = (anchor_x - record.base_point.x) * scale.x;
             let local_y = (anchor_y - record.base_point.y) * scale.y;
-            let rotated = Transform::rotation(ml.block_rotation).apply_vector([local_x, local_y]);
+            let rotated = Transform::rotation(rotation).apply_vector([local_x, local_y]);
             insertion.x -= rotated[0];
             insertion.y -= rotated[1];
         }
@@ -2435,7 +2450,7 @@ pub fn block_content_insert(
     insert.set_x_scale(scale.x);
     insert.set_y_scale(scale.y);
     insert.set_z_scale(scale.z);
-    insert.rotation = ml.block_rotation;
+    insert.rotation = rotation;
     insert.normal = vector(plane.z);
     insert.common = ml.common.clone();
     // ByBlock content takes the leader's own colour, as its ByBlock leader

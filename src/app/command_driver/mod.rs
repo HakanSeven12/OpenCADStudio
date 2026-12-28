@@ -3266,7 +3266,7 @@ fn mleader_extent_along(
             };
             h * (1.0 + (lines - 1.0) * 5.0 / 3.0 * ctx.line_spacing_factor.max(0.0))
         }
-        _ => ctx.block_content_scale.y.abs().max(1.0e-9),
+        _ => crate::entities::multileader::drawn_block_scale(ml).y.abs().max(1.0e-9),
     };
     let width = ctx.text_width.max(0.0);
     let td = plane.vector_to_local(dvec(ctx.text_direction));
@@ -3428,7 +3428,7 @@ fn apply_mleader_collect(
                 .and_then(|bh| scene.session.document.block_records.iter().find(|b| b.handle == bh))
                 .map(|b| b.name.clone())?;
             let bounds = crate::app::helpers::block_definition_bounds(&scene.session.document, &name)?;
-            let scale = ml.context.block_content_scale;
+            let scale = crate::entities::multileader::drawn_block_scale(ml);
             Some((
                 h,
                 glam::DVec2::new(

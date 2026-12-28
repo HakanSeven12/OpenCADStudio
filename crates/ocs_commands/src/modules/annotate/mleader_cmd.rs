@@ -1281,12 +1281,8 @@ fn place_block_content(
     let dir = root.direction;
     // The block sits at the landing's end, drawn or not.
     let landing = root.landing_distance;
-    let factor = if ml.context.scale_factor.abs() > 1.0e-12 {
-        ml.context.scale_factor
-    } else {
-        1.0
-    };
-    let (sx, sy) = (ml.block_scale.x * factor, ml.block_scale.y * factor);
+    let scale = crate::entities::multileader::scaled_block(ml);
+    let (sx, sy) = (scale.x, scale.y);
     let (sin, cos) = ml.block_rotation.sin_cos();
     let rotate = |x: f64, y: f64| (x * sx * cos - y * sy * sin, x * sx * sin + y * sy * cos);
     let [min_x, min_y, max_x, max_y] = bounds.unwrap_or([base.x, base.y, base.x, base.y]);
@@ -1489,7 +1485,7 @@ fn normalize_content_context(ml: &mut MultiLeader) {
             ml.context.has_block_contents = ml.block_content_handle.is_some();
             ml.context.block_content_handle = ml.block_content_handle;
             ml.context.block_content_location = ml.context.content_base_point;
-            ml.context.block_content_scale = ml.block_scale;
+            ml.context.block_content_scale = crate::entities::multileader::scaled_block(ml);
             ml.context.block_rotation = ml.block_rotation;
             ml.context.block_content_color = ml.block_content_color;
             ml.context.block_connection_type = ml.block_connection_type;

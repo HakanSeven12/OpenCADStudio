@@ -1358,7 +1358,10 @@ impl OpenCADStudio {
         let (layout, plus_top) = self.dock_strip_layout(side);
         let tabs_h = layout.last().map_or(0.0, |last| last.bottom() - layout[0].top);
         let shown_h = plus_top - crate::ui::dock::STRIP_PLUS_GAP;
-        let bar = if tabs_h + crate::ui::dock::STRIP_DIVIDER_H > shown_h + 0.5 { super::view::STRIP_SCROLLBAR_W } else { 0.0 };
+        // Before the first layout nothing is measured, so nothing overflows.
+        let tab = &self.tabs[self.main_window_tab_index()];
+        let measured = tab.scene.selection.borrow().view.vp_size.1 >= 1.0;
+        let bar = if measured && tabs_h + crate::ui::dock::STRIP_DIVIDER_H > shown_h + 0.5 { super::view::STRIP_SCROLLBAR_W } else { 0.0 };
         crate::ui::dock::DOCK_STRIP_W + bar
     }
 

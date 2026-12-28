@@ -265,6 +265,67 @@ pub fn set_note_status(insert: &mut Insert, status: NoteStatus) {
     }
 }
 
+/// The width of a note's marker in drawing units: the marker is 1 block unit
+/// wide. A mirrored note has a negative scale and the same size.
+pub fn note_size(insert: &Insert) -> f64 {
+    insert.x_scale().abs()
+}
+
+/// Whether two marker sizes are the same size, to a rounding error.
+pub fn same_size(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * a.abs().max(b.abs())
+}
+
+/// The marker size the notes in the space `space` (a block record) share,
+/// for the next note there: the size of the most notes, and the newest
+/// note's size when two sizes have as many. `None` when the space has no
+/// note. Model space and each layout have a size of their own, as a layout
+/// is in paper units.
+pub fn space_note_size(doc: &Document, space: Handle) -> Option<f64> {
+    let mut sizes: Vec<(f64, usize, u64)> = Vec::new();
+    for entity in doc.entities() {
+        let EntityType::Insert(insert) = entity else {
+            continue;
+        };
+        if insert.common.owner_handle != space || !is_note(doc, insert) {
+            continue;
+        }
+        let size = note_size(insert);
+        if !size.is_finite() {
+            continue;
+        }
+        let newest = insert.common.handle.value();
+        match sizes.iter_mut().find(|(s, _, _)| same_size(*s, size)) {
+            Some((_, count, last)) => {
+                *count += 1;
+                *last = (*last).max(newest);
+            }
+            None => sizes.push((size, 1, newest)),
+        }
+    }
+    sizes
+        .into_iter()
+        .max_by_key(|&(_, count, newest)| (count, newest))
+        .map(|(size, _, _)| size)
+}
+
+/// Gives the note marker size `size`: the note and its attributes scale
+/// about the insertion point, so the marker stays where it was placed.
+pub fn set_note_size(insert: &mut Insert, size: f64) {
+    let old = note_size(insert);
+    if size <= 0.0 || same_size(old, size) {
+        return;
+    }
+    let at = document::types::Matrix3::arbitrary_axis(insert.normal) * insert.insert_point;
+    ocs_model::entities::insert::apply_transform(
+        insert,
+        &ocs_model::entities::transform::EntityTransform::Scale {
+            center: glam::DVec3::new(at.x, at.y, at.z),
+            factor: size / old,
+        },
+    );
+}
+
 #[cfg(test)]
 mod thread_tests;
 

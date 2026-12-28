@@ -385,7 +385,11 @@ impl OpenCADStudio {
     /// the drawing has none: one undo step.
     fn place_review_note(&mut self, at: [f64; 3], comment: &str) {
         let i = self.active_tab;
-        let scale = self.review_note_scale(i, at);
+        // The size the notes here already share, so all notes in a space
+        // are one size; the first note's size comes from the zoom.
+        let scale = self
+            .review_note_space_size(i)
+            .unwrap_or_else(|| self.review_note_scale(i, at));
         self.push_undo_snapshot(i, "REVIEWNOTE");
         let scene = &mut self.tabs[i].scene;
         notes::ensure_note_layer(&mut scene.session.document);
@@ -404,6 +408,54 @@ impl OpenCADStudio {
         self.commit_entity_handle_preserve_layer(EntityType::Insert(note));
         self.sync_layer_panel(i);
         self.tabs[i].dirty = true;
+    }
+
+    /// The marker size the notes in the space of tab `i` share (model space,
+    /// the layout, or the block in the block editor), or `None` when the
+    /// space has no note.
+    pub(in crate::app) fn review_note_space_size(&self, i: usize) -> Option<f64> {
+        let scene = &self.tabs[i].scene;
+        notes::note_block(&scene.session.document)?;
+        notes::space_note_size(&scene.session.document, scene.interaction_block_handle())
+    }
+
+    /// Gives every note in the space of tab `i` the marker size `size`: one
+    /// undo step. Notes on a locked layer keep their size. The number of notes
+    /// whose size changed, and of those the lock kept; when none changed, the
+    /// drawing stays as it was and there is no undo step.
+    pub(in crate::app) fn resize_review_notes(&mut self, i: usize, size: f64) -> (usize, usize) {
+        let doc = &self.tabs[i].scene.session.document;
+        let space = self.tabs[i].scene.interaction_block_handle();
+        let (locked, handles): (Vec<Handle>, Vec<Handle>) = doc
+            .entities()
+            .filter_map(|entity| match entity {
+                EntityType::Insert(note)
+                    if note.common.owner_handle == space
+                        && notes::is_note(doc, note)
+                        && !notes::same_size(notes::note_size(note), size) =>
+                {
+                    Some(note.common.handle)
+                }
+                _ => None,
+            })
+            .partition(|&handle| self.tabs[i].scene.is_layer_locked(handle));
+        if handles.is_empty() {
+            return (0, locked.len());
+        }
+        self.push_undo_snapshot(i, "REVIEWNOTE");
+        let scene = &mut self.tabs[i].scene;
+        for &handle in &handles {
+            if let Some(EntityType::Insert(note)) = scene.session.document.get_entity_mut(handle) {
+                notes::set_note_size(note, size);
+            }
+        }
+        let changes: Vec<_> = handles
+            .iter()
+            .map(|&handle| (handle, crate::scene::ChangeKind::Modified))
+            .collect();
+        scene.bump_entities(&changes);
+        self.tabs[i].dirty = true;
+        (handles.len(), locked.len())
     }
 
     /// The scale that makes a new marker `MARKER_PIXELS` wide at the current

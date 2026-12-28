@@ -146,31 +146,37 @@ fn missing_name_is_asked_once_and_saved() {
     assert_eq!(entries[0].author.as_deref(), Some("Pat"));
 }
 
-#[test]
-fn marker_scale_follows_the_zoom() {
-    let mut app = app();
+/// Shows `size` drawing units, places a note at `x` and gives its marker
+/// size.
+fn place_at_zoom(app: &mut OpenCADStudio, x: f64, size: f64) -> f64 {
     let i = app.active_tab;
-    let place = |app: &mut OpenCADStudio, size: f64| {
-        app.tabs[i]
-            .scene
-            .view_state
-            .camera
-            .borrow_mut()
-            .fit_to_bounds_f64(
-                glam::DVec3::new(0.0, 0.0, 0.0),
-                glam::DVec3::new(size, size, 0.0),
-                800.0 / 600.0,
-            );
-        start_note(app, 1.0, 1.0);
-        type_text(app, "x");
-        let _ = app.on_review_note(ReviewNoteMsg::Commit);
-    };
-    place(&mut app, 100.0);
-    place(&mut app, 400.0);
-    let placed = notes_in(&app);
-    assert_eq!(placed.len(), 2);
-    let ratio = placed[1].x_scale() / placed[0].x_scale();
-    assert!((ratio - 4.0).abs() < 1e-3, "scale ratio {ratio}");
+    app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow_mut()
+        .fit_to_bounds_f64(
+            glam::DVec3::new(0.0, 0.0, 0.0),
+            glam::DVec3::new(size, size, 0.0),
+            800.0 / 600.0,
+        );
+    let handle = place(app, x, "x");
+    notes::note_size(&note_at(app, handle))
+}
+
+#[test]
+fn the_first_note_takes_its_size_from_the_zoom() {
+    let near = place_at_zoom(&mut app(), 1.0, 100.0);
+    let far = place_at_zoom(&mut app(), 1.0, 400.0);
+    assert!((far / near - 4.0).abs() < 1e-3, "{near} and {far}");
+}
+
+#[test]
+fn the_next_notes_take_the_size_of_the_first() {
+    let mut app = app();
+    let first = place_at_zoom(&mut app, 1.0, 100.0);
+    let second = place_at_zoom(&mut app, 2.0, 400.0);
+    assert!(notes::same_size(first, second), "{first} and {second}");
 }
 
 /// The sample drawing for a check in other programs: its four notes are

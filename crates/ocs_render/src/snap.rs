@@ -161,6 +161,15 @@ pub const DEFAULT_OSNAP_RADIUS_PX: f32 = 25.0;
 /// APERTURE bounds: the object-snap capture radius in screen pixels.
 pub const MIN_OSNAP_RADIUS_PX: f32 = 4.0;
 pub const MAX_OSNAP_RADIUS_PX: f32 = 40.0;
+
+/// How close to an object the cursor is on it, in screen pixels: such an
+/// object offers a snap point that lies outside the aperture. With the whole
+/// aperture a click in open space beside a line went to a far end of it.
+const ON_OBJECT_RADIUS_PX: f32 = 10.0;
+
+fn on_object_radius(aperture_px: f32) -> f32 {
+    aperture_px.min(ON_OBJECT_RADIUS_PX)
+}
 /// Maximum number of acquired object-snap tracking points. Raised from 4 so
 /// temporary TT points can coexist with dwell-acquired corners.
 pub const MAX_TRACKING_POINTS: usize = 7;
@@ -4417,9 +4426,15 @@ impl Snapper {
                 None | Some(SnapType::Grid)
             )
         {
+            // Tab steps through the points of everything in the aperture.
+            let reach = if self.cycle.is_some() {
+                self.osnap_radius_px
+            } else {
+                on_object_radius(self.osnap_radius_px)
+            };
             let near_cursor = |a: DVec3, b: DVec3| {
                 let foot = nearest_on_segment(cursor_world, a, b);
-                dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < radius2
+                dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < reach * reach
             };
             let mut hovered: Vec<&WireModel> = Vec::new();
             if let Some(segments) = &local_segments {
@@ -4815,8 +4830,8 @@ pub fn keep_settled_only(
     merge_snap(live, kept, cursor)
 }
 
-/// Whether the object `hit` came from still passes within the aperture of
-/// the cursor, judged as the settled pass judges a hovered object (#1914).
+/// Whether the cursor is still on the object `hit` came from, judged as the
+/// settled pass judges a hovered object (#1914).
 #[allow(clippy::too_many_arguments)]
 pub fn hovers_source<W: WireSource + ?Sized>(
     hit: &SnapResult,
@@ -4831,14 +4846,14 @@ pub fn hovers_source<W: WireSource + ?Sized>(
     let Some(handle) = hit.source.map(|source| source.handle) else {
         return false;
     };
-    let radius2 = radius_px * radius_px;
+    let reach = on_object_radius(radius_px);
     wires
         .iter()
         .filter(|wire| wire_source(wire).is_some_and(|source| source.handle == handle))
         .any(|wire| {
             (1..wire.points.len()).any(|i| {
                 let foot = nearest_on_segment(cursor_world, wp_f64(wire, i - 1), wp_f64(wire, i));
-                dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < radius2
+                dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < reach * reach
             })
         })
 }

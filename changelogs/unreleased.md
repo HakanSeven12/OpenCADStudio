@@ -138,6 +138,9 @@
 - Plotting several sheets to PDF that show the same aerial photo is quicker: the photo is reduced and packed once. Five A1 sheets took 3.2 s instead of 20.5 s.
 - 3D objects that a plugin adds in batches no longer come in slower as the drawing fills: 15,400 buildings in batches of 500 took 3.2 s instead of 8.5 s. Lines added in batches come in faster too.
 - Blocks palette, Libraries tab: the two **Browse** buttons open in the library that the path box shows, instead of the folder the system used last (#6101).
+- Design Center: right-click a drawing you loaded with **Browse** to reload it or take it off the list, alone or with all the others. A file you load again takes its old place instead of being listed twice (#6099).
+- An MTEXT that runs straight up or down a wall keeps its direction in a DXF, in a multi-line attribute and after a turn. LISP reads and sets the direction of a paragraph in any plane (#6100).
+- Large drawings with a clipped reference: going back and forth between Model and a sheet no longer builds the blocks again each time, and opening takes less time (#6102).
 
 ## Animated previews in ribbon tooltips
 

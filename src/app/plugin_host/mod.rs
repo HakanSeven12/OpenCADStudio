@@ -82,6 +82,7 @@ mod interactive;
 mod parametric_grips;
 mod quad;
 mod session;
+pub(in crate::app) mod sheet_setup;
 mod solids;
 mod tables;
 pub(in crate::app) mod validation;

@@ -5453,6 +5453,16 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        // The same for the plugins that were asked for their title blocks.
+        #[cfg(not(target_arch = "wasm32"))]
+        let sheet_setups = if self.sheet_setups_asked() {
+            every(crate::app::plugin_run::CHECK_EVERY)
+                .map(|_| Message::Plugin(PluginMsg::SheetSetupsWake))
+        } else {
+            Subscription::none()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let sheet_setups = Subscription::none();
         // Background jobs show a status-bar pill once they have run a while;
         // nothing else redraws a quiet window, so wake it until they end.
         let jobs_pulse = if crate::app::background_jobs::global().any_running() {
@@ -5758,6 +5768,7 @@ impl OpenCADStudio {
             move_coalesce,
             box_preview,
             plugin_frame_drawn,
+            sheet_setups,
             plugin_frame,
             jobs_pulse,
             live_map_look,

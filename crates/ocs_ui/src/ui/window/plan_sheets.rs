@@ -5,13 +5,15 @@
 //! rules of the command's prompts; `app::commands::plan_sheets_window` makes
 //! the sheets.
 
+mod title_blocks;
+
 use glam::DVec2;
 use iced::widget::{column, container, row, scrollable, text, text_input, Space};
 use iced::{Element, Fill, Length, Theme};
 
 use crate::entities::common::format_length;
 use crate::modules::layout::plan_sheets::{
-    gap_in, read_distance, shown, Drawing, Grid, Margins, Request, Settings,
+    gap_in, read_distance, shown, Drawing, Grid, Margins, Request, Settings, TitleBlock,
 };
 use crate::t;
 use crate::tf;
@@ -20,6 +22,9 @@ use crate::ui::modal::ModalSizing;
 use crate::ui::style::form;
 use crate::ui::style::panel_look as pl;
 use ocs_model::catalog::paper_catalog::{self, Orientation, PaperUnits};
+
+pub use title_blocks::Choice;
+use title_blocks::TitleBlocks;
 
 #[derive(Debug, Clone)]
 pub enum PlanSheetsMsg {
@@ -37,6 +42,7 @@ pub enum PlanSheetsMsg {
     Margin(usize, String),
     Overlap(String),
     ViewTemplate(Option<i64>),
+    TitleBlock(Option<TitleBlock>),
     Apply,
 }
 
@@ -56,6 +62,7 @@ pub struct State {
     /// Left, right, top and bottom.
     margins: [String; 4],
     overlap: String,
+    title_blocks: TitleBlocks,
     /// Why the sheets were not made.
     pub error: Option<String>,
 }
@@ -74,10 +81,51 @@ impl State {
             scale: String::new(),
             margins: Default::default(),
             overlap: String::new(),
+            title_blocks: TitleBlocks::default(),
             error: None,
         };
         state.choose_set(None);
         state
+    }
+
+    /// The plugins that offer title blocks, as (id, name).
+    pub fn offered_by(mut self, plugins: Vec<(String, String)>) -> Self {
+        self.title_blocks.set_sources(plugins);
+        self
+    }
+
+    /// The paper to ask the plugins about, when they were not asked about it.
+    pub fn paper_to_ask(&mut self) -> Option<DVec2> {
+        let paper = self.paper()?;
+        self.title_blocks.wants(paper).then_some(paper)
+    }
+
+    /// `plugin` was asked and will answer.
+    pub fn waits_for(&mut self, plugin: &str) {
+        self.title_blocks.waits_for(plugin);
+    }
+
+    /// Takes what `plugin` has for `paper`, or None when it failed.
+    pub fn title_blocks_of(&mut self, plugin: &str, paper: DVec2, found: Option<Vec<Choice>>) {
+        let Some(margins) = self.title_blocks.answered(plugin, paper, found) else {
+            return;
+        };
+        // They follow the title block to another paper, but one that the user
+        // typed since stays. A set made before shows its own.
+        let Some(before) = self.title_blocks.applied else {
+            return;
+        };
+        for (side, field) in self.margins.iter_mut().enumerate() {
+            if *field == shown(self.units, before[side]) {
+                *field = shown(self.units, margins[side]);
+            }
+        }
+        self.title_blocks.applied = Some(margins);
+    }
+
+    /// Goes on without the plugins that have not answered.
+    pub fn stop_waiting(&mut self) {
+        self.title_blocks.stop_waiting();
     }
 
     pub fn settings(&self) -> &Settings {
@@ -105,6 +153,9 @@ impl State {
         self.scale.clone_from(&settings.scale);
         self.margins = settings.margins.sides().map(|side| shown(self.units, side));
         self.overlap = shown(self.units, settings.overlap);
+        self.title_blocks.pick(settings.title_block.clone());
+        // The margins of a set are its own.
+        self.title_blocks.applied = None;
         self.settings = settings;
     }
 
@@ -203,6 +254,11 @@ impl State {
                     self.scale = scale;
                 }
             }
+            PlanSheetsMsg::TitleBlock(block) => {
+                if let Some(margins) = self.title_blocks.pick(block) {
+                    self.margins = margins.map(|side| shown(self.units, side));
+                }
+            }
             PlanSheetsMsg::PickArea | PlanSheetsMsg::Apply => {}
         }
     }
@@ -261,9 +317,13 @@ impl State {
             overlap: distance(&self.overlap)?,
             scale,
             factor,
+            title_block: self.title_blocks.chosen(),
             ..self.settings.clone()
         };
         let grid = settings.grid().map_err(|error| error.message())?;
+        if self.title_blocks.is_waiting() {
+            return Err(t!("The title blocks are being read.").into_owned());
+        }
         let request = Request {
             set,
             settings,
@@ -390,7 +450,7 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         paper_catalog::match_dimensions_mm(short, long).map(|paper| paper.display())
     });
     let [left, right, top, bottom] = &state.margins;
-    let sheet = column![
+    let mut sheet = column![
         field(t!("Paper size"), list(papers, paper, PlanSheetsMsg::Paper)),
         field(
             t!("Width"),
@@ -403,6 +463,19 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
             .into(),
         ),
         field(t!("Height"), distance(&state.height, PlanSheetsMsg::Height)),
+    ]
+    .spacing(6);
+    if let Some(options) = state.title_blocks.options() {
+        let chosen = Some(state.title_blocks.chosen());
+        sheet = sheet.push(field(
+            t!("Title block"),
+            list(options, chosen, PlanSheetsMsg::TitleBlock),
+        ));
+    }
+    if let Some(notice) = state.title_blocks.notice() {
+        sheet = sheet.push(text(notice).size(11).style(muted));
+    }
+    let margins = column![
         field(
             t!("Left margin"),
             distance(left, |value| PlanSheetsMsg::Margin(0, value))
@@ -425,6 +498,7 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         ),
     ]
     .spacing(6);
+    let sheet = sheet.push(margins);
 
     let scales: Vec<(String, String)> = state
         .drawing

@@ -3058,6 +3058,9 @@ pub(crate) struct PluginHost {
     pub(super) plugin_frame_pass: bool,
     /// A plugin command running beside the window (#3650, step 2).
     pub(crate) plugin_run: Option<plugin_run::PluginRun>,
+    /// The plugins that were asked for their title blocks.
+    #[cfg(not(target_arch = "wasm32"))]
+    sheet_questions: plugin_host::sheet_setup::Questions,
     /// The running plugin command's requests are being served: commands
     /// they run are not refused.
     pub(super) plugin_serving: bool,
@@ -4197,6 +4200,8 @@ impl OpenCADStudio {
                 plugin_frame_stalled: false,
                 plugin_frame_pass: false,
                 plugin_run: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                sheet_questions: Default::default(),
                 plugin_serving: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_embed_pictures: Vec::new(),

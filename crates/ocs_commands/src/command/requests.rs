@@ -369,6 +369,15 @@ pub struct SheetMargins {
     pub bottom: f64,
 }
 
+/// A title block that a plugin draws on the sheets of a set.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SheetTitleBlock {
+    /// The id of the plugin.
+    pub plugin: String,
+    /// What the plugin calls the title block.
+    pub id: String,
+}
+
 /// How a plan is split. Paper distances are millimetres.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanSheetsSettings {
@@ -388,6 +397,7 @@ pub struct PlanSheetsSettings {
     pub factor: f64,
     /// The view template the viewports follow, by its ID.
     pub view_template: Option<i64>,
+    pub title_block: Option<SheetTitleBlock>,
 }
 
 /// The set of sheets to make, or to make again when `change`.

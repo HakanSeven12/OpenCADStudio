@@ -1929,6 +1929,10 @@ pub(super) struct PendingHistorySnapshot {
     /// A plugin's undo group: message boundaries leave it open until the
     /// plugin ends it or the user runs a command.
     pub(super) held: bool,
+    /// The host lends this step of its own to a plugin while the plugin adds
+    /// to it: only the host ends it, and nothing is undone meanwhile. What
+    /// `held` and `plugin_owned` were before.
+    pub(super) lent: Option<(bool, bool)>,
     /// The node graph when a graph evaluation opened this step.
     pub(super) graph_before: Option<crate::ui::node_graph::GraphUndo>,
     /// Entities that came in with a document put in place inside this step

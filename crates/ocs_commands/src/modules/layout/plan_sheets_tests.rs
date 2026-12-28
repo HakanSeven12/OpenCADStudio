@@ -11,6 +11,7 @@ fn settings(size: (f64, f64), paper: (f64, f64), factor: f64) -> Settings {
         scale: String::new(),
         factor,
         view_template: None,
+        title_block: None,
     }
 }
 

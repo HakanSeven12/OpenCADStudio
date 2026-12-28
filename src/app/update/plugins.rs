@@ -131,6 +131,15 @@ impl OpenCADStudio {
             }
             PluginMsg::FrameResume => self.resume_plugin_frame(),
             PluginMsg::RunWake => self.on_plugin_run_wake(),
+            #[cfg(not(target_arch = "wasm32"))]
+            PluginMsg::SheetSetupsWake => self.on_sheet_setups_wake(),
+            #[cfg(not(target_arch = "wasm32"))]
+            PluginMsg::SheetSetupsLate(asked) => {
+                self.on_sheet_setups_late(asked);
+                Task::none()
+            }
+            #[cfg(target_arch = "wasm32")]
+            PluginMsg::SheetSetupsWake | PluginMsg::SheetSetupsLate(_) => Task::none(),
             PluginMsg::RunCancel => {
                 self.cancel_plugin_run();
                 Task::none()

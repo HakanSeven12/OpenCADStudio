@@ -171,7 +171,7 @@ fn a_material_goes_to_the_picked_face_alone_and_stays_there() {
     (material.handle, material.name) = (oak, "Oak".into());
     document.objects.insert(oak, document::objects::ObjectType::Material(Box::new(material)));
     let choose = |app: &mut OpenCADStudio, value: &str| {
-        let message = crate::app::PropMsg::GeomChoiceChanged { field: "material", value: value.into() };
+        let message = crate::ui::properties::PropMsg::GeomChoiceChanged { field: "material", value: value.into() };
         let _ = app.update(Message::Prop(message));
     };
     let named = |app: &OpenCADStudio| {

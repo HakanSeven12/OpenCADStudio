@@ -92,7 +92,6 @@ impl OpenCADStudio {
                 self.dialogs.find_replace.list_results = on;
                 self.reset_find_search();
             }
-            FindMsg::MoreOptions(on) => self.dialogs.find_replace.more_options = on,
             FindMsg::Option(opt, on) => {
                 *opt.slot(&mut self.dialogs.find_replace.options) = on;
                 self.reset_find_search();

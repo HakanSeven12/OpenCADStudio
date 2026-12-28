@@ -3575,7 +3575,8 @@ impl OpenCADStudio {
                     }),
                     "select" => F::SelectObjects,
                     "list" => F::ListResults(on),
-                    "more" => F::MoreOptions(on),
+                    // The options always show; scripts may still ask for them.
+                    "more" => return Ok(iced::Task::none()),
                     "option" => {
                         let (name, state) = value.split_once(',').unwrap_or((value, "1"));
                         let opt = FindOpt::ALL

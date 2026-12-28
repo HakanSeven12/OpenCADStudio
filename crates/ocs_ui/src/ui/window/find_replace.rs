@@ -10,7 +10,10 @@ use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
 use crate::ui::style::form::{on_enter, on_enter_maybe};
 use crate::ui::style::panel_look as t;
-use iced::widget::{Space, button, checkbox, column, container, radio, row, scrollable, text};
+use crate::ui::virtual_rows::visible_range;
+use iced::widget::{
+    Space, button, checkbox, column, container, keyed_column, radio, responsive, row, scrollable, text,
+};
 use iced::{Color, Element, Fill, Length, Padding, Theme};
 
 /// The window as it opens.
@@ -23,6 +26,8 @@ const KIND: u16 = 3;
 const FOUND: u16 = 6;
 /// Room for the arrow of the history inside a text field.
 const ARROW: f32 = 32.0;
+/// The height of a line of the results, with the gap under it.
+const ROW: f32 = 28.0;
 
 pub const FIND_INPUT_ID: &str = "find-replace-search";
 
@@ -283,8 +288,9 @@ pub enum FindMsg {
     Replacement(String),
     Scope(FindScope),
     SelectObjects,
+    /// Find lists the matches and reports at once instead of stepping from one
+    /// to the next (automation).
     ListResults(bool),
-    MoreOptions(bool),
     Option(FindOpt, bool),
     Find,
     Replace,
@@ -309,22 +315,23 @@ fn msg(m: FindMsg) -> Message {
     Message::Find(m)
 }
 
-/// Where to look. Selected objects asks for them in the drawing, again when it
-/// is on already, and shows how many there are.
+/// Where to look. Selected objects asks for them in the drawing when there are
+/// none yet, or when it is on already, and shows how many there are.
 fn scope_choice<'a>(state: &FindReplaceState, scope: FindScope) -> Element<'a, Message> {
     let label = match scope {
         FindScope::Drawing => crate::tr!("find", "scope-drawing"),
         FindScope::Space => crate::tr!("find", "scope-space"),
-        FindScope::Selection if state.scope == scope => format!(
+        FindScope::Selection if !state.selection.is_empty() => format!(
             "{} ({})",
             crate::tr!("find", "scope-selection"),
             state.selection.len()
         ),
         FindScope::Selection => crate::tr!("find", "scope-selection"),
     };
-    radio(label, scope, Some(state.scope), |scope| {
+    let pick = state.scope == FindScope::Selection || state.selection.is_empty();
+    radio(label, scope, Some(state.scope), move |scope| {
         msg(match scope {
-            FindScope::Selection => FindMsg::SelectObjects,
+            FindScope::Selection if pick => FindMsg::SelectObjects,
             _ => FindMsg::Scope(scope),
         })
     })
@@ -476,36 +483,70 @@ fn beside_bar(vertical: f32) -> Padding {
     }
 }
 
-fn results<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> {
-    let line = |location: Element<'a, Message>, kind: Element<'a, Message>, found| {
-        row![
-            container(location).width(Length::FillPortion(LOCATION)).clip(true),
-            container(kind).width(Length::FillPortion(KIND)).clip(true),
-            container(found).width(Length::FillPortion(FOUND)).clip(true),
+/// A line of the results, or their header.
+fn line<'a>(
+    location: Element<'a, Message>,
+    kind: Element<'a, Message>,
+    found: Element<'a, Message>,
+) -> iced::widget::Row<'a, Message> {
+    row![
+        container(location).width(Length::FillPortion(LOCATION)).clip(true),
+        container(kind).width(Length::FillPortion(KIND)).clip(true),
+        container(found).width(Length::FillPortion(FOUND)).clip(true),
+    ]
+    .spacing(10)
+}
+
+/// The list of the results. A search can find tens of thousands of texts, so
+/// only the lines in view are built.
+fn list<'a>(state: &'a FindReplaceState, busy: bool, height: f32) -> Element<'a, Message> {
+    let one_line = |s: String| text(s).size(13).wrapping(text::Wrapping::None);
+    let count = state.results.len();
+    let offset = state.list_keys.view.map_or(0.0, |view| view.offset);
+    let shown = visible_range(count, offset, height, ROW);
+    let lines = keyed_column(shown.clone().map(|index| {
+        let result = &state.results[index];
+        let selected = state.highlighted.contains(&result.key);
+        let b = button(
+            line(
+                one_line(result.location.clone()).into(),
+                one_line(result.kind.label()).into(),
+                marked_text(&result.text, state),
+            )
+            .align_y(iced::Center)
+            .height(Fill),
+        )
+        .style(move |_, status| t::row_style(selected, status))
+        .padding(beside_bar(0.0))
+        .width(Fill)
+        .height(ROW - 1.0)
+        .on_press_maybe((!busy).then(|| msg(FindMsg::Row(index, None))));
+        (index, container(b).height(ROW).into())
+    }));
+    // The spacers keep the scroll bar in proportion to the whole list.
+    scrollable(
+        column![
+            Space::new().height(shown.start as f32 * ROW),
+            lines,
+            Space::new().height((count - shown.end) as f32 * ROW),
         ]
-        .spacing(10)
-    };
+        .width(Fill),
+    )
+    .id(list_id())
+    .on_scroll(|viewport| msg(FindMsg::ListScrolled(ListView::from_viewport(viewport))))
+    .direction(scrollable::Direction::Vertical(t::thin_bar()))
+    .style(t::scroll_style)
+    .width(Fill)
+    .height(Fill)
+    .into()
+}
+
+fn results<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> {
     let header = line(
         t::label(crate::tr!("find", "col-location")),
         t::label(crate::tr!("find", "col-type")),
         t::label(crate::tr!("find", "col-text")),
     );
-    let one_line = |s: String| text(s).size(13).wrapping(text::Wrapping::None);
-    let mut rows = column![].spacing(1);
-    for (index, result) in state.results.iter().enumerate() {
-        let selected = state.highlighted.contains(&result.key);
-        rows = rows.push(
-            button(line(
-                one_line(result.location.clone()).into(),
-                one_line(result.kind.label()).into(),
-                marked_text(&result.text, state),
-            ))
-            .style(move |_, status| t::row_style(selected, status))
-            .padding(beside_bar(5.0))
-            .width(Fill)
-            .on_press_maybe((!busy).then(|| msg(FindMsg::Row(index, None)))),
-        );
-    }
     let has_row = !state.highlighted.is_empty() && !busy;
     let has_any = !state.results.is_empty() && !busy;
     let tool = |icon: &'static [u8], label: String, on: bool, m: FindMsg| {
@@ -536,13 +577,6 @@ fn results<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> 
     ]
     .spacing(6)
     .align_y(iced::Center);
-    let list = scrollable(rows.width(Fill))
-    .id(list_id())
-    .on_scroll(|viewport| msg(FindMsg::ListScrolled(ListView::from_viewport(viewport))))
-    .direction(scrollable::Direction::Vertical(t::thin_bar()))
-    .style(t::scroll_style)
-    .width(Fill)
-    .height(Fill);
     column![
         title,
         t::well(
@@ -551,7 +585,7 @@ fn results<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> 
                 container(Space::new().height(1))
                     .width(Fill)
                     .style(|_: &Theme| t::fill(t::DIVIDER())),
-                list,
+                responsive(move |size| list(state, busy, size.height)),
             ]
             .spacing(3),
         ),
@@ -821,12 +855,11 @@ pub struct FindReplaceState {
     pub selection: Vec<document::Handle>,
     pub options: crate::ui::window::find_replace::FindOptions,
     pub list_results: bool,
-    pub more_options: bool,
     /// The match on show: Replace works on it and Find goes on after it.
     pub current_match: Option<FindMatchKey>,
     /// The matches of the running search, in search order.
     pub matches: Vec<FindResult>,
-    /// The listed matches (List results).
+    /// The listed matches.
     pub results: Vec<FindResult>,
     /// The highlighted rows of the list: a click picks one, Ctrl+click adds
     /// or removes one, Shift+click a run from `anchor`.

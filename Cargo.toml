@@ -945,4 +945,4 @@ rfd_android = { path = "crates/rfd_android" }
 # A grading group's infill written as the drawing's record (the codec's
 # add_grading_infill); drop once the document pin includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "f01b412084ac107b25fd106ed623181f0f665780" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "90232a704723d38c741a1475d43f85d5eb16da62" }

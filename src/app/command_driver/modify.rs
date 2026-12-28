@@ -790,25 +790,7 @@ impl OpenCADStudio {
                     }
                 }
                 HatchEditOperation::Separate => {
-                    let source = self.tabs[i].scene.session.document.get_entity(handle).cloned();
-                    if let Some(document::EntityType::Hatch(hatch)) = source {
-                        let groups = crate::scene::separated_hatch_path_groups(&hatch);
-                        if groups.len() > 1 {
-                            for paths in groups {
-                                let mut separated = hatch.clone();
-                                separated.common.handle = document::Handle::NULL;
-                                separated.paths = paths;
-                                separated.is_associative = separated
-                                    .paths
-                                    .iter()
-                                    .any(|path| !path.boundary_handles.is_empty());
-                                self.tabs[i]
-                                    .scene
-                                    .add_entity(document::EntityType::Hatch(separated));
-                            }
-                            self.tabs[i].scene.erase_entities(&[handle]);
-                        }
-                    }
+                    self.tabs[i].scene.separate_hatch(handle);
                 }
                 HatchEditOperation::DrawOrderFront
                 | HatchEditOperation::DrawOrderBack
@@ -920,10 +902,15 @@ impl OpenCADStudio {
                 }
             }
         }
+        let handles = if after.separate && !before.separate {
+            self.tabs[i].scene.separate_hatch(handle)
+        } else {
+            vec![handle]
+        };
         if after.draw_order != before.draw_order {
             let _ = match after.draw_order {
-                1 => self.apply_draw_order(i, &[handle], Some(false), None),
-                2 => self.apply_draw_order(i, &[handle], Some(true), None),
+                1 => self.apply_draw_order(i, &handles, Some(false), None),
+                2 => self.apply_draw_order(i, &handles, Some(true), None),
                 _ => None,
             };
         }

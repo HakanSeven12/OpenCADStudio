@@ -96,7 +96,19 @@ pub fn offset_polyline_with_gap(
     let cross = tangent.x * toward_pick.y - tangent.y * toward_pick.x;
     let signed_offset = if cross >= 0.0 { 1.0 } else { -1.0 };
 
-    parallel_offset(&normalised, signed_offset, gap)
+    let result = parallel_offset(&normalised, signed_offset, gap);
+    // A short inward step can leave a fragment of the library's round join
+    // after clipping, even though all of the source edges are straight.
+    let result = if gap == OffsetGap::Extend
+        && normalised.is_closed()
+        && normalised.iter_vertexes().all(|vertex| vertex.bulge == 0.0)
+        && result.iter().any(|path| path.iter_vertexes().any(|vertex| vertex.bulge != 0.0))
+    {
+        sharp_closed_offset(&normalised, signed_offset).unwrap_or(result)
+    } else {
+        result
+    };
+    result
         .into_iter()
         .filter(|result| result.vertex_count() >= 2)
         .map(|result| Polyline {
@@ -180,14 +192,6 @@ fn parallel_offset(
     signed_offset: f64,
     gap: OffsetGap,
 ) -> Vec<CavPolyline<f64>> {
-    let options = PlineOffsetOptions {
-        handle_self_intersects: true,
-        pos_equal_eps: POSITION_EPSILON,
-        slice_join_eps: JOIN_EPSILON,
-        offset_dist_eps: JOIN_EPSILON,
-        ..Default::default()
-    };
-    let index = source.create_approx_aabb_index();
     let mut raw: CavPolyline<f64> = create_raw_offset_polyline(source, signed_offset, POSITION_EPSILON);
     if raw.is_empty() {
         return Vec::new();
@@ -207,9 +211,59 @@ fn parallel_offset(
         }
     }
 
-    let slices = slices_from_dual_raw_offsets(source, &raw, &dual, &index, signed_offset, &options);
+    clip_offset(source, &raw, &dual, signed_offset)
+}
+
+/// Build the raw miters from the infinite parallel lines before clipping,
+/// so even a line shorter than the offset can meet its neighbours squarely.
+fn sharp_closed_offset(source: &CavPolyline<f64>, offset: f64) -> Option<Vec<CavPolyline<f64>>> {
+    let count = source.vertex_count();
+    let mut raw = CavPolyline::new_closed();
+    let mut dual = CavPolyline::new_closed();
+    let point = |index| {
+        let vertex = source.at(index);
+        Vec2::new(vertex.x, vertex.y)
+    };
+    for index in 0..count {
+        let vertex = point(index);
+        let incoming = (vertex - point((index + count - 1) % count)).normalize()?;
+        let outgoing = (point((index + 1) % count) - vertex).normalize()?;
+        let denominator = 1.0 + incoming.dot(outgoing);
+        if denominator <= POSITION_EPSILON * POSITION_EPSILON {
+            return None; // A reversal has no finite miter.
+        }
+        let shift = (incoming + outgoing).perpendicular() * (offset / denominator);
+        let a = vertex + shift;
+        let b = vertex - shift;
+        raw.add(a.x, a.y, 0.0);
+        dual.add(b.x, b.y, 0.0);
+    }
+    let raw = raw.remove_repeat_pos(POSITION_EPSILON).unwrap_or(raw);
+    let dual = dual.remove_repeat_pos(POSITION_EPSILON).unwrap_or(dual);
+    if raw.vertex_count() < 3 || dual.vertex_count() < 3 {
+        return None;
+    }
+    let result = clip_offset(source, &raw, &dual, offset);
+    (!result.is_empty()).then_some(result)
+}
+
+fn clip_offset(
+    source: &CavPolyline<f64>,
+    raw: &CavPolyline<f64>,
+    dual: &CavPolyline<f64>,
+    signed_offset: f64,
+) -> Vec<CavPolyline<f64>> {
+    let options = PlineOffsetOptions {
+        handle_self_intersects: true,
+        pos_equal_eps: POSITION_EPSILON,
+        slice_join_eps: JOIN_EPSILON,
+        offset_dist_eps: JOIN_EPSILON,
+        ..Default::default()
+    };
+    let index = source.create_approx_aabb_index();
+    let slices = slices_from_dual_raw_offsets(source, raw, dual, &index, signed_offset, &options);
     stitch_slices_together::<_, f64, CavPolyline<f64>>(
-        &raw,
+        raw,
         &slices,
         source.is_closed(),
         raw.vertex_count(),
@@ -456,6 +510,35 @@ mod tests {
             "expected sharp corners, found a bulge: {:?}",
             out[0].vertices
         );
+    }
+
+    #[test]
+    fn inward_offset_sharpens_a_step_even_when_its_short_edge_folds_back() {
+        let cases: &[(&[[f64; 2]], [f64; 2])] = &[
+            (&[
+                [-200.0, 1439.0], [315.0, 1439.002], [315.0, 1419.002],
+                [355.0, 1419.002], [355.0, 749.0], [315.0, 749.0],
+                [315.0, 724.0], [246.0, 724.0], [-114.0, 724.0],
+                [-120.0, 724.0], [-120.0, 784.0], [-200.0, 784.0],
+            ], [-150.0, 1100.0]),
+            (&[
+                [335.27, 679.88], [335.14, 349.88], [39.86, 349.88],
+                [39.86, 203.33], [335.27, 203.33], [335.27, 9.88],
+                [390.14, 9.88], [390.14, -10.12], [895.14, -10.12],
+                [895.14, 679.88], [855.14, 679.88], [855.14, 704.88],
+                [390.14, 704.88], [390.14, 679.88],
+            ], [850.0, 300.0]),
+        ];
+        for &(points, pick) in cases {
+            let source = Polyline {
+                vertices: points.iter().copied().map(PolylineVertex::straight).collect(),
+                closed: true,
+            };
+            let out = offset_polyline(&source, 40.0, pick);
+            assert_eq!(out.len(), 1);
+            assert!(out[0].closed);
+            assert!(out[0].vertices.iter().all(|v| v.bulge.abs() < 1e-6), "{out:?}");
+        }
     }
 
     #[test]

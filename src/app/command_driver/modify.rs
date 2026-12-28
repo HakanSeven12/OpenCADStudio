@@ -882,7 +882,14 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "HATCHEDIT");
+        let separate = after.separate && !before.separate;
+        let source_layer = hatch.common.layer.clone();
         apply_hatch_panel_props(&mut hatch, before, after);
+        // A hatch on a locked layer takes no edit: it goes to its new layer once it is separated.
+        let new_layer = std::mem::replace(&mut hatch.common.layer, source_layer);
+        if !separate {
+            hatch.common.layer = new_layer.clone();
+        }
         self.tabs[i]
             .scene
             .update_entity(document::EntityType::Hatch(hatch));
@@ -902,8 +909,16 @@ impl OpenCADStudio {
                 }
             }
         }
-        let handles = if after.separate && !before.separate {
-            self.tabs[i].scene.separate_hatch(handle)
+        let handles = if separate {
+            let scene = &mut self.tabs[i].scene;
+            let handles = scene.separate_hatch(handle);
+            for &piece in &handles {
+                if let Some(mut entity) = scene.session.document.get_entity(piece).cloned() {
+                    entity.common_mut().layer = new_layer.clone();
+                    scene.update_entity(entity);
+                }
+            }
+            handles
         } else {
             vec![handle]
         };

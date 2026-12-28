@@ -257,6 +257,45 @@ fn hatchedit_separate_on_ok_keeps_holes_with_their_region_and_undoes_as_one_edit
     assert_eq!(counts(&app), [3]);
 }
 
+/// Moved to a locked layer in the same edit, the hatch is still separated, and every
+/// piece goes to that layer.
+#[test]
+fn a_hatch_moved_to_a_locked_layer_is_separated_first() {
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let mut hatch = the_hatch(&app, handle);
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        [[20.0, 0.0], [30.0, 0.0], [30.0, 10.0]].map(|p| Vector2::new(p[0], p[1])).to_vec(),
+        true,
+    )));
+    hatch.paths.push(path);
+    app.tabs[i].scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+    let mut layer = document::tables::Layer::new("LOCKED");
+    layer.flags.locked = true;
+    app.tabs[i].scene.session.document.layers.add(layer).unwrap();
+
+    let before = app.tabs[i].active_cmd.as_ref()
+        .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()))
+        .map(|(_, before, _)| before.clone())
+        .expect("the edit of the panel");
+    let mut after = before.clone();
+    after.separate = true;
+    after.layer = Some("LOCKED".to_string());
+    app.apply_hatch_panel_edit(handle, &before, &after);
+    let pieces: Vec<_> = app.tabs[i].scene.session.document.entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Hatch(hatch) => Some((hatch.paths.len(), hatch.common.layer.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pieces, [(1, "LOCKED".to_string()), (1, "LOCKED".to_string())]);
+}
+
 /// The scale representations of an annotative hatch hold its boundary too: each
 /// separated hatch has its own, with its own region.
 #[test]

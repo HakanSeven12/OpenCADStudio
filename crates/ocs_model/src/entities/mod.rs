@@ -72,6 +72,7 @@ pub mod multileader_block;
 mod multileader_block_tests;
 pub mod multileader_plane;
 pub mod multileader_text;
+pub mod multileader_values;
 #[cfg(test)]
 mod multileader_values_tests;
 pub mod names;

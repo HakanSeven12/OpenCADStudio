@@ -12,6 +12,7 @@ use crate::entities::multileader_plane::{
     change_content, coordinates_of, dvec, leveled, own_plane, vector,
 };
 use crate::entities::multileader_text::{attachment_anchors, reading_angle, LeaderText};
+use crate::entities::multileader_values::shown_values;
 use crate::entities::text_support::{
     layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
@@ -1994,13 +1995,13 @@ impl Stood {
     fn read_on(&self, ml: &mut MultiLeader, reflect: impl Fn([f64; 2]) -> [f64; 2]) {
         use document::entities::multileader::TextAttachmentPointType;
         let angle = |[x, y]: [f64; 2]| y.atan2(x);
-        let readable = |was: [f64; 2]| {
-            let [x, y] = reflect(was);
-            let turned = crate::entities::transform::turns_back(angle([x, y]), angle(was));
+        let set_right = |[x, y]: [f64; 2], turned: bool| {
             let length = if turned { -x.hypot(y) } else { x.hypot(y) };
-            ([x / length, y / length], turned)
+            [x / length, y / length]
         };
-        let ([x, y], turned) = readable(self.reading);
+        let reflected = reflect(self.reading);
+        let turned = crate::entities::transform::turns_back(angle(reflected), angle(self.reading));
+        let [x, y] = set_right(reflected, turned);
         let over_or_under = meets_top_or_bottom(ml);
         let plane = coordinates_of(ml);
         let in_the_drawing = |x: f64, y: f64| vector(plane.vector_to_world(DVec3::new(x, y, 0.0)));
@@ -2034,7 +2035,11 @@ impl Stood {
         };
         let base = [context.base_direction, context.base_vertical];
         if base.iter().all(lies_in_it) {
-            let ([x, y], _) = readable(self.base);
+            // That of its plane goes on the way it went, whichever way up it is read
+            // (measured).
+            let reflected = reflect(self.base);
+            let back = reflected[0] * self.base[0] + reflected[1] * self.base[1] < -1e-9;
+            let [x, y] = set_right(reflected, back);
             context.base_direction = in_the_drawing(x, y);
             context.base_vertical = in_the_drawing(-y, x);
         }
@@ -2329,7 +2334,7 @@ pub fn block_content_definitions<'a>(
 
 /// The value the leader stores for the `index`-th definition of its block:
 /// matched by definition handle, else by position.
-fn stored_block_attribute(
+pub fn stored_block_attribute(
     ml: &MultiLeader,
     definition: document::Handle,
     index: usize,
@@ -2460,35 +2465,7 @@ pub fn block_content_insert(
         insert.common.color_name = None;
         insert.common.color_book_handle = None;
     }
-    // Each attribute definition shows the value the leader stores for it,
-    // matched by definition handle, else by position.
-    let transform = crate::entities::block_ref::insert_transform(document, &insert);
-    let definitions = block_content_definitions(document, ml);
-    for (index, definition) in definitions.into_iter().enumerate() {
-        let value =
-            stored_block_attribute(ml, definition.common.handle, index).map(|a| a.text.clone());
-        // A justified definition stores the start of its tag; the value
-        // starts elsewhere.
-        let mut shown = definition.clone();
-        if !matches!(
-            (shown.horizontal_alignment, shown.vertical_alignment),
-            (
-                document::entities::attribute_definition::HorizontalAlignment::Left,
-                document::entities::attribute_definition::VerticalAlignment::Baseline
-            )
-        ) {
-            // Without a stored value the attribute shows the default one.
-            shown.tag.clone_from(value.as_ref().unwrap_or(&definition.default_value));
-            let style =
-                crate::entities::text_support::resolve_text_style(&shown.text_style, document);
-            shown.insertion_point =
-                crate::entities::attribute::definition_text_start_in(&shown, &style);
-        }
-        let attribute = document::entities::AttributeEntity::from_definition(&shown, value);
-        insert.attributes.push(crate::entities::transform::place_readable_attribute(
-            document, attribute, &transform,
-        ));
-    }
+    insert.attributes = shown_values(document, ml, &insert);
     Some(insert)
 }
 

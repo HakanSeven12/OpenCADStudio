@@ -15,7 +15,7 @@
 //!   place, as MIRRTEXT says.
 
 use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
-use document::entities::{AttributeEntity, Dimension, Hatch, Insert};
+use document::entities::{Dimension, Hatch, Insert, MText};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
 
@@ -144,26 +144,6 @@ fn text_normal(entity: &EntityType) -> Option<Vector3> {
     }
 }
 
-/// Place a balloon's `attribute`, still as its definition stands in the block.
-/// In a mirrored balloon its text is one to read, in the place the mirror
-/// leaves it (measured, #6096).
-pub fn place_readable_attribute(
-    document: &Document,
-    attribute: AttributeEntity,
-    transform: &Transform,
-) -> AttributeEntity {
-    let mut entity = EntityType::AttributeEntity(attribute);
-    let was = is_mirror(transform).then(|| capture_text_orient(&entity, document)).flatten();
-    entity.as_entity_mut().apply_transform(transform);
-    if let Some(was) = &was {
-        make_readable(&mut entity, was, true);
-    }
-    match entity {
-        EntityType::AttributeEntity(attribute) => attribute,
-        _ => unreachable!("a transform keeps the kind of an object"),
-    }
-}
-
 /// Whether `transform` turns a right hand into a left one.
 fn is_mirror(transform: &Transform) -> bool {
     let [x, y, z] = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
@@ -174,22 +154,27 @@ fn is_mirror(transform: &Transform) -> bool {
 /// The library's transform gives a mirrored text its new place and direction,
 /// and leaves its letters as they were. They stay as the block shows them.
 fn mirror_glyphs(piece: &mut EntityType) {
-    let half_turn = |angle: f64| (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
     match piece {
         EntityType::Text(text) => {
-            text.rotation = half_turn(text.rotation);
-            text.generation_flags ^= 2;
+            mirror_letters(&mut text.rotation, &mut text.generation_flags, None);
         }
         EntityType::AttributeDefinition(tag) => {
-            tag.rotation = half_turn(tag.rotation);
-            tag.text_generation_flags ^= 2;
-            if let Some(text) = tag.embedded_mtext.as_deref_mut() {
-                text.normal = -text.normal;
-            }
+            let paragraph = tag.embedded_mtext.as_deref_mut();
+            mirror_letters(&mut tag.rotation, &mut tag.text_generation_flags, paragraph);
         }
         // No flag for it: the normal says which side of the text is seen.
         EntityType::MText(text) => text.normal = -text.normal,
         _ => {}
+    }
+}
+
+/// The same for a line of text with this angle and these flags (group 71), or for the
+/// paragraph an attribute of several lines shows.
+pub fn mirror_letters(rotation: &mut f64, flags: &mut i16, paragraph: Option<&mut MText>) {
+    *rotation = (*rotation + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
+    *flags ^= 2;
+    if let Some(text) = paragraph {
+        text.normal = -text.normal;
     }
 }
 

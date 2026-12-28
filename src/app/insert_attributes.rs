@@ -267,12 +267,21 @@ impl OpenCADStudio {
                     return Task::none();
                 };
                 edit.editing = Some(index);
+                let (handle, attribute) = (edit.handle, edit.indices.get(index).copied());
                 let initial = dialog
                     .rows
                     .get(index)
                     .map(|r| r.value.clone())
                     .unwrap_or_default();
                 let i = self.active_tab;
+                let height = match self.tabs[i].scene.session.document.get_entity(handle) {
+                    Some(document::EntityType::Insert(ins)) => attribute
+                        .and_then(|index| ins.attributes.get(index))
+                        .map(|a| a.height),
+                    _ => None,
+                }
+                .filter(|h| *h > 0.0)
+                .unwrap_or(2.5);
                 let pos = self.tabs[i].scene.view_state.camera.borrow().target;
                 self.active_modal = None;
                 self.tabs[i].active_cmd = Some(Box::new(
@@ -281,7 +290,7 @@ impl OpenCADStudio {
                 self.apply_cmd_result(crate::command::CmdResult::Request(HostRequest::SuspendForMTextInput {
                     pos,
                     initial,
-                    height: 2.5,
+                    height,
                 }))
             }
             InsertAttrMsg::Previous | InsertAttrMsg::Next => {

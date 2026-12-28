@@ -733,8 +733,7 @@ fn start_dimjogged(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let defaults = crate::scene::creation_style::current_dimension_defaults(
         &app.tabs[i].scene.session.document,
     );
-    let multiplier = app.tabs[i].scene.creation_annotation_multiplier();
-    let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
+    let new_cmd = JoggedRadiusDimensionCommand::new(defaults);
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

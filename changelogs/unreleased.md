@@ -280,6 +280,10 @@ Linear and aligned dimensions can reuse a current spatial index to find geometry
 
 `DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
 
+The MTEXT option of `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, `DIMANGULAR`, `DIMORDINATE` and `DIMJOGGED` opens the editor at the height the current dimension style draws the text. All but `DIMJOGGED` opened it 2.5 units high whatever the style said, and `DIMJOGGED` ignored a fixed height of the text style (#6087).
+
+A text angle that cannot be read is refused and asked for again in every dimension command, as in `DIMLINEAR`; the others dropped it without a word (#6087).
+
 ## Find and Replace
 
 A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).
@@ -303,6 +307,8 @@ A multileader's bounds include its text, so block `local_bounds` cover leader te
 A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin. What a plugin asks outside a command is answered when it arrives, no longer at the next 100 ms tick, and the window gets time to draw between two turns. A plugin command in a minimized window no longer waits 300 ms for a frame that does not come.
 - Data that a plugin stores on objects for its own use no longer makes the program redraw the drawing, and neither does undoing or redoing it: an export that gave 23,846 objects an identity took 8.8 s instead of 21.4 s.
 
+A plugin whose request for the drawing fails once asks for it again on its next read. It worked on an empty drawing until its command ended (#6088).
+
 ## Dynamic blocks
 
 A Stretch action's selection can now take other parameters (point, linear and flip), by their markers, the selection window or `Parameter "name"`, as chained-action tutorials do. A carried parameter with Chain Actions set runs its own actions with the movement the Stretch gave it (#5344).
@@ -316,6 +322,8 @@ XDWGFADECTL now fades the hatches of an attached drawing and a reference attache
 While TEXT and MTEXT are being edited, the editor skips idle rollover picks and avoids rechecking unchanged history entries.
 
 Text copied in the MTEXT editor and pasted back at the end of the text, a line with its break, no longer goes one formatting group deeper with every paste; the ninth paste was refused at the nesting limit (#5354). A submenu opened near the bottom of a long right-click menu no longer moves the whole menu up to stay on screen (#5355). The MTEXT editor's Style list and the table and dimension style dialogs no longer list the unnamed shape-file style loaded for complex linetypes (#5356). A recent document without a preview shows a larger icon with a badge naming its file type (#5353). In a drawing with very many texts, changing, moving, adding or erasing a text, and undoing it, no longer rebuilds and uploads the glyphs of all of them: only the chunk of text it lies in is made again. Text under a hatch shows whole right after HATCHTOBACK; parts of it stayed hidden until the next text edit.
+
+The text editor that `ATTEDIT` opens on a multi-line attribute value writes at the height of the attribute. It was always 2.5 units high (#6089).
 
 ## Surfaces
 

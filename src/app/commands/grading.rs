@@ -1313,7 +1313,8 @@ impl OpenCADStudio {
     }
 
     /// An infill's point: an infill, the prompt again; outside a closed
-    /// area the command ends without a message (measured).
+    /// area the command ends without a message (measured). In an area an
+    /// arc bounds, which these tools do not fill yet, it says so.
     fn grading_infill(&mut self, args: &str) {
         let i = self.active_tab;
         let Some(group) = self.grading_group() else { return };
@@ -1337,7 +1338,7 @@ impl OpenCADStudio {
             Ok(None) => self.discard_last_undo_entry(i),
             Err(e) => {
                 self.discard_last_undo_entry(i);
-                self.command_line.push_error(&e);
+                self.command_line.push_error(&crate::t!(e.as_str()));
             }
         }
     }

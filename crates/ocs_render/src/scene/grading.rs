@@ -1496,7 +1496,8 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
 fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
     // The faces of the group's records bound an infill too (measured: an
     // infill picked inside a pad the drawing keeps as a record, i1).
-    let mut out: Vec<Vec<Vector3>> = record_rings(document, group).into_iter().map(|r| r.into_iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect()).collect();
+    let spacing = infill_spacing(document, group);
+    let mut out: Vec<Vec<Vector3>> = group_record_rings(document, group).iter().map(|r| infill_points(r, spacing)).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -1726,8 +1727,12 @@ fn region_round(lines: &[Vec<Vector3>], pick: [f64; 2]) -> Option<Vec<Vector3>> 
 /// group's footprints and target lines bound. `Ok(None)`: no closed area
 /// there (measured: the command then ends without a message).
 pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str, style: &str) -> Result<Option<Handle>, String> {
-    // Graded or filled already: nothing to fill.
-    if faces_of(document, group).iter().any(|t| in_triangle(pick, t)) {
+    // Graded or filled already: nothing to fill. A record's faces (an
+    // infill record's among them) by their rings, so the hole a closed
+    // footprint's grading leaves (an area it surrounds) stays free.
+    let spacing = infill_spacing(document, group);
+    let in_record = group_record_rings(document, group).iter().filter(|r| in_polygon(&infill_points(r, spacing), pick)).count() % 2 == 1;
+    if in_record || member_faces(document, group).iter().any(|t| in_triangle(pick, t)) {
         return Ok(None);
     }
     // The site's lines bound it too (measured: a feature line across a
@@ -1736,6 +1741,11 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let mut lines = group_lines(document, group);
     lines.extend(site.iter().cloned());
     let Some(boundary) = region_round(&lines, pick) else {
+        // An area an arc bounds that its chords do not close is not filled
+        // on the arc's chord alone; said rather than ending without a word.
+        if in_arc_face(document, group, pick) {
+            return Err("The area has an arc edge: an infill cannot fill it yet.".into());
+        }
         return Ok(None);
     };
     place_infill(document, &Infill { group, boundary, style: style.to_string() }, layer).map(Some)
@@ -1759,33 +1769,114 @@ fn place_infill(document: &mut Document, infill: &Infill, layer: &str) -> Result
     Ok(handle)
 }
 
-/// The face rings of the gradings `group`'s record keeps as records (each
-/// point with the bulge of the segment that leaves it).
-fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
+/// The face rings of the gradings and infills `group`'s record keeps as
+/// records (each point with the bulge of the segment that leaves it), a
+/// circle's two nodes (and the first again) among them.
+fn group_record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
     g.references
         .iter()
         .map(|h| Handle::new(*h))
         .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
-        .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
-        .filter(|r| r.len() > 3)
+        .flat_map(|h| {
+            // A grading graded inside gives its daylight ring twice (its
+            // inside face runs round it the other way): once here.
+            let mut rings: Vec<Vec<([f64; 3], f64)>> = Vec::new();
+            for ring in c3d::create::grading_face_rings(document, h).unwrap_or_default() {
+                let nodes = |r: &[([f64; 3], f64)]| {
+                    let mut n: Vec<(i64, i64)> = r[1..].iter().map(|(p, _)| ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64)).collect();
+                    n.sort_unstable();
+                    n
+                };
+                if !ring.is_empty() && !rings.iter().any(|r| nodes(r) == nodes(&ring)) {
+                    rings.push(ring);
+                }
+            }
+            rings
+        })
         .collect()
 }
 
-/// The straight segments of the site that holds `group`'s record gradings
-/// (none when it holds none).
-/// ponytail: arcs are taken as their chords.
+/// Whether `pick` lies in a graph face of `group`'s site that an arc
+/// bounds (the face's sides, arcs cut in an infill's chords, crossed an odd
+/// number of times by a ray from it).
+fn in_arc_face(document: &Document, group: Handle, pick: [f64; 2]) -> bool {
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return false };
+    let Some(t) = o.topology() else { return false };
+    let spacing = infill_spacing(document, group);
+    // Every side: its points (an arc's in chords), its faces, whether an arc.
+    let mut sides: Vec<(Vec<Vector3>, (i32, i32), bool)> = Vec::new();
+    for (k, edge) in t.edges.iter().enumerate() {
+        let closed = t.edge_flags.get(k).is_some_and(|f| f & 1 != 0) && edge.len() > 2;
+        let wrap = closed.then(|| (edge[edge.len() - 1], edge[0]));
+        let pairs = edge.windows(2).map(|w| (w[0], w[1])).chain(wrap);
+        for (a, b) in pairs {
+            let ring = [([a.point.x, a.point.y, a.z], a.bulge), ([b.point.x, b.point.y, b.z], 0.0)];
+            sides.push((infill_points(&ring, spacing), a.faces, a.bulge != 0.0));
+        }
+    }
+    let mut arc_faces: Vec<i32> = sides.iter().filter(|s| s.2).flat_map(|s| [s.1 .0, s.1 .1]).filter(|f| *f > 1).collect();
+    arc_faces.sort_unstable();
+    arc_faces.dedup();
+    arc_faces.into_iter().any(|f| {
+        let crossings: usize = sides
+            .iter()
+            .filter(|s| s.1 .0 == f || s.1 .1 == f)
+            .flat_map(|s| s.0.windows(2))
+            .filter(|w| (w[0].y > pick[1]) != (w[1].y > pick[1]) && pick[0] < w[0].x + (pick[1] - w[0].y) / (w[1].y - w[0].y) * (w[1].x - w[0].x))
+            .count();
+        crossings % 2 == 1
+    })
+}
+
+/// The site container of `group`'s gradings.
+fn group_site(document: &Document, group: Handle) -> Option<Handle> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
+    document
+        .objects
+        .iter()
+        .filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE"))
+        .find(|(h, _)| c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value())))
+        .map(|(h, _)| *h)
+}
+
+/// The segments of the site that holds `group`'s record gradings, its
+/// arcs in an infill's chords (none when it holds none).
 fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
-    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
-    let site = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find(|(h, _)| {
-        c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value()))
-    });
-    let Some((_, document::objects::ObjectType::Civil(o))) = site else { return Vec::new() };
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return Vec::new() };
     let Some(topology) = o.topology() else { return Vec::new() };
-    let point = |v: &c3d::TopologyVertex| Vector3::new(v.point.x, v.point.y, v.z);
-    topology.edges.iter().flat_map(|e| e.windows(2).map(|w| vec![point(&w[0]), point(&w[1])]).collect::<Vec<_>>()).collect()
+    let spacing = infill_spacing(document, group);
+    let piece = |w: &[c3d::TopologyVertex]| infill_points(&[([w[0].point.x, w[0].point.y, w[0].z], w[0].bulge), ([w[1].point.x, w[1].point.y, w[1].z], 0.0)], spacing);
+    topology.edges.iter().flat_map(|e| e.windows(2).map(piece).collect::<Vec<_>>()).collect()
+}
+
+/// The spacing an infill cuts arcs by: `group`'s tessellation spacing
+/// (measured: also the one a group without a surface keeps).
+// ponytail: a group keeping none takes 10, the application's default.
+fn infill_spacing(document: &Document, group: Handle) -> f64 {
+    group_settings(document, group).map(|s| s.spacing).filter(|s| *s > 0.0).unwrap_or(10.0)
+}
+
+/// A ring's points (each with the bulge of the segment leaving it), its
+/// arcs in the even chords an infill takes: as many as the arc's length
+/// over `spacing`, rounded up (measured: a quarter of radius 10 in 2 at a
+/// spacing of 10 or 15, in 4 at 4; a half of radius 15 in 5, 12 and 4).
+fn infill_points(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
+    let mut points = Vec::with_capacity(ring.len());
+    for (i, &(a, bulge)) in ring.iter().enumerate() {
+        points.push(Vector3::new(a[0], a[1], a[2]));
+        let Some(&(b, _)) = ring.get(i + 1) else { break };
+        let Some(arc) = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge) else { continue };
+        let n = (arc.radius * arc.sweep.abs() / spacing).ceil().max(1.0) as usize;
+        points.extend((1..n).map(|k| {
+            let t = k as f64 / n as f64;
+            let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
+            Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, a[2] + (b[2] - a[2]) * t)
+        }));
+    }
+    points
 }
 
 /// The gradings and infills of `group`.
@@ -3078,9 +3169,9 @@ fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
     }
 }
 
-/// The graded faces of `group` (for volumes and its surface).
-pub fn faces_of(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
-    let mut out: Vec<[Vector3; 3]> = record_rings(document, group).iter().flat_map(|r| triangulate(&r.iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect::<Vec<_>>())).collect();
+/// The faces of `group`'s gradings and infills these tools keep.
+fn member_faces(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
+    let mut out = Vec::new();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {

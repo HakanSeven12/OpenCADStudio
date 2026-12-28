@@ -6132,6 +6132,19 @@ fn tab_bar_button_style(theme: &Theme, status: button::Status) -> button::Style 
     }
 }
 
+const DOC_TABS_SCROLL_ID: &str = "DOC_TABS_SCROLL";
+
+/// The widget id of the tab of the drawing `tab_id`.
+fn doc_tab_id(tab_id: u64) -> iced::advanced::widget::Id {
+    format!("DOC_TAB_OF:{tab_id}").into()
+}
+
+/// Scrolls the drawing tabs until that of the drawing `tab_id` is in view
+/// (#6154).
+pub(in crate::app) fn show_doc_tab<T: 'static>(tab_id: u64) -> impl iced::advanced::widget::Operation<T> {
+    crate::ui::show_in_strip::show_in_strip(DOC_TABS_SCROLL_ID.into(), doc_tab_id(tab_id))
+}
+
 /// The drawing-tab bar (variant C of the prototype): 24 px on `strip`,
 /// tabs filling it — the inactive ones `tab_inactive`, the active one
 /// `surface` joined to the 2 px `surface` line under the bar —
@@ -6297,14 +6310,12 @@ pub(super) fn doc_tab_bar<'a>(
             }),
         )
         .into();
-        items.push(
-            mouse_area(tab_element)
-                .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
-                .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
-                // A middle click closes the tab, as in a browser.
-                .on_middle_press(Message::Tab(TabMsg::Close(tab.id)))
-                .into(),
-        );
+        let tab_element = mouse_area(tab_element)
+            .on_enter(Message::DocTab(DocTabMsg::Hover(Some(idx))))
+            .on_exit(Message::DocTab(DocTabMsg::Hover(None)))
+            // A middle click closes the tab, as in a browser.
+            .on_middle_press(Message::Tab(TabMsg::Close(tab.id)));
+        items.push(container(tab_element).id(doc_tab_id(tab.id)).into());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -6376,7 +6387,8 @@ pub(super) fn doc_tab_bar<'a>(
     } else {
         // Between the docks: one line, its height part of the docks'
         // workspace (`dock_workspace_size`). Tabs past the end scroll
-        // sideways and are all listed in the ☰ menu; a right-click on the
+        // sideways and are all listed in the ☰ menu; switching to one
+        // brings it into view (`show_doc_tab`). A right-click on the
         // bar outside a tab opens that menu at the pointer.
         // The bar's menu lies under the tabs: a right-click on a tab is taken
         // by the tab and opens only the tab's own menu.
@@ -6387,6 +6399,7 @@ pub(super) fn doc_tab_bar<'a>(
             move || menu::view(doc_tab_menu_items(tabs, active_tab, above_docks)),
         );
         let strip = scrollable(tabs_row)
+            .id(DOC_TABS_SCROLL_ID)
             .direction(iced::widget::scrollable::Direction::Horizontal(
                 iced::widget::scrollable::Scrollbar::new()
                     .width(0.0)

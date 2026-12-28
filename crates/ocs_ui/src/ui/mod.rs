@@ -40,6 +40,7 @@ pub mod user_icons;
 mod virtual_rows;
 pub mod wide_menu;
 pub mod window;
+pub mod show_in_strip;
 pub mod wrap_bar;
 pub mod zoom_image;
 

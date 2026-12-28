@@ -981,6 +981,43 @@ fn find_in_view(app: &OpenCADStudio, label: &str) -> iced::Point {
     try_find_in_view(app, label).unwrap_or_else(|| panic!("{label} not found"))
 }
 
+/// More drawings than the tab bar holds: the bar scrolls to the one in front.
+#[test]
+fn the_tab_bar_scrolls_to_the_drawing_in_front() {
+    use iced_test::core::widget::{operation::Outcome, Operation};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::Selector;
+    let mut app = dock_app();
+    while app.tabs.len() < 40 {
+        app.automation_op(r#"{"op":"new"}"#);
+    }
+    for (k, tab) in app.tabs.iter_mut().enumerate() {
+        tab.tab_title = format!("sheet {k}.");
+    }
+    let mut renderer = headless_renderer();
+    for front in [39, 20] {
+        app.active_tab = front;
+        let mut ui = UserInterface::build(app.view_main(), VIEW_SIZE, Cache::default(), &mut renderer);
+        let label = app.tabs[front].tab_display_name();
+        let mut shown = |scroll: bool| {
+            let mut next: Option<Box<dyn Operation<()>>> =
+                scroll.then(|| Box::new(crate::app::view::show_doc_tab(app.tabs[front].id)) as _);
+            while let Some(mut operation) = next.take() {
+                ui.operate(&renderer, operation.as_mut());
+                if let Outcome::Chain(more) = operation.finish() {
+                    next = Some(more);
+                }
+            }
+            let mut find = Selector::find(label.as_str());
+            ui.operate(&renderer, &mut iced_test::core::widget::operation::black_box(&mut find));
+            let Outcome::Some(Some(target)) = Operation::finish(&find) else { panic!("no tab {label}") };
+            target.visible_bounds().is_some_and(|seen| seen.width >= target.bounds().width - 0.5)
+        };
+        assert!(!shown(false), "{label} is past the end of the bar");
+        assert!(shown(true), "{label} came into view");
+    }
+}
+
 /// Centre of the first text `label` in the real view, if it is there.
 fn try_find_in_view(app: &OpenCADStudio, label: &str) -> Option<iced::Point> {
     use iced_test::core::widget;

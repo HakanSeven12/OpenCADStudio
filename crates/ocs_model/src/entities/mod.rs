@@ -43,6 +43,7 @@ pub mod expr_eval;
 pub mod extended;
 pub mod filer_fields;
 pub mod field;
+pub mod follow_line;
 pub mod hatch;
 pub mod header_vars;
 pub mod helix;

@@ -14,6 +14,7 @@ pub mod entity_index;
 pub mod explode;
 pub mod fillet;
 pub mod flatten;
+pub mod follow_line;
 pub mod geom;
 pub mod join;
 pub mod lengthen;

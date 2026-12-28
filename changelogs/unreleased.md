@@ -35,6 +35,8 @@
 
 - After `XLA` or `XLAYER` reports the reference and layer under the cursor, **Hide layer** turns off just that reference layer. **Unload reference** asks for confirmation before unloading the named reference. Enter keeps the drawing as it was. Undo restores either change.
 
+- `FOLLOWLINE` draws a line that follows a line of an external reference, a block or the drawing at a fixed distance, such as a finish 15 mm from a wall. It goes along when the reference is reloaded or moved, also after a save, and stays an ordinary line for other programs. Properties shows its source and whether it was found (#3765).
+
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).

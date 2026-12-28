@@ -5546,6 +5546,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Overall scale (DIMSCALE)" => Some(("modify", "overall-scale-dimscale")),
         "Combine co-linear objects that partially overlap" => Some(("manage", "combine-co-linear-objects-that-partially-overlap")),
         "Combine co-linear objects when aligned end to end" => Some(("manage", "combine-co-linear-objects-when-aligned-end-to-end")),
+        "Follow Line" => Some(("manage", "follow-line-menu")),
         "Delete Duplicate Objects" => Some(("manage", "delete-duplicate-objects")),
         "Rectangular array" => Some(("manage", "array-rectangular")),
         "Polar array" => Some(("manage", "array-polar")),

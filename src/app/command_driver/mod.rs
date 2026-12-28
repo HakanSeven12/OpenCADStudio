@@ -1482,6 +1482,11 @@ impl OpenCADStudio {
                     return task;
                 }
             }
+            CmdResult::Edit(DocumentEdit::FollowLine(edit)) => {
+                if let Some(task) = self.handle_follow_line(edit) {
+                    return task;
+                }
+            }
             CmdResult::Edit(DocumentEdit::EditDimensionBreak {
                 dimensions,
                 operation,

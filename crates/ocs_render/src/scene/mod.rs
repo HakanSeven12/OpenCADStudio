@@ -65,6 +65,7 @@ pub mod clip_boundary;
 pub mod section_cull;
 pub mod sub_select;
 pub mod civil_follow;
+pub mod follow_line;
 pub mod composite_surface;
 pub mod surface_explorer;
 pub mod surface_intersect;
@@ -4235,6 +4236,9 @@ pub struct DrawingMemos {
     /// edit neither walks every line nor parses its xdata.
     associative_centerline_source_cache:
         RefCell<Option<crate::scene::centerline::CenterLineSourceIndex>>,
+    /// The lines that follow another one, listed on the first edit after
+    /// objects came or went.
+    following_lines: RefCell<Option<Vec<Handle>>>,
     /// Memoized background image resolution to avoid repeated filesystem probes on each render frame.
     background_image_cache:
         RefCell<HashMap<String, Option<crate::scene::model::image_model::DecodedImage>>>,
@@ -4257,6 +4261,7 @@ impl DrawingMemos {
             scale_reaching_blocks: RefCell::new(None),
             instanced_fills: RefCell::new(HashMap::default()),
             associative_centerline_source_cache: RefCell::new(None),
+            following_lines: RefCell::new(None),
             background_image_cache: RefCell::new(HashMap::default()),
         }
     }
@@ -5124,6 +5129,9 @@ pub struct Highlights {
     /// drawn separately so hovering one constraint does not light the whole chain.
     constraint_hover_refs: Vec<crate::scene::parametric_constraints::ParametricRef>,
     constraint_hover_wires: Vec<WireModel>,
+    /// The sources of the selected following lines, and their halo.
+    followed_sources: Vec<(document::types::Vector3, document::types::Vector3)>,
+    followed_source_wires: Vec<WireModel>,
     /// Dynamic UCS: the outline of the planar solid face a first point
     /// would align the UCS to, with the solid and face it outlines.
     ducs_face: Option<(Handle, u32)>,
@@ -5157,6 +5165,8 @@ impl Highlights {
             box_hover_highlights: HashSet::default(),
             constraint_hover_refs: Vec::new(),
             constraint_hover_wires: Vec::new(),
+            followed_sources: Vec::new(),
+            followed_source_wires: Vec::new(),
             ducs_face: None,
             ducs_face_wires: Vec::new(),
             part_hover: None,

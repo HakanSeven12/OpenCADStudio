@@ -629,6 +629,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Copy", "COPY", ""),
             Cmd("Mirror", "MIRROR", ""),
             Cmd("Offset", "OFFSET", ""),
+            Cmd("Follow Line", "FOLLOWLINE", ""),
             Sub(
                 "Array",
                 &[

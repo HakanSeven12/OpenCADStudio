@@ -29,7 +29,7 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn handle_commit_entity(
+    pub(in crate::app) fn handle_commit_entity(
         &mut self,
         entity: document::EntityType,
         preserve_commit_layer: bool,

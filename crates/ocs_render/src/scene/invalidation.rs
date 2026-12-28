@@ -1548,6 +1548,8 @@ impl Scene {
                 .map(|handle| (handle, ChangeKind::Modified))
                 .collect();
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            let refreshed = self.refresh_following_lines(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("before-dimensions");
             let refreshed = self.refresh_associative_dimensions(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
@@ -1618,6 +1620,8 @@ impl Scene {
                         let followed = self.refresh_associative_center_marks(&solved);
                         Self::absorb_refreshed(&mut solved, &mut members, followed);
                     }
+                    let followed = self.refresh_following_lines(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_dimensions(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_hatches(&solved);

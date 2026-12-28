@@ -50,6 +50,9 @@ A reference on a server that you have not allowed counts as missing. See [Files 
 | <img src="images/icons/underlay_layers.svg" width="24" alt=""> | `UNDERLAY` › Layers | Turns the layers inside a PDF or DGN underlay on and off. |
 | <img src="images/icons/snap_underlays.svg" width="24" alt=""> | `PDFOSNAP`, `DWFOSNAP`, `DGNOSNAP` | Lets object snaps work on the geometry of underlays. |
 
+## Drawing lines that follow a reference
+[`FOLLOWLINE`](FOLLOWLINE-Command) draws a line at a fixed distance from a line of an external reference, such as the finish 15 mm from a wall. When the reference is reloaded or moved, the line goes along.
+
 ## Editing a reference in place
 
 `REFEDIT` opens a drawing reference (or a block) for editing inside your drawing; the rest fades. Add or remove objects with <img src="images/icons/refset_add.svg" width="20" alt=""> and <img src="images/icons/refset_remove.svg" width="20" alt=""> `REFSET`, then `REFCLOSE` to save the changes back to the referenced file, or discard them.

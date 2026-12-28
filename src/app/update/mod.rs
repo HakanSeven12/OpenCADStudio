@@ -1156,6 +1156,7 @@ impl OpenCADStudio {
                 .map(|extras| extras.highlighted_entities())
                 .unwrap_or_default();
             tab.scene.set_command_highlights(&handles);
+            tab.scene.refresh_followed_sources();
         }
         if self.tabs.get(self.active_tab).map(|tab| tab.id) != before {
             self.sync_underlay_tab();

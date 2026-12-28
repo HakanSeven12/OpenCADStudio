@@ -7,6 +7,9 @@ use std::path::PathBuf;
 
 mod anno_scaling;
 mod clip_boundary;
+mod follow_line;
+#[cfg(test)]
+mod follow_line_tests;
 mod survey_label;
 mod topo_grid;
 mod legend;

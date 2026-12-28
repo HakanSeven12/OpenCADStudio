@@ -1009,6 +1009,10 @@ impl OpenCADStudio {
             }
         }
 
+        if let Some(section) = follow_section(&self.tabs[i].scene.session.document, handle) {
+            sections.push(section);
+        }
+
         // Inject DimStyle picker + style-derived groups for Dimensions.
         if let document::EntityType::Dimension(d) = entity {
             if let Some(general) = sections.first_mut() {
@@ -6128,6 +6132,38 @@ fn merge_prop_value(
         ) if field == other_field => PropValue::ReadOnly(VARIES_LABEL.into()),
         _ => left.clone(),
     }
+}
+
+/// What a following line follows (FOLLOWLINE), at which distance, and whether
+/// its source is there.
+fn follow_section(
+    doc: &document::Document,
+    handle: Handle,
+) -> Option<crate::scene::model::object::PropSection> {
+    use crate::entities::common::ro_prop;
+    let follow = crate::entities::follow_line::of(doc, handle)?;
+    let source = match doc.get_entity(follow.root) {
+        Some(document::EntityType::Insert(insert)) => insert.block_name.clone(),
+        Some(_) => t!("Line").into_owned(),
+        None => String::new(),
+    };
+    let found = crate::scene::follow_line::source_ends(doc, &follow).is_some();
+    Some(crate::scene::model::object::PropSection {
+        title: crate::tr!("follow-line", "section"),
+        props: vec![
+            ro_prop(&crate::tr!("follow-line", "source-row"), "follow_source", source),
+            ro_prop(
+                &crate::tr!("follow-line", "distance-row"),
+                "follow_distance",
+                crate::entities::common::format_length(follow.offset.abs()),
+            ),
+            ro_prop(
+                &crate::tr!("follow-line", "status-row"),
+                "follow_status",
+                if found { t!("Associated") } else { t!("Unresolved reference") }.into_owned(),
+            ),
+        ],
+    })
 }
 
 /// Set the first property row matching `field` (across all sections) to a

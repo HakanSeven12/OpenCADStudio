@@ -271,6 +271,7 @@ async fn open_path_with_phase_attempt(
                         Vec::new()
                     };
                     refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
+                    crate::scene::follow_line::refresh_opened(&mut doc);
                     xref_infos.extend(missing_pictures);
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
                     progress2.set(OPEN_PHASE_CACHING, 7400, 0, 10000);
@@ -613,6 +614,7 @@ async fn load_web_bytes(
     // phase order the native open uses.
     let xref_infos = resolve_web_xrefs(&mut doc, progress.clone(), ifccad_session.as_ref()).await;
     refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
+    crate::scene::follow_line::refresh_opened(&mut doc);
     let mut caches = crate::scene::build_derived_caches(&doc);
     caches.read_stats = Some(outcome.stats);
     caches.xrefs = xref_infos;

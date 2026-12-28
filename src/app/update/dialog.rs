@@ -1027,11 +1027,22 @@ impl OpenCADStudio {
         self.tabs[i].scene.populate_hatches_from_document();
         self.populate_shown_images(i);
         self.tabs[i].scene.populate_meshes_from_document();
-        // A reload re-links dimensions to the freshly merged xref copies;
-        // touching those copies re-measures the dimensions from them.
+        // A reload re-links dimensions and following lines to the freshly
+        // merged xref copies; touching those copies re-measures the
+        // dimensions and moves the lines.
         let xref_targets = xref_dimension_targets(&self.tabs[i].scene.session.document);
         if !xref_targets.is_empty() {
             self.tabs[i].scene.bump_entities(&xref_targets);
+        }
+        let doc = &self.tabs[i].scene.session.document;
+        let lost = crate::entities::follow_line::followers(doc)
+            .into_iter()
+            .filter_map(|line| crate::entities::follow_line::of(doc, line))
+            .filter(|follow| crate::scene::follow_line::source_ends(doc, follow).is_none())
+            .count();
+        if lost > 0 {
+            self.command_line
+                .push_info(&crate::tr!("follow-line", "missing", count = lost));
         }
         self.refresh_layer_panel();
         self.tabs[i].dirty = true;
@@ -3581,7 +3592,8 @@ mod tests {
     }
 }
 
-/// Xref copies a dimension association points at, as modified changes.
+/// Xref copies a dimension association or a following line points at, as
+/// modified changes.
 fn xref_dimension_targets(
     doc: &document::Document,
 ) -> Vec<(document::types::Handle, crate::scene::ChangeKind)> {
@@ -3618,6 +3630,14 @@ fn xref_dimension_targets(
         })
         .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
         .collect();
+    targets.extend(
+        crate::entities::follow_line::followers(doc)
+            .into_iter()
+            .filter_map(|line| crate::entities::follow_line::of(doc, line))
+            .filter_map(|follow| follow.chain().last().copied())
+            .filter(|handle| doc.get_entity(*handle).is_some())
+            .map(|handle| (handle, crate::scene::ChangeKind::Modified)),
+    );
     targets.sort_by_key(|(handle, _)| handle.value());
     targets.dedup();
     targets

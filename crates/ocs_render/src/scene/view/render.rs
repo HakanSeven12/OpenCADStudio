@@ -7719,6 +7719,7 @@ impl Scene {
             || (interim_wire.is_none()
                 && command_preview.is_empty()
                 && self.highlights.constraint_hover_wires.is_empty()
+                && self.highlights.followed_source_wires.is_empty()
                 && self.highlights.ducs_face_wires.is_empty()
                 && self.highlights.part_hover_wires.is_empty()
                 && self.highlights.picked_face_wires.is_empty()
@@ -7741,6 +7742,7 @@ impl Scene {
                 usize::from(interim_wire.is_some())
                     + command_preview.len()
                     + self.highlights.constraint_hover_wires.len()
+                    + self.highlights.followed_source_wires.len()
                     + self.highlights.ducs_face_wires.len()
                     + self.highlights.part_hover_wires.len()
                     + self.highlights.picked_face_wires.len()
@@ -7759,6 +7761,7 @@ impl Scene {
             }
             v.extend(command_preview.iter().cloned());
             v.extend(self.highlights.constraint_hover_wires.iter().cloned());
+            v.extend(self.highlights.followed_source_wires.iter().cloned());
             v.extend(self.highlights.ducs_face_wires.iter().cloned());
             v.extend(self.highlights.part_hover_wires.iter().cloned());
             v.extend(self.highlights.picked_face_wires.iter().cloned());

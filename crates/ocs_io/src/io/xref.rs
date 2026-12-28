@@ -808,26 +808,42 @@ fn xref_inserts(doc: &Document, br_handle: Handle) -> HashSet<Handle> {
         .collect()
 }
 
+/// The handle each copy of the xref `br_handle` has in the xref's own
+/// drawing, by the copy's handle. `None` when the xref is not loaded.
+pub fn source_handles(doc: &Document, br_handle: Handle) -> Option<HashMap<Handle, Handle>> {
+    if let Some(keys) = ifc_slice::source_keys(doc, br_handle) {
+        return Some(keys);
+    }
+    let map = merged_copies().lock().ok()?;
+    let copies = map
+        .get(&br_handle)
+        .filter(|copies| matches_block(doc, br_handle, copies))?;
+    Some(copies.iter().map(|(source, copy)| (*copy, *source)).collect())
+}
+
+/// Point the lines that follow a line of the xref `br_handle` at the copies
+/// the drawing holds now (see [`crate::entities::follow_line`]).
+fn link_following_lines(doc: &mut Document, br_handle: Handle) {
+    if crate::entities::follow_line::followers(doc).is_empty() {
+        return;
+    }
+    let copies: HashMap<Handle, Handle> = source_handles(doc, br_handle)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(copy, source)| (source, copy))
+        .collect();
+    let inserts = xref_inserts(doc, br_handle);
+    crate::entities::follow_line::relink(doc, |h| inserts.contains(&h), false, |source| copies.get(&source).copied());
+}
+
 /// Write the dimension references that end on a copy of an object of the
 /// xref `br_handle` the way a file keeps them: the chain as far as the INSERT
 /// that places the xref, and the handles the rest of it has in the xref's
 /// own drawing (`xref_paths`). A file does not hold the copies, and their
 /// handles last one session; [`link_stored_references`] is the way back.
 fn store_references_by_source(doc: &mut Document, br_handle: Handle) {
-    let ifc_keys = ifc_slice::source_keys(doc, br_handle);
-    let sources: HashMap<Handle, Handle> = if let Some(keys) = ifc_keys {
-        keys
-    } else {
-        match merged_copies().lock() {
-            Ok(map) => match map.get(&br_handle) {
-                Some(copies) if matches_block(doc, br_handle, copies) => copies
-                    .iter()
-                    .map(|(source, copy)| (*copy, *source))
-                    .collect(),
-                _ => return,
-            },
-            Err(_) => return,
-        }
+    let Some(sources) = source_handles(doc, br_handle) else {
+        return;
     };
     let inserts = xref_inserts(doc, br_handle);
     if inserts.is_empty() {
@@ -1998,6 +2014,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     {
                         diagnostics.push("The IFC projection has warnings. Some lines may be missing.".into());
                     }
+                    link_following_lines(doc, br_handle);
                     diagnostics.push(format!(
                         "IFC XREF: {} retained line bindings, {} fresh lines, {} unresolved dimension references.",
                         s.retained_lines, s.fresh_lines, s.unresolved_references
@@ -2189,6 +2206,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                         merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
                     }
                     kept_handles.put_back(doc);
+                    link_following_lines(doc, br_handle);
                     // Frozen IFC relinking is host-local; never read/write another
                     // drawing's numeric-keyed DWG copy map.
                     if let Some(previous) = previous.filter(|_| !is_ifc) {
@@ -5171,6 +5189,10 @@ fn merge_bound_doc(
     };
     let maps = import_xref_symbols(target, source, &mut naming);
     let (unremapped, entity_handle_map) = merge_source_entities(target, source, target_br, &maps);
+    let inserts = xref_inserts(target, target_br);
+    crate::entities::follow_line::relink(target, |h| inserts.contains(&h), true, |source| {
+        entity_handle_map.get(&source).copied()
+    });
     copy_xref_sortents(
         target,
         source,
@@ -5393,6 +5415,8 @@ pub fn strip_resolved_xref_content(doc: &mut Document) {
         // Before the copies go: what refers to them is written by the
         // handles their objects have in the xref's drawing.
         store_references_by_source(doc, handle);
+        let inserts = xref_inserts(doc, handle);
+        crate::entities::follow_line::relink(doc, |h| inserts.contains(&h), false, |_| None);
         let (begin, end) = doc
             .block_records
             .get(&name)

@@ -22,6 +22,7 @@ use glam::DVec3;
 use crate::command::requests::CloudGeoreference;
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
 use crate::modules::IconKind;
+use crate::scene::model::point_cloud::PendingRead;
 pub use crate::command::requests::{AttachOptions, PointCloudPlacement};
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
@@ -40,6 +41,7 @@ impl Default for AttachOptions {
             scale: None,
             rotation: None,
             georeference: CloudGeoreference::default(),
+            read: None,
         }
     }
 }
@@ -126,7 +128,9 @@ impl PointCloudAttachCommand {
         // it says so and the command ends.
         self.path = path.clone();
         self.step = Step::Insertion;
-        CmdResult::Request(HostRequest::ReadPointCloud(path))
+        let (sender, read) = PendingRead::new();
+        self.options.read = Some(read);
+        CmdResult::Request(HostRequest::ReadPointCloud(path, sender))
     }
 
     /// Yes or No to one of the two questions; Enter is Yes.

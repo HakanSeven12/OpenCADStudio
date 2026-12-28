@@ -350,6 +350,41 @@ pub fn load(path: &Path) -> Option<Arc<CloudPoints>> {
     decode_and_cache(path, modified)
 }
 
+/// The other end of a [`PendingRead`]: takes what the read gave.
+pub type CloudSender = iced::futures::channel::oneshot::Sender<Option<Arc<CloudPoints>>>;
+
+/// The read of a cloud that a command started before it knows where the cloud
+/// goes, so that the attach does not read the file again. The cloud is let go
+/// with the command.
+#[derive(Clone, Debug)]
+pub struct PendingRead(
+    iced::futures::future::Shared<iced::futures::channel::oneshot::Receiver<Option<Arc<CloudPoints>>>>,
+);
+
+impl PendingRead {
+    pub fn new() -> (CloudSender, Self) {
+        use iced::futures::FutureExt;
+        let (sender, receiver) = iced::futures::channel::oneshot::channel();
+        (sender, Self(receiver.shared()))
+    }
+
+    /// A read that has ended with `cloud`.
+    pub fn ended(cloud: Arc<CloudPoints>) -> Self {
+        let (sender, read) = Self::new();
+        let _ = sender.send(Some(cloud));
+        read
+    }
+
+    /// The cloud when the read has ended; None when it gave none or the file
+    /// in `path` has changed since. It waits as a future, never on a worker: the
+    /// read needs the workers itself.
+    pub async fn cloud(self, path: PathBuf) -> Option<Arc<CloudPoints>> {
+        let cloud = self.0.await.ok()??;
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        (cloud.modified == modified).then_some(cloud)
+    }
+}
+
 /// Why a cloud has no points.
 #[derive(Debug, PartialEq)]
 enum Unread {

@@ -97,8 +97,9 @@ pub enum HostRequest {
     },
     /// Read a point cloud file off the UI thread and ask for the next
     /// point: the command continues. If no scan can be read, the host ends
-    /// the command with the reference's two lines when the read ends.
-    ReadPointCloud(std::path::PathBuf),
+    /// the command with the reference's two lines when the read ends. The
+    /// command gets the cloud through the sender.
+    ReadPointCloud(std::path::PathBuf, crate::scene::model::point_cloud::CloudSender),
     /// Read the PDF file named at the -PDFIMPORT file name prompt off the
     /// UI thread; the command waits, and the host gives it the read with
     /// `on_pdf_import_read` when it ends.

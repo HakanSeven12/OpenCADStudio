@@ -1310,8 +1310,8 @@ impl OpenCADStudio {
                     None => read,
                 };
             }
-            CmdResult::Request(HostRequest::ReadPointCloud(path)) => {
-                let read = self.read_point_cloud_for_prompt(i, path);
+            CmdResult::Request(HostRequest::ReadPointCloud(path, sender)) => {
+                let read = self.read_point_cloud_for_prompt(i, path, sender);
                 return match self.handle_need_point() {
                     Some(task) => Task::batch([read, task]),
                     None => read,

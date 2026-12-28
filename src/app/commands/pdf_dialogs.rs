@@ -376,7 +376,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn finish_point_cloud_attach_read(
         &mut self,
         path: &std::path::Path,
-        cloud: Option<&crate::scene::model::point_cloud::CloudPoints>,
+        cloud: Option<&std::sync::Arc<crate::scene::model::point_cloud::CloudPoints>>,
     ) {
         if self
             .active_modal
@@ -401,7 +401,7 @@ impl OpenCADStudio {
     fn open_point_cloud_attach_dialog(
         &mut self,
         path: &std::path::Path,
-        cloud: &crate::scene::model::point_cloud::CloudPoints,
+        cloud: &std::sync::Arc<crate::scene::model::point_cloud::CloudPoints>,
     ) {
         let yes_no = |on: bool| {
             if on {
@@ -496,6 +496,7 @@ impl OpenCADStudio {
             lock: false,
             zoom: true,
             bounds: cloud.bounds,
+            read: crate::scene::model::point_cloud::PendingRead::ended(cloud.clone()),
             georeferenced: true,
             scaled: true,
             factor: String::new(),
@@ -589,6 +590,7 @@ impl OpenCADStudio {
             scale,
             rotation,
             georeference,
+            read: Some(state.read),
         };
         let mut command = crate::modules::insert::pc_attach::PointCloudAttachCommand::from_dialog(
             std::path::PathBuf::from(&state.path),
@@ -1149,7 +1151,7 @@ impl OpenCADStudio {
                 return self.finish_underlay_attach_read(kind, &path, &read);
             }
             PdfDialogMsg::CloudRead(path, cloud) => {
-                self.finish_point_cloud_attach_read(&path, cloud.as_deref());
+                self.finish_point_cloud_attach_read(&path, cloud.as_ref());
             }
             PdfDialogMsg::CloudPromptRead(tab_id, path, found) => {
                 return self.finish_point_cloud_prompt_read(tab_id, &path, found);
@@ -2083,6 +2085,8 @@ mod point_cloud_attach_read_tests {
             "summary: {}",
             state.summary
         );
+        app.close_active_modal();
+        assert!(app.point_ui.point_cloud_attach.is_none(), "the cloud read is let go");
         let _ = std::fs::remove_file(path);
     }
 

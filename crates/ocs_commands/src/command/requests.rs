@@ -200,6 +200,8 @@ pub struct AttachOptions {
     pub scale: Option<f64>,
     pub rotation: Option<f64>,
     pub georeference: CloudGeoreference,
+    /// The read of the file, when it started before the prompts.
+    pub read: Option<crate::scene::model::point_cloud::PendingRead>,
 }
 
 /// What the user says of the coordinates of a cloud being attached.

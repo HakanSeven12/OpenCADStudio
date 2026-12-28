@@ -2527,6 +2527,17 @@ impl OpenCADStudio {
         self.dispatch_unrecorded(&cmd)
     }
 
+    pub(in crate::app) fn is_lisp_flush_line(line: &str) -> bool {
+        let line = line.trim();
+        if line.eq_ignore_ascii_case("LSPFLUSH") {
+            return true;
+        }
+        if let Some((verb, ticket)) = line.split_once(char::is_whitespace) {
+            return verb.eq_ignore_ascii_case("LSPFLUSH") && ticket.trim().parse::<u64>().is_ok();
+        }
+        false
+    }
+
     pub(in crate::app) fn is_valid_py_resume_script(script: &str) -> bool {
         let mut lines = script.lines().map(str::trim).filter(|line| !line.is_empty());
         let Some(line) = lines.next() else {
@@ -2534,6 +2545,10 @@ impl OpenCADStudio {
         };
         if lines.next().is_some() {
             return false;
+        }
+        // Internal LISP flush/resume callbacks from an ending interactive routine.
+        if Self::is_lisp_flush_line(line) {
+            return true;
         }
         // A LISP routine driven on after a command it ran (#5215).
         if let Some(ticket) = line.strip_prefix("LSPRESUME ") {
@@ -2562,7 +2577,31 @@ impl OpenCADStudio {
         self.tabs[i].snap_result = None;
         self.tabs[i].scene.clear_preview_wire();
         self.restore_pre_cmd_tangent();
-        let restricted = from_plugin && !Self::is_valid_py_resume_script(&script);
+
+        let mut lines: std::collections::VecDeque<String> = script
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+
+        // Dispatch internal `LSPFLUSH` / `LSPFLUSH <ticket>` callbacks from a plugin
+        // synchronously right here: they only commit deferred edits or flush buffered
+        // output, so they must not be gated by `SCRIPTCOMMANDS`, wait for a frame,
+        // display "LSPFLUSH is running …", or pollute recent-command history.
+        if from_plugin {
+            let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, true);
+            while lines.front().is_some_and(|l| Self::is_lisp_flush_line(l)) {
+                let flush_line = lines.pop_front().unwrap();
+                let _ = crate::plugin::try_dispatch(self, self.active_tab, &flush_line);
+            }
+            self.plugins.plugin_frame_pass = pass;
+            if lines.is_empty() {
+                return Task::none();
+            }
+        }
+
+        let remaining_script = lines.iter().cloned().collect::<Vec<_>>().join("\n");
+        let restricted = from_plugin && !Self::is_valid_py_resume_script(&remaining_script);
         if restricted {
             if !self.prefs.script_commands {
                 self.command_line.push_error(
@@ -2570,7 +2609,7 @@ impl OpenCADStudio {
                 );
                 return Task::none();
             }
-            for line in script.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            for line in &lines {
                 if let Err(err) = self.check_script_command_allowed(line) {
                     self.command_line.push_error(&err);
                     return Task::none();
@@ -2579,7 +2618,7 @@ impl OpenCADStudio {
         }
         // Each line answers the prompts the previous one left open; a line
         // that starts a plugin command first lets the window draw (#3650).
-        self.run_script_lines(script.lines().map(str::to_string).collect(), restricted)
+        self.run_script_lines(lines, restricted)
     }
 
     fn handle_measurement(&mut self, msg: String) {

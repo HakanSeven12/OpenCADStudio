@@ -32,25 +32,34 @@ static LISP_OUTPUT_BUFFER: Mutex<String> = Mutex::new(String::new());
 
 /// Flush any buffered OpenCAD LISP output to the active host session.
 ///
-/// While an interactive command is active the text stays buffered: the host answers
-/// requests that arrive during an interactive step with a placeholder host that discards
-/// output, so it is delivered when the command ends instead.
+/// While an interactive command is active, routes output through
+/// `try_push_interactive_output` so prompts and status messages appear immediately;
+/// if the interactive channel is unavailable, the text stays buffered until the command ends.
 pub fn flush_lisp_output() {
-    if active_interactive().is_some() {
-        return;
-    }
     let text = {
         let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *buf)
     };
-    if !text.is_empty() {
-        for line in text.split('\n') {
-            let msg = line.trim_end_matches('\r');
-            if !msg.is_empty() {
-                let _ = with_host(|h| {
-                    h.push_output(msg);
-                });
+    if text.is_empty() {
+        return;
+    }
+    if active_interactive().is_some() {
+        if !try_push_interactive_output(&text) {
+            let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
+            if buf.is_empty() {
+                *buf = text;
+            } else {
+                buf.insert_str(0, &text);
             }
+        }
+        return;
+    }
+    for line in text.split('\n') {
+        let msg = line.trim_end_matches('\r');
+        if !msg.is_empty() {
+            let _ = with_host(|h| {
+                h.push_output(msg);
+            });
         }
     }
 }
@@ -703,6 +712,7 @@ fn close_leaked_undo_marks(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
         let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
         if br.undo_mark_depth > 0 {
             br.undo_mark_depth = 0;
+            br.sync_undoctl_group_bit();
             if active_interactive().is_some() {
                 br.deferred_end_undo_group = true;
                 false
@@ -3040,6 +3050,19 @@ fn park_deferred_edits(
 }
 
 impl OpenCadRustBridge {
+    fn sync_undoctl_group_bit(&mut self) {
+        let cur = match self.sysvars.get("UNDOCTL") {
+            Some(DxfValue::Int(n)) => *n,
+            _ => 53,
+        };
+        let next = if self.undo_mark_depth > 0 {
+            cur | 8
+        } else {
+            cur & !8
+        };
+        self.sysvars.insert("UNDOCTL".into(), DxfValue::Int(next));
+    }
+
     fn has_edits(&self) -> bool {
         !(self.deferred_setvars.is_empty()
             && self.deferred_entmods.is_empty()
@@ -8583,6 +8606,7 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
         self.undo_mark_depth += 1;
+        self.sync_undoctl_group_bit();
         Ok(())
     }
 
@@ -8591,6 +8615,7 @@ impl CadBridge for OpenCadRustBridge {
             return Ok(());
         }
         self.undo_mark_depth -= 1;
+        self.sync_undoctl_group_bit();
         if self.undo_mark_depth == 0 {
             if active_interactive().is_some() {
                 self.deferred_end_undo_group = true;
@@ -8637,6 +8662,9 @@ impl CadBridge for OpenCadRustBridge {
             b.check_cancelled()?;
             if let Some((_, pt)) = res {
                 self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+            } else {
+                // Standard CAD ERRNO 52: user pressed Enter without selecting an entity.
+                self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
             }
             return Ok(res);
         }
@@ -17489,5 +17517,52 @@ mod ssget_early_filter_tests {
                 || out.contains("LTS=2.50 LW=35 THK=4.00 VIS=1 NRM=3"),
             "unexpected output: {out}"
         );
+    }
+
+    #[test]
+    fn test_undoctl_bit_8_tracks_vla_undo_marks() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq before (logand 8 (getvar 'undoctl)))
+              (vla-startundomark doc)
+              (setq during (logand 8 (getvar 'undoctl)))
+              (while (= 8 (logand 8 (getvar 'undoctl)))
+                (vla-endundomark doc))
+              (setq after (logand 8 (getvar 'undoctl)))
+              (princ (strcat "B=" (itoa before) " D=" (itoa during) " A=" (itoa after))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("B=0 D=8 A=0"), "unexpected UNDOCTL output: {out}");
+    }
+
+    #[test]
+    fn test_entmake_lwpolyline_with_nil_tail() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq src (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                    (90 . 4) (70 . 1)
+                                    (10 0.0 0.0) (10 10.0 0.0) (10 10.0 10.0) (10 0.0 10.0))))
+              (setq circ (entmakex '((0 . "CIRCLE") (8 . "0") (10 5.0 5.0 0.0) (40 . 2.0))))
+              (setq enx (entget circ))
+              (setq made (entmake
+                (append
+                  (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(100 . "AcDbPolyline") '(90 . 3) '(70 . 1))
+                  (list '(10 20.0 20.0) '(10 24.0 20.0) '(10 22.0 24.0))
+                  (list (assoc 999 enx)))))
+              (princ (strcat "OK=" (if made "1" "0") " CNT=" (itoa (length (vl-remove-if-not '(lambda (x) (= 10 (car x))) (entget src)))))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("OK=1 CNT=4"), "unexpected output: {out}");
     }
 }

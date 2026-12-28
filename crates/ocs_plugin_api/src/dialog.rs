@@ -767,6 +767,12 @@ fn at_most<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     Ok(list)
 }
 
+fn budgeted_preview_points<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<[f32; 2]>, D::Error> {
+    at_most(deserializer, 2)
+}
+
 fn budgeted_map_tiles<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Vec<T>, D::Error> {
@@ -914,6 +920,28 @@ fn budgeted_sketch_items<'de, D: serde::Deserializer<'de>>(
         )));
     }
     Ok(items)
+}
+
+/// What a [`DialogControl::Sketch`] or [`DialogControl::Svg`] reports of the
+/// left mouse button (API v114). Each event carries
+/// [`DialogValue::PreviewPoints`]:
+///
+/// - `"click"`: the place of a press that ended within 4 pixels of it;
+/// - `"drag"`: where the drag began and where it is now, as it starts and then
+///   some times a second;
+/// - `"drop"`: where the drag began and where it ended, which can be outside
+///   of the picture;
+/// - `"drag_cancel"`: where the drag began that the user broke off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PointerUse {
+    /// `"click"`.
+    Click,
+    /// `"click"` and `"drop"`.
+    Drag,
+    /// All of them. Take [`PointerUse::Drag`] when nothing has to change
+    /// during a drag: a dialog waits for each answer, and the events of a panel
+    /// wait for a slow plugin.
+    Live,
 }
 
 /// The drawing's named table a [`DialogControl::HostPicker`] lists (API v61).
@@ -1411,6 +1439,10 @@ pub struct DialogDef {
     /// field is to show them. The wheel turns while the field has the focus.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub steps: HashMap<String, Vec<String>>,
+    /// The `Sketch` and `Svg` controls that report the pointer, by id (API
+    /// v114). A preview not listed is a picture only.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub pointer: HashMap<String, PointerUse>,
 }
 
 impl DialogDef {
@@ -1433,6 +1465,7 @@ impl DialogDef {
             submits: Vec::new(),
             hidden: Vec::new(),
             steps: HashMap::new(),
+            pointer: HashMap::new(),
         }
     }
 
@@ -1536,6 +1569,12 @@ impl DialogDef {
     ) -> Self {
         self.steps
             .insert(id.into(), steps.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// The preview `id` reports the pointer (API v114).
+    pub fn pointer(mut self, id: impl Into<String>, on: PointerUse) -> Self {
+        self.pointer.insert(id.into(), on);
         self
     }
 }
@@ -1645,6 +1684,10 @@ pub struct PanelDef {
     /// field is to show them. The wheel turns while the field has the focus.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub steps: HashMap<String, Vec<String>>,
+    /// The `Sketch` and `Svg` controls that report the pointer, by id (API
+    /// v114). A preview not listed is a picture only.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub pointer: HashMap<String, PointerUse>,
 }
 
 impl PanelDef {
@@ -1668,6 +1711,7 @@ impl PanelDef {
             fill_heights: HashMap::new(),
             icon: None,
             steps: HashMap::new(),
+            pointer: HashMap::new(),
         }
     }
 
@@ -1784,6 +1828,12 @@ impl PanelDef {
     ) -> Self {
         self.steps
             .insert(id.into(), steps.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// The preview `id` reports the pointer (API v114).
+    pub fn with_pointer(mut self, id: impl Into<String>, on: PointerUse) -> Self {
+        self.pointer.insert(id.into(), on);
         self
     }
 }
@@ -1940,6 +1990,12 @@ pub enum DialogValue {
     /// list's new options too. A row in view, or one the list does not have,
     /// moves nothing.
     ScrollToRow(usize),
+    /// Where the pointer was on a preview that reports it (API v114, wire tag
+    /// 21): one or two points, see [`PointerUse`]. On a
+    /// [`DialogControl::Sketch`] they are in the units of its marks. On a
+    /// [`DialogControl::Svg`], which the host scales, they are parts of the
+    /// picture: `[0, 0]` its top left and `[1, 1]` its bottom right corner.
+    PreviewPoints(#[serde(deserialize_with = "budgeted_preview_points")] Vec<[f32; 2]>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2896,12 +2952,13 @@ mod tests {
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
         // The fields that report Enter (API v94), the controls that open hidden
-        // (API v96) and the steps of the wheel (API v97).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8]).unwrap();
+        // (API v96), the steps of the wheel (API v97) and the previews that
+        // report the pointer (API v114).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
-        let v96_panel = panel_bytes.strip_suffix(&[0; 8]).unwrap();
+        let v96_panel = panel_bytes.strip_suffix(&[0; 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v96_panel).unwrap(), panel);
         let v92_panel = v96_panel.strip_suffix(no_icon.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
@@ -2940,8 +2997,15 @@ mod tests {
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
         // The tree map, the footer count and the fill heights (API v91), the
-        // icon (API v94) and the steps of the wheel (API v97).
-        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8]].concat().as_slice()).unwrap();
+        // icon (API v94), the steps of the wheel (API v97) and the previews that
+        // report the pointer (API v114).
+        let old = bytes
+            .strip_suffix(
+                [empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8 + 8]]
+                    .concat()
+                    .as_slice(),
+            )
+            .unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel.with_list_tree("objects", rows.clone());
         let bytes = bincode::serialize(&panel).unwrap();

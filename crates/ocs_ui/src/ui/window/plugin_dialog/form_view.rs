@@ -254,6 +254,8 @@ pub struct FormControlView<'a> {
     pub submits: &'a [String],
     /// The numbers the wheel walks over in a text field, by id (api v97).
     pub steps: &'a HashMap<String, Vec<String>>,
+    /// The previews that report the pointer, by id (api v114).
+    pub pointer: &'a HashMap<String, PointerUse>,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -266,6 +268,10 @@ pub type PluginPanelHostTables =
     HashMap<String, crate::ui::window::plugin_panel::HostTableViewState>;
 
 impl<'a> FormControlView<'a> {
+    fn pointer_use(&self, id: &str, is_disabled: bool) -> Option<PointerUse> {
+        self.pointer.get(id).copied().filter(|_| !is_disabled)
+    }
+
     /// The hint the empty text-entry control `id` shows; empty when none.
     pub(super) fn hint(&self, id: &str) -> &'a str {
         self.placeholders.get(id).map_or("", String::as_str)
@@ -636,7 +642,16 @@ impl<'a> FormControlView<'a> {
                 width,
                 height,
                 items,
-            } => sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height),
+            } => {
+                let picture = sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height);
+                preview(
+                    self.panel_id,
+                    id,
+                    self.pointer_use(id, is_disabled),
+                    picture,
+                    Units::Marks(*width),
+                )
+            }
             DialogControl::Map { .. } => match self.maps {
                 Some(maps) => map::map_view(control, maps),
                 None => map::only_in_a_dialog(),
@@ -679,7 +694,13 @@ impl<'a> FormControlView<'a> {
                 let size = if *style == TextStyle::Heading { 15 } else { 12 };
                 styled_text(text(msg).size(size), *style, *align_h)
             }
-            DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
+            DialogControl::Svg { id, height, .. } => {
+                let image = self.svg_handles.get(id);
+                let picture = svg_image(image, *height);
+                let Some(image) = image else { return picture };
+                let on = self.pointer_use(id, is_disabled);
+                preview(self.panel_id, id, on, picture, Units::Parts(image.clone()))
+            }
             DialogControl::Row {
                 controls,
                 align_h,

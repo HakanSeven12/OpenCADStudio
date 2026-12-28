@@ -340,7 +340,10 @@ impl PluginManager {
     /// queue flushes once (logged), and the process is treated as attached
     /// from then on.
     pub fn broadcast_notification(&self, command_id: Option<u64>, notification: HostNotification) {
-        self.broadcast_for_api(command_id, &|_| Some(notification.clone()));
+        let since = notification.since_api();
+        self.broadcast_for_api(command_id, &|api| {
+            (api >= since).then(|| notification.clone())
+        });
     }
 
     /// Fan out a notification chosen PER PLUGIN by its manifest API major

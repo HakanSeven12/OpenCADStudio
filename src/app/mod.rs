@@ -613,9 +613,9 @@ struct AddSelectedRestore {
     tab_active_layer: String,
     tab_layers_current: String,
     ribbon_layer: String,
-    ribbon_color: AcadColor,
+    ribbon_color: Option<AcadColor>,
     ribbon_linetype: String,
-    ribbon_lineweight: LineWeight,
+    ribbon_lineweight: Option<LineWeight>,
 }
 
 /// What the Space / Enter keys currently mean at the command line. One

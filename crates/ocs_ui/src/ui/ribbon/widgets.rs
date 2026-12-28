@@ -21,7 +21,7 @@ use crate::ui::message::Message;
 use crate::modules::{IconKind, ModuleEvent, RibbonItem, StyleKey, ToolDef};
 use crate::t;
 use crate::ui::icons;
-use crate::ui::properties::{acad_color_display, linetype_display_name, LwItem};
+use crate::ui::properties::linetype_display_name;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::PosReport;
 
@@ -1136,9 +1136,9 @@ pub(super) struct RenderCtx<'a> {
     pub state: ToggleState,
     pub layer_infos: &'a [LayerInfo],
     pub active_layer: &'a str,
-    pub active_color: AcadColor,
+    pub active_color: Option<AcadColor>,
     pub active_linetype: &'a str,
-    pub active_lineweight: LineWeight,
+    pub active_lineweight: Option<LineWeight>,
     pub style_ctx: &'a StyleContext<'a>,
     /// When compact, the Properties panel's Match button shrinks to a small icon.
     pub compact: bool,
@@ -1609,22 +1609,21 @@ fn large_item<'a>(
             };
 
             // ByLayer shows the current layer's colour.
-            let color_swatch = super::layer_color(layer_infos, active_layer)
-                .filter(|_| active_color == AcadColor::ByLayer)
-                .unwrap_or_else(|| acad_color_display(active_color).0);
-            let color_row = prop_row(
-                crate::ui::color_select::color_display_name(active_color),
-                PROP_COLOR_ID,
-                Some(color_swatch),
-                true,
-            );
+            let (color_name, color_swatch) =
+                super::Ribbon::color_label(active_color, layer_infos, active_layer);
+            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch, true);
             let lt_row = prop_row(
                 linetype_display_name(active_linetype),
                 PROP_LINETYPE_ID,
                 None,
                 true,
             );
-            let lw_row = prop_row(LwItem(active_lineweight).to_string(), PROP_LW_ID, None, true);
+            let lw_row = prop_row(
+                super::Ribbon::lineweight_label(active_lineweight),
+                PROP_LW_ID,
+                None,
+                true,
+            );
 
             // Each combo is led by the icon of the property it sets.
             let labelled =

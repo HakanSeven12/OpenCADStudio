@@ -72,6 +72,7 @@
 - **Text Editor:** the **Color** list shows the colour of the selected characters. It went on showing the colour of the whole text after a part had been given its own (#6163).
 - **Closing the program:** the list of unsaved drawings has **Select All** and **Deselect All** buttons in place of the tick on its heading, when there are two or more (#6166).
 - **Gradings:** a surface made from the grading records of a drawing cuts the arcs at its corners by the tessellation angle of the group (#6162).
+- **Properties on the ribbon:** the color, linetype and lineweight lists show **\*VARIES\*** when the selected objects differ, as the layer list and the Properties palette do. They kept showing the value of what was selected before (#6167).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).

@@ -39,7 +39,7 @@ use crate::ui::window::options::OptionsMsg;
 use crate::ui::messages::ColorWindowMsg;
 use crate::ui::messages::ChromeMsg;
 
-const VARIES_LABEL: &str = "*VARIES*";
+pub(crate) const VARIES_LABEL: &str = "*VARIES*";
 
 /// The row with the exceptions of viewports to their view template.
 pub const VIEW_TEMPLATE_EXCEPTIONS: &str = "vp_template_exceptions";

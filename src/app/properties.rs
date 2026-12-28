@@ -4209,8 +4209,8 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
     /// Drive the Home-ribbon Layer / Color / Linetype / Lineweight dropdowns
     /// from the current entity selection. With no selection the ribbon falls
     /// back to the active creation defaults (per-tab active_layer + ByLayer).
-    /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
-    /// linetypes and lineweights keep the prior value.
+    /// A list whose value differs between the selected objects shows *VARIES*,
+    /// as in Properties.
     pub(super) fn sync_ribbon_from_selection(&mut self) {
         self.sync_ribbon_property_styles();
         let i = self.active_tab;
@@ -4233,9 +4233,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             self.ribbon.active_layer = layer;
             let color = header.current_entity_color;
             let lineweight = document::types::LineWeight::from_value(header.current_line_weight);
-            self.ribbon.active_color = color;
+            self.ribbon.active_color = Some(color);
             self.ribbon.active_linetype = self.current_linetype_name(i);
-            self.ribbon.active_lineweight = lineweight;
+            self.ribbon.active_lineweight = Some(lineweight);
             return;
         }
 
@@ -4282,27 +4282,17 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             }
         }
         if layer_mixed {
-            // Different layers: *VARIES* (as in Properties), not the current
-            // layer's name. A layer name cannot hold '*', so no layer matches.
+            // *VARIES*, not the current layer's name. A layer or linetype name
+            // cannot hold '*', so none matches.
             self.ribbon.active_layer = VARIES_LABEL.to_string();
         } else if let Some(l) = layer {
             self.ribbon.active_layer = l;
         }
-        if !color_mixed {
-            if let Some(c) = color {
-                self.ribbon.active_color = c;
-            }
-        }
-        if !linetype_mixed {
-            if let Some(l) = linetype {
-                self.ribbon.active_linetype = l;
-            }
-        }
-        if !lineweight_mixed {
-            if let Some(lw) = lineweight {
-                self.ribbon.active_lineweight = lw;
-            }
-        }
+        self.ribbon.active_color = color.filter(|_| !color_mixed);
+        self.ribbon.active_linetype = linetype
+            .filter(|_| !linetype_mixed)
+            .unwrap_or_else(|| VARIES_LABEL.to_string());
+        self.ribbon.active_lineweight = lineweight.filter(|_| !lineweight_mixed);
     }
 
     /// Rebuild the cached selected_grips from the current entity selection.
@@ -7393,7 +7383,7 @@ mod chprop_integration_tests {
 
         let new_lw = LineWeight::from_value(50);
         let _ = app.update(Message::Ribbon(RibbonMsg::LineweightChanged(new_lw)));
-        assert_eq!(app.ribbon.active_lineweight, new_lw);
+        assert_eq!(app.ribbon.active_lineweight, Some(new_lw));
     }
 }
 
@@ -7459,7 +7449,7 @@ mod new_object_appearance_tests {
             app.tabs[i].scene.deselect_entities(&everything);
             app.tabs[i].scene.select_entity(circle, false);
             app.sync_ribbon_from_selection();
-            assert_eq!(app.ribbon.active_color, Color::Index(1), "{command}");
+            assert_eq!(app.ribbon.active_color, Some(Color::Index(1)), "{command}");
 
             let _ = app.run_command_line(command);
 
@@ -7848,6 +7838,45 @@ mod aggregation_tests {
         let sections = aggregate_sections(&selected, &[]);
         let layer = row(&sections, "layer").expect("a layer row");
         assert!(format!("{:?}", layer.value).contains("WALLS"));
+    }
+
+    // The colour, linetype and lineweight lists beside it do the same (#6167):
+    // they kept the value of whatever was selected before.
+    #[test]
+    fn a_selection_that_differs_shows_varies_in_the_toolbar_property_lists() {
+        use document::types::{Color, LineWeight};
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut add = |color: i16, linetype: &str, weight: i16| {
+            let mut entity = line("0", color);
+            entity.common_mut().linetype = linetype.into();
+            entity.common_mut().line_weight = LineWeight::Value(weight);
+            app.tabs[i].scene.add_entity(entity)
+        };
+        let (a, b) = (add(1, "ByLayer", 25), add(2, "Continuous", 50));
+        app.tabs[i].scene.select_entity(a, true);
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::Index(1)));
+        assert_eq!(app.ribbon.active_lineweight, Some(LineWeight::Value(25)));
+        app.tabs[i].scene.select_entity(b, false);
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, None);
+        assert_eq!(app.ribbon.active_linetype, "*VARIES*");
+        assert_eq!(app.ribbon.active_lineweight, None);
+        // One value for all of them, and they show it. A pick goes to the
+        // objects of the Properties panel, which follows the selection.
+        app.refresh_properties();
+        assert_eq!(app.ribbon.active_color, None);
+        let _ = app.on_ribbon_color_changed(Color::Index(3));
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::Index(3)));
+        assert_eq!(app.ribbon.active_lineweight, None);
+        // Nothing selected: what new objects get.
+        app.tabs[i].scene.session.deselect_all();
+        app.sync_ribbon_from_selection();
+        assert_eq!(app.ribbon.active_color, Some(Color::ByLayer));
+        assert_eq!(app.ribbon.active_linetype, "ByLayer");
     }
 
     // Objects on two layers: the toolbar layer combo shows *VARIES* instead of

@@ -89,9 +89,9 @@ pub fn aci_1_9() -> [(u8, u8, u8); 9] {
     })
 }
 
-fn swatch_btn<'a>(color: AcadColor, cur_color: AcadColor) -> Element<'a, Message> {
+fn swatch_btn<'a>(color: AcadColor, cur_color: Option<AcadColor>) -> Element<'a, Message> {
     let (bg, _) = acad_color_display(color);
-    let selected = color == cur_color;
+    let selected = Some(color) == cur_color;
 
     button(
         Space::new()
@@ -157,12 +157,12 @@ fn divider<'a>() -> Element<'a, Message> {
 /// `shown` overrides the swatch, so ByLayer can show the layer's colour.
 fn logical_row<'a>(
     color: AcadColor,
-    cur_color: AcadColor,
+    cur_color: Option<AcadColor>,
     label: &'static str,
     shown: Option<iced::Color>,
 ) -> Element<'a, Message> {
     let bg = shown.unwrap_or_else(|| acad_color_display(color).0);
-    let selected = color == cur_color;
+    let selected = Some(color) == cur_color;
 
     let swatch = container(
         Space::new()
@@ -195,11 +195,11 @@ fn logical_row<'a>(
     .into()
 }
 
-fn more_colors_row<'a>(active_color: AcadColor) -> Element<'a, Message> {
+fn more_colors_row<'a>(active_color: Option<AcadColor>) -> Element<'a, Message> {
     button(row![text(t!("Select Color...")).size(ui_text::UI)].align_y(iced::Center))
         .on_press(Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
             crate::ui::messages::ColorPickTarget::Ribbon,
-            active_color,
+            active_color.unwrap_or(AcadColor::ByLayer),
         )))
         .style(crate::ui::kit::dropdown_row_style)
         .padding([4, 4])
@@ -210,7 +210,7 @@ fn more_colors_row<'a>(active_color: AcadColor) -> Element<'a, Message> {
 /// Builds the complete 5-section color dropdown panel element.
 /// `layer_color` is the current layer's colour, shown on the ByLayer row.
 pub fn color_dropdown_panel<'a>(
-    active_color: AcadColor,
+    active_color: Option<AcadColor>,
     recent_colors: &[AcadColor],
     layer_color: Option<iced::Color>,
 ) -> Element<'a, Message> {
@@ -222,7 +222,7 @@ pub fn layer_color_dropdown_panel<'a>(
     recent_colors: &[AcadColor],
     layer: String,
 ) -> Element<'a, Message> {
-    color_panel(active_color, recent_colors, None, false).map(move |message| match message {
+    color_panel(Some(active_color), recent_colors, None, false).map(move |message| match message {
         Message::Ribbon(RibbonMsg::ColorChanged(color)) => Message::Ribbon(RibbonMsg::LayerColorChanged {
             layer: layer.clone(),
             color,
@@ -236,7 +236,7 @@ pub fn layer_color_dropdown_panel<'a>(
 }
 
 fn color_panel<'a>(
-    active_color: AcadColor,
+    active_color: Option<AcadColor>,
     recent_colors: &[AcadColor],
     layer_color: Option<iced::Color>,
     logical_colors: bool,

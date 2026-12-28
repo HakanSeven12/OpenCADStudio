@@ -457,9 +457,9 @@ impl OpenCADStudio {
         self.tabs[i].layers.current_layer = layer.clone();
         self.tabs[i].dirty = true;
         self.ribbon.active_layer = layer.clone();
-        self.ribbon.active_color = color;
+        self.ribbon.active_color = Some(color);
         self.ribbon.active_linetype = linetype;
-        self.ribbon.active_lineweight = lw;
+        self.ribbon.active_lineweight = Some(lw);
         self.refresh_properties();
 
         self.command_line.push_output(

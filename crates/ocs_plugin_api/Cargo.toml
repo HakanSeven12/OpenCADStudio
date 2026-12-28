@@ -18,7 +18,7 @@ serde_json = { version = "1", optional = true }
 # Pulled in only by the `host` feature, which adds the `document`-typed
 # `HostApi` runtime surface. The default crate stays dependency-free so engine
 # crates and external tooling can depend on the manifest/ribbon contract cheaply.
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "6aa07f2da408beecd65bee75b3e362c8c340727e", optional = true, features = ["serde", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "0881de76d2a55b2e07407c8a7c019758220292eb", optional = true, features = ["serde", "toolsets"] }
 
 # Runtime IPC and serialization (host feature only).
 interprocess = { version = "2", optional = true }
@@ -55,7 +55,7 @@ serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 cargo-lock = "11"
 # document is scanned at build time to generate the embedded type registry.
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "6aa07f2da408beecd65bee75b3e362c8c340727e", features = ["serde", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "0881de76d2a55b2e07407c8a7c019758220292eb", features = ["serde", "toolsets"] }
 
 [dev-dependencies]
 serde_json = "1"

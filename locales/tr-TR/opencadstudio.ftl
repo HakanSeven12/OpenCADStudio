@@ -2732,6 +2732,8 @@ common =
     .include-current-drawing = Geçerli çizimi dahil et
     .include-subfolders = Alt klasörleri dahil et
     .increment-angle = Increment angle:
+    .polar-angle-measurement = Kutupsal açı ölçümü:
+    .relative-to-last-segment = Son parçaya göre
     .indicator-fill-color = Indicator Fill Color
     .indicator-transparency = Indicator Transparency
     .insert-table = Tablo Ekle
@@ -14592,6 +14594,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = Bu özellik çizgisinin sitesinde derecelendirme var: değiştirmek derecelendirmelerin yeniden kurulmasını gerektirir ve bu henüz desteklenmiyor. Değişiklik yapılmadı.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: bu araçların hesaplayamadığı derecelendirmeler içeriyor.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: yüzey tüm yüzlerini tutamıyor.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = Alanın yay kenarı var: dolgu bu alanı henüz dolduramıyor.
     .gr-infills-in-this-drawing-take-the-style-picked = Bu çizimdeki dolgular seçilen stili alır.
 
 ui-text =
@@ -15501,7 +15504,7 @@ xref-palette =
     .rename = Referansı yeniden adlandır
 
 property-set-command =
-    .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Özellik seti adını girin:
     .property-name = PROPERTYSET  Özellik adını girin:
     .new-value = PROPERTYSET  Yeni değeri girin:

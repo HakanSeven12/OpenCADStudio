@@ -2739,6 +2739,8 @@ common =
     .include-current-drawing = Include current drawing
     .include-subfolders = Include subfolders
     .increment-angle = Increment angle:
+    .polar-angle-measurement = 極角度の計測方法:
+    .relative-to-last-segment = 最後のセグメントに対する相対角度
     .indicator-fill-color = Indicator Fill Color
     .indicator-transparency = Indicator Transparency
     .insert-table = Insert Table
@@ -14655,6 +14657,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15564,7 +15567,7 @@ xref-palette =
     .rename = 参照名を変更
 
 property-set-command =
-    .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  プロパティ セット名を入力:
     .property-name = PROPERTYSET  プロパティ名を入力:
     .new-value = PROPERTYSET  新しい値を入力:

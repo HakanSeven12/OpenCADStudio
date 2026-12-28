@@ -1299,6 +1299,10 @@ impl DependencyTargets {
         self.own.iter().chain(self.source_only.iter())
     }
 
+    fn is_empty(&self) -> bool {
+        !self.has_renders() && self.source_only.is_empty()
+    }
+
     fn has_renders(&self) -> bool {
         !self.own.is_empty() || !self.render_only.is_empty()
     }
@@ -1337,6 +1341,45 @@ enum DependencyKind {
     Linetype,
     TextStyle,
     DimStyle,
+}
+
+impl DependencyKind {
+    /// Whether `entity` can carry one of the `wanted` (normalized) names: never
+    /// false for an object the dependency index lists under one. `known`
+    /// remembers the answer per name, which repeat across a drawing.
+    fn may_name<'a>(
+        self,
+        entity: &'a EntityType,
+        wanted: &HashSet<String>,
+        known: &mut HashMap<&'a str, bool>,
+    ) -> bool {
+        let mut is_wanted = |name: &'a str| {
+            *known.entry(name).or_insert_with(|| wanted.contains(&normalize_name(name)))
+        };
+        let attributes = match entity {
+            EntityType::Insert(insert) => insert.attributes.as_slice(),
+            _ => &[],
+        };
+        match self {
+            DependencyKind::Layer => {
+                is_wanted(&entity.common().layer)
+                    || attributes.iter().any(|attribute| is_wanted(&attribute.common.layer))
+            }
+            // The styles and cells of the last four name linetypes as well.
+            DependencyKind::Linetype => {
+                is_wanted(&entity.common().linetype)
+                    || attributes.iter().any(|attribute| is_wanted(&attribute.common.linetype))
+                    || matches!(
+                        entity,
+                        EntityType::Dimension(_)
+                            | EntityType::MLine(_)
+                            | EntityType::MultiLeader(_)
+                            | EntityType::Table(_)
+                    )
+            }
+            DependencyKind::TextStyle | DependencyKind::DimStyle => true,
+        }
+    }
 }
 
 /// The render roots an entity contributes to a dependency target. Kept as a
@@ -17228,11 +17271,16 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     /// `targets` with the objects edited since the index was built, which
-    /// it may not list under their current names.
-    fn with_dirty_dependencies(&self, mut targets: DependencyTargets) -> DependencyTargets {
+    /// it may not list under their current names, as far as `reached` holds
+    /// for them now.
+    fn with_dirty_dependencies<'a>(
+        &'a self,
+        mut targets: DependencyTargets,
+        mut reached: impl FnMut(&'a EntityType) -> bool,
+    ) -> DependencyTargets {
         let dirty = self.caches.dependency_dirty.borrow();
         for &handle in dirty.iter() {
-            if self.session.document.get_entity(handle).is_some() {
+            if self.session.document.get_entity(handle).is_some_and(&mut reached) {
                 targets.insert_own(handle);
             }
         }
@@ -17803,8 +17851,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         Some((hidden, changed, sig))
     }
 
+    /// A name nothing in the drawing carries (a layer or linetype just made)
+    /// is answered without the index: building it for every new layer cost an
+    /// import of 65,000 objects 80 ms each time.
     fn dependency_targets(&self, kind: DependencyKind, names: &[String]) -> DependencyTargets {
+        let document = &self.session.document;
+        let wanted: HashSet<String> = names.iter().map(|name| normalize_name(name)).collect();
+        let mut known: HashMap<&str, bool> = HashMap::default();
+        let carried = document.entities().any(|entity| kind.may_name(entity, &wanted, &mut known));
         if self.caches.dependency_index_cache.borrow().is_none() {
+            if !carried {
+                return DependencyTargets::default();
+            }
             *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
@@ -17817,14 +17875,21 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             DependencyKind::DimStyle => &index.dim_styles,
         };
         let mut combined = DependencyTargets::default();
-        for name in names {
-            let Some(target) = map.get(&normalize_name(name)) else {
+        for name in &wanted {
+            let Some(target) = map.get(name) else {
                 continue;
             };
             combined.extend_from(target);
         }
         drop(cache);
-        self.with_dirty_dependencies(combined)
+        if !carried {
+            return combined;
+        }
+        // What an object places can carry the name as well.
+        self.with_dirty_dependencies(combined, |entity| {
+            kind.may_name(entity, &wanted, &mut known)
+                || !render_graph::entity_block_uses(document, entity, 1.0).is_empty()
+        })
     }
 
     fn invalidate_dependency_targets(&mut self, targets: DependencyTargets) {
@@ -18198,6 +18263,9 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             let layer_targets = self.dependency_targets(DependencyKind::Layer, &affected_layers);
             targets.extend_from(&layer_targets);
         }
+        if targets.is_empty() {
+            return;
+        }
         self.invalidate_dependency_targets(targets);
         self.invalidate_dependency_index();
     }
@@ -18234,7 +18302,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 combined.extend_from(target);
             }
         }
-        let combined = self.with_dirty_dependencies(combined);
+        let combined = self.with_dirty_dependencies(combined, |_| true);
         self.invalidate_dependency_targets(combined);
     }
 
@@ -18253,7 +18321,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .map(select)
             .cloned()
             .unwrap_or_default();
-        let targets = self.with_dirty_dependencies(targets);
+        let targets = self.with_dirty_dependencies(targets, |_| true);
         self.invalidate_dependency_targets(targets);
     }
 

@@ -2729,6 +2729,8 @@ common =
     .include-current-drawing = 包含当前图形
     .include-subfolders = 包含子文件夹
     .increment-angle = 增量角度：
+    .polar-angle-measurement = 极轴角测量：
+    .relative-to-last-segment = 相对于上一段
     .indicator-fill-color = 指示器填充颜色
     .indicator-transparency = 指示器透明度
     .insert-table = 插入表格
@@ -14645,6 +14647,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15554,7 +15557,7 @@ xref-palette =
     .rename = 重命名参照
 
 property-set-command =
-    .option = PROPERTYSET  输入选项 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  输入选项 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  输入特性集名称:
     .property-name = PROPERTYSET  输入特性名称:
     .new-value = PROPERTYSET  输入新值:

@@ -124,3 +124,69 @@ fn a_copy_and_a_paste_have_a_set_of_their_own() {
     assert_eq!(set.object, pasted[0]);
     assert_eq!(set.values[0].1, PropertyValue::Text("Copper".into()));
 }
+
+/// The texts of the tags in the drawing, as they are drawn.
+fn tags(app: &OpenCADStudio) -> Vec<String> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let drawn = |entity: &EntityType| {
+        let uses = crate::scene::render_graph::entity_render_block_uses(doc, entity, 1.0);
+        uses.into_iter().flat_map(|used| used.insert.attributes).map(|text| text.value).collect::<Vec<_>>()
+    };
+    doc.entities().filter(|entity| matches!(entity, EntityType::Extended(_))).flat_map(drawn).collect()
+}
+
+#[test]
+fn a_tag_shows_the_value_and_follows_it() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let (a, b) = (line(&mut app, 0.0), line(&mut app, 10.0));
+    run(&mut app, DEFINE);
+    select(&mut app, &[a, b]);
+    run(&mut app, r#"PROPERTYSET ["ATTACH","Parts"]"#);
+    run(&mut app, r#"PROPERTYSET ["TAG","parts","material"]"#);
+    assert_eq!(tags(&app), ["--", "--"]);
+    // One tag of a property is enough.
+    run(&mut app, r#"PROPERTYSET ["TAG","Parts","Material"]"#);
+    assert_eq!(tags(&app).len(), 2);
+
+    // A change of a tag draws the texts on the screen again.
+    let scene = &app.tabs[app.active_tab].scene;
+    let doc = &scene.session.document;
+    let tag = crate::entities::arch::tags_held_by(doc, &[b])[0];
+    assert!(scene.entity_affects_text_cache(doc.get_entity(tag).unwrap()));
+
+    select(&mut app, &[b]);
+    run(&mut app, r#"PROPERTYSET ["SET","Parts","Material","Steel"]"#);
+    assert_eq!(tags(&app), ["--", "Steel"]);
+    app.undo_active_tab();
+    assert_eq!((tags(&app), values(&app, b)[0].as_str()), (vec!["--".to_string(); 2], "--"));
+    app.redo_active_tab();
+    assert_eq!(tags(&app), ["--", "Steel"]);
+    run(&mut app, r#"PROPERTYSET ["DETACH","Parts"]"#);
+    assert_eq!(tags(&app), ["--", "?"]);
+    // What a tag shows of a set its object does not have is not ours to change.
+    let doc = &mut app.tabs[app.active_tab].scene.session.document;
+    let texts = vec![sets::TagAttribute { tag: "PARTS:MATERIAL".into(), text: "Of the style".into() }];
+    sets::set_property_tag_texts(doc, &[(tag, texts)]).unwrap();
+    run(&mut app, r#"PROPERTYSET ["REMOVE","Parts","Material"]"#);
+    assert_eq!(tags(&app), ["?", "Of the style"]);
+    app.undo_active_tab();
+    app.undo_active_tab();
+    assert_eq!(tags(&app), ["--", "Steel"]);
+
+    // The tag goes where its object goes, and when it goes.
+    let i = app.active_tab;
+    let extents = |app: &OpenCADStudio| {
+        let doc = &app.tabs[i].scene.session.document;
+        let tag = crate::entities::arch::tags_held_by(doc, &[b])[0];
+        crate::entities::bounds::entity_bounds_in(doc, doc.get_entity(tag).unwrap())
+    };
+    let before = extents(&app);
+    let up = crate::entities::transform::EntityTransform::Translate(glam::DVec3::new(0.0, 30.0, 0.0));
+    app.tabs[i].scene.transform_entities(&[b], &up);
+    assert!((extents(&app).0[1] - before.0[1] - 30.0).abs() < 1e-9);
+    let copy = app.tabs[i].scene.copy_entities(&[b], &up)[0];
+    assert_eq!(tags(&app), ["--", "Steel", "Steel"]);
+    app.tabs[i].scene.erase_entities(&[copy, b]);
+    assert_eq!(tags(&app), ["--"]);
+}

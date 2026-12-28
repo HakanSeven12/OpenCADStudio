@@ -4291,6 +4291,7 @@ impl Scene {
         self.populate_images_from_document_unbumped();
         self.populate_meshes_impl(false, false);
         self.bump_geometry();
+        ocs_base::memory_trim::trim_soon();
     }
 
     /// Build a solid-fill HatchModel for a DXF Solid entity.

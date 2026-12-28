@@ -143,6 +143,8 @@ mod plugin_work;
 pub(crate) mod helpers;
 mod history;
 #[cfg(test)]
+mod balloon_place_tests;
+#[cfg(test)]
 mod label_place_tests;
 #[cfg(test)]
 mod dimension_text_place_tests;
@@ -2682,6 +2684,10 @@ pub(crate) struct GripEditing {
     /// The grip was just clicked and the pointer has not left it yet: the
     /// crosshairs and the edited point stay on the grip, as while hovering.
     grip_held: bool,
+    /// The pointer has been further from the start of the active grip than
+    /// object snap reaches. From then on that start is a point to snap to like
+    /// the others of the shape; before, it would hold a grip just picked up.
+    grip_left_start: bool,
     /// A point an MTP / M2P modifier resolved while a grip was hot: the next
     /// grip placement uses it instead of the typed or cursor point.
     grip_point_override: Option<glam::DVec3>,
@@ -4023,6 +4029,7 @@ impl OpenCADStudio {
                 grip_dirty_before: None,
                 grip_engage_press: None,
                 grip_held: false,
+                grip_left_start: false,
                 grip_point_override: None,
                 grip_reference_wires: Vec::new(),
                 grip_snap_cache: None,

@@ -3625,6 +3625,26 @@ mod tests {
         );
     }
 
+    /// Whether the arrowheads fit goes by the width the text is drawn with, not
+    /// by its number of characters (#4367).
+    #[test]
+    fn linear_arrows_stay_inside_beside_a_narrow_text() {
+        let mut doc = imperial_dimension_document();
+        doc.text_styles.get_mut("Standard").unwrap().width_factor = 0.3;
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let (_, arrows) = reopened_picture(&doc, handle, "linear_narrow_text");
+        assert_eq!(arrows.len(), 2);
+        assert!(
+            arrows.iter().all(|arrow| arrow.x > 0.0 && arrow.x < 1.0),
+            "the arrowheads stay between the extension lines: {arrows:?}"
+        );
+    }
+
     #[test]
     fn linear_line_to_text_beside_it_survives_dxf_save_and_reopen() {
         let mut doc = imperial_dimension_document();

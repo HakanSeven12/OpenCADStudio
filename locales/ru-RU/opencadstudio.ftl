@@ -2756,6 +2756,8 @@ common =
     .include-current-drawing = Include current drawing
     .include-subfolders = Include subfolders
     .increment-angle = Increment angle:
+    .polar-angle-measurement = Отсчёт полярных углов:
+    .relative-to-last-segment = Относительно последнего сегмента
     .indicator-fill-color = Indicator Fill Color
     .indicator-transparency = Indicator Transparency
     .insert-table = Insert Table
@@ -14685,6 +14687,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15594,7 +15597,7 @@ xref-palette =
     .rename = Переименовать ссылку
 
 property-set-command =
-    .option = PROPERTYSET  Укажите параметр [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Укажите параметр [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Введите имя набора свойств:
     .property-name = PROPERTYSET  Введите имя свойства:
     .new-value = PROPERTYSET  Введите новое значение:

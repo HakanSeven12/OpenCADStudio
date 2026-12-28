@@ -38,25 +38,25 @@ fn aligned(angle_deg: f64, ucs_deg: f64) -> Dimension {
 fn aligned_text_reads_upright_in_the_ucs_it_was_drawn_in() {
     // Along world +X in a UCS turned half a turn: upright there is 180.
     assert_angle(
-        dimension_text_rotation(&aligned(0.0, 180.0), None),
+        dimension_text_rotation(&aligned(0.0, 180.0), None, None),
         180.0,
         "UCS 180",
     );
     // Along -4.4 degrees in a UCS at 85.8 degrees: 175.6.
     assert_angle(
-        dimension_text_rotation(&aligned(-4.4, 85.8), None),
+        dimension_text_rotation(&aligned(-4.4, 85.8), None, None),
         175.6,
         "UCS 85.8",
     );
     // Along 170 degrees in a UCS at 90 (80 degrees in it): 170.
     assert_angle(
-        dimension_text_rotation(&aligned(170.0, 90.0), None),
+        dimension_text_rotation(&aligned(170.0, 90.0), None, None),
         170.0,
         "UCS 90",
     );
     // Drawn in the world, text keeps reading left to right.
     assert_angle(
-        dimension_text_rotation(&aligned(180.0, 0.0), None),
+        dimension_text_rotation(&aligned(180.0, 0.0), None, None),
         0.0,
         "world",
     );
@@ -72,7 +72,7 @@ fn rotated_linear_text_reads_upright_in_its_ucs() {
     // Vertical in a UCS at 274.2: 90 degrees in the world is 175.8 in that
     // UCS, which reads upright turned to -4.2, so 270 in the world.
     assert_angle(
-        dimension_text_rotation(&Dimension::Linear(d), None),
+        dimension_text_rotation(&Dimension::Linear(d), None, None),
         270.0,
         "UCS 274.2",
     );
@@ -88,7 +88,7 @@ fn text_square_to_the_ucs_axis_reads_bottom_to_top() {
     d.definition_point = Vector3::new(0.0, 10.0, 0.0);
     d.base.horizontal_direction = 85.80000000000001f64.to_radians();
     assert_angle(
-        dimension_text_rotation(&Dimension::Linear(d), None),
+        dimension_text_rotation(&Dimension::Linear(d), None, None),
         4.2,
         "UCS 274.2",
     );
@@ -102,7 +102,7 @@ fn linear_text_reads_upright_whatever_turn_its_angle_is_stored_in() {
     d.rotation = 341.2f64.to_radians();
     d.definition_point = Vector3::new(0.0, 10.0, 0.0);
     assert_angle(
-        dimension_text_rotation(&Dimension::Linear(d), None),
+        dimension_text_rotation(&Dimension::Linear(d), None, None),
         341.2,
         "341.2",
     );
@@ -117,7 +117,7 @@ fn radius_pointing_up_reads_bottom_to_top() {
     );
     r.base.text_middle_point = Vector3::new(563.7, 454.3, 0.0);
     assert_angle(
-        dimension_text_rotation(&Dimension::Radius(r), None),
+        dimension_text_rotation(&Dimension::Radius(r), None, None),
         90.0,
         "radius up",
     );
@@ -130,7 +130,7 @@ fn horizontal_text_lies_along_the_ucs_x_axis() {
     style.dimtoh = true;
     for (ucs, expected) in [(90.0, 90.0), (180.0, 180.0), (274.2, 274.2)] {
         assert_angle(
-            dimension_text_rotation(&aligned(60.0, ucs), Some(&style)),
+            dimension_text_rotation(&aligned(60.0, ucs), Some(&style), None),
             expected,
             &format!("DIMTIH in UCS {ucs}"),
         );

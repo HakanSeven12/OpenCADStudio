@@ -2751,6 +2751,8 @@ common =
     .include-current-drawing = 包含目前圖面
     .include-subfolders = 包含子資料夾
     .increment-angle = 增量角度：
+    .polar-angle-measurement = 極軸角度測量：
+    .relative-to-last-segment = 相對於上一段
     .indicator-fill-color = 指示器填滿顏色
     .indicator-transparency = 指示器透明度
     .insert-table = 插入表格
@@ -14665,6 +14667,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = 此地勢線的工址已進行整地: 變更它會重建其整地, 目前尚不支援此功能. 未進行變更.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = 整地群組的曲面不會重新建構: 它包含這些工具無法計算的整地。
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = 分級群組的地形未重新建立：其地形無法容納所有面。
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = 此圖面中的填補會採用所選取的樣式。
 
 ui-text =
@@ -15574,7 +15577,7 @@ xref-palette =
     .rename = 重新命名參考
 
 property-set-command =
-    .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  輸入性質集名稱:
     .property-name = PROPERTYSET  輸入性質名稱:
     .new-value = PROPERTYSET  輸入新值:

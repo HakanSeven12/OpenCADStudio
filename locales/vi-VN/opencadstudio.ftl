@@ -2755,6 +2755,8 @@ common =
     .include-current-drawing = Bao gồm bản vẽ hiện tại
     .include-subfolders = Bao gồm các thư mục con
     .increment-angle = Gia số góc:
+    .polar-angle-measurement = Cách đo góc cực:
+    .relative-to-last-segment = Tương đối so với đoạn cuối
     .indicator-fill-color = Màu tô chỉ báo
     .indicator-transparency = Độ trong suốt của chỉ báo
     .insert-table = Chèn bảng
@@ -14677,6 +14679,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15586,7 +15589,7 @@ xref-palette =
     .rename = Đổi tên tham chiếu
 
 property-set-command =
-    .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Nhập tên bộ thuộc tính:
     .property-name = PROPERTYSET  Nhập tên thuộc tính:
     .new-value = PROPERTYSET  Nhập giá trị mới:

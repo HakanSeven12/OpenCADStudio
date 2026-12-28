@@ -21,8 +21,9 @@ use document::{Document, Handle};
 use std::borrow::Cow;
 pub use crate::entities::annotative::{as_dict, mleader_is_annotative, object_is_annotative};
 pub use crate::entities::annotative::{
-    active_context_in, annotation_scales_in_xdictionary, apply_attribute_context,
-    apply_mtext_context, block_annotation_flag, context_ratio_in, explicit_annotation_flag,
+    active_context_in, apply_attribute_context,
+    apply_mtext_context, attribute_scales, block_annotation_flag,
+    context_ratio_in, explicit_annotation_flag,
     place_attribute_for_annotation_scale,
 };
 pub use crate::entities::annotative::{
@@ -316,6 +317,7 @@ pub fn remove_annotation_context_for_scale(
         set_entity_annotative(doc, entity, false);
         return true;
     }
+    remove_attribute_contexts_for_scale(doc, entity, scale_handle);
     let removed_default = match doc.objects.get(&leaf_h) {
         Some(ObjectType::ObjectContextData(leaf)) if leaf.is_default => Some(leaf.scale),
         _ => None,
@@ -331,6 +333,44 @@ pub fn remove_annotation_context_for_scale(
         promote_default_context(doc, entity, coll_h, old_scale);
     }
     true
+}
+
+/// The attributes of a reference lose their placements for a scale with it.
+/// When that was the default one, they store the next, as the reference does.
+fn remove_attribute_contexts_for_scale(doc: &mut Document, insert: Handle, scale: Handle) {
+    let Some(EntityType::Insert(reference)) = doc.get_entity(insert).cloned() else {
+        return;
+    };
+    for (index, mut attribute) in reference.attributes.into_iter().enumerate() {
+        let leaves = insert_attribute_context_handles(doc, &attribute);
+        let leaf_scale = |doc: &Document, leaf: &Handle| match doc.objects.get(leaf) {
+            Some(ObjectType::ObjectContextData(leaf)) => Some((leaf.scale, leaf.is_default)),
+            _ => None,
+        };
+        let Some((gone, was_default)) = leaves.iter().find_map(|leaf| {
+            leaf_scale(doc, leaf).filter(|(s, _)| *s == scale).map(|(_, default)| (*leaf, default))
+        }) else {
+            continue;
+        };
+        let next = leaves.iter().find(|leaf| **leaf != gone).copied();
+        if let (true, Some(next)) = (was_default, next) {
+            let next_scale = leaf_scale(doc, &next).map(|(scale, _)| scale);
+            if place_attribute_for_annotation_scale(doc, &mut attribute, next_scale) {
+                if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+                    reference.attributes[index] = attribute.clone();
+                }
+            }
+            if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&next) {
+                leaf.is_default = true;
+            }
+        }
+        if let Some(ObjectType::Dictionary(collection)) =
+            attribute_scales(doc, &attribute.common).and_then(|h| doc.objects.get_mut(&h))
+        {
+            collection.entries.retain(|(_, leaf)| *leaf != gone);
+        }
+        doc.objects.remove(&gone);
+    }
 }
 
 fn promote_default_context(doc: &mut Document, entity: Handle, coll_h: Handle, old_scale: Handle) {
@@ -736,13 +776,7 @@ fn insert_attribute_context_handles(
     doc: &Document,
     attribute: &document::entities::AttributeEntity,
 ) -> Vec<Handle> {
-    if explicit_annotation_flag(doc, &attribute.common) == Some(false) {
-        return Vec::new();
-    }
-    attribute
-        .common
-        .xdictionary_handle
-        .and_then(|xdictionary| annotation_scales_in_xdictionary(doc, xdictionary))
+    attribute_scales(doc, &attribute.common)
         .and_then(|collection| as_dict(doc, collection))
         .map(|collection| {
             collection
@@ -1416,10 +1450,15 @@ pub fn remove_scale_placements(doc: &mut Document, xdict_h: Handle) {
 /// [`remove_scale_placements`]) and the legacy annotative XDATA markers, so
 /// [`is_annotative`] no longer fires on it.
 pub fn clear_annotation_context(doc: &mut Document, handle: Handle) {
-    if let Some(xdict_h) = doc
-        .get_entity(handle)
-        .and_then(|e| e.common().xdictionary_handle)
-    {
+    // A reference's attributes have their own.
+    let mut dictionaries: Vec<Handle> = Vec::new();
+    if let Some(entity) = doc.get_entity(handle) {
+        dictionaries.extend(entity.common().xdictionary_handle);
+        if let EntityType::Insert(insert) = entity {
+            dictionaries.extend(insert.attributes.iter().filter_map(|a| a.common.xdictionary_handle));
+        }
+    }
+    for xdict_h in dictionaries {
         remove_scale_placements(doc, xdict_h);
     }
     // A leader's DIMSCALE of 0 only means "sized by the annotation scale":
@@ -1685,9 +1724,12 @@ fn take_mleader_style(
             entity.context.has_block_contents = false;
         }
         document::entities::LeaderContentType::Block => {
+            // The block takes the place of a text; one that was there keeps its own.
+            if !entity.context.has_block_contents {
+                entity.context.block_content_location = entity.context.content_base_point;
+            }
             entity.context.has_text_contents = false;
             entity.context.has_block_contents = entity.block_content_handle.is_some();
-            entity.context.block_content_location = entity.context.content_base_point;
         }
         _ => {
             entity.context.has_text_contents = false;
@@ -1809,44 +1851,16 @@ pub fn apply_mleader_style_to_object(
         *entity = styled;
     }
 
-    let leaf_handles: Vec<_> = annotation_scales_dict(doc, handle)
-        .and_then(|collection| as_dict(doc, collection))
-        .map(|collection| collection.entries.iter().map(|(_, leaf)| *leaf).collect())
-        .unwrap_or_default();
-
-    for leaf_handle in leaf_handles {
-        let context_before = match doc.objects.get(&leaf_handle) {
-            Some(ObjectType::ObjectContextData(leaf)) => {
-                let ObjectContextKind::MLeader(context) = &leaf.kind else {
-                    continue;
-                };
-
-                context.clone()
-            }
-
-            _ => continue,
+    crate::entities::multileader_block::change_the_contexts(doc, &original, |per_scale, doc| {
+        let scale = per_scale.context.scale_factor;
+        let context_scale = if scale.is_finite() && scale > 1.0e-12 {
+            scale
+        } else {
+            base_display_scale
         };
-
-        let context_scale =
-            if context_before.scale_factor.is_finite() && context_before.scale_factor > 1.0e-12 {
-                context_before.scale_factor
-            } else {
-                base_display_scale
-            };
-
-        let mut per_scale = original.clone();
-
-        per_scale.context = context_before;
-
-        apply_mleader_style_at_display_scale(&mut per_scale, style, context_scale);
-        crate::entities::multileader_text::settle(&mut per_scale, doc);
-
-        if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&leaf_handle) {
-            if let ObjectContextKind::MLeader(context) = &mut leaf.kind {
-                context.clone_from(&per_scale.context);
-            }
-        }
-    }
+        apply_mleader_style_at_display_scale(per_scale, style, context_scale);
+        crate::entities::multileader_text::settle(per_scale, doc);
+    });
 
     true
 }
@@ -1988,3 +2002,93 @@ pub fn block_is_annotative(doc: &Document, name: &str) -> bool {
 #[cfg(any(test, feature = "test-hooks"))]
 pub use crate::entities::annotative::INSERT_FLAG_LOOKUPS;
 
+
+#[cfg(test)]
+mod attribute_scale_tests {
+    use document::entities::{AttributeEntity, Insert};
+    use document::objects::Scale;
+
+    use super::*;
+    use crate::entities::annotative::{annotative_marker, ensure_scale_object};
+    use crate::entities::dispatch::set_entity_xdata;
+    use crate::entities::insert::{insert_attribute_entities, BlockScalePolicy};
+
+    /// A tag at (100, 50) placed at 1:100, its attribute 2 beside it and 3 under
+    /// it on paper and 2.5 high. The block is annotative and its attribute is
+    /// marked as not annotative by itself, as block definitions mark theirs.
+    fn tag() -> (Document, Handle, Handle, Handle) {
+        let mut doc = Document::new();
+        let at_100 = ensure_scale_object(&mut doc, &Scale::new("1:100", 1.0, 100.0));
+        let at_50 = ensure_scale_object(&mut doc, &Scale::new("1:50", 1.0, 50.0));
+        let mut record = document::tables::BlockRecord::new("TAG");
+        record.handle = doc.allocate_handle();
+        let block = document::entities::Block::new("TAG", Vector3::ZERO);
+        record.block_entity_handle = doc.add_entity(EntityType::Block(block)).unwrap();
+        let begin = record.block_entity_handle;
+        doc.block_records.add(record).unwrap();
+        set_entity_xdata(&mut doc, begin, "AcadAnnotative", annotative_marker(true));
+
+        let mut attribute = AttributeEntity::new("NO".into(), "F-01".into());
+        attribute.insertion_point = Vector3::new(300.0, -250.0, 0.0);
+        attribute.alignment_point = attribute.insertion_point;
+        attribute.height = 250.0;
+        attribute.common.handle = doc.allocate_handle();
+        let mut insert = Insert::new("TAG", Vector3::new(100.0, 50.0, 0.0));
+        insert.set_x_scale(100.0);
+        insert.set_y_scale(100.0);
+        insert.set_z_scale(100.0);
+        insert.attributes.push(attribute);
+        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+            reference.attributes[0].common.owner_handle = insert;
+        }
+        set_attribute_annotative(&mut doc, insert, 0, false);
+        assert!(create_annotation_context(&mut doc, insert, at_100));
+        (doc, insert, at_100, at_50)
+    }
+
+    /// The size of the block, and the place and height of its attribute.
+    fn seen(doc: &Document, insert: Handle, scale: Handle) -> (f64, [f64; 2], f64) {
+        let shown = entity_for_annotation_context(doc, doc.get_entity(insert).unwrap(), Some(scale));
+        let EntityType::Insert(reference) = &*shown else {
+            panic!("a reference");
+        };
+        let attributes =
+            insert_attribute_entities(doc, reference, 1.0, Some(scale), BlockScalePolicy::FromInsert);
+        let [EntityType::AttributeEntity(attribute)] = &attributes[..] else {
+            panic!("one attribute, got {attributes:?}");
+        };
+        let at = attribute.insertion_point;
+        (reference.x_scale(), [at.x, at.y], attribute.height)
+    }
+
+    /// #4367: the text of a tag stayed as it was when its frame changed size.
+    #[test]
+    fn a_tag_and_its_attribute_are_resized_together() {
+        let (mut doc, insert, at_100, at_50) = tag();
+        assert!(create_annotation_context(&mut doc, insert, at_50));
+        assert_eq!(seen(&doc, insert, at_100), (100.0, [300.0, -250.0], 250.0));
+        assert_eq!(seen(&doc, insert, at_50), (50.0, [200.0, -100.0], 125.0));
+
+        // Without the scale it was placed at, the other one is what it stores.
+        assert!(remove_annotation_context_for_scale(&mut doc, insert, at_100));
+        assert_eq!(seen(&doc, insert, at_50), (50.0, [200.0, -100.0], 125.0));
+        let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else {
+            panic!("a reference");
+        };
+        assert_eq!((reference.x_scale(), reference.attributes[0].height), (50.0, 125.0));
+
+        // A scale it is given again is measured from there.
+        assert!(create_annotation_context(&mut doc, insert, at_100));
+        assert_eq!(seen(&doc, insert, at_100), (100.0, [300.0, -250.0], 250.0));
+    }
+
+    #[test]
+    fn a_tag_that_is_no_longer_annotative_leaves_no_placements_behind() {
+        let (mut doc, insert, _, at_50) = tag();
+        assert!(create_annotation_context(&mut doc, insert, at_50));
+        set_entity_annotative(&mut doc, insert, false);
+        let left = doc.objects.values().any(|o| matches!(o, ObjectType::ObjectContextData(_)));
+        assert!(!left, "every per-scale placement goes with it");
+    }
+}

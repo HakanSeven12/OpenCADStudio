@@ -1037,8 +1037,8 @@ pub fn copy_to_clipboard_kernel(
     doc: &document::Document,
     handles: &[Handle],
 ) -> (Vec<document::EntityType>, super::ClipboardDeps) {
-    // A wall takes the doors, windows and openings in it along.
-    let held = ocs_model::entities::arch::openings_held_by(doc, handles);
+    // A wall takes the doors, windows and openings in it along, an object its tags.
+    let held = ocs_model::entities::arch::held_by(doc, handles);
     let entities: Vec<_> = handles
         .iter()
         .chain(&held)

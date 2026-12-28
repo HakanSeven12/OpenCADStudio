@@ -241,8 +241,8 @@ impl<'a> HostSession<'a> {
             // Every numeric and point variable `getvar` reads; a point comes
             // as "x,y,z".
             other => {
-                let read = crate::app::quick_calc::sysvars(&self.app.tabs[self.tab]);
-                match (read.0)(&other.to_ascii_lowercase())? {
+                let tab = &self.app.tabs[self.tab];
+                match crate::app::quick_calc::sysvar(tab, &other.to_ascii_lowercase())? {
                     crate::calc::SysVar::Number(value) => {
                         Some(HostSettingValue::Number(value))
                     }

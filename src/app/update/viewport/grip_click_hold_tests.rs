@@ -76,3 +76,32 @@ fn a_cancelled_grip_no_longer_holds_the_pointer() {
     app.cancel_active_grip_edit();
     assert!(!app.grip_edit.grip_held);
 }
+
+/// #6139: the grip's own start is a point to snap to once the pointer left it.
+#[test]
+fn a_grip_brought_back_snaps_to_where_it_was() {
+    let (mut app, handle, at) = clicked_beside_the_end_grip(3.0, -5.0);
+    let i = app.active_tab;
+    app.snapper.snap_enabled = true;
+    app.snapper.enabled = std::iter::once(crate::snap::SnapType::Endpoint).collect();
+    let end = DVec3::new(100.0, 0.0, 0.0);
+    // Just past the hold it follows the pointer: the start does not pull yet.
+    let hold = crate::scene::pick::grip::GRIP_THRESHOLD_PX;
+    if app.snapper.osnap_radius_px > hold + 1.0 {
+        let _ = app.on_viewport_move(Point::new(at.x + hold + 0.5, at.y));
+        assert!(line_end(&app, handle).distance(end) > 1.0);
+    }
+    for _ in 0..2 {
+        let _ = app.on_viewport_move(Point::new(at.x + 60.0, at.y));
+    }
+    let _ = app.on_viewport_move(Point::new(at.x + 4.0, at.y + 3.0));
+    let hit = app.tabs[i].snap_result.expect("the marker shows on the start");
+    assert!(hit.world.distance(end) < 1e-9);
+    assert_eq!(line_end(&app, handle), end);
+    // A click there ends the edit, with nothing to undo.
+    let undo = app.tabs[i].history.undo_stack.len();
+    click_at(&mut app, Point::new(at.x + 4.0, at.y + 3.0));
+    assert!(app.tabs[i].active_grip.is_none(), "the grip was placed");
+    assert_eq!(line_end(&app, handle), end);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
+}

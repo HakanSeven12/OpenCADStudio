@@ -253,15 +253,19 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
         vec![first],
         "the window holds the first reference, or this proves nothing"
     );
-    let name = first.value().to_string();
-    let count = |set: &Drawn| set.iter().filter(|wire| wire.0 == name).count();
+    // The references are prepared side by side: whichever comes first carries
+    // the full run, and the other one is a stub of it.
+    let count = |set: &Drawn| {
+        let run = |name: &str| set.iter().filter(|wire| wire.0 == name).count();
+        set.iter().map(|wire| run(&wire.0)).max().unwrap_or(0)
+    };
 
     let hits = scene.tessellation.resident_patch_hits.get();
     switch(&mut scene, "A", false);
     let off = drawn(&scene);
     assert!(
         count(&off) > 0 && count(&off) < count(&before),
-        "switching A off must shorten the first reference's run, or this \
+        "switching A off must shorten the full run, or this \
          proves nothing: {} -> {} wires",
         count(&before),
         count(&off)
@@ -275,8 +279,8 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
     let (mut fresh, _) = two_references();
     switch(&mut fresh, "A", false);
     assert_eq!(
-        off,
-        drawn(&fresh),
+        shape(&off),
+        shape(&drawn(&fresh)),
         "the patched set draws what a new one does"
     );
     assert_eq!(
@@ -294,5 +298,5 @@ fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
         hits + 1,
         "switching A back on refills the slots the runs kept"
     );
-    assert_eq!(on, before, "A back on draws what it drew before");
+    assert_eq!(shape(&on), shape(&before), "A back on draws what it drew before");
 }

@@ -754,7 +754,7 @@ impl OpenCADStudio {
     /// and the drawing tabs.
     pub(in crate::app) fn toolbar_origin(&self) -> iced::Point {
         let left = self.dock_column_width(crate::app::config::DockSide::Left)
-            + crate::ui::dock::DOCK_STRIP_W;
+            + self.dock_strip_width(crate::app::config::DockSide::Left);
         iced::Point::new(left + 8.0, 74.0)
     }
 }

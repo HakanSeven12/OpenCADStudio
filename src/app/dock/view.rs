@@ -103,7 +103,7 @@ impl OpenCADStudio {
                 continue;
             };
             let inset = Space::new()
-                .width(crate::ui::dock::DOCK_STRIP_W + self.dock_group_width(side, gi))
+                .width(self.dock_strip_width(side) + self.dock_group_width(side, gi))
                 .height(Fill);
             let grab = dock_divider(id, side);
             layers.push(
@@ -147,10 +147,10 @@ impl OpenCADStudio {
                 // Checked = open and docked on this edge.
                 let checked = self.pallet_menu_entries(side, tab);
                 let (_, plus_top) = self.dock_strip_layout(side);
-                let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names);
+                let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names, &self.pallets_without_clouds(tab));
                 let (ww, wh) = self.dock_workspace_size();
                 let menu_w = crate::ui::kit::menu::popup_width(&items, wh);
-                let strip = crate::ui::dock::DOCK_STRIP_W;
+                let strip = self.dock_strip_width(side);
                 let gap = crate::ui::style::kit_metrics::TOOL_GAP;
                 let x = match side {
                     crate::app::config::DockSide::Left => strip + gap,
@@ -221,6 +221,28 @@ impl OpenCADStudio {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+
+    /// The point cloud pallets that cannot open on `tab`, with the reason
+    /// their command gives: the menu shows them greyed (#6153).
+    pub(in crate::app) fn pallets_without_clouds(&self, tab: &DocumentTab) -> Vec<(crate::ui::dock::PanelId, String)> {
+        use crate::ui::dock::PanelId;
+        let model = tab.scene.session.current_layout == "Model";
+        let clouds = crate::ui::window::cloud_align::listed(&tab.scene.session.document).len();
+        let mut out = Vec::new();
+        if !model {
+            out.push((PanelId::CloudAlign, crate::tr!("cloud-align", "model-only")));
+            out.push((PanelId::CloudAdjust, crate::tr!("cloud-adjust", "model-only")));
+            out.push((PanelId::CloudCompare, crate::tr!("cloud-compare", "model-only")));
+        } else if clouds < 2 {
+            out.push((PanelId::CloudAlign, crate::tr!("cloud-align", "two-clouds")));
+            out.push((PanelId::CloudAdjust, crate::tr!("cloud-adjust", "two-clouds")));
+        }
+        if clouds == 0 {
+            out.push((PanelId::CloudCompare, crate::tr!("cloud-compare", "no-clouds")));
+            out.push((PanelId::CloudWeed, crate::tr!("cloud-weed", "no-clouds")));
+        }
+        out
     }
 
     /// The edge (+) pallet menu rows for one edge: built-ins first in their
@@ -302,7 +324,7 @@ impl OpenCADStudio {
             self.dock_shown_group(side)?;
             return Some(
                 Space::new()
-                    .width(crate::ui::dock::DOCK_STRIP_W)
+                    .width(self.dock_strip_width(side))
                     .height(Fill)
                     .into(),
             );
@@ -388,6 +410,7 @@ impl OpenCADStudio {
         };
         use crate::ui::style::{chrome, kit_metrics as km};
         let (layout, plus_top) = self.dock_strip_layout(side);
+        let strip_w = self.dock_strip_width(side);
         let names = self.dock_ui.dock.strip_names;
         // Only a group actually on screen is marked as open: on an
         // auto-hiding edge nothing is, until a group is revealed.
@@ -607,7 +630,7 @@ impl OpenCADStudio {
         .height(Length::Fixed(STRIP_PLUS_H))
         .padding(0);
         // The tabs end above the +, so overflowing ones never push it away;
-        // they scroll instead, with a thin bar (#4737).
+        // they scroll instead, with a thin bar (#4737) beside them (#6147).
         let tabs = iced::widget::scrollable(column(items))
             .direction(iced::widget::scrollable::Direction::Vertical(
                 iced::widget::scrollable::Scrollbar::new()
@@ -615,7 +638,7 @@ impl OpenCADStudio {
                     .scroller_width(STRIP_SCROLLBAR_W),
             ))
             .on_scroll(move |v| Message::Dock(DockMsg::StripScroll(side, v.absolute_offset().y)))
-            .width(Length::Fixed(DOCK_STRIP_W))
+            .width(Length::Fixed(strip_w))
             .height(Length::Fixed(plus_top - STRIP_PLUS_GAP));
         let strip = column![
             tabs,
@@ -627,7 +650,7 @@ impl OpenCADStudio {
         // side, full height (the open group covers it).
         let base = body_and_edge(
             container(Space::new())
-                .width(Length::Fixed(DOCK_STRIP_W - km::line()))
+                .width(Length::Fixed(strip_w - km::line()))
                 .height(Fill)
                 .style(|theme: &Theme| container::Style {
                     background: Some(Background::Color(chrome::strip(theme))),
@@ -644,7 +667,7 @@ impl OpenCADStudio {
                 .into(),
         );
         container(stack![base, strip])
-            .width(Length::Fixed(DOCK_STRIP_W))
+            .width(Length::Fixed(strip_w))
             .height(Fill)
             .into()
     }
@@ -1196,8 +1219,8 @@ impl OpenCADStudio {
         use crate::app::config::DockSide;
         use crate::ui::dock::DropTarget;
         let (ww, _) = self.dock_workspace_size();
-        let strip = crate::ui::dock::DOCK_STRIP_W;
         let tint = |side: DockSide, w: f32| -> Element<'_, Message> {
+            let strip = self.dock_strip_width(side);
             let band = container(Space::new())
                 .width(Length::Fixed(w + strip))
                 .height(Fill)
@@ -1239,8 +1262,8 @@ impl OpenCADStudio {
         if let (Some(side), None) = (marks_side, group_drag) {
             if let Some((top, bottom, w)) = self.dock_landing(id, target) {
                 let x = match side {
-                    DockSide::Left => strip,
-                    DockSide::Right => (ww - w - strip).max(0.0),
+                    DockSide::Left => self.dock_strip_width(side),
+                    DockSide::Right => (ww - w - self.dock_strip_width(side)).max(0.0),
                 };
                 layers.push(tint(side, w));
                 layers.push(place_at(dock_ghost(id, w, bottom - top), x, top));
@@ -1302,11 +1325,12 @@ impl OpenCADStudio {
         target: crate::ui::dock::DropTarget,
     ) -> Vec<Element<'_, Message>> {
         use crate::app::config::DockSide;
-        use crate::ui::dock::{DOCK_STRIP_W, DropTarget};
+        use crate::ui::dock::DropTarget;
         let (ww, _) = self.dock_workspace_size();
+        let strip_w = self.dock_strip_width(side);
         let strip_x = match side {
             DockSide::Left => 0.0,
-            DockSide::Right => ww - DOCK_STRIP_W,
+            DockSide::Right => ww - strip_w,
         };
         let (layout, _) = self.dock_strip_layout(side);
         let mut marks: Vec<Element<'_, Message>> = Vec::new();
@@ -1334,7 +1358,7 @@ impl OpenCADStudio {
                     .unwrap_or(0.0);
                 marks.push(place_at(
                     container(Space::new())
-                        .width(Length::Fixed(DOCK_STRIP_W))
+                        .width(Length::Fixed(strip_w))
                         .height(Length::Fixed(4.0))
                         .style(dock_drop_line_style)
                         .into(),
@@ -1358,8 +1382,8 @@ impl OpenCADStudio {
                         ..Default::default()
                     });
                 let badge_x = match side {
-                    DockSide::Left => DOCK_STRIP_W + 6.0,
-                    DockSide::Right => ww - DOCK_STRIP_W - 6.0 - BADGE_W,
+                    DockSide::Left => strip_w + 6.0,
+                    DockSide::Right => ww - strip_w - 6.0 - BADGE_W,
                 };
                 marks.push(place_at(badge.into(), badge_x, (y - 9.0).max(0.0)));
             }
@@ -1661,7 +1685,7 @@ fn dock_divider(
 const GRIP_LIT: f32 = 0.55;
 /// Width of the bar an overflowing icon strip scrolls by: thin beside the
 /// icons, yet wide enough to grab (3 px was hard to hit, #5396).
-const STRIP_SCROLLBAR_W: f32 = 6.0;
+pub(super) const STRIP_SCROLLBAR_W: f32 = 6.0;
 
 /// The pallet menu of an edge's + button and of a right-click on the strip:
 /// one item per pallet with its icon, its name and a check mark when it is
@@ -1671,16 +1695,21 @@ fn dock_edge_menu_items(
     side: crate::app::config::DockSide,
     checked: &[(MenuPanel, bool)],
     names: crate::ui::dock::StripNames,
+    unavailable: &[(crate::ui::dock::PanelId, String)],
 ) -> Vec<crate::ui::kit::menu::Item> {
     use crate::ui::dock::{DockMsg, StripNames};
     use crate::ui::kit::menu::{Item, Mark};
     let mut items: Vec<Item> = checked
         .iter()
         .map(|(entry, checked)| {
-            Item::new(
-                entry.title(),
-                Message::Dock(DockMsg::EdgeMenuToggle(side, entry.id())),
-            )
+            let why = unavailable.iter().find(|(id, _)| *id == entry.id() && !checked);
+            match why {
+                Some((_, reason)) => Item::disabled(entry.title(), reason.as_str()),
+                None => Item::new(
+                    entry.title(),
+                    Message::Dock(DockMsg::EdgeMenuToggle(side, entry.id())),
+                ),
+            }
             .mark(Mark::Check(*checked))
             .icon(entry.icon())
         })

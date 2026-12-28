@@ -738,6 +738,10 @@ impl V4Connection {
             hard_deadline: call_hard_budget(timeout),
             reads_only,
         });
+        drop(detached);
+        // A request that came before the waker was set woke nobody, and its
+        // sender may wait for the answer before it reads this one (#6140).
+        self.shared.wake();
         Ok(id)
     }
 
@@ -1762,6 +1766,50 @@ mod tests {
             let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(());
         });
         (waker, rx)
+    }
+
+    /// A plugin that works on a notification may wait for a request of its own
+    /// when a dispatch starts. It sends nothing more until that is answered.
+    #[test]
+    fn a_request_that_came_before_the_dispatch_wakes_the_host() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let runner = thread::spawn(move || {
+            let payload = PluginRequest::PushInfo("from a notification".to_string());
+            let asked = PluginToHostV4::Request { id: 7, tab_id: None, payload };
+            send(&mut runner_stream, &asked).unwrap();
+            let mut dispatched = None;
+            let mut answered = false;
+            while !answered || dispatched.is_none() {
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response { id: 7, .. } => answered = true,
+                    HostToPluginV4::Request { id, .. } => dispatched = Some(id),
+                    other => panic!("unexpected: {other:?}"),
+                }
+            }
+            let done = PluginToHostV4::Response {
+                id: dispatched.unwrap(),
+                payload: HostResponse::Bool(true),
+            };
+            send(&mut runner_stream, &done).unwrap();
+        });
+        // The request is in the host's queue, and nothing served it yet.
+        thread::sleep(Duration::from_millis(200));
+        let (waker, wakes) = waker();
+        conn.begin_dispatch("NEXT", waker).unwrap();
+        let mut host = DummyHost::new();
+        // The drain leaves it to `poll_dispatch`, which runs on a wake.
+        conn.drain_requests(&mut host, &mut |_| {}).unwrap();
+        assert!(host.take_push_info().is_empty());
+        let woken = wakes.recv_timeout(Duration::from_millis(300)).is_ok();
+        poll_until(&conn, &mut host, &wakes).unwrap();
+        runner.join().unwrap();
+        restore_test_env();
+        assert!(woken, "the waiting request woke nobody");
     }
 
     #[test]

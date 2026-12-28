@@ -2757,6 +2757,8 @@ common =
     .include-current-drawing = Zahrnout aktuální výkres
     .include-subfolders = Zahrnout podsložky
     .increment-angle = Přírůstek úhlu:
+    .polar-angle-measurement = Měření polárního úhlu:
+    .relative-to-last-segment = Relativně k poslednímu segmentu
     .indicator-fill-color = Barva výplně indikátoru
     .indicator-transparency = Průhlednost indikátoru
     .insert-table = Vložit tabulku
@@ -14687,6 +14689,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15596,7 +15599,7 @@ xref-palette =
     .rename = Přejmenovat referenci
 
 property-set-command =
-    .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Zadejte název sady vlastností:
     .property-name = PROPERTYSET  Zadejte název vlastnosti:
     .new-value = PROPERTYSET  Zadejte novou hodnotu:

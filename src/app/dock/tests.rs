@@ -758,14 +758,23 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     let mut app = dock_app();
     app.panels_shown.show_browser = false;
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
+    // A drawing without point clouds: their pallets cannot open, and say why.
+    let without = app.pallets_without_clouds(&app.tabs[app.active_tab]);
+    assert_eq!(
+        without.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [PanelId::CloudAlign, PanelId::CloudAdjust, PanelId::CloudCompare, PanelId::CloudWeed]
+    );
+    let plus_top = app.dock_strip_layout(DockSide::Left).1;
     // Checking a closed pallet opens it as a new, shown group here.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(app.panels_shown.show_browser);
     assert_eq!(app.dock_ui.dock.left.len(), 2);
     assert_eq!(app.dock_ui.dock.left[1].panels, vec![PanelId::Browser]);
     assert_eq!(app.dock_shown_group(DockSide::Left), Some(1));
-    assert_eq!(app.dock_ui.dock_edge_menu, None, "the menu closes after adding");
-    let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
+    // The menu stays for the next pick, and its rows stay under the pointer.
+    assert_eq!(app.dock_ui.dock_edge_menu, Some(DockSide::Left));
+    assert!(app.dock_strip_layout(DockSide::Left).1 > plus_top);
+    assert_eq!(app.dock_ui.dock_edge_menu_y, Some(plus_top));
     // Unchecking hides it but keeps its place.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));
     assert!(!app.panels_shown.show_browser);
@@ -3009,6 +3018,31 @@ fn strip_tabs_follow_the_names_mode() {
     for h in [both, names] {
         assert_eq!(h.fract(), 0.0, "whole pixels: {h}");
     }
+}
+
+/// The scroll bar of a strip whose tabs overflow stands beside the icons: the
+/// strip, and the room the edge takes from the drawing, grow by it (#6147).
+#[test]
+fn an_overflowing_strip_makes_room_for_its_scroll_bar() {
+    use crate::app::config::DockSide;
+    use crate::ui::dock::{DockGroup, PanelId, DOCK_STRIP_W};
+    let mut app = dock_app();
+    app.panels_shown.show_browser = true;
+    app.panels_shown.show_layers = true;
+    app.dock_ui.dock.left = vec![
+        DockGroup::stack(vec![PanelId::Properties, PanelId::Browser]),
+        DockGroup::single(PanelId::Layers),
+    ];
+    let set_height = |app: &mut OpenCADStudio, height: f32| {
+        let tab = app.main_window_tab_index();
+        app.tabs[tab].scene.selection.borrow_mut().view.vp_size.1 = height;
+    };
+    set_height(&mut app, 900.0);
+    let (wide, _) = app.dock_edge_insets();
+    assert_eq!(app.dock_strip_width(DockSide::Left), DOCK_STRIP_W);
+    set_height(&mut app, 60.0);
+    assert_eq!(app.dock_strip_width(DockSide::Left), DOCK_STRIP_W + 6.0);
+    assert_eq!(app.dock_edge_insets().0, wide + 6.0);
 }
 
 /// A pallet dragged over either strip lands where the pointer is: the

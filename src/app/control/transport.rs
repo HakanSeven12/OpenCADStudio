@@ -1,6 +1,7 @@
 //! Private local discovery and a bounded GUI message queue.
 use super::{session_id, Envelope, Reply};
 use crate::io::line_read::{read_line_capped, DeadlineStream};
+use ocs_plugin_api::process::{background_work_count, wait_background_work};
 use iced::futures::{channel::mpsc, Stream};
 use serde_json::{json, Value};
 use std::{
@@ -73,10 +74,14 @@ pub(in crate::app) fn serve_headless(read_only: bool) {
     // One pending tick at most: ticks missed while the loop was busy
     // coalesce instead of queueing.
     let (mut tick, ticks) = mpsc::channel::<()>(0);
-    std::thread::spawn(move || loop {
-        std::thread::sleep(HEADLESS_TICK);
-        if tick.try_send(()).is_err_and(|error| error.is_disconnected()) {
-            break;
+    std::thread::spawn(move || {
+        let mut seen = 0;
+        loop {
+            wait_background_work(seen, HEADLESS_TICK);
+            seen = background_work_count();
+            if tick.try_send(()).is_err_and(|error| error.is_disconnected()) {
+                break;
+            }
         }
     });
     let mut app = crate::app::OpenCADStudio::new_headless(read_only);
@@ -93,8 +98,9 @@ pub(in crate::app) fn serve_headless(read_only: bool) {
 /// How long a headless session waits for its next request before it ends.
 const HEADLESS_IDLE: Duration = Duration::from_secs(30 * 60);
 
-/// How often the headless session serves plugins and checks for idleness:
-/// the editor's plugin drain interval while no plugin dialog is open.
+/// How often the headless session checks for idleness. A plugin that asks
+/// something is served at once: a command that asks a hundred things one after
+/// the other would otherwise wait for a hundred ticks.
 const HEADLESS_TICK: Duration = Duration::from_millis(100);
 
 /// What the headless session's loop waits for.

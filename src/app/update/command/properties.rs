@@ -1150,12 +1150,15 @@ impl OpenCADStudio {
                                     crate::entities::multileader_plane::change_content(ml, |ml| {
                                         ml.context.has_block_contents = true;
                                     });
-                                    ml.context.block_content_location =
-                                        ml.context.content_base_point;
                                     ml.property_override_flags.insert(
                                                 document::entities::MultiLeaderPropertyOverrideFlags::BLOCK_CONTENT,
                                             );
                                 }
+                                crate::entities::multileader_text::settle_after(
+                                    &mut self.tabs[i].scene.session.document,
+                                    handle,
+                                    field,
+                                );
                             }
                             _ => {}
                         }
@@ -1502,12 +1505,11 @@ impl OpenCADStudio {
                             }
                         }
                     }
-                    if crate::entities::multileader_text::moves_the_content(field) {
-                        crate::entities::multileader_text::settle_in(
-                            &mut self.tabs[i].scene.session.document,
-                            handle,
-                        );
-                    }
+                    crate::entities::multileader_text::settle_after(
+                        &mut self.tabs[i].scene.session.document,
+                        handle,
+                        field,
+                    );
                     if let Some(annotative) = dim_style_annotative {
                         let document = &mut self.tabs[i].scene.session.document;
                         let current = match document.get_entity(handle) {
@@ -2673,9 +2675,7 @@ impl OpenCADStudio {
                             }
                         }
                         let doc = &mut self.tabs[i].scene.session.document;
-                        if crate::entities::multileader_text::moves_the_content(field) {
-                            crate::entities::multileader_text::settle_in(doc, handle);
-                        }
+                        crate::entities::multileader_text::settle_after(doc, handle, field);
                         if let Some(target) = doc
                             .get_entity(handle)
                             .and_then(|e| Target::for_field(e, field))

@@ -1713,6 +1713,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SNAPTYPE",
         "SNAPISOPAIR",
         "POLARANG",
+        "POLARMODE",
         "FACETRES",
         "QPMODE",
         "QPLOCATION",

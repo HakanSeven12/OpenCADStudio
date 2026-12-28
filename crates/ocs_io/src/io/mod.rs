@@ -577,6 +577,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
     crate::text::sysfont::load_drawing_fonts(path.parent(), &doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(&mut doc, 1, None);
+    ocs_base::memory_trim::trim_soon();
     Ok(doc)
 }
 
@@ -919,6 +920,7 @@ pub fn finalize_loaded_outcome(
     crate::text::sysfont::load_drawing_fonts(path.parent(), doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(doc, 1, None);
+    ocs_base::memory_trim::trim_soon();
     Ok(outcome)
 }
 
@@ -3167,6 +3169,7 @@ where
             path.display(),
         );
     }
+    ocs_base::memory_trim::trim_soon();
     match recovery.and_then(|copy| copy.incomplete) {
         Some(loss) => Err(SaveFailure::other(incomplete_recovery_copy(&loss))),
         None => Ok(()),
@@ -3820,10 +3823,12 @@ fn sync_text_columns(doc: &mut Document) {
 /// save routes run it: the desktop save (`save_owned_as_version_inner`) and
 /// the prepared copy of the web save (`prepare_document_for_save`) — the
 /// desktop route had gone without it, so a centred text made here opened
-/// left-aligned from its centre in other programs (#3845).
+/// left-aligned from its centre in other programs (#3845). So did a balloon that
+/// an older version drew elsewhere than it stored it.
 fn fill_justified_insertions(doc: &mut Document) {
     sync_justified_text_insertion(doc);
     sync_justified_attribute_insertion(doc);
+    crate::entities::multileader_block::store_places_as_drawn(doc);
 }
 
 /// A justified TEXT is drawn from its alignment point, but readers that do not

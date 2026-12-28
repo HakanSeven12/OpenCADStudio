@@ -2752,6 +2752,8 @@ common =
     .include-current-drawing = Incluir el dibujo actual
     .include-subfolders = Incluir subcarpetas
     .increment-angle = Ángulo de incremento:
+    .polar-angle-measurement = Medición del ángulo polar:
+    .relative-to-last-segment = Relativo al último segmento
     .indicator-fill-color = Indicator Fill Color
     .indicator-transparency = Indicator Transparency
     .insert-table = Insert Table
@@ -14680,6 +14682,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15589,7 +15592,7 @@ xref-palette =
     .rename = Cambiar nombre de referencia
 
 property-set-command =
-    .option = PROPERTYSET  Indique una opción [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Indique una opción [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Indique el nombre del conjunto de propiedades:
     .property-name = PROPERTYSET  Indique el nombre de la propiedad:
     .new-value = PROPERTYSET  Indique el nuevo valor:

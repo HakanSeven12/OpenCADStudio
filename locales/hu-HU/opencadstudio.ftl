@@ -2752,6 +2752,8 @@ common =
     .include-current-drawing = Aktuális rajz bevonása
     .include-subfolders = Almappák bevonása
     .increment-angle = Szöglépés:
+    .polar-angle-measurement = Poláris szög mérése:
+    .relative-to-last-segment = Az utolsó szegmenshez képest
     .indicator-fill-color = Jelölő kitöltési színe
     .indicator-transparency = Jelölő átlátszósága
     .insert-table = Táblázat beszúrása
@@ -14658,6 +14660,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
+    .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
@@ -15567,7 +15570,7 @@ xref-palette =
     .rename = Hivatkozás átnevezése
 
 property-set-command =
-    .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Adja meg a tulajdonságkészlet nevét:
     .property-name = PROPERTYSET  Adja meg a tulajdonság nevét:
     .new-value = PROPERTYSET  Adja meg az új értéket:

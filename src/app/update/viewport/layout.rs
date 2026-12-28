@@ -605,7 +605,12 @@ impl OpenCADStudio {
             return Task::none();
         };
         if grip.last_world == grip.origin_world {
-            // Nothing placed yet — the grip simply stays hot.
+            if self.grip_edit.grip_left_start && !self.tabs[i].grip_copy {
+                // Put back where it was: the edit ends and changes nothing.
+                self.cancel_active_grip_edit();
+                self.refresh_properties();
+            }
+            // Else nothing is placed yet and the grip simply stays hot.
             return Task::none();
         }
         self.grip_edit.grip_held = false;

@@ -66,7 +66,7 @@
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
 - **Palettes:** Quick Profile, Surface Explorer, the parcel layout tools and the grading tools and editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
-- **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to (#6154).
+- **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).

@@ -2474,7 +2474,7 @@ impl OpenCADStudio {
             if tab.is_start || self.is_tab_detached(tab.id) {
                 continue;
             }
-            if let Some(b) = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}")) {
+            if let Some(b) = crate::ui::wrap_bar::doc_tab_on_screen(idx) {
                 bar_top = bar_top.min(b.y);
                 bar_bottom = bar_bottom.max(b.y + b.height);
                 tabs_with_bounds.push((idx, b));

@@ -1015,6 +1015,17 @@ fn the_tab_bar_scrolls_to_the_drawing_in_front() {
         };
         assert!(!shown(false), "{label} is past the end of the bar");
         assert!(shown(true), "{label} came into view");
+        // Its place on the screen, where its list opens and a tab is dropped.
+        ui.draw(
+            &mut renderer,
+            &iced::Theme::Dark,
+            &iced_test::core::renderer::Style { text_color: iced::Color::WHITE },
+            iced_test::core::mouse::Cursor::Unavailable,
+        );
+        let tab = crate::ui::wrap_bar::doc_tab_on_screen(front).unwrap();
+        assert!(tab.x >= 0.0 && tab.x + tab.width <= VIEW_SIZE.width, "{tab:?}");
+        let slot = app.tab_bar_drop_slot_at(iced::Point::new(tab.x + 2.0, tab.center_y()));
+        assert_eq!(slot, Some(Some(front)));
     }
 }
 

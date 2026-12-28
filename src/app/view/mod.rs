@@ -6033,7 +6033,7 @@ impl OpenCADStudio {
         use crate::ui::style::kit_metrics as km;
         let layer = self.doc_tabs_ui.doc_tab_layouts.and_then(|idx| {
             let tab = self.tabs.get(idx)?;
-            let bounds = crate::ui::wrap_bar::dropdown_bounds(&format!("DOC_TAB:{idx}"))?;
+            let bounds = crate::ui::wrap_bar::doc_tab_on_screen(idx)?;
             let items = doc_tab_layout_items(tab, idx, idx == self.active_tab);
             let width = crate::ui::kit::menu::width(&items);
             let x = bounds.x.min(self.win_size.0 - width).max(0.0);
@@ -6397,6 +6397,10 @@ pub(super) fn doc_tab_bar<'a>(
                 .width(Fill)
                 .height(iced::Length::Fixed(km::TAB_H)),
             move || menu::view(doc_tab_menu_items(tabs, active_tab, above_docks)),
+        );
+        let tabs_row = crate::ui::wrap_bar::PosReport::scrolled(
+            crate::ui::wrap_bar::DOC_TABS_SCROLLED_ID,
+            tabs_row,
         );
         let strip = scrollable(tabs_row)
             .id(DOC_TABS_SCROLL_ID)

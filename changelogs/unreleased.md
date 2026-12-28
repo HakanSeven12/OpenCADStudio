@@ -22,6 +22,11 @@
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).
 
+## Options
+
+- Each card of the Options window has its own **Restore Defaults**, for its own settings only. Panels, toolbars, shortcuts and the other cards stay as they are (#6125).
+- **Settings file** on the General page: **Export…** saves your settings to a file and **Import…** loads them, with your ribbon panels, shortcuts and theme. What belongs to one computer is left out: recent files, folders, allowed servers, plugins and window places (#6126).
+
 ## Start page
 
 - The right-click menu of a recent document also has **Clear unpinned documents**, and a line sets the pinned documents apart from the others (#6121).
@@ -35,6 +40,8 @@
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
 - **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
 - **Hatch:** in a drawing in national grid coordinates that is turned, an associative hatch keeps to its area when a dimension is placed on its outline or an object along it changes. Hatch the area again if it was made before this fix (#6123).
+- **Circle grips:** at a quadrant grip Dynamic Input also shows how much the radius changes, and that box comes first: `3` makes the radius 3 larger, `-3` smaller. **Tab** goes on to the radius itself. After `D` both are of the diameter. DYNDIGRIP without 2 shows the radius alone, as before (#6129).
+- **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).
 - **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).
 - **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).

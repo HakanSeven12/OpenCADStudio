@@ -2603,22 +2603,32 @@ fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Opt
         // The corner an arc goes round and its turn there, signed as the arc.
         let corner = arc.as_ref().map(|arc| {
             let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
-            let v = ring.iter().map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius).min_by(|p, q| near(p).total_cmp(&near(q))).unwrap_or(c);
-            let start = (a[1] - v[1]).atan2(a[0] - v[0]);
-            let turn = ((b[1] - v[1]).atan2(b[0] - v[0]) - start).rem_euclid(std::f64::consts::TAU);
-            (v, start, if arc.sweep < 0.0 { turn - std::f64::consts::TAU } else { turn })
+            let v = ring.iter().map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0).min_by(|p, q| near(p).total_cmp(&near(q)));
+            let o = v.unwrap_or(c);
+            let start = (a[1] - o[1]).atan2(a[0] - o[0]);
+            let turn = ((b[1] - o[1]).atan2(b[0] - o[0]) - start).rem_euclid(std::f64::consts::TAU);
+            (o, start, if arc.sweep < 0.0 { turn - std::f64::consts::TAU } else { turn }, v.is_some())
         });
         let step = if angle > 0.0 { angle } else { TESSELLATION.1 };
-        let steps = match corner {
-            Some((.., turn)) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
-            None if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
-            None => 1.0,
+        let steps = match (&arc, corner) {
+            // An arc no corner holds (one a footprint's arc gives): as
+            // many pieces as the spacing goes into it, rounded up
+            // (measured: a half circle of radius 15, 5 at a spacing of 10
+            // and 12 at 4, whatever the angle).
+            // ponytail: the daylight across from such an arc is measured
+            // otherwise (radius 25: 10 and 24; radius 5: 5 and 12, the
+            // footprint's count times the radii's ratio rounded up?); it
+            // takes this rule until a frame pairs the two.
+            (Some(arc), Some((.., false))) if spacing > 0.0 => (arc.radius * arc.sweep.abs() / spacing).ceil().clamp(1.0, MAX_PIECES),
+            (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
+            (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
+            _ => 1.0,
         } as usize;
         points.extend((1..steps).map(|k| {
             let t = k as f64 / steps as f64;
             let z = a[2] + (b[2] - a[2]) * t;
             match (&arc, corner) {
-                (Some(arc), Some((v, start, turn))) => {
+                (Some(arc), Some((v, start, turn, _))) => {
                     // The ray from the corner meets the arc's circle.
                     let (sin, cos) = (start + turn * t).sin_cos();
                     let f = [v[0] - arc.center[0], v[1] - arc.center[1]];

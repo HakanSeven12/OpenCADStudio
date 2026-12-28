@@ -10,8 +10,9 @@
 //! `read_record()` read. Whenever a patch cannot be exact the cache is dropped
 //! and the next read fetches a fresh snapshot.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 use document::xdata::ExtendedDataRecord;
 use document::{Document, EntityType, Handle};
@@ -36,6 +37,9 @@ struct DirtySnapshot {
 pub(crate) struct SnapshotCache {
     ready: OnceCell<Document>,
     dirty: RefCell<Option<DirtySnapshot>>,
+    /// `ready` holds an empty stand-in for a drawing the host did not send
+    /// (P2-7): every read asks the host again instead of keeping it.
+    stand_in: Cell<bool>,
 }
 
 impl SnapshotCache {
@@ -43,12 +47,24 @@ impl SnapshotCache {
         Self {
             ready: OnceCell::new(),
             dirty: RefCell::new(None),
+            stand_in: Cell::new(false),
         }
     }
 
     pub(crate) fn clear(&mut self) {
         self.ready = OnceCell::new();
         *self.dirty.get_mut() = None;
+        self.stand_in.set(false);
+    }
+
+    /// Drop a stand-in: nothing of the drawing is in it to keep current.
+    /// `true` when there was one.
+    fn drop_stand_in(&mut self) -> bool {
+        let dropped = self.stand_in.get();
+        if dropped {
+            self.clear();
+        }
+        dropped
     }
 
     pub(crate) fn is_populated(&self) -> bool {
@@ -71,7 +87,7 @@ impl SnapshotCache {
     /// Queue `handles` to be refreshed via `GetEntitiesBatch` on the next
     /// snapshot read. No-op when the cache is empty.
     pub(crate) fn queue_refresh(&mut self, handles: &[Handle]) {
-        if handles.is_empty() {
+        if handles.is_empty() || self.drop_stand_in() {
             return;
         }
         if self.dirty.get_mut().is_none() {
@@ -99,7 +115,7 @@ impl SnapshotCache {
     /// drains the pending refresh set completely, promotes the snapshot back
     /// to `ready`.
     pub(crate) fn apply_removed(&mut self, handles: &[Handle]) {
-        if handles.is_empty() {
+        if handles.is_empty() || self.drop_stand_in() {
             return;
         }
         if let Some(doc) = self.ready.get_mut() {
@@ -128,6 +144,9 @@ impl SnapshotCache {
         app_name: &str,
         record: Option<ExtendedDataRecord>,
     ) {
+        if self.drop_stand_in() {
+            return;
+        }
         if let Some(doc) = self.ready.get_mut() {
             if !mirror_record(doc, handle, app_name, record) {
                 self.clear();
@@ -172,27 +191,66 @@ impl SnapshotCache {
         }
     }
 
+    /// The host's drawing, when it is cached. Never a stand-in.
     pub(crate) fn ready_get(&self) -> Option<&Document> {
-        self.ready.get()
+        self.ready.get().filter(|_| !self.stand_in.get())
     }
 
-    pub(crate) fn ready_get_mut(&mut self) -> Option<&mut Document> {
-        self.ready.get_mut()
-    }
-
+    #[cfg(test)]
     pub(crate) fn set_ready(&self, doc: Document) -> Result<(), Document> {
         self.ready.set(doc)
     }
 
-    pub(crate) fn replace_ready(&mut self, doc: Document) -> bool {
-        *self.dirty.get_mut() = None;
-        let replaced = self.ready.take().is_some();
-        let _ = self.ready.set(doc);
-        replaced
+    /// The cached drawing, or what `fetch` answers. A failed fetch is not
+    /// kept: this read gets an empty drawing and the next one asks again.
+    pub(crate) fn read(&self, fetch: impl FnOnce() -> Result<Document, String>) -> &Document {
+        static EMPTY: OnceLock<Document> = OnceLock::new();
+        if let Some(doc) = self.ready_get() {
+            return doc;
+        }
+        match fetch() {
+            // A stand-in may be borrowed here, so only `store` replaces it.
+            Ok(doc) => {
+                if self.ready.set(doc).is_err() {
+                    eprintln!(
+                        "[plugin] the drawing arrived after a failed fetch; it replaces the \
+                         empty one on the next document_mut() or edit"
+                    );
+                }
+            }
+            Err(e) => eprintln!("[plugin] {e}; the next document() call asks again"),
+        }
+        self.ready
+            .get()
+            .unwrap_or_else(|| EMPTY.get_or_init(Document::default))
     }
 
-    pub(crate) fn get_or_init_ready(&self, f: impl FnOnce() -> Document) -> &Document {
-        self.ready.get_or_init(f)
+    /// The drawing to change, from `fetched` when the cache holds none. After
+    /// a failed fetch it is an empty stand-in, replaced by the next one that
+    /// succeeds.
+    pub(crate) fn store(&mut self, fetched: Result<Document, String>) {
+        match fetched {
+            Ok(doc) => {
+                if self.drop_stand_in() {
+                    eprintln!(
+                        "[plugin] the drawing arrived after a failed fetch; changes made to \
+                         the empty one are dropped"
+                    );
+                }
+                self.clear();
+                let _ = self.ready.set(doc);
+            }
+            Err(e) => {
+                eprintln!("[plugin] {e}; the next document() or document_mut() call asks again");
+                self.ready.get_or_init(Document::default);
+                self.stand_in.set(true);
+            }
+        }
+    }
+
+    /// The cached drawing to change, a stand-in included.
+    pub(crate) fn ready_get_mut(&mut self) -> Option<&mut Document> {
+        self.ready.get_mut()
     }
 }
 
@@ -473,5 +531,31 @@ mod tests {
         cache.flush_dirty_with(|_| None);
         assert!(!cache.is_populated());
         assert!(cache.ready_get().is_none());
+    }
+
+    #[test]
+    fn a_failed_fetch_is_asked_again_and_never_kept() {
+        let (doc, handle) = doc_with_point();
+        let mut cache = SnapshotCache::new();
+        let failed = || Err("no answer".to_string());
+
+        // Read: the empty drawing is not cached.
+        assert!(cache.read(failed).get_entity(handle).is_none());
+        assert!(!cache.is_populated());
+        assert!(cache.read(|| Ok(doc.clone())).get_entity(handle).is_some());
+
+        // Change: the stand-in is there to write to, but is not the drawing.
+        cache.clear();
+        cache.store(failed());
+        assert!(cache.ready_get_mut().is_some());
+        assert!(cache.ready_get().is_none());
+        cache.store(Ok(doc.clone()));
+        assert!(cache.ready_get().unwrap().get_entity(handle).is_some());
+
+        // An edit the host took drops a stand-in instead of patching it.
+        cache.clear();
+        cache.store(failed());
+        cache.queue_refresh(&[handle]);
+        assert!(!cache.is_populated());
     }
 }

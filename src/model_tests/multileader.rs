@@ -842,6 +842,8 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     ml.block_content_handle = Some(record.handle);
     doc.block_records.add(record).unwrap();
     ml.context.has_block_contents = true;
+    ml.context.block_content_handle = ml.block_content_handle;
+    ml.context.block_connection_type = ml.block_connection_type;
     let root = ml.context.add_leader_root();
     root.connection_point = Vector3::new(60.0, 5.0, 0.0);
     root.direction = Vector3::new(1.0, 0.0, 0.0);
@@ -866,8 +868,10 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     // place of the block then tells the side: its end at 60 again.
     ml.context.leader_roots[0].direction.x = -1.0;
     ml.context.block_content_location = Vector3::new(152.0, 5.0, 0.0);
+    ml.context.content_base_point = Vector3::new(60.0, 5.0, 0.0);
     assert!(near(drawn(&ml), (-46.0, 60.0, 152.0)), "{:?}", drawn(&ml));
     ml.context.block_content_location = Vector3::ZERO;
+    ml.context.content_base_point = Vector3::ZERO;
     ml.context.leader_roots[0].direction.x = 1.0;
 
     // SCALE takes the block along.

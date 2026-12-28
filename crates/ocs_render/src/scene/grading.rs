@@ -1717,7 +1717,7 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let Some(boundary) = region_round(&lines, pick) else {
         // ponytail: an area an arc bounds is not filled yet (the lines take
         // arcs as chords); said rather than ending without a word.
-        if in_arc_face(document, pick) {
+        if in_arc_face(document, group, pick) {
             return Err("The area has an arc edge: an infill cannot fill it yet.".into());
         }
         return Ok(None);
@@ -1760,23 +1760,51 @@ fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>>
 /// The straight segments of the site that holds `group`'s record gradings
 /// (none when it holds none).
 /// ponytail: arcs are taken as their chords.
-/// Whether `pick` lies in a graph face whose own grading (the record each
-/// face of a site keeps) bounds it with an arc.
-fn in_arc_face(document: &Document, pick: [f64; 2]) -> bool {
-    document.entities().filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")).any(|e| {
-        let Some(rings) = c3d::create::grading_face_rings(document, e.common().handle) else { return false };
-        rings.iter().any(|r| r.iter().any(|(_, bulge)| *bulge != 0.0))
-            && rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), pick)).count() % 2 == 1
+/// Whether `pick` lies in a graph face of `group`'s site that an arc
+/// bounds (the face's sides, arcs cut in short chords, crossed an odd
+/// number of times by a ray from it).
+fn in_arc_face(document: &Document, group: Handle, pick: [f64; 2]) -> bool {
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return false };
+    let Some(t) = o.topology() else { return false };
+    // Every side: its points (an arc's in chords), its faces, whether an arc.
+    let mut sides: Vec<(Vec<Vector3>, (i32, i32), bool)> = Vec::new();
+    for (k, edge) in t.edges.iter().enumerate() {
+        let closed = t.edge_flags.get(k).is_some_and(|f| f & 1 != 0) && edge.len() > 2;
+        let wrap = closed.then(|| (edge[edge.len() - 1], edge[0]));
+        let pairs = edge.windows(2).map(|w| (w[0], w[1])).chain(wrap);
+        for (a, b) in pairs {
+            let ring = [([a.point.x, a.point.y, a.z], a.bulge), ([b.point.x, b.point.y, b.z], 0.0)];
+            sides.push((ring_points(&ring, 0.0, None), a.faces, a.bulge != 0.0));
+        }
+    }
+    let mut arc_faces: Vec<i32> = sides.iter().filter(|s| s.2).flat_map(|s| [s.1 .0, s.1 .1]).filter(|f| *f > 1).collect();
+    arc_faces.sort_unstable();
+    arc_faces.dedup();
+    arc_faces.into_iter().any(|f| {
+        let crossings: usize = sides
+            .iter()
+            .filter(|s| s.1 .0 == f || s.1 .1 == f)
+            .flat_map(|s| s.0.windows(2))
+            .filter(|w| (w[0].y > pick[1]) != (w[1].y > pick[1]) && pick[0] < w[0].x + (pick[1] - w[0].y) / (w[1].y - w[0].y) * (w[1].x - w[0].x))
+            .count();
+        crossings % 2 == 1
     })
 }
 
+/// The site container of `group`'s gradings.
+fn group_site(document: &Document, group: Handle) -> Option<Handle> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
+    document
+        .objects
+        .iter()
+        .filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE"))
+        .find(|(h, _)| c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value())))
+        .map(|(h, _)| *h)
+}
+
 fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
-    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
-    let site = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find(|(h, _)| {
-        c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value()))
-    });
-    let Some((_, document::objects::ObjectType::Civil(o))) = site else { return Vec::new() };
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return Vec::new() };
     let Some(topology) = o.topology() else { return Vec::new() };
     let point = |v: &c3d::TopologyVertex| Vector3::new(v.point.x, v.point.y, v.z);
     topology.edges.iter().flat_map(|e| e.windows(2).map(|w| vec![point(&w[0]), point(&w[1])]).collect::<Vec<_>>()).collect()

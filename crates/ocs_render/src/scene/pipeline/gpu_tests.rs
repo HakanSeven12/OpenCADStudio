@@ -1347,6 +1347,27 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     pipeline.wire_handle_index = std::sync::Arc::new(index);
 
     let wires = vec![circle_wire];
+    // SELECTIONEFFECT toggles glow in the composite, not the tint in the mask.
+    for glow in [true, false] {
+        pipeline.upload_halo(&queue, 1.0, 0.0, 0.0, glow, None);
+        pipeline.upload_selected_wires(
+            &device,
+            &queue,
+            &wires,
+            &selected_handles,
+            &hover_handles,
+            &[],
+            &depth,
+            Some([0.0, 1.0, 1.0, 1.0]),
+            None,
+        );
+
+        assert_eq!(pipeline.gpu_selected_circles.len(), 1);
+        assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
+        assert!(pipeline.gpu_selected_wires.is_empty());
+    }
+
+    // Removing the tint clears the selection mask. Hover remains independent.
     pipeline.upload_selected_wires(
         &device,
         &queue,
@@ -1355,28 +1376,10 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         &hover_handles,
         &[],
         &depth,
-        Some([0.0, 1.0, 1.0, 1.0]),
-        None,
-    );
-
-    assert_eq!(pipeline.gpu_selected_circles.len(), 1);
-    assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
-    assert!(pipeline.gpu_selected_wires.is_empty());
-
-    // Verify classic highlight mode (SELECTIONEFFECT 0 / selected_tint: None)
-    pipeline.upload_selected_wires(
-        &device,
-        &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
         None,
         None,
     );
-    assert_eq!(pipeline.gpu_selected_circles.len(), 1);
-    assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
+    assert!(pipeline.gpu_selected_circles.is_empty());
 
     // Verify hover highlight
     let mut circle_hover = rustc_hash::FxHashSet::default();
@@ -1700,7 +1703,27 @@ fn selected_ellipse_overlay() {
     pipeline.wire_handle_index = std::sync::Arc::new(index);
 
     let wires = vec![ellipse_wire];
-    // Standard tint
+    // SELECTIONEFFECT toggles glow in the composite, not the tint in the mask.
+    for glow in [true, false] {
+        pipeline.upload_halo(&queue, 1.0, 0.0, 0.0, glow, None);
+        pipeline.upload_selected_wires(
+            &device,
+            &queue,
+            &wires,
+            &selected_handles,
+            &hover_handles,
+            &[],
+            &depth,
+            Some([0.0, 1.0, 1.0, 1.0]),
+            None,
+        );
+
+        assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
+        assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
+        assert!(pipeline.gpu_selected_wires.is_empty());
+    }
+
+    // Removing the tint clears the selection mask. Hover remains independent.
     pipeline.upload_selected_wires(
         &device,
         &queue,
@@ -1709,28 +1732,10 @@ fn selected_ellipse_overlay() {
         &hover_handles,
         &[],
         &depth,
-        Some([0.0, 1.0, 1.0, 1.0]),
-        None,
-    );
-
-    assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
-    assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
-    assert!(pipeline.gpu_selected_wires.is_empty());
-
-    // Classic highlight mode (SELECTIONEFFECT 0 / selected_tint: None)
-    pipeline.upload_selected_wires(
-        &device,
-        &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
         None,
         None,
     );
-    assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
-    assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
+    assert!(pipeline.gpu_selected_ellipses.is_empty());
 
     // Hover highlight
     let mut ellipse_hover = rustc_hash::FxHashSet::default();

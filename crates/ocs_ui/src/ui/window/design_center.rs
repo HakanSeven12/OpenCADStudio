@@ -35,7 +35,17 @@ pub enum DesignCenterMsg {
     Remove(std::path::PathBuf),
     /// Take every drawing read from disk off the list.
     RemoveAll,
+    /// Give a drawing read from disk another place among these.
+    Move(std::path::PathBuf, Move),
     Add,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    Top,
+    Up,
+    Down,
+    Bottom,
 }
 
 /// A drawing the content comes from.
@@ -130,11 +140,18 @@ fn list<'a>(rows: iced::widget::scrollable::Scrollable<'a, Message>) -> Element<
 fn file_menu(path: &std::path::Path) -> Element<'static, Message> {
     use crate::ui::kit::menu::Item;
     let item = |label: String, msg| Item::new(label, Message::DesignCenter(msg));
+    let to = |label: String, to| item(label, DesignCenterMsg::Move(path.to_path_buf(), to));
+    let open = crate::ui::messages::FileOpenMsg::OpenRecent(path.to_path_buf());
     crate::ui::kit::menu::view(vec![
         item(
             crate::tr!("design-center", "reload"),
             DesignCenterMsg::Picked(Ok(path.to_path_buf())),
         ),
+        Item::Separator,
+        to(crate::tr!("design-center", "move-top"), Move::Top),
+        to(crate::t!("Move Up").into_owned(), Move::Up),
+        to(crate::t!("Move Down").into_owned(), Move::Down),
+        to(crate::tr!("design-center", "move-bottom"), Move::Bottom),
         Item::Separator,
         item(
             crate::tr!("design-center", "remove"),
@@ -144,6 +161,8 @@ fn file_menu(path: &std::path::Path) -> Element<'static, Message> {
             crate::tr!("design-center", "remove-all"),
             DesignCenterMsg::RemoveAll,
         ),
+        Item::Separator,
+        Item::new(crate::t!("Open File"), Message::FileOpen(open)),
     ])
 }
 
@@ -249,4 +268,80 @@ pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Eleme
         .padding(8)
         .height(Fill);
     crate::ui::kit::palette(title_bar, body, width)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a right click on the drawing `row` and a click on `entry` of its
+    /// menu send. `None` when no menu with this entry opens.
+    fn menu_click(row: &str, entry: &str) -> Option<Vec<Message>> {
+        let doc = || Box::new(document::Document::default());
+        let state = State {
+            sources: vec![
+                ("open.dwg".into(), Source::Tab(7)),
+                ("a.dwg".into(), Source::File("/x/a.dwg".into(), doc())),
+                ("b.dwg".into(), Source::File("/x/b.dwg".into(), doc())),
+            ],
+            source: 0,
+            kind: 0,
+            items: Vec::new(),
+            picked: Default::default(),
+            pending_load: 0,
+            source_keys: Default::default(),
+            kind_keys: Default::default(),
+        };
+        let chrome = crate::ui::dock::Chrome {
+            auto_collapse: false,
+            floating: false,
+            title_hovered: false,
+        };
+        let mut ui = iced_test::simulator(view(&state, 300.0, chrome));
+        let place = ui.find(row).expect("the row").visible_bounds().expect("in view");
+        ui.point_at(place.center());
+        ui.simulate([iced_core::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        ))]);
+        ui.click(entry).ok()?;
+        Some(ui.into_messages().collect())
+    }
+
+    #[test]
+    fn a_drawing_read_from_disk_has_a_menu_and_an_open_one_has_none() {
+        let sent = |label: &str| {
+            let messages = menu_click("b.dwg", label).expect("the menu");
+            messages.into_iter().find_map(|message| match message {
+                Message::DesignCenter(msg) => Some(msg),
+                _ => None,
+            })
+        };
+        let b = std::path::Path::new("/x/b.dwg");
+        let (reload, remove, all) = (
+            crate::tr!("design-center", "reload"),
+            crate::tr!("design-center", "remove"),
+            crate::tr!("design-center", "remove-all"),
+        );
+        assert!(matches!(sent(&reload), Some(DesignCenterMsg::Picked(Ok(path))) if path == b));
+        assert!(matches!(sent(&remove), Some(DesignCenterMsg::Remove(path)) if path == b));
+        assert!(matches!(sent(&all), Some(DesignCenterMsg::RemoveAll)));
+        for (label, to) in [
+            (crate::tr!("design-center", "move-top"), Move::Top),
+            (crate::t!("Move Up").into_owned(), Move::Up),
+            (crate::t!("Move Down").into_owned(), Move::Down),
+            (crate::tr!("design-center", "move-bottom"), Move::Bottom),
+        ] {
+            let moved = sent(&label);
+            assert!(
+                matches!(&moved, Some(DesignCenterMsg::Move(path, at)) if path == b && *at == to),
+                "{label}"
+            );
+        }
+        let open = menu_click("b.dwg", &crate::t!("Open File")).expect("the menu");
+        assert!(open.iter().any(|message| matches!(
+            message,
+            Message::FileOpen(crate::ui::messages::FileOpenMsg::OpenRecent(path)) if path == b
+        )));
+        assert!(menu_click("open.dwg", &remove).is_none());
+    }
 }

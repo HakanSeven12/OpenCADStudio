@@ -372,6 +372,10 @@ impl OpenCADStudio {
         if self.active_modal == Some(IfcPlan) {
             self.dialogs.import_dialogs.ifc_plan = None;
         }
+        // The window keeps the cloud it read for the attach.
+        if self.active_modal == Some(PointCloudAttach) {
+            self.point_ui.point_cloud_attach = None;
+        }
         // The floating FILTER, Quick Select and Import layers windows close
         // with their drawing (their ✕ and Esc go through their own Cancel).
         if self.active_modal == Some(MultiPlot) {

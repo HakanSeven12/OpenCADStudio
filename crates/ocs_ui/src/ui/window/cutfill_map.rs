@@ -378,7 +378,7 @@ fn msg(m: CutFillMsg) -> Message {
     Message::CutFillMap(m)
 }
 
-fn scheme_name(scheme: Scheme) -> std::borrow::Cow<'static, str> {
+pub(super) fn scheme_name(scheme: Scheme) -> std::borrow::Cow<'static, str> {
     match scheme {
         Scheme::RedBlue => t!("Red and blue"),
         Scheme::MountainDepth => t!("Mountain and depth"),

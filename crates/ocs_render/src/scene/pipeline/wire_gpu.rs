@@ -1473,6 +1473,8 @@ impl PreviousOverlay {
 pub(in crate::scene) struct OverlayBlocks {
     source: Option<(u64, u64)>,
     rebuilding: bool,
+    /// Windowed layout blocks used to draw from the resident block arenas.
+    pub(in crate::scene) use_lod: bool,
     current: rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>,
     next: rustc_hash::FxHashMap<BlockGeometryKey, OverlayDraw>,
 }
@@ -1705,9 +1707,11 @@ impl BlockWireGpu {
         block_mark("grouped");
 
         let mut arena = BlockArenaBuilder::new(device, mode);
-        // Only a build that keeps its records (the resident blocks) keeps
-        // them for its levels of detail as well, in storage mode.
-        arena.lod = cache.is_some() && mode.uses_storage() && super::wire_lod::enabled();
+        // A windowed paper viewport also keeps its block records. Use the
+        // same levels as its full upload, with the same mode and switch.
+        arena.lod = (cache.is_some() || overlay.as_ref().is_some_and(|window| window.use_lod))
+            && mode.uses_storage()
+            && super::wire_lod::enabled();
         let mut live_keys: rustc_hash::FxHashSet<BlockGeometryKey> =
             rustc_hash::FxHashSet::default();
         // Records emitted this call, so a cache that is earning its keep is
@@ -3264,13 +3268,20 @@ mod block_draw_tests {
         use super::{BlockWireGpu, BlockWireTarget, OverlayBlocks, WirePipelineMode};
         use std::sync::Arc;
         let (device, queue) = super::super::gpu_tests::test_device();
-        for mode in [WirePipelineMode::Packed, WirePipelineMode::IndexedStorage] {
+        for (mode, use_lod) in [
+            (WirePipelineMode::Packed, false),
+            (WirePipelineMode::IndexedStorage, false),
+            (WirePipelineMode::IndexedStorage, true),
+        ] {
             let layout = super::block_const_bind_group_layout(&device, mode.uses_storage());
             let target = BlockWireTarget { const_bgl: &layout, mode };
             let a = overlay_line(1, 2);
             let b = overlay_line(2, 2 * OverlayBlocks::MIN_SEGMENTS + 1);
             let c = overlay_line(3, 3);
-            let mut slot = OverlayBlocks::default();
+            let mut slot = OverlayBlocks {
+                use_lod,
+                ..Default::default()
+            };
             let mut previous = super::PreviousOverlay::default();
             let mut upload = |source, refs: &[BlockRef<'_>], depth| {
                 let mut depths = crate::scene::slot_table::DrawDepthMap::default();

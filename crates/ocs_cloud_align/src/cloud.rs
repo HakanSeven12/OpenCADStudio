@@ -274,19 +274,29 @@ impl KdTree {
         } else {
             f64::INFINITY
         };
+        self.nearest_but(p, limit, u32::MAX)
+    }
+
+    /// The closest other point to point `i` within the given distance, and how
+    /// far it is.
+    pub fn nearest_other(&self, i: u32, max_dist: f64) -> Option<(u32, f64)> {
+        self.nearest_but(self.points[i as usize], max_dist, i)
+    }
+
+    fn nearest_but(&self, p: Vec3, limit: f64, but: u32) -> Option<(u32, f64)> {
         let mut best: Option<(f64, u32)> = None;
         let mut best_d2 = limit * limit;
-        self.search(0, p, &mut best, &mut best_d2);
+        self.search(0, p, but, &mut best, &mut best_d2);
         best.map(|(d2, i)| (i, d2.sqrt()))
     }
 
-    fn search(&self, node_id: i32, p: Vec3, best: &mut Option<(f64, u32)>, best_d2: &mut f64) {
+    fn search(&self, node_id: i32, p: Vec3, but: u32, best: &mut Option<(f64, u32)>, best_d2: &mut f64) {
         let node = &self.nodes[node_id as usize];
         if node.left < 0 {
             for i in node.start..(node.start + node.count) {
                 let idx = self.order[i as usize];
                 let d2 = (self.points[idx as usize] - p).norm2();
-                if d2 <= *best_d2 {
+                if d2 <= *best_d2 && idx != but {
                     *best_d2 = d2;
                     *best = Some((d2, idx));
                 }
@@ -295,9 +305,9 @@ impl KdTree {
         }
         let d = p.component(node.axis) - node.split;
         let (near, far) = if d <= 0.0 { (node.left, node.right) } else { (node.right, node.left) };
-        self.search(near, p, best, best_d2);
+        self.search(near, p, but, best, best_d2);
         if d * d <= *best_d2 {
-            self.search(far, p, best, best_d2);
+            self.search(far, p, but, best, best_d2);
         }
     }
 
@@ -310,6 +320,12 @@ impl KdTree {
         let r2 = radius * radius;
         self.collect(0, p, r2, &mut out);
         out
+    }
+
+    /// How far the points `near` spread, as variances along their own three
+    /// axes: the smallest first, which is across a flat patch.
+    pub fn spreads(&self, near: &[(u32, f64)]) -> [f64; 3] {
+        sym3_eigen(&covariance(&self.points, near, mean_of(&self.points, near))).0.map(f64::abs)
     }
 
     fn collect(&self, node_id: i32, p: Vec3, r2: f64, out: &mut Vec<(u32, f64)>) {

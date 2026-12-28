@@ -183,8 +183,8 @@ impl OpenCADStudio {
             .chain(Task::done(Message::Script(ScriptMsg::Pump)))
     }
 
-    /// An open, a save or a plugin command running beside the window is not
-    /// done yet.
+    /// An open, a save, a plugin command or a typed comparison of a point cloud
+    /// running beside the window is not done yet.
     pub(in crate::app) fn script_busy(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         let saving =
@@ -195,6 +195,7 @@ impl OpenCADStudio {
             || !self.pending.pending_opens.is_empty()
             || self.file_jobs.pending_image_reads > 0
             || saving
+            || self.cloud_compare_busy()
             || self.plugin_running()
     }
 

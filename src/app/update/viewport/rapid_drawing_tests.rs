@@ -1339,6 +1339,67 @@ fn dynamic_input_guide_anchor_follows_a_wheel_zoom() {
     );
 }
 
+/// A click on a grip starts the guide at that line's other end and the length
+/// change at 0 before the mouse moves: neither the last command's guide nor
+/// the one of the grip clicked before stays on screen.
+#[test]
+fn a_clicked_grip_starts_its_own_guide_before_the_mouse_moves() {
+    use document::EntityType;
+    let mut app = drawing_app("LINE");
+    app.prefs.dyn_input = true;
+    let i = app.active_tab;
+    let ends = [
+        (glam::DVec3::new(-40.0, -30.0, 0.0), glam::DVec3::new(-20.0, 25.0, 0.0)),
+        (glam::DVec3::new(10.0, -28.0, 0.0), glam::DVec3::new(30.0, 22.0, 0.0)),
+    ];
+    for (n, (start, end)) in ends.into_iter().enumerate() {
+        if n > 0 {
+            let _ = app.run_command_line("LINE");
+        }
+        for point in [start, end] {
+            let at = screen(&app, point);
+            move_to(&mut app, at);
+            click(&mut app, point);
+        }
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        assert!(app.tabs[i].active_cmd.is_none());
+    }
+    let lines: Vec<_> = app.tabs[i]
+        .scene
+        .session
+        .document
+        .entities()
+        .filter(|entity| matches!(entity, EntityType::Line(_)))
+        .map(|entity| entity.common().handle)
+        .collect();
+    assert_eq!(lines.len(), 2);
+    for (handle, (start, end)) in lines.into_iter().zip(ends) {
+        app.tabs[i].scene.select_entity(handle, true);
+        app.refresh_selected_grips();
+        // Two pixels beside the grip, as a hand does.
+        let grip = screen(&app, end);
+        let press = Point::new(grip.x + 2.0, grip.y + 1.0);
+        move_to(&mut app, press);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(press)));
+        let hot = app.tabs[i].active_grip.as_ref().expect("a hot grip");
+        assert_eq!(hot.handle, handle);
+        let guide = app.tabs[i].last_point_screen.expect("a guide");
+        let other_end = screen(&app, start);
+        assert!(
+            (guide.x - other_end.x).abs() < 0.01 && (guide.y - other_end.y).abs() < 0.01,
+            "the guide starts at {guide:?}, not at the line's other end {other_end:?}"
+        );
+        let cursor = app.tabs[i].last_cursor_world;
+        // The ends were clicked on screen: exact to a pixel fraction only, while
+        // the press is two whole pixels beside the grip.
+        assert!(cursor.distance(end) < 1e-4, "the values start at {cursor:?}");
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        assert!(app.tabs[i].active_grip.is_none());
+    }
+}
+
 fn rubber_band_drawn(app: &OpenCADStudio) -> bool {
     let (segment, wires) = app.tabs[app.active_tab].scene.shown_rubber_band();
     segment.is_some() || !wires.is_empty()

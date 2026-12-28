@@ -1284,8 +1284,15 @@ fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64
 /// The marker point `link` kept, while `daylight` is the one it stood for.
 fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
     let (at, day) = link.anchor.as_ref()?;
-    // A record made elsewhere solves its daylight to a few millionths.
-    let same = day.len() == daylight.len() && day.iter().zip(daylight).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3));
+    // A record made elsewhere solves its daylight to a few millionths, and
+    // a closed one may give its start again at its end.
+    let near = |p: &[f64; 3], q: &[f64; 3]| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3);
+    let open = |d: &[[f64; 3]]| match d {
+        [first, .., last] if near(first, last) => d.len() - 1,
+        _ => d.len(),
+    };
+    let (n, m) = (open(day), open(daylight));
+    let same = n == m && day[..n].iter().zip(&daylight[..m]).all(|(p, q)| near(p, q));
     same.then_some(*at)
 }
 

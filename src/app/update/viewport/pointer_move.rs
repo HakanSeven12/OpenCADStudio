@@ -3232,6 +3232,7 @@ impl OpenCADStudio {
                         base,
                         effective,
                         self.prefs.polar_increment_deg,
+                        self.polar_start(i).unwrap_or(0.0),
                         &self.tabs[i].ucs_xform(),
                     )
                 }) {

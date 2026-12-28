@@ -62,6 +62,8 @@ pub struct DraftingSettingsState {
     pub polar_on: bool,
     pub ortho_on: bool,
     pub polar_increment_deg: f32,
+    /// Polar angles count from the last segment (POLARMODE 1).
+    pub polar_relative: bool,
     // Object Snap
     pub osnap_on: bool,
     pub osnap_aperture_input: String,
@@ -105,6 +107,7 @@ impl DraftingSettingsState {
             || self.polar_on != saved.polar_on
             || self.ortho_on != saved.ortho_on
             || (self.polar_increment_deg - saved.polar_increment_deg).abs() > 0.001
+            || self.polar_relative != saved.polar_relative
             || self.osnap_on != saved.osnap_on
             || self.osnap_aperture_input != saved.osnap_aperture_input
             || self.otrack_on != saved.otrack_on
@@ -438,6 +441,17 @@ pub fn view_window<'a>(
                 ]
                 .spacing(8)
                 .align_y(iced::Center),
+                text(crate::t!("Polar angle measurement:")).size(11),
+                toggle(
+                    !state.polar_relative,
+                    crate::t!("Absolute"),
+                    Message::Drafting(DraftingMsg::SettingsPolarRelative(false)),
+                ),
+                toggle(
+                    state.polar_relative,
+                    crate::t!("Relative to last segment"),
+                    Message::Drafting(DraftingMsg::SettingsPolarRelative(true)),
+                ),
                 text(crate::t!(
                     "Polar Tracking guides cursor movement along specified angles. Ortho mode constrains movement to orthogonal axes."
                 ))
@@ -877,6 +891,8 @@ pub enum DraftingMsg {
     SettingsSetIsoPlane(crate::ui::prefs::IsoPlane),
     SettingsResetRotation,
     SettingsTogglePolar,
+    /// Polar angles count from the last segment (true) or the UCS X axis.
+    SettingsPolarRelative(bool),
     SettingsToggleOrtho,
     SettingsToggleOsnap,
     SettingsOsnapApertureChanged(String),
@@ -938,6 +954,7 @@ impl DraftingSettingsState {
             | DraftingMsg::SettingsSetIsoPlane(..)
             | DraftingMsg::SettingsResetRotation
             | DraftingMsg::SettingsTogglePolar
+            | DraftingMsg::SettingsPolarRelative(..)
             | DraftingMsg::SettingsToggleOrtho
             | DraftingMsg::SettingsOsnapApertureChanged(..)
             | DraftingMsg::SettingsToggleOsnap
@@ -1015,6 +1032,9 @@ impl DraftingSettingsState {
             }
             DraftingMsg::SettingsTogglePolar => {
             self.polar_on = !self.polar_on;
+            }
+            DraftingMsg::SettingsPolarRelative(relative) => {
+            self.polar_relative = relative;
             }
             DraftingMsg::SettingsToggleOrtho => {
             self.ortho_on = !self.ortho_on;

@@ -304,7 +304,7 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
         S::InsertionScale => reset!(settings: insunits_def_source, insunits_def_target),
         S::Hatch => reset!(settings: hatch_associative),
         S::Drafting => {
-            reset!(settings: snap_angle_deg, polar_increment_deg, autosnap_magnet);
+            reset!(settings: snap_angle_deg, polar_increment_deg, polar_relative, autosnap_magnet);
             reset!(model_space: snap_marker_size)
         }
         S::DisplayTools => reset!(settings: show_viewcube, show_ucs_icon, ucs_icon_at_origin),

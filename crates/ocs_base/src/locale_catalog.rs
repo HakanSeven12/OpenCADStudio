@@ -9377,6 +9377,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Include current drawing" => Some(("common", "include-current-drawing")),
         "Include subfolders" => Some(("common", "include-subfolders")),
         "Increment angle:" => Some(("common", "increment-angle")),
+        "Polar angle measurement:" => Some(("common", "polar-angle-measurement")),
+        "Relative to last segment" => Some(("common", "relative-to-last-segment")),
         "Indicator Fill Color" => Some(("common", "indicator-fill-color")),
         "Indicator Transparency" => Some(("common", "indicator-transparency")),
         "Insert Table" => Some(("common", "insert-table")),

@@ -320,6 +320,9 @@ pub struct UserSettings {
     pub dyn_prompt: bool,
     pub polar: bool,
     pub polar_increment_deg: f32,
+    /// Polar angles are measured from the last segment drawn, not from the
+    /// UCS X axis (POLARMODE 1).
+    pub polar_relative: bool,
     pub zoom_wheel_reversed: bool,
     /// Drawings open with the 2D lock (PLANLOCK) on: the model view stays on
     /// the drafting plane. Each drawing then has its own state.
@@ -1138,6 +1141,7 @@ impl Default for UserSettings {
             dyn_prompt: true,
             polar: false,
             polar_increment_deg: 45.0,
+            polar_relative: false,
             zoom_wheel_reversed: false,
             plan_lock: false,
             mbutton_pan: true,

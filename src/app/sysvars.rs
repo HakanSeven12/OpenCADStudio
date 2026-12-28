@@ -2305,6 +2305,7 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
             "SNAPTYPE",
             "SNAPISOPAIR",
             "POLARANG",
+            "POLARMODE",
             "FACETRES",
         ],
         run: setvar_view_grid,
@@ -4575,7 +4576,7 @@ fn setvar_of_command(
 
 /// The view, grid, snap and tracking variables kept by the application:
 /// PERSPECTIVE, GRIDMODE, GRIDUNIT, QPMODE, QPLOCATION (#1524, #1618),
-/// SNAPMODE, SNAPUNIT, SNAPTYPE, SNAPISOPAIR, POLARANG and FACETRES (#5849).
+/// SNAPMODE, SNAPUNIT, SNAPTYPE, SNAPISOPAIR, POLARANG, POLARMODE and FACETRES (#5849).
 fn setvar_view_grid(
     app: &mut OpenCADStudio,
     i: usize,
@@ -4594,7 +4595,7 @@ fn setvar_view_grid(
         "GRIDMODE" => (app.panels_shown.show_grid as i32).to_string(),
         "QPMODE" => (app.prefs.quick_properties as i32).to_string(),
         "QPLOCATION" => (app.prefs.quick_properties_float as i32).to_string(),
-        "SNAPMODE" | "SNAPTYPE" | "SNAPISOPAIR" | "POLARANG" | "FACETRES" => {
+        "SNAPMODE" | "SNAPTYPE" | "SNAPISOPAIR" | "POLARANG" | "POLARMODE" | "FACETRES" => {
             app.setting_text(i, &name).unwrap_or_default()
         }
         // A prompt default, so the prompt helper: every place, and the
@@ -4646,6 +4647,10 @@ fn setvar_view_grid(
             if (value == "1") != app.prefs.isometric_drafting {
                 return Some(app.update(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
             }
+        }
+        ("POLARMODE", "0" | "1") => {
+            app.prefs.polar_relative = value == "1";
+            app.persist_settings_if_changed();
         }
         // The pair alone: SNAPTYPE turns isometric drafting on.
         ("SNAPISOPAIR", _) => {

@@ -1398,6 +1398,10 @@ impl CadCommand for PlineCommand {
 }
 
 impl crate::command::PointStepDetails for PlineCommand {
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        let tangent = self.last_tangent?.as_dvec2();
+        self.plane.vector_to_world(tangent.extend(0.0)).try_normalize()
+    }
     /// Each prompt's own refusal (measured): the next point and arc endpoint
     /// ask for a 2D point or keyword, the arc's center and second point for a
     /// 2D point, its angle and tangent direction for an angle, its radius for

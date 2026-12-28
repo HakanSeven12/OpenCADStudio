@@ -57,9 +57,14 @@
 
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
 
+## Polar tracking
+
+- Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
+
 ## Fixes
 
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
+- **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
 - **Annotative blocks:** the text in a tag changes its size with the frame around it when the annotation scale changes. A scale added to a block gives it, and its text, the size for that scale; the block kept the size it had (#4367).

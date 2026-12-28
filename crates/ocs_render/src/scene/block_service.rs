@@ -317,7 +317,16 @@ fn extension_dictionary(
 /// caller's loop (a removed definition frees whatever only its members
 /// referenced), so this is one evaluation of the fixed point.
 pub fn purge_candidates(document: &Document, open_edits: &[Handle]) -> Vec<String> {
-    let (handles, names) = referenced_blocks(document);
+    let refs = referenced_blocks(document, document.entities(), &mut |_, _| {});
+    purge_candidates_from(document, document.block_records.iter(), open_edits, &refs)
+}
+
+fn purge_candidates_from<'a>(
+    document: &Document,
+    candidates: impl Iterator<Item = &'a BlockRecord>,
+    open_edits: &[Handle],
+    (handles, names): &(HashSet<Handle>, HashSet<String>),
+) -> Vec<String> {
     // A dynamic block nothing references, by itself or through one of its
     // `*U` variants, is purged like any other block (#5143); one in use
     // keeps its variants too.
@@ -332,9 +341,7 @@ pub fn purge_candidates(document: &Document, open_edits: &[Handle]) -> Vec<Strin
         .filter(|family| family.iter().any(|h| handles.contains(h) || named.contains(h)))
         .flatten()
         .collect();
-    document
-        .block_records
-        .iter()
+    candidates
         .filter(|record| {
             protected_reason(document, record, &dynamic).is_none()
                 && !open_edits.contains(&record.handle)
@@ -349,22 +356,14 @@ pub fn purge_candidates(document: &Document, open_edits: &[Handle]) -> Vec<Strin
 /// Every block handle and (upper-case) name the drawing references, in one
 /// pass: what [`references_of`] finds for one record, for all of them. A
 /// per-record scan made PURGE quadratic in blocks x entities (#3231).
-fn referenced_blocks(document: &Document) -> (HashSet<Handle>, HashSet<String>) {
+fn referenced_blocks<'a>(
+    document: &Document,
+    entities: impl Iterator<Item = &'a EntityType>,
+    visit: &mut impl FnMut(&EntityType, &str),
+) -> (HashSet<Handle>, HashSet<String>) {
     let mut handles = HashSet::new();
     let mut names = HashSet::new();
-    for entity in document.entities() {
-        for use_ in entity_block_uses(document, entity, 1.0) {
-            if !use_.block.is_null() {
-                handles.insert(use_.block);
-                // A `*U` variant uses the dynamic block it was evaluated from.
-                handles.extend(representation_source(document, use_.block));
-            }
-            names.insert(use_.insert.block_name.to_ascii_uppercase());
-        }
-        if let EntityType::Insert(insert) = entity {
-            handles.extend(document.dynamic_definition_for_insert(insert.common.handle));
-        }
-    }
+    add_entity_references(document, entities, &mut handles, &mut names, visit);
     for style in document.dim_styles.iter() {
         handles.extend([style.dimblk, style.dimblk1, style.dimblk2, style.dimldrblk]);
         for name in [&style.dimblk_name, &style.dimblk1_name, &style.dimblk2_name] {
@@ -386,6 +385,165 @@ fn referenced_blocks(document: &Document) -> (HashSet<Handle>, HashSet<String>) 
     handles.remove(&Handle::NULL);
     names.remove("");
     (handles, names)
+}
+
+fn add_entity_references<'a>(
+    document: &Document,
+    entities: impl Iterator<Item = &'a EntityType>,
+    handles: &mut HashSet<Handle>,
+    names: &mut HashSet<String>,
+    visit: &mut impl FnMut(&EntityType, &str),
+) {
+    let no_line_symbols = document.dgn_ls_definitions.is_empty();
+    for entity in entities {
+        if let EntityType::Insert(insert) = entity {
+            handles.extend(document.dynamic_definition_for_insert(insert.common.handle));
+        }
+        let mut record_use = |block: Handle, name: &str| {
+            if !block.is_null() {
+                handles.insert(block);
+                // A `*U` variant uses the dynamic block it was evaluated from.
+                handles.extend(representation_source(document, block));
+            }
+            let name = name.to_ascii_uppercase();
+            visit(entity, &name);
+            names.insert(name);
+        };
+        // Without DGN symbols the INSERT itself is its only block use.
+        // Resolving the record directly avoids cloning its attributes and
+        // constructing a rendering placement for every nested INSERT.
+        if no_line_symbols {
+            if let EntityType::Insert(insert) = entity {
+                match super::render_graph::block_record_by_name(document, &insert.block_name) {
+                    Some(record) => record_use(record.handle, &record.name),
+                    None => record_use(Handle::NULL, &insert.block_name),
+                }
+                continue;
+            }
+        }
+        for use_ in entity_block_uses(document, entity, 1.0) {
+            record_use(use_.block, &use_.insert.block_name);
+        }
+    }
+}
+
+/// Only a directly placed xref can use this short path. A reference from
+/// another definition needs its entire ancestor chain refreshed instead.
+pub struct RefeditRedraw {
+    pub(super) definitions: HashSet<String>,
+    pub(super) roots: HashSet<Handle>,
+}
+
+/// Collect the instances to redraw during the reference scan REFEDIT already
+/// does for PURGE. Include cached definitions that disappeared on reload.
+pub fn purge_refedit_blocks(
+    scene: &mut Scene,
+    created: &HashSet<&str>,
+    reloaded: Option<&str>,
+) -> Option<RefeditRedraw> {
+    let Some(name) = reloaded.filter(|_| {
+        !scene.caches.block_defn_cache.borrow().is_empty()
+            && scene.caches.draw_depth_cache.borrow().is_some()
+            && scene.block_edit.block_edit_block.is_none()
+    }) else {
+        purge_created_blocks(scene, created);
+        return None;
+    };
+    let key = name.to_ascii_uppercase();
+    let prefix = format!("{key}|");
+    let belongs = |s: &str| s == key || s.starts_with(&prefix);
+    let mut definitions = HashSet::new();
+    let mut owners = HashSet::new();
+    for record in scene.session.document.block_records.iter() {
+        if belongs(&record.name.to_ascii_uppercase()) {
+            definitions.insert(record.name.clone());
+            owners.insert(record.handle);
+        }
+    }
+    for (_, cache) in scene.caches.block_defn_cache.borrow().values() {
+        definitions.extend(
+            cache.definition_names()
+                .filter(|s| belongs(&s.to_ascii_uppercase()))
+                .cloned(),
+        );
+    }
+    let mut layouts = scene.session.layout_block_handles();
+    layouts.insert(scene.model_space_block_handle());
+    let mut roots = HashSet::new();
+    let mut indirect = false;
+    let mut visit = |entity: &EntityType, used: &str| {
+        if !belongs(used) {
+            return;
+        }
+        let common = entity.common();
+        if owners.contains(&common.owner_handle) {
+            return;
+        }
+        if layouts.contains(&common.owner_handle) {
+            roots.insert(common.handle);
+        } else {
+            indirect = true;
+        }
+    };
+    purge_created_blocks_visiting(scene, created, &mut visit);
+    (!indirect && !roots.is_empty()).then_some(RefeditRedraw { definitions, roots })
+}
+
+/// Remove the unused definitions imported for REFEDIT. A parent can release
+/// a child. Only these temporary bodies change between passes of PURGE, so
+/// scan the rest of the drawing once and erase the resulting set together.
+pub fn purge_created_blocks(scene: &mut Scene, created: &HashSet<&str>) {
+    if !created.is_empty() {
+        purge_created_blocks_visiting(scene, created, &mut |_, _| {});
+    }
+}
+
+fn purge_created_blocks_visiting(
+    scene: &mut Scene,
+    created: &HashSet<&str>,
+    visit: &mut impl FnMut(&EntityType, &str),
+) {
+    let doc = &scene.session.document;
+    let mut pending: Vec<_> = doc
+        .block_records
+        .iter()
+        .filter(|b| created.contains(b.name.as_str()) && b.name.trim() == b.name.as_str())
+        .collect();
+    let members: rustc_hash::FxHashSet<_> = pending
+        .iter()
+        .flat_map(|b| b.entity_handles.iter().copied())
+        .collect();
+    let external = referenced_blocks(
+        doc,
+        doc.entities()
+            .filter(|e| !members.contains(&e.common().handle)),
+        visit,
+    );
+    let mut unused = Vec::new();
+    while !pending.is_empty() {
+        let (mut handles, mut names) = external.clone();
+        let bodies = pending
+            .iter()
+            .flat_map(|b| b.entity_handles.iter())
+            .filter_map(|&h| doc.get_entity(h));
+        add_entity_references(doc, bodies, &mut handles, &mut names, visit);
+        let free: HashSet<_> =
+            purge_candidates_from(doc, pending.iter().copied(), &[], &(handles, names))
+                .into_iter()
+                .collect();
+        let before = pending.len();
+        pending.retain(|b| {
+            if !free.contains(&b.name) {
+                return true;
+            }
+            unused.push(b.name.clone());
+            false
+        });
+        if pending.len() == before {
+            break;
+        }
+    }
+    erase_unreferenced(scene, &unused);
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -464,7 +622,7 @@ pub fn erase(scene: &mut Scene, name: &str) -> Option<usize> {
         .filter(|reference| reference.kind == BlockReferenceKind::Insert)
         .map(|reference| reference.source)
         .collect();
-    Some(erase_definitions(scene, &[stored], &inserts))
+    Some(erase_definitions(scene, &[stored], Some(&inserts)))
 }
 
 /// Erase several definitions [`purge_candidates`] cleared, in one pass over
@@ -476,7 +634,7 @@ pub fn erase_unreferenced(scene: &mut Scene, names: &[String]) -> usize {
         .filter_map(|name| scene.session.document.block_records.get(name.trim()))
         .map(|record| record.name.clone())
         .collect();
-    erase_definitions(scene, &stored, &[]);
+    erase_definitions(scene, &stored, None);
     stored.len()
 }
 
@@ -496,8 +654,8 @@ fn representation_source(document: &Document, record: Handle) -> Option<Handle> 
 
 /// Erase the definitions named `stored`: their members, both markers and the
 /// referencing `inserts`. Returns how many entities went.
-fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -> usize {
-    let mut victims: Vec<Handle> = inserts.to_vec();
+fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: Option<&[Handle]>) -> usize {
+    let mut victims: Vec<Handle> = inserts.unwrap_or_default().to_vec();
     for name in stored {
         if let Some(record) = scene.session.document.block_records.get(name) {
             victims.extend_from_slice(&record.entity_handles);
@@ -529,9 +687,11 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
         .copied()
         .filter(|h| scene.session.document.get_entity(*h).is_some())
         .collect();
-    for handle in survivors {
+    for &handle in &survivors {
         scene.remove_image_definition_reactor(handle);
-        scene.session.document.remove_entity(handle);
+    }
+    scene.session.document.remove_entities(survivors.iter().copied());
+    for handle in survivors {
         scene.clear_derived_caches_for(handle);
     }
     let gone: HashSet<Handle> = stored
@@ -545,7 +705,14 @@ fn erase_definitions(scene: &mut Scene, stored: &[String], inserts: &[Handle]) -
     }
     drop_orphaned_draw_order_tables(&mut scene.session.document);
     scene.invalidate_dependency_index();
-    scene.bump_entities_restyled_with_block_deps(&removed_changes, &[], stored);
+    if inserts.is_none() {
+        // PURGE proved no surviving entity references these definitions.
+        // There are no dependent inserts to look up in a rebuilt index.
+        scene.mark_block_definitions_dirty(stored.iter().cloned());
+        scene.bump_entities_restyled(&removed_changes);
+    } else {
+        scene.bump_entities_restyled_with_block_deps(&removed_changes, &[], stored);
+    }
     erased
 }
 
@@ -1157,6 +1324,50 @@ mod tests {
             !scene.session.document.objects.values().any(|o| matches!(o, ObjectType::Dictionary(d) if d.owner == record || d.owner == xdict)),
             "a dictionary outlived its record"
         );
+    }
+
+    #[test]
+    fn refedit_purges_only_unreferenced_temporary_bodies_under_lock() {
+        let mut scene = scene();
+        let outside = define(&mut scene, "Outside");
+        let parent = define(&mut scene, "Parent");
+        let child = define(&mut scene, "Child");
+        let leaf = define(&mut scene, "Leaf");
+        let kept = define(&mut scene, "Kept");
+        let cycle = define(&mut scene, "Cycle");
+        add_insert(&mut scene, "Child", Some(parent));
+        add_insert(&mut scene, "Leaf", Some(child));
+        add_insert(&mut scene, "Kept", Some(child));
+        add_insert(&mut scene, "Kept", Some(outside));
+        add_insert(&mut scene, "Cycle", Some(cycle));
+        let victims = [parent, child, leaf];
+        let members: Vec<_> = scene
+            .session
+            .document
+            .block_records
+            .iter()
+            .filter(|b| victims.contains(&b.handle))
+            .flat_map(|b| {
+                b.entity_handles
+                    .iter()
+                    .copied()
+                    .chain([b.block_entity_handle, b.block_end_handle])
+            })
+            .collect();
+        scene.session.visibility.refedit_lock = true;
+        scene.set_refedit_keep(Some(Default::default()));
+        assert!(members.iter().all(|&h| scene.is_layer_locked(h)));
+        purge_created_blocks(
+            &mut scene,
+            &HashSet::from(["Leaf", "Child", "Parent", "Kept", "Cycle"]),
+        );
+        assert!(victims.iter().all(|&h| !record_exists(&scene, h)));
+        assert!(members
+            .iter()
+            .all(|&h| scene.session.document.get_entity(h).is_none()));
+        assert!([outside, kept, cycle]
+            .iter()
+            .all(|&h| record_exists(&scene, h)));
     }
 
     #[test]

@@ -412,6 +412,8 @@ pub(super) struct DocumentTab {
     pub(super) paper_bg_color: Option<[f32; 4]>,
     /// Active REFEDIT session, if any.
     pub(super) refedit_session: Option<Box<RefEditSession>>,
+    /// Toolbar count for the last geometry epoch and editing space.
+    pub(super) refedit_count: std::cell::Cell<Option<(u64, Handle, usize)>>,
     /// Sessions closed by REFCLOSE, reopened by undoing it.
     pub(super) refedit_closed: Vec<RefEditSession>,
     /// Sessions ended by undoing REFEDIT, reopened by redoing it.
@@ -1261,6 +1263,7 @@ impl DocumentTab {
             bg_color: None,
             paper_bg_color: None,
             refedit_session: None,
+            refedit_count: Default::default(),
             refedit_closed: Vec::new(),
             refedit_reopen: Vec::new(),
             count: None,

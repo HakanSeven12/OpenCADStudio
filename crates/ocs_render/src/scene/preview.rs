@@ -847,7 +847,13 @@ impl Scene {
             .filter_map(|&handle| self.session.document.get_entity(handle))
             .filter(|e| !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)) && !e.common().invisible)
             .collect();
-        transform_preview_wires(self.tessellate_all(&shown))
+        // A REFEDIT thumbnail can be the first consumer of block geometry.
+        // Reuse a warm scene cache, but don't build every other xref just to
+        // draw the nested references of this one.
+        let isolated = (br.flags.is_xref || br.flags.is_xref_overlay)
+            && !self.caches.block_defn_cache.borrow().values()
+                .any(|(epoch, _)| *epoch == self.epochs.block_epoch);
+        transform_preview_wires(self.tessellate_all_with_block(&shown, isolated.then_some(name)))
     }
 }
 
@@ -991,6 +997,61 @@ mod tests {
         assert!(scene.caches.block_defn_cache.borrow().is_empty());
         assert_eq!(scene.wire_models_for(&[handle]).len(), 1);
         assert!(scene.caches.block_defn_cache.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_large_refedit_thumbnail_keeps_member_order_with_an_isolated_cache() {
+        use document::entities::Insert;
+        let mut scene = Scene::new();
+        scene.define_block_raw("Child", Vector3::ZERO, vec![line(2.0)]);
+        let mut body: Vec<_> = (0..512).map(|i| line(i as f64)).collect();
+        body.insert(127, EntityType::Insert(Insert::new("Child", Vector3::new(700.0, 0.0, 0.0))));
+        scene.define_block_raw("Site", Vector3::ZERO, body);
+        scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref_overlay = true;
+        let cold = scene.block_preview_wires("Site");
+        assert!(scene.caches.block_defn_cache.borrow().is_empty());
+        assert!(scene.caches.draw_depth_cache.borrow().is_none());
+        let starts: Vec<_> = cold.iter()
+            .filter(|wire| wire.points.len() == 2)
+            .map(|wire| wire.points[0][0])
+            .collect();
+        let mut expected: Vec<_> = (0..512).map(|i| i as f32).collect();
+        expected.insert(127, 702.0);
+        assert_eq!(starts, expected);
+        let _ = scene.active_block_cache_arc();
+        let warm = scene.block_preview_wires("Site");
+        assert_eq!(cold.len(), warm.len());
+        for (one, other) in cold.iter().zip(&warm) {
+            assert_eq!(one.name, other.name);
+            assert_eq!(one.points, other.points);
+            assert_eq!(one.color, other.color);
+        }
+    }
+
+    #[test]
+    fn xref_thumbnail_draws_nested_blocks_without_building_the_scene_cache() {
+        use document::entities::Insert;
+        let mut scene = Scene::new();
+        scene.define_block_raw("Child", Vector3::ZERO, vec![line(2.0)]);
+        scene.define_block_raw(
+            "Site",
+            Vector3::ZERO,
+            vec![EntityType::Insert(Insert::new("Child", Vector3::new(8.0, 0.0, 0.0)))],
+        );
+        scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
+        let wires = scene.block_preview_wires("Site");
+        assert!(wires.iter().any(|w| {
+            w.points.len() == 2 && w.points[0][0] == 10.0 && w.points[1][0] == 20.0
+        }));
+        assert!(scene.caches.block_defn_cache.borrow().is_empty());
+        assert!(scene.caches.draw_depth_cache.borrow().is_none());
+        let _ = scene.active_block_cache_arc();
+        let warm = scene.block_preview_wires("Site");
+        assert_eq!(wires.len(), warm.len());
+        for (cold, cached) in wires.iter().zip(&warm) {
+            assert_eq!(cold.points, cached.points);
+            assert_eq!(cold.color, cached.color);
+        }
     }
 
     #[test]

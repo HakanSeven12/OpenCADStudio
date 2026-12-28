@@ -3738,7 +3738,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 let close_tools = refedit_tools();
                 let header = crate::ui::side_toolbar::refedit_header(
                     &session.block_name,
-                    refedit_working_set_count(session, &tab.scene),
+                    refedit_working_set_count(session, tab),
                 );
                 if let Some(tb) = crate::ui::side_toolbar::view_sections(
                     Some(header),
@@ -8228,6 +8228,45 @@ mod tests {
         assert!(crate::ui::style::common::canvas_is_light(bg));
     }
 
+    #[test]
+    fn refedit_previews_follow_the_selected_level_and_count_follows_edits() {
+        use crate::ui::window::refedit_dialog::RefEditDialogMsg;
+        use document::entities::{Insert, Line};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+        let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        scene.define_block_raw("Inner", Vector3::ZERO, vec![line()]);
+        scene.define_block_raw("Outer", Vector3::ZERO, vec![insert("Inner")]);
+        let top = scene.add_entity(insert("Outer"));
+        let _ = app.dispatch_command(&format!("REFEDIT_PICKED:0:{}:0:0:0", top.value()));
+        let dialog = app.dialogs.refedit_dialog.as_ref().unwrap();
+        assert_eq!(dialog.level, 1);
+        assert!(dialog.levels[0].preview.wires().is_none());
+        assert!(dialog.levels[1].preview.wires().is_some());
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Level(0));
+        let dialog = app.dialogs.refedit_dialog.as_ref().unwrap();
+        assert!(dialog.levels[0].preview.wires().is_some());
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Nested(false));
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Ok);
+
+        let tab = &mut app.tabs[i];
+        let count = |tab: &DocumentTab| {
+            refedit_working_set_count(tab.refedit_session.as_ref().unwrap(), tab)
+        };
+        assert_eq!(count(tab), 1);
+        assert_eq!(count(tab), 1);
+        let extra = tab.scene.add_entity(line());
+        assert_eq!(count(tab), 2);
+        tab.scene.erase_entities(&[extra]);
+        assert_eq!(count(tab), 1);
+    }
+
     /// The [+] step on the keep-recent-files box is built eagerly from an
     /// uncapped user string (`RecentLimitInput` keeps every ASCII digit):
     /// `18446744073709551615` parses to `usize::MAX`, and the plain
@@ -8266,20 +8305,29 @@ mod tests {
 /// The objects in a REFEDIT session's working set: the checked-out copies and
 /// objects added with REFSET still in it, and everything created in the
 /// space since.
-// ponytail: walks the document per frame while a session is open; keep a
-// running count on the session if large drawings feel it.
+/// REFSET, checkout, edits and history replay advance the geometry epoch.
+/// Camera moves and pointer updates can reuse the previous count.
 fn refedit_working_set_count(
     session: &crate::modules::draw::modify::refedit::RefEditSession,
-    scene: &crate::scene::Scene,
+    tab: &DocumentTab,
 ) -> usize {
+    let scene = &tab.scene;
+    let epoch = scene.epochs.geometry_epoch;
     let space = scene.current_layout_block_handle_pub();
-    scene
+    if let Some((cached_epoch, cached_space, count)) = tab.refedit_count.get() {
+        if (cached_epoch, cached_space) == (epoch, space) {
+            return count;
+        }
+    }
+    let count = scene
         .session.document
         .entities()
         .filter(|entity| {
             entity.common().owner_handle == space && session.in_working_set(entity.common().handle)
         })
-        .count()
+        .count();
+    tab.refedit_count.set(Some((epoch, space, count)));
+    count
 }
 
 impl OpenCADStudio {

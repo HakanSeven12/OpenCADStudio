@@ -9364,18 +9364,30 @@ impl Scene {
                 return None;
             }
         }
-        // First: it rebuilds a dropped dependency index the hidden set needs.
-        // The base's plain points stay out of it: a view draws the ones of its
-        // own set, which the frozen layers and overrides have been applied to.
-        let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
-        // A view whose set is left unstyled is compared with the unstyled
-        // base: a view that draws the base itself needs no overlay.
-        if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
-            return None;
-        }
-        // A sheet that displays its plot styles recolours what its views draw:
-        // the base too, once for every view.
-        let (base, gen) = self.display_styled_wires(base, gen);
+        // A REFEDIT tile already has the complete, styled model. A sheet
+        // still needs the index for its viewport-specific layer overrides.
+        let edit = inst.tile_idx.is_some()
+            && clouds.is_empty()
+            && self.session.current_layout == "Model"
+            && self.session.visibility.refedit_keep.is_some()
+            && self.session.visibility.refedit_hidden.is_some();
+        let (base, gen, reached) = if edit {
+            self.refedit_model_base(all_wires, view_content)
+        } else {
+            // First: it rebuilds a dropped dependency index the hidden set needs.
+            // The base's plain points stay out of it: a view draws the ones of its
+            // own set, which the frozen layers and overrides have been applied to.
+            let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
+            // A view whose set is left unstyled is compared with the unstyled
+            // base: a view that draws the base itself needs no overlay.
+            if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
+                return None;
+            }
+            // A sheet that displays its plot styles recolours what its views draw:
+            // the base too, once for every view.
+            let (base, gen) = self.display_styled_wires(base, gen);
+            (base, gen, reached)
+        };
         let mut frozen_view = None;
         if !clouds.is_empty() {
             frozen_view = Some(self.frozen_view_hidden(clouds, &[])?);
@@ -9616,6 +9628,71 @@ fn raster_uploads_follow_the_view_and_the_source_without_dropping_crossing_image
 }
 
 #[test]
+fn refedit_plan_keeps_annotation_order_and_reuses_the_base_across_pans() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
+    scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
+    scene.display_settings.display_options.xref = 50;
+    let root = scene.add_entity(EntityType::Insert(Insert::new("Site", Vector3::ZERO)));
+    let background = scene.add_entity(EntityType::Insert(Insert::new("Site", Vector3::ZERO)));
+    let host = scene.add_entity(line());
+    let member = scene.add_entity(line());
+    let mut label = document::entities::MText::default();
+    label.is_annotative = true;
+    scene.define_block_raw("Label", Vector3::ZERO, vec![EntityType::MText(Box::new(label))]);
+    let symbol = scene.add_entity(EntityType::Insert(Insert::new("Label", Vector3::ZERO)));
+    scene.set_refedit_hidden(Some(root));
+    scene.begin_refedit_display([member, symbol].into_iter().collect(), Vec::new());
+    scene.invalidate_dependency_index();
+
+    let wire = |handle: Handle, x: f32| {
+        let mut wire = WireModel::solid(
+            handle.value().to_string(), vec![[x, 0., 0.], [x + 1., 0., 0.]], [1.; 4], false,
+        );
+        wire.aabb = [x, 0., x + 1., 0.];
+        wire
+    };
+    let mut wires = vec![wire(background, 1000.); 8192];
+    wires.push(wire(background, 0.));
+    wires.push(wire(symbol, 1.));
+    wires.push(wire(host, 0.));
+    wires.push(wire(member, 1000.));
+    let mut wires = Arc::new(wires);
+    let mut view = plan_for_upload_test();
+    let source = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let first = scene.view_arena_base(&view, &wires, source, &Default::default(), &Default::default(), false).unwrap();
+    let base = first.wires.upgrade().unwrap();
+    assert_eq!(base.len(), 2);
+    assert_eq!(Scene::handle_from_wire_name(&base[0].name), Some(host));
+    assert_eq!(Scene::handle_from_wire_name(&base[1].name), Some(member));
+    assert_eq!(first.overlay.len(), 2);
+    assert_eq!(Scene::handle_from_wire_name(&first.overlay[0].name), Some(background));
+    assert_eq!(Scene::handle_from_wire_name(&first.overlay[1].name), Some(symbol));
+    assert!(scene.caches.dependency_index_cache.borrow().is_none());
+    view.camera.target.x = 1000.;
+    let panned = scene.view_arena_base(&view, &wires, source, &Default::default(), &Default::default(), false).unwrap();
+    assert!(Arc::ptr_eq(&base, &panned.wires.upgrade().unwrap()));
+    assert_eq!(panned.overlay.len(), 8192);
+    assert!(panned.overlay.iter().all(|w| w.aabb[0] == 1000.));
+
+    *Arc::make_mut(&mut wires).last_mut().unwrap() = wire(member, 1003.);
+    let edited = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let next = scene.view_arena_base(&view, &wires, edited, &Default::default(), &Default::default(), false).unwrap();
+    assert_ne!(first.content_id, next.content_id);
+    assert_eq!(next.wires.upgrade().unwrap()[1].aabb[0], 1003.);
+    let (_, _, reached) = scene.model_base_wires(None).unwrap();
+    for handle in [background, host, symbol, member] {
+        assert_eq!(reached.contains(&handle), handle == background || handle == symbol);
+    }
+    scene.set_refedit_keep(None);
+    assert!(scene.caches.refedit_base.borrow().is_none());
+}
+
+#[test]
 fn a_large_plan_only_uploads_nearby_overlay_wires_in_drawing_order() {
     let scene = Scene::new();
     let mut view = plan_for_upload_test();
@@ -9770,6 +9847,43 @@ pub(in crate::scene) struct CachedOverlay {
     id: u64,
     wires: Arc<Vec<WireModel>>,
     parts: Arc<Vec<OverlayPart>>,
+}
+
+pub(in crate::scene) struct RefeditBase {
+    source: u64,
+    generation: u64,
+    wires: Arc<Vec<WireModel>>,
+    reached: Arc<rustc_hash::FxHashSet<Handle>>,
+}
+
+impl Scene {
+    /// Partition once per wire generation, preserving the normal draw order
+    /// of annotative objects, locked layers and faded references. Scale walks
+    /// follow the same base_without_walks path as other overlays.
+    fn refedit_model_base(
+        &self,
+        all_wires: &[WireModel],
+        source: u64,
+    ) -> (Arc<Vec<WireModel>>, u64, Arc<rustc_hash::FxHashSet<Handle>>) {
+        let mut cached = self.caches.refedit_base.borrow_mut();
+        if cached.as_ref().is_none_or(|entry| entry.source != source) {
+            let roots = all_wires.iter().filter_map(|w| Self::handle_from_wire_name(&w.name)).collect();
+            let reached = self.refedit_overlay_roots(roots);
+            let wires = all_wires
+                .iter()
+                .filter(|w| Self::handle_from_wire_name(&w.name).is_none_or(|h| !reached.contains(&h)))
+                .cloned()
+                .collect();
+            *cached = Some(RefeditBase {
+                source,
+                generation: crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                wires: Arc::new(wires),
+                reached: Arc::new(reached),
+            });
+        }
+        let entry = cached.as_ref().unwrap();
+        (Arc::clone(&entry.wires), entry.generation, Arc::clone(&entry.reached))
+    }
 }
 
 /// A run of an overlay's wires that other views may draw alike, and the key of

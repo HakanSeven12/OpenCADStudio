@@ -4286,11 +4286,35 @@ impl Scene {
     /// Rebuild hatch / image / mesh caches after the document is modified
     /// outside the normal `add_entity` path (e.g. REFCLOSE SAVE).
     pub fn rebuild_derived_caches(&mut self) {
+        self.rebuild_derived_models();
+        self.bump_geometry();
+        ocs_base::memory_trim::trim_soon();
+    }
+
+    fn rebuild_derived_models(&mut self) {
         self.invalidate_dependency_index();
         self.populate_hatches_from_document_unbumped();
         self.populate_images_from_document_unbumped();
         self.populate_meshes_impl(false, false);
-        self.bump_geometry();
+    }
+
+    /// Removing the REFEDIT fade needs a new resident assembly, but only
+    /// placements of the reloaded reference need new tessellation.
+    pub fn rebuild_after_refedit(&mut self, redraw: Option<block_service::RefeditRedraw>) {
+        let Some(redraw) = redraw else {
+            self.rebuild_derived_caches();
+            return;
+        };
+        self.rebuild_derived_models();
+        self.mark_block_definitions_dirty(redraw.definitions);
+        for root in redraw.roots {
+            self.mark_entity_dirty(root);
+        }
+        self.content_hints.has_associative_centers.set(None);
+        self.bump_geometry_no_blocks();
+        if let Some(cache) = self.caches.draw_depth_cache.get_mut() {
+            cache.refedit_reload = Some(self.epochs.geometry_epoch);
+        }
         ocs_base::memory_trim::trim_soon();
     }
 

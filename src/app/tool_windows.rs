@@ -523,6 +523,10 @@ impl OpenCADStudio {
                 let opener = self.dialog_opener();
                 // A dialog that just opened has the keyboard, as a modal had.
                 self.windows.keyboard_tool = Some(kind);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.windows.opening_tool = wants_window.then_some(kind);
+                }
                 let tab = self.tabs.get(self.active_tab).map(|tab| tab.id);
                 self.tool_ui.tool_windows.push(ToolWindow {
                     kind,
@@ -582,6 +586,9 @@ impl OpenCADStudio {
                 .any(|tool| tool.kind == kind && tool.in_canvas())
         }) {
             self.windows.keyboard_tool = None;
+        }
+        if self.windows.opening_tool.is_some_and(|kind| !self.tool_open(kind)) {
+            self.windows.opening_tool = None;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -662,7 +669,20 @@ impl OpenCADStudio {
                 | Message::CommandInput(_)
         ) {
             self.windows.keyboard_tool = None;
+            self.windows.opening_tool = None;
             self.windows.keyboard_panel = None;
+        }
+        // A window manager can take a second to give a new window the focus.
+        // Esc closes the dialog; the rest is dropped, Enter too: it would
+        // answer with the values as they were, without what was just typed.
+        if let Some(kind) = self.windows.opening_tool.filter(|_| self.active_modal.is_none()) {
+            let key = super::update::unwrap_doc_window(&msg);
+            if matches!(key, Message::CommandLine(CommandLineMsg::Escape)) {
+                return Message::ToolWindow(kind, Box::new(Message::CommandLine(CommandLineMsg::Escape)));
+            }
+            if super::update::is_modal_blocked_key_msg(key) {
+                return Message::Noop;
+            }
         }
         match self.windows.keyboard_tool {
             Some(kind)
@@ -3512,6 +3532,46 @@ pub(in crate::app) mod tests {
             app.tabs[app.active_tab].layers.selected_names(),
             ["A1", "A2"]
         );
+    }
+
+    /// What is typed between opening a dialog and its window getting the focus
+    /// reaches neither the command line nor the drawing.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn keys_typed_while_a_dialog_opens_stay_off_the_drawing() {
+        let key = |app: &mut OpenCADStudio, key: CommandLineMsg| {
+            let _ = app.update_root(Message::CommandLine(key));
+        };
+        let opening = || {
+            let mut app = OpenCADStudio::new_for_test();
+            let main = iced::window::Id::unique();
+            app.windows.main_window = Some(main);
+            focus(&mut app, main);
+            app.active_modal = Some(ModalKind::DraftingSettings);
+            let _ = app.update_root(Message::Noop);
+            key(&mut app, CommandLineMsg::AppendChar("2".into()));
+            assert_eq!(app.command_line.input, "", "typed for the dialog");
+            key(&mut app, CommandLineMsg::Finalize);
+            assert!(app.tool_open(ModalKind::DraftingSettings), "Enter does not answer it");
+            (app, main)
+        };
+
+        let (mut app, main) = opening();
+        dialog_window(&mut app, ModalKind::DraftingSettings);
+        focus(&mut app, main);
+        key(&mut app, CommandLineMsg::AppendChar("L".into()));
+        assert_eq!(app.command_line.input, "L", "back in the main window");
+
+        let (mut app, _) = opening();
+        let _ = app.update_root(Message::Viewport(ViewportMsg::LeftPress));
+        key(&mut app, CommandLineMsg::AppendChar("L".into()));
+        assert_eq!(app.command_line.input, "L", "a press on the drawing takes the keyboard back");
+
+        let (mut app, _) = opening();
+        key(&mut app, CommandLineMsg::Escape);
+        assert!(!app.tool_open(ModalKind::DraftingSettings));
+        key(&mut app, CommandLineMsg::AppendChar("L".into()));
+        assert_eq!(app.command_line.input, "L", "Esc closed it");
     }
 
     /// Dialog `kind` got its size and with it its window, which has the focus.

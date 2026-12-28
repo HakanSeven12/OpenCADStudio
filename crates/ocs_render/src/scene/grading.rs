@@ -299,10 +299,9 @@ pub fn record_styles(document: &Document, grading: Handle) -> Option<[String; 2]
 /// The drawing's grading or infill record whose faces hold `p` (a face's
 /// own grading, which has no style, left out).
 pub fn record_at(document: &Document, p: [f64; 2]) -> Option<Handle> {
-    document.entities().filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")).map(|e| e.common().handle).find(|h| {
-        record_styles(document, *h).is_some()
-            && c3d::create::grading_face_rings(document, *h).is_some_and(|rings| rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), p)).count() % 2 == 1)
-    })
+    let holds = |h: Handle| c3d::create::grading_face_rings(document, h).is_some_and(|rings| rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), p)).count() % 2 == 1);
+    let sites = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE"));
+    sites.flat_map(|(h, _)| c3d::create::site_grading_styles(document, *h)).map(|w| Handle::new(w[0])).find(|h| !h.is_null() && holds(*h))
 }
 
 /// The infill a reference keeps (`None` when `entity` is not one).

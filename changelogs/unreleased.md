@@ -45,6 +45,7 @@
 ## Grading
 
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
+- **Pick from Drawing** in the lists of grading styles also reads the styles of an infill, and of the gradings and infills that a drawing brings with it (#6137).
 
 ## Plugins
 

@@ -405,15 +405,15 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
             return Some(e.common().handle);
         }
     }
-    // A drawing's own grading or infill record, by the face it holds.
-    grading::record_at(doc, p)
+    None
 }
 
-/// The cut and fill style names of a picked grading or infill: one of
-/// these tools' (its link), or a drawing's record.
+/// The cut and fill style names of a picked grading or infill (an infill's
+/// fill style empty): one of these tools', or a drawing's record.
 fn picked_styles(doc: &document::Document, entity: Option<&document::EntityType>) -> Option<[String; 2]> {
     let e = entity?;
-    grading::link_of(e).map(|l| l.styles).or_else(|| grading::record_styles(doc, e.common().handle))
+    let ours = grading::link_of(e).map(|l| l.styles).or_else(|| grading::infill_of(e).map(|f| [f.style, String::new()]));
+    ours.or_else(|| grading::record_styles(doc, e.common().handle))
 }
 
 /// A drawing's pallet state before its first use: no group and no target
@@ -1696,6 +1696,9 @@ impl OpenCADStudio {
                     .and_then(|(x, y)| match what.as_str() {
                         // A point on the line picks it.
                         "elevations" => grading::footprint_at(doc, [x, y], tolerance.max(1e-6)),
+                        // A style is read from a drawing's own record too, by the
+                        // face it holds; the other picks change what they pick.
+                        "cutstyle" | "fillstyle" => member_at(doc, [x, y], reach).or_else(|| grading::record_at(doc, [x, y])),
                         _ => member_at(doc, [x, y], reach),
                     })
                     .map(|h| h.value())

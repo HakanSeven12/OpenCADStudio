@@ -9,6 +9,7 @@ use std::sync::Arc;
 use glam::DVec3;
 use iced::{Element, Task};
 
+use super::commands::default_vars;
 use super::{DocumentTab, Message, OpenCADStudio};
 use crate::calc::{CalcContext, SysVar, SysVars};
 use crate::command::CadCommand;
@@ -102,49 +103,62 @@ fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
     ]
 }
 
+/// The system variables `getvar` reads beside [`HEADER_NUMBERS`] and the
+/// command defaults of [`default_vars::NAMES`].
+const OTHER_VARIABLES: [&str; 10] = [
+    "matchmode",
+    "clayer",
+    "ctextstyle",
+    "celtype",
+    "cvport",
+    "insbase",
+    "limmin",
+    "limmax",
+    "extmin",
+    "extmax",
+];
+
+/// One system variable by its lowercase name, as of now. Only the extents
+/// measure the model, so a plugin that asks for the units does not wait for
+/// that.
+pub(super) fn sysvar(tab: &DocumentTab, name: &str) -> Option<SysVar> {
+    let h = &tab.scene.session.document.header;
+    if let Some(index) = HEADER_NUMBERS.iter().position(|known| *known == name) {
+        return Some(SysVar::Number(header_numbers(h)[index]));
+    }
+    Some(match name {
+        "matchmode" => SysVar::Number(f64::from(crate::entities::match_props::match_mode())),
+        "clayer" | "ctextstyle" | "celtype" => SysVar::Text,
+        "cvport" => SysVar::Number(f64::from(tab.scene.current_viewport_number())),
+        "insbase" => {
+            let base = h.model_space_insertion_base;
+            SysVar::Point(DVec3::new(base.x, base.y, base.z))
+        }
+        "limmin" => {
+            let lo = h.model_space_limits_min;
+            SysVar::Point(DVec3::new(lo.x, lo.y, 0.0))
+        }
+        "limmax" => {
+            let hi = h.model_space_limits_max;
+            SysVar::Point(DVec3::new(hi.x, hi.y, 0.0))
+        }
+        // A getvar is an explicit read: measure as of this edit, not the last
+        // frame (the windowless host draws none).
+        "extmin" => SysVar::Point(tab.scene.model_space_extents_exact()?.0),
+        "extmax" => SysVar::Point(tab.scene.model_space_extents_exact()?.1),
+        _ => SysVar::Number(default_vars::read(&name.to_ascii_uppercase())?),
+    })
+}
+
 /// The drawing's system variables `getvar` can read, as of now.
 pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
-    let h = &tab.scene.session.document.header;
-    let n = |v: f64| SysVar::Number(v);
-    let i = |v: i16| SysVar::Number(f64::from(v));
-    let mut map: HashMap<&'static str, SysVar> = HEADER_NUMBERS
+    let map: HashMap<String, SysVar> = HEADER_NUMBERS
         .into_iter()
-        .zip(header_numbers(h).map(n))
+        .chain(OTHER_VARIABLES)
+        .chain(default_vars::NAMES)
+        .map(str::to_ascii_lowercase)
+        .filter_map(|name| sysvar(tab, &name).map(|value| (name, value)))
         .collect();
-    for (name, key) in [
-        ("CHAMFERC", "chamferc"),
-        ("CHAMFERD", "chamferd"),
-        ("CHAMMODE", "chammode"),
-        ("TRIMMODE", "trimmode"),
-        ("OFFSETDIST", "offsetdist"),
-        ("POLYSIDES", "polysides"),
-        ("CIRCLERAD", "circlerad"),
-    ] {
-        if let Some(value) = crate::app::commands::default_vars::read(name) {
-            map.insert(key, n(value));
-        }
-    }
-    map.extend([
-        (
-            "matchmode",
-            n(f64::from(crate::entities::match_props::match_mode())),
-        ),
-        ("clayer", SysVar::Text),
-        ("ctextstyle", SysVar::Text),
-        ("celtype", SysVar::Text),
-    ]);
-    map.insert("cvport", i(tab.scene.current_viewport_number()));
-    let base = h.model_space_insertion_base;
-    map.insert("insbase", SysVar::Point(DVec3::new(base.x, base.y, base.z)));
-    let (lo, hi) = (h.model_space_limits_min, h.model_space_limits_max);
-    map.insert("limmin", SysVar::Point(DVec3::new(lo.x, lo.y, 0.0)));
-    map.insert("limmax", SysVar::Point(DVec3::new(hi.x, hi.y, 0.0)));
-    // A getvar is an explicit read: measure as of this edit, not the last frame
-    // (the windowless host draws none).
-    if let Some((min, max)) = tab.scene.model_space_extents_exact() {
-        map.insert("extmin", SysVar::Point(min));
-        map.insert("extmax", SysVar::Point(max));
-    }
     SysVars(Arc::new(move |name: &str| map.get(name).copied()))
 }
 
@@ -474,8 +488,37 @@ impl OpenCADStudio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::plugin_host::HostSession;
     use crate::calc::Value;
     use crate::ui::window::quick_calc::{Flyout, KeypadMode, MemoryOp};
+
+    #[test]
+    fn a_plugin_that_asks_for_the_units_does_not_measure_the_model() {
+        use ocs_plugin_api::host::HostSettingValue;
+        let mut app = OpenCADStudio::new_for_test();
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(1.0, 2.0, 3.0),
+            document::types::Vector3::new(10.0, 20.0, 30.0),
+        );
+        let line = app.tabs[0].scene.add_entity(document::EntityType::Line(line));
+        let measured = |app: &OpenCADStudio| app.tabs[0].scene.has_resident_tess_memo(line);
+
+        for name in HEADER_NUMBERS
+            .into_iter()
+            .chain(default_vars::NAMES)
+            .chain(["matchmode", "cvport", "insbase", "limmin", "limmax"])
+        {
+            let read = HostSession::new(&mut app, 0).system_variable(name);
+            assert!(read.is_some(), "{name}");
+        }
+        assert!(!measured(&app));
+
+        assert_eq!(
+            HostSession::new(&mut app, 0).system_variable("EXTMAX"),
+            Some(HostSettingValue::Text("10,20,30".into()))
+        );
+        assert!(measured(&app));
+    }
 
     /// A millimetre drawing with the pallet open.
     fn app() -> OpenCADStudio {

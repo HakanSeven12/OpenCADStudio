@@ -16,8 +16,7 @@
 // The octree index is only needed for spatial queries: every record carries
 // its own position.
 
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::prelude::*;
+use crate::par::prelude::*;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -279,10 +278,7 @@ impl Scan {
             let unpack = |(records, cube_min, points): (&[u8], _, Points)| {
                 points.fill(records, cube_min, &place, &turn);
             };
-            #[cfg(not(target_arch = "wasm32"))]
             read.into_par_iter().for_each(unpack);
-            #[cfg(target_arch = "wasm32")]
-            read.into_iter().for_each(unpack);
         }
         Some(())
     }

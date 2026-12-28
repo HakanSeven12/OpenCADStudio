@@ -15,8 +15,7 @@ use document::entities::{PointCloudExCrop, PointCloudExData};
 use document::objects::{ClassObjectData, ObjectType};
 use document::types::{Transform, Vector3};
 use document::{Document, Handle};
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::prelude::*;
+use crate::par::prelude::*;
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -92,14 +91,7 @@ fn chunks_of(positions: &[[f64; 3]], nodes: &[OctreeNode]) -> Vec<Chunk> {
             Some(Chunk { range, bounds })
         })
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        runs.into_par_iter().flat_map_iter(cut).collect()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        runs.into_iter().flat_map(cut).collect()
-    }
+    runs.into_par_iter().flat_map_iter(cut).collect()
 }
 
 /// The corners of the box of some points.
@@ -414,7 +406,8 @@ pub fn stopped_read(path: &Path) -> Option<String> {
 fn decode_and_cache(path: &Path, modified: SystemTime) -> Option<Arc<CloudPoints>> {
     let started = crate::perf::enabled().then(iced::time::Instant::now);
     let modified_then = Some(modified);
-    let read = decode(path);
+    // Off the pool of the UI thread, whose drawing would wait for the read.
+    let read = crate::par::background(|| decode(path));
     if let Err(Unread::Stopped(scan)) = &read {
         stopped_reads().insert(path.to_path_buf(), scan.clone());
     } else {

@@ -217,6 +217,46 @@ fn hatchedit_panel_ok_changes_the_hatch_type() {
     assert!(hatch.is_solid, "one undo brings the solid fill back");
 }
 
+#[test]
+fn hatchedit_separate_on_ok_keeps_holes_with_their_region_and_undoes_as_one_edit() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg;
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let path = |x, y, size| {
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            vec![Vector2::new(x, y), Vector2::new(x + size, y),
+                Vector2::new(x + size, y + size), Vector2::new(x, y + size)],
+            true,
+        )));
+        path
+    };
+    let mut hatch = the_hatch(&app, handle);
+    hatch.paths.extend([path(2.0, 2.0, 2.0), path(20.0, 0.0, 10.0)]);
+    app.tabs[i].scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Separate(true)));
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Accept));
+    let counts = |app: &OpenCADStudio| {
+        let mut counts: Vec<_> = app.tabs[i].scene.session.document.entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Hatch(hatch) => Some(hatch.paths.len()),
+                _ => None,
+            })
+            .collect();
+        counts.sort_unstable();
+        counts
+    };
+    assert_eq!(counts(&app), [1, 2]);
+    assert_eq!(the_hatch(&app, handle).paths.len(), 2);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    assert_eq!(counts(&app), [3]);
+}
+
 /// Cancel leaves the hatch as it was.
 #[test]
 fn hatchedit_panel_cancel_leaves_the_hatch() {

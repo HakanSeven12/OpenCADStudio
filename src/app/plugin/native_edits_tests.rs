@@ -182,3 +182,35 @@ fn a_save_waits_for_the_plugins_that_asked_for_it() {
     assert!(!warned(&app));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// A plot waits the same way: a legend on the sheet is the plugin's work, and
+/// the paper must not show the one from before the last change.
+#[test]
+fn a_plot_waits_for_the_plugins_that_asked_for_it() {
+    let (mut app, _) = drawing(1);
+    let i = app.active_tab;
+    let folder = std::env::temp_dir().join(format!("ocs-before-plot-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let warns = |app: &mut OpenCADStudio, name: &str| {
+        app.command_line.clear_history();
+        app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(9.0, 9.0, 0.0))));
+        let path = folder.join(name);
+        let drawing = app.automation_op(r#"{"protocol":1,"op":"state"}"#)["document_id"].clone();
+        let request = json!({"protocol": 1, "op": "plot", "request_id": name, "document_id": drawing, "path": path});
+        let answer = app.automation_op(&request.to_string());
+        assert!(path.exists(), "{answer}");
+        app.command_line.history_plain_text().contains("opencad.example")
+    };
+    let told = || crate::plugin::v4_support::take_test_dispatch_log().iter().filter(|entry| entry.starts_with("PlotWaits")).count();
+    assert!(!warns(&mut app, "not asked.svg"));
+    assert_eq!(told(), 0);
+    assert_eq!(ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_plot": 1})), Err("InvalidRequest".into()));
+    ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_plot": true})).unwrap();
+    assert!(warns(&mut app, "late.svg"), "plotted all the same, and said so");
+    assert_eq!(told(), 1, "the plugin heard that a plot waited for it");
+    let far = version(&app) + 100;
+    ask(&mut app, OP_DRAWING_DRAWN, json!({"version": far})).unwrap();
+    assert!(!warns(&mut app, "done.svg"));
+    assert_eq!(told(), 0);
+    let _ = std::fs::remove_dir_all(&folder);
+}

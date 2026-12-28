@@ -239,6 +239,20 @@ pub fn publish_tab_activated(tab_id: u64) {
     });
 }
 
+/// Tell the plugins a plot waits for that it does (API v110).
+pub fn publish_plot_waits(plugins: &[String], tab_id: u64) {
+    let notification = HostNotification::PlotWaits { tab_id };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        for plugin in plugins {
+            if let Some((process, 110.., true)) = mgr.grip_endpoint(plugin) {
+                let _ = process.notify_plugin(None, notification.clone());
+            }
+        }
+    });
+}
+
 pub fn publish_map_tiles_wanted(
     plugin_id: &str,
     tab_id: u64,
@@ -708,6 +722,7 @@ fn record_test_dispatch(notification: &HostNotification) {
         }
         // API v65: one entry per tab that came in front.
         HostNotification::TabActivated { tab_id } => format!("TabActivated({tab_id})"),
+        HostNotification::PlotWaits { tab_id } => format!("PlotWaits({tab_id})"),
         HostNotification::SelectionPropertyEdited {
             tab_id,
             section_id,

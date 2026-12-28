@@ -525,6 +525,7 @@ viewport =
 
 plugin-busy =
     .before-save = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában mentődik; mentse újra, ha elkészültek.
+    .before-plot = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában nyomtatódik; nyomtassa újra, ha elkészültek.
     .prompt = { $command } fut …
     .pill = { $command }
     .pill-tip = Egy bővítményparancs fut. A többi parancs vár, amíg befejeződik.

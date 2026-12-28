@@ -532,6 +532,7 @@ viewport =
 
 plugin-busy =
     .before-save = Te wtyczki nie skończyły jeszcze ostatniej zmiany: { $plugins }. Rysunek zapisano w obecnym stanie; zapisz go ponownie, gdy skończą.
+    .before-plot = Te wtyczki nie skończyły jeszcze ostatniej zmiany: { $plugins }. Rysunek jest drukowany w obecnym stanie; wydrukuj go ponownie, gdy skończą.
     .prompt = { $command } działa …
     .pill = { $command }
     .pill-tip = Trwa polecenie wtyczki. Inne polecenia czekają, aż się zakończy.

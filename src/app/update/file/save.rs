@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if purpose != crate::app::SavePurpose::Autosave {
-            self.settle_plugins_before_save(i);
+            self.settle_plugins(i, super::plugins_settle::Waits::Save);
         }
         let mut allow_conversion_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
         if !allow_conversion_loss && purpose != crate::app::SavePurpose::Autosave {

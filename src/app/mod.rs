@@ -1761,9 +1761,9 @@ pub(crate) struct PluginUi {
     /// boundaries as well as after plugin-initiated writes.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_document: Option<(u64, u64)>,
-    /// A save is waiting for plugins.
+    /// A save or a plot is waiting for plugins.
     #[cfg(not(target_arch = "wasm32"))]
-    settling_before_save: bool,
+    settling: bool,
     /// The tab the plugins were last told is in front (`HostNotification::TabActivated`,
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
@@ -3626,7 +3626,7 @@ impl OpenCADStudio {
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_document: None,
                 #[cfg(not(target_arch = "wasm32"))]
-                settling_before_save: false,
+                settling: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
                 #[cfg(not(target_arch = "wasm32"))]

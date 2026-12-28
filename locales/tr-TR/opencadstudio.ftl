@@ -529,6 +529,7 @@ viewport =
 
 plugin-busy =
     .before-save = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi kaydedildi; bitirdiklerinde yeniden kaydedin.
+    .before-plot = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi çıktılanıyor; bitirdiklerinde yeniden çıktı alın.
     .prompt = { $command } çalışıyor …
     .pill = { $command }
     .pill-tip = Bir eklenti komutu çalışıyor. Diğer komutlar bitmesini bekler.

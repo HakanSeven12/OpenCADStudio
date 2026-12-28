@@ -302,6 +302,9 @@ pub(super) struct DocumentTab {
     /// its last change (`drawing.drawn@1` with `before_save`, #6026).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) saves_wait_for: std::collections::BTreeSet<String>,
+    /// The same for a plot or an export of it (`before_plot`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) plots_wait_for: std::collections::BTreeSet<String>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -1210,6 +1213,8 @@ impl DocumentTab {
             plugins_drawn: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             saves_wait_for: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            plots_wait_for: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),

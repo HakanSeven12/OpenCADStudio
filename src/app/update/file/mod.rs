@@ -206,7 +206,7 @@ mod settings;
 mod open;
 mod save;
 #[cfg(not(target_arch = "wasm32"))]
-mod plugins_before_save;
+pub(in crate::app) mod plugins_settle;
 mod save_preview;
 mod autosave;
 pub(in crate::app) mod plot;

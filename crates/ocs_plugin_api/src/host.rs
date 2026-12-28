@@ -1124,6 +1124,11 @@ pub enum HostNotification {
         source: String,
         tiles: Vec<crate::live_map::MapTileId>,
     },
+    /// v110: a plot, an export or a preview of the drawing waits for this
+    /// plugin, which asked for it (`before_plot` of `drawing.drawn@1`) and has
+    /// not said it is done with the last change. Finish what was left for this
+    /// moment, then say so with `drawing.drawn@1`. Discriminant 21.
+    PlotWaits { tab_id: u64 },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1169,6 +1174,7 @@ impl HostNotification {
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
             | Self::SelectionPropertyEdited { tab_id, .. }
+            | Self::PlotWaits { tab_id }
             | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
@@ -1310,6 +1316,10 @@ impl Serialize for HostNotification {
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::PlotWaits { tab_id } => {
+                bytes.push(21);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::MapTilesWanted { tab_id, source, tiles } => {
@@ -1500,6 +1510,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                 .map_err(serde::de::Error::custom),
             20 => bincode::deserialize(rest)
                 .map(|(tab_id, source, tiles)| HostNotification::MapTilesWanted { tab_id, source, tiles })
+                .map_err(serde::de::Error::custom),
+            21 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::PlotWaits { tab_id })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -5106,6 +5119,15 @@ mod notification_tab_tests {
         assert_eq!(bytes[8], 18);
         let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
         assert!(matches!(back, HostNotification::TabActivated { tab_id: 5 }));
+    }
+
+    #[test]
+    fn the_plot_waits_notification_is_tag_twenty_one() {
+        let notification = HostNotification::PlotWaits { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        assert_eq!(bytes[8], 21);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!((back.tab(), back), (Some(5), notification));
     }
 
     /// The edit of a plugin's Properties row is pinned at tag 19 and

@@ -7407,8 +7407,13 @@ fn recent_pin_button<'a>(path: &std::path::Path, pinned: bool) -> Element<'a, Me
 }
 
 /// Right-click actions for a recent file (#5357): open it, pin or unpin
-/// it, or take it off the list (the file itself stays on disk).
-fn recent_context_menu(path: std::path::PathBuf, pinned: bool) -> Element<'static, Message> {
+/// it, take it off the list, or take every file that is not pinned off it
+/// (the files themselves stay on disk).
+fn recent_context_menu(
+    path: std::path::PathBuf,
+    pinned: bool,
+    any_unpinned: bool,
+) -> Element<'static, Message> {
     use crate::ui::kit::menu::Item;
     let pin = if pinned {
         crate::tr!("start", "unpin")
@@ -7420,7 +7425,25 @@ fn recent_context_menu(path: std::path::PathBuf, pinned: bool) -> Element<'stati
         Item::new(pin, Message::Recent(RecentMsg::TogglePin(path.clone()))),
         Item::Separator,
         Item::new(t!("Remove from List"), Message::Recent(RecentMsg::Remove(path))),
+        Item::new(
+            crate::tr!("start", "clear-unpinned"),
+            Message::Recent(RecentMsg::ClearUnpinned),
+        )
+        .enabled(any_unpinned),
     ])
+}
+
+/// The line between the pinned recent files and the others, when there are
+/// both.
+fn recent_pinned_rule<'a>() -> Element<'a, Message> {
+    container(iced::widget::Space::new())
+        .width(Fill)
+        .height(crate::ui::style::kit_metrics::line())
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(crate::ui::style::chrome::border(theme))),
+            ..Default::default()
+        })
+        .into()
 }
 
 /// Takes one file off the recent list.
@@ -7573,17 +7596,29 @@ fn recent_tiles<'a>(
             ..Default::default()
         });
         let menu_path = path.clone();
-        ContextMenu::new(card, move || recent_context_menu(menu_path.clone(), i < pinned)).into()
+        ContextMenu::new(card, move || {
+            recent_context_menu(menu_path.clone(), i < pinned, recents.len() > pinned)
+        }).into()
     };
     let gap = if large {
         crate::ui::style::start_metrics::GAP
     } else {
         crate::ui::style::start_metrics::GAP_S
     };
-    column![iced::widget::Row::with_children(recents.iter().enumerate().map(tile))
-        .spacing(gap)
-        .wrap()]
-    .width(Fill)
+    let mut tiles: Vec<_> = recents.iter().enumerate().map(tile).collect();
+    let others = tiles.split_off(pinned.min(tiles.len()));
+    let mut parts = column![].spacing(gap).width(Fill);
+    let both = !tiles.is_empty() && !others.is_empty();
+    if !tiles.is_empty() {
+        parts = parts.push(iced::widget::Row::with_children(tiles).spacing(gap).wrap());
+    }
+    if both {
+        parts = parts.push(recent_pinned_rule());
+    }
+    if !others.is_empty() {
+        parts = parts.push(iced::widget::Row::with_children(others).spacing(gap).wrap());
+    }
+    parts
 }
 
 pub(super) fn recent_files_panel<'a>(
@@ -7751,11 +7786,14 @@ pub(super) fn recent_files_panel<'a>(
 
             let menu_path = path.clone();
             let is_pinned = i < pinned;
+            if i == pinned && pinned > 0 {
+                col = col.push(recent_pinned_rule());
+            }
             col = col.push(ContextMenu::new(
                 row![open_btn, recent_pin_button(path, is_pinned), recent_remove_button(path)]
                     .spacing(0)
                     .align_y(iced::Center),
-                move || recent_context_menu(menu_path.clone(), is_pinned),
+                move || recent_context_menu(menu_path.clone(), is_pinned, recents.len() > pinned),
             ));
         }
         iced::widget::scrollable(col).height(Fill).into()
@@ -7905,6 +7943,19 @@ mod tests {
         assert!(!implausible_vp_size((1600.0, 860.0), win));
         // A genuinely small window keeps its icon.
         assert!(!implausible_vp_size((200.0, 80.0), (300.0, 300.0)));
+    }
+
+    #[test]
+    fn the_recent_file_menu_clears_the_files_that_are_not_pinned() {
+        let _one = crate::headless_ui_lock();
+        for any_unpinned in [true, false] {
+            let mut ui = iced_test::simulator(recent_context_menu("a.dwg".into(), true, any_unpinned));
+            ui.click("Clear unpinned documents").expect("the row is shown");
+            let cleared = ui
+                .into_messages()
+                .any(|m| matches!(m, Message::Recent(RecentMsg::ClearUnpinned)));
+            assert_eq!(cleared, any_unpinned);
+        }
     }
 
     /// A two-value list is a few characters wide, however large the canvas it

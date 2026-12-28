@@ -27,7 +27,7 @@ generic response:
   enum tails (`ipc/protocol.rs` pins both tags).
 - `HostApi::op_invoke`, appended at the trait tail and forwarded by the
   client implementations. The host's registry entry point is
-  `src/plugin/ops.rs`.
+  `src/app/plugin/ops.rs`.
 - [`src/ops.rs`](src/ops.rs): the frame types, the caps, and the functions
   that check a request or a response against them.
 
@@ -105,7 +105,7 @@ numbers. Only schemas whose `app` is named in the same plugin's manifest
 
 The gate is `HostApi::check_plugin_record_write` (appended at the trait
 tail; the default accepts every write). The host's implementation,
-`src/plugin/record_schemas.rs`, checks the calling plugin's identity, the
+`src/app/plugin/record_schemas.rs`, checks the calling plugin's identity, the
 record bounds and the schema, and the IPC dispatch runs it on every path
 that writes application records on entities: the record write
 (`WriteRecord`), a single entity add (`AddEntity`, `AddEntities`), a single
@@ -199,7 +199,7 @@ Implementation references: `dialog.rs` (`PanelSnapshot`), `host.rs` (appended
 `HostApi` methods), `ipc/protocol.rs` (appended variants), `ipc/server.rs`
 (authenticated forwarding), `ipc/client.rs` and `ipc/v4/client.rs`
 (forwarding), `src/ui/window/plugin_panel.rs` (recursive collection), and
-`src/app/plugin_host.rs` (owner/tab-bound snapshots). Tests cover nested
+`src/app/plugin_host/` (owner/tab-bound snapshots). Tests cover nested
 controls, raw numeric drafts, duplicate ids, transport ownership, idempotent
 registration, Reset, aliases and two-document tab isolation.
 

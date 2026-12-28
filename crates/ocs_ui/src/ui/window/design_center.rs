@@ -31,6 +31,10 @@ pub enum DesignCenterMsg {
     Browse,
     Picked(Result<std::path::PathBuf, String>),
     Loaded(u64, std::path::PathBuf, Result<Box<document::Document>, String>),
+    /// Take a drawing read from disk off the list. The file stays.
+    Remove(std::path::PathBuf),
+    /// Take every drawing read from disk off the list.
+    RemoveAll,
     Add,
 }
 
@@ -38,8 +42,8 @@ pub enum DesignCenterMsg {
 pub enum Source {
     /// An open drawing, by its tab id.
     Tab(u64),
-    /// A drawing read from disk.
-    File(Box<document::Document>),
+    /// A drawing read from disk. The list has a file once.
+    File(std::path::PathBuf, Box<document::Document>),
 }
 
 pub struct State {
@@ -121,6 +125,28 @@ fn list<'a>(rows: iced::widget::scrollable::Scrollable<'a, Message>) -> Element<
         .into()
 }
 
+/// The context menu of a drawing read from disk. The open drawings have none:
+/// they leave the list when they are closed.
+fn file_menu(path: &std::path::Path) -> Element<'static, Message> {
+    use crate::ui::kit::menu::Item;
+    let item = |label: String, msg| Item::new(label, Message::DesignCenter(msg));
+    crate::ui::kit::menu::view(vec![
+        item(
+            crate::tr!("design-center", "reload"),
+            DesignCenterMsg::Picked(Ok(path.to_path_buf())),
+        ),
+        Item::Separator,
+        item(
+            crate::tr!("design-center", "remove"),
+            DesignCenterMsg::Remove(path.to_path_buf()),
+        ),
+        item(
+            crate::tr!("design-center", "remove-all"),
+            DesignCenterMsg::RemoveAll,
+        ),
+    ])
+}
+
 /// The Design Center pallet: drawings, named-object kinds and items stacked
 /// top to bottom, with Browse / Select All / Add under them.
 pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Element<'_, Message> {
@@ -137,12 +163,18 @@ pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Eleme
         .sources
         .iter()
         .enumerate()
-        .map(|(index, (label, _))| {
-            row_button(
+        .map(|(index, (label, source))| {
+            let row = row_button(
                 label.clone(),
                 index == state.source,
                 DesignCenterMsg::Source(index),
-            )
+            );
+            match source {
+                Source::Tab(_) => row,
+                Source::File(path, _) => {
+                    iced_aw::ContextMenu::new(row, move || file_menu(path)).into()
+                }
+            }
         })
         .collect();
     let kinds = KINDS

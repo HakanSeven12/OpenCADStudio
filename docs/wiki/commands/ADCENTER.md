@@ -16,5 +16,6 @@ ribbon: Insert tab › Content panel
 - What an item needs comes with it: a layer's linetype, a dimension style's text style and arrow blocks, the blocks nested in a block.
 - A layout comes with its page setup and its paper-space objects, and what they use, as `LAYOUT` › Template adds it. A layout name the drawing already has gets a ` (2)` suffix, and the first added layout becomes current.
 - Any other item whose name the current drawing already has is skipped; its definition there is kept. The command line reports how many items were added and skipped.
-- Drawings picked with Browse... stay listed the next time the window opens.
+- Drawings picked with Browse... stay listed the next time the window opens. Right-click one for **Reload**, which reads the file again, **Remove from List** and **Remove All from List**. The files themselves stay on disk. Open drawings leave the list when you close them.
+- A file is listed once: picking it again with Browse... reads it again.
 - One Undo removes everything an Add brought in.

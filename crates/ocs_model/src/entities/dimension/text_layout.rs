@@ -218,7 +218,7 @@ pub fn dimtmove_one_text(
     let angle = if turned {
         dimension_ucs_x_angle(base)
     } else {
-        dimension_text_rotation(dim, style)
+        dimension_text_rotation(dim, style, document)
     };
     let u = [angle.cos(), angle.sin()];
     let v = [-u[1], u[0]];
@@ -403,9 +403,7 @@ pub fn dimtmove_leader_endpoints(
 }
 
 /// Build a rectangle of filled triangles sitting under the dim text, used
-/// when DIMTFILL = 2 (explicit fill colour). The rect width is estimated
-/// from the formatted text length × character-cell width; an absolutely
-/// correct box would need full text metrics from the font cache.
+/// when DIMTFILL = 2 (explicit fill colour).
 pub fn text_fill_rect(
     dim: &Dimension,
     style: Option<&DimStyle>,
@@ -419,10 +417,8 @@ pub fn text_fill_rect(
     }
     let pos = dimension_text_pos_f64(dim, style, text_height, dim_scale, document);
     let dimgap = style.map(|s| s.dimgap.abs()).unwrap_or(0.0) * dim_scale;
-    // CELL_WIDTH × text_height per character approximates the average glyph
-    // aspect of the bundled stick fonts. Inflate by 1 DIMGAP on each side.
-    let stack_scale = style.map(dimtfac_or_one).unwrap_or(1.0);
-    let approx_w = text_cells(&value, stack_scale) * text_height * CELL_WIDTH + dimgap * 2.0;
+    // One DIMGAP on each side.
+    let approx_w = dimension_text_width(dim, style, text_height, document) + dimgap * 2.0;
     let approx_h = dimension_text_extent_height(dim, style, text_height) + dimgap * 2.0;
     let rot = if dim.base().text_rotation.abs() > 1e-9 {
         dim.base().text_rotation
@@ -480,10 +476,9 @@ pub fn arc_length_symbol_points(
     }
 
     let position = dimension_text_pos_f64(dim, style, text_height, dim_scale, document);
-    let rotation = dimension_text_rotation(dim, style);
+    let rotation = dimension_text_rotation(dim, style, document);
     let (sin_rotation, cos_rotation) = rotation.sin_cos();
-    let stack_scale = style.map(dimtfac_or_one).unwrap_or(1.0);
-    let text_width = text_cells(&value, stack_scale) * text_height * CELL_WIDTH;
+    let text_width = dimension_text_width(dim, style, text_height, document);
     let symbol_width = text_height * ARC_SYMBOL_WIDTH;
     let symbol_height = text_height * 0.20;
     let (center_x, center_y) = if symbol_position == 1 {
@@ -554,9 +549,7 @@ pub fn dimension_text_layout(
     let gap = style
         .map(|style| (style.dimgap.abs() * dim_scale) as f32)
         .unwrap_or(0.09);
-    let width = dimension_text_cells(dimension, style)
-        .map(|cells| cells as f32 * text_height as f32 * CELL_WIDTH as f32 + gap * 2.0)
-        .unwrap_or(0.0);
+    let text_width = dimension_text_width(dimension, style, text_height, document) as f32;
     let position = vec3_local(dimension_text_pos_f64(
         dimension,
         style,
@@ -564,15 +557,14 @@ pub fn dimension_text_layout(
         dim_scale,
         document,
     ));
-    let text_width = (width - gap * 2.0).max(0.0);
-    let rotation = dimension_text_rotation(dimension, style);
+    let rotation = dimension_text_rotation(dimension, style, document);
     // The arc symbol stands in the same gap as the text it precedes.
     let symbol = if text_width > 0.0 {
         arc_symbol_reach(dimension, style, text_height)
     } else {
         0.0
     };
-    let width = width + symbol;
+    let width = text_width + gap * 2.0 + symbol;
     let (sin, cos) = rotation.sin_cos();
     let break_box = (text_width > 0.0).then_some(TextBreak {
         center: position - Vec3::new(cos as f32, sin as f32, 0.0) * (symbol * 0.5),
@@ -584,7 +576,7 @@ pub fn dimension_text_layout(
         rotation,
         through: text_splits_at_line(dimension),
     });
-    let outside = dimension_text_is_outside(dimension, style);
+    let outside = dimension_text_is_outside(dimension, style, document);
     let horizontal =
         style.is_some_and(|style| (outside && style.dimtoh) || (!outside && style.dimtih));
     DimensionTextLayout {
@@ -693,7 +685,7 @@ pub fn text_box(dim: &Dimension, document: &Document) -> Option<(Vector3, f64, f
         middle,
         width,
         height,
-        dimension_text_rotation(dim, Some(&style)),
+        dimension_text_rotation(dim, Some(&style), Some(document)),
     ))
 }
 
@@ -761,7 +753,7 @@ pub fn dimension_text_entity(
     };
     let base = dim.base();
 
-    let rotation = dimension_text_rotation(dim, style);
+    let rotation = dimension_text_rotation(dim, style, Some(document));
 
     let style_name = dimension_text_style_name(dim, style, document);
 
@@ -828,12 +820,16 @@ pub fn synthesized_text_common(base: &DimensionBase) -> document::entities::Enti
 /// DIMTIH/DIMTOH force-horizontal (along the UCS X axis), else the
 /// natural dim-line angle (+90° for DIMJUST 3/4). Shared by the live text entity and
 /// the bake so a reloaded dimension's text reads at the same angle. (#181)
-pub fn dimension_text_rotation(dim: &Dimension, style: Option<&DimStyle>) -> f64 {
+pub fn dimension_text_rotation(
+    dim: &Dimension,
+    style: Option<&DimStyle>,
+    document: Option<&Document>,
+) -> f64 {
     let base = dim.base();
     let dimtih = style.map(|s| s.dimtih).unwrap_or(false);
     let dimtoh = style.map(|s| s.dimtoh).unwrap_or(false);
     let dimjust = style.map(|s| s.dimjust).unwrap_or(0);
-    let outside = dimension_text_is_outside(dim, style);
+    let outside = dimension_text_is_outside(dim, style, document);
     if base.text_rotation.abs() > 1e-9 {
         base.text_rotation
     } else if matches!(dim, Dimension::Ordinate(_)) {
@@ -856,7 +852,14 @@ pub fn dimension_text_rotation(dim: &Dimension, style: Option<&DimStyle>) -> f64
     }
 }
 
-pub fn dimension_text_is_outside(dim: &Dimension, style: Option<&DimStyle>) -> bool {
+/// Whether the text stands outside the extension lines (or the arc): where it
+/// was put, or for automatic text whether it fits between them. The text is
+/// measured in its own font when the drawing is given.
+pub fn dimension_text_is_outside(
+    dim: &Dimension,
+    style: Option<&DimStyle>,
+    document: Option<&Document>,
+) -> bool {
     let Some(style) = style else {
         return false;
     };
@@ -876,9 +879,7 @@ pub fn dimension_text_is_outside(dim: &Dimension, style: Option<&DimStyle>) -> b
         };
         let height = style.dimtxt * scale;
         let gap = style.dimgap.abs() * scale;
-        let text_width = dimension_text_cells(dim, Some(style))
-            .map(|cells| cells * height * CELL_WIDTH + gap * 2.0)
-            .unwrap_or(0.0);
+        let text_width = dimension_text_width(dim, Some(style), height, document) + gap * 2.0;
         let arrow = style.dimasz * scale;
         let span = radius as f64 * (end - start).abs() as f64;
         let insufficient = text_width + arrow * 2.0 > span;
@@ -905,9 +906,7 @@ pub fn dimension_text_is_outside(dim: &Dimension, style: Option<&DimStyle>) -> b
         };
         let height = style.dimtxt * scale;
         let gap = style.dimgap.abs() * scale;
-        let text_width = dimension_text_cells(dim, Some(style))
-            .map(|cells| cells * height * CELL_WIDTH + gap * 2.0)
-            .unwrap_or(0.0);
+        let text_width = dimension_text_width(dim, Some(style), height, document) + gap * 2.0;
         let arrow = style.dimasz * scale;
         let insufficient = text_width + arrow > available;
         return insufficient
@@ -935,9 +934,7 @@ pub fn dimension_text_is_outside(dim: &Dimension, style: Option<&DimStyle>) -> b
         };
         let height = style.dimtxt * scale;
         let gap = style.dimgap.abs() * scale;
-        let text_width = dimension_text_cells(dim, Some(style))
-            .map(|cells| cells * height * CELL_WIDTH + gap * 2.0)
-            .unwrap_or(0.0);
+        let text_width = dimension_text_width(dim, Some(style), height, document) + gap * 2.0;
         let arrow = style.dimasz * scale;
         let insufficient = text_width + arrow > available;
         return insufficient
@@ -983,9 +980,7 @@ pub fn dimension_text_is_outside(dim: &Dimension, style: Option<&DimStyle>) -> b
     };
     let height = style.dimtxt * scale;
     let gap = style.dimgap.abs() * scale;
-    let text_width = dimension_text_cells(dim, Some(style))
-        .map(|cells| cells * height * CELL_WIDTH + gap * 2.0)
-        .unwrap_or(0.0);
+    let text_width = dimension_text_width(dim, Some(style), height, document) + gap * 2.0;
     let arrow = style.dimasz * scale;
     let span = hi - lo;
     let insufficient = text_width + arrow * 2.0 > span;
@@ -1017,13 +1012,12 @@ pub fn dynamic_dimension_lock_anchor(
         })
         .unwrap_or(1.0);
     let text_height = style.map(|s| s.dimtxt * dim_scale).unwrap_or(2.5);
-    let value = dimension_text_value(dim, style)?;
-    let stack_scale = style.map(dimtfac_or_one).unwrap_or(1.0);
-    let half_width = text_cells(&value, stack_scale) * text_height * CELL_WIDTH * 0.5;
+    dimension_text_value(dim, style)?;
+    let half_width = dimension_text_width(dim, style, text_height, Some(document)) * 0.5;
     let pos = dimension_text_pos_f64(dim, style, text_height, dim_scale, Some(document));
     // The text angle the renderer draws (DIMTIH/DIMTOH overrides make a
     // dynamic dimension's text horizontal).
-    let (sr, cr) = dimension_text_rotation(dim, style).sin_cos();
+    let (sr, cr) = dimension_text_rotation(dim, style, Some(document)).sin_cos();
     let outward = Vector3::new(cr, sr, 0.0);
     // A glyph-sized gap keeps the lock clear of the last digit.
     let reach = half_width + text_height * 0.9;
@@ -1180,7 +1174,7 @@ fn styled_text_position(document: &Document, dim: &Dimension, beside: Option<i16
     let mut position = dimension_text_pos_f64(dim, Some(&style), height, scale, Some(document));
     // Text beside an extension line, or a radius's text, which sits out past
     // its arc point two arrows and a gap from it.
-    let outside = dimension_text_is_outside(dim, Some(&style));
+    let outside = dimension_text_is_outside(dim, Some(&style), Some(document));
     let measured = match dim {
         Dimension::Radius(_) => true,
         _ => matches!(style.dimjust, 1 | 2) && !outside,
@@ -1191,11 +1185,11 @@ fn styled_text_position(document: &Document, dim: &Dimension, beside: Option<i16
     let Some(ink) = dimension_text_ink_width(document, dim, &style, height) else {
         return Some(position);
     };
-    // The layout spaced the text by character cells; it moves by half the
-    // difference to its inked width, away from the line it sits beside
+    // The layout spaces formatted text by character cells; it moves by half
+    // the difference to its inked width, away from the line it sits beside
     // (or from the arc).
-    let cells = dimension_text_cells(dim, Some(&style)).unwrap_or(0.0) * height * CELL_WIDTH;
-    let half = (ink - cells) * 0.5;
+    let laid_out = dimension_text_width(dim, Some(&style), height, Some(document));
+    let half = (ink - laid_out) * 0.5;
     let axis = |first: Vector3, second: Vector3, defpt: Vector3, ax: f64, ay: f64| {
         let t1 = (first.x - defpt.x) * ax + (first.y - defpt.y) * ay;
         let t2 = (second.x - defpt.x) * ax + (second.y - defpt.y) * ay;
@@ -1399,7 +1393,8 @@ pub fn radius_hook_point(
         point.x - d.definition_point.x,
         point.y - d.definition_point.y,
     );
-    dimension_text_reads_horizontal(dim, style)
+    // Its text has a stored point, which decides by itself.
+    dimension_text_reads_horizontal(dim, style, None)
         && d.angle_vertex.distance(&point) > d.angle_vertex.distance(&d.definition_point)
         && dy.abs().atan2(dx.abs()) > 15.0_f64.to_radians()
         && point_on_line(d.angle_vertex, d.definition_point, point, text_height * 0.1)
@@ -1442,8 +1437,12 @@ pub fn lift_off_line(
 }
 
 /// DIMTOH / DIMTIH turn this dimension's text horizontal where it sits.
-pub fn dimension_text_reads_horizontal(dim: &Dimension, style: Option<&DimStyle>) -> bool {
-    let outside = dimension_text_is_outside(dim, style);
+pub fn dimension_text_reads_horizontal(
+    dim: &Dimension,
+    style: Option<&DimStyle>,
+    document: Option<&Document>,
+) -> bool {
+    let outside = dimension_text_is_outside(dim, style, document);
     style.is_some_and(|style| (outside && style.dimtoh) || (!outside && style.dimtih))
 }
 
@@ -1478,10 +1477,8 @@ pub fn dimension_text_pos_f64(
     } else {
         dimension_text_extent_height(dim, style, text_height) * 0.5 + dimgap
     };
-    // Rough text width + arrow allowance, used to decide text-outside fit.
-    let text_w = dimension_text_cells(dim, style)
-        .map(|cells| cells * text_height * CELL_WIDTH + 2.0 * dimgap)
-        .unwrap_or(0.0);
+    // Text width and arrow allowance, used to decide text-outside fit.
+    let text_w = dimension_text_width(dim, style, text_height, document) + 2.0 * dimgap;
     let arrow = style
         .map(|style| style.dimasz * dim_scale)
         .filter(|arrow| *arrow > 1e-9)
@@ -1520,7 +1517,7 @@ pub fn dimension_text_pos_f64(
             // middle, as a file saved elsewhere writes it. (#1675)
             Dimension::Radius(d)
                 if dimtad != 0
-                    && !dimension_text_reads_horizontal(dim, style)
+                    && !dimension_text_reads_horizontal(dim, style, document)
                     && point_on_line(d.angle_vertex, d.definition_point, point, perp_off) =>
             {
                 place_in_ucs(
@@ -1652,7 +1649,7 @@ pub fn dimension_text_pos_f64(
             let radius = dx.hypot(dy).max(1e-12);
             let ux = dx / radius;
             let uy = dy / radius;
-            let outside = dimension_text_is_outside(dim, style);
+            let outside = dimension_text_is_outside(dim, style, document);
             if outside && dynamic_constraint_dimension(dim) {
                 // A constraint's text moves beside the circle at the end of
                 // its leader; an ordinary radius keeps its measured offset.
@@ -1697,7 +1694,7 @@ pub fn dimension_text_pos_f64(
             let dx = d.definition_point.x - d.angle_vertex.x;
             let dy = d.definition_point.y - d.angle_vertex.y;
             let len = (dx * dx + dy * dy).sqrt().max(1e-12);
-            if dimension_text_is_outside(dim, style) && dynamic_constraint_dimension(dim) {
+            if dimension_text_is_outside(dim, style, document) && dynamic_constraint_dimension(dim) {
                 // Beyond the end the dimension line was placed towards.
                 return radial_outside_text(
                     d.angle_vertex,
@@ -1745,7 +1742,7 @@ pub fn dimension_text_pos_f64(
             // DIMTAD stands the text on the side its letters stand on,
             // whichever way the leader jogs: work it out in the dimension's
             // plane, where the text rotation is measured.
-            let rotation = dimension_text_rotation(dim, style);
+            let rotation = dimension_text_rotation(dim, style, document);
             let up = (-rotation.sin(), rotation.cos());
             let ucs_x = -base.horizontal_direction;
             let side = if d.is_ordinate_type_x {

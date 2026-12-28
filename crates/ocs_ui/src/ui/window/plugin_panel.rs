@@ -26,7 +26,7 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select, marked_input, marked_pick_list,
-    list_row, only_in_a_dialog, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
+    list_row, only_in_a_dialog, list_row_content, list_tree_row, scrolled, search_field, sized_width, sketch_view, sort_message, sortable,
     stacked, styled_text, svg_image, text_area_field, typed_table_cell,
 };
 
@@ -201,7 +201,9 @@ impl PluginPanelState {
     fn opens_with_heading(&self, control: &DialogControl) -> bool {
         match control {
             DialogControl::StyledText { style, .. } => *style == TextStyle::Heading,
-            DialogControl::Column { controls, .. } | DialogControl::Sized { controls, .. } => self
+            DialogControl::Column { controls, .. }
+            | DialogControl::Sized { controls, .. }
+            | DialogControl::Scroll { controls, .. } => self
                 .first_shown(controls)
                 .is_some_and(|first| self.opens_with_heading(first)),
             _ => false,
@@ -316,6 +318,10 @@ impl PluginPanelState {
                     ..
                 }
                 | DialogControl::Sized {
+                    controls: sub_ctrls,
+                    ..
+                }
+                | DialogControl::Scroll {
                     controls: sub_ctrls,
                     ..
                 }
@@ -786,6 +792,7 @@ impl PluginPanelState {
                     DialogControl::Row { controls, .. }
                     | DialogControl::Column { controls, .. }
                     | DialogControl::Sized { controls, .. }
+                    | DialogControl::Scroll { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
                     }
@@ -1586,6 +1593,12 @@ impl PluginPanelState {
                 .width(sized_width(*width))
                 .into()
             }
+            DialogControl::Scroll { controls, max_height } => scrolled(
+                stacked(controls, &self.hidden_controls, km::TOOL_GAP, |c| {
+                    self.in_stack(controls, c, self.view_control_inner(c, is_disabled))
+                }),
+                *max_height,
+            ),
             DialogControl::Column {
                 controls,
                 align_h,
@@ -2388,6 +2401,7 @@ fn declares_control_id(controls: &[DialogControl], id: &str) -> bool {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Sized { controls, .. }
+                | DialogControl::Scroll { controls, .. }
                 | DialogControl::Fields { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
@@ -2764,6 +2778,7 @@ fn table_columns(controls: &[DialogControl], target: &str) -> Option<usize> {
         | DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
         | DialogControl::Sized { controls, .. }
+        | DialogControl::Scroll { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
         }

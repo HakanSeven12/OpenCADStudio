@@ -693,6 +693,18 @@ pub enum DialogControl {
         area: Vec<LonLat>,
         credit: String,
     },
+    /// A column of controls that scrolls (API v109, #6132): as tall as its
+    /// controls, at most `max_height` logical pixels; when they are taller it
+    /// scrolls with the mouse wheel and a scrollbar. Hidden controls take no
+    /// room. In a [`DialogControl::Popup`] the controls beside it stay in
+    /// place, such as a search field above a list, and it starts at its top
+    /// each time the popup opens. Appended at the wire tail (tag 34): a plugin
+    /// that sends it declares v109.
+    Scroll {
+        #[serde(deserialize_with = "budgeted_controls")]
+        controls: Vec<DialogControl>,
+        max_height: f32,
+    },
 }
 
 /// Degrees east and north (WGS 84).
@@ -827,6 +839,7 @@ fn holds_popup(controls: &[DialogControl]) -> bool {
         DialogControl::Row { controls, .. }
         | DialogControl::Column { controls, .. }
         | DialogControl::Sized { controls, .. }
+        | DialogControl::Scroll { controls, .. }
         | DialogControl::Fields { controls, .. }
         | DialogControl::Tabs {
             pages: controls, ..
@@ -1207,7 +1220,8 @@ impl DialogControl {
             | Self::StyledText { .. }
             | Self::Row { .. }
             | Self::Column { .. }
-            | Self::Sized { .. } => None,
+            | Self::Sized { .. }
+            | Self::Scroll { .. } => None,
             Self::Label { id, .. }
             | Self::Svg { id, .. }
             | Self::Text { id, .. }
@@ -1268,6 +1282,12 @@ impl DialogControl {
     /// `controls` in a column of `width` (see [`Self::Sized`]).
     pub fn sized(width: ControlWidth, controls: Vec<DialogControl>) -> Self {
         Self::Sized { controls, width }
+    }
+
+    /// `controls` in a column that scrolls past `max_height` (see
+    /// [`Self::Scroll`]).
+    pub fn scroll(max_height: f32, controls: Vec<DialogControl>) -> Self {
+        Self::Scroll { controls, max_height }
     }
 }
 
@@ -3104,6 +3124,33 @@ mod tests {
             controls: vec![trigger, DialogControl::column(vec![popup])],
             width: None,
         };
+        let bytes = bincode::serialize(&nested).expect("serialize control");
+        assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
+    }
+
+    /// API v109: the scrolled column appends at the control wire tail (tag
+    /// 34), and a popup in one inside a popup is still refused.
+    #[cfg(feature = "host")]
+    #[test]
+    fn scroll_v109_wire_tail_is_pinned() {
+        let scroll = DialogControl::scroll(300.0, vec![DialogControl::ListRow {
+            id: "line".to_owned(),
+            title: "DASHED".to_owned(),
+            detail: None,
+            detail_style: TextStyle::default(),
+            mark: None,
+            note: None,
+            button: None,
+            icon: None,
+            tree: ListTreeRow::default(),
+            heads_group: false,
+        }]);
+        let bytes = bincode::serialize(&scroll).expect("serialize control");
+        assert_eq!(bytes[..4], 34u32.to_le_bytes());
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, scroll);
+        let popup = |controls| DialogControl::Popup { id: "p".to_owned(), controls, width: None };
+        let nested = popup(vec![scroll.clone(), DialogControl::scroll(9.0, vec![popup(vec![scroll])])]);
         let bytes = bincode::serialize(&nested).expect("serialize control");
         assert!(bincode::deserialize::<DialogControl>(&bytes).is_err());
     }

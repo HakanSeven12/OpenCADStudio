@@ -4387,6 +4387,7 @@ impl OpenCADStudio {
                         ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Sized { controls, .. }
+                        | ocs_plugin_api::dialog::DialogControl::Scroll { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                         | ocs_plugin_api::dialog::DialogControl::Tabs {
                             pages: controls, ..

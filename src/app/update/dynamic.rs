@@ -146,6 +146,9 @@ impl OpenCADStudio {
         if let Some((origin, scalar_role)) = grip_input {
             // The end of a line, a polyline's vertex: DYNDIGRIP's dimensions.
             if self.sync_grip_dimensions(i) {
+                // The guide starts at this grip's anchor right away, not where
+                // the last guide began until the mouse moves.
+                self.reproject_dyn_guide(i);
                 return;
             }
             let wanted_roles: Vec<crate::command::DynRole> = if rectangle_frame.is_some() {
@@ -190,6 +193,7 @@ impl OpenCADStudio {
                 .map(|frame| frame.0)
                 .or(Some(origin));
             self.tabs[i].dyn_ref = None;
+            self.reproject_dyn_guide(i);
             return;
         }
 

@@ -1704,6 +1704,9 @@ impl OpenCADStudio {
 
     /// Start the drag of `edit`, picked up by a press at `press`.
     pub(in crate::app) fn engage_grip(&mut self, i: usize, edit: GripEdit, press: iced::Point) {
+        // The click moves nothing, so the values start from the grip itself:
+        // the press is up to a grip's size beside it.
+        self.tabs[i].last_cursor_world = edit.origin_world;
         self.tabs[i].active_grip = Some(edit);
         self.grip_edit.grip_ctrl_cycle = None;
         self.grip_edit.grip_engage_press = Some(press);

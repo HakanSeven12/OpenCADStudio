@@ -18,6 +18,8 @@ mod flip_frames;
 pub(super) mod flip_graph;
 #[cfg(test)]
 mod flip_graph_tests;
+#[cfg(test)]
+mod carried_flip_tests;
 pub mod grip_roles;
 pub mod instance;
 pub mod options;
@@ -1698,6 +1700,9 @@ pub fn rebuild(
     Ok(())
 }
 
+/// An action ready to run: its parameter, the frame it acts on and what it does.
+type Prepared = (Parameter, DVec3, DVec3, crate::entities::transform::EntityTransform);
+
 #[derive(Default)]
 struct Evaluation<'a> {
     rebuild: bool,
@@ -2502,6 +2507,103 @@ fn evaluate_impl(
         };
         polar_partners.insert(action, partner);
     }
+    let parameters_now = all_parameters(baseline, definition);
+    for &index in &order {
+        let (action, _, kind, _) = all[index];
+        if kind != Kind::PolarStretch {
+            continue;
+        }
+        if let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) {
+            if let DynamicBlockData::PolarStretchAction(polar) = &object.data {
+                for code in &polar.codes {
+                    if code.indexes.contains(&0) && code.indexes.contains(&1) {
+                        if let Some(p) = parameters_now.iter().find(|p| p.id == code.code) {
+                            carried_whole.insert(p.handle);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Where the carrying actions put the definition base of a parameter they
+    // carry whole, and by how much a carrying Polar Stretch turns it now.
+    let carried_base = |p: &Parameter, prepared: &std::collections::BTreeMap<Handle, Prepared>| -> Result<(DVec3, f64), &'static str> {
+        // The definition base goes through the carrying actions in the
+        // order they run; the frame's span turns by what each carrying Polar
+        // Stretch turns now, against the turn it had before this edit.
+        let mut base = p.base;
+        let mut turn = 0.;
+        for &index in &order {
+            let (action, _, kind, source) = all[index];
+            let Some((q, own_base, own_end, transform)) = prepared.get(&action) else {
+                continue;
+            };
+            let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) else {
+                continue;
+            };
+            match &object.data {
+                DynamicBlockData::StretchAction(s) if kind == Kind::Stretch => {
+                    let holds = stretch_transports(baseline, definition, s, source)
+                        .iter()
+                        .any(|(code, base, _)| *code == p.id && *base);
+                    if let (true, crate::entities::transform::EntityTransform::Translate(d)) =
+                        (holds, transform)
+                    {
+                        base += *d;
+                    }
+                }
+                DynamicBlockData::PolarStretchAction(polar)
+                    if kind == Kind::PolarStretch
+                        && polar.codes.iter().any(|c| c.code == p.id) =>
+                {
+                    base = stretch::polar_point(
+                        polar,
+                        p.id,
+                        base,
+                        q.base,
+                        q.end,
+                        *own_base,
+                        *own_end,
+                        polar_partners[&action],
+                    )?;
+                    let before = match (
+                        evaluation.previous_bases.and_then(|b| b.get(&q.handle)),
+                        evaluation.previous_values.and_then(|v| v.get(&q.handle)),
+                    ) {
+                        (Some(b), Some(e)) => *e - *b,
+                        _ => q.end - q.base,
+                    };
+                    let after = *own_end - *own_base;
+                    turn += before.cross(after).z.atan2(before.dot(after));
+                }
+                _ => {}
+            }
+        }
+        // Opposed stretches sharing a scale pivot also shift what they carry
+        // by their pivot's move (`stretch_origins`), the parameter included.
+        base += stretch_origins.get(&p.handle).copied().unwrap_or_default();
+        Ok((base, turn))
+    };
+    // A Flip whose axis another action carries reflects across the axis where
+    // this edit puts it. The saved frame still has it where the last edit
+    // left it, and members went to the wrong side of the move (#5309).
+    for p in parameters_now.iter().filter(|p| {
+        p.flip
+            && p.handle != parameter
+            && carried_whole.contains(&p.handle)
+            && !active_frames.contains_key(&p.handle)
+    }) {
+        let Some(frame) = evaluation.frames.and_then(|frames| frames.get(&p.handle)) else {
+            continue;
+        };
+        let (base, turn) = carried_base(p, &prepared)?;
+        let end = base + glam::DQuat::from_rotation_z(turn) * (frame.end - frame.base);
+        for (_, _, _, transform) in prepared.values_mut().filter(|(q, ..)| q.handle == p.handle) {
+            if let crate::entities::transform::EntityTransform::Mirror { p1, p2, .. } = transform {
+                (*p1, *p2) = (base, end);
+            }
+        }
+    }
     if let Some((handle, baseline_point)) = super::block_basepoint::parameter(baseline, definition)
     {
         let node = baseline_point.parameter.parameter.element.eval.node_id;
@@ -2882,24 +2984,6 @@ fn evaluate_impl(
     // grips stay behind. That holds for every kind a selection can carry: a
     // Polar arm, a Rotation or a Flip axis moves along with the Point that
     // stretches it, and turns with the Polar arm that carries it (#4965).
-    let parameters_now = all_parameters(baseline, definition);
-    for &index in &order {
-        let (action, _, kind, _) = all[index];
-        if kind != Kind::PolarStretch {
-            continue;
-        }
-        if let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) {
-            if let DynamicBlockData::PolarStretchAction(polar) = &object.data {
-                for code in &polar.codes {
-                    if code.indexes.contains(&0) && code.indexes.contains(&1) {
-                        if let Some(p) = parameters_now.iter().find(|p| p.id == code.code) {
-                            carried_whole.insert(p.handle);
-                        }
-                    }
-                }
-            }
-        }
-    }
     let mut carried_frames = Vec::new();
     for handle in &carried_whole {
         if *handle == parameter
@@ -2917,60 +3001,7 @@ fn evaluate_impl(
         else {
             continue;
         };
-        // The definition base goes through the carrying actions in the
-        // order they run; the frame's span turns by what each carrying Polar
-        // Stretch turns now, against the turn it had before this edit.
-        let mut base = p.base;
-        let mut turn = 0.;
-        for &index in &order {
-            let (action, _, kind, source) = all[index];
-            let Some((q, own_base, own_end, transform)) = prepared.get(&action) else {
-                continue;
-            };
-            let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) else {
-                continue;
-            };
-            match &object.data {
-                DynamicBlockData::StretchAction(s) if kind == Kind::Stretch => {
-                    let holds = stretch_transports(baseline, definition, s, source)
-                        .iter()
-                        .any(|(code, base, _)| *code == p.id && *base);
-                    if let (true, crate::entities::transform::EntityTransform::Translate(d)) =
-                        (holds, transform)
-                    {
-                        base += *d;
-                    }
-                }
-                DynamicBlockData::PolarStretchAction(polar)
-                    if kind == Kind::PolarStretch
-                        && polar.codes.iter().any(|c| c.code == p.id) =>
-                {
-                    base = stretch::polar_point(
-                        polar,
-                        p.id,
-                        base,
-                        q.base,
-                        q.end,
-                        *own_base,
-                        *own_end,
-                        polar_partners[&action],
-                    )?;
-                    let before = match (
-                        evaluation.previous_bases.and_then(|b| b.get(&q.handle)),
-                        evaluation.previous_values.and_then(|v| v.get(&q.handle)),
-                    ) {
-                        (Some(b), Some(e)) => *e - *b,
-                        _ => q.end - q.base,
-                    };
-                    let after = *own_end - *own_base;
-                    turn += before.cross(after).z.atan2(before.dot(after));
-                }
-                _ => {}
-            }
-        }
-        // Opposed stretches sharing a scale pivot also shift what they carry
-        // by their pivot's move (`stretch_origins`), the parameter included.
-        base += stretch_origins.get(handle).copied().unwrap_or_default();
+        let (base, turn) = carried_base(&p, &prepared)?;
         // A Rotation or Flip frame keeps the shape it has now, turned only
         // with the arm that carries it: its angle or axis is its own value.
         let span = if p.rotation || p.flip {

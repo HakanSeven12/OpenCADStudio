@@ -1265,6 +1265,22 @@ impl Pipeline {
         )
     }
 
+    /// A viewport borrowing the arena has no placement map of its own.
+    /// Share the owner's geometry and copy just the placements it can hide.
+    pub(in crate::scene) fn copy_base_placements(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: u64,
+        depth: u64,
+    ) -> Option<AnalyticCopy> {
+        if self.analytic_own || self.analytic_key != key || self.partition_depth_generation != depth
+        {
+            return None;
+        }
+        self.analytic_copy(device, queue)
+    }
+
     /// This slot's analytical uploads and their recorded slots, moved out
     /// whole; the slot is left without any.
     pub fn take_analytic(&mut self) -> Option<AnalyticCopy> {
@@ -2909,6 +2925,19 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             wgpu::BufferUsages::VERTEX,
         );
         self.clip_boundary = Some((vbuf, (verts.len() / 2) as u32));
+    }
+
+    pub(in crate::scene) fn choose_block_lod(
+        &mut self,
+        step: Option<i32>,
+        now: wire_lod::Now,
+    ) -> u64 {
+        let window = self
+            .overlay_blocks
+            .use_lod
+            .then_some((self.overlay_id, self.gpu_overlay_block_wires.as_slice()));
+        self.block_lod
+            .choose(&self.gpu_block_wires, window, step, now)
     }
 
     /// The layout a block level's bind group is made with: the arena's
@@ -6796,6 +6825,9 @@ impl Pipeline {
         }
         bytes.block_geometry += counter.blocks(&self.gpu_block_wires);
         bytes.wire_lod += counter.block_lods(&self.gpu_block_wires);
+        if self.overlay_blocks.use_lod {
+            bytes.wire_lod += counter.block_lods(&self.gpu_overlay_block_wires);
+        }
         bytes.text += counter.text(self.text_gpu.iter().flat_map(|chunk| &chunk.buffers))
             + counter.block_text(&self.block_text_gpu);
         for chunks in [
@@ -6904,20 +6936,20 @@ const SLOT_IDLE_FRAMES: u64 = 64;
 /// Idle slots of each kind kept whole while the budget holds them
 /// ([`MultiPipeline::idle_slots_within`]).
 const KEPT_IDLE_ARENAS: usize = 4;
-/// A budget sweep can fall just two frames after leaving Model. Give one
-/// recent, expensive Model upload at most one sweep interval from its last
+/// A budget sweep can fall just two frames after switching tabs. Give one
+/// recent, expensive upload at most one sweep interval from its last
 /// use, independent of the phase of the global frame counter.
 const BUDGET_INTERVAL: u64 = 16;
 const DEFAULT_VIEW_MIB: u64 = 512;
 
 #[derive(Clone, Copy)]
-struct ModelVisit {
+struct ViewVisit {
     slot: usize,
     instance: u64,
     drawn: iced::time::Instant,
 }
 
-impl ModelVisit {
+impl ViewVisit {
     fn recent(self, instance: u64, idle: u64, age: std::time::Duration) -> bool {
         self.instance == instance
             && (URGENT_IDLE_FRAMES..BUDGET_INTERVAL).contains(&idle)
@@ -6928,11 +6960,21 @@ impl ModelVisit {
 /// Only defer discarding a large block upload. The slot gives back its
 /// targets as usual. The incremental cost of its uploads must itself fit
 /// the cache limit, even when the visible sheet alone exceeds that limit.
-fn model_uploads_fit(bytes: GpuLiveBytes, budget: u64) -> bool {
+fn recent_uploads_fit(bytes: GpuLiveBytes, budget: u64) -> bool {
     // At 64 bytes per storage segment, a million segments to upload again.
     const LARGE_BLOCKS: u64 = 64 << 20;
     bytes.block_geometry >= LARGE_BLOCKS
         && bytes.total() - bytes.render_targets - bytes.shadow <= budget.min(DEFAULT_VIEW_MIB << 20)
+}
+
+/// A layout may also hold a large raster set. Leave at least a sixteenth
+/// of RAM free and use at most half the rest for a quick return. This only
+/// tightens the GPU limit and grants nothing without memory information.
+fn layout_return_budget(budget: u64, total: u64, free: Option<u64>) -> u64 {
+    if total == 0 {
+        return 0;
+    }
+    budget.min(free.unwrap_or(0).saturating_sub(total / 16) / 2)
 }
 
 /// GPU bytes the views may hold: the slots on screen plus the idle slots that
@@ -7191,27 +7233,41 @@ impl MultiPipeline {
         self.shared_overlays.retain(|_, part| part.strong_count() > 0);
     }
 
-    pub(in crate::scene) fn note_model_slot(&mut self, slot: usize) {
-        self.last_model = Some(ModelVisit {
+    fn visit(&self, slot: usize) -> ViewVisit {
+        ViewVisit {
             slot,
             instance: self.inners[slot].slot_id,
             drawn: iced::time::Instant::now(),
-        });
+        }
     }
 
-    fn recent_model(&self, reserved: &[usize]) -> Option<usize> {
-        let visit = self.last_model?;
-        let model = self.inners.get(visit.slot)?;
+    pub(in crate::scene) fn note_model_slot(&mut self, slot: usize) {
+        self.last_model = Some(self.visit(slot));
+    }
+
+    pub(in crate::scene) fn note_layout_slot(&mut self, slot: Option<usize>) {
+        self.last_viewport = slot.map(|slot| self.visit(slot));
+    }
+
+    fn recent_view(&self, reserved: &[usize]) -> Option<usize> {
+        let visit = if self.last_model.is_some_and(|model| {
+            reserved == [model.slot] && self.inners[model.slot].slot_id == model.instance
+        }) {
+            self.last_viewport?
+        } else {
+            self.last_model?
+        };
+        let candidate = self.inners.get(visit.slot)?;
         let idle = self
             .slot_clock
             .saturating_sub(self.slot_last_used[visit.slot]);
         if reserved.contains(&visit.slot)
-            || model.slot_owner.strong_count() == 0
-            || !visit.recent(model.slot_id, idle, visit.drawn.elapsed())
+            || candidate.slot_owner.strong_count() == 0
+            || !visit.recent(candidate.slot_id, idle, visit.drawn.elapsed())
             || !reserved.iter().any(|&index| {
                 self.inners
                     .get(index)
-                    .is_some_and(|view| view.slot_owner.ptr_eq(&model.slot_owner))
+                    .is_some_and(|view| view.slot_owner.ptr_eq(&candidate.slot_owner))
             })
         {
             return None;
@@ -7219,14 +7275,44 @@ impl MultiPipeline {
         Some(visit.slot)
     }
 
-    fn model_fits(&self, slot: usize, reserved: &[usize], budget: u64) -> bool {
+    fn defer_uploads(&mut self, slot: usize, reserved: &[usize], budget: u64) -> bool {
         let mut counter = gpu_memory::ResourceCounter::default();
         for &index in reserved {
             if let Some(view) = self.inners.get(index) {
                 view.collect_gpu_live(&mut counter);
             }
         }
-        model_uploads_fit(self.inners[slot].collect_gpu_live(&mut counter), budget)
+        let view = &self.inners[slot];
+        if self.last_model.is_some_and(|model| model.slot == slot) {
+            return recent_uploads_fit(view.collect_gpu_live(&mut counter), budget);
+        }
+        // Count only this viewport's raster uploads separately. Live maps
+        // and any other images still count against the retained bytes.
+        let raster: u64 = view
+            .gpu_images
+            .iter()
+            .map(|image| image.gpu_bytes(&mut counter))
+            .sum();
+        let bytes = view.collect_gpu_live(&mut counter);
+        if !recent_uploads_fit(bytes, budget) {
+            return false;
+        }
+        let limit = layout_return_budget(
+            budget.min(DEFAULT_VIEW_MIB << 20),
+            ocs_base::sysinfo::system_info().ram_total,
+            ocs_base::sysinfo::available_memory(),
+        );
+        if !recent_uploads_fit(bytes, limit) {
+            return false;
+        }
+        if bytes.total() - bytes.render_targets - bytes.shadow + raster > limit {
+            // sync_images must upload again even at an unchanged camera.
+            let view = &mut self.inners[slot];
+            view.gpu_images.clear();
+            view.cached_image_source = None;
+            view.render_sig = u64::MAX;
+        }
+        true
     }
 
     /// Release cold slots after 64 frames, or two frames under memory pressure.
@@ -7247,14 +7333,14 @@ impl MultiPipeline {
         let tick = now.is_multiple_of(BUDGET_INTERVAL);
         let budget = gpu_view_budget();
         let keep_off_canvas = !crate::scene::Scene::low_memory_viewing();
-        let recent = if !urgent && keep_off_canvas && (tick || self.deferred_model.is_some()) {
-            self.recent_model(reserved)
+        let recent = if !urgent && keep_off_canvas && (tick || self.deferred_view.is_some()) {
+            self.recent_view(reserved)
         } else {
             None
         };
         // Between sweeps recheck only the deferred slot. A return cancels
         // the deferral without advancing another slot's eviction.
-        let expired = self.deferred_model.filter(|&slot| {
+        let expired = self.deferred_view.filter(|&slot| {
             !urgent
                 && !tick
                 && recent != Some(slot)
@@ -7272,7 +7358,7 @@ impl MultiPipeline {
                         || inner.wire_arena_mesh.is_some()
                         || inner.alloc_size != Size::new(0, 0)
                         || inner.shadow_full.is_some()
-                        || self.deferred_model == Some(index))
+                        || self.deferred_view == Some(index))
             })
             && self.gpu_live_bytes().total() > budget;
         // Levels of detail off the screen go before any idle view's arena:
@@ -7284,10 +7370,14 @@ impl MultiPipeline {
         }
         let budget_pressure = over_budget && self.gpu_live_bytes().total() > budget;
         if urgent || tick || recent.is_none() {
-            self.deferred_model =
-                recent.filter(|&slot| budget_pressure && self.model_fits(slot, reserved, budget));
-            if self.deferred_model.is_some() && crate::perf::enabled() {
-                crate::perf_record!("[perf] model-return deferred frame={now}");
+            self.deferred_view = recent
+                .filter(|&slot| budget_pressure && self.defer_uploads(slot, reserved, budget));
+            if let Some(slot) = self.deferred_view.filter(|_| crate::perf::enabled()) {
+                if self.last_model.is_some_and(|model| model.slot == slot) {
+                    crate::perf_record!("[perf] model-return deferred frame={now}");
+                } else {
+                    crate::perf_record!("[perf] layout-return deferred frame={now}");
+                }
             }
         }
         let off_canvas: Vec<bool> = self
@@ -7334,7 +7424,7 @@ impl MultiPipeline {
                 || inner.wire_arena_mesh.is_some();
             let release_now = urgent
                 || expired == Some(index)
-                || (budget_pressure && self.deferred_model != Some(index));
+                || (budget_pressure && self.deferred_view != Some(index));
             match idle_release(
                 idle,
                 release_now,
@@ -7760,10 +7850,11 @@ pub struct MultiPipeline {
     /// holds, each with whether it keeps its render targets too; weighed every
     /// 16 frames ([`Self::release_idle_slots`]).
     kept_idle_slots: Vec<(usize, bool)>,
-    /// A single scene-owned slot, identified again on every use. No resource
-    /// references survive a closed document or a recycled slot.
-    last_model: Option<ModelVisit>,
-    deferred_model: Option<usize>,
+    /// Remember the last visit on either side of a tab switch without
+    /// holding any resources. Only one idle slot can be deferred at a time.
+    last_model: Option<ViewVisit>,
+    last_viewport: Option<ViewVisit>,
+    deferred_view: Option<usize>,
     slot_clock: u64,
     pub frame_rendered: std::sync::atomic::AtomicBool,
     pub(in crate::scene) pending_frame_memory: std::sync::atomic::AtomicU64,
@@ -8216,6 +8307,11 @@ impl MultiPipeline {
             for lod in wire_lod::block_lods(&inner.gpu_block_wires) {
                 shed |= lod.shed(now, idle, &retained);
             }
+            if inner.overlay_blocks.use_lod {
+                for lod in wire_lod::block_lods(&inner.gpu_overlay_block_wires) {
+                    shed |= lod.shed(now, idle, &retained);
+                }
+            }
         }
         if shed {
             let clock = self.slot_clock;
@@ -8630,7 +8726,8 @@ impl MultiPipeline {
             slot_drawn_epoch: vec![u64::MAX],
             kept_idle_slots: Vec::new(),
             last_model: None,
-            deferred_model: None,
+            last_viewport: None,
+            deferred_view: None,
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),
@@ -8669,7 +8766,8 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
             slot_drawn_epoch: vec![u64::MAX],
             kept_idle_slots: Vec::new(),
             last_model: None,
-            deferred_model: None,
+            last_viewport: None,
+            deferred_view: None,
             slot_clock: 0,
             frame_rendered: std::sync::atomic::AtomicBool::new(false),
             pending_frame_memory: std::sync::atomic::AtomicU64::new(0),

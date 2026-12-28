@@ -238,8 +238,9 @@ pub struct ViewportData {
     /// drops off-canvas viewports, so this lets the slot detect when it has been
     /// reused by a different viewport and reset its (index-addressed) caches.
     pub(in crate::scene) instance_id: u64,
-    /// Only Model tiles participate in a quick return from a paper layout.
+    /// Limit a quick return to one Model tile or one layout viewport.
     model_tile: bool,
+    content_viewport: bool,
     /// A Model visibility change may leave whole regular wire buffers intact.
     reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
@@ -1335,8 +1336,7 @@ impl Primitive {
                 base_lod_choice(inner, owner).0
             };
             let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
-            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_mark;
+            let lod_mark = inner.choose_block_lod(lod_step, lod_now) ^ base_mark;
             inner.block_lod.set_base_chosen(base_chosen);
             let lod_wires = || match &base_wires {
                 Some((_, base)) => Some(Arc::clone(base)),
@@ -2523,7 +2523,28 @@ retained_contributors={}",
                         && !base_unshared
                         && crate::scene::pipeline::analytic_patch_enabled()
                 }) {
-                    if pipeline.analytic_base.as_ref().is_none_or(|(key, _)| *key != base_want) {
+                    // A borrowed slot has the buffers, but the owner holds the
+                    // placement map. Calling take_analytic on the borrower
+                    // marked even a shareable base as unusable, bypassing the
+                    // windowed overlay on all subsequent visits.
+                    let needs_base = pipeline
+                        .analytic_base
+                        .as_ref()
+                        .is_none_or(|(key, _)| *key != base_want);
+                    let borrowed = arena_owner
+                        .filter(|_| needs_base && inner.wire_borrowed)
+                        .and_then(|owner| {
+                            owner.copy_base_placements(
+                                device,
+                                queue,
+                                base_want,
+                                vp.draw_depth_generation,
+                            )
+                        });
+                    if borrowed.is_some() && crate::perf::enabled() {
+                        crate::perf_record!("[perf] analytic-from-owner hidden={}", hidden.len());
+                    }
+                    if needs_base && borrowed.is_none() {
                         if inner.analytic_key != base_want || inner.analytic_own {
                             let partitioned =
                                 crate::scene::pipeline::wire_arena::partition_wires(&arena_wires, &draw_depths);
@@ -2569,10 +2590,12 @@ retained_contributors={}",
                         }
                         pipeline.analytic_base = taken.map(|uploads| (base_want, uploads));
                     }
-                    let copied = pipeline
-                        .analytic_base
-                        .as_ref()
-                        .and_then(|(_, uploads)| uploads.duplicate(device, queue));
+                    let copied = borrowed.or_else(|| {
+                        pipeline
+                            .analytic_base
+                            .as_ref()
+                            .and_then(|(_, uploads)| uploads.duplicate(device, queue))
+                    });
                     if let Some(copy) = copied {
                         inner.install_analytic_copy(copy);
                         match inner.hide_analytic(queue, hidden) {
@@ -2629,6 +2652,8 @@ retained_contributors={}",
                     let own = &base.overlay[own_start..];
                     let source = base.window_source.filter(|_| analytical).map(|id| (vp.instance_id, id));
                     inner.overlay_blocks.begin(source, &mut pipeline.previous_overlay);
+                    inner.overlay_blocks.use_lod =
+                        source.is_some() && vp.content_viewport && base.hidden.is_some();
                     inner.upload_overlay_wires(device, queue, own, &draw_depths, analytical);
                     inner.upload_overlay_text(device, queue, &base.overlay_text, own, &draw_depths);
                     // The parts another view of this frame (or an earlier one)
@@ -2739,8 +2764,7 @@ retained_contributors={}",
             // Blocks uploaded again this frame have no level yet: the frame
             // is drawn as chosen now, and so is its signature.
             let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
-            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_mark;
+            let lod_mark_after = inner.choose_block_lod(lod_step, lod_now) ^ base_mark;
             inner.block_lod.set_base_chosen(base_chosen);
             if lod_mark_after != lod_mark {
                 inner.render_sig = base_sig ^ lod_mark_after;
@@ -2753,6 +2777,13 @@ retained_contributors={}",
                 } else {
                     lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
                 }
+            } else if let Some(step) = lod_step.filter(|_| {
+                vp.navigating && inner.overlay_blocks.use_lod && !Scene::low_memory_viewing()
+            }) {
+                // A zoom can outgrow the window's ready level before the
+                // mouse wheel stops. Queue the current step for the blocks
+                // already on the device. Leave the base wire gather for rest.
+                lod_requests.push((slots[i], owner_slot, arena_content, None, step));
             }
             if vp.show_viewcube {
                 inner.viewcube.upload(
@@ -2824,9 +2855,8 @@ retained_contributors={}",
                     drawn(),
                 );
             }
-            // Levels of detail off the screen for a while go; then the views
-            // at rest ask for the ones they lack, every view of the frame
-            // having drawn (a level drawn in it is in use).
+            // Drop old levels, then process requests once every view of the
+            // frame has drawn (a level drawn in it is in use).
             pipeline.shed_lod_levels(lod_now, crate::scene::pipeline::wire_lod::IDLE_MS, &slots);
             for (slot, owner, arena_content, wires, step) in lod_requests {
                 request_lod_levels(
@@ -2844,10 +2874,18 @@ retained_contributors={}",
             // Memory pressure shortens cold-slot retention without evicting siblings.
             let errors_now = crate::scene::pipeline::gpu_errors_seen();
             let urgent = recovering || errors_now != errors_at_entry;
-            if let [view] = self.viewports.as_slice() {
-                if view.model_tile {
-                    pipeline.note_model_slot(slots[0]);
-                }
+            if matches!(self.viewports.as_slice(), [view] if view.model_tile) {
+                pipeline.note_model_slot(slots[0]);
+            } else {
+                let mut content = self
+                    .viewports
+                    .iter()
+                    .zip(&slots)
+                    .filter_map(|(view, &slot)| view.content_viewport.then_some(slot));
+                pipeline.note_layout_slot(match (content.next(), content.next()) {
+                    (Some(slot), None) => Some(slot),
+                    _ => None,
+                });
             }
             let released = pipeline.release_idle_slots(device, &slots, urgent);
             if released > 0 && crate::perf::enabled() {
@@ -3165,7 +3203,7 @@ fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
     crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
 }
 
-/// Ask `pool` for the levels of detail a view at rest lacks at `step`, once
+/// Ask `pool` for the levels of detail a view lacks at `step`, once
 /// every view of frame `now` has drawn: its block arenas' and its base
 /// arena's (`owner`'s when it draws that one's).
 #[allow(clippy::too_many_arguments)]
@@ -8184,6 +8222,9 @@ impl Scene {
         Some(ViewportData {
             instance_id,
             model_tile: inst.tile_idx.is_some() && self.session.current_layout == "Model",
+            content_viewport: !inst.paper_sheet
+                && inst.tile_idx.is_none()
+                && !inst.handle.is_null(),
             reuse_visibility_buffers: self.session.current_layout == "Model"
                 && self
                     .tessellation

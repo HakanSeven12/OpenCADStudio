@@ -9,12 +9,9 @@
 //! holes bridged in, then cut into triangles by ear clipping. No point is
 //! added, so every fill triangle uses the given points and the corners.
 
+use crate::triangulate::orient;
 use crate::Vector3;
 use std::collections::HashMap;
-
-fn orient(a: Vector3, b: Vector3, c: Vector3) -> f64 {
-    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-}
 
 fn area(points: &[Vector3], ring: &[usize]) -> f64 {
     let n = ring.len();

@@ -53,7 +53,7 @@ pub use polyline_approximation::SplinePolyline;
 pub use rigid_constraint::solve_rigid_point_coincidence;
 pub use smooth::{smooth_nurbs_endpoint, CurveJet, SplineEnd};
 pub use spline::{clamped_uniform_knots, de_boor, Parameterization};
-pub use vec::Vec3;
+pub use vec::{cross, Vec3};
 
 #[cfg(feature = "geom2d")]
 pub use planar::{common_curve_plane, PlanarCurve};

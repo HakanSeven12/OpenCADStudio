@@ -238,7 +238,7 @@ fn mline_fill_ranges(parameters: &[f64], length: f64) -> Vec<(f64, f64)> {
     drawn
 }
 
-fn mline_cut_ranges(parameters: &[f64], length: f64) -> Vec<(f64, f64)> {
+pub fn mline_cut_ranges(parameters: &[f64], length: f64) -> Vec<(f64, f64)> {
     parameters
         .chunks(2)
         .filter_map(|pair| {
@@ -282,7 +282,7 @@ pub fn store_mline_drawn_ranges(
     }
 }
 
-fn store_mline_cut_ranges(parameters: &mut Vec<f64>, length: f64, ranges: &[(f64, f64)]) {
+pub fn store_mline_cut_ranges(parameters: &mut Vec<f64>, length: f64, ranges: &[(f64, f64)]) {
     parameters.clear();
     for (start, end) in ranges {
         parameters.push(*start);
@@ -292,7 +292,7 @@ fn store_mline_cut_ranges(parameters: &mut Vec<f64>, length: f64, ranges: &[(f64
     }
 }
 
-fn remap_mline_ranges(
+pub fn remap_mline_ranges(
     ranges: &[(f64, f64)],
     source_start: f64,
     source_end: f64,
@@ -315,7 +315,7 @@ fn remap_mline_ranges(
         .collect()
 }
 
-fn shift_mline_ranges(
+pub fn shift_mline_ranges(
     ranges: &[(f64, f64)],
     source_length: f64,
     shift: f64,
@@ -339,7 +339,7 @@ fn shift_mline_ranges(
         .collect()
 }
 
-fn merge_mline_ranges(mut ranges: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+pub fn merge_mline_ranges(mut ranges: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     ranges.sort_by(|left, right| left.0.total_cmp(&right.0));
     let mut merged: Vec<(f64, f64)> = Vec::new();
     for range in ranges {

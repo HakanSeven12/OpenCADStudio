@@ -4,12 +4,11 @@ use document::entities::Solid3D;
 use document::objects::SolidHistoryOperation;
 use document::EntityType;
 use glam::DVec3;
-use ocs_geom::geom2d::{
-    fillets_between, Circle as KernelCircle, Curve as KernelCurve, Line as KernelLine, Tolerance,
-};
+use ocs_geom::geom2d::{fillets_between, Tolerance};
 use std::sync::{Mutex, OnceLock};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, TangentObject, WorkingPlane};
+use crate::modules::draw::draw::circle::{tangent_curve, tangent_object_local};
 use crate::scene::model::solid_model;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -267,85 +266,10 @@ fn remember_torus_defaults(major_radius: f64, minor_radius: f64) {
     }
 }
 
-fn sphere_tangent_local(object: TangentObject, plane: WorkingPlane) -> TangentObject {
-    match object {
-        TangentObject::Line { p1, p2 } => TangentObject::Line {
-            p1: plane.to_local(p1),
-            p2: plane.to_local(p2),
-        },
-        TangentObject::Circle { center, radius }
-        | TangentObject::Arc { center, radius, .. } => TangentObject::Circle {
-            center: plane.to_local(center),
-            radius,
-        },
-        TangentObject::Ellipse {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-        }
-        | TangentObject::EllipseArc {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-            ..
-        } => TangentObject::Ellipse {
-            center: plane.to_local(center),
-            major_axis: plane.vector_to_local(major_axis),
-            normal: plane.vector_to_local(normal),
-            minor_axis_ratio,
-        },
-    }
-}
-
-fn sphere_tangent_curve(object: TangentObject) -> KernelCurve {
-    match object {
-        TangentObject::Line { p1, p2 } => KernelCurve::Line(KernelLine {
-            start: [p1.x, p1.y],
-            end: [p2.x, p2.y],
-        }),
-        TangentObject::Circle { center, radius }
-        | TangentObject::Arc { center, radius, .. } => KernelCurve::Circle(KernelCircle {
-            centre: [center.x, center.y],
-            radius,
-        }),
-        TangentObject::Ellipse {
-            center,
-            major_axis,
-            minor_axis_ratio,
-            ..
-        }
-        | TangentObject::EllipseArc {
-            center,
-            major_axis,
-            minor_axis_ratio,
-            ..
-        } => {
-            let a = major_axis.length();
-            let major_axis_2d = if a > 1e-9 {
-                [major_axis.x / a, major_axis.y / a]
-            } else {
-                [1.0, 0.0]
-            };
-            KernelCurve::Ellipse(ocs_geom::geom2d::EllipseArc {
-                ellipse: ocs_geom::geom2d::Ellipse {
-                    centre: [center.x, center.y],
-                    major_radius: a,
-                    minor_radius: a * minor_axis_ratio,
-                    major_axis: major_axis_2d,
-                },
-                start_parameter: 0.0,
-                end_parameter: std::f64::consts::TAU,
-            })
-        }
-    }
-}
-
 fn sphere_ttr_centers(first: TangentObject, second: TangentObject, radius: f64) -> Vec<DVec3> {
     fillets_between(
-        &sphere_tangent_curve(first),
-        &sphere_tangent_curve(second),
+        &tangent_curve(first),
+        &tangent_curve(second),
         radius,
         Tolerance::default(),
     )
@@ -3292,7 +3216,7 @@ impl crate::command::TangentInput for PrimitiveCommand {
             return self.on_cone_tangent(object, hit);
         }
         if self.shape == Shape::Torus {
-            let object = sphere_tangent_local(object, self.plane);
+            let object = tangent_object_local(object, self.plane);
             let hit = self.plane.to_local(hit);
             return match self.torus_step {
                 TorusStep::TtrFirst => {
@@ -3317,7 +3241,7 @@ impl crate::command::TangentInput for PrimitiveCommand {
         if self.shape != Shape::Sphere {
             return self.on_point(hit);
         }
-        let object = sphere_tangent_local(object, self.plane);
+        let object = tangent_object_local(object, self.plane);
         let hit = self.plane.to_local(hit);
         match self.sphere_step {
             SphereStep::TtrFirst => {

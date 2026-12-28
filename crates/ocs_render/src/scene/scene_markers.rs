@@ -18,6 +18,8 @@ use document::objects::ObjectType;
 
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::Scene;
+use ocs_geom::space::cross as v_cross;
+use ocs_model::entities::light::norm as v_norm;
 
 /// World-space radius of a synthesized marker glyph.
 const MARKER_R: f64 = 3.0;
@@ -46,21 +48,6 @@ fn push_seg(out: &mut Vec<[f64; 3]>, a: [f64; 3], b: [f64; 3]) {
 
 fn v_sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn v_cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn v_norm(a: [f64; 3]) -> [f64; 3] {
-    let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
-    if l < 1e-12 {
-        [0.0, 0.0, 0.0]
-    } else {
-        [a[0] / l, a[1] / l, a[2] / l]
-    }
 }
 
 /// Two unit axes spanning the plane perpendicular to `a`.

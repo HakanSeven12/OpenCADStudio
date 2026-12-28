@@ -22,6 +22,7 @@ use document::entities::{
 use document::tables::DimStyle;
 use document::types::{Color, LineWeight, Vector2, Vector3};
 use document::EntityType;
+use ocs_geom::space::cross;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::underlay_vector::{
@@ -347,14 +348,6 @@ fn sub(a: P3, b: P3) -> P3 {
 
 fn dot(a: P3, b: P3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: P3, b: P3) -> P3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn norm(a: P3) -> f64 {

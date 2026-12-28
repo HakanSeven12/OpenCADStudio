@@ -4,7 +4,7 @@
 //! non-destructive lines and boundaries split the triangles they cross,
 //! boundaries hide triangles, edits change vertices and edges.
 
-use crate::triangulate::{triangulate_in, triangulate_with_corners, Triangulation, CORNER_MARGIN};
+use crate::triangulate::{orient, triangulate_in, triangulate_with_corners, Triangulation, CORNER_MARGIN};
 use crate::cells::Cells;
 use crate::cut::{along, segment_pieces, Frac};
 use crate::definition::{TinBoundaryType, TinBreaklineType, TinCrossingElevation, TinDefinition, TinLines, TinOperation};
@@ -12,10 +12,6 @@ use crate::{Vector2, Vector3};
 use std::collections::{HashMap, HashSet};
 
 const EPS: f64 = 1e-9;
-
-fn orient(a: Vector3, b: Vector3, c: Vector3) -> f64 {
-    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-}
 
 fn in_circle(a: Vector3, b: Vector3, c: Vector3, p: Vector3) -> bool {
     let (ax, ay, bx, by, cx, cy) = (a.x - p.x, a.y - p.y, b.x - p.x, b.y - p.y, c.x - p.x, c.y - p.y);

@@ -10,6 +10,7 @@
 //! no world-per-pixel factor is available (e.g. snapshot tessellation).
 
 use crate::t;
+use ocs_geom::space::cross;
 use document::entities::Light;
 use document::EntityType;
 
@@ -38,14 +39,8 @@ fn add(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
     [a[0] * s, a[1] * s, a[2] * s]
 }
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-fn norm(a: [f64; 3]) -> [f64; 3] {
+/// The unit vector along `a`, zero for one of no length.
+pub fn norm(a: [f64; 3]) -> [f64; 3] {
     let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
     if l < 1e-12 {
         [0.0, 0.0, 0.0]

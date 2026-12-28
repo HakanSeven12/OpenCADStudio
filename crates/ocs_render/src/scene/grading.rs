@@ -2572,16 +2572,17 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// [`ring_points_by`] at the default angle.
 #[allow(dead_code)]
 fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
-    ring_points_by(ring, spacing, TESSELLATION.1, frame)
+    ring_points_by(ring, &[ring], spacing, TESSELLATION.1, frame)
 }
 
 /// A face's ring as a grading's record keeps it (each point with the bulge
 /// of the segment that leaves it) as the points the group's surface takes:
 /// each straight side in even pieces, as many as `spacing` goes into it
 /// whole (measured: 25 in two, 20 in two, 50 in five), each arc by rays
-/// at even angles from the corner it goes round (the ring's point nearest
-/// its center, else the center), as many pieces as the group's `angle`
-/// goes into the corner's turn, rounded up, less one (measured with the
+/// at even angles from the corner it goes round (the point of the
+/// grading's `rings` nearest its center, within half its radius), as
+/// many pieces as the group's `angle` goes into the corner's turn, rounded
+/// up, less one (measured with the
 /// angle at 3 and 6 degrees on turns of 30, 45, 60, 90, 100 and 125: 10,
 /// 14, 20, 29, 33, 41 and 5, 7, 10, 14, 16, 20; the spacing changes none),
 /// the elevation running evenly along both; with its grading's `frame`, a
@@ -2589,7 +2590,7 @@ fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) ->
 /// [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
 // rounding past halves is not measured.
-fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
@@ -2603,7 +2604,7 @@ fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Opt
         // The corner an arc goes round and its turn there, signed as the arc.
         let corner = arc.as_ref().map(|arc| {
             let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
-            let v = ring.iter().map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0).min_by(|p, q| near(p).total_cmp(&near(q)));
+            let v = rings.iter().flat_map(|r| r.iter()).map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0).min_by(|p, q| near(p).total_cmp(&near(q)));
             let o = v.unwrap_or(c);
             let start = (a[1] - o[1]).atan2(a[0] - o[0]);
             let turn = ((b[1] - o[1]).atan2(b[0] - o[0]) - start).rem_euclid(std::f64::consts::TAU);
@@ -2621,7 +2622,7 @@ fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Opt
                 let pieces = |length: f64| (length / spacing).ceil().clamp(1.0, MAX_PIECES);
                 let on = |p: [f64; 3]| frame.is_some_and(|f| f.on_footprint([p[0], p[1]]));
                 let across = (!(on(a) && on(b)))
-                    .then(|| ring.windows(2).filter(|w| w[0].1 != 0.0 && on(w[0].0) && on(w[1].0)))
+                    .then(|| rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].1 != 0.0 && on(w[0].0) && on(w[1].0)))
                     .into_iter()
                     .flatten()
                     .filter_map(|w| ocs_geom::geom2d::BulgeArc::from_bulge([w[0].0[0], w[0].0[1]], [w[1].0[0], w[1].0[1]], w[0].1))
@@ -2833,7 +2834,8 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
             let frame = Frame::of(document, h);
             let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
-            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, spacing, angle, frame.as_ref())).collect();
+            let all: Vec<&[([f64; 3], f64)]> = kept.iter().map(|r| r.as_slice()).collect();
+            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, &all, spacing, angle, frame.as_ref())).collect();
             put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
             faces.push(points);
             continue;

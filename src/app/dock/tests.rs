@@ -758,6 +758,12 @@ fn dock_edge_menu_adds_and_hides_pallets() {
     let mut app = dock_app();
     app.panels_shown.show_browser = false;
     let _ = app.on_dock(DockMsg::EdgeMenu(Some(DockSide::Left)));
+    // A drawing without point clouds: their pallets cannot open, and say why.
+    let without = app.pallets_without_clouds(&app.tabs[app.active_tab]);
+    assert_eq!(
+        without.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [PanelId::CloudAlign, PanelId::CloudAdjust, PanelId::CloudCompare, PanelId::CloudWeed]
+    );
     let plus_top = app.dock_strip_layout(DockSide::Left).1;
     // Checking a closed pallet opens it as a new, shown group here.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Left, PanelId::Browser));

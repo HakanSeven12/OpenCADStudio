@@ -142,6 +142,25 @@ pub fn settle(doc: &mut Document, carried: &Carried, file: &Path) {
     }
 }
 
+/// Lets `doc`, about to be written to `file` in the folder it is in already,
+/// name the files in its own folders by their place beside it. A program that
+/// opens the drawing somewhere else then finds them there.
+pub fn name_beside(doc: &mut Document, file: &Path) {
+    let Some((_, base)) = place(file) else {
+        return;
+    };
+    for (_, folder) in named(doc).into_iter().filter(|(_, folder)| is_bare_name(folder)) {
+        change_references(doc, |held, path| {
+            if matches!(held, Held::OnScreen | Held::File(HeldFile::Underlay)) {
+                return;
+            }
+            if let Some(rest) = inside(path, &base.join(&folder), &base) {
+                *path = format!("{folder}/{rest}");
+            }
+        });
+    }
+}
+
 /// `file` with its full path, and its folder.
 fn place(file: &Path) -> Option<(PathBuf, PathBuf)> {
     let file = std::path::absolute(file).ok()?;
@@ -399,6 +418,17 @@ mod tests {
 
         carried.take_back();
         assert_eq!(std::fs::read_dir(&new).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_file_added_to_the_folder_later_is_named_beside_the_drawing() {
+        let root = tempfile::tempdir().unwrap();
+        let [photo, other] = ["plan_GIS/photo.jpg", "shared/photo.jpg"].map(|file| full(root.path().join(file)));
+        let mut doc = drawing("plan_GIS", [&photo, "plan_GIS/tiles/1.png", &other]);
+
+        name_beside(&mut doc, &root.path().join("plan.dwg"));
+
+        assert_eq!(refers_to(&mut doc), [other.as_str(), "plan_GIS/photo.jpg", "plan_GIS/tiles/1.png"]);
     }
 
     #[test]

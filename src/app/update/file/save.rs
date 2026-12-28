@@ -1485,6 +1485,9 @@ impl OpenCADStudio {
                             let old_folder = old_path.as_deref().and_then(std::path::Path::parent);
                             own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &destination);
                         }
+                        if purpose != crate::app::SavePurpose::Autosave {
+                            crate::io::own_folders::name_beside(&mut snapshot, &destination);
+                        }
                         let result = crate::io::save_owned_as_version_atomic(
                             snapshot,
                             &worker_path,

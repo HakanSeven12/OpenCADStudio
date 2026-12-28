@@ -75,6 +75,7 @@ pub struct WarmViewports;
 pub struct WarmPrimitive;
 
 pub struct WarmPipeline {
+    /// `u64::MAX` when no worker was started.
     turn: u64,
 }
 
@@ -121,6 +122,12 @@ impl shader::Pipeline for WarmPipeline {
         // program.
         super::install_gpu_error_handler(device);
         super::init_msaa_samples(device);
+        // OpenGL has one context, which a thread holds while a shader compiles.
+        // The window waits a second for it on Windows, and then the program
+        // ends: an old card may take longer than that.
+        if device.adapter_info().backend == wgpu::Backend::Gl {
+            return Self { turn: u64::MAX };
+        }
         start(device, queue, format)
     }
 }

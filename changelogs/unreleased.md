@@ -19,6 +19,7 @@
 
 ## Speed
 
+- **First drawing:** its window shows sooner after the start of the program. The shaders are made ready while the Start page is up, except with OpenGL (#6177).
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
 - **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
 - **Large clipped references:** opening and `REGENALL` take less time and memory, because the parts outside the clip boundary are no longer kept until the end. Going back to Model after the cursor was over the drawing is faster too (#6144).
@@ -80,6 +81,7 @@
 - **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
+- **Balloons (multileaders with a block):** the number is read along its leader however the balloon is turned or mirrored, with the slant and width of its text style, and it follows `MIRRTEXT`. An exploded balloon keeps the tag of its number (#6171).
 - **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).
 - **Find and Replace:** with wildcards, a `*` at the end of the search takes the rest of the word: `door*` finds all of "doors". `*25` finds what ends in 25 and `25*` what starts with it. A replacement leaves the formatting codes of multiline text alone; it could remove a colour (#6164).
 - **Text Editor:** the **Color** list shows the colour of the selected characters. It went on showing the colour of the whole text after a part had been given its own (#6163).

@@ -48,6 +48,8 @@ use std::sync::Arc;
 mod entity_hooks;
 mod manager;
 mod region;
+mod sheet_setups;
+pub use sheet_setups::{read_setups, SheetSetup};
 mod v4;
 pub use entity_hooks::XdataProperties;
 pub use region::RegionDecoderSpec;
@@ -524,7 +526,8 @@ fn base_max_floor(base: Duration, kind: &'static str) -> Duration {
         // A region decode runs on a worker or plot thread, never in the UI
         // loop; a large source region read at full resolution takes seconds.
         "DecodeRegion" => Duration::from_secs(60),
-        "Dispatch" | "CustomGripSettle" | "DoubleClick" | "ContextMenu" => Duration::from_secs(10),
+        "Dispatch" | "CustomGripSettle" | "DoubleClick" | "ContextMenu" | "SheetSetups"
+        | "SheetsMade" => Duration::from_secs(10),
         "InteractiveEvent" | "GetPrompt" | "NeedsEntityPick" | "CustomGripBegin"
         | "CustomGripCancel" => Duration::from_secs(2),
         "CursorMove" | "CustomGripMove" => Duration::from_millis(500),
@@ -605,6 +608,8 @@ pub(crate) fn request_kind(req: &HostRequest) -> &'static str {
         HostRequest::RegionInfo { .. } => "RegionInfo",
         HostRequest::DecodeRegion { .. } => "DecodeRegion",
         HostRequest::GetDraftingBase { .. } => "GetDraftingBase",
+        HostRequest::SheetSetups { .. } => "SheetSetups",
+        HostRequest::SheetsMade { .. } => "SheetsMade",
         HostRequest::Shutdown => "Shutdown",
     }
 }

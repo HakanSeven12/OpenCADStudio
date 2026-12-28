@@ -444,6 +444,17 @@ fn massprop_puts_its_report_in_a_table() {
             "missing {property} | {value} in {rows:?}"
         );
     }
+    // The principal moments are the longest values, and stay on one line.
+    let text = table.rows[1].height / 0.36 * 0.15;
+    for (column, longest) in [
+        rows.iter().map(|(p, _)| p.chars().count()).max().unwrap(),
+        rows.iter().map(|(_, v)| v.chars().count()).max().unwrap(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(table.columns[column].width > longest as f64 * text, "column {column}");
+    }
 }
 
 /// Enter ends the command, and so does going on with another one.

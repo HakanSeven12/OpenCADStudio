@@ -235,8 +235,18 @@ impl OpenCADStudio {
     fn place_massprop_table(&mut self, i: usize, point: [f64; 3]) {
         let rows = std::mem::take(&mut self.pending.massprop_report.rows);
         let doc = &self.tabs[i].scene.session.document;
-        let mut table =
-            crate::app::annotation_data::styled_grid_table(doc, point, rows.len(), &[5.4, 4.6]);
+        // Wide enough for the longest text: a line that wraps would run into
+        // the row below it.
+        let width = |column: usize| {
+            let longest = rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0);
+            (longest as f64 * 0.15 + 0.36).max(2.16)
+        };
+        let mut table = crate::app::annotation_data::styled_grid_table(
+            doc,
+            point,
+            rows.len(),
+            &[width(0), width(1)],
+        );
         table.set_cell_text(0, 0, crate::t!("Property").as_ref());
         table.set_cell_text(0, 1, crate::t!("Value").as_ref());
         for (r, [property, value]) in rows.iter().enumerate() {

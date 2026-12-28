@@ -1714,6 +1714,10 @@ fn dxf_to_i64(val: &DxfValue) -> Option<i64> {
 #[path = "mtext_mask.rs"]
 mod mtext_mask;
 
+/// MTEXT direction groups (entget / entmake / entmod).
+#[path = "mtext_direction.rs"]
+mod mtext_direction;
+
 /// SPLINE groups (entget / entmake / entmod).
 #[path = "spline.rs"]
 mod spline;
@@ -4105,6 +4109,7 @@ fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
 
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
     mtext_mask::apply(mt, elist);
+    mtext_direction::apply(mt, elist);
     let before = (
         mt.value.clone(),
         mt.style.clone(),
@@ -4113,13 +4118,9 @@ fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
         mt.line_spacing_factor,
         mt.line_spacing_style,
     );
-    let old_rot_dxf = mt.rotation.rem_euclid(std::f64::consts::TAU);
-    let old_normal = mt.normal;
     let mut text_chunks = String::new();
     let mut saw_g3 = false;
     let mut first_g1: Option<String> = None;
-    let mut saw_rotation = false;
-    let mut saw_dir = None;
     for (code, val) in elist {
         match (*code, val) {
             (3, DxfValue::Str(s)) => {
@@ -4133,23 +4134,12 @@ fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
             }
             (7, DxfValue::Str(s)) => mt.style = s.clone(),
             (10, DxfValue::Point(p)) => mt.insertion_point = Vector3::new(p[0], p[1], p[2]),
-            (11, DxfValue::Point(p)) => {
-                let v = Vector3::new(p[0], p[1], p[2]);
-                let len = v.length();
-                if len > 1e-12 && len.is_finite() {
-                    saw_dir = Some(Vector3::new(v.x / len, v.y / len, v.z / len));
-                }
-            }
-            (40 | 41 | 44 | 50, v) => {
+            (40 | 41 | 44, v) => {
                 if let Some(r) = dxf_to_f64(v) {
                     match *code {
                         40 => mt.height = r,
                         41 => mt.rectangle_width = r,
-                        44 => mt.line_spacing_factor = r,
-                        _ => {
-                            mt.rotation = r;
-                            saw_rotation = true;
-                        }
+                        _ => mt.line_spacing_factor = r,
                     }
                 }
             }
@@ -4172,12 +4162,6 @@ fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
                     mt.line_spacing_style = (n as i16).into();
                 }
             }
-            (210, DxfValue::Point(n)) => {
-                let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
-                if len > 1e-12 && len.is_finite() {
-                    mt.normal = Vector3::new(n[0] / len, n[1] / len, n[2] / len);
-                }
-            }
             _ => {}
         }
     }
@@ -4186,17 +4170,6 @@ fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
             text_chunks.push_str(&tail);
         }
         mt.value = text_chunks;
-    }
-    let new_rot_dxf = mt.rotation.rem_euclid(std::f64::consts::TAU);
-    let rot_changed = saw_rotation && (new_rot_dxf - old_rot_dxf).abs() > 1e-12;
-    if let Some(dir) = saw_dir {
-        if !rot_changed {
-            mt.dwg_x_direction = Some(dir);
-        } else {
-            mt.dwg_x_direction = None;
-        }
-    } else if rot_changed || mt.normal != old_normal {
-        mt.dwg_x_direction = None;
     }
     // The measured size belongs to the old text.
     if before
@@ -11070,19 +11043,17 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
             list.push((73, DxfValue::Int(t.vertical_alignment as i64)));
         }
         EntityType::MText(mt) => {
-            let tau = std::f64::consts::TAU;
             list.insert(0, (0, DxfValue::Str("MTEXT".into())));
             list.push((1, DxfValue::Str(mt.value.clone())));
             list.push((10, DxfValue::Point([mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z])));
             list.push((40, DxfValue::Real(mt.height)));
-            list.push((50, DxfValue::Real(mt.rotation.rem_euclid(tau))));
             list.push((41, DxfValue::Real(mt.rectangle_width)));
             list.push((71, DxfValue::Int(mt.attachment_point as i64)));
             list.push((72, DxfValue::Int(mt.drawing_direction as i64)));
             list.push((73, DxfValue::Int(mt.line_spacing_style as i64)));
             list.push((44, DxfValue::Real(mt.line_spacing_factor)));
             list.push((7, DxfValue::Str(mt.style.clone())));
-            list.push((210, DxfValue::Point([mt.normal.x, mt.normal.y, mt.normal.z])));
+            list.extend(mtext_direction::groups(mt));
             mtext_mask::push_groups(mt, &mut list);
         }
         EntityType::Solid(s) => {

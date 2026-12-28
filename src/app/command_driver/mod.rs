@@ -1875,6 +1875,12 @@ impl OpenCADStudio {
             }) => {
                 self.handle_suspend_for_mtext_input(pos, initial, height);
             }
+            CmdResult::Request(HostRequest::SuspendForDimensionText { pos, initial }) => {
+                let height = self.tabs[self.active_tab]
+                    .scene
+                    .creation_dimension_text_height();
+                self.handle_suspend_for_mtext_input(pos, initial, height);
+            }
             result @ CmdResult::Request(HostRequest::OpenTextEditor { .. }) => {
                 self.handle_open_text_editor(result);
             }

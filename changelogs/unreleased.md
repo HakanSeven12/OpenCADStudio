@@ -280,6 +280,10 @@ Linear and aligned dimensions can reuse a current spatial index to find geometry
 
 `DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
 
+The MTEXT option of `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, `DIMANGULAR`, `DIMORDINATE` and `DIMJOGGED` opens the editor at the height the current dimension style draws the text. All but `DIMJOGGED` opened it 2.5 units high whatever the style said, and `DIMJOGGED` ignored a fixed height of the text style (#6087).
+
+A text angle that cannot be read is refused and asked for again in every dimension command, as in `DIMLINEAR`; the others dropped it without a word (#6087).
+
 ## Find and Replace
 
 A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).

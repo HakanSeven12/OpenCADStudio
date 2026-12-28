@@ -4,6 +4,7 @@ use document::types::Handle;
 use document::EntityType;
 use glam::DVec3;
 
+use super::dim_text::DimensionText;
 use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionPreview, InputKind,
     WorkingPlane,
@@ -36,14 +37,7 @@ enum Step {
 pub struct AlignedDimensionCommand {
     step: Step,
     plane: WorkingPlane,
-    /// Optional text that replaces the measured value (None = measurement).
-    text_override: Option<String>,
-    /// True while the next typed line is captured as the text override.
-    awaiting_text: bool,
-    /// Explicit text rotation in radians (None = follow the UCS/style).
-    text_angle: Option<f64>,
-    /// True while the next typed value is captured as the text angle.
-    awaiting_angle: bool,
+    text: DimensionText,
     selecting_object: bool,
     picked_entity: Option<EntityType>,
     source_handle: Option<Handle>,
@@ -61,10 +55,7 @@ impl AlignedDimensionCommand {
         Self {
             step: Step::First,
             plane: WorkingPlane::default(),
-            text_override: None,
-            awaiting_text: false,
-            text_angle: None,
-            awaiting_angle: false,
+            text: DimensionText::default(),
             selecting_object: false,
             picked_entity: None,
             source_handle: None,
@@ -76,9 +67,9 @@ impl AlignedDimensionCommand {
         let first = self.plane.to_local(first);
         let second = self.plane.to_local(second);
         let point = self.plane.to_local(point);
-        let mut entity = aligned_dimension_entity(first, second, point, self.text_override.clone());
+        let mut entity = aligned_dimension_entity(first, second, point, self.text.value.clone());
         // An explicit text angle overrides the default rotation.
-        if let (Some(angle), EntityType::Dimension(dimension)) = (self.text_angle, &mut entity) {
+        if let (Some(angle), EntityType::Dimension(dimension)) = (self.text.angle, &mut entity) {
             dimension.base_mut().text_rotation = angle;
         }
         self.plane.place_entity(entity)
@@ -95,7 +86,7 @@ impl CadCommand for AlignedDimensionCommand {
     }
 
     fn prompt(&self) -> String {
-        if self.awaiting_text {
+        if self.text.awaiting_text {
             return if self.mtext_override {
                 t!("DIMALIGNED  Enter formatted dimension text (blank = measured value):")
                     .into_owned()
@@ -103,7 +94,7 @@ impl CadCommand for AlignedDimensionCommand {
                 t!("DIMALIGNED  Enter dimension text (blank = measured value):").into_owned()
             };
         }
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             return t!("DIMALIGNED  Specify text angle:").into_owned();
         }
         if self.selecting_object {
@@ -145,12 +136,7 @@ impl CadCommand for AlignedDimensionCommand {
 
     fn on_enter(&mut self) -> CmdResult {
         // A bare Enter while entering override text/angle accepts the default.
-        if self.awaiting_text {
-            self.awaiting_text = false;
-            return CmdResult::NeedPoint;
-        }
-        if self.awaiting_angle {
-            self.awaiting_angle = false;
+        if self.text.stop_awaiting() {
             return CmdResult::NeedPoint;
         }
         if matches!(self.step, Step::First) {
@@ -161,17 +147,11 @@ impl CadCommand for AlignedDimensionCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if self.awaiting_text {
-            InputKind::FreeText
-        } else if self.awaiting_angle {
-            InputKind::SingleToken
-        } else {
-            InputKind::Point
-        }
+        self.text.input_kind()
     }
 
     fn options(&self) -> Vec<CmdOption> {
-        if !matches!(self.step, Step::DimLine { .. }) || self.awaiting_text || self.awaiting_angle {
+        if !matches!(self.step, Step::DimLine { .. }) || self.text.awaiting() {
             return Vec::new();
         }
         vec![
@@ -184,31 +164,12 @@ impl CadCommand for AlignedDimensionCommand {
     fn point_step_accepts_keywords(&self) -> bool {
         // While entering the override text or angle it is a value, not a point
         // step.
-        !self.awaiting_text && !self.awaiting_angle
+        !self.text.awaiting()
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.awaiting_text {
-            let t = text.trim();
-            // Blank (or the "<>" placeholder) keeps the measured value.
-            self.text_override = if t.is_empty() || t == "<>" {
-                None
-            } else {
-                Some(t.to_string())
-            };
-            self.awaiting_text = false;
-            return Some(CmdResult::NeedPoint);
-        }
-        if self.awaiting_angle {
-            let t = text.trim();
-            // Blank clears any explicit angle (follow the default again).
-            self.text_angle = if t.is_empty() {
-                None
-            } else {
-                crate::entities::common::parse_typed_angle(t)
-            };
-            self.awaiting_angle = false;
-            return Some(CmdResult::NeedPoint);
+        if let Some(result) = self.text.take_typed(text) {
+            return Some(result);
         }
         if !matches!(self.step, Step::DimLine { .. }) {
             return None;
@@ -216,16 +177,16 @@ impl CadCommand for AlignedDimensionCommand {
         match text.trim().to_uppercase().as_str() {
             "T" | "TEXT" => {
                 self.mtext_override = false;
-                self.awaiting_text = true;
+                self.text.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
             "M" | "MTEXT" => {
                 self.mtext_override = true;
-                self.awaiting_text = true;
+                self.text.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
             "A" | "ANGLE" => {
-                self.awaiting_angle = true;
+                self.text.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)
             }
             _ => None,
@@ -375,7 +336,7 @@ impl crate::command::DimensionInput for AlignedDimensionCommand {
 
 impl crate::command::DynamicInput for AlignedDimensionCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        if !matches!(self.step, Step::DimLine { .. }) || self.awaiting_text || self.awaiting_angle {
+        if !matches!(self.step, Step::DimLine { .. }) || self.text.awaiting() {
             return None;
         }
         Some(crate::command::DynSpec {

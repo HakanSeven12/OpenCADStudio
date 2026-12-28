@@ -86,7 +86,11 @@ impl OpenCADStudio {
                 )?
             }
             actions::Value::Point(at) | actions::Value::Frame { end: at, .. }
-                if parameter.point || parameter.xy =>
+                if parameter.point =>
+            {
+                format!("({:.4}, {:.4})", at.x, at.y)
+            }
+            actions::Value::Point(at) | actions::Value::Frame { end: at, .. } if parameter.xy =>
             {
                 format!("({:.4}, {:.4})", at.x - base.x, at.y - base.y)
             }

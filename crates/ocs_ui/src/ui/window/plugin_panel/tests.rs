@@ -663,6 +663,37 @@ fn popups_open_one_at_a_time_and_snapshot_their_content() {
     assert!(snapshot.values.contains_key("layer"));
 }
 
+/// API v109: a scrolled column is as tall as its shown controls, up to its
+/// own height, and its controls are part of the panel.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_scrolled_column_stops_at_its_height() {
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree};
+
+    let _guard = crate::ui::headless_ui_lock();
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        std::env::var("ICED_TEST_BACKEND").ok().as_deref(),
+    ))
+    .expect("headless renderer");
+    let mut state = panel_state(vec![DialogControl::scroll(
+        120.0,
+        (0..30).map(|n| text_control(&format!("t{n}"), "T")).collect(),
+    )]);
+    assert_eq!(state.snapshot(1).values.len(), 30);
+    let height = |state: &PluginPanelState| {
+        let mut view = state.view_control_inner(&state.def.controls[0], false);
+        let mut tree = Tree::empty();
+        tree.diff(view.as_widget_mut());
+        let limits = Limits::new(iced::Size::ZERO, iced::Size::new(240.0, 2000.0));
+        view.as_widget_mut().layout(&mut tree, &renderer, &limits).size().height
+    };
+    assert_eq!(height(&state), 120.0);
+    state.hidden_controls = (1..30).map(|n| format!("t{n}")).collect();
+    let one = height(&state);
+    assert!(one > 10.0 && one < 80.0, "one control left: {one}");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn sized_columns_share_only_the_width_left_after_fixed_controls_and_gaps() {

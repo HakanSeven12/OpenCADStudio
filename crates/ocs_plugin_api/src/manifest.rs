@@ -642,8 +642,12 @@
 /// plugin offers title blocks for plan sheets and draws the chosen one on
 /// them.
 ///
+/// v109 appends `DialogControl::Scroll` (wire tag 34): a column of controls
+/// that scrolls past a height of its own (#6132). A v108 host cannot decode
+/// it, so a plugin that sends it declares v109.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 108;
+pub const API_VERSION: u32 = 109;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

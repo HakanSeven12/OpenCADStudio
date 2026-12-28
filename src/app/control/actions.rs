@@ -1467,6 +1467,7 @@ impl OpenCADStudio {
                 ocs_plugin_api::dialog::DialogControl::Row { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Column { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Sized { controls, .. }
+                | ocs_plugin_api::dialog::DialogControl::Scroll { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Fields { controls, .. }
                 | ocs_plugin_api::dialog::DialogControl::Tabs {
                     pages: controls, ..
@@ -3351,6 +3352,7 @@ impl OpenCADStudio {
                         | C::Row { controls, .. }
                         | C::Column { controls, .. }
                         | C::Sized { controls, .. }
+                        | C::Scroll { controls, .. }
                         | C::Tabs { pages: controls, .. }
                         | C::Popup { controls, .. }
                             if control.id() != Some(id) =>

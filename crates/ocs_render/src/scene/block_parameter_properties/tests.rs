@@ -151,12 +151,14 @@ fn block_reference_properties_all_components_drive_frames_and_isolate_native_geo
                     let frame = instance::frame(&evaluated, insert, &p).unwrap();
                     close(frame.base, current.base);
                     let delta = current.end - current.base;
+                    // A Position is where the point is in the block.
+                    let from = if kind == 0 { DVec3::ZERO } else { current.base };
                     let expected = match component {
                         Component::X => {
-                            DVec3::new(current.base.x + 20., current.end.y, current.end.z)
+                            DVec3::new(from.x + 20., current.end.y, current.end.z)
                         }
                         Component::Y => {
-                            DVec3::new(current.end.x, current.base.y + 20., current.end.z)
+                            DVec3::new(current.end.x, from.y + 20., current.end.z)
                         }
                         Component::Distance => {
                             current.base + DVec3::new(1., 1., 0.).normalize() * 20.

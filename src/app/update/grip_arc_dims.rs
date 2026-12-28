@@ -8,7 +8,7 @@
 //! The middle grip keeps both ends, for the cursor and for a typed radius.
 
 use super::dynamic::{eval_dynamic_angle, eval_dynamic_length};
-use super::grip_dims::{clean_zero, short_angle};
+use super::grip_dims::{change_toward, clean_zero, short_angle};
 use crate::app::OpenCADStudio;
 use crate::command::DynRole;
 use document::{EntityType, Handle};
@@ -236,7 +236,12 @@ impl OpenCADStudio {
         let typed = Typed {
             radius: length(DynRole::Radius),
             length: length(DynRole::LengthChange)
-                .map(|change| arc.had.length() + change)
+                .map(|change| {
+                    let had = arc.had.length();
+                    let by_cursor = arc.resolve(&Typed::default(), cursor).map_or(0.0, |run| run.length() - had);
+                    let toward = self.grip_cursor_change(i, by_cursor);
+                    had + change_toward(text(DynRole::LengthChange).unwrap_or_default(), change, toward)
+                })
                 .or_else(|| length(DynRole::Distance)),
             angle: text(DynRole::AngleChange)
                 .and_then(eval_dynamic_angle)

@@ -614,6 +614,28 @@ struct HighlightWireChunk {
     bytes: usize,
 }
 
+/// The name of the wire with all edges of a highlighted solid: this before
+/// its handle. A wire of one picked part has the bare handle.
+pub(in crate::scene) const MESH_EDGE_PREFIX: &str = "mesh-edge:";
+
+/// Highlighted lines on the GPU, by the pipeline that draws them.
+#[derive(Clone, Default)]
+struct HighlightLines {
+    wires: Vec<WireGpu>,
+    blocks: Vec<BlockWireGpu>,
+    circles: Vec<CircleGpu>,
+    ellipses: Vec<EllipseGpu>,
+}
+
+impl HighlightLines {
+    fn is_empty(&self) -> bool {
+        self.wires.is_empty()
+            && self.blocks.is_empty()
+            && self.circles.is_empty()
+            && self.ellipses.is_empty()
+    }
+}
+
 // GPU buffers for committed selection survive transient box-preview changes.
 struct SelectedHighlightGpuCache {
     wire_id: u64,
@@ -623,6 +645,7 @@ struct SelectedHighlightGpuCache {
     annotation: std::sync::Arc<Vec<WireModel>>,
     wires: Vec<WireGpu>,
     blocks: Vec<BlockWireGpu>,
+    solid_edges: HighlightLines,
     circles: Vec<CircleGpu>,
     ellipses: Vec<EllipseGpu>,
     text: Vec<text_gpu::TextGpu>,
@@ -882,6 +905,8 @@ pub struct Pipeline {
     resolve_view: wgpu::TextureView,
     /// The final wire/text highlight pass can be composited over the cached 2D drawing.
     wire_highlight_target: Option<HaloTargets>,
+    /// The solids' own mask and halo, while lines are highlighted with them.
+    wire_highlight_solids: Option<HaloTargets>,
     wire_highlight_dirty: bool,
     /// Pipeline + resources for blitting the resolve texture to the surface target.
     blit_pipeline: wgpu::RenderPipeline,
@@ -983,6 +1008,9 @@ pub struct Pipeline {
     gpu_selected_circles: Vec<CircleGpu>,
     gpu_selected_ellipses: Vec<EllipseGpu>,
     gpu_selected_block_wires: Vec<BlockWireGpu>,
+    /// The edges of the selected and hovered solids, apart from the other
+    /// highlighted lines: they go into the mask of the solids' faces.
+    solid_edges: HighlightLines,
     /// Command-preview / interim / grip-drag overlay wires. Re-uploaded every
     /// frame they are present (small), drawn on top of the base wire pass — so
     /// a live drag never re-uploads the resident base buffer.
@@ -1067,6 +1095,8 @@ pub struct Pipeline {
     /// The chunks nothing of which is on the screen.
     mesh_hidden_chunks: rustc_hash::FxHashSet<usize>,
     mesh_highlight_draws: Vec<MeshHighlightDraw>,
+    /// The objects whose faces those draws put into the halo mask.
+    mesh_highlight_handles: rustc_hash::FxHashSet<document::Handle>,
     /// `(geometry_epoch, selection_generation)` the highlight overlay was built for.
     pub cached_highlight_key: (u64, u64),
     /// `hover_generation` the mesh highlight ranges were last built for. A
@@ -1987,6 +2017,7 @@ impl Pipeline {
                 annotation: std::sync::Arc::clone(selected_annotation),
                 wires: self.gpu_selected_wires.clone(),
                 blocks: self.gpu_selected_block_wires.clone(),
+                solid_edges: self.solid_edges.clone(),
                 circles: self.gpu_selected_circles.clone(),
                 ellipses: self.gpu_selected_ellipses.clone(),
                 text: self.text_highlight_gpu.clone(),
@@ -2049,6 +2080,10 @@ impl Pipeline {
             if let Some(cache) = cache {
                 prepend(&cache.wires, &mut self.gpu_selected_wires);
                 prepend(&cache.blocks, &mut self.gpu_selected_block_wires);
+                prepend(&cache.solid_edges.wires, &mut self.solid_edges.wires);
+                prepend(&cache.solid_edges.blocks, &mut self.solid_edges.blocks);
+                prepend(&cache.solid_edges.circles, &mut self.solid_edges.circles);
+                prepend(&cache.solid_edges.ellipses, &mut self.solid_edges.ellipses);
                 prepend(&cache.circles, &mut self.gpu_selected_circles);
                 prepend(&cache.ellipses, &mut self.gpu_selected_ellipses);
                 prepend(&cache.text, &mut self.text_highlight_gpu);
@@ -2104,6 +2139,7 @@ impl Pipeline {
         if selected.is_empty() && hovered.is_empty() && annotation_context_wires.is_empty() {
             self.gpu_selected_wires = vec![];
             self.gpu_selected_block_wires = vec![];
+            self.solid_edges = HighlightLines::default();
             self.gpu_selected_circles = vec![];
             self.gpu_selected_ellipses = vec![];
             return;
@@ -2112,7 +2148,15 @@ impl Pipeline {
         // O(highlighted), no per-wire string parse or deep geometry clone.
         let mut selected_wires: Vec<&WireModel> = Vec::new();
         let mut hover_wires: Vec<&WireModel> = Vec::new();
+        // The lines of an object whose faces go into the mask of the solids.
+        let mut selected_solids: Vec<&WireModel> = Vec::new();
+        let mut hover_solids: Vec<&WireModel> = Vec::new();
         for h in selected {
+            let into = if self.mesh_highlight_handles.contains(h) {
+                &mut selected_solids
+            } else {
+                &mut selected_wires
+            };
             if let Some(idxs) = self.wire_handle_index.get(&h.value()) {
                 debug_assert!(
                     idxs.windows(2).all(|pair| pair[0] <= pair[1]),
@@ -2123,19 +2167,24 @@ impl Pipeline {
                         if !shows_highlighted(w) {
                             continue;
                         }
-                        selected_wires.push(w);
+                        into.push(w);
                     }
                 }
             }
         }
         for h in hovered.iter().filter(|handle| !hover_exclude.contains(handle)) {
+            let into = if self.mesh_highlight_handles.contains(h) {
+                &mut hover_solids
+            } else {
+                &mut hover_wires
+            };
             if let Some(idxs) = self.wire_handle_index.get(&h.value()) {
                 for &i in idxs {
                     if let Some(w) = wires.get(i as usize) {
                         if !shows_highlighted(w) {
                             continue;
                         }
-                        hover_wires.push(w);
+                        into.push(w);
                     }
                 }
             }
@@ -2144,112 +2193,44 @@ impl Pipeline {
             if !wire.display_visible {
                 continue;
             }
-            if wire.selected {
-                selected_wires.push(wire);
-            } else {
-                hover_wires.push(wire);
+            let solid = !self.mesh_highlight_handles.is_empty()
+                && crate::scene::Scene::handle_from_wire_name(
+                    wire.name.strip_prefix(MESH_EDGE_PREFIX).unwrap_or(&wire.name),
+                )
+                .is_some_and(|handle| self.mesh_highlight_handles.contains(&handle));
+            match (solid, wire.selected) {
+                (true, true) => selected_solids.push(wire),
+                (true, false) => hover_solids.push(wire),
+                (false, true) => selected_wires.push(wire),
+                (false, false) => hover_wires.push(wire),
             }
         }
         let t_gather = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
-        // With the selection effect off (no tint) a selected circle or
-        // ellipse shows no highlight either, as lines and blocks don't.
-        let selected_shapes: &[&WireModel] = if selected_tint.is_some() { &selected_wires } else { &[] };
-        let (mut selected_circles, mut selected_ellipses, selected_regular, selected_blocks) =
-            Self::classify_highlight_wires(selected_shapes, selected_tint, depth_map);
-        let (hover_circles, hover_ellipses, hover_regular, hover_blocks) =
-            Self::classify_highlight_wires(&hover_wires, Some(WireModel::hover()), depth_map);
-        selected_circles.extend(hover_circles);
-        selected_ellipses.extend(hover_ellipses);
-
-        let t_shapes = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
-        self.gpu_selected_circles = if selected_circles.is_empty() {
-            vec![]
-        } else {
-            vec![CircleGpu::from_instances(
+        let mut upload = |selected: &[&WireModel], hovered: &[&WireModel]| {
+            self.upload_highlight_lines(
                 device,
                 queue,
-                "viewer.selected_circles",
-                &selected_circles,
-            )]
-        };
-        self.gpu_selected_ellipses = if selected_ellipses.is_empty() {
-            vec![]
-        } else {
-            vec![EllipseGpu::from_instances(
-                device,
-                queue,
-                "viewer.selected_ellipses",
-                &selected_ellipses,
-            )]
-        };
-        let t_split = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
-        let mut gpu = if let Some(tint) = selected_tint {
-            self.highlight_regular_wires(
-                device,
-                queue,
-                &selected_regular,
-                tint,
-                depth_map,
+                (selected, selected_tint),
+                hovered,
                 annotation_context_wires,
+                depth_map,
                 lent,
             )
-        } else {
-            Vec::new()
         };
-        gpu.extend(self.highlight_regular_wires(
-            device,
-            queue,
-            &hover_regular,
-            WireModel::hover(),
-            depth_map,
-            annotation_context_wires,
-            lent,
-        ));
-        let t_regular = perf_started.map(|t| t.elapsed().as_secs_f64() * 1000.0);
-        self.gpu_selected_wires = gpu;
-        let mut block_gpu = if let Some(tint) = selected_tint {
-            BlockWireGpu::from_wires(
-                device,
-                queue,
-                &selected_blocks,
-                depth_map,
-                Some(tint),
-                wire_gpu::BlockWireTarget {
-                    const_bgl: &self.block_wire_const_bgl,
-                    mode: self.block_wire_mode,
-                },
-                None,
-            )
-        } else {
-            Vec::new()
-        };
-        block_gpu.extend(BlockWireGpu::from_wires(
-            device,
-            queue,
-            &hover_blocks,
-            depth_map,
-            Some(WireModel::hover()),
-            wire_gpu::BlockWireTarget {
-                const_bgl: &self.block_wire_const_bgl,
-                mode: self.block_wire_mode,
-            },
-            None,
-        ));
-        self.gpu_selected_block_wires = block_gpu;
+        let lines = upload(&selected_wires, &hover_wires);
+        let solid_edges = upload(&selected_solids, &hover_solids);
+        self.gpu_selected_wires = lines.wires;
+        self.gpu_selected_block_wires = lines.blocks;
+        self.gpu_selected_circles = lines.circles;
+        self.gpu_selected_ellipses = lines.ellipses;
+        self.solid_edges = solid_edges;
         if let Some(started) = perf_started {
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             if elapsed_ms >= 1.0 {
                 let gather = t_gather.unwrap_or(0.0);
-                let classify = t_shapes.unwrap_or(0.0);
-                let analytic = t_split.unwrap_or(0.0);
-                let regular = t_regular.unwrap_or(0.0);
                 crate::perf_record!(
-                    "[perf] wire-highlight-detail gather={gather:.1} classify={:.1} \
-analytic={:.1} regular={:.1} blocks={:.1}",
-                    classify - gather,
-                    analytic - classify,
-                    regular - analytic,
-                    elapsed_ms - regular,
+                    "[perf] wire-highlight-detail gather={gather:.1} upload={:.1}",
+                    elapsed_ms - gather,
                 );
                 crate::perf_record!(
                     "[perf] wire-highlight {:>7.1}ms handles={} wires={}",
@@ -2259,10 +2240,70 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                             .iter()
                             .filter(|handle| !selected.contains(handle))
                             .count(),
-                    selected_wires.len() + hover_wires.len(),
+                    selected_wires.len()
+                        + hover_wires.len()
+                        + selected_solids.len()
+                        + hover_solids.len(),
                 );
             }
         }
+    }
+
+    /// One set of highlighted lines, the selected ones in `tint` (`None`
+    /// with the selection effect off: they show no highlight then) and the
+    /// hovered ones in the hover colour.
+    #[allow(clippy::too_many_arguments)]
+    fn upload_highlight_lines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (selected, tint): (&[&WireModel], Option<[f32; 4]>),
+        hovered: &[&WireModel],
+        annotation_context_wires: &[WireModel],
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+        lent: Option<LentArena<'_>>,
+    ) -> HighlightLines {
+        let mut out = HighlightLines::default();
+        let (mut circles, mut ellipses) = (Vec::new(), Vec::new());
+        for (wires, tint) in [(selected, tint), (hovered, Some(WireModel::hover()))] {
+            let Some(color) = tint.filter(|_| !wires.is_empty()) else {
+                continue;
+            };
+            let (round, oval, regular, blocks) =
+                Self::classify_highlight_wires(wires, tint, depth_map);
+            circles.extend(round);
+            ellipses.extend(oval);
+            out.wires.extend(self.highlight_regular_wires(
+                device,
+                queue,
+                &regular,
+                color,
+                depth_map,
+                annotation_context_wires,
+                lent,
+            ));
+            out.blocks.extend(BlockWireGpu::from_wires(
+                device,
+                queue,
+                &blocks,
+                depth_map,
+                tint,
+                wire_gpu::BlockWireTarget {
+                    const_bgl: &self.block_wire_const_bgl,
+                    mode: self.block_wire_mode,
+                },
+                None,
+            ));
+        }
+        if !circles.is_empty() {
+            let label = "viewer.selected_circles";
+            out.circles.push(CircleGpu::from_instances(device, queue, label, &circles));
+        }
+        if !ellipses.is_empty() {
+            let label = "viewer.selected_ellipses";
+            out.ellipses.push(EllipseGpu::from_instances(device, queue, label, &ellipses));
+        }
+        out
     }
 
     /// Build the text-highlight overlay: the glyph quads of just the selected /
@@ -3462,6 +3503,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .filter_map(|wire| wire.name.parse::<u64>().ok())
             .map(document::Handle::new)
             .collect();
+        self.mesh_highlight_handles = selected
+            .iter()
+            .chain(hovered)
+            .filter(|handle| {
+                self.mesh_ranges_by_handle.contains_key(handle) && !part_picked.contains(handle)
+            })
+            .copied()
+            .collect();
         self.mesh_highlight_draws = Self::mesh_highlight_draws(
             &self.mesh_ranges_by_handle,
             selected,
@@ -4552,7 +4601,17 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    /// The solids' faces and edges in the halo mask.
+    fn has_solid_highlights(&self) -> bool {
+        !self.solid_edges.is_empty() || !self.mesh_highlight_draws.is_empty()
+    }
+
     fn has_wire_highlights(&self) -> bool {
+        self.has_solid_highlights() || self.has_line_highlights()
+    }
+
+    /// Everything else in the halo mask.
+    fn has_line_highlights(&self) -> bool {
         !self.gpu_selected_wires.is_empty()
             || !self.gpu_selected_block_wires.is_empty()
             || !self.gpu_selected_circles.is_empty()
@@ -4560,7 +4619,6 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             || !self.text_highlight_gpu.is_empty()
             || !self.block_text_highlight_gpu.is_empty()
             || self.hatch_gpu.has_selection()
-            || !self.mesh_highlight_draws.is_empty()
             || !self.gpu_halo_wires.is_empty()
             || !self.gpu_halo_circles.is_empty()
             || !self.gpu_halo_ellipses.is_empty()
@@ -4574,6 +4632,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         stencil_ref: u32,
         occluded: bool,
         overlay: Option<&wgpu::TextureView>,
+        (solids, lines): (bool, bool),
     ) {
         let multisampled = msaa_samples() > 1;
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4617,11 +4676,54 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
         // Selected fills first: the halo rings their outline, the lines on
         // top keep theirs.
-        if self.hatch_gpu.has_selection() {
+        if lines && self.hatch_gpu.has_selection() {
             self.hatch_gpu.draw_selection(&mut pass, &self.selection_uniform_bind_group, stencil_ref);
         }
         pass.set_bind_group(0, &self.selection_uniform_bind_group, &[]);
-        self.draw_mesh_highlights(&mut pass);
+        if solids {
+            self.draw_mesh_highlights(&mut pass);
+            pass.set_stencil_reference(stencil_ref);
+            pass.set_pipeline(if occluded {
+                &self.wire_selection_pipeline
+            } else {
+                &self.wire_xray_pipeline
+            });
+            for wire in &self.solid_edges.wires {
+                draw_wire(&mut pass, wire);
+            }
+            pass.set_pipeline(if occluded {
+                &self.block_wire_selection_pipeline
+            } else {
+                &self.block_wire_xray_pipeline
+            });
+            for wire in &self.solid_edges.blocks {
+                if wire.instance_count > 0 {
+                    bind_and_draw_block_wire(&mut pass, wire);
+                }
+            }
+            pass.set_bind_group(0, &self.selection_uniform_bind_group, &[]);
+            pass.set_pipeline(if occluded {
+                &self.circle_selection_pipeline
+            } else {
+                &self.circle_xray_pipeline
+            });
+            for circles in &self.solid_edges.circles {
+                pass.set_vertex_buffer(0, circles.instance_buffer.slice(..));
+                pass.draw(0..6, 0..circles.instance_count);
+            }
+            pass.set_pipeline(if occluded {
+                &self.ellipse_selection_pipeline
+            } else {
+                &self.ellipse_xray_pipeline
+            });
+            for ellipses in &self.solid_edges.ellipses {
+                pass.set_vertex_buffer(0, ellipses.instance_buffer.slice(..));
+                pass.draw(0..6, 0..ellipses.instance_count);
+            }
+        }
+        if !lines {
+            return;
+        }
         // What a command points at, in its own halo colour.
         if !self.gpu_halo_wires.is_empty() {
             pass.set_pipeline(&self.wire_xray_pipeline);
@@ -5719,6 +5821,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     stencil_ref,
                     hidden_line || !mesh_wireframe,
                     None,
+                    (true, true),
                 );
             }
 
@@ -5748,22 +5851,30 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             }
         } // end `if !self.skip_geometry`
 
-        let wire_highlight = self
-            .wire_highlight_target
-            .as_ref()
-            .filter(|_| self.has_wire_highlights());
+        // A halo keeps clear of what its own mask covers. A line in front of
+        // a solid lies inside the solid's, so the solids have a mask apart.
+        let split = self.wire_highlight_solids.is_some();
+        let overlays = [
+            (self.wire_highlight_solids.as_ref(), (true, false)),
+            (self.wire_highlight_target.as_ref(), (!split, true)),
+        ]
+        .into_iter()
+        .filter_map(|(targets, drawn)| Some((targets?, drawn)))
+        .filter(|_| self.has_wire_highlights());
         // After the base resolve, the MSAA color target is available as scratch.
         // Keep the existing depth/stencil and resolve the highlight separately.
-        if let Some(targets) = wire_highlight.filter(|_| self.wire_highlight_dirty) {
+        for (targets, drawn) in overlays.clone().filter(|_| self.wire_highlight_dirty) {
             self.render_wire_highlights(
                 encoder,
                 raster,
                 stencil_ref,
                 hidden_line || !mesh_wireframe,
                 Some(&targets.mask),
+                drawn,
             );
-        }
-        if let Some(targets) = wire_highlight.filter(|t| self.wire_highlight_dirty && t.glow) {
+            if !targets.glow {
+                continue;
+            }
             let passes = [
                 ("halo_tiles.render_pass", &targets.tiles, &self.halo_tiles_pipeline, &targets.mask_input),
                 ("halo_rows.render_pass", &targets.rows, &self.halo_rows_pipeline, &targets.tile_input),
@@ -5831,7 +5942,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             );
             pass.set_bind_group(0, &self.blit_bind_group, &[]);
             pass.draw(0..6, 0..1);
-            if let Some(targets) = wire_highlight {
+            for (targets, _) in overlays {
                 pass.set_pipeline(&self.glow_pipeline);
                 pass.set_bind_group(0, &targets.glow_input, &[]);
                 pass.draw(0..6, 0..1);
@@ -5941,6 +6052,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     pub fn forget_cached_keys(&mut self) {
         self.block_lod = Default::default();
         self.wire_highlight_target = None;
+        self.wire_highlight_solids = None;
         self.wire_highlight_dirty = false;
         self.selected_highlight_gpu_cache = None;
         self.highlight_wire_cache.clear();
@@ -6059,6 +6171,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
 
         self.gpu_selected_wires.clear();
         self.gpu_selected_block_wires.clear();
+        self.solid_edges = HighlightLines::default();
         self.gpu_selected_circles.clear();
         self.gpu_selected_ellipses.clear();
         self.gpu_preview_wires.clear();
@@ -6158,6 +6271,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // Selection and hover tinted through the arena (`highlight_dense`),
         // with the const buffers that mirror its consts.
         self.gpu_selected_wires.clear();
+        self.solid_edges.wires.clear();
         self.selected_highlight_gpu_cache = None;
         self.dense_highlight_consts.clear();
         self.cached_selection = (u64::MAX, u64::MAX);
@@ -6169,6 +6283,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // `ensure_depth_texture` drops the halo targets only when the rounded
         // size changes.
         self.wire_highlight_target = None;
+        self.wire_highlight_solids = None;
         // `shadow_enabled` is left alone, so `sync_shadow_target` reallocates
         // on the next frame that still wants shadows.
         if self.shadow_full.take().is_some() {
@@ -6197,6 +6312,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         if self.alloc_size != alloc {
             let size = alloc;
             self.wire_highlight_target = None;
+            self.wire_highlight_solids = None;
             let depth_tex = create_depth_texture(device, size);
             self.depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
             self.mesh_depth_texture = create_mesh_depth_texture(device, size, self.mesh_depth_copy);
@@ -6239,6 +6355,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         std::mem::swap(&mut self.resolve_view, &mut donor.resolve_view);
         std::mem::swap(&mut self.alloc_size, &mut donor.alloc_size);
         self.wire_highlight_target = None;
+        self.wire_highlight_solids = None;
         self.targets_released = false;
         self.render_sig = u64::MAX;
         self.rebuild_frame_bind_group(device);
@@ -6261,34 +6378,47 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // intermediate textures are needed, even with an unchanged selection.
         if self.wire_highlight_target.as_ref().is_some_and(|t| t.glow != glow) {
             self.wire_highlight_target = None;
+            self.wire_highlight_solids = None;
         }
         self.wire_highlight_dirty = separate && dirty;
         if !separate {
             self.wire_highlight_target = None;
-        } else if self.wire_highlight_target.is_none() && self.has_wire_highlights() {
-            let view = |size, format| {
-                create_resolve_texture(device, size, format)
-                    .create_view(&wgpu::TextureViewDescriptor::default())
-            };
-            let mask = view(self.alloc_size, self.surface_format);
-            // Recolouring reads only the mask. Keep a valid binding for
-            // the composite without allocating full-size halo textures.
-            let size = if glow { self.alloc_size } else { Size::new(1, 1) };
-            let tiles = view(Size::new(size.width.div_ceil(16), size.height.div_ceil(16)), HALO_FORMAT);
-            let rows = view(size, HALO_FORMAT);
-            let halo = view(size, HALO_FORMAT);
-            self.wire_highlight_target = Some(HaloTargets {
-                glow,
-                mask_input: self.resolve_blit_bind_group(device, &mask, &self.halo_sampler),
-                tile_input: self.glow_bind_group(device, &mask, &tiles),
-                rows_input: self.glow_bind_group(device, &rows, &tiles),
-                tiles,
-                glow_input: self.glow_bind_group(device, &halo, &mask),
-                mask,
-                rows,
-                halo,
-            });
-            self.wire_highlight_dirty = true;
+            self.wire_highlight_solids = None;
+        } else {
+            if self.wire_highlight_target.is_none() && self.has_wire_highlights() {
+                self.wire_highlight_target = Some(self.halo_targets(device, glow));
+                self.wire_highlight_dirty = true;
+            }
+            let split = glow && self.has_solid_highlights() && self.has_line_highlights();
+            if split != self.wire_highlight_solids.is_some() {
+                self.wire_highlight_solids = split.then(|| self.halo_targets(device, glow));
+                self.wire_highlight_dirty = true;
+            }
+        }
+    }
+
+    fn halo_targets(&self, device: &wgpu::Device, glow: bool) -> HaloTargets {
+        let view = |size, format| {
+            create_resolve_texture(device, size, format)
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let mask = view(self.alloc_size, self.surface_format);
+        // Recolouring reads only the mask. Keep a valid binding for
+        // the composite without allocating full-size halo textures.
+        let size = if glow { self.alloc_size } else { Size::new(1, 1) };
+        let tiles = view(Size::new(size.width.div_ceil(16), size.height.div_ceil(16)), HALO_FORMAT);
+        let rows = view(size, HALO_FORMAT);
+        let halo = view(size, HALO_FORMAT);
+        HaloTargets {
+            glow,
+            mask_input: self.resolve_blit_bind_group(device, &mask, &self.halo_sampler),
+            tile_input: self.glow_bind_group(device, &mask, &tiles),
+            rows_input: self.glow_bind_group(device, &rows, &tiles),
+            tiles,
+            glow_input: self.glow_bind_group(device, &halo, &mask),
+            mask,
+            rows,
+            halo,
         }
     }
 
@@ -6793,12 +6923,13 @@ impl Pipeline {
         bytes.render_targets = counter.texture(self.depth_view.texture())
             + counter.texture(self.msaa_view.texture())
             + counter.texture(self.resolve_view.texture())
-            + self.wire_highlight_target.as_ref().map_or(0, |targets| {
-                [&targets.mask, &targets.tiles, &targets.rows, &targets.halo]
-                    .into_iter()
-                    .map(|view| counter.texture(view.texture()))
-                    .sum::<u64>()
-            });
+            + self
+                .wire_highlight_target
+                .iter()
+                .chain(&self.wire_highlight_solids)
+                .flat_map(|targets| [&targets.mask, &targets.tiles, &targets.rows, &targets.halo])
+                .map(|view| counter.texture(view.texture()))
+                .sum::<u64>();
         bytes.text_atlas = self
             .text_atlas_gpu
             .as_ref()
@@ -6862,6 +6993,7 @@ impl Pipeline {
             }
         }
         bytes.overlays += counter.wires(&self.gpu_selected_wires)
+            + counter.wires(&self.solid_edges.wires)
             + counter.wires(&self.gpu_preview_wires)
             + counter.text(&self.text_highlight_gpu)
             + counter.text(&self.text_preview_gpu)
@@ -6874,11 +7006,13 @@ impl Pipeline {
             )
             + counter.block_text(&self.overlay_block_text_gpu);
         bytes.block_geometry += counter.blocks(&self.gpu_selected_block_wires)
+            + counter.blocks(&self.solid_edges.blocks)
             + counter.blocks(&self.gpu_preview_block_wires)
             + counter.blocks(&self.gpu_overlay_block_wires);
         for circle in self
             .gpu_selected_circles
             .iter()
+            .chain(&self.solid_edges.circles)
             .chain(&self.gpu_preview_circles)
             .chain(&self.gpu_overlay_circles)
         {
@@ -6887,6 +7021,7 @@ impl Pipeline {
         for ellipse in self
             .gpu_selected_ellipses
             .iter()
+            .chain(&self.solid_edges.ellipses)
             .chain(&self.gpu_preview_ellipses)
             .chain(&self.gpu_overlay_ellipses)
         {

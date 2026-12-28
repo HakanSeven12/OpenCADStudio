@@ -35,6 +35,9 @@ use crate::ui::window::cloud_compare::{words, Classes, CloudCompareMsg, Running,
 
 type Surface = (Handle, String);
 
+/// A point cloud file and what was read from it.
+type Read = (PathBuf, Arc<point_cloud::CloudPoints>);
+
 fn surfaces_of(document: &Document) -> Vec<Surface> {
     super::surfaces::surfaces(document).into_iter().map(|(name, h)| (Handle::new(h), name)).collect()
 }
@@ -178,28 +181,36 @@ impl OpenCADStudio {
         self.cloud_compare_drop();
     }
 
-    /// The cloud or the surface changed after the comparison. Looked at once
-    /// for every state of the drawing.
+    /// The cloud, its file or the surface changed after the comparison.
     fn cloud_compare_outdated(&self, i: usize, work: &Work) -> bool {
         let Some(outcome) = &work.outcome else { return false };
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
-        if let Some((at, changed)) = work.looked.get() {
-            if at == epoch {
-                return changed;
-            }
-        }
         let surface = outcome.distances.as_ref().map(|d| d.surface.0);
-        let changed = marks_of(&self.tabs[i].scene.session.document, work, surface, outcome.only.is_some()) != work.marks;
-        work.looked.set(Some((epoch, changed)));
+        marks_of(&self.tabs[i].scene.session.document, work, surface, outcome.only.is_some()) != work.marks
+    }
+
+    /// The same for the window, which asks each time it is drawn: looked at
+    /// once for every state of the drawing and every file `read` for the cloud.
+    fn cloud_compare_seen_outdated(&self, i: usize, work: &Work, read: Option<&Read>) -> bool {
+        let state = (self.tabs[i].scene.epochs.geometry_epoch, read.and_then(|(_, cloud)| cloud.modified));
+        if let Some((_, changed)) = work.looked.get().filter(|(at, _)| *at == state) {
+            return changed;
+        }
+        let changed = self.cloud_compare_outdated(i, work);
+        work.looked.set(Some((state, changed)));
         changed
     }
 
-    /// The classes of the cloud chosen, counted once for every set of them.
-    fn cloud_compare_classes(&self, i: usize, work: &Work) -> Option<Classes> {
+    /// The file of the cloud chosen, as far as it is read.
+    fn cloud_compare_read(&self, i: usize, work: &Work) -> Option<Read> {
         let document = &self.tabs[i].scene.session.document;
         let source = point_cloud::resolve_source(document, cloud(document, work.cloud?)?)?;
         let read = point_cloud::cached(&source)?;
-        let Some(classes) = point_cloud::classes::of(&source, &read) else { return Some(Classes::default()) };
+        Some((source, read))
+    }
+
+    /// The classes of the cloud chosen, counted once for every set of them.
+    fn cloud_compare_classes(work: &Work, (source, read): &Read) -> Option<Classes> {
+        let Some(classes) = point_cloud::classes::of(source, read) else { return Some(Classes::default()) };
         let mut counted = work.counted.borrow_mut();
         if let Some((_, counts)) = counted.as_ref().filter(|(generation, _)| *generation == classes.generation) {
             return Some(Arc::clone(counts));
@@ -217,12 +228,13 @@ impl OpenCADStudio {
         let work = self.palettes.cloud_compare.work.as_ref().filter(|work| work.tab == self.tabs[i].id);
         let mut surfaces = surfaces_of(document);
         surfaces.sort_by(|a, b| a.1.cmp(&b.1));
+        let read = work.and_then(|work| self.cloud_compare_read(i, work));
         Seen {
             clouds: listed(document),
             surfaces,
-            classes: work.and_then(|work| self.cloud_compare_classes(i, work)),
+            classes: work.zip(read.as_ref()).and_then(|(work, read)| Self::cloud_compare_classes(work, read)),
             scanner_known: work.is_some_and(|work| scanner(document, work).is_some()),
-            outdated: work.is_some_and(|work| self.cloud_compare_outdated(i, work)),
+            outdated: work.is_some_and(|work| self.cloud_compare_seen_outdated(i, work, read.as_ref())),
             without_points: self.tabs[i].render_mode == ViewportRenderMode::Wireframe2D,
         }
     }
@@ -538,7 +550,7 @@ impl OpenCADStudio {
         let Some(work) = &pallet.work else { return };
         let (Some(handle), Some(outcome), Some(painted), Ok(height)) = (work.cloud, &work.outcome, &work.painted, pallet.typed.text_height()) else { return };
         let Some(distances) = &outcome.distances else { return };
-        if self.cloud_compare_outdated(i, work) || pallet.changed() {
+        if !pallet.colours_as_typed() || pallet.changed() || self.cloud_compare_outdated(i, work) {
             return;
         }
         let document = &self.tabs[i].scene.session.document;
@@ -602,12 +614,13 @@ impl OpenCADStudio {
 
     /// Writes the report, and the same tables as CSV beside it.
     fn cloud_compare_report(&mut self, i: usize, file: &Path) {
-        let Some(work) = self.palettes.cloud_compare.work.as_ref() else { return };
+        let pallet = &self.palettes.cloud_compare;
+        let Some(work) = pallet.work.as_ref().filter(|_| pallet.colours_as_typed()) else { return };
         let (Some(outcome), Some(painted)) = (&work.outcome, &work.painted) else { return };
         let Some(distances) = &outcome.distances else { return };
         let current = self.tabs[i].current_path.as_deref().and_then(Path::file_name);
         let drawing = current.map_or_else(|| self.tabs[i].tab_title.clone(), |n| n.to_string_lossy().into_owned());
-        let head = Header { date: today(), drawing, outdated: self.cloud_compare_outdated(i, work), names: self.palettes.cloud_compare.typed.names.clone() };
+        let head = Header { date: today(), drawing, outdated: self.cloud_compare_outdated(i, work), names: pallet.typed.names.clone() };
         let (text, table) = write_report(outcome, distances, painted, &head);
         let csv = file.with_extension("csv");
         let file = if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { file.with_extension("txt") } else { file.to_path_buf() };
@@ -643,7 +656,7 @@ impl OpenCADStudio {
         }
         let tab = self.tabs[i].id;
         let present = match (&message, &self.palettes.cloud_compare.work) {
-            (M::Class(_), Some(work)) if work.tab == tab => self.cloud_compare_classes(i, work).unwrap_or_default(),
+            (M::Class(_), Some(work)) if work.tab == tab => self.cloud_compare_read(i, work).and_then(|read| Self::cloud_compare_classes(work, &read)).unwrap_or_default(),
             _ => Classes::default(),
         };
         let pallet = &mut self.palettes.cloud_compare;

@@ -45,6 +45,14 @@ impl CloudCompare {
         let classes = |o: &Outcome| o.only == self.typed.classes;
         work.distances().is_some_and(|d| !same(d)) || work.outcome.as_ref().is_some_and(|o| o.distances.is_some() && !classes(o))
     }
+
+    /// The colours on show are those of the settings as typed: only then are
+    /// they kept or reported. A setting that cannot be used leaves the colours
+    /// as they were.
+    pub fn colours_as_typed(&self) -> bool {
+        let painted = self.work.as_ref().and_then(|work| work.painted.as_ref());
+        painted.is_some_and(|painted| self.typed.colours().as_ref() == Ok(&painted.request))
+    }
 }
 
 /// What a run hands back: nothing yet, stopped, or its answer.
@@ -90,9 +98,10 @@ pub struct Work {
     pub painted: Option<Painted>,
     /// What there is to say beside the answer.
     pub said: Option<String>,
-    /// The state of the drawing when the marks were looked at last, and
-    /// whether they had changed.
-    pub looked: std::cell::Cell<Option<(u64, bool)>>,
+    /// The state of the drawing and the time of the cloud's file, as far as it
+    /// is read, when the marks were looked at last, and whether they had
+    /// changed.
+    pub looked: std::cell::Cell<Option<((u64, Option<std::time::SystemTime>), bool)>>,
     /// How many points each class has, for a set of classes by its number.
     pub counted: std::cell::RefCell<Option<(u64, Classes)>>,
 }
@@ -437,7 +446,7 @@ pub fn view<'a>(pallet: &'a CloudCompare, tab: u64, seen: &Seen, width: f32, chr
     // Compare and its answer stay in sight, whatever is scrolled above them
     let answer = kit::scroll_area_up_to(part(crate::tr!("cloud-compare", "step-answer"), run_view(pallet, work, seen)), ANSWER_HEIGHT);
     let when = |on: bool, m: CloudCompareMsg| on.then(|| msg(m));
-    let painted = work.painted.is_some() && work.running.is_none();
+    let painted = pallet.colours_as_typed() && work.running.is_none();
     let footer = kit::form::footer(vec![
         kit::text_button(crate::tr!("cloud-compare", "keep"), when(painted && !seen.outdated && !pallet.changed() && pallet.typed.text_height().is_ok(), CloudCompareMsg::Keep), true),
         kit::text_button(crate::tr!("cloud-compare", "save-report"), when(painted, CloudCompareMsg::SaveReport), false),

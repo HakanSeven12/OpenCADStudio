@@ -2460,6 +2460,25 @@ fn draw_depth_entry<'a>(
         .map(|index| &order[index])
 }
 
+/// The draw order table of `block`, by its extension dictionary.
+fn sort_table(
+    doc: &document::Document,
+    block: Handle,
+) -> Option<&document::objects::SortEntitiesTable> {
+    use document::objects::{ObjectType, SortEntitiesTable};
+    let ObjectType::Dictionary(dictionary) = doc.objects.get(&doc.extension_dictionary_handle(block)?)? else {
+        return None;
+    };
+    let (_, table) = dictionary
+        .entries
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(SortEntitiesTable::DICTIONARY_KEY))?;
+    match doc.objects.get(table)? {
+        ObjectType::SortEntitiesTable(table) => Some(table),
+        _ => None,
+    }
+}
+
 /// The block whose order holds `handle`'s entry, removed entities' tombstones
 /// included: the one `owners` lists, or else the cache's home block when its
 /// order has the entity.
@@ -9131,6 +9150,8 @@ impl Scene {
                 // the narrow band of their own depth, where the labels of a
                 // block growing by the stride would round to one depth.
                 let mut defined: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
+                let mut tables: HashMap<Handle, Option<&document::objects::SortEntitiesTable>> =
+                    HashMap::default();
                 for &(handle, kind) in &deltas {
                     match kind {
                         ChangeKind::Modified | ChangeKind::Record => {}
@@ -9178,14 +9199,24 @@ impl Scene {
                                 }
                                 continue;
                             }
-                            // A newly allocated handle cannot already have a
-                            // SortEntitiesTable override; its effective key is
-                            // therefore its own handle.
-                            if block != ms
-                                && block != cache.home
-                                && !sheets.contains(&block)
-                                && !cache.blocks.contains_key(&block)
+                            // The members of a block can come with an order
+                            // of their own, as those of a dynamic block's
+                            // representation do: its table decides (#5309).
+                            let definition =
+                                block != ms && block != cache.home && !sheets.contains(&block);
+                            if definition
+                                && tables
+                                    .entry(block)
+                                    .or_insert_with(|| sort_table(&self.session.document, block))
+                                    .is_some_and(|table| table.contains(handle))
                             {
+                                fallback = "sort-override";
+                                incremental_ok = false;
+                                break;
+                            }
+                            // Any other new handle has no SortEntitiesTable
+                            // override; its effective key is its own handle.
+                            if definition && !cache.blocks.contains_key(&block) {
                                 defined.entry(block).or_default().push((value, value));
                                 continue;
                             }

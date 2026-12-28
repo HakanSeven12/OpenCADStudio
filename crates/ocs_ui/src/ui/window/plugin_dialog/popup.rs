@@ -19,6 +19,9 @@ pub(crate) fn popup<'a>(
     width: Option<f32>,
     toggle: impl Fn(bool) -> Message,
 ) -> Element<'a, Message> {
+    // Built only while it is open, so that a scrolled list starts at its top
+    // each time.
+    let content = if open { content } else { Vec::new() };
     let flip = toggle(!open);
     let trigger = trigger.map(move |_| flip.clone());
     let content = container(column(content).spacing(6))
@@ -54,6 +57,7 @@ pub fn popup_ids(controls: &[DialogControl]) -> Vec<String> {
             DialogControl::Row { controls, .. }
             | DialogControl::Column { controls, .. }
             | DialogControl::Sized { controls, .. }
+            | DialogControl::Scroll { controls, .. }
             | DialogControl::Fields { controls, .. }
             | DialogControl::Tabs {
                 pages: controls, ..

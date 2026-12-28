@@ -402,9 +402,9 @@ impl OpenCADStudio {
                 work.to = file.display().to_string();
                 self.cloud_weed_propose(i);
                 if let Some(work) = &mut self.palettes.cloud_weed.work {
-                    // The system asked about the very file it gave; a name that
-                    // had `.las` added is another one.
-                    work.write_over = work.exists && file.exists();
+                    // The system asked about the very file it gave. A name that
+                    // gets another ending is another file: not asked about yet.
+                    work.write_over = work.exists && full_path(&file, &work.to) == file;
                 }
             }
             M::WriteOver => work.write_over = !work.write_over,

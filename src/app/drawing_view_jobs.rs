@@ -149,9 +149,9 @@ impl OpenCADStudio {
         if let Some(drawn) = drawn.filter(|drawn| drawn.spec == *spec) {
             return Ok(drawn.contents);
         }
-        let solids = self.model_solids(i, &spec.sources);
+        let model = self.view_model(i, spec);
         if !self.draws_views_in_background() {
-            return Ok(draw_view(&solids, spec, &|| false));
+            return Ok(draw_view(&model, spec, &|| false));
         }
         let (wanted, purpose) = (
             spec.clone(),
@@ -161,7 +161,7 @@ impl OpenCADStudio {
             },
         );
         let work: Work = Box::new(move |cancel| {
-            let contents = draw_view(&solids, &wanted, cancel);
+            let contents = draw_view(&model, &wanted, cancel);
             Outcome::View(Drawn {
                 spec: wanted,
                 contents,

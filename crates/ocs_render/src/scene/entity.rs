@@ -1883,6 +1883,23 @@ impl Scene {
         base_point: document::types::Vector3,
         entities: Vec<EntityType>,
     ) -> Result<(), String> {
+        self.redefine_block_members(name, base_point, entities, false)
+    }
+
+    /// [`Self::redefine_block_raw`] for contents drawn again: an entity that has the handle of
+    /// a member of the block takes that member's place under the same handle, so that what
+    /// refers to it, such as a dimension, follows.
+    pub fn redraw_block_raw(&mut self, name: &str, entities: Vec<EntityType>) -> Result<(), String> {
+        self.redefine_block_members(name, document::types::Vector3::ZERO, entities, true)
+    }
+
+    fn redefine_block_members(
+        &mut self,
+        name: &str,
+        base_point: document::types::Vector3,
+        entities: Vec<EntityType>,
+        keep_handles: bool,
+    ) -> Result<(), String> {
         for entity in &entities {
             if let EntityType::Insert(ins) = entity {
                 if crate::scene::block_service::would_create_cycle(
@@ -1936,17 +1953,18 @@ impl Scene {
         }
         // The old contents' meshes go with them; the new ones are built.
         let mut added = Vec::with_capacity(entities.len());
-        let mut changes: Vec<(Handle, ChangeKind)> = owned
-            .iter()
-            .copied()
-            .map(|h| (h, ChangeKind::Removed))
-            .collect();
+        let mut changes = Vec::with_capacity(owned.len() + entities.len());
+        let mut left: rustc_hash::FxHashSet<Handle> = owned.iter().copied().collect();
         for entity in entities {
-            if let Ok(h) = self.session.add_block_member(br_handle, entity) {
+            let handle = Some(entity.common().handle)
+                .filter(|h| keep_handles && left.remove(h))
+                .unwrap_or(Handle::NULL);
+            if let Ok(h) = self.session.add_block_member_as(br_handle, entity, handle) {
                 added.push(h);
-                changes.push((h, ChangeKind::Added));
+                changes.push((h, if h == handle { ChangeKind::Modified } else { ChangeKind::Added }));
             }
         }
+        changes.extend(owned.iter().filter(|h| left.contains(h)).map(|h| (*h, ChangeKind::Removed)));
         self.close_block_definition(name, br_handle, stale_end)?;
         Self::sync_attribute_flag(&mut self.session.document, name);
         self.refresh_meshes_for_handles(&added);

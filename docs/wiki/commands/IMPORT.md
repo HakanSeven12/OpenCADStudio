@@ -14,6 +14,7 @@ ribbon: Insert tab › Import panel
    - **Metafile** (`.wmf`) and **SVG** (`.svg`, `.svgz`): vector drawings.
    - **Wavefront OBJ** (`.obj`, with **All Files**): one MESH per object of the file, as [`IMPORTOBJ`](IMPORTOBJ-Command) does.
    - **glTF** (`.gltf`, `.glb`, with **All Files**): one MESH per mesh the scene places, as [`IMPORTOBJ`](IMPORTOBJ-Command) does.
+   - **IFC** (`.ifc`): the **Insert IFC** window for a floor plan, a section or an elevation. On a layout, a section or an elevation can go in as a **Drawing view** with a scale: [`VIEWUPDATE`](VIEWUPDATE-Command) draws it again when the IFC file has changed, and [`VIEWPROJ`](VIEWPROJ-Command), [`VIEWSECTION`](VIEWSECTION-Command) and [`VIEWDETAIL`](VIEWDETAIL-Command) make further views from it.
 
 ## Command-line form
 When [`FILEDIA`](FILEDIA-System-Variable) is 0, `IMPORT` asks `Enter import file name:` on the command line instead of opening the window. You can also type the file name after the command, for example `IMPORT plan.dgn`. This form suits scripts.

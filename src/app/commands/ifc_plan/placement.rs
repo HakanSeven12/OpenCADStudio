@@ -504,6 +504,10 @@ impl OpenCADStudio {
         } else {
             header.current_layer_name.clone()
         };
+        state.on_layout = self.in_paper_space(self.active_tab);
+        if !state.on_layout && state.options.output == Output::View {
+            state.options.output = Output::Block;
+        }
         state.drawing = tab
             .current_path
             .as_deref()

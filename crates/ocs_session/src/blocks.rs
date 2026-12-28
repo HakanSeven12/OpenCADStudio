@@ -38,9 +38,20 @@ impl Session {
     /// Add one member to the definition whose record is `record`: a copy
     /// gets fresh sub-handles, the record as its owner, and a raster image
     /// its shared definition. Returns the member's handle.
-    pub fn add_block_member(&mut self, record: Handle, mut entity: EntityType) -> Result<Handle, String> {
+    pub fn add_block_member(&mut self, record: Handle, entity: EntityType) -> Result<Handle, String> {
+        self.add_block_member_as(record, entity, Handle::NULL)
+    }
+
+    /// [`Self::add_block_member`] under `handle`, that of the member it takes the place of;
+    /// a null one gets a new handle.
+    pub fn add_block_member_as(
+        &mut self,
+        record: Handle,
+        mut entity: EntityType,
+        handle: Handle,
+    ) -> Result<Handle, String> {
         ocs_model::entities::doc_edit::reset_clone_subhandles(&mut self.document, &mut entity);
-        entity.common_mut().handle = Handle::NULL;
+        entity.common_mut().handle = handle;
         entity.common_mut().owner_handle = record;
         self.ensure_image_definition(&mut entity);
         self.document.add_entity(entity).map_err(|e| e.to_string())

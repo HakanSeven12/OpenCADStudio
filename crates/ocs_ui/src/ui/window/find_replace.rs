@@ -1,16 +1,28 @@
 //! Find and Replace — searches the drawing's texts (FIND and the ribbon's
-//! Find text box). Cards for the texts, where to look, the options and the
-//! listed results; the end of a search, and the questions a replacement asks
-//! about locked layers, blocks and external references, show as a card
-//! above the footer and hold the other buttons until they are answered.
+//! Find text box). Laid out like Options and Customize: where to look and the
+//! options in the column on the left, the texts and the results beside it,
+//! each always in its place. The end of a search, and the questions a
+//! replacement asks about locked layers, blocks and external references, show
+//! as a card above the footer, in room the results give up, and hold the other
+//! buttons until they are answered.
 
 use crate::ui::list_keys::{ListKeys, ListView};
 use crate::ui::message::Message;
-use crate::ui::style::common::muted_style;
-use crate::ui::style::form::{button_style, dialog_button, dialog_button_styled_opt, field_style};
-use crate::ui::window::pdf_dialogs::{card, chip, well_style};
-use iced::widget::{Space, button, column, container, row, scrollable, text, text_input};
-use iced::{Background, Border, Element, Fill, Length, Theme};
+use crate::ui::style::form::{on_enter, on_enter_maybe};
+use crate::ui::style::panel_look as t;
+use iced::widget::{Space, button, checkbox, column, container, radio, row, scrollable, text};
+use iced::{Color, Element, Fill, Length, Padding, Theme};
+
+/// The window as it opens.
+const WINDOW: iced::Size = iced::Size::new(840.0, 620.0);
+/// The column on the left: where to look and the options.
+const SIDE: f32 = 252.0;
+/// How the columns of the results share its width.
+const LOCATION: u16 = 2;
+const KIND: u16 = 3;
+const FOUND: u16 = 6;
+/// Room for the arrow of the history inside a text field.
+const ARROW: f32 = 32.0;
 
 pub const FIND_INPUT_ID: &str = "find-replace-search";
 
@@ -297,126 +309,138 @@ fn msg(m: FindMsg) -> Message {
     Message::Find(m)
 }
 
-fn scope_switch<'a>(scope: FindScope) -> Element<'a, Message> {
-    let part = |label: String, value: FindScope| {
-        button(text(label).size(11).width(Fill).align_x(iced::Center))
-            .on_press(msg(FindMsg::Scope(value)))
-            .style(button_style(scope == value))
-            .padding([5, 6])
-            .width(Fill)
+/// Where to look. Selected objects asks for them in the drawing, again when it
+/// is on already, and shows how many there are.
+fn scope_choice<'a>(state: &FindReplaceState, scope: FindScope) -> Element<'a, Message> {
+    let label = match scope {
+        FindScope::Drawing => crate::tr!("find", "scope-drawing"),
+        FindScope::Space => crate::tr!("find", "scope-space"),
+        FindScope::Selection if state.scope == scope => format!(
+            "{} ({})",
+            crate::tr!("find", "scope-selection"),
+            state.selection.len()
+        ),
+        FindScope::Selection => crate::tr!("find", "scope-selection"),
     };
-    container(
-        row![
-            part(crate::tr!("find", "scope-drawing"), FindScope::Drawing),
-            part(crate::tr!("find", "scope-space"), FindScope::Space),
-            part(crate::tr!("find", "scope-selection"), FindScope::Selection),
-        ]
-        .spacing(2),
-    )
-    .padding(2)
+    radio(label, scope, Some(state.scope), |scope| {
+        msg(match scope {
+            FindScope::Selection => FindMsg::SelectObjects,
+            _ => FindMsg::Scope(scope),
+        })
+    })
+    .size(15)
+    .spacing(8)
+    .text_size(13)
     .width(Fill)
-    .style(well_style)
+    .style(t::radio_style)
     .into()
 }
 
-fn option_chips<'a>(state: &'a FindReplaceState, opts: &[FindOpt]) -> Element<'a, Message> {
-    let mut list = Vec::new();
-    for opt in opts {
-        let mut options = state.options;
-        let on = *opt.slot(&mut options);
-        let enabled = !(*opt == FindOpt::WholeWords && state.options.wildcards);
-        let mut content = row![].spacing(4).align_y(iced::Center);
-        if on && enabled {
-            content = content.push(crate::ui::icons::tinted(
-                crate::ui::icons::CHECK,
-                11.0,
-                |theme: &Theme| theme.palette().primary.base.text,
-            ));
-        }
-        let chip = button(content.push(text(opt.label()).size(11)))
-            .style(button_style(on && enabled))
-            .padding([4, 10]);
-        list.push(Element::from(if enabled {
-            chip.on_press(msg(FindMsg::Option(*opt, !on)))
-        } else {
-            chip
-        }));
-    }
-    iced::widget::Row::with_children(list)
-        .spacing(6)
-        .wrap()
-        .vertical_spacing(6)
-        .into()
-}
-
-/// A search option as a small toggle beside the search field, its name on
-/// hover. Whole words is off while wildcards are on.
-fn option_toggle<'a>(
-    state: &'a FindReplaceState,
-    opt: FindOpt,
-    glyph: &'static str,
-) -> Element<'a, Message> {
+/// One option as a check box. Whole words is off while wildcards are on.
+fn option_check<'a>(state: &FindReplaceState, opt: FindOpt) -> Element<'a, Message> {
     let mut options = state.options;
     let on = *opt.slot(&mut options);
     let enabled = !(opt == FindOpt::WholeWords && state.options.wildcards);
-    let toggle = button(text(glyph).size(12).width(Fill).align_x(iced::Center))
-        .style(button_style(on && enabled))
-        .padding([5, 0])
-        .width(Length::Fixed(32.0));
-    let toggle = if enabled {
-        toggle.on_press(msg(FindMsg::Option(opt, !on)))
-    } else {
-        toggle
-    };
-    tip(toggle, opt.label())
+    checkbox(on && enabled)
+        .label(opt.label())
+        .on_toggle_maybe(enabled.then_some(move |on| msg(FindMsg::Option(opt, on))))
+        .size(15)
+        .spacing(8)
+        .text_size(13)
+        .width(Fill)
+        .style(t::checkbox_style)
+        .into()
 }
 
-/// `content` with `label` shown under it on hover.
-fn tip<'a>(content: impl Into<Element<'a, Message>>, label: String) -> Element<'a, Message> {
-    iced::widget::tooltip(
-        content,
-        container(text(label).size(11))
-            .padding([4, 8])
-            .style(container::rounded_box),
-        iced::widget::tooltip::Position::Bottom,
+/// The column on the left.
+fn side_column<'a>(state: &FindReplaceState) -> Element<'a, Message> {
+    let section = |name: String, rows: Vec<Element<'a, Message>>| {
+        column![
+            text(name.to_uppercase()).size(11).color(t::FAINT()),
+            iced::widget::Column::with_children(rows).spacing(8),
+        ]
+        .spacing(10)
+    };
+    let checks = |opts: &[FindOpt]| opts.iter().map(|opt| option_check(state, *opt)).collect();
+    let sections = column![
+        section(
+            crate::tr!("find", "where"),
+            [FindScope::Drawing, FindScope::Space, FindScope::Selection]
+                .map(|scope| scope_choice(state, scope))
+                .into(),
+        ),
+        section(crate::tr!("find", "search-options"), checks(&FindOpt::ALL[..8])),
+        section(crate::tr!("find", "text-types"), checks(&FindOpt::ALL[8..])),
+    ]
+    .spacing(20)
+    .padding(Padding {
+        right: 12.0,
+        ..Default::default()
+    });
+    container(
+        scrollable(sections)
+            .direction(scrollable::Direction::Vertical(t::thin_bar()))
+            .style(t::scroll_style)
+            .width(Fill)
+            .height(Fill),
     )
+    .width(Length::Fixed(SIDE))
+    .height(Fill)
+    .padding(Padding {
+        top: 22.0,
+        right: 6.0,
+        bottom: 12.0,
+        left: 20.0,
+    })
+    .style(t::sidebar)
     .into()
 }
 
-/// A text field with its history behind a drop-down.
+/// A named text field; once it has a history, an arrow at its right end opens
+/// it, as wide as the field.
 fn history_input<'a>(
-    placeholder: String,
+    name: String,
     value: &'a str,
     history: &'a [String],
     on: fn(String) -> FindMsg,
     id: Option<&'static str>,
     submit: Option<FindMsg>,
 ) -> Element<'a, Message> {
-    let mut input = text_input(&placeholder, value)
-        .size(12)
-        .padding([7, 8])
-        .width(Fill)
-        .style(field_style)
-        .on_input(move |v| msg(on(v)));
+    let mut input = t::input("", value, move |v| msg(on(v)))
+        .padding(Padding {
+            right: if history.is_empty() { 10.0 } else { ARROW },
+            ..Padding::from([7, 10])
+        })
+        .width(Fill);
     if let Some(id) = id {
         input = input.id(iced::widget::Id::new(id));
     }
     if let Some(submit) = submit {
         input = input.on_submit(msg(submit));
     }
+    if history.is_empty() {
+        return t::field(name, None, input);
+    }
     let picker =
         crate::ui::dropdown_list::pick_list(None::<String>, history.to_vec(), |s: &String| {
             s.clone()
         })
         .on_select(move |v| msg(on(v)))
-        .text_size(11)
-        .padding([6, 6])
-        .width(Length::Fixed(30.0));
-    row![input, picker].spacing(4).align_y(iced::Center).into()
+        .text_size(13)
+        .padding([7, 10])
+        .width(Fill)
+        .arrow_only(ARROW)
+        .style(|theme, status| iced::widget::pick_list::Style {
+            background: Color::TRANSPARENT.into(),
+            border: iced::Border::default(),
+            ..t::choice_style(theme, status)
+        })
+        .menu_style(t::choice_menu);
+    t::field(name, None, iced::widget::stack![input, picker])
 }
 
 /// A result's text with every match shaded.
-fn marked_text<'a>(value: &str, state: &FindReplaceState, selected: bool) -> Element<'a, Message> {
+fn marked_text<'a>(value: &str, state: &FindReplaceState) -> Element<'a, Message> {
     let ranges =
         crate::text_match::str_ranges(value, &state.search, &state.options.matching());
     let mut spans: Vec<iced::widget::text::Span<'a, Message>> = Vec::new();
@@ -426,79 +450,70 @@ fn marked_text<'a>(value: &str, state: &FindReplaceState, selected: bool) -> Ele
             spans.push(iced::widget::span(value[at..start].to_string()));
         }
         let span = iced::widget::span(value[start..end].to_string());
-        spans.push(if selected {
-            span.underline(true)
-        } else {
-            span.background(iced::Color::from_rgba8(0x00, 0xB4, 0xFF, 0.28))
-        });
+        spans.push(span.background(Color {
+            a: 0.35,
+            ..t::ACCENT()
+        }));
         at = end;
     }
     if at < value.len() {
         spans.push(iced::widget::span(value[at..].to_string()));
     }
     iced::widget::rich_text(spans)
-        .size(11)
-        .wrapping(iced::advanced::text::Wrapping::None)
+        .size(13)
+        .wrapping(text::Wrapping::None)
         .into()
 }
 
-fn results_card<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> {
-    let header = row![
-        text(crate::tr!("find", "col-location"))
-            .size(11)
-            .style(muted_style)
-            .width(Length::Fixed(90.0)),
-        text(crate::tr!("find", "col-type"))
-            .size(11)
-            .style(muted_style)
-            .width(Length::Fixed(150.0)),
-        text(crate::tr!("find", "col-text"))
-            .size(11)
-            .style(muted_style),
-    ]
-    .spacing(8);
+/// The padding of a line of the results: the line runs the whole width of the
+/// table, its text stops before the scroll bar.
+fn beside_bar(vertical: f32) -> Padding {
+    Padding {
+        top: vertical,
+        right: 22.0,
+        bottom: vertical,
+        left: 10.0,
+    }
+}
+
+fn results<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Message> {
+    let line = |location: Element<'a, Message>, kind: Element<'a, Message>, found| {
+        row![
+            container(location).width(Length::FillPortion(LOCATION)).clip(true),
+            container(kind).width(Length::FillPortion(KIND)).clip(true),
+            container(found).width(Length::FillPortion(FOUND)).clip(true),
+        ]
+        .spacing(10)
+    };
+    let header = line(
+        t::label(crate::tr!("find", "col-location")),
+        t::label(crate::tr!("find", "col-type")),
+        t::label(crate::tr!("find", "col-text")),
+    );
+    let one_line = |s: String| text(s).size(13).wrapping(text::Wrapping::None);
     let mut rows = column![].spacing(1);
     for (index, result) in state.results.iter().enumerate() {
         let selected = state.highlighted.contains(&result.key);
-        let line = row![
-            text(result.location.clone())
-                .size(11)
-                .width(Length::Fixed(90.0)),
-            text(result.kind.label())
-                .size(11)
-                .width(Length::Fixed(150.0)),
-            marked_text(&result.text, state, selected),
-        ]
-        .spacing(8);
-        let b = button(line)
-            .style(if selected {
-                button::primary
-            } else {
-                button::text
-            })
-            .padding([3, 6])
-            .width(Fill);
-        rows = rows.push(if busy {
-            b
-        } else {
-            b.on_press(msg(FindMsg::Row(index, None)))
-        });
+        rows = rows.push(
+            button(line(
+                one_line(result.location.clone()).into(),
+                one_line(result.kind.label()).into(),
+                marked_text(&result.text, state),
+            ))
+            .style(move |_, status| t::row_style(selected, status))
+            .padding(beside_bar(5.0))
+            .width(Fill)
+            .on_press_maybe((!busy).then(|| msg(FindMsg::Row(index, None)))),
+        );
     }
     let has_row = !state.highlighted.is_empty() && !busy;
     let has_any = !state.results.is_empty() && !busy;
     let tool = |icon: &'static [u8], label: String, on: bool, m: FindMsg| {
-        let b = button(crate::ui::icons::themed(icon, 16.0))
-            .style(button_style(false))
-            .padding([4, 6]);
-        tip(if on { b.on_press(msg(m)) } else { b }, label)
+        t::icon_button(icon, label, on.then(|| msg(m)))
     };
     let title = row![
-        text(crate::tr!("find", "results").to_uppercase())
-            .size(10)
-            .style(crate::ui::window::pdf_dialogs::accent_text),
-        container(text(state.results.len().to_string()).size(10))
-            .padding([1, 7])
-            .style(well_style),
+        t::label(crate::tr!("find", "results")),
+        t::pill(state.results.len().to_string(), t::MUTED()),
         Space::new().width(Fill),
         tool(
             ICON_ZOOM,
@@ -521,30 +536,28 @@ fn results_card<'a>(state: &'a FindReplaceState, busy: bool) -> Element<'a, Mess
     ]
     .spacing(6)
     .align_y(iced::Center);
-    container(
-        column![
-            title,
-            container(
-                column![
-                    container(header).padding([0, 6]),
-                    scrollable(rows)
-                        .id(list_id())
-                        .on_scroll(|viewport| {
-                            msg(FindMsg::ListScrolled(ListView::from_viewport(viewport)))
-                        })
-                        .height(Length::Fixed(220.0)),
-                ]
-                .spacing(4),
-            )
-            .padding(4)
-            .width(Fill)
-            .style(well_style),
-        ]
-        .spacing(8),
-    )
-    .padding([10, 12])
+    let list = scrollable(rows.width(Fill))
+    .id(list_id())
+    .on_scroll(|viewport| msg(FindMsg::ListScrolled(ListView::from_viewport(viewport))))
+    .direction(scrollable::Direction::Vertical(t::thin_bar()))
+    .style(t::scroll_style)
     .width(Fill)
-    .style(crate::ui::window::pdf_dialogs::card_style)
+    .height(Fill);
+    column![
+        title,
+        t::well(
+            column![
+                container(header).padding(beside_bar(4.0)),
+                container(Space::new().height(1))
+                    .width(Fill)
+                    .style(|_: &Theme| t::fill(t::DIVIDER())),
+                list,
+            ]
+            .spacing(3),
+        ),
+    ]
+    .spacing(6)
+    .height(Fill)
     .into()
 }
 
@@ -552,19 +565,16 @@ static ICON_ZOOM: &[u8] = include_bytes!("../../../../../assets/icons/zoom_windo
 static ICON_SELECT: &[u8] = include_bytes!("../../../../../assets/icons/blocks/select_objects.svg");
 static ICON_SELECT_ALL: &[u8] = include_bytes!("../../../../../assets/icons/blocks/quick_select.svg");
 
-fn band_style(warning: bool) -> impl Fn(&Theme) -> container::Style {
-    move |theme: &Theme| container::Style {
-        background: Some(Background::Color(if warning {
-            theme.palette().warning.base.color.scale_alpha(0.18)
-        } else {
-            theme.palette().primary.base.color.scale_alpha(0.14)
-        })),
-        border: Border {
-            radius: 6.0.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    }
+/// The card over the footer, edged in `color`.
+fn band<'a>(content: impl Into<Element<'a, Message>>, color: Color) -> Element<'a, Message> {
+    container(content)
+        .padding([12, 14])
+        .width(Fill)
+        .style(move |_: &Theme| container::Style {
+            border: t::border(Color { a: 0.5, ..color }, 8.0),
+            ..t::fill(Color { a: 0.1, ..color })
+        })
+        .into()
 }
 
 static ICON_WARN: &[u8] = include_bytes!("../../../../../assets/icons/ui/warning_triangle.svg");
@@ -572,7 +582,12 @@ static ICON_WARN: &[u8] = include_bytes!("../../../../../assets/icons/ui/warning
 /// The end of a search, or a question a replacement asks.
 fn message_card<'a>(state: &'a FindReplaceState) -> Option<Element<'a, Message>> {
     let answer = |label: String, a: FindAnswer, primary: bool| -> Element<'a, Message> {
-        dialog_button(label, msg(FindMsg::Answer(a)), primary).into()
+        let answer = msg(FindMsg::Answer(a));
+        if primary {
+            t::primary_button(label, Some(on_enter(answer)))
+        } else {
+            t::secondary_button(label, Some(answer))
+        }
     };
     if let Some(prompt) = state.run.as_ref().and_then(|run| run.prompt.clone()) {
         let (lines, buttons): (Vec<String>, Vec<Element<'a, Message>>) = match prompt {
@@ -632,37 +647,32 @@ fn message_card<'a>(state: &'a FindReplaceState) -> Option<Element<'a, Message>>
         };
         let mut texts = column![].spacing(4);
         for line in lines {
-            texts = texts.push(text(line).size(11));
+            texts = texts.push(text(line).size(13));
         }
-        let mut choices = row![Space::new().width(Fill)].spacing(6);
+        let mut choices = row![].spacing(8);
         for b in buttons {
             choices = choices.push(b);
         }
-        choices = choices.push(dialog_button_styled_opt(
+        choices = choices.push(t::secondary_button(
             crate::t!("Cancel"),
             Some(msg(FindMsg::Answer(FindAnswer::Cancel))),
-            button::secondary,
         ));
-        return Some(
-            container(
-                column![
-                    row![crate::ui::icons::semantic(ICON_WARN, 16.0), texts]
-                        .spacing(10)
-                        .align_y(iced::Center),
-                    choices.wrap(),
-                ]
-                .spacing(8),
-            )
-            .padding([8, 10])
-            .width(Fill)
-            .style(band_style(true))
-            .into(),
-        );
+        return Some(band(
+            column![
+                row![t::ui_icon(ICON_WARN, 18.0, t::WARN()), texts]
+                    .spacing(12)
+                    .align_y(iced::Center),
+                choices.wrap(),
+            ]
+            .spacing(12),
+            t::WARN(),
+        ));
     }
     let notice = state.notice?;
-    let (icon, lines): (&'static [u8], Vec<String>) = match notice {
+    let (icon, color, lines): (&'static [u8], Color, Vec<String>) = match notice {
         FindNotice::Finished { found, changed } => (
-            crate::ui::icons::INFO,
+            t::art::CHECK,
+            t::ACCENT(),
             vec![
                 crate::tr!("find", "finished"),
                 if found == 0 {
@@ -687,6 +697,7 @@ fn message_card<'a>(state: &'a FindReplaceState) -> Option<Element<'a, Message>>
         ),
         FindNotice::CannotSelect => (
             ICON_WARN,
+            t::WARN(),
             vec![
                 crate::tr!("find", "cannot-select"),
                 crate::tr!("find", "cannot-select-why"),
@@ -699,40 +710,65 @@ fn message_card<'a>(state: &'a FindReplaceState) -> Option<Element<'a, Message>>
             continue;
         }
         texts = texts.push(if n == 0 {
-            text(line).size(12)
+            text(line).size(13)
         } else {
-            text(line).size(11).style(muted_style)
+            text(line).size(12).color(t::MUTED())
         });
     }
-    Some(
-        container(
-            row![
-                crate::ui::icons::semantic(icon, 16.0),
-                texts,
-                Space::new().width(Fill),
-                dialog_button(crate::t!("OK"), msg(FindMsg::Dismiss), true),
-            ]
-            .spacing(10)
-            .align_y(iced::Center),
-        )
-        .padding([8, 10])
-        .width(Fill)
-        .style(band_style(notice == FindNotice::CannotSelect))
-        .into(),
-    )
+    Some(band(
+        row![
+            t::ui_icon(icon, 18.0, color),
+            texts.width(Fill),
+            t::primary_button(crate::t!("OK"), Some(on_enter(msg(FindMsg::Dismiss)))),
+        ]
+        .spacing(12)
+        .align_y(iced::Center),
+        color,
+    ))
 }
 
-/// Build the window: a search bar (the text, its match switches; the
-/// replacement and its two actions), where to look with the list and
-/// options switches, the remaining options when open, the results, and the
-/// footer.
+/// Build the window. Nothing in it moves when an option is pressed; the
+/// results take the room that is left.
 pub fn view_window<'a>(
     state: &'a FindReplaceState,
-    _sizing: crate::ui::modal::ModalSizing,
+    sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'a, Message> {
     let busy = state.busy();
     let has_search = !state.search.trim().is_empty() && !busy;
-    let search_row = row![
+    let find_label = if state.current_match.is_some() && !state.list_results {
+        crate::tr!("find", "find-next")
+    } else {
+        crate::tr!("find", "find")
+    };
+    // Built before the card, whose own button takes Enter over.
+    let footer = row![
+        // What it searches and the wildcards, on hover.
+        t::icon_button(
+            t::art::HELP,
+            crate::tr!("find", "help"),
+            Some(msg(FindMsg::Help)),
+        ),
+        Space::new().width(Fill),
+        t::secondary_button(
+            crate::tr!("find", "replace"),
+            (has_search && state.current_match.is_some()).then(|| msg(FindMsg::Replace)),
+        ),
+        t::secondary_button(
+            crate::tr!("find", "replace-all"),
+            has_search.then(|| msg(FindMsg::ReplaceAll)),
+        ),
+        t::primary_button(
+            find_label,
+            on_enter_maybe(has_search.then(|| msg(FindMsg::Find))),
+        ),
+        t::secondary_button(
+            crate::tr!("find", "done"),
+            (!busy).then(|| msg(FindMsg::Done)),
+        ),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    let mut page = column![
         history_input(
             crate::tr!("find", "find-what"),
             &state.search,
@@ -741,15 +777,6 @@ pub fn view_window<'a>(
             Some(FIND_INPUT_ID),
             (!busy).then_some(FindMsg::Find),
         ),
-        option_toggle(state, FindOpt::MatchCase, "Aa"),
-        option_toggle(state, FindOpt::WholeWords, "ab|"),
-        option_toggle(state, FindOpt::Wildcards, ".*"),
-        option_toggle(state, FindOpt::Diacritics, "é"),
-        option_toggle(state, FindOpt::HalfFull, "Ａ"),
-    ]
-    .spacing(4)
-    .align_y(iced::Center);
-    let replace_row = row![
         history_input(
             crate::tr!("find", "replace-with"),
             &state.replacement,
@@ -758,111 +785,25 @@ pub fn view_window<'a>(
             None,
             None,
         ),
-        dialog_button_styled_opt(
-            crate::tr!("find", "replace"),
-            (has_search && state.current_match.is_some()).then_some(msg(FindMsg::Replace)),
-            button::secondary,
-        ),
-        dialog_button_styled_opt(
-            crate::tr!("find", "replace-all"),
-            has_search.then_some(msg(FindMsg::ReplaceAll)),
-            button::secondary,
-        ),
+        results(state, busy),
     ]
-    .spacing(4)
-    .align_y(iced::Center);
-    let bar = container(column![search_row, replace_row].spacing(8))
-        .padding([10, 12])
-        .width(Fill)
-        .style(crate::ui::window::pdf_dialogs::card_style);
-
-    let where_row = row![
-        container(scope_switch(state.scope)).width(Length::Fixed(330.0)),
-        button(text(crate::tr!("find", "select-objects")).size(11))
-            .on_press(msg(FindMsg::SelectObjects))
-            .style(button_style(false))
-            .padding([5, 10]),
-        Space::new().width(Fill),
-        chip(
-            crate::tr!("find", "list-results"),
-            state.list_results,
-            msg(FindMsg::ListResults(!state.list_results)),
-        ),
-        chip(
-            crate::tr!("find", "options"),
-            state.more_options,
-            msg(FindMsg::MoreOptions(!state.more_options)),
-        ),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
-    let mut body = column![bar, where_row].spacing(10);
-    if state.scope == FindScope::Selection {
-        body = body.push(
-            text(crate::i18n::plain(crate::tr!(
-                "find",
-                "selected-count",
-                count = state.selection.len().to_string()
-            )))
-            .size(11)
-            .style(muted_style),
-        );
-    }
-    if state.more_options {
-        body = body.push(
-            row![
-                card(
-                    crate::tr!("find", "search-options"),
-                    option_chips(
-                        state,
-                        &[FindOpt::Xrefs, FindOpt::Blocks, FindOpt::IgnoreHidden]
-                    ),
-                ),
-                card(
-                    crate::tr!("find", "text-types"),
-                    option_chips(state, &FindOpt::ALL[8..]),
-                ),
-            ]
-            .spacing(10),
-        );
-    }
-    if state.list_results {
-        body = body.push(results_card(state, busy));
-    }
-    let find_label = if state.current_match.is_some() && !state.list_results {
-        crate::tr!("find", "find-next")
-    } else {
-        crate::tr!("find", "find")
-    };
-    let footer = row![
-        button(text("?").size(12))
-            .on_press(msg(FindMsg::Help))
-            .style(button_style(false))
-            .padding([5, 11]),
-        Space::new().width(Fill),
-        dialog_button_styled_opt(
-            find_label,
-            crate::ui::style::form::on_enter_maybe(has_search.then_some(msg(FindMsg::Find))),
-            button::primary,
-        ),
-        dialog_button_styled_opt(
-            crate::tr!("find", "done"),
-            (!busy).then_some(msg(FindMsg::Done)),
-            button::secondary,
-        ),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
-    // A steady window: the cards scroll while the footer stays put.
-    let mut window = column![scrollable(body).spacing(6).height(Fill)].spacing(10);
+    .spacing(14)
+    .padding([20, 24])
+    .width(Fill)
+    .height(Fill);
     if let Some(message) = message_card(state) {
-        window = window.push(message);
+        page = page.push(message);
     }
-    window
-        .push(footer)
-        .padding([10, 12])
-        .width(Length::Fixed(720.0))
-        .height(Length::Fixed(720.0))
+    // The size it opens with, then the one it is dragged to.
+    let (width, height) = if matches!(sizing.height, Length::Fill) {
+        (sizing.width, sizing.height)
+    } else {
+        (Length::Fixed(WINDOW.width), Length::Fixed(WINDOW.height))
+    };
+    container(row![side_column(state), page.push(footer)])
+        .width(width)
+        .height(height)
+        .style(t::window)
         .into()
 }
 
@@ -950,4 +891,152 @@ pub enum FindPart {
     LinkText,
     LinkUrl,
     Cell(usize, usize),
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use iced::advanced::{Layout, layout::Limits, renderer::Headless, widget};
+    use iced::{Rectangle, Size};
+
+    /// The bounds of the text fields and of every text, from the top down.
+    #[derive(Default)]
+    struct Places {
+        fields: Vec<Rectangle>,
+        texts: Vec<(String, Rectangle)>,
+    }
+
+    impl widget::Operation for Places {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn widget::Operation)) {
+            operate(self);
+        }
+        fn text_input(
+            &mut self,
+            _id: Option<&widget::Id>,
+            bounds: Rectangle,
+            _state: &mut dyn widget::operation::TextInput,
+        ) {
+            self.fields.push(bounds);
+        }
+        fn text(&mut self, _id: Option<&widget::Id>, bounds: Rectangle, text: &str) {
+            self.texts.push((text.to_string(), bounds));
+        }
+    }
+
+    impl Places {
+        fn of(&self, label: &str) -> Rectangle {
+            let found = self.texts.iter().find(|(text, _)| text == label);
+            found.unwrap_or_else(|| panic!("no {label}")).1
+        }
+    }
+
+    fn lay_out(state: &FindReplaceState, name: &str) -> (Size, Places) {
+        lay_out_in(state, name, None)
+    }
+
+    /// The window as it opens, or dragged to a size.
+    fn lay_out_in(state: &FindReplaceState, name: &str, dragged: Option<Size>) -> (Size, Places) {
+        use crate::ui::modal::{ModalSizing, intrinsic};
+        let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            Default::default(),
+            Some("tiny-skia"),
+        ))
+        .expect("software renderer");
+        let mut window = match dragged {
+            Some(_) => view_window(state, ModalSizing::FILL),
+            None => intrinsic(
+                view_window(state, ModalSizing::INTRINSIC),
+                view_window(state, ModalSizing::FILL),
+                Size::INFINITE,
+                iced::Vector::ZERO,
+            ),
+        };
+        let mut tree = widget::Tree::new(window.as_widget());
+        window.as_widget_mut().diff(&mut tree);
+        let node = window.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &Limits::new(Size::ZERO, dragged.unwrap_or(Size::new(1200.0, 1000.0))),
+        );
+        let mut places = Places::default();
+        window
+            .as_widget_mut()
+            .operate(&mut tree, Layout::new(&node), &renderer, &mut places);
+        assert!(!places.texts.is_empty(), "{name}");
+        (node.size(), places)
+    }
+
+    #[test]
+    fn the_window_lines_up_and_stays_put_when_its_switches_are_pressed() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut state = FindReplaceState {
+            search: "door".into(),
+            ..Default::default()
+        };
+        let (size, before) = lay_out(&state, "opened");
+        let [find, replace] = before.fields[..] else {
+            panic!("two text fields, not {}", before.fields.len());
+        };
+        assert_eq!((find.x, find.width), (replace.x, replace.width));
+        // The options line up in one column, a line each, beside the texts.
+        let first = before.of(&FindOpt::MatchCase.label());
+        for opt in FindOpt::ALL {
+            let place = before.of(&opt.label());
+            assert_eq!((place.x, place.height), (first.x, first.height), "{opt:?}");
+            assert!(place.x + place.width < find.x, "{opt:?}");
+        }
+
+        for opt in FindOpt::ALL {
+            let slot = opt.slot(&mut state.options);
+            *slot = !*slot;
+        }
+        state.scope = FindScope::Space;
+        state.list_results = true;
+        state.results = (0..40u64)
+            .map(|n| FindResult {
+                key: FindMatchKey {
+                    owner: document::Handle::new(n + 1),
+                    target: document::Handle::new(n + 1),
+                    part: FindPart::Text,
+                },
+                location: "Model".into(),
+                kind: FindKind::Text,
+                text: format!("door {n}"),
+                height: 2.5,
+            })
+            .collect();
+        state.highlighted = vec![state.results[0].key];
+        let (listed, after) = lay_out(&state, "listed");
+        // A wider window spreads the columns of the results.
+        let (_, wide) = lay_out_in(&state, "wide", Some(Size::new(1600.0, 900.0)));
+        let columns = |places: &Places| {
+            [
+                crate::tr!("find", "col-location"),
+                crate::tr!("find", "col-type"),
+                crate::tr!("find", "col-text"),
+            ]
+            .map(|label| places.of(&label).x)
+        };
+        let ([a, b, c], [wide_a, wide_b, wide_c]) = (columns(&after), columns(&wide));
+        assert!(wide_b - wide_a > 2.0 * (b - a), "{wide_a} {wide_b}");
+        assert!(wide_c - wide_b > 2.0 * (c - b), "{wide_b} {wide_c}");
+        state.notice = Some(FindNotice::Finished {
+            found: 40,
+            changed: 0,
+        });
+        let (noticed, asked) = lay_out(&state, "finished");
+        assert_eq!((size, size), (listed, noticed));
+        for places in [&after, &asked] {
+            assert_eq!(before.fields, places.fields);
+            for opt in FindOpt::ALL {
+                let label = opt.label();
+                assert_eq!(before.of(&label), places.of(&label), "{label}");
+            }
+            let done = crate::tr!("find", "done");
+            assert_eq!(before.of(&done), places.of(&done));
+        }
+        state.notice = None;
+        state.scope = FindScope::Selection;
+        lay_out(&state, "selection");
+    }
 }

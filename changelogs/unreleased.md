@@ -28,6 +28,7 @@
 ## Fixes
 
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
+- **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).
 - **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).
 - **Weed Point Cloud:** a file with another name than the one chosen in the file window is written over only after you tick it. A `site.bak` chosen there wrote over a `site.bak.las` without a question (#6116).

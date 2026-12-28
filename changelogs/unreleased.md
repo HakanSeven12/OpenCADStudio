@@ -16,6 +16,7 @@
 ## Layouts
 
 - `VIEWDETAIL` also takes a detail of a **viewport** or of the **model**, so of 2D drawings too: pick the center and the radius, type the scale, and click where it goes. The detail is a round viewport with a title. Its circle and letter stay right when the scale of a viewport changes.
+- `PLANSHEETS`: plugins can offer **title blocks** for the sheets. A list in the window shows the ones that fit the paper. The chosen one sets the margins, so the views stay clear of it, and one undo takes back the sheets with their title blocks (#6195).
 
 ## Property sets
 

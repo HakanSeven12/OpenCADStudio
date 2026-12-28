@@ -15964,3 +15964,17 @@ sub-objects = Đối tượng con (Ctrl+nhấp)
     .closed-areas = Vùng kín
     .selected-parts = Các phần đã chọn
     .corners-not-moved = Không thể di chuyển các đỉnh: cần khối đặc có mặt phẳng và cạnh thẳng, và hình dạng hợp lệ sau khi di chuyển.
+
+view-marks =
+    .title = Tiêu đề khung nhìn
+    .bar = Thước tỷ lệ
+    .labels = Nhãn khung nhìn
+    .not-to-scale = Không theo tỷ lệ
+    .left = Tiêu đề hoặc thước tỷ lệ không còn theo khung nhìn nào: __ocs_fmt_0__.
+    .enter-name = Nhập tên khung nhìn <__ocs_fmt_0__>:
+    .place = Chỉ định điểm chèn <bên dưới khung nhìn>:
+    .view-n = Khung nhìn __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: hình chiếu phối cảnh hoặc nghiêng không có một tỷ lệ duy nhất, nên không thước tỷ lệ nào đúng với nó.
+    .no-unit = SCALEBAR: bản vẽ không có đơn vị (INSUNITS). Một đơn vị vẽ được đọc là một milimét, hoặc một inch trong bản vẽ hệ Anh.
+    .sheet-set-view = VIEWTITLE: khung nhìn này do một bộ bản vẽ đặt vào và bộ đó có thể gắn khối nhãn cho nó. Tên nhập ở đây không thay đổi bộ bản vẽ.
+    .no-attributes = __ocs_fmt_0__: khối __ocs_fmt_1__ không có các thuộc tính __ocs_fmt_2__. Hãy thêm chúng hoặc đổi tên khối.

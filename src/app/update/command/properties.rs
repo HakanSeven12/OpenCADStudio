@@ -608,6 +608,15 @@ impl OpenCADStudio {
                         document::objects::ObjectType::Material(m) if m.name == value => Some(*h),
                         _ => None,
                     });
+                // Faces picked with Ctrl+click take it alone; ByLayer and
+                // ByBlock give them back that of the object.
+                let mut handles = handles;
+                let own = mat_handle.filter(|_| !matches!(value.as_str(), "ByLayer" | "ByBlock"));
+                self.give_picked_faces_material(i, &mut handles, own);
+                if handles.is_empty() {
+                    self.tabs[i].properties.edit_choice_open = None;
+                    return Task::none();
+                }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                     if app.tabs[i].scene.is_layer_locked(handle) {
                         return;
@@ -2009,6 +2018,12 @@ impl OpenCADStudio {
         let typed = crate::ui::properties::FieldKey::Geom(field);
         if handles.is_empty() && self.has_property_selection(i) && self.tabs[i].properties.edit_buf.remove(&typed).is_some() {
             self.say_why_the_selection_kept_its_properties(i);
+            return Task::none();
+        }
+        if field == crate::app::commands::VIEWPORT_NAME_FIELD {
+            if let Some(name) = self.tabs[i].properties.edit_buf.remove(&typed) {
+                self.rename_viewports(i, &handles, &name);
+            }
             return Task::none();
         }
         // A custom scale is for the viewports onto the model: the layout's own

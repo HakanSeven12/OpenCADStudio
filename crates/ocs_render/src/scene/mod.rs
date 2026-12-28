@@ -74,6 +74,7 @@ pub mod text;
 pub mod true_curves;
 pub mod view;
 mod view_history;
+pub mod view_marks;
 
 // Topic submodules split out of this root (each contributes `impl Scene`
 // blocks and/or free functions). Pure text-move from the original mod.rs.
@@ -4070,6 +4071,8 @@ pub struct Scene {
     pub composite_rebuilds: composite_surface::CompositeRebuilds,
     /// Corridors and profile views, by what they are made from.
     pub civil_follow: civil_follow::CivilFollow,
+    /// The titles and scale bars that follow layout viewports.
+    pub view_marks: view_marks::ViewMarks,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -5881,6 +5884,7 @@ impl Scene {
             annotation_edits: AnnotationEdits::new(),
             composite_rebuilds: Default::default(),
             civil_follow: Default::default(),
+            view_marks: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),

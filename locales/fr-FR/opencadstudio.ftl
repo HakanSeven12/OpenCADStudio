@@ -15967,3 +15967,17 @@ sub-objects = Sous-objets (Ctrl+clic)
     .closed-areas = Zones fermées
     .selected-parts = Parties sélectionnées
     .corners-not-moved = Les sommets n'ont pas pu être déplacés : il faut un solide à faces planes et à arêtes droites, et une forme valide après le déplacement.
+
+view-marks =
+    .title = Titre de vue
+    .bar = Échelle graphique
+    .labels = Étiquettes de vue
+    .not-to-scale = Sans échelle
+    .left = Titres de vue ou échelles graphiques qui ne suivent plus de fenêtre : __ocs_fmt_0__.
+    .enter-name = Entrez le nom de la vue <__ocs_fmt_0__> :
+    .place = Spécifiez le point d'insertion <sous la fenêtre> :
+    .view-n = Vue __ocs_fmt_0__
+    .no-single-scale = SCALEBAR : une vue en perspective ou inclinée n'a pas d'échelle unique, aucune échelle graphique n'y est donc juste.
+    .no-unit = SCALEBAR : le dessin n'a pas d'unité (INSUNITS). Une unité de dessin est lue comme un millimètre, ou comme un pouce dans un dessin impérial.
+    .sheet-set-view = VIEWTITLE : un jeu de feuilles a placé cette vue et peut lui donner un bloc d'étiquette. Le nom entré ici ne modifie pas le jeu de feuilles.
+    .no-attributes = __ocs_fmt_0__ : le bloc __ocs_fmt_1__ n'a pas les attributs __ocs_fmt_2__. Ajoutez-les ou renommez le bloc.

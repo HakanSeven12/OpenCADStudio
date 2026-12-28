@@ -12245,6 +12245,18 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Specify how many levels to list, 1 to {levels}, or [All] <{current}>:" => Some(("parts-list", "ask-level")),
         "Specify insertion point or [Level] (level: {current}):" => Some(("parts-list", "point-or-level")),
         "AUTOBALLOON: {count} parts numbered, {hidden} not visible in the viewport." => Some(("parts-list", "numbered")),
+        "View Title" => Some(("view-marks", "title")),
+        "Scale Bar" => Some(("view-marks", "bar")),
+        "View Labels" => Some(("view-marks", "labels")),
+        "Not to scale" => Some(("view-marks", "not-to-scale")),
+        "View titles or scale bars that no longer follow a viewport: {left}." => Some(("view-marks", "left")),
+        "Enter view name <{}>:" => Some(("view-marks", "enter-name")),
+        "Specify insertion point <below the viewport>:" => Some(("view-marks", "place")),
+        "View {n}" => Some(("view-marks", "view-n")),
+        "SCALEBAR: a perspective or tilted view has no single scale, so no scale bar is correct for it." => Some(("view-marks", "no-single-scale")),
+        "SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing." => Some(("view-marks", "no-unit")),
+        "VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set." => Some(("view-marks", "sheet-set-view")),
+        "{command}: the block {block} has no attributes {tags}. Add them, or rename the block." => Some(("view-marks", "no-attributes")),
         _ => None,
     }
 }

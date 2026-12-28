@@ -15969,3 +15969,17 @@ sub-objects = Podobiekty (Ctrl+kliknięcie)
     .closed-areas = Obszary zamknięte
     .selected-parts = Wybrane części
     .corners-not-moved = Nie udało się przesunąć wierzchołków: potrzebna jest bryła o płaskich ścianach i prostych krawędziach oraz prawidłowy kształt po przesunięciu.
+
+view-marks =
+    .title = Tytuł widoku
+    .bar = Podziałka liniowa
+    .labels = Opisy widoków
+    .not-to-scale = Bez skali
+    .left = Tytuły widoków lub podziałki, które nie są już powiązane z rzutnią: __ocs_fmt_0__.
+    .enter-name = Podaj nazwę widoku <__ocs_fmt_0__>:
+    .place = Określ punkt wstawienia <pod rzutnią>:
+    .view-n = Widok __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: widok perspektywiczny lub pochylony nie ma jednej skali, więc żadna podziałka nie jest dla niego poprawna.
+    .no-unit = SCALEBAR: rysunek nie ma jednostki (INSUNITS). Jednostka rysunku jest odczytywana jako milimetr, a w rysunku calowym jako cal.
+    .sheet-set-view = VIEWTITLE: ten widok umieścił zestaw arkuszy i może nadać mu blok etykiety. Podana tu nazwa nie zmienia zestawu arkuszy.
+    .no-attributes = __ocs_fmt_0__: blok __ocs_fmt_1__ nie ma atrybutów __ocs_fmt_2__. Dodaj je lub zmień nazwę bloku.

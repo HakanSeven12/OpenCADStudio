@@ -1086,6 +1086,9 @@ impl OpenCADStudio {
             for notice in notices {
                 self.command_line.push_output(&notice);
             }
+            for notice in std::mem::take(&mut tab.scene.view_marks.notices) {
+                self.command_line.push_info(&notice);
+            }
             tab.scene.watch_civil_followers();
             for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
                 self.command_line.push_error(&match left.reason {

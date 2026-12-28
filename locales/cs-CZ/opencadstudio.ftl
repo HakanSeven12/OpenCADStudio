@@ -15974,3 +15974,17 @@ sub-objects = Podobjekty (Ctrl+kliknutí)
     .closed-areas = Uzavřené oblasti
     .selected-parts = Vybrané části
     .corners-not-moved = Vrcholy nelze přesunout: je potřeba těleso s rovinnými plochami a přímými hranami a platný tvar po přesunu.
+
+view-marks =
+    .title = Název pohledu
+    .bar = Grafické měřítko
+    .labels = Popisky pohledů
+    .not-to-scale = Bez měřítka
+    .left = Názvy pohledů nebo grafická měřítka, která již nesledují žádný výřez: __ocs_fmt_0__.
+    .enter-name = Zadejte název pohledu <__ocs_fmt_0__>:
+    .place = Určete bod vložení <pod výřezem>:
+    .view-n = Pohled __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektivní nebo nakloněný pohled nemá jednotné měřítko, proto pro něj žádné grafické měřítko není správné.
+    .no-unit = SCALEBAR: výkres nemá jednotku (INSUNITS). Jedna výkresová jednotka se čte jako milimetr, v palcovém výkresu jako palec.
+    .sheet-set-view = VIEWTITLE: tento pohled umístila sada listů a může mu dát blok popisku. Zde zadaný název sadu listů nemění.
+    .no-attributes = __ocs_fmt_0__: blok __ocs_fmt_1__ nemá atributy __ocs_fmt_2__. Přidejte je nebo blok přejmenujte.

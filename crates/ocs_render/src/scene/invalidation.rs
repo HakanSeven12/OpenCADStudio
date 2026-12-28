@@ -1568,6 +1568,9 @@ impl Scene {
             let refreshed = self.refresh_civil_followers(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("civil-followers");
+            let refreshed = self.refresh_view_marks(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            bump_mark("view-marks");
             if solve_parametric && !self.session.parametric_constraints.is_empty() {
                 let refreshed = self.refresh_parametric_constraints_with_initial_policy(
                     &changes,

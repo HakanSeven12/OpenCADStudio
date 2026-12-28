@@ -15965,3 +15965,17 @@ sub-objects = Unterobjekte (Strg+Klick)
     .closed-areas = Geschlossene Bereiche
     .selected-parts = Ausgewählte Teile
     .corners-not-moved = Die Ecken konnten nicht verschoben werden: Dafür sind ein Volumenkörper mit ebenen Flächen und geraden Kanten und nach dem Verschieben eine gültige Form nötig.
+
+view-marks =
+    .title = Ansichtstitel
+    .bar = Maßstabsleiste
+    .labels = Ansichtsbeschriftung
+    .not-to-scale = Nicht maßstäblich
+    .left = Ansichtstitel oder Maßstabsleisten, die keinem Ansichtsfenster mehr folgen: __ocs_fmt_0__.
+    .enter-name = Namen der Ansicht eingeben <__ocs_fmt_0__>:
+    .place = Einfügepunkt angeben <unter dem Ansichtsfenster>:
+    .view-n = Ansicht __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: Eine perspektivische oder geneigte Ansicht hat keinen einheitlichen Maßstab, daher ist keine Maßstabsleiste für sie richtig.
+    .no-unit = SCALEBAR: Die Zeichnung hat keine Einheit (INSUNITS). Eine Zeichnungseinheit wird als Millimeter gelesen, in einer imperialen Zeichnung als Zoll.
+    .sheet-set-view = VIEWTITLE: Ein Plansatz hat diese Ansicht platziert und kann ihr einen Beschriftungsblock geben. Der hier eingegebene Name ändert den Plansatz nicht.
+    .no-attributes = __ocs_fmt_0__: Dem Block __ocs_fmt_1__ fehlen die Attribute __ocs_fmt_2__. Fügen Sie sie hinzu oder benennen Sie den Block um.

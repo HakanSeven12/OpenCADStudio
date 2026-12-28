@@ -108,6 +108,40 @@ fn idle_views_stay_only_while_a_quarter_of_the_memory_is_free() {
     assert_eq!(roomy_view_budget(0, Some(GB)), 0);
 }
 
+#[cfg(test)]
+#[test]
+fn resident_budget_retires_only_unusable_primary_pick_indices() {
+    use super::pick::interaction_index::InteractionIndex;
+
+    let mut scene = Scene::new();
+    let wires = Arc::new(vec![WireModel::solid(
+        "1".into(),
+        vec![[0., 0., 0.], [1., 0., 0.]],
+        [1.; 4],
+        false,
+    )]);
+    let index = Arc::new(InteractionIndex::build(&wires));
+    let epoch = scene.epochs.geometry_epoch;
+    scene.cache_interaction_index(epoch, Arc::clone(&wires), Arc::clone(&index));
+    assert!(index.estimated_bytes() > 0);
+    assert_eq!(scene.current_pick_index_bytes(), index.estimated_bytes());
+    assert!(Arc::ptr_eq(
+        &scene.cached_interaction_index(&wires).unwrap(),
+        &index
+    ));
+
+    scene.epochs.geometry_epoch += 1;
+    assert_eq!(scene.current_pick_index_bytes(), 0);
+    assert!(scene.caches.interaction_index_cache.borrow().is_empty());
+    let base = scene.caches.interaction_base_index_cache.borrow();
+    assert!(Arc::ptr_eq(&base.as_ref().unwrap().2, &index));
+    drop(base);
+
+    scene.cache_interaction_index(scene.epochs.geometry_epoch, wires, index);
+    assert_eq!(scene.current_pick_index_bytes(), 0);
+    assert!(scene.caches.interaction_index_cache.borrow().is_empty());
+}
+
 impl Scene {
     fn interaction_cache_bytes(&self) -> usize {
         let primary = self.caches.interaction_index_cache.borrow();
@@ -1049,6 +1083,21 @@ impl Scene {
         saved
     }
 
+    // Use the same lifetime as cached_interaction_index. A background
+    // pick can finish just before an edit (such as adding a viewport).
+    // Waiting for the next pick to retire it can evict the entire Model
+    // set first. The overlay's independent base is left intact.
+    fn current_pick_index_bytes(&self) -> usize {
+        let mut cache = self.caches.interaction_index_cache.borrow_mut();
+        cache.retain(|(epoch, _, source, _)| {
+            *epoch == self.epochs.geometry_epoch && source.strong_count() > 0
+        });
+        cache
+            .iter()
+            .map(|(_, _, _, index)| index.estimated_bytes())
+            .sum()
+    }
+
     /// Idle sets are bounded by bytes as well as count. Keep the visible
     /// layout and its content viewports even when one drawing exceeds budget.
     pub fn prune_resident_wire_sets(&self, sets: &mut HashMap<u64, ResidentWireSet>, shown: usize) {
@@ -1079,15 +1128,10 @@ impl Scene {
             return;
         }
         let mut bytes: usize = sets.values().map(ResidentWireSet::bytes).sum();
-        let index_bytes: usize = self.caches.interaction_index_cache
-            .borrow()
-            .iter()
-            .map(|(_, _, _, index)| index.estimated_bytes())
-            .sum();
         let mut budget = self
             .derived_cpu_budget()
             .saturating_sub(self.model_derived_payload_bytes())
-            .saturating_sub(index_bytes);
+            .saturating_sub(self.current_pick_index_bytes());
         let mut headroom = 0;
         if bytes > budget && !Self::low_memory_viewing() {
             let total = ocs_base::sysinfo::system_info().ram_total;

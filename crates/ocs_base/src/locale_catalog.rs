@@ -12238,6 +12238,12 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{name}: the layout has no viewport." => Some(("parts-list", "no-viewport")),
         "{name}: the viewport shows no part. A part is a block holding a solid, a surface or a mesh." => Some(("parts-list", "no-part")),
         "PARTSLIST: {count} different parts, {total} in all." => Some(("parts-list", "listed")),
+        "Detail level:" => Some(("parts-list", "detail-level")),
+        "Take Assembly Apart" => Some(("parts-list", "take-apart")),
+        "List Assembly as One" => Some(("parts-list", "as-one")),
+        "Part assembly" => Some(("parts-list", "assembly")),
+        "Specify how many levels to list, 1 to {levels}, or [All] <{current}>:" => Some(("parts-list", "ask-level")),
+        "Specify insertion point or [Level] (level: {current}):" => Some(("parts-list", "point-or-level")),
         "AUTOBALLOON: {count} parts numbered, {hidden} not visible in the viewport." => Some(("parts-list", "numbered")),
         _ => None,
     }

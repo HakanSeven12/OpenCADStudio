@@ -263,6 +263,11 @@ impl InstanceContext {
         !self.root_handle.is_null()
     }
 
+    /// The handles of [`Self::insert_path`].
+    pub fn insert_handles(&self) -> std::sync::Arc<[Handle]> {
+        self.insert_path.iter().map(|insert| insert.common.handle).collect()
+    }
+
     /// Display/export layer for one occurrence without changing the source
     /// entity. Layer 0 defers to the nearest nonzero INSERT ancestor; every
     /// other layer, including a dependent xref layer, remains its own.

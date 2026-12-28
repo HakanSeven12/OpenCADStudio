@@ -15952,6 +15952,12 @@ parts-list =
     .edit = Modifica elenco parti
     .sort-item = Ordina per elemento
     .sort-name = Ordina per nome
+    .detail-level = Livello di dettaglio:
+    .take-apart = Scomponi assieme
+    .as-one = Elenca assieme come uno
+    .assembly = Assieme
+    .ask-level = Specificare quanti livelli elencare, da 1 a __ocs_fmt_0__, o [All] <__ocs_fmt_1__>:
+    .point-or-level = Specificare il punto di inserimento o [Level] (livello: __ocs_fmt_0__):
 
 sub-objects = Sotto-oggetti (Ctrl+clic)
     .heading = Sotto-oggetti (Ctrl+clic)

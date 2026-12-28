@@ -15952,6 +15952,12 @@ parts-list =
     .edit = Detallar röyxatini tahrirlaş
     .sort-item = Band böyiça saralaş
     .sort-name = Nom böyiça saralaş
+    .detail-level = Tafsilot darajasi:
+    .take-apart = Yigʻmani qismlarga ajratish
+    .as-one = Yigʻmani bitta qilib koʻrsatish
+    .assembly = Yigʻma
+    .ask-level = Nechta daraja koʻrsatilishini kiriting, 1 dan __ocs_fmt_0__ gacha, yoki [All] <__ocs_fmt_1__>:
+    .point-or-level = Joylash nuqtasini belgilang yoki [Level] (daraja: __ocs_fmt_0__):
 
 sub-objects = Quyi obyektlar (Ctrl+bosish)
     .heading = Quyi obyektlar (Ctrl+bosish)

@@ -15950,6 +15950,12 @@ parts-list =
     .edit = Muokkaa osaluetteloa
     .sort-item = Lajittele numeron mukaan
     .sort-name = Lajittele nimen mukaan
+    .detail-level = Tarkkuustaso:
+    .take-apart = Pura kokoonpano osiin
+    .as-one = Kokoonpano yhtenä rivinä
+    .assembly = Kokoonpano
+    .ask-level = Anna luettelon tasojen määrä, 1–__ocs_fmt_0__, tai [All] <__ocs_fmt_1__>:
+    .point-or-level = Anna lisäyspiste tai [Level] (taso: __ocs_fmt_0__):
 
 sub-objects = Osaobjektit (Ctrl+napsautus)
     .heading = Osaobjektit (Ctrl+napsautus)

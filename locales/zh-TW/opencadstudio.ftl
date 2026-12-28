@@ -15938,6 +15938,12 @@ parts-list =
     .edit = 編輯零件明細表
     .sort-item = 依序號排序
     .sort-name = 依名稱排序
+    .detail-level = 明細層級:
+    .take-apart = 拆分子組合件
+    .as-one = 子組合件列為一項
+    .assembly = 子組合件
+    .ask-level = 指定要列出的層級數,1 到 __ocs_fmt_0__,或 [All] <__ocs_fmt_1__>:
+    .point-or-level = 指定插入點或 [Level] (層級: __ocs_fmt_0__):
 
 sub-objects = 子物件（Ctrl+按一下）
     .heading = 子物件（Ctrl+按一下）

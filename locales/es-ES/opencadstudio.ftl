@@ -15953,6 +15953,12 @@ parts-list =
     .edit = Editar lista de piezas
     .sort-item = Ordenar por elemento
     .sort-name = Ordenar por nombre
+    .detail-level = Nivel de detalle:
+    .take-apart = Desglosar conjunto
+    .as-one = Listar conjunto como uno
+    .assembly = Conjunto
+    .ask-level = Especifique cuántos niveles listar, de 1 a __ocs_fmt_0__, o [All] <__ocs_fmt_1__>:
+    .point-or-level = Especifique el punto de inserción o [Level] (nivel: __ocs_fmt_0__):
 
 sub-objects = Subobjetos (Ctrl+clic)
     .heading = Subobjetos (Ctrl+clic)

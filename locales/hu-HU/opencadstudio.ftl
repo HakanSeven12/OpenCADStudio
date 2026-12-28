@@ -15931,6 +15931,12 @@ parts-list =
     .edit = Alkatrészlista szerkesztése
     .sort-item = Rendezés tétel szerint
     .sort-name = Rendezés név szerint
+    .detail-level = Részletezési szint:
+    .take-apart = Összeállítás felbontása
+    .as-one = Összeállítás egy tételként
+    .assembly = Összeállítás
+    .ask-level = Adja meg a listázandó szintek számát, 1 és __ocs_fmt_0__ között, vagy [All] <__ocs_fmt_1__>:
+    .point-or-level = Adja meg a beszúrási pontot vagy [Level] (szint: __ocs_fmt_0__):
 
 sub-objects = Alobjektumok (Ctrl+kattintás)
     .heading = Alobjektumok (Ctrl+kattintás)

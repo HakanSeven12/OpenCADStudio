@@ -15952,6 +15952,12 @@ parts-list =
     .edit = Edit Parts List
     .sort-item = Sort by Item
     .sort-name = Sort by Name
+    .detail-level = Detail level:
+    .take-apart = Take Assembly Apart
+    .as-one = List Assembly as One
+    .assembly = Part assembly
+    .ask-level = Specify how many levels to list, 1 to __ocs_fmt_0__, or [All] <__ocs_fmt_1__>:
+    .point-or-level = Specify insertion point or [Level] (level: __ocs_fmt_0__):
 
 sub-objects = Sub-objects (Ctrl+click)
     .heading = Sub-objects (Ctrl+click)

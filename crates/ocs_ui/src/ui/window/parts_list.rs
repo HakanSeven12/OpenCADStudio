@@ -1,9 +1,10 @@
 //! The Edit Parts List window (PARTSLISTEDIT): the order, numbers and names
-//! of a viewport's parts, and which of them its table and balloons show.
+//! of a viewport's parts, which of them its table and balloons show, and how
+//! far the assembly is taken apart.
 //! `app::commands::parts_list` keeps what is set here with the viewport.
 
 use document::Handle;
-use iced::widget::{button, checkbox, column, container, row, scrollable, text, text_input, Space};
+use iced::widget::{button, checkbox, column, container, row, pick_list, scrollable, text, text_input, Space};
 use iced::{Element, Fill};
 
 use crate::t;
@@ -27,6 +28,13 @@ pub enum PartsListMsg {
     /// Numbers the rows shown 1, 2, 3… from the top.
     Renumber,
     ShowAll,
+    /// Lists subassemblies this deep as one item; `None` lists the parts. The
+    /// host counts anew for this and the next two.
+    Level(Option<usize>),
+    /// Takes the selected subassembly apart.
+    OpenAssembly,
+    /// Puts the subassembly the selected part came from back together.
+    CloseAssembly,
     /// Takes everything set here back.
     Reset,
     Apply,
@@ -42,10 +50,18 @@ pub struct Row {
     pub name: String,
     pub quantity: usize,
     pub shown: bool,
+    /// A subassembly listed as one item.
+    pub assembly: bool,
+    /// The subassembly taken apart to list it, if any.
+    pub inside: Option<Handle>,
 }
 
 pub struct State {
     pub rows: Vec<Row>,
+    /// Subassemblies this deep are one item.
+    pub level: Option<usize>,
+    /// How many levels there are.
+    pub levels: usize,
     /// The parts as they were before anything was set.
     original: Vec<Row>,
     selected: Option<usize>,
@@ -59,8 +75,27 @@ fn item_key(item: &str) -> (u64, String) {
 }
 
 impl State {
-    pub fn new(rows: Vec<Row>, original: Vec<Row>) -> Self {
-        Self { rows, original, selected: None }
+    pub fn new(rows: Vec<Row>, original: Vec<Row>, level: Option<usize>, levels: usize) -> Self {
+        Self { rows, level, levels, original, selected: None }
+    }
+
+    pub fn selected(&self) -> Option<&Row> {
+        self.rows.get(self.selected?)
+    }
+
+    /// Takes the list counted at another level, with the row of `selected`
+    /// selected. A part keeps its name and whether it is shown; the numbers
+    /// start again, as most of them were of other items.
+    pub fn relist(&mut self, original: Vec<Row>, known: &[Row], selected: Option<Handle>) {
+        self.rows = original
+            .iter()
+            .map(|row| match self.rows.iter().chain(known).find(|old| old.block == row.block) {
+                Some(old) => Row { name: old.name.clone(), shown: old.shown, ..row.clone() },
+                None => row.clone(),
+            })
+            .collect();
+        self.selected = selected.and_then(|block| self.rows.iter().position(|row| row.block == block));
+        self.original = original;
     }
 
     /// Carries out what only changes the rows.
@@ -102,7 +137,10 @@ impl State {
                 self.rows = self.original.clone();
                 self.selected = None;
             }
-            PartsListMsg::Apply => {}
+            PartsListMsg::Apply
+            | PartsListMsg::Level(_)
+            | PartsListMsg::OpenAssembly
+            | PartsListMsg::CloseAssembly => {}
         }
     }
 
@@ -127,15 +165,32 @@ fn msg(message: PartsListMsg) -> Message {
     Message::PartsList(message)
 }
 
+/// A choice of the level list.
+#[derive(Clone, PartialEq)]
+struct Level(Option<usize>);
+
+impl std::fmt::Display for Level {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(level) => write!(f, "{level}"),
+            None => f.write_str(&t!("All")),
+        }
+    }
+}
+
 const SHOW: f32 = 56.0;
 const ITEM: f32 = 60.0;
+const KIND: f32 = 90.0;
 const QUANTITY: f32 = 80.0;
 
 pub fn view(state: &State, sizing: ModalSizing) -> Element<'_, Message> {
+    let several = state.levels > 1 || state.rows.iter().any(|row| row.assembly);
+    let kind = if several { KIND } else { 0.0 };
     let head = row![
         text(t!("Show")).size(11).width(SHOW),
         text(t!("Item")).size(11).width(ITEM),
         text(t!("Part")).size(11).width(Fill),
+        Space::new().width(kind),
         text(t!("Quantity")).size(11).width(QUANTITY),
     ]
     .spacing(8)
@@ -161,6 +216,7 @@ pub fn view(state: &State, sizing: ModalSizing) -> Element<'_, Message> {
                 .padding([3, 6])
                 .style(pl::input_style)
                 .width(Fill),
+            text(if part.assembly { t!("Part assembly") } else { "".into() }).size(11).width(kind),
             text(part.quantity.to_string()).size(12).width(QUANTITY),
         ]
         .spacing(8)
@@ -177,6 +233,24 @@ pub fn view(state: &State, sizing: ModalSizing) -> Element<'_, Message> {
 
     let up = state.selected.is_some_and(|k| k > 0);
     let down = state.selected.is_some_and(|k| k + 1 < state.rows.len());
+    let levels: Vec<Level> = (1..state.levels).map(|level| Level(Some(level))).chain([Level(None)]).collect();
+    let level = Level(state.level.filter(|level| *level < state.levels));
+    let row_picked = state.selected();
+    let open = row_picked.is_some_and(|row| row.assembly);
+    let close = row_picked.is_some_and(|row| row.inside.is_some());
+    let detail = several.then(|| {
+        row![
+            text(t!("Detail level:")).size(12),
+            pick_list(Some(level), levels, |level: &Level| level.to_string())
+                .on_select(|level: Level| msg(PartsListMsg::Level(level.0)))
+                .text_size(12)
+                .width(90),
+            pl::secondary_button(t!("Take Assembly Apart"), open.then(|| msg(PartsListMsg::OpenAssembly))),
+            pl::secondary_button(t!("List Assembly as One"), close.then(|| msg(PartsListMsg::CloseAssembly))),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+    });
     let tools = column![
         pl::secondary_button(t!("Move Up"), up.then(|| msg(PartsListMsg::MoveUp))),
         pl::secondary_button(t!("Move Down"), down.then(|| msg(PartsListMsg::MoveDown))),
@@ -194,7 +268,7 @@ pub fn view(state: &State, sizing: ModalSizing) -> Element<'_, Message> {
     ]
     .spacing(8);
     container(
-        column![row![column![head, list].spacing(4).width(Fill), tools].spacing(12), actions]
+        column![row![column![detail, head, list].spacing(4).width(Fill), tools].spacing(12), actions]
             .spacing(12)
             .padding([16, 20]),
     )
@@ -219,6 +293,8 @@ mod tests {
                 name: String::new(),
                 quantity: 1,
                 shown: true,
+                assembly: false,
+                inside: None,
             })
             .collect()
     }
@@ -229,7 +305,7 @@ mod tests {
 
     #[test]
     fn rows_move_sort_and_renumber() {
-        let mut state = State::new(rows(), rows());
+        let mut state = State::new(rows(), rows(), None, 1);
         state.edit(PartsListMsg::Select(2));
         state.edit(PartsListMsg::MoveUp);
         state.edit(PartsListMsg::MoveUp);
@@ -248,5 +324,22 @@ mod tests {
         assert_eq!(items(&state), [("10a", "Arm"), ("10", "Base"), ("2", "Nut")]);
         state.edit(PartsListMsg::Reset);
         assert_eq!(state.rows, rows());
+    }
+
+    /// Another level keeps the names and what is left out, and counts anew.
+    #[test]
+    fn another_level_keeps_the_names() {
+        let mut state = State::new(rows(), rows(), None, 2);
+        state.edit(PartsListMsg::Name(1, "Hex nut".into()));
+        state.edit(PartsListMsg::Show(2, false));
+        state.edit(PartsListMsg::Item(1, "77".into()));
+        let mut fewer = rows();
+        fewer.remove(0);
+        fewer[0].item = "1".into();
+        fewer[1].item = "2".into();
+        state.relist(fewer, &[], Some(Handle::new(3)));
+        assert_eq!(items(&state), [("1", "Nut"), ("2", "Arm")]);
+        assert_eq!((state.rows[0].name.as_str(), state.rows[1].shown), ("Hex nut", false));
+        assert_eq!(state.selected().map(|row| row.block), Some(Handle::new(3)));
     }
 }

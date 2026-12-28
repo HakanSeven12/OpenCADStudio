@@ -15953,6 +15953,12 @@ parts-list =
     .edit = Modifier la liste des pièces
     .sort-item = Trier par repère
     .sort-name = Trier par nom
+    .detail-level = Niveau de détail :
+    .take-apart = Décomposer le sous-ensemble
+    .as-one = Lister le sous-ensemble en un
+    .assembly = Sous-ensemble
+    .ask-level = Spécifiez le nombre de niveaux à lister, de 1 à __ocs_fmt_0__, ou [All] <__ocs_fmt_1__> :
+    .point-or-level = Spécifiez le point d'insertion ou [Level] (niveau : __ocs_fmt_0__) :
 
 sub-objects = Sous-objets (Ctrl+clic)
     .heading = Sous-objets (Ctrl+clic)

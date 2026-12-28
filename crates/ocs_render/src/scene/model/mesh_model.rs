@@ -230,6 +230,9 @@ pub struct MeshLodSet {
     pub instance_transform: Option<document::types::Transform>,
     /// Parent INSERT selected for this rendered block instance.
     pub instance_handle: Option<document::Handle>,
+    /// The INSERTs this rendered block instance is placed through, from the
+    /// one in the drawing down to the one whose block holds the object.
+    pub instance_path: std::sync::Arc<[document::Handle]>,
     /// Effective colour after INSERT inheritance, without copying the mesh.
     pub instance_color: Option<[f32; 4]>,
     /// Colour of the edge and silhouette lines when it differs from the
@@ -419,6 +422,7 @@ impl MeshLodSet {
             instance_source: None,
             instance_transform: None,
             instance_handle: None,
+            instance_path: Default::default(),
             instance_color: None,
             edge_color: None,
             edge_weight_px: None,

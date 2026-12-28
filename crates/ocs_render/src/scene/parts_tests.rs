@@ -63,7 +63,7 @@ fn sheet() -> (Scene, Handle) {
 #[test]
 fn parts_are_counted_through_the_subassemblies() {
     let (scene, viewport) = sheet();
-    let found = scene.viewport_parts(viewport);
+    let found = scene.viewport_parts(viewport, &Detail::default());
     let list: Vec<(&str, usize)> = found.parts.iter().map(|p| (p.name.as_str(), p.quantity)).collect();
     assert_eq!(list, [("BASE", 1), ("ARM PLATE", 2), ("BOLT", 4), ("WASHER", 1)]);
 }
@@ -71,7 +71,7 @@ fn parts_are_counted_through_the_subassemblies() {
 #[test]
 fn a_part_is_pointed_at_where_it_shows() {
     let (scene, viewport) = sheet();
-    let found = scene.viewport_parts(viewport);
+    let found = scene.viewport_parts(viewport, &Detail::default());
     // The sheet shows the model's (x, y) at (x + 150, y + 50).
     let points = |name: &str| {
         let part = found.parts.iter().find(|p| p.name == name).unwrap();
@@ -209,4 +209,61 @@ fn a_full_sheet_still_gets_its_balloons() {
     let places = place_balloons(&parts, &room(&ink, &none));
     assert_eq!(faults(&places, 4.0), [0; 3]);
     assert!(place_balloons(&[], &room(&ink, &none)).is_empty());
+}
+
+fn list(parts: &[Part]) -> Vec<(&str, usize, bool)> {
+    parts.iter().map(|p| (p.name.as_str(), p.quantity, p.assembly)).collect()
+}
+
+/// Level 1: the arm is one item, pointed at on either of its solids, and
+/// its bolts do not count.
+#[test]
+fn a_subassembly_past_the_level_is_one_item() {
+    let (scene, viewport) = sheet();
+    let detail = Detail { level: Some(1), own: Vec::new() };
+    let found = scene.viewport_parts(viewport, &detail);
+    assert_eq!(list(&found.parts), [("BASE", 1, false), ("ARM", 2, true), ("WASHER", 1, false)]);
+    let arm = &found.parts[1];
+    assert!(!arm.points.is_empty());
+    for p in arm.points.iter().map(|p| *p - DVec2::new(150.0, 50.0)) {
+        assert!(p.x >= 59.5 && p.x <= 80.5 && (p.y - 10.0).rem_euclid(50.0) <= 20.5, "{p}");
+    }
+    // Counted without the picture it is the same list.
+    let (parts, levels) = scene.list_parts(viewport, &found.roots, &detail);
+    assert_eq!((list(&parts), levels), (list(&found.parts), 2));
+}
+
+#[test]
+fn a_subassembly_can_differ_from_the_level() {
+    let (scene, viewport) = sheet();
+    let roots = scene.viewport_parts(viewport, &Detail::default()).roots;
+    let arm = scene.session.document.block_records.get("ARM").unwrap().handle;
+    let mut detail = Detail { level: Some(1), own: Vec::new() };
+    detail.set(arm, true);
+    let (parts, _) = scene.list_parts(viewport, &roots, &detail);
+    let all = [("BASE", 1, false), ("ARM PLATE", 2, false), ("BOLT", 4, false), ("WASHER", 1, false)];
+    assert_eq!(list(&parts), all);
+    assert_eq!((parts[0].inside, parts[2].inside), (None, Some(arm)));
+    let mut detail = Detail::default();
+    detail.set(arm, false);
+    let (parts, _) = scene.list_parts(viewport, &roots, &detail);
+    assert_eq!(list(&parts), [("BASE", 1, false), ("ARM", 2, true), ("WASHER", 1, false)]);
+}
+
+/// Assemblies side by side in the model are the first level themselves.
+#[test]
+fn several_assemblies_are_the_first_level() {
+    let (mut scene, viewport) = sheet();
+    let layout = std::mem::replace(&mut scene.session.current_layout, "Model".into());
+    let arm = scene.add_entity(insert("ARM", 10.0, 60.0));
+    scene.session.current_layout = layout;
+    scene.populate_meshes_from_document();
+    let detail = |level| Detail { level: Some(level), own: Vec::new() };
+    let found = scene.viewport_parts(viewport, &detail(1));
+    assert_eq!(list(&found.parts), [("TOP", 1, true), ("ARM", 1, true)]);
+    assert!(found.roots.contains(&arm) && found.parts.iter().all(|part| !part.points.is_empty()));
+    let (parts, levels) = scene.list_parts(viewport, &found.roots, &detail(2));
+    assert_eq!(levels, 3);
+    let wanted = [("BASE", 1, false), ("ARM", 2, true), ("WASHER", 1, false), ("ARM PLATE", 1, false), ("BOLT", 2, false)];
+    assert_eq!(list(&parts), wanted);
 }

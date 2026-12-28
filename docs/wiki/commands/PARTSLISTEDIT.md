@@ -10,6 +10,9 @@ related: PARTSLIST, AUTOBALLOON
 A double-click on the parts table or on a balloon opens the same window.
 
 ## Options
+- **Detail level**: how deep the assembly is taken apart, as **Level** of PARTSLIST. The list is numbered anew; names and what is left out are kept.
+- **Take Assembly Apart**: lists the parts of the selected subassembly in its place, whatever the level.
+- **List Assembly as One**: lists the subassembly the selected part came from as one item, for example one that is bought complete.
 - **Show**: clear it to leave the part out of the table and of the balloons.
 - **Item**: the number in the table and in the balloon. It may hold letters, such as 10A. A part with no number is listed without a balloon.
 - **Part**: the name shown. Empty, it is the block's name. The block itself is not renamed.
@@ -17,7 +20,7 @@ A double-click on the parts table or on a balloon opens the same window.
 - **Sort by Item**, **Sort by Name**: put all the rows in that order.
 - **Renumber**: numbers the rows shown 1, 2, 3 and so on from the top.
 - **Show All**: shows every part.
-- **Reset**: takes back everything set here.
+- **Reset**: takes back everything set here, the level too.
 
 ## Notes
 - What is set is kept in the drawing with the viewport, and PARTSLIST and AUTOBALLOON use it when they run again. Parts added to the model since then come last, with the next numbers.

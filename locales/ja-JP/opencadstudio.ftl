@@ -15928,6 +15928,12 @@ parts-list =
     .edit = 部品表を編集
     .sort-item = 番号順に並べ替え
     .sort-name = 名前順に並べ替え
+    .detail-level = 詳細レベル:
+    .take-apart = サブアセンブリを展開
+    .as-one = サブアセンブリを1項目にする
+    .assembly = サブアセンブリ
+    .ask-level = 一覧にするレベル数を指定 (1～__ocs_fmt_0__) または [All] <__ocs_fmt_1__>:
+    .point-or-level = 挿入点を指定 または [Level] (レベル: __ocs_fmt_0__):
 
 sub-objects = サブオブジェクト (Ctrl+クリック)
     .heading = サブオブジェクト (Ctrl+クリック)

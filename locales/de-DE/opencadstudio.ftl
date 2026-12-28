@@ -15951,6 +15951,12 @@ parts-list =
     .edit = Stückliste bearbeiten
     .sort-item = Nach Position sortieren
     .sort-name = Nach Name sortieren
+    .detail-level = Detailebene:
+    .take-apart = Baugruppe auflösen
+    .as-one = Baugruppe als eine Position
+    .assembly = Baugruppe
+    .ask-level = Anzahl der aufzulistenden Ebenen angeben, 1 bis __ocs_fmt_0__, oder [All] <__ocs_fmt_1__>:
+    .point-or-level = Einfügepunkt angeben oder [Level] (Ebene: __ocs_fmt_0__):
 
 sub-objects = Unterobjekte (Strg+Klick)
     .heading = Unterobjekte (Strg+Klick)

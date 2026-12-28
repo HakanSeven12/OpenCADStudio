@@ -15960,6 +15960,12 @@ parts-list =
     .edit = تحرير قائمة الأجزاء
     .sort-item = الفرز حسب البند
     .sort-name = الفرز حسب الاسم
+    .detail-level = مستوى التفصيل:
+    .take-apart = تفكيك المجمّعة
+    .as-one = إدراج المجمّعة كبند واحد
+    .assembly = مجمّعة
+    .ask-level = حدد عدد المستويات المدرجة، من 1 إلى __ocs_fmt_0__، أو [All] <__ocs_fmt_1__>:
+    .point-or-level = حدد نقطة الإدراج أو [Level] (المستوى: __ocs_fmt_0__):
 
 sub-objects = العناصر الفرعية (Ctrl+نقر)
     .heading = العناصر الفرعية (Ctrl+نقر)

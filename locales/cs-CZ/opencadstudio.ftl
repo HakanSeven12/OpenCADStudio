@@ -15960,6 +15960,12 @@ parts-list =
     .edit = Upravit kusovník
     .sort-item = Seřadit podle pozice
     .sort-name = Seřadit podle názvu
+    .detail-level = Úroveň podrobností:
+    .take-apart = Rozložit sestavu
+    .as-one = Uvést sestavu jako jednu
+    .assembly = Sestava
+    .ask-level = Zadejte počet vypisovaných úrovní, 1 až __ocs_fmt_0__, nebo [All] <__ocs_fmt_1__>:
+    .point-or-level = Zadejte bod vložení nebo [Level] (úroveň: __ocs_fmt_0__):
 
 sub-objects = Podobjekty (Ctrl+kliknutí)
     .heading = Podobjekty (Ctrl+kliknutí)

@@ -15865,6 +15865,12 @@ parts-list =
     .edit = Parça listesini düzenle
     .sort-item = Sıraya göre sırala
     .sort-name = Ada göre sırala
+    .detail-level = Ayrıntı düzeyi:
+    .take-apart = Montajı parçalarına ayır
+    .as-one = Montajı tek kalem listele
+    .assembly = Montaj
+    .ask-level = Listelenecek düzey sayısını belirtin, 1 ile __ocs_fmt_0__ arası, veya [All] <__ocs_fmt_1__>:
+    .point-or-level = Ekleme noktasını belirtin veya [Level] (düzey: __ocs_fmt_0__):
 
 sub-objects = Alt nesneler (Ctrl+tıklama)
     .heading = Alt nesneler (Ctrl+tıklama)

@@ -5070,6 +5070,7 @@ mod tests {
             instance_source: None,
             instance_transform: None,
             instance_handle: None,
+            instance_path: Default::default(),
             instance_color: None,
             edge_color: None,
             edge_weight_px: None,

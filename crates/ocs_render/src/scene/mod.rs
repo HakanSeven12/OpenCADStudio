@@ -338,7 +338,7 @@ pub fn tessellate_entity(
         view_aabb,
         world_per_pixel,
         viewport_lt.map(viewport_walk::ViewportLt::plain).as_ref(),
-        ocs_session::EntityMarks { reference_only, attached: None },
+        ocs_session::EntityMarks { reference_only, attached: None, text_halos: None },
         display_options,
     )
 }
@@ -497,6 +497,14 @@ pub fn tessellate_entity_in(
                 marks.reference_only,
                 display_options,
             ));
+        }
+    }
+    // The text of a block knows it already (`BlockCache::text_halos`).
+    if let Some(layers) = marks.text_halos {
+        let own = layers.has(&entity.common().layer);
+        for wire in wires.iter_mut().filter(|wire| !wire.text_verts.is_empty()) {
+            let halo = wire.effective_layer_str().map_or(own, |layer| layers.has(layer));
+            wire.set_text_halo(halo);
         }
     }
     wires
@@ -6495,6 +6503,10 @@ impl Scene {
         self.draw_depth_map();
         key = key.rotate_left(13) ^ self.draw_depth_generation();
         key ^= u64::from(self.tessellation.off_plan.get()) << 63;
+        let text_halos = self.session.visibility.text_halos.layers();
+        if !text_halos.is_empty() {
+            key = key.rotate_left(13) ^ std::hash::BuildHasher::hash_one(&rustc_hash::FxBuildHasher, text_halos);
+        }
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -6620,6 +6632,7 @@ impl Scene {
             built.disable_prototypes();
         }
         built.scale_handle = annotation_scale_handle;
+        built.text_halos = Arc::clone(text_halos);
         let arc = Arc::new(built);
         let mut cache = self.caches.block_defn_cache.borrow_mut();
         cache.retain(|_, (epoch, _)| *epoch == self.epochs.block_epoch);
@@ -8119,6 +8132,7 @@ impl Scene {
         self.session.visibility.reference_only = Default::default();
         self.session.visibility.attached_graphics = Default::default();
         self.session.visibility.raised = Default::default();
+        self.session.visibility.text_halos = Default::default();
         self.session.erased_dictionaries.clear();
         self.session.native_edits.forget(self.epochs.document_epoch());
         self.caches.refedit_base.get_mut().take();
@@ -19323,6 +19337,8 @@ pub fn is_locked_point_cloud(entity: &EntityType) -> bool {
     )
 }
 
+#[cfg(test)]
+mod text_halo_tests;
 #[cfg(test)]
 mod viewport_edge_text_tests;
 

@@ -25,6 +25,11 @@ macro_rules! draw_order_shader {
                 "/../../src/shaders/screen_palette.wgsl"
             )),
             "\n",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../src/shaders/text_halo.wgsl"
+            )),
+            "\n",
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/shaders/", $file))
         )
     };

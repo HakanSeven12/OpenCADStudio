@@ -3582,6 +3582,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
         w.fill_is_2d_solid.hash(h);
         w.solid_normal.map(|normal| normal.map(f32::to_bits)).hash(h);
         bytemuck::cast_slice::<_, u8>(&w.text_verts).hash(h);
+        w.text_halo().hash(h);
         w.point_marker.is_some().hash(h);
         if let Some(marker) = w.point_marker.as_deref().copied() {
             for v in [marker.origin, marker.normal, marker.axis_x, marker.axis_y] {

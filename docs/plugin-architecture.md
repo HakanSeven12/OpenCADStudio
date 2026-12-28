@@ -612,6 +612,32 @@ until you say so. TRIM of a hatch does not look at it.
 Nothing of it is saved with the drawing: say it again after `DocumentOpened`.
 It goes away when the plugin is disabled.
 
+### Texts that read over a photo (API v113)
+
+A plugin that lays texts over an aerial photo, plot numbers or street names,
+names their layers with the same `drawing.marks@1`:
+
+```json
+{"halo_layers": ["PARCEL-NUMBERS", "STREET-NAMES"]}
+```
+
+Every text on those layers then has a halo, about half a millimetre on paper:
+the colour of the background, or of the paper on a sheet, and the opposite tone
+around a text that has that colour itself. The list takes the place of the one
+the plugin gave before, so an empty list ends it, as `"clear": true` does. It
+is the layer a text shows on that counts: a text on layer 0 of a block has the
+halo of the block reference's layer. The texts of dimensions, leaders, tables
+and attributes count too, and so do those of an external reference, whose layers
+go by their name in the drawing (`REFERENCE|LAYER`). A layer that comes later
+gets it as well; one that is renamed no longer does.
+
+The halo shows in the drawing and the viewports of a sheet, and goes out in PDF,
+SVG and picture files and to a printer. On screen a text too small to read has
+none. Left out are DWF files, the line under or through a text, and the
+preview of a text while it is being moved.
+
+Nothing of it is saved, exactly as above.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

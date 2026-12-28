@@ -56,10 +56,11 @@ impl TextRun {
     }
 }
 
-/// What `text_bg_rule_of` reads of a wire besides its geometry.
+/// What the glyphs take from a wire besides its geometry.
 fn color_key(wire: &WireModel) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = rustc_hash::FxHasher::default();
+    wire.text_halo().hash(&mut hasher);
     match wire.bg_adapt.as_deref() {
         None => wire.color.map(f32::to_bits).hash(&mut hasher),
         Some(adapt) => {
@@ -82,7 +83,7 @@ impl TextChunk {
         wires: impl Iterator<Item = &'a WireModel> + Clone,
         depth_map: &DrawDepthMap,
     ) -> Self {
-        let corners = wires.clone().map(|wire| wire.text_verts.len()).sum();
+        let corners = wires.clone().map(super::text_gpu::corners_drawn).sum();
         let mut chunk = Self {
             runs: Vec::with_capacity(wires.clone().count()),
             vertices: Vec::with_capacity(corners),
@@ -97,18 +98,13 @@ impl TextChunk {
             // as an offset on top of the wire's depth.
             let run = TextRun::of(wire, depth_map);
             let depth = run.depth;
-            chunk
-                .vertices
-                .extend(wire.text_verts.iter().enumerate().map(|(index, vertex)| {
-                    let mut vertex = *vertex;
-                    if depth != 0.0 {
-                        vertex.draw_depth += depth;
-                    }
-                    // The view's background resolves adapted glyphs.
-                    (vertex.color, vertex.bg_rule) =
-                        super::wire_gpu::text_bg_rule_of(wire, index, vertex.color);
-                    vertex
-                }));
+            let start = chunk.vertices.len();
+            super::text_gpu::append_glyphs(wire, &mut chunk.vertices);
+            if depth != 0.0 {
+                for vertex in &mut chunk.vertices[start..] {
+                    vertex.draw_depth += depth;
+                }
+            }
             chunk.runs.push(run);
         }
         chunk

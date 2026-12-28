@@ -806,6 +806,33 @@ pub fn create_overlay_pipeline(
     })
 }
 
+/// Background rule bit 3: the quad draws the halo of its glyph and not the
+/// glyph (`halo_tone` in text_halo.wgsl).
+const HALO_RULE: f32 = 8.0;
+
+/// How many corners [`append_glyphs`] adds for `wire`.
+pub fn corners_drawn(wire: &crate::scene::model::wire_model::WireModel) -> usize {
+    wire.text_verts.len() * if wire.text_halo() { 2 } else { 1 }
+}
+
+/// The glyphs of `wire` in the colours the view's background resolves. Those
+/// of a text with a halo come after all its halos, which so never cover a
+/// letter beside them.
+pub fn append_glyphs(wire: &crate::scene::model::wire_model::WireModel, out: &mut Vec<TextVertex>) {
+    let start = out.len();
+    out.extend(wire.text_verts.iter().enumerate().map(|(index, vertex)| {
+        let (color, bg_rule) = super::wire_gpu::text_bg_rule_of(wire, index, vertex.color);
+        TextVertex { color, bg_rule, ..*vertex }
+    }));
+    if wire.text_halo() {
+        let glyphs = start..out.len();
+        out.extend_from_within(glyphs.clone());
+        for vertex in &mut out[glyphs] {
+            vertex.bg_rule += HALO_RULE;
+        }
+    }
+}
+
 pub fn upload_block_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -875,15 +902,9 @@ pub fn upload_block_vertex_refs(
                 })
                 .collect()
         } else {
-            source
-                .text_verts
-                .iter()
-                .enumerate()
-                .map(|(index, vertex)| {
-                    let (color, bg_rule) = super::wire_gpu::text_bg_rule_of(source, index, vertex.color);
-                    TextVertex { color, bg_rule, ..*vertex }
-                })
-                .collect()
+            let mut vertices = Vec::with_capacity(corners_drawn(source));
+            append_glyphs(source, &mut vertices);
+            vertices
         };
         let vertices = vertices.as_chunks::<4>().0.as_flattened();
         let instances: Vec<BlockTextInstance> = group

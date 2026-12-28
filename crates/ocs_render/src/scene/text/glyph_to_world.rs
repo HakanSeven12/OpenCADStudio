@@ -90,6 +90,11 @@ impl QuadBasis {
         ]
     }
 
+    /// How long one unit of the glyph plane is in the world; a capital is 9.
+    pub fn glyph_unit(&self) -> f64 {
+        (self.tl[0] - self.bl[0]).hypot(self.tl[1] - self.bl[1]) / self.sy.abs()
+    }
+
     /// The glyph-plane size the tile's points normalise against.
     pub fn plane_size(&self) -> [f64; 2] {
         [self.sx, self.sy]

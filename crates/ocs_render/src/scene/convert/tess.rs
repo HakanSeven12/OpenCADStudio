@@ -423,7 +423,7 @@ pub fn expand_block_object(
     let (cache, defn) = match resolved {
         Some(pair) => pair,
         None => {
-            let built = cache::block_cache::BlockCache::build_for_block(
+            let mut built = cache::block_cache::BlockCache::build_for_block(
                 document,
                 &insert.block_name,
                 anno_scale,
@@ -434,6 +434,9 @@ pub fn expand_block_object(
                 &fallback_depths,
                 display_options,
             );
+            if let Some(resident) = block_cache {
+                built.text_halos = resident.text_halos.clone();
+            }
             let cache_ref = fallback_cache.insert(built);
             let Some(defn) = cache_ref.defn(&insert.block_name) else {
                 return ExpandedBlockObject {

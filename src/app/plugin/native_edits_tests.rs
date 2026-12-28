@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::app::OpenCADStudio;
 use crate::app::plugin_host::HostSession;
+use crate::app::plugin::grip_points;
 use crate::app::plugin::ops::{OpContext, invoke};
 use crate::command::EntityTransform;
 
@@ -260,4 +261,70 @@ fn an_outline_a_plugin_raised_bounds_a_hatch_until_that_is_taken_back() {
     app.reap_plugin_grips();
     assert_eq!(faces(&app), 0, "the plugin is gone");
     assert_eq!(ask(&mut app, OP_DRAWING_MARKS, json!({"raised": [[hex]]})), Err("InvalidRequest".into()));
+}
+
+/// The texts on the layers a plugin names plot with a halo, also from inside a
+/// block, until it takes that back or is gone. The drawing itself does not
+/// change, and without a halo it plots what it always did.
+#[test]
+fn texts_plot_with_a_halo_on_the_layers_a_plugin_names() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let text = |value: &str, layer: &str| {
+        let mut text = document::entities::Text::with_value(value, Vector3::new(1.0, 1.0, 0.0));
+        text.height = 5.0;
+        text.common.layer = layer.into();
+        EntityType::Text(text)
+    };
+    let scene = &mut app.tabs[i].scene;
+    for layer in ["NUMBERS", "OTHER"] {
+        let _ = scene.session.document.layers.add(document::tables::Layer::new(layer));
+    }
+    scene.define_block_from_owned_entities(vec![text("12", "0")], "NUMBER", glam::DVec3::ZERO).unwrap();
+    let mut number = document::entities::Insert::new("NUMBER", Vector3::new(0.0, 20.0, 0.0));
+    number.common.layer = "NUMBERS".into();
+    scene.add_entities(vec![EntityType::Insert(number), text("34", "NUMBERS"), text("56", "OTHER")]);
+
+    let folder = std::env::temp_dir().join(format!("ocs-text-halo-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut plots = 0;
+    let mut plot = |app: &mut OpenCADStudio| {
+        plots += 1;
+        let path = folder.join(format!("{plots}.svg"));
+        let drawing = app.automation_op(r#"{"protocol":1,"op":"state"}"#)["document_id"].clone();
+        let request = json!({"protocol": 1, "op": "plot", "request_id": plots.to_string(), "document_id": drawing, "path": path});
+        let answer = app.automation_op(&request.to_string());
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}: {answer}"))
+    };
+    let halos = |svg: &str| -> Vec<String> {
+        let texts = svg.lines().filter(|line| line.starts_with("<text") && line.contains("paint-order=\"stroke\""));
+        let mut texts: Vec<String> = texts.map(|line| line[line.find('>').unwrap() + 1..].replace("</text>", "")).collect();
+        texts.sort();
+        texts
+    };
+    let plain = plot(&mut app);
+    assert!(plain.contains(">56</text>") && halos(&plain).is_empty(), "{plain}");
+
+    let plugin = "opencad.example";
+    grip_points::install_in_process_sink(plugin, |_, _| Default::default());
+    let state = |app: &OpenCADStudio| (app.tabs[i].edit_revision, app.tabs[i].history.undo_stack.len(), app.tabs[i].dirty);
+    let before = state(&app);
+    let asked = json!({"halo_layers": ["Numbers"]});
+    assert_eq!(ask(&mut app, OP_DRAWING_MARKS, asked.clone()).unwrap(), json!({"unknown": []}));
+    assert_eq!(halos(&plot(&mut app)), ["12", "34"]);
+    assert_eq!(state(&app), before);
+    ask(&mut app, OP_DRAWING_MARKS, json!({"raised": []})).unwrap();
+    assert_eq!(halos(&plot(&mut app)).len(), 2, "it said nothing of the layers");
+
+    ask(&mut app, OP_DRAWING_MARKS, json!({"halo_layers": []})).unwrap();
+    assert_eq!(plot(&mut app), plain);
+    ask(&mut app, OP_DRAWING_MARKS, asked.clone()).unwrap();
+    ask(&mut app, OP_DRAWING_MARKS, json!({"clear": true})).unwrap();
+    assert_eq!(plot(&mut app), plain);
+    ask(&mut app, OP_DRAWING_MARKS, asked).unwrap();
+    grip_points::remove_in_process_sink(plugin);
+    assert_eq!(plot(&mut app), plain, "the plugin is gone");
+    assert_eq!(ask(&mut app, OP_DRAWING_MARKS, json!({"halo_layers": "NUMBERS"})), Err("InvalidRequest".into()));
+    let _ = std::fs::remove_dir_all(&folder);
 }

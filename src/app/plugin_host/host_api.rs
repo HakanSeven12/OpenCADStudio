@@ -1072,6 +1072,12 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].scene.session.visibility.raised.clear(plugin);
     }
 
+    /// `plugin` wants a halo on the texts of these layers and of no others.
+    pub(crate) fn set_halo_layers(&mut self, plugin: &str, layers: &[String]) {
+        let changed = self.app.tabs[self.tab].scene.session.visibility.text_halos.set(plugin, layers);
+        self.app.redraw_text_halos(self.tab, &changed);
+    }
+
     /// The drawing's version now, and the last edits of whole objects.
     pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
         let scene = &self.app.tabs[self.tab].scene;

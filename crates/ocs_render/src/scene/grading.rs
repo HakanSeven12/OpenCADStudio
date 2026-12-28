@@ -1715,6 +1715,11 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let mut lines = group_lines(document, group);
     lines.extend(site.iter().cloned());
     let Some(boundary) = region_round(&lines, pick) else {
+        // ponytail: an area an arc bounds is not filled yet (the lines take
+        // arcs as chords); said rather than ending without a word.
+        if in_arc_face(document, pick) {
+            return Err("The area has an arc edge: an infill cannot fill it yet.".into());
+        }
         return Ok(None);
     };
     place_infill(document, &Infill { group, boundary, style: style.to_string() }, layer).map(Some)
@@ -1755,6 +1760,16 @@ fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>>
 /// The straight segments of the site that holds `group`'s record gradings
 /// (none when it holds none).
 /// ponytail: arcs are taken as their chords.
+/// Whether `pick` lies in a graph face whose own grading (the record each
+/// face of a site keeps) bounds it with an arc.
+fn in_arc_face(document: &Document, pick: [f64; 2]) -> bool {
+    document.entities().filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")).any(|e| {
+        let Some(rings) = c3d::create::grading_face_rings(document, e.common().handle) else { return false };
+        rings.iter().any(|r| r.iter().any(|(_, bulge)| *bulge != 0.0))
+            && rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), pick)).count() % 2 == 1
+    })
+}
+
 fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };

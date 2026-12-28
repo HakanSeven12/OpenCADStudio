@@ -4151,29 +4151,23 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
     }
 
-    /// Drive the Home-ribbon Layer / Color / Linetype / Lineweight dropdowns
-    /// from the current entity selection. With no selection the ribbon falls
-    /// back to the active creation defaults (per-tab active_layer + ByLayer).
-    /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
-    /// linetypes and lineweights keep the prior value.
-    pub(super) fn sync_ribbon_from_selection(&mut self) {
+    /// The style pickers read the same editable targets as the Properties panel.
+    pub(super) fn sync_ribbon_property_styles(&mut self) {
         use crate::modules::StyleKey;
         use document::EntityType;
 
         let i = self.active_tab;
         self.ribbon.property_style_selection = None;
         self.ribbon.property_selection_active = false;
-        // The Start (welcome) tab has no document — keep the ribbon's
-        // current-layer chip empty rather than re-seeding it with a default.
         if self.tabs[i].is_start {
-            self.ribbon.active_layer = String::new();
             return;
         }
-        let selected = self.tabs[i].scene.selected_entities();
+        let handles = self.property_target_handles(i);
         self.ribbon.property_selection_active =
-            self.has_property_selection(i) || !selected.is_empty();
+            !handles.is_empty() || self.has_property_selection(i);
         let doc = &self.tabs[i].scene.session.document;
-        let mut styles = selected.iter().map(|(_, entity)| {
+        let mut styles = handles.into_iter().map(|handle| {
+            let entity = doc.get_entity(handle)?;
             let (key, name) = match entity {
                 EntityType::Text(text) => (StyleKey::TextStyle, text.style.as_str()),
                 EntityType::MText(text) => (StyleKey::TextStyle, text.style.as_str()),
@@ -4208,6 +4202,22 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 self.ribbon.property_style_selection = Some((key, label.to_owned()));
             }
         }
+    }
+
+    /// Drive the Home-ribbon Layer / Color / Linetype / Lineweight dropdowns
+    /// from the current entity selection. With no selection the ribbon falls
+    /// back to the active creation defaults (per-tab active_layer + ByLayer).
+    /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
+    /// linetypes and lineweights keep the prior value.
+    pub(super) fn sync_ribbon_from_selection(&mut self) {
+        self.sync_ribbon_property_styles();
+        let i = self.active_tab;
+        // The Start (welcome) tab has no document or current layer.
+        if self.tabs[i].is_start {
+            self.ribbon.active_layer = String::new();
+            return;
+        }
+        let selected = self.tabs[i].scene.selected_entities();
         if selected.is_empty() {
             // Creation defaults: prefer the file's saved CECOLOR / CELTYPE /
             // CELWEIGHT (and current_layer_name); fall back to ByLayer when

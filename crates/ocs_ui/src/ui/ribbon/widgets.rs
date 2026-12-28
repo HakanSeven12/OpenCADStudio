@@ -1654,9 +1654,9 @@ fn large_item<'a>(
 
             // Each combo is led by the icon of the property it sets.
             let labelled =
-                |icon: &'static [u8], dd_id: &'static str, combo| -> Element<'a, Message> {
+                |icon: Element<'a, Message>, dd_id: &'static str, combo| -> Element<'a, Message> {
                     row![
-                        icons::tool(icon, SMALL_ICON),
+                        icon,
                         super::qat::list_target(dd_id, PosReport::new(dd_id, combo)),
                     ]
                     .spacing(4)
@@ -1667,34 +1667,21 @@ fn large_item<'a>(
             // Top-pinned like every combo panel, so the Color dropdown shares
             // the same baseline as the Layers / style selectors.
             let properties = column![
-                labelled(PROP_COLOR_ICON, PROP_COLOR_ID, color_row),
-                labelled(PROP_LINETYPE_ICON, PROP_LINETYPE_ID, lt_row),
-                labelled(PROP_LW_ICON, PROP_LW_ID, lw_row),
+                labelled(icons::tool(PROP_COLOR_ICON, SMALL_ICON), PROP_COLOR_ID, color_row),
+                labelled(icons::tool(PROP_LINETYPE_ICON, SMALL_ICON), PROP_LINETYPE_ID, lt_row),
+                labelled(icons::tool(PROP_LW_ICON, SMALL_ICON), PROP_LW_ID, lw_row),
             ]
             .spacing(2);
-            let styles = column(PROP_STYLE_COMBOS.into_iter().map(|(id, key, command)| {
-                let (icon, title): (&[u8], _) = match key {
-                    StyleKey::TextStyle => (
-                        include_bytes!("../../../../../assets/icons/text_style.svg"),
-                        t!("Text Style"),
-                    ),
-                    StyleKey::DimStyle => (
-                        include_bytes!("../../../../../assets/icons/dim_style.svg"),
-                        t!("Dimension Style"),
-                    ),
-                    StyleKey::MLeaderStyle => (
-                        include_bytes!("../../../../../assets/icons/mleader.svg"),
-                        t!("Multileader Style"),
-                    ),
+            let styles = column(PROP_STYLE_COMBOS.into_iter().map(|(id, key, _)| {
+                let icon: &[u8] = match key {
+                    StyleKey::TextStyle => include_bytes!("../../../../../assets/icons/text_style.svg"),
+                    StyleKey::DimStyle => include_bytes!("../../../../../assets/icons/dim_style.svg"),
+                    StyleKey::MLeaderStyle => include_bytes!("../../../../../assets/icons/mleader.svg"),
                     StyleKey::TableStyle => unreachable!("Properties has no table style combo"),
                 };
                 let style = style_ctx.property_style(key);
                 let combo = prop_row(style.unwrap_or("—").to_owned(), id, None, style.is_some());
-                crate::ui::kit::tooltip(
-                    labelled(icon, id, combo),
-                    tool_tip_text(&title, command),
-                    TipPos::Bottom,
-                )
+                labelled(icons::themed(icon, SMALL_ICON), id, combo)
             }))
             .spacing(2);
             let combos = container(row![properties, styles].spacing(metrics::GAP))

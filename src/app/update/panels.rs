@@ -1755,7 +1755,10 @@ impl OpenCADStudio {
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
             RibbonMsg::PropertyStyleChanged { key, name } => {
                 self.ribbon.close_dropdown();
-                self.sync_ribbon_from_selection();
+                if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+                    self.refresh_properties();
+                }
+                self.sync_ribbon_property_styles();
                 if !self.ribbon.property_selection_active {
                     return self.on_ribbon_style_changed(key, name);
                 }

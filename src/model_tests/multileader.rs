@@ -862,6 +862,14 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     ml.context.block_content_scale.x = -46.0;
     assert!(near(drawn(&ml), (-46.0, 60.0, 152.0)), "{:?}", drawn(&ml));
 
+    // The landing can still point the way it did before the mirror. The stored
+    // place of the block then tells the side: its end at 60 again.
+    ml.context.leader_roots[0].direction.x = -1.0;
+    ml.context.block_content_location = Vector3::new(152.0, 5.0, 0.0);
+    assert!(near(drawn(&ml), (-46.0, 60.0, 152.0)), "{:?}", drawn(&ml));
+    ml.context.block_content_location = Vector3::ZERO;
+    ml.context.leader_roots[0].direction.x = 1.0;
+
     // SCALE takes the block along.
     let mut scaled = ml.clone();
     apply_transform(
@@ -895,6 +903,47 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     ml.context.block_content_scale = ml.block_scale;
     ml.context.scale_factor = 30.0;
     assert!((drawn(&ml).0 - 15.0).abs() < 1e-6, "{:?}", drawn(&ml));
+}
+
+/// The number of a mirrored balloon stands in the middle of its circle and
+/// reads as any other text, turned half round or not. #6096
+#[test]
+fn the_number_of_a_mirrored_balloon_is_readable_in_its_circle() {
+    use document::entities::attribute_definition::{HorizontalAlignment as H, VerticalAlignment as V};
+    use document::types::Vector3;
+    for (h, v) in [(H::Middle, V::Baseline), (H::Center, V::Middle)] {
+        let mut doc = Document::default();
+        let mut record = document::tables::BlockRecord::new("TAG");
+        record.handle = doc.allocate_handle();
+        let circle = document::entities::Circle::from_center_radius(Vector3::ZERO, 1.0);
+        record.entity_handles.push(doc.add_entity(document::EntityType::Circle(circle)).unwrap());
+        let mut tag = document::entities::AttributeDefinition::new("NO".into(), "".into(), "12".into());
+        (tag.horizontal_alignment, tag.vertical_alignment, tag.height) = (h, v, 0.8);
+        record.entity_handles.push(doc.add_entity(document::EntityType::AttributeDefinition(tag)).unwrap());
+        let mut ml = MultiLeader::default();
+        ml.content_type = LeaderContentType::Block;
+        ml.block_connection_type = BlockContentConnectionType::BasePoint;
+        ml.block_content_handle = Some(record.handle);
+        doc.block_records.add(record).unwrap();
+        ml.context.has_block_contents = true;
+        ml.context.block_content_location = Vector3::new(100.0, 50.0, 0.0);
+        let mut number = |sx: f64, rotation: f64| {
+            ml.context.block_content_scale = Vector3::new(sx, 46.0, 46.0);
+            ml.context.block_rotation = rotation;
+            let mut insert = block_content_insert(&doc, &ml).expect("block content");
+            insert.attributes.pop().expect("its number")
+        };
+        let plain = number(46.0, 0.0);
+        for rotation in [0.0, std::f64::consts::PI] {
+            let got = number(-46.0, rotation);
+            let turn = (got.rotation - plain.rotation).sin().abs() + 1.0 - (got.rotation - plain.rotation).cos();
+            assert!(turn < 1e-9, "{h:?} {v:?} at {rotation}: turned to {}", got.rotation);
+            // A digit is not quite in the middle of its own width.
+            let off = got.insertion_point - plain.insertion_point;
+            assert!(off.length() < 0.05 * 46.0, "{h:?} {v:?} at {rotation}: off by {off:?}");
+            assert!((got.height - plain.height).abs() < 1e-9);
+        }
+    }
 }
 
 /// MIRROR about x = 0, values as AutoCAD writes them: text stays readable

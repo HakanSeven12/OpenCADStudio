@@ -2437,13 +2437,26 @@ pub fn block_content_insert(
             from_left = to_block.apply_vector([toward.x, toward.y])[0] * scale.x >= 0.0;
         }
         if let Some(bounds) = block_content_bounds(document, record) {
-            let anchor_x = if from_left { bounds[0] } else { bounds[2] };
-            let anchor_y = (bounds[1] + bounds[3]) * 0.5;
-            let local_x = (anchor_x - record.base_point.x) * scale.x;
-            let local_y = (anchor_y - record.base_point.y) * scale.y;
-            let rotated = Transform::rotation(rotation).apply_vector([local_x, local_y]);
-            insertion.x -= rotated[0];
-            insertion.y -= rotated[1];
+            let placed_by = |anchor_x: f64| {
+                let anchor_y = (bounds[1] + bounds[3]) * 0.5;
+                let local_x = (anchor_x - record.base_point.x) * scale.x;
+                let local_y = (anchor_y - record.base_point.y) * scale.y;
+                let rotated = Transform::rotation(rotation).apply_vector([local_x, local_y]);
+                Vector3::new(insertion.x - rotated[0], insertion.y - rotated[1], insertion.z)
+            };
+            let (near, far) = if from_left {
+                (bounds[0], bounds[2])
+            } else {
+                (bounds[2], bounds[0])
+            };
+            let (at, across) = (placed_by(near), placed_by(far));
+            // A mirrored leader can keep the landing direction it had before, so
+            // which side its block is on shows in the stored place of the block
+            // (measured, #6096).
+            let stored = ml.context.block_content_location;
+            let is_across = scale.x * scale.y < 0.0
+                && (stored - across).length() < 0.25 * (at - across).length();
+            insertion = if is_across { across } else { at };
         }
     }
     let mut insert = document::entities::Insert::new(record.name.clone(), insertion);
@@ -2481,9 +2494,10 @@ pub fn block_content_insert(
             }
             shown.insertion_point = crate::entities::attribute::definition_text_start(&shown);
         }
-        let mut attribute = document::entities::AttributeEntity::from_definition(&shown, value);
-        document::Entity::apply_transform(&mut attribute, &transform);
-        insert.attributes.push(attribute);
+        let attribute = document::entities::AttributeEntity::from_definition(&shown, value);
+        insert.attributes.push(crate::entities::transform::place_readable_attribute(
+            document, attribute, &transform,
+        ));
     }
     Some(insert)
 }

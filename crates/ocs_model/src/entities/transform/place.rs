@@ -15,7 +15,7 @@
 //!   place, as MIRRTEXT says.
 
 use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
-use document::entities::{Dimension, Hatch, Insert};
+use document::entities::{AttributeEntity, Dimension, Hatch, Insert};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
 
@@ -141,6 +141,26 @@ fn text_normal(entity: &EntityType) -> Option<Vector3> {
         EntityType::MText(text) => Some(text.normal),
         EntityType::AttributeDefinition(tag) => Some(tag.normal),
         _ => None,
+    }
+}
+
+/// Place a balloon's `attribute`, still as its definition stands in the block.
+/// In a mirrored balloon its text is one to read, in the place the mirror
+/// leaves it (measured, #6096).
+pub fn place_readable_attribute(
+    document: &Document,
+    attribute: AttributeEntity,
+    transform: &Transform,
+) -> AttributeEntity {
+    let mut entity = EntityType::AttributeEntity(attribute);
+    let was = is_mirror(transform).then(|| capture_text_orient(&entity, document)).flatten();
+    entity.as_entity_mut().apply_transform(transform);
+    if let Some(was) = &was {
+        make_readable(&mut entity, was, true);
+    }
+    match entity {
+        EntityType::AttributeEntity(attribute) => attribute,
+        _ => unreachable!("a transform keeps the kind of an object"),
     }
 }
 

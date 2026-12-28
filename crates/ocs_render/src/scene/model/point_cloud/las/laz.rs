@@ -13,7 +13,8 @@ use std::ops::Range;
 use ::laz::laszip::ChunkTable;
 use ::laz::{DecompressionSelection, LasZipDecompressor, LasZipError, LazDecompressor, LazVlr};
 
-use super::{bytes, Head, PACKED};
+use super::parts::{Run, LEAST};
+use super::{bytes, Head, PACKED, UNPACKED};
 
 /// What a cloud shows of a point. The newer formats keep each field apart, and
 /// the others are not unpacked.
@@ -25,14 +26,11 @@ pub(super) const SHOWN: DecompressionSelection = DecompressionSelection(
         | DecompressionSelection::RGB,
 );
 
-/// The bytes of the points unpacked at a time: chunks for all the cores.
-const UNPACKED: usize = 1 << 26;
-
 /// How the points of a file are compressed.
 pub(super) struct Packed {
     how: LazVlr,
-    /// They are in chunks with a table.
-    chunks: bool,
+    /// The points and the bytes of each chunk, unless they are all in one.
+    chunks: Option<ChunkTable>,
     /// The bytes of the record that says it.
     record: Range<usize>,
 }
@@ -57,12 +55,13 @@ impl Packed {
         if how.items_size() != head.size as u64 {
             return None;
         }
-        if chunks {
-            check(&how, file, head)?;
-        }
         Some(Packed {
+            chunks: if chunks {
+                Some(table(&how, file, head)?)
+            } else {
+                None
+            },
             how,
-            chunks,
             record: place.start as usize - 54..place.end as usize,
         })
     }
@@ -127,17 +126,71 @@ impl Packed {
     ) -> ::laz::Result<Box<dyn LazDecompressor + Send + 'a>> {
         let how = self.how.clone();
         #[cfg(not(target_arch = "wasm32"))]
-        if self.chunks {
+        if self.chunks.is_some() {
             let unpacker = ::laz::ParLasZipDecompressor::selective(file, how, wanted)?;
             return Ok(Box::new(unpacker));
         }
         Ok(Box::new(LasZipDecompressor::selective(file, how, wanted)?))
     }
+
+    /// The points in runs of one chunk, or of several small ones. `None` when
+    /// they are not in chunks, or when one is of more than `most` bytes unpacked.
+    pub(super) fn runs(&self, head: &Head, most: usize) -> Option<Vec<Run>> {
+        let mut runs: Vec<Run> = Vec::new();
+        let (mut first, mut from) = (0, head.start + 8);
+        for (k, chunk) in self.chunks.as_ref()?.into_iter().enumerate() {
+            if first == head.total {
+                break;
+            }
+            // The last one may say more points than it has.
+            let points = chunk.point_count.min(head.total - first);
+            if points > (most / head.size) as u64 {
+                return None;
+            }
+            let to = from + chunk.byte_count;
+            match runs.last_mut().filter(|run| run.points < LEAST) {
+                Some(run) => {
+                    run.points += points;
+                    run.bytes.end = to;
+                    run.chunks.end = k + 1;
+                }
+                None => runs.push(Run {
+                    first,
+                    points,
+                    bytes: from..to,
+                    chunks: k..k + 1,
+                }),
+            }
+            (first, from) = (first + points, to);
+        }
+        Some(runs)
+    }
+
+    /// The bytes that the points of some runs have in a LAS file, out of the
+    /// bytes of their chunks. The web has no workers to ask for them.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn unpack(&self, _: &[&Run], _: &[u8]) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn unpack(&self, runs: &[&Run], bytes: &[u8]) -> io::Result<Vec<u8>> {
+        let Some(table) = &self.chunks else {
+            return Err(io::ErrorKind::Unsupported.into());
+        };
+        let chunks = runs.iter().flat_map(|run| &table[run.chunks.clone()]);
+        let chunks: Vec<_> = chunks.copied().collect();
+        let points: u64 = runs.iter().map(|run| run.points).sum();
+        let mut unpacked = vec![0u8; (points * self.how.items_size()) as usize];
+        ::laz::par_decompress_selective(bytes, &mut unpacked, &self.how, &chunks, SHOWN)
+            .map_err(failed)?;
+        Ok(unpacked)
+    }
 }
 
-/// Holds the table of the chunks against the file and the points of its
-/// header, before anything is unpacked.
-fn check(how: &LazVlr, file: &mut (impl Read + Seek), head: &Head) -> Option<()> {
+/// The table of the chunks, held against the file and the points of its header
+/// before anything is unpacked.
+fn table(how: &LazVlr, file: &mut (impl Read + Seek), head: &Head) -> Option<ChunkTable> {
     let mut file = BufReader::new(file);
     let mut eight = |from| {
         let mut eight = [0u8; 8];
@@ -152,14 +205,14 @@ fn check(how: &LazVlr, file: &mut (impl Read + Seek), head: &Head) -> Option<()>
         let at = u64::try_from(i64::from_le_bytes(said)).ok();
         at.filter(|at| *at >= first)
     };
-    let table = match place(eight(SeekFrom::Start(head.start))?) {
-        Some(table) => table,
+    let at = match place(eight(SeekFrom::Start(head.start))?) {
+        Some(at) => at,
         None => place(eight(SeekFrom::End(-8))?)?,
     };
     // After its version, how many chunks. Each starts with a point that is not
     // compressed.
-    let count = u32::from_le_bytes(bytes(&eight(SeekFrom::Start(table))?, 4)?);
-    let room = table - first;
+    let count = u32::from_le_bytes(bytes(&eight(SeekFrom::Start(at))?, 4)?);
+    let room = at - first;
     if u64::from(count) > room / head.size as u64 {
         return None;
     }
@@ -167,7 +220,7 @@ fn check(how: &LazVlr, file: &mut (impl Read + Seek), head: &Head) -> Option<()>
     let table = ChunkTable::read_from(&mut file, how).ok()?;
     let bytes: u64 = table.into_iter().map(|chunk| chunk.byte_count).sum();
     let points: u64 = table.into_iter().map(|chunk| chunk.point_count).sum();
-    (bytes <= room && points >= head.total).then_some(())
+    (bytes <= room && points >= head.total).then_some(table)
 }
 
 fn failed(why: LasZipError) -> io::Error {

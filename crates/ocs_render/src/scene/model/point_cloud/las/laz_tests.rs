@@ -191,6 +191,43 @@ fn a_file_of_another_writer_is_read() {
     }
 }
 
+#[test]
+fn chunks_give_their_points_in_runs() {
+    let point = |i: i32| TestPoint {
+        at: [i; 3],
+        ..Default::default()
+    };
+    let las = TestFile::new(4, 7, (0..20_000).map(point).collect()).bytes();
+    let size = head(&mut Cursor::new(&las)).expect("a LAS file").size;
+    let runs = |cut, most| -> Option<Vec<u64>> {
+        let bytes = compressed(&las, cut);
+        let head = head(&mut Cursor::new(&bytes)).expect("a LAZ file");
+        let runs = head.packed.as_ref().expect("packed").runs(&head, most)?;
+        Some(runs.iter().map(|run| run.points).collect())
+    };
+    assert_eq!(runs(Cut::Every(10_000), UNPACKED), Some(vec![10_000; 2]));
+    assert_eq!(
+        runs(Cut::Every(5_000), UNPACKED),
+        Some(vec![10_000; 2]),
+        "small ones together"
+    );
+    assert_eq!(
+        runs(Cut::Into(&[9_000, 1, 10_999]), UNPACKED),
+        Some(vec![9_000, 11_000])
+    );
+    // Too much to unpack for a view that needs a few points of it.
+    assert_eq!(
+        runs(Cut::Every(10_000), 10_000 * size),
+        Some(vec![10_000; 2])
+    );
+    assert_eq!(runs(Cut::Every(10_000), 10_000 * size - 1), None);
+    assert_eq!(
+        runs(Cut::Whole, UNPACKED),
+        None,
+        "without a table of its chunks"
+    );
+}
+
 /// The points come as they are in a LAS file, to the last bit, whether a block
 /// ends with a chunk or in the middle of one.
 #[test]

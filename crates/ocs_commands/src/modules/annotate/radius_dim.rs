@@ -30,22 +30,34 @@ enum Step {
     DimLine(crate::scene::dimension_assoc::RadialSourceGeometry),
 }
 
-pub struct RadiusDimensionCommand {
+/// Which dimension [`RadialDimensionCommand`] makes.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Radius,
+    Diameter,
+}
+
+/// DIMRADIUS and DIMDIAMETER: pick the curve, then place the text.
+pub struct RadialDimensionCommand {
+    kind: Kind,
     step: Step,
     text: DimensionText,
     picked_entity: Option<EntityType>,
     source_handle: Option<Handle>,
 }
 
-impl Default for RadiusDimensionCommand {
-    fn default() -> Self {
-        Self::new()
+impl RadialDimensionCommand {
+    pub fn radius() -> Self {
+        Self::new(Kind::Radius)
     }
-}
 
-impl RadiusDimensionCommand {
-    pub fn new() -> Self {
+    pub fn diameter() -> Self {
+        Self::new(Kind::Diameter)
+    }
+
+    fn new(kind: Kind) -> Self {
         Self {
+            kind,
             step: Step::SelectObject,
             text: DimensionText::default(),
             picked_entity: None,
@@ -65,7 +77,11 @@ impl RadiusDimensionCommand {
         source: crate::scene::dimension_assoc::RadialSourceGeometry,
         world: DVec3,
     ) -> EntityType {
-        radial_dimension_entity(source, world, self.text.value.clone(), self.text.angle)
+        let build = match self.kind {
+            Kind::Radius => radial_dimension_entity,
+            Kind::Diameter => super::diameter_dim::diameter_dimension_entity,
+        };
+        build(source, world, self.text.value.clone(), self.text.angle)
     }
 }
 
@@ -100,26 +116,32 @@ pub fn radial_dimension_entity(
     plane.place_entity(EntityType::Dimension(Box::new(Dimension::Radius(dim))))
 }
 
-impl CadCommand for RadiusDimensionCommand {
+impl CadCommand for RadialDimensionCommand {
     fn set_working_plane(&mut self, _plane: WorkingPlane) {}
 
     fn name(&self) -> &'static str {
-        "DIMRADIUS"
+        match self.kind {
+            Kind::Radius => "DIMRADIUS",
+            Kind::Diameter => "DIMDIAMETER",
+        }
     }
 
     fn prompt(&self) -> String {
-        if self.text.awaiting_text {
-            return t!("DIMRADIUS  Enter dimension text (blank = measured value):").into_owned();
+        match self.kind {
+            Kind::Radius if self.text.awaiting_text => t!("DIMRADIUS  Enter dimension text (blank = measured value):"),
+            Kind::Diameter if self.text.awaiting_text => t!("DIMDIAMETER  Enter dimension text (blank = measured value):"),
+            Kind::Radius if self.text.awaiting_angle => t!("DIMRADIUS  Specify text angle:"),
+            Kind::Diameter if self.text.awaiting_angle => t!("DIMDIAMETER  Specify text angle:"),
+            Kind::Radius => match self.step {
+                Step::SelectObject => t!("DIMRADIUS  Select arc or circle:"),
+                Step::DimLine(_) => t!("DIMRADIUS  Specify dimension line location  [Mtext/Text/Angle]:"),
+            },
+            Kind::Diameter => match self.step {
+                Step::SelectObject => t!("DIMDIAMETER  Select arc or circle:"),
+                Step::DimLine(_) => t!("DIMDIAMETER  Specify dimension line location  [Mtext/Text/Angle]:"),
+            },
         }
-        if self.text.awaiting_angle {
-            return t!("DIMRADIUS  Specify text angle:").into_owned();
-        }
-        match self.step {
-            Step::SelectObject => t!("DIMRADIUS  Select arc or circle:").into_owned(),
-            Step::DimLine(_) => {
-                t!("DIMRADIUS  Specify dimension line location  [Mtext/Text/Angle]:").into_owned()
-            }
-        }
+        .into_owned()
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
@@ -218,10 +240,14 @@ impl CadCommand for RadiusDimensionCommand {
         match self.step {
             Step::SelectObject => None,
             Step::DimLine(source) => {
-                let center = dvec(source.center_world());
+                // From the center, or from the far side of the curve.
+                let from = match self.kind {
+                    Kind::Radius => dvec(source.center_world()),
+                    Kind::Diameter => dvec(source.opposite_chord_at(pt.to_array())),
+                };
                 let point = dvec(source.chord_at(pt.to_array()));
                 Some(preview_wire(vec![
-                    center,
+                    from,
                     point,
                     DVec3::splat(f64::NAN),
                     point,
@@ -268,14 +294,14 @@ impl CadCommand for RadiusDimensionCommand {
     }
 }
 
-impl crate::command::PointStepDetails for RadiusDimensionCommand {
+impl crate::command::PointStepDetails for RadialDimensionCommand {
     /// A dimension's point prompts refuse unusable input this way (measured).
     fn point_rejection(&self) -> Option<String> {
         Some(t!("Invalid point input.").into_owned())
     }
 }
 
-impl crate::command::PickInjection for RadiusDimensionCommand {
+impl crate::command::PickInjection for RadialDimensionCommand {
     fn inject_before_entity_pick(&self) -> bool {
         true
     }
@@ -284,7 +310,7 @@ impl crate::command::PickInjection for RadiusDimensionCommand {
     }
 }
 
-impl crate::command::EntityPickOptions for RadiusDimensionCommand {
+impl crate::command::EntityPickOptions for RadialDimensionCommand {
     fn entity_pick_highlights_hover(&self) -> bool {
         true
     }
@@ -295,16 +321,16 @@ impl crate::command::EntityPickOptions for RadiusDimensionCommand {
 }
 
 inventory::submit!(crate::command::CommandStart::new(&["DIMRADIUS"], || {
-    Box::new(RadiusDimensionCommand::new())
+    Box::new(RadialDimensionCommand::radius())
 }));
 
-impl crate::command::TextEditing for RadiusDimensionCommand {
+impl crate::command::TextEditing for RadialDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
         self.text.set_override(&value);
     }
 }
 
-impl crate::command::DimensionInput for RadiusDimensionCommand {
+impl crate::command::DimensionInput for RadialDimensionCommand {
     /// Points and object picks may come through a paper-space viewport;
     /// the committed dimension then reports the model measurement.
     fn measures_through_viewports(&self) -> bool {
@@ -329,13 +355,15 @@ impl crate::command::DimensionInput for RadiusDimensionCommand {
     }
 }
 
-fn dvec(point: Vector3) -> DVec3 {
+pub(super) fn dvec(point: Vector3) -> DVec3 {
     DVec3::new(point.x, point.y, point.z)
 }
 
 fn preview_wire(points: Vec<DVec3>) -> WireModel {
+    // Preview geometry is f64; `solid_f64` keeps the residual so the preview
+    // stays on the snapped points at UTM-scale coordinates.
     WireModel::solid_f64(
-        "dimradius_preview".to_string(),
+        "radial_dim_preview".to_string(),
         points.into_iter().map(|point| point.to_array()).collect(),
         WireModel::CYAN,
         false,

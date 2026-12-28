@@ -8,11 +8,10 @@ use glam::DVec3;
 
 use super::aligned_dim::AlignedDimensionCommand;
 use super::arc_length_dim::ArcLengthDimensionCommand;
-use super::diameter_dim::DiameterDimensionCommand;
 use super::jogged_radius_dim::JoggedRadiusDimensionCommand;
 use super::linear_dim::LinearDimensionCommand;
 use super::ordinate_dim::OrdinateDimCommand;
-use super::radius_dim::RadiusDimensionCommand;
+use super::radius_dim::RadialDimensionCommand;
 use crate::command::{CadCommand, CmdResult};
 
 const ON_ARC: DVec3 = DVec3::new(5.0, 0.0, 0.0);
@@ -49,8 +48,8 @@ fn placing() -> [Box<dyn CadCommand>; 7] {
         with_points(LinearDimensionCommand::new(), &line),
         with_points(AlignedDimensionCommand::new(), &line),
         with_points(OrdinateDimCommand::new(), &line[..1]),
-        with_arc(RadiusDimensionCommand::new()),
-        with_arc(DiameterDimensionCommand::new()),
+        with_arc(RadialDimensionCommand::radius()),
+        with_arc(RadialDimensionCommand::diameter()),
         with_arc(ArcLengthDimensionCommand::new()),
         jogged,
     ]

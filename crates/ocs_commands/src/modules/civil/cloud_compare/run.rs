@@ -7,7 +7,7 @@ use std::sync::Arc;
 use document::classes::aec::civil::TinSurface;
 use document::Handle;
 use glam::DVec3;
-use ocs_cloud_align::compare::{compare, normals, CompareOptions, NormalOptions, Places, Value, Why};
+use ocs_cloud_align::compare::{compare, CompareOptions, Value, Why};
 use ocs_cloud_align::faces::Faces;
 use ocs_cloud_align::math::Vec3;
 use rayon::prelude::*;
@@ -18,22 +18,14 @@ use crate::modules::civil::cutfill::bands::{Bands, Side};
 use crate::modules::civil::cutfill_map::{bands, Request};
 use crate::scene::model::point_cloud::{self, CloudView};
 
-/// What is asked for.
-#[derive(Clone, Debug)]
-pub enum Task {
-    /// The surface by its handle and its name.
-    Distances { surface: (Handle, String), tin: Arc<TinSurface>, options: CompareOptions },
-    /// The normals alone, to see the cloud by them.
-    Normals(NormalOptions),
-}
-
 /// Everything a run needs, taken from the drawing before it starts.
 #[derive(Clone, Debug)]
 pub struct Job {
     pub view: CloudView,
-    /// Where the scanner stood, in drawing units, when that is known.
-    pub scanner: Option<DVec3>,
-    pub task: Task,
+    /// The surface by its handle and its name.
+    pub surface: (Handle, String),
+    pub tin: Arc<TinSurface>,
+    pub options: CompareOptions,
     /// The classes to use, all when none is chosen. A cloud without classes is
     /// used whole.
     pub only: Option<BTreeSet<u8>>,
@@ -59,22 +51,7 @@ pub struct Numbers {
     pub lowest: Extreme,
 }
 
-/// What was found of the normals.
-#[derive(Clone, Debug)]
-pub struct NormalsFound {
-    /// For each point, 127 long; zero where there is none.
-    pub values: Vec<[i8; 3]>,
-    /// The points with a normal.
-    pub good: usize,
-    /// The points shown without one, for each reason in the order of
-    /// [`Why::ALL`].
-    pub left: [usize; Why::ALL.len()],
-    /// The mean thickness of the patches of the points with a normal, as a
-    /// share of their width.
-    pub thickness: f64,
-}
-
-/// The answer to [`Task::Distances`].
+/// The distances of the points and what they come to.
 #[derive(Clone, Debug)]
 pub struct Distances {
     /// Its handle and its name.
@@ -83,7 +60,8 @@ pub struct Distances {
     pub values: Arc<Vec<Value>>,
     /// None when no point was measured.
     pub numbers: Option<Numbers>,
-    /// The points without a distance, as in [`NormalsFound`].
+    /// The points without a distance, for each reason in the order of
+    /// [`Why::ALL`].
     pub left: [usize; Why::ALL.len()],
 }
 
@@ -99,7 +77,6 @@ pub struct ClassCount {
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub view: CloudView,
-    pub scanner_known: bool,
     /// The points read, and what the file holds: a very large file is read
     /// thinned out.
     pub points: usize,
@@ -108,8 +85,7 @@ pub struct Outcome {
     pub only: Option<BTreeSet<u8>>,
     /// The classes of the points shown; empty for a cloud without classes.
     pub classes: Vec<ClassCount>,
-    pub distances: Option<Distances>,
-    pub normals: Option<NormalsFound>,
+    pub distances: Distances,
 }
 
 #[derive(Clone, Debug)]
@@ -193,38 +169,6 @@ fn numbers(values: &[Value], at: impl Fn(usize) -> Option<[f64; 3]>) -> Option<N
     Some(Numbers { count, mean, spread, highest: extreme(high)?, lowest: extreme(low)? })
 }
 
-fn normals_found(count_of: usize, point: &(impl Fn(usize) -> Option<Vec3> + Sync), places: &Places) -> NormalsFound {
-    // How much a point says: its normal in short, and the thickness.
-    let of = |i: usize| match point(i).filter(|p| p.is_finite()) {
-        None => Err(Why::NotShown),
-        Some(p) => places.normal(p),
-    };
-    let short = |v: f64| (v * 127.0).round() as i8;
-    let mut values = vec![[0i8; 3]; count_of];
-    let shares: Vec<(usize, f64, Vec<Why>)> = values
-        .par_chunks_mut(SHARE)
-        .enumerate()
-        .map(|(k, share)| {
-            let (mut good, mut thick, mut why) = (0, 0.0, Vec::new());
-            for (i, value) in share.iter_mut().enumerate() {
-                match of(k * SHARE + i) {
-                    Ok(flat) => {
-                        *value = [short(flat.normal.x), short(flat.normal.y), short(flat.normal.z)];
-                        good += 1;
-                        thick += flat.thickness;
-                    }
-                    Err(reason) => why.push(reason),
-                }
-            }
-            (good, thick, why)
-        })
-        .collect();
-    let good: usize = shares.iter().map(|s| s.0).sum();
-    let thickness = shares.iter().map(|s| s.1).sum::<f64>() / good.max(1) as f64;
-    let left = count(shares.into_par_iter().flat_map_iter(|s| s.2));
-    NormalsFound { values, good, left, thickness }
-}
-
 /// Does the job. `None` when it was stopped. Reads files and takes long: call
 /// it on a worker.
 pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
@@ -237,52 +181,35 @@ pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
         let shown = job.view.shown(&file);
         let points = file.positions.len();
         let found = point_cloud::classes::of(&job.view.source, &file).map(|c| c.values);
-        // A point left out by its class is as good as not there: it helps no
-        // normal and no mean either.
+        // A point left out by its class is as good as not there.
         let left_out = |i: usize| found.as_ref().zip(job.only.as_ref()).is_some_and(|(of, only)| !only.contains(&of[i]));
         let point = |i: usize| (!left_out(i)).then(|| shown.at(i)).flatten().map(|p| vec3(DVec3::from(p) * job.metres));
-        let scanner = job.scanner.map(|s| vec3(s * job.metres));
+        progress.at(Stage::Fitting);
+        let tin = crate::entities::civil::engine_tin_of(&job.tin);
+        let corner = |p: ocs_tin::Vector3| vec3(DVec3::new(p.x, p.y, p.z) * job.metres);
+        let triangles: Vec<[Vec3; 3]> = tin.drawn_triangles().into_iter().map(|t| t.map(corner)).collect();
+        if triangles.is_empty() {
+            return Some(Answer::NoSurface);
+        }
+        let values = compare(points, point, &Faces::upward(&triangles), &job.options, watch)?;
+        let left = count(values.par_iter().filter_map(|v| v.get().err()));
+        let numbers = numbers(&values, |i| shown.at(i));
         let mut out = Outcome {
             view: job.view.clone(),
-            scanner_known: scanner.is_some(),
             points,
             in_file: file.total.max(points as u64),
             only: job.only.clone(),
             classes: found.as_ref().map_or(Vec::new(), |of| class_counts(of, |i| shown.at(i).is_some(), job.only.as_ref())),
-            distances: None,
-            normals: None,
+            distances: Distances { surface: job.surface.clone(), options: job.options, values: Arc::new(values), numbers, left },
         };
-        progress.at(Stage::Fitting);
-        let places = match &job.task {
-            Task::Normals(options) => Some(normals(points, point, options, scanner, watch)?),
-            Task::Distances { surface, tin, options } => {
-                let tin = crate::entities::civil::engine_tin_of(tin);
-                let corner = |p: ocs_tin::Vector3| vec3(DVec3::new(p.x, p.y, p.z) * job.metres);
-                let triangles: Vec<[Vec3; 3]> = tin.drawn_triangles().into_iter().map(|t| t.map(corner)).collect();
-                if triangles.is_empty() {
-                    return Some(Answer::NoSurface);
-                }
-                let faces = Faces::upward(&triangles);
-                let found = compare(points, point, &faces, options, scanner, watch)?;
-                let left = count(found.values.par_iter().filter_map(|v| v.get().err()));
-                let numbers = numbers(&found.values, |i| shown.at(i));
-                out.distances = Some(Distances { surface: surface.clone(), options: *options, values: Arc::new(found.values), numbers, left });
-                found.places
-            }
-        };
-        out.normals = places.map(|places| normals_found(points, &point, &places));
         // The measuring knows no classes: what it was not given is hidden, or
         // left out by its class.
         let by_class = out.left_out();
-        let hidden = out.distances.iter_mut().map(|d| &mut d.left).chain(out.normals.iter_mut().map(|n| &mut n.left));
-        let used = hidden.map(|left| {
-            let nothing = left[Why::NotShown as usize] == points;
-            left[Why::NotShown as usize] -= by_class;
-            !nothing
-        });
-        if !used.fold(true, |all, one| all && one) {
+        let hidden = &mut out.distances.left[Why::NotShown as usize];
+        if *hidden == points {
             return Some(if by_class > 0 { Answer::NoneOfClass } else { Answer::Empty });
         }
+        *hidden -= by_class;
         Some(Answer::Done(Box::new(out)))
     })
 }

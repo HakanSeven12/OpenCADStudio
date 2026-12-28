@@ -1,16 +1,14 @@
 //! The Compare Cloud with Surface window in the application, at survey
 //! coordinates: the colours on the points, the report, Keep in drawing as one
-//! undo step and what a save keeps, a scaled cloud, Cancel, and normals for a
-//! cloud whose file has none. Every cloud and surface is made up.
+//! undo step and what a save keeps, a scaled cloud, Cancel, and a script. Every cloud and surface is made up.
 
 use super::las_attach_tests::{attach, cloud, drawn, history, run, E, N};
 use super::test_support::new_app;
 use super::*;
-use crate::entities::point_cloud_align::CloudAlign;
 use crate::modules::civil::cloud_align::test_scans::file;
 use crate::modules::civil::cloud_compare::run::NOT_MEASURED;
 use crate::modules::civil::cloud_compare::settings::{Field, Typed, Way};
-use crate::modules::civil::cloud_compare::{APP, LAYER_LEGEND, PICKED};
+use crate::modules::civil::cloud_compare::{APP, LAYER_LEGEND};
 use crate::scene::model::point_cloud::test_held_lock;
 use crate::ui::window::cloud_compare::{CloudCompareMsg as M, Work};
 use document::classes::aec::civil as c3d;
@@ -314,35 +312,6 @@ fn a_run_is_cancelled_and_an_old_answer_is_not_used() {
     assert!(site.work().running.is_none() && site.work().outcome.is_none());
 }
 
-#[test]
-fn a_cloud_without_normals_gets_them_for_its_colouring() {
-    let mut site = Site::new("compare-normals");
-    let handle = cloud(&site.app).1;
-    let i = site.app.active_tab;
-    // the file has none
-    site.app.stylize_point_clouds_for_test(i, &[handle], 3);
-    assert_ne!(cloud(&site.app).2.stylization_type, 3);
-    site.typed(&[(Field::Radius, "1"), (Field::Spacing, "0.2")]);
-    // high above the batter: the normals look up
-    run(&mut site.app, &format!("{PICKED} scanner {:X} {} {} 90", handle.value(), E + 10.0, N + 10.0));
-    assert!(site.app.cloud_compare_seen(i).scanner_known);
-    site.say(M::FindNormals);
-    let found = site.work().outcome.as_ref().and_then(|o| o.normals.as_ref()).expect("normals");
-    assert!(found.good > 4500 && found.left.iter().sum::<usize>() + found.good == 71 * 71 + 2, "{:?}", found.left);
-    site.app.stylize_point_clouds_for_test(i, &[handle], 3);
-    assert_eq!(cloud(&site.app).2.stylization_type, 3, "{}", history(&site.app));
-    let up = [(-1.0 / 5f64.sqrt() + 1.0) * 127.5, 127.5, (square() + 1.0) * 127.5];
-    let near = |c: &[u8; 3]| c.iter().zip(up).all(|(c, u)| (f64::from(*c) - u).abs() < 3.0);
-    assert!(site.colours().iter().any(near), "{:?}, {up:?}", site.colours());
-    // the scanner goes into the drawing with the rest
-    site.say(M::Way(Way::AlongNormal));
-    site.say(M::Compare);
-    assert!(site.work().painted.is_some(), "{:?}", site.work().said);
-    site.say(M::Keep);
-    let kept = CloudAlign::of(site.document().get_entity(handle).expect("the cloud").common()).scanner.expect("the scanner");
-    assert!((kept[2] - 90.0).abs() < 1e-6);
-}
-
 /// A LAS 1.4 file with a class of the user's own, 70, and plants over it: read,
 /// chosen, named, coloured, changed by hand to another own class, and kept.
 #[test]
@@ -475,7 +444,6 @@ fn a_script_compares_with_one_line() {
     site.app.drive_headless_task(task).expect("the run");
     assert!(!site.app.script_busy());
     // what is wrong is an error, and nothing runs
-    let handle = cloud(&site.app).1.value();
     for (line, said) in [
         ("SURFACE Bank MAXDISTANCE 2", "Bank"),
         ("CLOUD other MAXDISTANCE 2", "other"),
@@ -488,9 +456,6 @@ fn a_script_compares_with_one_line() {
         assert_ne!(site.app.command_line.error_revision, before, "{line}");
         assert!(history(&site.app).contains(said), "{line}: {}", history(&site.app));
     }
-    // the normals alone, with the scanner on the line
-    run(&mut site.app, &format!("_POINTCLOUDCOMPARE CLOUD {handle:X} NORMALSONLY YES RADIUS 1 SPACING 0.2 SCANNER {},{},90", E + 10.0, N + 10.0));
-    assert!(site.work().outcome.as_ref().is_some_and(|o| o.normals.as_ref().is_some_and(|n| n.good > 4500)), "{}", history(&site.app));
 }
 
 /// A drawing that opens works nothing out: the cloud has its own colours. One

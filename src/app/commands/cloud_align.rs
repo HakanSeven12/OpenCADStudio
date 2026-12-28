@@ -598,7 +598,7 @@ impl OpenCADStudio {
             }
             M::Scanner(handle) => {
                 let clouds = self.shown_points(i, |h| h == handle);
-                self.cloud_align_ask(i, Box::new(ScannerPick::new(NAME, PICKED, handle, clouds)));
+                self.cloud_align_ask(i, Box::new(ScannerPick::new(handle, clouds)));
                 return self.focus_cmd_input();
             }
             M::Move(handle) => {

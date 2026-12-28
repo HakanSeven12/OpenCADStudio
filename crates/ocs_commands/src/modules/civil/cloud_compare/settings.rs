@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use document::xdata::XDataValue;
 use document::{Document, Handle};
 pub use ocs_cloud_align::compare::Way;
-use ocs_cloud_align::compare::{CompareOptions, NormalOptions};
+use ocs_cloud_align::compare::CompareOptions;
 
 use super::APP;
 use crate::modules::civil::cutfill_map::{Request, Scheme};
@@ -17,14 +17,6 @@ use crate::modules::civil::cutfill_map::{Request, Scheme};
 pub enum Field {
     /// The greatest distance.
     Most,
-    /// How far a face may look away from the cloud's normal.
-    Angle,
-    Radius,
-    Spacing,
-    MeanRadius,
-    LeastPlaces,
-    Thickness,
-    Breadth,
     ToleranceAbove,
     ToleranceBelow,
     LimitsAbove,
@@ -35,15 +27,8 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 15] = [
+    pub const ALL: [Field; 8] = [
         Field::Most,
-        Field::Angle,
-        Field::Radius,
-        Field::Spacing,
-        Field::MeanRadius,
-        Field::LeastPlaces,
-        Field::Thickness,
-        Field::Breadth,
         Field::ToleranceAbove,
         Field::ToleranceBelow,
         Field::LimitsAbove,
@@ -57,13 +42,6 @@ impl Field {
     fn key(self) -> &'static str {
         match self {
             Field::Most => "MOST",
-            Field::Angle => "ANGLE",
-            Field::Radius => "RADIUS",
-            Field::Spacing => "SPACING",
-            Field::MeanRadius => "MEANRADIUS",
-            Field::LeastPlaces => "PLACES",
-            Field::Thickness => "THICKNESS",
-            Field::Breadth => "BREADTH",
             Field::ToleranceAbove => "TOLABOVE",
             Field::ToleranceBelow => "TOLBELOW",
             Field::LimitsAbove => "LIMITSABOVE",
@@ -99,20 +77,10 @@ pub enum Wrong {
     TooMany(Field),
     /// A step so small that it gives too many colours.
     SmallStep,
-    /// So large beside the distance between the places that each patch would
-    /// hold far too many of them.
-    Crowded(Field),
 }
 
 /// The most limits on one side: those of the cut/fill map.
 const MOST_LIMITS: usize = 30;
-
-/// The shortest distance between places, in metres. Every place has a number
-/// for each axis, and with this one they last for 200 km.
-const LEAST_SPACING: f64 = 0.0001;
-
-/// The most places along a radius: the memory for a patch grows with it.
-const MOST_ALONG: f64 = 100.0;
 
 /// The tallest text of the legend, in drawing units.
 const MOST_HEIGHT: f64 = 1e6;
@@ -121,8 +89,6 @@ const MOST_HEIGHT: f64 = 1e6;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Typed {
     pub way: Way,
-    /// Only faces that look the way the cloud does count.
-    pub facing: bool,
     pub scheme: Scheme,
     /// Red and blue the other way round.
     pub swap: bool,
@@ -136,29 +102,19 @@ pub struct Typed {
 
 impl Default for Typed {
     fn default() -> Self {
-        let start = |field: &Field| {
-            let value = match field {
-                Field::Angle => "45",
-                Field::LeastPlaces => "10",
-                Field::Thickness | Field::Breadth => "20",
-                _ => "",
-            };
-            value.to_string()
-        };
         Self {
             way: Way::Square,
-            facing: false,
             scheme: Scheme::RedBlue,
             swap: false,
             millimetres: true,
             classes: None,
             names: BTreeMap::new(),
-            fields: Field::ALL.each_ref().map(start),
+            fields: Default::default(),
         }
     }
 }
 
-pub(super) const WAYS: [(Way, &str); 3] = [(Way::Square, "SQUARE"), (Way::AlongNormal, "NORMAL"), (Way::Height, "HEIGHT")];
+pub(super) const WAYS: [(Way, &str); 2] = [(Way::Square, "SQUARE"), (Way::Height, "HEIGHT")];
 
 /// The usual name of a LAS class.
 pub fn usual_name(class: u8) -> Option<&'static str> {
@@ -243,11 +199,6 @@ impl Typed {
         }
     }
 
-    /// Whether this way of measuring uses the cloud's normals.
-    pub fn wants_normals(&self) -> bool {
-        self.way == Way::AlongNormal || self.facing
-    }
-
     fn number(&self, field: Field) -> Result<Option<f64>, Wrong> {
         let text = self.get(field).trim();
         if text.is_empty() {
@@ -268,54 +219,9 @@ impl Typed {
         self.positive(field, most)?.ok_or(Wrong::Missing(field))
     }
 
-    /// The spacing used when none is typed: a tenth of the radius.
-    pub fn proposed_spacing(&self) -> Option<f64> {
-        self.positive(Field::Radius, f64::MAX).ok().flatten().map(|r| r / 10.0)
-    }
-
-    /// The radius of the mean used when none is typed: half that of the normal.
-    pub fn proposed_mean_radius(&self) -> Option<f64> {
-        self.positive(Field::Radius, f64::MAX).ok().flatten().map(|r| r / 2.0)
-    }
-
-    /// How normals are worked out.
-    pub fn normals(&self) -> Result<NormalOptions, Wrong> {
-        let radius = self.asked(Field::Radius, f64::MAX)?;
-        let spacing = self.positive(Field::Spacing, radius)?.unwrap_or(radius / 10.0);
-        let mean_radius = self.positive(Field::MeanRadius, f64::MAX)?.unwrap_or(radius / 2.0);
-        if spacing < LEAST_SPACING {
-            return Err(Wrong::Number(if self.get(Field::Spacing).trim().is_empty() { Field::Radius } else { Field::Spacing }));
-        }
-        for (field, r) in [(Field::Radius, radius), (Field::MeanRadius, mean_radius)] {
-            if r > spacing * MOST_ALONG {
-                return Err(Wrong::Crowded(field));
-            }
-        }
-        let least = self.asked(Field::LeastPlaces, 1e6)?;
-        if least.fract() != 0.0 || least < 3.0 {
-            return Err(Wrong::Number(Field::LeastPlaces));
-        }
-        Ok(NormalOptions {
-            spacing,
-            radius,
-            mean_radius,
-            least_places: least as usize,
-            most_thickness: self.asked(Field::Thickness, 100.0)? / 100.0,
-            least_breadth: self.asked(Field::Breadth, 100.0)? / 100.0,
-        })
-    }
-
-    /// How the distances are measured, in metres and radians.
+    /// How the distances are measured, in metres.
     pub fn measuring(&self) -> Result<CompareOptions, Wrong> {
-        let most = self.asked(Field::Most, f64::MAX)?;
-        let (facing, normals) = if self.wants_normals() {
-            // a right angle and more is no angle between two lines
-            let angle = self.asked(Field::Angle, 90.0)?;
-            (Some(angle.to_radians()), Some(self.normals()?))
-        } else {
-            (None, None)
-        };
-        Ok(CompareOptions { way: self.way, most, facing, normals })
+        Ok(CompareOptions { way: self.way, most: self.asked(Field::Most, f64::MAX)? })
     }
 
     fn limits(&self, field: Field, tolerance: f64, metres: f64) -> Result<Vec<f64>, Wrong> {
@@ -374,7 +280,6 @@ impl Typed {
         let on = |on: bool| if on { "1" } else { "0" }.to_string();
         let mut lines = vec![
             format!("WAY={way}"),
-            format!("FACING={}", on(self.facing)),
             format!("COLORS={}", self.scheme.keyword()),
             format!("SWAP={}", on(self.swap)),
             format!("MM={}", on(self.millimetres)),
@@ -409,7 +314,6 @@ impl Typed {
         for (key, value) in lines.filter_map(|l| l.split_once('=')) {
             match key {
                 "WAY" => typed.way = WAYS.iter().find(|(_, k)| *k == value).map_or(typed.way, |(way, _)| *way),
-                "FACING" => typed.facing = value == "1",
                 "COLORS" => typed.scheme = Scheme::ALL.into_iter().find(|s| s.keyword() == value).unwrap_or_default(),
                 "SWAP" => typed.swap = value == "1",
                 "MM" => typed.millimetres = value == "1",

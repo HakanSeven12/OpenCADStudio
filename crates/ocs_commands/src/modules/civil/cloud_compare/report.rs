@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use ocs_cloud_align::compare::{Way, Why};
+use ocs_cloud_align::compare::Why;
 use ocs_survey::conform::{csv, text, Align, Column, Report};
 
 use super::legend::{classes_text, share, side_text, way_text};
@@ -26,10 +26,6 @@ pub fn why_text(why: Why) -> &'static str {
         Why::NotShown => "not shown: cropped or hidden",
         Why::Far => "farther than the greatest distance",
         Why::Outside => "outside the surface or over a hole",
-        Why::TooFew => "too few neighbours for a normal",
-        Why::NotFlat => "not flat: an edge or plants",
-        Why::OnALine => "neighbours on a line",
-        Why::LooksAway => "the surface there looks another way",
     }
 }
 
@@ -58,18 +54,6 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
     say("Measured", way_text(o.way).to_string());
     say("Greatest distance", format!("{} m", plain(o.most)));
     say("Tolerance", format!("{} above, {} below, in {unit}", painted.text(painted.request.tolerance_down), painted.text(-painted.request.tolerance_up)));
-    if let Some(angle) = o.facing {
-        say("Surface may look away by", format!("{} degrees", plain(angle.to_degrees())));
-    }
-    if let Some(n) = &o.normals {
-        say("Normals", format!("radius {} m, one place every {} m, at least {} places", plain(n.radius), plain(n.spacing), n.least_places));
-        say("Patches", format!("at most {}% thick, at least {}% broad", plain(n.most_thickness * 100.0), plain(n.least_breadth * 100.0)));
-        if o.way == Way::AlongNormal {
-            say("Mean over", format!("radius {} m", plain(n.mean_radius)));
-        }
-        let front = if outcome.scanner_known { "known: normals look towards it" } else { "not known: front and back cannot be told apart" };
-        say("Scanner", front.to_string());
-    }
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut row = |name: &str, value: String, unit: &str, at: Option<Extreme>| {
         let place = at.map_or([String::new(), String::new(), String::new()], |e| e.at.map(|v| format!("{v:.3}")));
@@ -161,7 +145,8 @@ fn left_out(d: &Distances) -> Report {
 }
 
 /// The report as text, and its tables as CSV under each other.
-pub fn write(outcome: &Outcome, distances: &Distances, painted: &Painted, head: &Header) -> (String, String) {
+pub fn write(outcome: &Outcome, painted: &Painted, head: &Header) -> (String, String) {
+    let distances = &outcome.distances;
     let mut parts = vec![summary(outcome, distances, painted, head), colours(distances, painted)];
     if !outcome.classes.is_empty() {
         parts.push(by_class(outcome, &head.names));

@@ -24,25 +24,14 @@ pub struct Line {
     pub keep: bool,
     /// The file of the report.
     pub report: Option<String>,
-    /// Where the scanner stood, in the drawing.
-    pub scanner: Option<[f64; 3]>,
-    /// Find the normals and measure nothing.
-    pub normals_only: bool,
 }
 
 /// The fields with a word of their own that is typed as it is, and whether each
 /// is a length in metres.
-const WORDS: [(&str, Field, bool); 10] = [
+const WORDS: [(&str, Field, bool); 3] = [
     ("MAXDISTANCE", Field::Most, true),
     ("DECIMALS", Field::Decimals, false),
     ("HEIGHT", Field::TextHeight, false),
-    ("FACING", Field::Angle, false),
-    ("RADIUS", Field::Radius, true),
-    ("SPACING", Field::Spacing, true),
-    ("MEANRADIUS", Field::MeanRadius, true),
-    ("PLACES", Field::LeastPlaces, false),
-    ("THICKNESS", Field::Thickness, false),
-    ("BREADTH", Field::Breadth, false),
 ];
 
 /// No class at all, as the window has it when every one is ticked off.
@@ -62,9 +51,8 @@ fn grows(field: Field, metres: f64, millimetres: bool) -> f64 {
 }
 
 /// The line for a cloud, a surface (its name, or its handle) and what is
-/// typed; without a surface it finds the normals alone. `metres` is the length
-/// of a drawing unit.
-pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -> String {
+/// typed; `metres` is the length of a drawing unit.
+pub fn write(cloud: Handle, surface: &str, typed: &Typed, metres: f64) -> String {
     let mut line = format!("{NAME} CLOUD {:X}", cloud.value());
     let mut add = |key: &str, value: &str| {
         // a quote ends a value: none can be in it
@@ -77,12 +65,8 @@ pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -
         let factor = 1.0 / grows(field, metres, typed.millimetres);
         parts(&scaled(typed.get(field), factor)).collect::<Vec<_>>().join(",")
     };
-    if let Some(surface) = surface {
-        add("SURFACE", surface);
-        add("MEASURE", WAYS.iter().find(|(way, _)| *way == typed.way).map_or("", |(_, key)| key));
-    } else {
-        add("NORMALSONLY", "YES");
-    }
+    add("SURFACE", surface);
+    add("MEASURE", WAYS.iter().find(|(way, _)| *way == typed.way).map_or("", |(_, key)| key));
     if let Some(only) = &typed.classes {
         let only: Vec<String> = only.iter().map(u8::to_string).collect();
         add("CLASSES", &if only.is_empty() { NONE.to_string() } else { only.join(",") });
@@ -91,18 +75,10 @@ pub fn write(cloud: Handle, surface: Option<&str>, typed: &Typed, metres: f64) -
         add("CLASSNAME", &format!("{class}={name}"));
     }
     for (key, field, is_length) in WORDS {
-        // what is not used is not said: it may be no number
-        let used = match field {
-            Field::Most | Field::Decimals => surface.is_some(),
-            Field::TextHeight => surface.is_some() && typed.text_height().is_ok(),
-            _ => surface.is_none() || typed.wants_normals(),
-        };
-        if used {
+        // a height that is none keeps nothing from being compared
+        if field != Field::TextHeight || typed.text_height().is_ok() {
             add(key, &if is_length { length(field) } else { typed.get(field).to_string() });
         }
-    }
-    if surface.is_none() {
-        return line;
     }
     let or_zero = |field: Field| Some(length(field)).filter(|v| !v.is_empty()).unwrap_or_else(|| "0".to_string());
     add("TOLERANCE", &format!("{},{}", or_zero(Field::ToleranceAbove), or_zero(Field::ToleranceBelow)));
@@ -125,8 +101,6 @@ pub fn read(text: &str, metres: f64) -> Result<Line, String> {
         typed: Typed::default(),
         keep: false,
         report: None,
-        scanner: None,
-        normals_only: false,
     };
     let mut lengths: Vec<(Field, String)> = Vec::new();
     let mut rest = words(text)?.into_iter().skip(1);
@@ -188,17 +162,10 @@ pub fn read(text: &str, metres: f64) -> Result<Line, String> {
             }
             "KEEP" => line.keep = yes(&key, &value)?,
             "REPORT" => line.report = Some(value),
-            "SCANNER" => {
-                let at = list(3)?;
-                let at: Vec<f64> = at.split(',').filter_map(|v| v.parse().ok()).collect();
-                line.scanner = Some(at.try_into().map_err(|_| "SCANNER is x,y,z in the drawing.")?);
-            }
-            "NORMALSONLY" => line.normals_only = yes(&key, &value)?,
             _ => {
                 let known = WORDS.iter().find(|(k, ..)| *k == key);
                 let (_, field, is_length) = known.ok_or_else(|| format!("Unknown option \"{word}\"."))?;
                 let value = list(1)?;
-                typed.facing |= matches!(field, Field::Angle);
                 if *is_length {
                     lengths.push((*field, value));
                 } else {

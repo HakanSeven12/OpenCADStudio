@@ -52,7 +52,6 @@ pub fn stage_text(stage: Stage) -> String {
 pub fn way_text(way: Way) -> String {
     match way {
         Way::Square => crate::tr!("cloud-compare", "way-square"),
-        Way::AlongNormal => crate::tr!("cloud-compare", "way-normal"),
         Way::Height => crate::tr!("cloud-compare", "way-height"),
     }
 }
@@ -60,7 +59,6 @@ pub fn way_text(way: Way) -> String {
 pub fn way_hint(way: Way) -> String {
     match way {
         Way::Square => crate::tr!("cloud-compare", "way-square-hint"),
-        Way::AlongNormal => crate::tr!("cloud-compare", "way-normal-hint"),
         Way::Height => crate::tr!("cloud-compare", "way-height-hint"),
     }
 }
@@ -76,13 +74,6 @@ pub fn side_text(side: Side) -> String {
 pub fn field_text(field: Field) -> String {
     match field {
         Field::Most => crate::tr!("cloud-compare", "field-most"),
-        Field::Angle => crate::tr!("cloud-compare", "field-angle"),
-        Field::Radius => crate::tr!("cloud-compare", "field-radius"),
-        Field::Spacing => crate::tr!("cloud-compare", "field-spacing"),
-        Field::MeanRadius => crate::tr!("cloud-compare", "field-mean-radius"),
-        Field::LeastPlaces => crate::tr!("cloud-compare", "field-places"),
-        Field::Thickness => crate::tr!("cloud-compare", "field-thickness"),
-        Field::Breadth => crate::tr!("cloud-compare", "field-breadth"),
         Field::ToleranceAbove => crate::tr!("cloud-compare", "field-tolerance-above"),
         Field::ToleranceBelow => crate::tr!("cloud-compare", "field-tolerance-below"),
         Field::LimitsAbove => crate::tr!("cloud-compare", "field-limits-above"),
@@ -100,7 +91,6 @@ pub fn wrong_text(wrong: Wrong) -> String {
         Wrong::Limits(field) => crate::tr!("cloud-compare", "wrong-limits", field = field_text(field)),
         Wrong::TooMany(field) => crate::tr!("cloud-compare", "wrong-many", field = field_text(field)),
         Wrong::SmallStep => crate::tr!("cloud-compare", "wrong-step"),
-        Wrong::Crowded(field) => crate::tr!("cloud-compare", "wrong-crowded", field = field_text(field)),
     }
 }
 
@@ -110,10 +100,6 @@ pub fn left_text(why: Why, n: usize) -> String {
         Why::NotShown => crate::tr!("cloud-compare", "left-hidden", count = n),
         Why::Far => crate::tr!("cloud-compare", "left-far", count = n),
         Why::Outside => crate::tr!("cloud-compare", "left-outside", count = n),
-        Why::TooFew => crate::tr!("cloud-compare", "left-few", count = n),
-        Why::NotFlat => crate::tr!("cloud-compare", "left-not-flat", count = n),
-        Why::OnALine => crate::tr!("cloud-compare", "left-line", count = n),
-        Why::LooksAway => crate::tr!("cloud-compare", "left-away", count = n),
     }
 }
 

@@ -598,7 +598,261 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
-    use super::without_command;
+    use super::*;
+    use crate::modules::layout::plan_sheets::Drawing;
+
+    const A3: DVec2 = DVec2::new(420.0, 297.0);
+    const A1: DVec2 = DVec2::new(841.0, 594.0);
+
+    fn plugins(ids: &[&str]) -> Vec<(String, String)> {
+        ids.iter()
+            .map(|id| (id.to_string(), id.to_uppercase()))
+            .collect()
+    }
+
+    /// The window on a new set of A3 sheets that is ready to be made, with
+    /// title blocks from `plugins`.
+    fn window(ids: &[&str]) -> State {
+        let drawing = Drawing {
+            sets: Vec::new(),
+            pages: Vec::new(),
+            scales: vec![("1:1".into(), 1.0)],
+            sheet_unit: 1.0,
+            inches: false,
+            twist: 0.0,
+            view_templates: Vec::new(),
+        };
+        of(drawing, ids)
+    }
+
+    fn of(drawing: Drawing, ids: &[&str]) -> State {
+        let mut state = State::new(drawing).offered_by(plugins(ids));
+        state.set_area(DVec2::ZERO, DVec2::new(700.0, 500.0), 0.0);
+        state.edit(PlanSheetsMsg::Scale("1:1".into()));
+        paper(&mut state, A3);
+        state
+    }
+
+    fn paper(state: &mut State, size: DVec2) {
+        state.edit(PlanSheetsMsg::Width(size.x.to_string()));
+        state.edit(PlanSheetsMsg::Height(size.y.to_string()));
+    }
+
+    fn choice(id: &str, margins: [f64; 4]) -> Choice {
+        Choice {
+            id: id.into(),
+            label: format!("Office {id}"),
+            margins,
+        }
+    }
+
+    fn block(plugin: &str, id: &str) -> TitleBlock {
+        TitleBlock {
+            plugin: plugin.into(),
+            id: id.into(),
+        }
+    }
+
+    fn pick(state: &mut State, plugin: &str, id: &str) {
+        state.edit(PlanSheetsMsg::TitleBlock(Some(block(plugin, id))));
+    }
+
+    /// Asks about the paper in the fields, and `plugin` answers with `found`.
+    fn answer(state: &mut State, plugin: &str, found: Option<Vec<Choice>>) {
+        let paper = state.paper_to_ask().expect("a new paper");
+        state.waits_for(plugin);
+        state.title_blocks_of(plugin, paper, found);
+    }
+
+    fn margins(state: &State) -> [f64; 4] {
+        state.request().expect("ready").0.settings.margins.sides()
+    }
+
+    fn chosen(state: &State) -> Option<TitleBlock> {
+        state.request().expect("ready").0.settings.title_block
+    }
+
+    fn rows(state: &State) -> Vec<String> {
+        let options = state.title_blocks.options().expect("a field");
+        options.into_iter().map(|(_, text)| text).collect()
+    }
+
+    const FREE: [f64; 4] = [25.0, 15.0, 15.0, 60.0];
+
+    #[test]
+    fn without_a_plugin_there_is_no_field_and_no_question() {
+        let mut state = window(&[]);
+        assert_eq!(state.title_blocks.options(), None);
+        assert_eq!(state.title_blocks.notice(), None);
+        assert_eq!(state.paper_to_ask(), None);
+        assert_eq!(chosen(&state), None);
+    }
+
+    #[test]
+    fn a_title_block_sets_the_margins_and_none_leaves_them() {
+        let mut state = window(&["one"]);
+        assert_eq!(rows(&state), ["None"]);
+        answer(&mut state, "one", Some(vec![choice("a3", FREE)]));
+        assert_eq!(rows(&state), ["None", "Office a3 (ONE)"]);
+        assert_eq!(chosen(&state), None);
+        pick(&mut state, "one", "a3");
+        assert_eq!(margins(&state), FREE);
+        assert_eq!(chosen(&state), Some(block("one", "a3")));
+        state.edit(PlanSheetsMsg::TitleBlock(None));
+        assert_eq!(margins(&state), FREE);
+        assert_eq!(chosen(&state), None);
+    }
+
+    #[test]
+    fn the_margins_are_in_the_unit_of_the_paper() {
+        let mut state = window(&["one"]);
+        state.edit(PlanSheetsMsg::Width("17in".into()));
+        state.edit(PlanSheetsMsg::Height("11in".into()));
+        let sides = [25.4, 12.7, 12.7, 50.8];
+        answer(&mut state, "one", Some(vec![choice("b", sides)]));
+        pick(&mut state, "one", "b");
+        assert_eq!(state.margins, ["1", "0.5", "0.5", "2"]);
+        assert_eq!(margins(&state), sides);
+    }
+
+    #[test]
+    fn a_typed_margin_stays_and_the_others_follow_the_title_block() {
+        let mut state = window(&["one"]);
+        answer(&mut state, "one", Some(vec![choice("x", FREE)]));
+        pick(&mut state, "one", "x");
+        state.edit(PlanSheetsMsg::Margin(0, "30".into()));
+        assert_eq!(margins(&state), [30.0, 15.0, 15.0, 60.0]);
+        paper(&mut state, A1);
+        let larger = [40.0, 20.0, 20.0, 90.0];
+        answer(&mut state, "one", Some(vec![choice("x", larger)]));
+        assert_eq!(margins(&state), [30.0, 20.0, 20.0, 90.0]);
+        // Twice, as it follows from what it put there last.
+        paper(&mut state, A3);
+        answer(&mut state, "one", Some(vec![choice("x", FREE)]));
+        assert_eq!(margins(&state), [30.0, 15.0, 15.0, 60.0]);
+    }
+
+    #[test]
+    fn two_plugins_with_the_same_id_are_two_choices() {
+        let mut state = window(&["one", "two"]);
+        let paper = state.paper_to_ask().unwrap();
+        for (plugin, sides) in [("one", FREE), ("two", [12.0; 4])] {
+            state.waits_for(plugin);
+            state.title_blocks_of(plugin, paper, Some(vec![choice("a", sides)]));
+        }
+        assert_eq!(rows(&state), ["None", "Office a (ONE)", "Office a (TWO)"]);
+        pick(&mut state, "two", "a");
+        assert_eq!(chosen(&state), Some(block("two", "a")));
+        assert_eq!(margins(&state), [12.0; 4]);
+    }
+
+    /// While a width is typed the paper is another one for a moment.
+    #[test]
+    fn a_title_block_that_does_not_fit_the_paper_comes_back_with_the_paper() {
+        let mut state = window(&["one"]);
+        answer(&mut state, "one", Some(vec![choice("a3", FREE)]));
+        pick(&mut state, "one", "a3");
+        paper(&mut state, A1);
+        answer(&mut state, "one", Some(Vec::new()));
+        assert_eq!(chosen(&state), None);
+        assert_eq!(rows(&state), ["None"]);
+        assert_eq!(margins(&state), FREE);
+        let notice = state.title_blocks.notice().unwrap();
+        assert!(notice.contains("does not fit"), "{notice}");
+        paper(&mut state, A3);
+        answer(&mut state, "one", Some(vec![choice("a3", FREE)]));
+        assert_eq!(chosen(&state), Some(block("one", "a3")));
+        assert_eq!(state.title_blocks.notice(), None);
+    }
+
+    /// A set of before with a title block and margins that the user typed.
+    fn with_set(ids: &[&str]) -> State {
+        let made = window(&[]).request().unwrap().0.settings;
+        let settings = Settings {
+            title_block: Some(block("one", "a3")),
+            margins: Margins::from([30.0, 15.0, 15.0, 60.0]),
+            ..made
+        };
+        let mut state = of(
+            Drawing {
+                sets: vec![("Site".into(), settings)],
+                pages: Vec::new(),
+                scales: vec![("1:1".into(), 1.0)],
+                sheet_unit: 1.0,
+                inches: false,
+                twist: 0.0,
+                view_templates: Vec::new(),
+            },
+            ids,
+        );
+        state.edit(PlanSheetsMsg::Set(Some("Site".into())));
+        state
+    }
+
+    #[test]
+    fn a_set_shows_its_title_block_and_its_own_margins() {
+        let mut state = with_set(&["one"]);
+        answer(&mut state, "one", Some(vec![choice("a3", FREE)]));
+        assert_eq!(rows(&state), ["None", "Office a3 (ONE)"]);
+        assert_eq!(chosen(&state), Some(block("one", "a3")));
+        assert_eq!(margins(&state), [30.0, 15.0, 15.0, 60.0]);
+        // A new set after it starts without one.
+        state.edit(PlanSheetsMsg::Set(None));
+        assert_eq!(state.title_blocks.chosen(), None);
+    }
+
+    #[test]
+    fn a_set_keeps_the_title_block_of_a_plugin_that_is_gone() {
+        for ids in [&[][..], &["two"]] {
+            let state = with_set(ids);
+            let notice = state.title_blocks.notice().unwrap();
+            assert!(notice.contains("\"one\"") && notice.contains("not loaded"));
+            assert_eq!(rows(&state), ["None", "a3 (one)"]);
+            assert_eq!(chosen(&state), Some(block("one", "a3")));
+            assert_eq!(margins(&state), [30.0, 15.0, 15.0, 60.0]);
+        }
+    }
+
+    #[test]
+    fn the_sheets_wait_for_the_plugin_of_the_picked_title_block_only() {
+        let mut state = window(&["one", "two"]);
+        let paper_now = state.paper_to_ask().unwrap();
+        state.waits_for("one");
+        state.waits_for("two");
+        assert!(state.request().is_ok(), "nothing is picked");
+        state.title_blocks_of("one", paper_now, Some(vec![choice("a3", FREE)]));
+        pick(&mut state, "one", "a3");
+        assert!(state.request().is_ok(), "the other one is slow");
+
+        paper(&mut state, A1);
+        let paper_now = state.paper_to_ask().unwrap();
+        state.waits_for("one");
+        let error = state.request().unwrap_err();
+        assert!(error.contains("being read"), "{error}");
+        state.stop_waiting();
+        assert_eq!(chosen(&state), Some(block("one", "a3")), "it is not known");
+        // Its answer is too late for the list.
+        state.title_blocks_of("one", paper_now, Some(Vec::new()));
+        assert_eq!(chosen(&state), Some(block("one", "a3")));
+    }
+
+    #[test]
+    fn an_answer_for_another_paper_is_not_taken() {
+        let mut state = window(&["one"]);
+        let old = state.paper_to_ask().unwrap();
+        state.waits_for("one");
+        assert_eq!(state.paper_to_ask(), None, "asked once");
+        paper(&mut state, A1);
+        assert_eq!(state.paper_to_ask(), Some(A1));
+        state.waits_for("one");
+        state.title_blocks_of("one", old, Some(vec![choice("a3", FREE)]));
+        assert_eq!(rows(&state), ["None"]);
+        state.title_blocks_of("one", A1, None);
+        assert_eq!(rows(&state), ["None"]);
+        // A width that does not read is no paper to ask about.
+        state.edit(PlanSheetsMsg::Width("wide".into()));
+        assert_eq!(state.paper_to_ask(), None);
+    }
 
     #[test]
     fn a_message_of_the_command_reads_as_a_sentence_in_the_window() {

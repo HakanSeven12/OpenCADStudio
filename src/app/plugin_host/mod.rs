@@ -101,7 +101,7 @@ pub use self::quad::plugin_quad_panels;
 use self::validation::resolve_toggle_panel_id;
 
 #[cfg(test)]
-mod plugin_host_tests;
+pub(in crate::app) mod plugin_host_tests;
 
 impl<'a> HostSession<'a> {
     pub(crate) fn new(app: &'a mut OpenCADStudio, tab: usize) -> Self {

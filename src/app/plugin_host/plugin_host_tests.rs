@@ -4643,6 +4643,7 @@ mod quad_panels;
 
 pub(super) mod context_menu;
 pub(super) mod double_click;
+pub(in crate::app) mod sheet_setup;
 
 // ── API v14: plugin class objects ──────────────────────────────────────
 

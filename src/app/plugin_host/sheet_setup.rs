@@ -7,6 +7,8 @@ use glam::DVec2;
 use iced::Task;
 use ocs_plugin_api::process::{read_setups, PluginProcess};
 
+#[cfg(test)]
+use super::plugin_host_tests::sheet_setup::{TEST_SHEETS_MADE, TEST_SHEET_PLUGINS};
 use super::*;
 use crate::app::Message;
 use crate::ui::messages::PluginMsg;
@@ -36,9 +38,20 @@ struct Question {
     process: Option<Arc<PluginProcess>>,
 }
 
+#[cfg(test)]
+impl Questions {
+    pub(in crate::app) fn asked_last(&self) -> u64 {
+        self.asked
+    }
+}
+
 impl OpenCADStudio {
     /// The plugins that offer title blocks, as (id, name).
     pub(in crate::app) fn sheet_setup_plugins(&self) -> Vec<(String, String)> {
+        #[cfg(test)]
+        if let Some(plugins) = TEST_SHEET_PLUGINS.with(|own| own.borrow().plugins.clone()) {
+            return plugins;
+        }
         // Without a window nothing serves the answers.
         if self.windows.main_window.is_none() {
             return Vec::new();
@@ -236,6 +249,10 @@ fn call_sheets_made(
     plugin: &str,
     request: &serde_json::Value,
 ) -> Result<(), String> {
+    #[cfg(test)]
+    if let Some(act) = TEST_SHEETS_MADE.with(|act| act.borrow_mut().take()) {
+        return act(host, plugin, request);
+    }
     let disabled = host.app.disabled_plugin_ids();
     let process = crate::plugin::external::with_manager(|manager| manager.process(plugin))
         .filter(|process| process.is_alive() && !disabled.contains(process.id()))
@@ -254,6 +271,10 @@ fn begin(
     tab: u64,
     paper: DVec2,
 ) -> Option<(Option<Arc<PluginProcess>>, Task<Message>)> {
+    #[cfg(test)]
+    if let Some(begun) = TEST_SHEET_PLUGINS.with(|own| own.borrow_mut().begin(plugin, paper)) {
+        return begun.then(|| (None, Task::none()));
+    }
     let process = crate::plugin::external::with_manager(|manager| manager.process(plugin))?;
     let index = app.tabs.iter().position(|own| own.id == tab)?;
     let request = serde_json::json!({ "paper": { "width": paper.x, "height": paper.y } });
@@ -271,6 +292,9 @@ fn poll(
     host: Option<&mut dyn ocs_plugin_api::host::HostApi>,
 ) -> Option<Result<serde_json::Value, String>> {
     let Some(process) = &question.process else {
+        #[cfg(test)]
+        return TEST_SHEET_PLUGINS.with(|own| own.borrow_mut().answers.remove(&question.plugin));
+        #[cfg(not(test))]
         return Some(Err("no process".to_owned()));
     };
     match process.poll_sheet_setups(host) {

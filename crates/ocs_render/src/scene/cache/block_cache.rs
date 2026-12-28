@@ -4024,11 +4024,25 @@ impl ClipGroup<'_> {
         // the entire reference. Only hold the survivors until the merge.
         results.push(first.into_boxed_slice());
         if let Some(source) = source {
-            for (translation, depth) in self.copies {
+            use crate::par::prelude::*;
+            let place = |&(translation, depth): &([f64; 3], f32)| {
                 let mut copy = Vec::new();
                 source.append(&mut copy, translation, depth);
                 clip_wires(&mut copy, polygon);
-                results.push(copy.into_boxed_slice());
+                copy.into_boxed_slice()
+            };
+            // One symbol can account for most of a site's placements. Let
+            // idle workers take ordered runs of that symbol as well.
+            const RUN: usize = 64;
+            if self.copies.len() > RUN {
+                let copies: Vec<_> = self
+                    .copies
+                    .par_chunks(RUN)
+                    .flat_map_iter(|run| run.iter().map(&place))
+                    .collect();
+                results.extend(copies);
+            } else {
+                results.extend(self.copies.iter().map(place));
             }
         }
         results.into_iter()
@@ -6170,6 +6184,11 @@ mod compact_nested_tests {
         add_owned(&mut doc, root, at("GROUP", 0., 2.));
         add_owned(&mut doc, root, circle(4.0, 4.0, 0.5));
         add_owned(&mut doc, root, at("GROUP", 9., 5.));
+        // The middle of this row straddles the boundary between two runs.
+        let mut row = Insert::new("LEAF", Vector3::new(-124., 3., 0.));
+        row.column_count = 132;
+        row.column_spacing = 2.;
+        add_owned(&mut doc, root, EntityType::Insert(row));
         add_owned(&mut doc, root, at("LEAF", 1., 8.));
         add_owned(
             &mut doc,

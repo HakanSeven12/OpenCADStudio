@@ -5296,6 +5296,7 @@ insert =
     .pc-other-crs = Çizma başqa koordinatalar tizimida: __ocs_fmt_0__.
     .pc-other-heights = Fayldagi balandliklar başqa birlikda: __ocs_fmt_0__.
     .pc-thinned = Faylda __ocs_fmt_0__ ta nuqta bor; har __ocs_fmt_1__ tadan bittasi öqiladi.
+    .pc-thinned-close = Yaqin körinishlar qolganlarini fayldan öqiydi.
     .pc-not-on-the-web = Nuqtalar buluti fayllarini veb-ilovada biriktirib bölmaydi.
     .pc-clouds = Nuqtalar bulutlari
     .pc-help = Nuqtalar buluti skanini yoki loyihasini biriktiradi.

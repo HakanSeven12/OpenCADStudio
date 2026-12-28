@@ -7048,10 +7048,21 @@ impl Scene {
             instances
         };
 
-        let mut viewports: Vec<ViewportData> = instances
-            .iter()
-            .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
-            .collect();
+        let build = || -> Vec<ViewportData> {
+            instances
+                .iter()
+                .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
+                .collect()
+        };
+        // Nothing draws this again when the points come that its views ask for,
+        // and a plot draws a view in parts that have to match.
+        let before = crate::scene::model::point_cloud::detail::arrivals();
+        self.view_state.picture.set(true);
+        let mut viewports = build();
+        if crate::scene::model::point_cloud::detail::settle() != before {
+            viewports = build();
+        }
+        self.view_state.picture.set(false);
 
         // Retain strong Arcs so async background GPU preparation never loses Weak targets.
         for vp in &mut viewports {
@@ -8035,15 +8046,16 @@ impl Scene {
         } else {
             let camera = &inst.camera;
             let half_h = f64::from(camera.ortho_size());
+            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
             let focus = (full.height > 0.0 && half_h.is_finite() && half_h > 0.0).then(|| {
                 crate::scene::model::point_cloud::ViewFocus {
+                    view,
                     center: camera.target.to_array(),
                     right: (camera.rotation * glam::Vec3::X).as_dvec3().to_array(),
                     up: (camera.rotation * glam::Vec3::Y).as_dvec3().to_array(),
                     half: [half_h * f64::from(full.width / full.height), half_h],
                 }
             });
-            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
             self.point_clouds_for_viewport(
                 inst.handle,
                 &vp_frozen,

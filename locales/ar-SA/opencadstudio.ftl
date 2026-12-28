@@ -5311,6 +5311,7 @@ insert =
     .pc-other-crs = الرسم في نظام إحداثيات آخر: __ocs_fmt_0__.
     .pc-other-heights = ارتفاعات الملف بوحدة أخرى: __ocs_fmt_0__.
     .pc-thinned = يحتوي الملف على __ocs_fmt_0__ نقطة؛ تُقرأ نقطة واحدة من كل __ocs_fmt_1__.
+    .pc-thinned-close = تقرأ العروض القريبة النقاط الأخرى من الملف.
     .pc-not-on-the-web = لا يمكن إرفاق ملفات سحابة النقاط في تطبيق الويب.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

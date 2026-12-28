@@ -5297,6 +5297,7 @@ insert =
     .pc-other-crs = Чертёж находится в другой системе координат: __ocs_fmt_0__.
     .pc-other-heights = Высоты в файле заданы в других единицах: __ocs_fmt_0__.
     .pc-thinned = В файле __ocs_fmt_0__ точек; читается одна из каждых __ocs_fmt_1__.
+    .pc-thinned-close = Виды вблизи читают остальные точки из файла.
     .pc-not-on-the-web = Файлы облаков точек нельзя присоединить в веб-приложении.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

@@ -5295,6 +5295,7 @@ insert =
     .pc-other-crs = Το σχέδιο είναι σε άλλο σύστημα συντεταγμένων: __ocs_fmt_0__.
     .pc-other-heights = Τα υψόμετρα του αρχείου είναι σε άλλη μονάδα: __ocs_fmt_0__.
     .pc-thinned = Το αρχείο περιέχει __ocs_fmt_0__ σημεία· διαβάζεται ένα στα __ocs_fmt_1__.
+    .pc-thinned-close = Οι κοντινές προβολές διαβάζουν τα υπόλοιπα από το αρχείο.
     .pc-not-on-the-web = Τα αρχεία νέφους σημείων δεν μπορούν να επισυναφθούν στη διαδικτυακή εφαρμογή.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

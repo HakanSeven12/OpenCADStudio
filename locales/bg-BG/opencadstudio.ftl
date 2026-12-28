@@ -5294,6 +5294,7 @@ insert =
     .pc-other-crs = Чертежът е в друга координатна система: __ocs_fmt_0__.
     .pc-other-heights = Височините във файла са в друга мерна единица: __ocs_fmt_0__.
     .pc-thinned = Файлът съдържа __ocs_fmt_0__ точки; чете се по една на всеки __ocs_fmt_1__.
+    .pc-thinned-close = Близките изгледи четат останалите от файла.
     .pc-not-on-the-web = Файлове с облаци от точки не могат да се прикачват в уеб приложението.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

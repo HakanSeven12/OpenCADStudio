@@ -5251,6 +5251,7 @@ insert =
     .pc-other-crs = Çizim başka bir koordinat sisteminde: __ocs_fmt_0__.
     .pc-other-heights = Dosyadaki yükseklikler başka bir birimde: __ocs_fmt_0__.
     .pc-thinned = Dosyada __ocs_fmt_0__ nokta var; her __ocs_fmt_1__ noktadan biri okunur.
+    .pc-thinned-close = Yakın görünümler diğerlerini dosyadan okur.
     .pc-not-on-the-web = Nokta bulutu dosyaları web uygulamasında bağlanamaz.
     .pc-clouds = Nokta Bulutları
     .pc-help = Bir nokta bulutu taramasını veya projesini bağlar.

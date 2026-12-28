@@ -2367,6 +2367,9 @@ impl Scene {
     /// back to false on settle, the frame renders hatches once and the
     /// scene-render cache holds that image, so a still view is full quality.
     pub fn navigating_lod(&self) -> bool {
+        if self.view_state.picture.get() {
+            return false;
+        }
         let gen = self.epochs.camera_generation;
         if gen != self.view_state.nav_last_gen.get() {
             self.view_state.nav_last_gen.set(gen);

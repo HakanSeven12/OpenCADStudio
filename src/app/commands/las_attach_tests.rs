@@ -513,8 +513,10 @@ fn a_thinned_cloud_says_so() {
     let points = point_cloud::test_surveyed(&path, 1000).expect("the points");
     app.say_survey(app.active_tab, &points);
     let (total, step) = (file.points.len(), file.points.len().div_ceil(1000));
-    let line = format!("The file holds {total} points; one of every {step} is read.");
-    assert!(history(&app).ends_with(&line), "{}", history(&app));
+    let said = history(&app);
+    let line = format!("The file holds {total} points; one of every {step} is read.\n");
+    assert!(said.contains(&line), "{said}");
+    assert!(said.ends_with("Close views read the others from the file."), "{said}");
     let _ = std::fs::remove_file(path);
 }
 

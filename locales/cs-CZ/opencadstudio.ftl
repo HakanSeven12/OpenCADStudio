@@ -5298,6 +5298,7 @@ insert =
     .pc-other-crs = Výkres je v jiném souřadnicovém systému: __ocs_fmt_0__.
     .pc-other-heights = Výšky v souboru jsou v jiné jednotce: __ocs_fmt_0__.
     .pc-thinned = Soubor obsahuje __ocs_fmt_0__ bodů; čte se každý __ocs_fmt_1__. bod.
+    .pc-thinned-close = Blízké pohledy načítají ostatní body ze souboru.
     .pc-not-on-the-web = Soubory mračen bodů nelze ve webové aplikaci připojit.
     .pc-clouds = Mračna bodů
     .pc-help = Připojí sken nebo projekt mračna bodů.

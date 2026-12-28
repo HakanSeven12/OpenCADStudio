@@ -5267,6 +5267,7 @@ insert =
     .pc-other-crs = 图形使用另一个坐标系：__ocs_fmt_0__。
     .pc-other-heights = 文件中的高程使用另一种单位：__ocs_fmt_0__。
     .pc-thinned = 文件包含 __ocs_fmt_0__ 个点；每 __ocs_fmt_1__ 个点读取一个。
+    .pc-thinned-close = 近距离视图会从文件中读取其余的点。
     .pc-not-on-the-web = 网络应用程序中无法附着点云文件。
     .pc-clouds = 点云
     .pc-help = 附着点云扫描或项目。

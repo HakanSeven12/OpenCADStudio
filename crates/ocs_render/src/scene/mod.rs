@@ -5250,6 +5250,9 @@ pub struct ViewState {
     /// scene-render cache). See [`Scene::navigating_lod`].
     nav_last_gen: std::cell::Cell<u64>,
     nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// A picture is being built, off the screen. It has no later frame to catch
+    /// up on a move that just ended, so it is of a view at rest.
+    picture: std::cell::Cell<bool>,
     /// The geometry epoch last seen and when it changed: see
     /// [`Scene::geometry_settling`].
     geometry_seen: std::cell::Cell<(u64, Option<iced::time::Instant>)>,
@@ -5304,6 +5307,7 @@ impl ViewState {
             viewcube_opacity: std::cell::Cell::new(0.5),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
+            picture: std::cell::Cell::new(false),
             geometry_seen: std::cell::Cell::new((0, None)),
             nav_perf_pending: std::cell::Cell::new(None),
             fit_cover: std::cell::Cell::new(None),
@@ -5517,12 +5521,12 @@ pub struct RenderCaches {
     hidden_cloud_wires: RefCell<HashMap<usize, hidden_clouds::HiddenCloudWires>>,
     /// Point clouds shown by the model content, keyed by target block,
     /// frozen-layer signature, view, the clouds the view hides and its look, per
-    /// geometry epoch and view focus.
+    /// geometry epoch, points that came for close views and view focus.
     point_cloud_cache: RefCell<
         HashMap<
             (Handle, u64, u64, hidden_clouds::HiddenClouds, u64),
             (
-                u64,
+                (u64, u64),
                 Option<crate::scene::model::point_cloud::ViewFocus>,
                 Arc<crate::scene::model::point_cloud::PointCloudSet>,
             ),
@@ -11851,10 +11855,9 @@ impl Scene {
             look.stamp(),
         );
         let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
-        if let Some((epoch, shown, arc)) = &previous {
-            if *epoch == self.epochs.geometry_epoch
-                && (*shown == focus || self.navigating_lod())
-            {
+        let now = (self.epochs.geometry_epoch, point_cloud::detail::arrivals());
+        if let Some((then, shown, arc)) = &previous {
+            if then.0 == now.0 && ((then, shown) == (&now, &focus) || self.navigating_lod()) {
                 return Arc::clone(arc);
             }
         }
@@ -11887,8 +11890,8 @@ impl Scene {
         // The same clouds again (a move that kept their samples) keep the
         // set, so the view is not drawn again for nothing.
         let arc = match previous {
-            Some((epoch, _, old))
-                if epoch == self.epochs.geometry_epoch
+            Some((then, _, old))
+                if then.0 == now.0
                     && old.point_size == arc.point_size
                     && old.entities == arc.entities
                     && old.clouds.iter().map(|c| c.key).eq(arc.clouds.iter().map(|c| c.key)) =>
@@ -11901,7 +11904,7 @@ impl Scene {
         // A view keeps the points of the clouds it shows now, not those of
         // every choice made in it.
         cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || (&kept.3, kept.4) == (&key.3, key.4));
-        cache.insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
+        cache.insert(key, (now, focus, Arc::clone(&arc)));
         arc
     }
 

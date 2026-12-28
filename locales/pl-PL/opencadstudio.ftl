@@ -5294,6 +5294,7 @@ insert =
     .pc-other-crs = Rysunek jest w innym układzie współrzędnych: __ocs_fmt_0__.
     .pc-other-heights = Wysokości w pliku są w innej jednostce: __ocs_fmt_0__.
     .pc-thinned = Plik zawiera __ocs_fmt_0__ punktów; wczytywany jest co __ocs_fmt_1__. punkt.
+    .pc-thinned-close = Bliskie widoki wczytują pozostałe z pliku.
     .pc-not-on-the-web = Plików chmur punktów nie można dołączać w aplikacji internetowej.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

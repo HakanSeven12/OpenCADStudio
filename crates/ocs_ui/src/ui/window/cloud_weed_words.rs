@@ -8,21 +8,8 @@ use crate::modules::civil::cloud_weed::run::Outcome;
 use crate::modules::civil::cloud_weed::settings::{Field, Wrong};
 use crate::modules::civil::pointcloud_class::Class;
 use crate::scene::model::point_cloud::las::copy::Failed;
-
-/// A number without the zeros nobody typed.
-fn plain(value: f64, places: usize) -> String {
-    let text = format!("{value:.places$}");
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text }
-}
-
-/// A count of points, its thousands apart.
-pub(super) fn count(n: usize) -> String {
-    let digits = n.to_string();
-    let first = digits.len() % 3;
-    let groups = digits.as_bytes()[first..].chunks(3).map(|g| String::from_utf8_lossy(g).into_owned());
-    let head = (first > 0).then(|| digits[..first].to_string());
-    head.into_iter().chain(groups).collect::<Vec<_>>().join("\u{a0}")
-}
+use crate::ui::window::cloud_compare::words::plain;
+pub(super) use crate::ui::window::cloud_compare::words::count;
 
 pub fn stage_text(stage: Stage) -> String {
     match stage {

@@ -3281,6 +3281,42 @@ mod tests {
         assert!(bincode::deserialize::<DialogValue>(&bytes).is_err());
     }
 
+    /// API v114: the previews that report the pointer trail both definitions,
+    /// and their points append at the value tail (tag 21).
+    #[cfg(feature = "host")]
+    #[test]
+    fn preview_pointer_v114_wire_tail_is_pinned() {
+        let dialog = DialogDef::new("Title block");
+        let panel = PanelDef::new("sheet", "Sheet");
+        let bytes = bincode::serialize(&dialog).unwrap();
+        let old = bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(old).unwrap(), dialog);
+        let bytes = bincode::serialize(&panel).unwrap();
+        let old = bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
+        assert!(dialog.pointer.is_empty() && panel.pointer.is_empty());
+
+        for on in [PointerUse::Click, PointerUse::Drag, PointerUse::Live] {
+            let dialog = dialog.clone().pointer("picture", on);
+            let panel = panel.clone().with_pointer("picture", on);
+            assert_eq!(
+                (dialog.pointer["picture"], panel.pointer["picture"]),
+                (on, on)
+            );
+            let bytes = bincode::serialize(&dialog).unwrap();
+            assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
+            let bytes = bincode::serialize(&panel).unwrap();
+            assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+        }
+
+        let value = DialogValue::PreviewPoints(vec![[1.0, 2.0], [3.5, -4.0]]);
+        let bytes = bincode::serialize(&value).unwrap();
+        assert_eq!(bytes[..4], 21u32.to_le_bytes());
+        assert_eq!(bincode::deserialize::<DialogValue>(&bytes).unwrap(), value);
+        let three = bincode::serialize(&DialogValue::PreviewPoints(vec![[0.0; 2]; 3])).unwrap();
+        assert!(bincode::deserialize::<DialogValue>(&three).is_err());
+    }
+
     /// API v51 (stage S08): the host-paged table binding appends at the
     /// wire tail (tag 23) without shifting any earlier variant, round-trips
     /// over bincode, and carries a bound child source. A column list past

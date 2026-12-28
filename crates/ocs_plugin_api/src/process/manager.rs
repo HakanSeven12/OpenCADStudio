@@ -2053,4 +2053,44 @@ mod tests {
             "a v53 endpoint receives the entity activation: {v53:?}"
         );
     }
+
+    /// A plugin built before API v114 cannot read the points of a preview, and
+    /// one frame that it cannot read ends its connection.
+    #[test]
+    fn preview_points_go_only_to_plugins_that_know_them() {
+        let mut manager = PluginManager::new();
+        let mut heard = Vec::new();
+        for api in [113, 114] {
+            let id = format!("test.preview.v{api}");
+            let (process, peer) = v4_connected_process(owned_manifest_with_api(&id, api));
+            manager.plugins.push(LoadedPlugin {
+                process: Arc::new(process),
+                library: std::path::PathBuf::new(),
+                expected_id: None,
+                module: to_shared_module(id.clone(), id, vec![]),
+                tabs: Vec::new(),
+                declared_tab: None,
+                attach: std::sync::Mutex::new(NotificationAttach {
+                    attached: true,
+                    ..Default::default()
+                }),
+            });
+            heard.push(std::thread::spawn(move || {
+                collect_delivered_notifications(peer)
+            }));
+        }
+        let action = |value| HostNotification::PanelAction {
+            panel_id: "sheet".into(),
+            control_id: "picture".into(),
+            action: "click".into(),
+            value: Some(value),
+        };
+        let points = action(crate::dialog::DialogValue::PreviewPoints(vec![[1.0, 2.0]]));
+        let text = action(crate::dialog::DialogValue::Text("a".into()));
+        manager.broadcast_notification(None, points.clone());
+        manager.broadcast_notification(None, text.clone());
+        drop(manager);
+        let heard: Vec<_> = heard.into_iter().map(|own| own.join().unwrap()).collect();
+        assert_eq!(heard, [vec![text.clone()], vec![points, text]]);
+    }
 }

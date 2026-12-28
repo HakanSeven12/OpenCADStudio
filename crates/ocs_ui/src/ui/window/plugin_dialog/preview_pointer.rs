@@ -384,3 +384,7 @@ impl Widget<Message, Theme, Renderer> for Preview<'_> {
         );
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "preview_pointer_tests.rs"]
+mod tests;

@@ -614,6 +614,10 @@ struct HighlightWireChunk {
     bytes: usize,
 }
 
+/// The name of the wire with all edges of a highlighted solid: this before
+/// its handle. A wire of one picked part has the bare handle.
+pub(in crate::scene) const MESH_EDGE_PREFIX: &str = "mesh-edge:";
+
 /// Highlighted lines on the GPU, by the pipeline that draws them.
 #[derive(Clone, Default)]
 struct HighlightLines {
@@ -2190,8 +2194,10 @@ impl Pipeline {
                 continue;
             }
             let solid = !self.mesh_highlight_handles.is_empty()
-                && crate::scene::Scene::handle_from_wire_name(&wire.name)
-                    .is_some_and(|handle| self.mesh_highlight_handles.contains(&handle));
+                && crate::scene::Scene::handle_from_wire_name(
+                    wire.name.strip_prefix(MESH_EDGE_PREFIX).unwrap_or(&wire.name),
+                )
+                .is_some_and(|handle| self.mesh_highlight_handles.contains(&handle));
             match (solid, wire.selected) {
                 (true, true) => selected_solids.push(wire),
                 (true, false) => hover_solids.push(wire),

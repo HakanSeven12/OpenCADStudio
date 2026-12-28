@@ -6746,7 +6746,7 @@ impl Scene {
                 continue;
             }
             for set in meshes_by_handle.get(&handle).into_iter().flatten() {
-                let name = format!("mesh-edge:{}", handle.value());
+                let name = format!("{}{}", crate::scene::pipeline::MESH_EDGE_PREFIX, handle.value());
                 let level = outline_detail.step_of(set);
                 if let Some(stub) = moved_edge_outline(
                     set,

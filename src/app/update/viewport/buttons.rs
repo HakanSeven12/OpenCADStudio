@@ -631,6 +631,7 @@ impl OpenCADStudio {
                 let task = self.begin_plugin_grip_drag(i, &candidate);
                 self.grip_edit.grip_engage_press = Some(p_full);
                 self.grip_edit.grip_held = true;
+                self.grip_edit.grip_left_start = false;
                 self.sync_dyn_fields();
                 return task;
             }
@@ -1147,6 +1148,7 @@ impl OpenCADStudio {
                 if let Some(active) = self.tabs[i].active_grip.as_mut() {
                     active.origin_world = active.last_world;
                 }
+                self.grip_edit.grip_left_start = false;
                 return Task::none();
             }
             // The press that picked the grip up, released within the drag
@@ -1159,7 +1161,8 @@ impl OpenCADStudio {
             if !engaging_click && self.grip_ctrl_one_shot(i).is_some() {
                 return self.commit_grip_ctrl_one_shot(i);
             }
-            let moved = grip.last_world != grip.origin_world;
+            let moved =
+                grip.last_world != grip.origin_world || self.grip_edit.grip_left_start;
             if engaging_click || (is_click && !moved) {
                 return Task::none();
             }

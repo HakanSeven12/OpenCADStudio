@@ -1697,8 +1697,9 @@ impl OpenCADStudio {
             (ndc.x + 1.0) * 0.5 * bounds.width,
             (1.0 - ndc.y) * 0.5 * bounds.height,
         );
-        self.grip_edit.grip_held &=
-            pointer.distance(at) <= crate::scene::pick::grip::GRIP_THRESHOLD_PX;
+        let away = pointer.distance(at);
+        self.grip_edit.grip_held &= away <= crate::scene::pick::grip::GRIP_THRESHOLD_PX;
+        self.grip_edit.grip_left_start |= away > self.snapper.osnap_radius_px;
         self.grip_edit.grip_held
     }
 
@@ -1711,6 +1712,7 @@ impl OpenCADStudio {
         self.grip_edit.grip_ctrl_cycle = None;
         self.grip_edit.grip_engage_press = Some(press);
         self.grip_edit.grip_held = true;
+        self.grip_edit.grip_left_start = false;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.tabs[i]

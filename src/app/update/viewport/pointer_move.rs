@@ -913,8 +913,8 @@ impl OpenCADStudio {
             // its discrete points: a corner can be dropped on the old midpoint
             // of its own edge, or acquired for OTRACK, while nearest/tangent-
             // style snaps can never pull the point back onto the old shape.
-            // The grip's own starting point is skipped so it does not stick
-            // where the drag began. The rest of the drawing rides along so a
+            // The grip's own starting point is one of them once the pointer has
+            // left it (#6139); before, it would stick where the drag began. The rest of the drawing rides along so a
             // crossing of the old shape with another object is an Intersection
             // (a rectangle corner dropped where an XLINE crosses its edge, #3680).
 
@@ -935,7 +935,9 @@ impl OpenCADStudio {
                 self.tabs[i].snap_result,
             );
             let reference_snap_hit = reference_hit.filter(|hit| {
-                if hit.world.distance(grip.origin_world) <= 1e-9 {
+                if !self.grip_edit.grip_left_start
+                    && hit.world.distance(grip.origin_world) <= 1e-9
+                {
                     return false;
                 }
                 // A rim on the frozen outline can offer its centre far

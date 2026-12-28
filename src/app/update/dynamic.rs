@@ -164,7 +164,12 @@ impl OpenCADStudio {
                             crate::command::DynRole::Angle,
                         ]
                     },
-                    |role| vec![role],
+                    |role| match role {
+                        crate::command::DynRole::Radius | crate::command::DynRole::Diameter => {
+                            self.grip_size_roles(i, role)
+                        }
+                        _ => vec![role],
+                    },
                 )
             };
             let current: Vec<crate::command::DynRole> = self.tabs[i]

@@ -1156,3 +1156,29 @@ fn an_own_folder_that_cannot_go_along_is_said_in_the_window_and_stays_in_use() {
         assert!(picture_of(app).is_file(), "{:?}", picture_of(app));
     }
 }
+
+/// A program that does not search for moved files finds a picture only by the
+/// path in the file.
+#[test]
+fn a_plain_save_names_a_picture_in_an_own_folder_by_its_place_beside_the_drawing() {
+    for in_the_background in [true, false] {
+        let scratch = Scratch::new("own-folder-plain");
+        let (mut app, drawing) = app_with_drawing_saved_as(&scratch, "dwg");
+        add_picture_in_own_folder(&mut app, &scratch);
+        if in_the_background {
+            let saved = save(&mut app, &drawing, SavePurpose::Manual);
+            assert!(saved.result.is_ok(), "{:?}", saved.result);
+            let _ = app.on_save_finished(saved);
+        } else {
+            app.automation_op(&serde_json::json!({"op": "save", "path": drawing}).to_string());
+        }
+
+        let written = crate::io::load_file(&drawing).unwrap();
+        let named = written.objects.values().find_map(|object| match object {
+            document::objects::ObjectType::ImageDefinition(picture) => Some(picture.file_name.clone()),
+            _ => None,
+        });
+        assert_eq!(named.as_deref(), Some("plan_GIS/photo.png"), "{in_the_background}");
+        assert!(picture_of(&app).is_file(), "the open drawing still shows it");
+    }
+}

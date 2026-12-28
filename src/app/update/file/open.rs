@@ -550,6 +550,7 @@ impl OpenCADStudio {
             let old_folder = old_path.and_then(std::path::Path::parent);
             own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &path);
         }
+        crate::io::own_folders::name_beside(&mut snapshot, &path);
         let write_path = if path_changed {
             path.clone()
         } else {

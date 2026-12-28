@@ -2139,7 +2139,6 @@ impl OpenCADStudio {
                 }
             }
             // Measured: the window closes and the prompt asks again.
-            G::PickStyle(fill) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
             G::Tab(k) => {
                 if let Some(GradingWindow::CreateGroup(w)) = top {
                     w.tab = k;
@@ -3952,7 +3951,8 @@ impl OpenCADStudio {
             (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
             (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
-            (GradingWindow::GradingProps(_), "pick_style") => m(G::PickStyle(value == "fill")),
+            // As the list's menu picks it: its face then shows Pick from Drawing.
+            (GradingWindow::GradingProps(_), "pick_style") => m(G::StyleAct(value == "fill", StyleAct::Pick)),
             (GradingWindow::GradingProps(_), "style_new" | "style_copy" | "style_edit") => m(G::StyleAct(
                 value == "fill",
                 match key {

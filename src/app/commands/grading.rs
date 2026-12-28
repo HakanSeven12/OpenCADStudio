@@ -405,7 +405,15 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
             return Some(e.common().handle);
         }
     }
-    None
+    // A drawing's own grading or infill record, by the face it holds.
+    grading::record_at(doc, p)
+}
+
+/// The cut and fill style names of a picked grading or infill: one of
+/// these tools' (its link), or a drawing's record.
+fn picked_styles(doc: &document::Document, entity: Option<&document::EntityType>) -> Option<[String; 2]> {
+    let e = entity?;
+    grading::link_of(e).map(|l| l.styles).or_else(|| grading::record_styles(doc, e.common().handle))
 }
 
 /// A drawing's pallet state before its first use: no group and no target
@@ -1754,7 +1762,7 @@ impl OpenCADStudio {
         let surface = entity.and_then(arch_entity).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").and(picked);
         // The pallet's style list: the picked grading's cut (or fill) style.
         if let Some(k) = self.dialogs.grading_dialogs.tools.style_pick.take().filter(|_| what == "cutstyle" || what == "fillstyle") {
-            if let Some(style) = entity.and_then(grading::link_of).map(|l| l.styles[usize::from(k == 2)].clone()) {
+            if let Some(style) = picked_styles(doc, entity).map(|s| s[usize::from(k == 2)].clone()).filter(|s| !s.is_empty()) {
                 self.grading_doc().styles[usize::from(k.min(2))] = Some(style);
             }
             return;
@@ -1787,13 +1795,13 @@ impl OpenCADStudio {
             // A style list's Pick from Drawing: the picked grading's cut
             // (or fill) style.
             Some(GradingWindow::InfillStyle(w)) if what == "cutstyle" => {
-                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[0])) {
+                if let Some(k) = picked_styles(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l[0])) {
                     w.style = k;
                 }
             }
             Some(GradingWindow::GradingProps(w)) if what == "cutstyle" || what == "fillstyle" => {
                 let fill = usize::from(what == "fillstyle");
-                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[fill])) {
+                if let Some(k) = picked_styles(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l[fill])) {
                     *if fill == 1 { &mut w.fill_style } else { &mut w.cut_style } = k;
                 }
             }

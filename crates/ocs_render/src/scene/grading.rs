@@ -281,6 +281,28 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
     .collect()
 }
 
+/// The cut and fill style names of a drawing's grading or infill record,
+/// from its site's references (an infill's fill style empty); `None` for
+/// another entity.
+pub fn record_styles(document: &Document, grading: Handle) -> Option<[String; 2]> {
+    let name = |h: u64| match document.objects.get(&Handle::new(h)) {
+        Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.first().cloned().unwrap_or_default(),
+        _ => String::new(),
+    };
+    document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find_map(|(h, _)| {
+        c3d::create::site_grading_styles(document, *h).into_iter().find(|w| w[0] == grading.value()).map(|w| [name(w[1]), name(w[2])])
+    })
+}
+
+/// The drawing's grading or infill record whose faces hold `p` (a face's
+/// own grading, which has no style, left out).
+pub fn record_at(document: &Document, p: [f64; 2]) -> Option<Handle> {
+    document.entities().filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING")).map(|e| e.common().handle).find(|h| {
+        record_styles(document, *h).is_some()
+            && c3d::create::grading_face_rings(document, *h).is_some_and(|rings| rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), p)).count() % 2 == 1)
+    })
+}
+
 /// The infill a reference keeps (`None` when `entity` is not one).
 pub fn infill_of(entity: &EntityType) -> Option<Infill> {
     let mut r = record(entity, INFILL)?;

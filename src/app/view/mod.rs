@@ -1378,6 +1378,9 @@ impl OpenCADStudio {
                 ]
                 .into()
             } else {
+                // Gets the first drawing's shaders ready meanwhile.
+                #[cfg(not(target_arch = "wasm32"))]
+                let page = stack![page, shader(crate::scene::pipeline::warm::WarmViewports).width(1).height(1)].into();
                 page
             }
         } else if is_paper {

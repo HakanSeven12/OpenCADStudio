@@ -4,9 +4,10 @@ use super::params::{
     MinNeighbours, NeighbourCount, NoiseDrop, NoiseHighMargin, NoiseLowMargin, NoiseRounds,
     Radius, SigmaMultiple,
 };
-use super::points::{Change, Class, GridIndex, Point};
+use super::points::{Change, Class, Point};
 use super::surface::GroundSurface;
-use super::watch::{per_point, Watch};
+use super::tree::{space, Tree};
+use super::watch::Watch;
 
 /// The share of the mean distance below which the spread counts as nothing.
 ///
@@ -64,110 +65,66 @@ impl NoiseSettings {
     }
 }
 
-/// The mean distance to the nearest neighbours of every point.
+/// What the search for the neighbours found for every point of the cloud.
+#[derive(Clone, Debug, Default)]
+pub struct Neighbourhood {
+    /// The mean distance to the nearest neighbours. A point with fewer
+    /// neighbours than asked for uses the ones it has, and a point without
+    /// any gets no distance.
+    pub means: Vec<Option<f64>>,
+    /// True for a point with too few neighbours inside the radius. The radius
+    /// is measured in three dimensions, so a point that floats far above the
+    /// ground is alone even when the ground lies straight below it.
+    pub alone: Vec<bool>,
+    /// True for a point that sits more than the given distance below the
+    /// middle of its nearest neighbours. Such a point would otherwise hold
+    /// the cloth down.
+    pub low: Vec<bool>,
+}
+
+/// Look at the neighbours of every point, with progress and Cancel (None when
+/// stopped).
 ///
-/// A point with fewer neighbours than asked for uses the ones it has. A point
-/// without any neighbour gets no distance.
-pub fn mean_neighbour_distance(
-    points: &[Point],
-    index: &GridIndex,
-    neighbours: NeighbourCount,
-    radius: Radius,
-) -> Vec<Option<f64>> {
-    mean_neighbour_distance_watched(points, index, neighbours, radius, &Watch::never())
-        .unwrap_or_default()
-}
-
-/// [`mean_neighbour_distance`], with progress and Cancel (None when stopped).
-pub fn mean_neighbour_distance_watched(
-    points: &[Point],
-    index: &GridIndex,
-    neighbours: NeighbourCount,
-    radius: Radius,
-    watch: &Watch,
-) -> Option<Vec<Option<f64>>> {
-    per_point(points.len(), watch, Scratch::default, |scratch, i| {
-        let found = scratch.nearest(points, index, i, radius, neighbours.get())?;
-        let sum: f64 = found.iter().map(|(d, _, _)| *d).sum();
-        Some(sum / found.len() as f64)
-    })
-}
-
-/// The buffers one thread keeps between the points it looks at.
-#[derive(Default)]
-struct Scratch {
-    buf: Vec<u32>,
-    found: Vec<(f64, u32, u32)>,
-}
-
-impl Scratch {
-    /// The nearest `k` neighbours of point `i` within the radius (fewer when
-    /// it has fewer), nearest first: distance, place in the search, index.
-    /// Equal distances keep the order of the search, as a stable sort of all
-    /// of them would, so the answer does not depend on the threads.
-    fn nearest(
-        &mut self,
-        points: &[Point],
-        index: &GridIndex,
-        i: usize,
-        radius: Radius,
-        k: usize,
-    ) -> Option<&[(f64, u32, u32)]> {
-        index.within_radius_into(points, i, radius, &mut self.buf);
-        self.found.clear();
-        let p = points[i];
-        for (place, &j) in self.buf.iter().enumerate() {
-            if j as usize == i {
-                continue;
-            }
-            let q = points[j as usize];
-            let de = q.e - p.e;
-            let dn = q.n - p.n;
-            let dh = q.h - p.h;
-            self.found
-                .push(((de * de + dn * dn + dh * dh).sqrt(), place as u32, j));
+/// The nearest neighbours are the nearest ones in space among the points
+/// within the radius in plan. They are found once, and answer all three
+/// questions.
+pub fn look_around(tree: &Tree, points: usize, settings: &NoiseSettings, watch: &Watch) -> Option<Neighbourhood> {
+    let (radius, most) = (settings.radius.get(), settings.neighbours.get());
+    let (enough, reach) = (settings.min_neighbours.get(), radius * radius);
+    type Buffers = (Vec<(f64, u32)>, Vec<f64>);
+    let found = tree.each(watch, Buffers::default, |(near, heights), me| {
+        tree.nearest(me, radius, most, near);
+        let at = tree.spots[me].at;
+        let close = near.iter().filter(|(_, k)| space(&tree.spots[*k as usize].at, &at) <= reach).count();
+        // Only when all of the nearest are close there may be more of them.
+        let alone = close < enough && (close < most || !tree.has_near(me, radius, enough));
+        if near.is_empty() {
+            return (None, alone, false);
         }
-        if self.found.is_empty() {
-            return None;
-        }
-        let order = |a: &(f64, u32, u32), b: &(f64, u32, u32)| {
-            a.0.partial_cmp(&b.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.1.cmp(&b.1))
-        };
-        let take = k.min(self.found.len());
-        if take < self.found.len() {
-            self.found.select_nth_unstable_by(take - 1, order);
-        }
-        let nearest = &mut self.found[..take];
-        nearest.sort_by(order);
-        Some(nearest)
+        let mean = near.iter().map(|(away, _)| *away).sum::<f64>() / near.len() as f64;
+        heights.clear();
+        heights.extend(near.iter().map(|(_, k)| tree.spots[*k as usize].at[2]));
+        heights.sort_by(f64::total_cmp);
+        let low = at[2] < heights[heights.len() / 2] - settings.drop.get();
+        (Some(mean), alone, low)
+    })?;
+    // A point without a number for a coordinate has no neighbours.
+    let mut out = Neighbourhood { means: vec![None; points], alone: vec![enough > 0; points], low: vec![false; points] };
+    for (spot, (mean, alone, low)) in tree.spots.iter().zip(found) {
+        let i = spot.i as usize;
+        (out.means[i], out.alone[i], out.low[i]) = (mean, alone, low);
     }
+    Some(out)
 }
 
 /// The points that sit much further from their neighbours than the rest.
 ///
-/// The mean distance to the nearest neighbours is worked out for every point
-/// and the points whose mean distance is more than the given number of
+/// `means` are the mean distances to the nearest neighbours, and the points whose mean distance is more than the given number of
 /// standard deviations above the average of all those distances are outliers.
 ///
 /// The search is repeated the given number of times. Each time the worst
 /// points are left out of the average and the spread, so that a few points
 /// that float far above the cloud do not hide the points that hang below it.
-pub fn statistical_outliers(
-    points: &[Point],
-    index: &GridIndex,
-    neighbours: NeighbourCount,
-    sigma: SigmaMultiple,
-    radius: Radius,
-    rounds: NoiseRounds,
-) -> Vec<bool> {
-    let means = mean_neighbour_distance(points, index, neighbours, radius);
-    outliers_of(&means, sigma, rounds)
-}
-
-/// The outliers among the mean neighbour distances `means`: the second half
-/// of [`statistical_outliers`].
 pub fn outliers_of(means: &[Option<f64>], sigma: SigmaMultiple, rounds: NoiseRounds) -> Vec<bool> {
     let mut outliers = vec![false; means.len()];
     let mut keep = vec![true; means.len()];
@@ -207,90 +164,6 @@ pub fn outliers_of(means: &[Option<f64>], sigma: SigmaMultiple, rounds: NoiseRou
         }
     }
     outliers
-}
-
-/// The points with too few neighbours inside a radius.
-///
-/// The radius is measured in three dimensions, so a point that floats far
-/// above the ground is alone even when the ground lies straight below it.
-pub fn isolated_points(
-    points: &[Point],
-    index: &GridIndex,
-    radius: Radius,
-    min_neighbours: MinNeighbours,
-) -> Vec<bool> {
-    isolated_points_watched(points, index, radius, min_neighbours, &Watch::never())
-        .unwrap_or_default()
-}
-
-/// [`isolated_points`], with progress and Cancel (None when stopped).
-pub fn isolated_points_watched(
-    points: &[Point],
-    index: &GridIndex,
-    radius: Radius,
-    min_neighbours: MinNeighbours,
-    watch: &Watch,
-) -> Option<Vec<bool>> {
-    let limit = radius.get() * radius.get();
-    per_point(points.len(), watch, Vec::new, |buf, i| {
-        index.within_radius_into(points, i, radius, buf);
-        let count = buf
-            .iter()
-            .filter(|&&j| j as usize != i)
-            .filter(|&&j| {
-                let q = points[j as usize];
-                let de = q.e - points[i].e;
-                let dn = q.n - points[i].n;
-                let dh = q.h - points[i].h;
-                de * de + dn * dn + dh * dh <= limit
-            })
-            .count();
-        count < min_neighbours.get()
-    })
-}
-
-/// The points that hang below the cloud.
-///
-/// A point that sits more than the given distance below the middle of its
-/// nearest neighbours is a low outlier. Such a point would otherwise hold the
-/// cloth down, because the cloth takes the lowest point of its neighbourhood
-/// as the ground.
-pub fn low_outliers(
-    points: &[Point],
-    index: &GridIndex,
-    neighbours: NeighbourCount,
-    radius: Radius,
-    drop: NoiseDrop,
-) -> Vec<bool> {
-    low_outliers_watched(points, index, neighbours, radius, drop, &Watch::never())
-        .unwrap_or_default()
-}
-
-/// [`low_outliers`], with progress and Cancel (None when stopped).
-pub fn low_outliers_watched(
-    points: &[Point],
-    index: &GridIndex,
-    neighbours: NeighbourCount,
-    radius: Radius,
-    drop: NoiseDrop,
-    watch: &Watch,
-) -> Option<Vec<bool>> {
-    per_point(points.len(), watch, Scratch::default, |scratch, i| {
-        let Some(found) = scratch.nearest(points, index, i, radius, neighbours.get()) else {
-            return false;
-        };
-        let mut heights: Vec<f64> = found
-            .iter()
-            .map(|(_, _, j)| points[*j as usize].h)
-            .filter(|h| h.is_finite())
-            .collect();
-        if heights.is_empty() {
-            return false;
-        }
-        heights.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        let middle = heights[heights.len() / 2];
-        points[i].h < middle - drop.get()
-    })
 }
 
 /// Give the points below the ground and the points above the cloud their

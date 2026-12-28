@@ -97,14 +97,46 @@ fn one_million_points() {
         result.changes.len()
     );
     println!("point array {:.1} MB", point_bytes as f64 / 1_048_576.0);
-    let index = super::GridIndex::build(
-        &result.cloud.points,
-        settings.index_cell,
-        result.cloud.origin,
-    );
-    println!("neighbour index {:.1} MB", index.memory_bytes() as f64 / 1_048_576.0);
     println!("ground surface {:.1} MB", result.surface.memory_bytes() as f64 / 1_048_576.0);
 
     assert!(elapsed.as_secs_f64() < 120.0, "the run took too long");
     assert!(ground > 900_000, "ground found: {ground}");
+}
+
+/// A cloud as dense as a laser scan: ground with two
+/// thousand points on each square metre, and a roof with three thousand. The search used to look at every
+/// point near every other one, which would take hours here.
+#[test]
+fn a_dense_scan() {
+    let mut rng = super::test_support::Rng::new(5);
+    let mut points = Vec::new();
+    let mut truth = Vec::new();
+    let mut add = |e: f64, n: f64, h: f64, class: Class| {
+        points.push(Point::new(500_000.0 + e, 6_900_000.0 + n, h + up_or_down(e, n)));
+        truth.push(class);
+    };
+    for _ in 0..80_000 {
+        let (e, n) = (rng.between(0.0, 6.0), rng.between(0.0, 8.0));
+        // the scanner does not see the ground under the roof
+        if !((2.0..4.0).contains(&e) && (1.5..6.5).contains(&n)) {
+            add(e, n, 0.0, Class::Ground);
+        }
+    }
+    for _ in 0..30_000 {
+        add(rng.between(2.0, 4.0), rng.between(1.5, 6.5), 4.0, Class::Building);
+    }
+    let mut settings = big_settings();
+    settings.buildings.min_size = BuildingMinSize::new(4.0);
+    let started = Instant::now();
+    let result = super::pipeline::run(points, &settings);
+    let elapsed = started.elapsed().as_secs_f64();
+    println!("{} points on 48 square metres: {elapsed:.2} s", truth.len());
+    let right = result.cloud.points.iter().zip(&truth).filter(|(point, truth)| point.class == **truth).count();
+    assert!(right as f64 > 0.999 * truth.len() as f64, "{right} of {} right", truth.len());
+    assert!(elapsed < 120.0, "the run took too long");
+}
+
+/// A few millimetres up or down, by the place.
+fn up_or_down(e: f64, n: f64) -> f64 {
+    0.004 * (e * 7919.0 + n * 104_729.0).sin()
 }

@@ -10,6 +10,8 @@ use super::params::{
 };
 use super::points::{Class, Point};
 use super::surface::GroundSurface;
+use super::tree::Tree;
+use super::watch::Watch;
 
 /// A flat cloud of points with a few odd ones in it.
 fn cloud_with_oddities() -> (Vec<Point>, Vec<Class>, Vec<bool>) {
@@ -38,67 +40,46 @@ fn cloud_with_oddities() -> (Vec<Point>, Vec<Class>, Vec<bool>) {
     (points, truth, suspect)
 }
 
+/// What the search finds around the points of the cloud.
+fn around(points: Vec<Point>) -> noise::Neighbourhood {
+    let settings = settings();
+    let cloud = super::PointCloud::new(points);
+    let tree = Tree::build(&cloud.points, cloud.origin, settings.index_cell.get());
+    noise::look_around(&tree, cloud.points.len(), &settings.noise, &Watch::never()).unwrap()
+}
+
 /// The far away point must be found by the outlier search.
 #[test]
 fn statistical_outliers_find_a_far_point() {
-    let (points, truth, _) = cloud_with_oddities();
+    // Two far points near each other: they have a neighbour, but a far one.
+    let (mut points, _, _) = cloud_with_oddities();
+    let far = points.len();
+    points.push(Point::new(EASTING + 10.0, NORTHING + 11.8, 41.0));
     let settings = settings();
-    let cloud = super::PointCloud::new(points.clone());
-    let index = super::GridIndex::build(&cloud.points, settings.index_cell, cloud.origin);
-    let outliers = noise::statistical_outliers(
-        &cloud.points,
-        &index,
-        settings.noise.neighbours,
-        settings.noise.sigma,
-        settings.noise.radius,
-        settings.noise.rounds,
-    );
-    let found = outliers
-        .iter()
-        .zip(&truth)
-        .filter(|(outlier, class)| **outlier && **class == Class::HighNoise)
-        .count();
-    assert_eq!(found, 1, "the point above the cloud must be found");
+    let outliers = noise::outliers_of(&around(points).means, settings.noise.sigma, settings.noise.rounds);
+    assert!(outliers[far] && outliers[far - 2], "the points above the cloud must be found");
+    assert!(!outliers[far / 2], "a point in the grid is no outlier");
 }
 
 /// The point that hangs below the cloud must be found.
 #[test]
 fn low_outliers_find_a_point_below_the_ground() {
     let (points, truth, _) = cloud_with_oddities();
-    let settings = settings();
-    let cloud = super::PointCloud::new(points.clone());
-    let index = super::GridIndex::build(&cloud.points, settings.index_cell, cloud.origin);
-    let low = noise::low_outliers(
-        &cloud.points,
-        &index,
-        settings.noise.neighbours,
-        settings.noise.radius,
-        settings.noise.drop,
-    );
-    let found = low
-        .iter()
-        .zip(&truth)
-        .filter(|(outlier, class)| **outlier && **class == Class::LowNoise)
-        .count();
-    assert_eq!(found, 1, "the point below the ground must be found");
+    let low = around(points).low;
+    for (low, class) in low.iter().zip(&truth) {
+        assert_eq!(*low, *class == Class::LowNoise);
+    }
 }
 
 /// A lone point has too few neighbours and is found.
 #[test]
 fn isolated_points_find_a_lone_point() {
-    let (points, _, _) = cloud_with_oddities();
-    let settings = settings();
-    let cloud = super::PointCloud::new(points.clone());
-    let index = super::GridIndex::build(&cloud.points, settings.index_cell, cloud.origin);
-    let isolated = noise::isolated_points(
-        &cloud.points,
-        &index,
-        settings.noise.radius,
-        settings.noise.min_neighbours,
-    );
-    assert!(isolated[isolated.len() - 2], "the floating point is alone");
-    assert!(isolated[isolated.len() - 1], "the point below is alone");
-    assert!(!isolated[0], "a point in the grid is not alone");
+    let (mut points, _, _) = cloud_with_oddities();
+    let far = points.len();
+    points.push(Point::new(EASTING + 40.0, NORTHING + 10.0, 0.0));
+    let alone = around(points).alone;
+    assert!(alone[far], "a point beside the cloud is alone");
+    assert!(!alone[0], "a point in the grid is not alone");
 }
 
 /// The noise below the ground and the noise above it get their classes.

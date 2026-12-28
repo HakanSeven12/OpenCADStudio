@@ -1333,8 +1333,14 @@ impl OpenCADStudio {
         let clone_started = iced::time::Instant::now();
         let mut snapshot = self.tabs[i].document_for_save();
         let old_path = self.tabs[i].current_path.clone();
-        let moves = purpose != crate::app::SavePurpose::Autosave && !destination_is_current;
         // Inside the snapshot only: the open drawing follows once it is saved.
+        // A recovery copy lies in another folder and is opened from there. One
+        // of a drawing that has no folder yet keeps its full paths.
+        let moves = if purpose == crate::app::SavePurpose::Autosave {
+            old_path.is_some()
+        } else {
+            !destination_is_current
+        };
         if moves {
             crate::io::xref::move_references(
                 &mut snapshot,

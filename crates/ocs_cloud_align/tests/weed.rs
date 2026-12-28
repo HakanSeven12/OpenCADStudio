@@ -172,6 +172,10 @@ fn odd_clouds_give_an_answer() {
     // spread as far as it gets, one a long way off
     let far = [Vec3::new(E, N, 0.0), Vec3::new(E + 0.01, N, 0.0), Vec3::new(E + 3e5, N + 3e5, 500.0)];
     assert_eq!(run(&far, |_| Rule::Edges, options).kept, [0, 2]);
+    // the same along an axis, where the cloud has no width
+    let line = [Vec3::new(E, N, 0.0), Vec3::new(E + 0.001, N, 0.0), Vec3::new(E + 4e6, N, 0.0)];
+    let fine = WeedOptions { spacing: 0.002, edges: None };
+    assert_eq!(run(&line, |_| Rule::Edges, fine).kept, [0, 2]);
 }
 
 #[test]

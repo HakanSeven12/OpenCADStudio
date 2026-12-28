@@ -210,7 +210,10 @@ impl Tiles {
         }
         let size = [0, 1].map(|k| (high[k] - low[k]).max(reach));
         let area = size[0] * size[1];
-        let side = (area * TILE / there as f64).sqrt().clamp(reach * 8.0, reach * 64.0).max((area / MOST_TILES).sqrt());
+        // a long and narrow cloud, such as one point far off along an axis, has
+        // little area for its length
+        let least = (area / MOST_TILES).sqrt().max(size[0].max(size[1]) / MOST_TILES);
+        let side = (area * TILE / there as f64).sqrt().clamp(reach * 8.0, reach * 64.0).max(least);
         let [columns, rows] = size.map(|size| (size / side) as usize + 1);
         let mut tiles = Tiles { low, side, columns, rows, starts: vec![0; columns * rows + 1], order: Vec::new() };
         if watch.stopped() {

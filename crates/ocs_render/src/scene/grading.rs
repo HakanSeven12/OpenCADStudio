@@ -1758,7 +1758,22 @@ fn group_record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], 
         .iter()
         .map(|h| Handle::new(*h))
         .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
-        .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
+        .flat_map(|h| {
+            // A grading graded inside gives its daylight ring twice (its
+            // inside face runs round it the other way): once here.
+            let mut rings: Vec<Vec<([f64; 3], f64)>> = Vec::new();
+            for ring in c3d::create::grading_face_rings(document, h).unwrap_or_default() {
+                let nodes = |r: &[([f64; 3], f64)]| {
+                    let mut n: Vec<(i64, i64)> = r[1..].iter().map(|(p, _)| ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64)).collect();
+                    n.sort_unstable();
+                    n
+                };
+                if !ring.is_empty() && !rings.iter().any(|r| nodes(r) == nodes(&ring)) {
+                    rings.push(ring);
+                }
+            }
+            rings
+        })
         .collect()
 }
 

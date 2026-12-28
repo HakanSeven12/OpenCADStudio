@@ -557,6 +557,34 @@ fn a_reordered_entity_is_found_by_the_key_the_sort_table_gave_it() {
     assert_eq!(scene.draw_depth_generation(), generation, "every step was a patch");
 }
 
+/// A block defined later with a draw order of its own is drawn in it at once,
+/// not in the order of its handles until the next REGEN (#5309).
+#[test]
+fn a_block_added_with_a_sort_table_is_drawn_in_its_order() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = |x: f64| {
+        EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x + 1.0, 0.0, 0.0)))
+    };
+    let first = scene.add_entity(line(0.0));
+    let _ = scene.draw_depth_map();
+
+    scene.define_block_raw_unbumped("ORDERED", Vector3::ZERO, vec![line(0.0), line(1.0), line(2.0)]);
+    let block = scene.session.document.block_records.get("ORDERED").unwrap().handle;
+    let members = block_authoring::members(&scene.session.document, block);
+    // The last member goes under the others.
+    let pairs = [(first, members[2]), (members[0], members[0]), (members[1], members[1])];
+    block_visibility::follow_draw_order(&mut scene.session.document, Handle::NULL, block, &pairs);
+    scene.bump_entities(&members.iter().map(|h| (*h, ChangeKind::Added)).collect::<Vec<_>>());
+
+    let depths = scene.draw_depth_map();
+    let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+    assert!(depth(members[2]) < depth(members[0]), "the sort table's order");
+    assert!(depth(members[0]) < depth(members[1]));
+}
+
 /// An entity that renders itself is held once, as a render and a source
 /// handle together, whatever order its two roles arrive in (#4429).
 #[test]

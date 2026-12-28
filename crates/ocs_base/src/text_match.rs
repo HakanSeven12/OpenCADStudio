@@ -59,6 +59,14 @@ enum Tok {
     NonAlnum,
     /// `[...]` / `[~...]`: ranges and single characters, negated.
     Class(Vec<(char, char)>, bool),
+    /// `*` at either end of the pattern: the rest of the word it touches.
+    Word,
+}
+
+/// A character `*` takes at an end of the pattern. The marks of a formatting
+/// code end the word, so replacing leaves the codes alone.
+fn in_word(c: Option<char>) -> bool {
+    c.is_some_and(|c| !c.is_whitespace() && !matches!(c, '\\' | '{' | '}'))
 }
 
 fn tokens(pattern: &str, wildcards: bool) -> Vec<Tok> {
@@ -104,6 +112,12 @@ fn tokens(pattern: &str, wildcards: bool) -> Vec<Tok> {
             other => Tok::Lit(other),
         });
     }
+    if let Some(Tok::Run) = out.first() {
+        out[0] = Tok::Word;
+    }
+    if let Some(last @ Tok::Run) = out.last_mut() {
+        *last = Tok::Word;
+    }
     out
 }
 
@@ -122,7 +136,7 @@ fn token_matches(t: &Tok, c: char, o: &MatchOptions) -> bool {
             });
             hit != *negate
         }
-        Tok::Run => true,
+        Tok::Run | Tok::Word => true,
     }
 }
 
@@ -133,6 +147,14 @@ fn match_at(chars: &[Option<char>], i: usize, p: &[Tok], o: &MatchOptions) -> Op
     };
     if let Tok::Run = first {
         return (i..=chars.len()).find_map(|j| match_at(chars, j, rest, o));
+    }
+    if let Tok::Word = first {
+        let len = chars[i..].iter().take_while(|c| in_word(**c)).count();
+        return if rest.is_empty() {
+            Some(i + len)
+        } else {
+            (i..=i + len).find_map(|j| match_at(chars, j, rest, o))
+        };
     }
     let c = chars.get(i).copied().flatten()?;
     if token_matches(first, c, o) {
@@ -223,5 +245,35 @@ mod tests {
         assert_eq!(n("beta Alphabet", "[a-b]eta", wild), 1);
         let whole = MatchOptions { whole_words: true, ..plain };
         assert_eq!(n("beta Alphabet alpha", "alpha", whole), 1);
+    }
+
+    /// What each match of a wildcard search covers.
+    fn found<'a>(text: &'a str, pattern: &str) -> Vec<&'a str> {
+        let o = MatchOptions { wildcards: true, ..Default::default() };
+        str_ranges(text, pattern, &o).into_iter().map(|(s, e)| &text[s..e]).collect()
+    }
+
+    #[test]
+    fn a_star_at_an_end_takes_the_rest_of_the_word() {
+        assert_eq!(found("old doors open", "door*"), ["doors"]);
+        assert_eq!(found("old trapdoor open", "*door"), ["trapdoor"]);
+        assert_eq!(found("old trapdoors open", "*door*"), ["trapdoors"]);
+        assert_eq!(found("INV-1.2 / INV", "inv*"), ["INV-1.2", "INV"]);
+        assert_eq!(found("old doors", "*"), ["old", "doors"]);
+        // Between two parts it takes whatever lies there.
+        assert_eq!(found("door 12 open", "door*open"), ["door 12 open"]);
+        // The codes of a formatted text stay out of it.
+        assert_eq!(found("{\\C1;doors\\Pnext}", "door*"), ["doors"]);
+    }
+
+    #[test]
+    fn every_wildcard_finds_what_the_help_says() {
+        assert_eq!(found("D1 D22 DX", "d?"), ["D1", "D2", "DX"]);
+        assert_eq!(found("D1 D22 DX", "d#"), ["D1", "D2"]);
+        assert_eq!(found("D1 D22 DX", "d@"), ["DX"]);
+        assert_eq!(found("D-1 D1", "d.1"), ["D-1"]);
+        assert_eq!(found("D1 D2 D3", "d[12]"), ["D1", "D2"]);
+        assert_eq!(found("D1 D2 D3", "d[~12]"), ["D3"]);
+        assert_eq!(found("2*3 213", "2`*3"), ["2*3"]);
     }
 }

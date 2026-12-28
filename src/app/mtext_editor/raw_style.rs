@@ -371,6 +371,32 @@ impl MTextEditorState {
         self.font.clone()
     }
 
+    /// What the Color field shows: the colour the selected characters share,
+    /// else the whole text's.
+    pub(in crate::app) fn color_field(&self) -> document::types::Color {
+        use document::entities::mtext_format::MTextColor;
+        use document::types::Color;
+        let whole = self.whole_text_color();
+        let color = |cell: &Cell| {
+            let (Cell::Char(_, p) | Cell::Stack { props: p, .. }) = cell else {
+                return None;
+            };
+            Some(match (p.color_rgb, p.color) {
+                (Some((r, g, b)), _) => Color::Rgb { r, g, b },
+                (_, Some(MTextColor::ByBlock)) => Color::ByBlock,
+                (_, Some(MTextColor::Index(n))) => Color::from_index(n as i16),
+                (_, Some(MTextColor::ByLayer)) => Color::ByLayer,
+                _ => whole,
+            })
+        };
+        let cells = doc_to_cells(&self.doc);
+        let mut colors = cells.get(self.selected_range()).unwrap_or(&[]).iter().filter_map(color);
+        match colors.next() {
+            Some(first) if colors.all(|c| c == first) => first,
+            _ => whole,
+        }
+    }
+
     /// What the Height field shows: the height of the selected characters
     /// when they share one, else of the text typed at the caret (an inline
     /// `\H` group it sits in sets it), else the object's height. A height

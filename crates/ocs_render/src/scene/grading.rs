@@ -2700,7 +2700,8 @@ fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) ->
 /// daylight side takes the points across from the footprint's instead (see
 /// [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
-// rounding past halves is not measured.
+// rounding past halves is not measured, nor is why a turn the angle goes
+// into whole gives a piece more at 30 and 60 degrees and not at 90.
 fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
@@ -2762,7 +2763,7 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
                     None => pieces(length),
                 }
             }
-            (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
+            (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).clamp(1.0, MAX_PIECES),
             (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
             _ => 1.0,
         } as usize;
@@ -3360,6 +3361,14 @@ mod ring_tests {
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
             assert_eq!([points[29].x, points[29].y, points[29].z], to);
         }
+    }
+
+    /// A group's angle comes from the file: one next to nothing stays within
+    /// bounds.
+    #[test]
+    fn an_angle_next_to_nothing_cuts_no_endless_arc() {
+        let ring = [([2.0, 0.0, 0.0], 1.0), ([-2.0, 0.0, 0.0], 0.0), ([0.0, 0.0, 0.0], 0.0)];
+        assert!(ring_points_by(&ring, &[&ring], 0.0, 1e-300, None).len() <= MAX_PIECES as usize + 3);
     }
 
     /// Straight sides in even pieces, as many whole spacings as they hold;

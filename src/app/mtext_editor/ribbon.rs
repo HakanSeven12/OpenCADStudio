@@ -144,7 +144,7 @@ impl OpenCADStudio {
             style: ed.style.clone(),
             height: ed.span_field("height", &ed.height_field()).to_string(),
             font,
-            color: ed.whole_text_color(),
+            color: ed.color_field(),
             color_open: ed.color_picker_open,
             layer: self.text_layer(i).unwrap_or_default(),
             layers: doc.layers.iter().map(|layer| layer.name.clone()).collect(),

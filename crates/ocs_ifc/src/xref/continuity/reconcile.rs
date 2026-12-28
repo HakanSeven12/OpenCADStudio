@@ -19,7 +19,7 @@ pub struct StagedLines {
     pub report: FeatureCorrespondenceReport,
 }
 
-pub(super) fn policy() -> ComparisonPolicy {
+pub fn policy() -> ComparisonPolicy {
     let mut policy = ComparisonPolicy::unchanged_visible_v1();
     let sem = |revision: &str| RevisionedId {
         identity: PersistentId {
@@ -211,7 +211,7 @@ fn line_comparison_view(view: &ComparisonView) -> Cow<'_, ComparisonView> {
     Cow::Owned(scoped)
 }
 
-pub(super) fn visibility_bias_baseline(
+pub fn visibility_bias_baseline(
     previous: &ComparisonView,
     current: &ComparisonView,
 ) -> Option<ComparisonView> {
@@ -298,7 +298,7 @@ fn unchanged_partial_matches(
 pub struct StagedReload {
     pub reuse_refusal: Option<String>,
     pub packet: SavedIfcXrefSnapshotV1,
-    pub cad: ocs_ifc::CadPlan,
+    pub cad: crate::CadPlan,
     pub report: FeatureCorrespondenceReport,
 }
 
@@ -306,7 +306,7 @@ pub struct StagedReload {
 /// to raw projection segments or a caller-supplied approximate geometry list.
 pub fn stage_reload(
     previous: &SavedIfcXrefSnapshotV1,
-    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    slice: &crate::comparison::ProjectedCadSlice,
     digest: &str,
     occupied: &BTreeSet<u64>,
 ) -> Result<StagedReload, String> {
@@ -322,18 +322,18 @@ pub fn stage_reload(
 }
 
 fn bind_cad(
-    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    slice: &crate::comparison::ProjectedCadSlice,
     packet: &SavedIfcXrefSnapshotV1,
     reverse: &BTreeSet<usize>,
-) -> Result<ocs_ifc::CadPlan, String> {
+) -> Result<crate::CadPlan, String> {
     bind_lines(slice.cad.clone(), packet, reverse)
 }
 
-pub(super) fn bind_lines(
-    mut cad: ocs_ifc::CadPlan,
+pub fn bind_lines(
+    mut cad: crate::CadPlan,
     packet: &SavedIfcXrefSnapshotV1,
     reverse: &BTreeSet<usize>,
-) -> Result<ocs_ifc::CadPlan, String> {
+) -> Result<crate::CadPlan, String> {
     if cad.entities.len() != packet.source_handles.len() {
         return Err("Saved IFC line count differs from CAD".into());
     }
@@ -349,7 +349,7 @@ pub(super) fn bind_lines(
         let mut data = line
             .common
             .extended_data
-            .get_record(ocs_ifc::source::APPLICATION)
+            .get_record(crate::source::APPLICATION)
             .ok_or("IFC materialization source is missing")?
             .clone();
         if data.values.iter().any(
@@ -376,7 +376,7 @@ pub(super) fn bind_lines(
 #[derive(Clone, Debug)]
 pub struct StagedInitial {
     pub packet: SavedIfcXrefSnapshotV1,
-    pub cad: ocs_ifc::CadPlan,
+    pub cad: crate::CadPlan,
 }
 
 /// A new view has no historical correspondence to certify. Preserve its
@@ -414,7 +414,7 @@ pub fn initial_packet(
 }
 
 pub fn stage_initial(
-    slice: &ocs_ifc::comparison::ProjectedCadSlice,
+    slice: &crate::comparison::ProjectedCadSlice,
     digest: &str,
     token: &str,
     occupied: &BTreeSet<u64>,

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bim_drawing::{compare::*, input::*, output::*};
 use document::Handle;
-#[path = "wire/lines.rs"]
 mod lines;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -504,7 +503,7 @@ fn features(v: &Value) -> Result<FeatureEvidenceSet, String> {
     })
 }
 
-pub(super) fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
+pub fn validate(p: &SavedIfcXrefSnapshotV1) -> Result<(), String> {
     if ![1, 2, 3, 4].contains(&p.schema)
         || (p.schema == 1 && p.features.is_some())
         || (p.schema < 3 && p.diagnostics.is_some())

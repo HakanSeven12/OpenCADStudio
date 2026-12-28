@@ -13,7 +13,7 @@ This page is the plan. [`RULES.md`](RULES.md) is the rule that holds today; CI e
 | `ocs_text` | 0 | fonts and TEXT/MTEXT layout as a library, on `ocs_files` and the document alone; `ocs_model` re-exports it as `text` and its layout modules under `entities` |
 | `ocs_geom`, `ocs_solid`, `ocs_constraints` | 0 | as today |
 | `ocs_model` | 1 | `entities`, `display`, `parametric`, `filter`, `calc`, `catalog`, `media`: the drawing model and its behaviour, what it draws as and the libraries and files it reads, with no GUI or GPU types |
-| `ocs_ifc` | 2 | `ifc_plan`: the IFC plan adapter, on open-bim-drawing and the document alone; headless, so `cargo test -p ocs_ifc` needs no windowing, GPU or solid modelling |
+| `ocs_ifc` | 2 | `ifc_plan`: the IFC plan adapter and the document side of IFC references (`xref`), on open-bim-drawing and the document alone; headless, so `cargo test -p ocs_ifc` needs no windowing, GPU or solid modelling |
 | `ocs_io` | 2 | file formats; depends on the model, not on rendering |
 | `ocs_session` | 2 | one open drawing being edited: the document, selection, undo, visibility and isolation, and the document operations (copy and paste, block definitions) that `Scene` and `app` hold today |
 | `ocs_render` | 2 | tessellation, the render caches and the GPU pipeline; reads a session, never edits it |

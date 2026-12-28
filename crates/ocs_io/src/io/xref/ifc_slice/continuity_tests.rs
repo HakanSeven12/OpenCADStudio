@@ -2,7 +2,10 @@ use super::continuity::storage;
 use super::*;
 use crate::io::xref as host;
 use document::{
-    objects::{AssocDimensionAssociation, AssocDimensionReference, AssociativeObject},
+    objects::{
+        AssocDimensionAssociation, AssocDimensionReference, AssociativeData, AssociativeObject,
+        ObjectType,
+    },
     Format,
 };
 

@@ -29,14 +29,14 @@ impl ReloadGuard {
         Self::capture_with_snapshot(doc, key).map(|(guard, _)| guard)
     }
 
-    pub(super) fn capture_with_snapshot(
+    pub fn capture_with_snapshot(
         doc: &Document,
         key: Handle,
     ) -> Result<(Self, Option<SavedIfcXrefSnapshotV1>), String> {
         Self::capture_with_preview(doc, key, None)
     }
 
-    pub(super) fn capture_with_preview(
+    pub fn capture_with_preview(
         doc: &Document,
         key: Handle,
         preview: Option<storage::InstalledSnapshot>,
@@ -157,7 +157,7 @@ pub fn stage_reload<T>(
     stage_materialization(doc, key, expected, packet, false, replace).map(|(doc,value,_)|(doc,value))
 }
 
-pub(super) fn stage_materialization<T>(
+pub fn stage_materialization<T>(
     doc: &Document,
     key: Handle,
     expected: &ReloadGuard,

@@ -1,4 +1,6 @@
 use super::*;
+use document::xdata::XDataValue;
+use ocs_ifc::xref::VIEW_APP;
 
 fn fixture_cases() -> Vec<(&'static str, Vec<u8>)> {
     let walls = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE).unwrap();

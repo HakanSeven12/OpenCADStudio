@@ -151,7 +151,7 @@ The IFC **Preview** thumbnail is not implemented here.
 ## Focused qualification
 
 See [executed qualification and remaining gates](verification/ifc-xref-continuity.md).
-Useful focused commands are:
+Useful focused commands, from the smallest build to the largest:
 
 ```text
 cargo test -p ocs_ifc --locked
@@ -160,6 +160,19 @@ cargo test -p ocs_io --locked compatibility_tests
 cargo test -p OpenCADStudio --lib ifc_ --locked --timings
 cargo test -p ocs_ui --lib ifc_xref_ --locked --timings
 ```
+
+- **`ocs_ifc` is an isolated build.** `ocs_ifc::xref` holds the document side of
+  a reference: the saved view, the line recipes, the snapshots kept in the
+  drawing, the staging of a reload and its commit. Its tests save, reopen and
+  stage reloads through the real code and build no renderer, solid modeller or
+  window toolkit.
+- **`ocs_io` adds the XREF engine**: finding files, merging a read into the
+  drawing, relinking dimensions and the reload cache
+  (`io::xref::ifc_slice`, which re-exports the document side).
+- **The `OpenCADStudio` and `ocs_ui` commands are filters**, not isolated
+  builds: they compile the whole application or UI and run only the matching
+  tests. Undo and redo live in the application (`src/app/history.rs`), so the
+  first of the two is the place that tests a reload together with them.
 
 The compatibility tests use a frozen export of unchanged OCS main `e766db75`
 (section blob `52de5264d356fe263ee2567141f8163c55999675`), including moved/opening

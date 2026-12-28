@@ -4,18 +4,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bim_drawing::input::ProjectionProfile;
 use document::{
-    tables::{AppId, Layer},
+    tables::Layer,
     types::{LineWeight, Vector3},
     xdata::XDataValue,
     Document, EntityType, Handle,
 };
-use ocs_ifc::{self as ifc_plan, PlanModel};
+use super::{register_app, LINE_KEY_PREFIX};
+use crate::{self as ifc_plan, PlanModel};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
-const LINE_KEY_PREFIX: &str = "xref-key=";
 
 #[derive(Clone, Debug)]
 pub struct LegacyRecipe {
@@ -25,13 +25,6 @@ pub struct LegacyRecipe {
     pub absolute_cut: f64,
     pub depth: f64,
     pub profile: ProjectionProfile,
-}
-fn register_app(doc: &mut Document, name: &str) {
-    if doc.app_ids.get(name).is_none() {
-        let mut app = AppId::new(name);
-        app.handle = doc.allocate_handle();
-        let _ = doc.app_ids.add(app);
-    }
 }
 type Endpoints = [[i64; 3]; 2];
 

@@ -1,21 +1,11 @@
-//! Compile the actual document-only host storage source without ocs_io's UI/solid
-//! dependency graph. Full host reload/history tests remain separate gates.
-
-// Mirror ifc_slice::continuity so the production visibility boundaries also
-// apply when these modules are compiled in this standalone test crate.
-#[path = "../../ocs_io/src/io/xref/ifc_slice/continuity"]
-mod continuity {
-    use super::legacy;
-    pub(super) mod anchors;
-    pub(super) mod bootstrap;
-    pub(super) mod reconcile;
-    pub(super) mod storage;
-    pub(super) mod transaction;
-    pub(super) mod wire;
-}
+//! The saved snapshots and the staging of IFC references on the document alone.
+//! Host reload and history tests are in ocs_io and the application.
 
 use bim_drawing::{compare::*, input::*, output::*};
-use continuity::{anchors, bootstrap, reconcile, storage, transaction, wire};
+use ocs_ifc::xref::{
+    continuity::{anchors, bootstrap, reconcile, staging, storage, transaction, wire},
+    ensure_app, legacy, reload_policy, view_requests, View,
+};
 use document::{objects::ObjectType, tables::BlockRecord, Document, Format, Handle};
 use std::collections::BTreeSet;
 
@@ -650,9 +640,6 @@ fn equal_block_handles_in_other_documents_cannot_share_reload_guards() {
     assert_eq!(second, before);
 }
 
-#[path = "../../ocs_io/src/io/xref/ifc_slice/legacy.rs"]
-mod legacy;
-
 #[test]
 fn extracted_legacy_generation_keeps_original_geometry_xdata_and_source_handles() {
     let bytes = include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc");
@@ -836,23 +823,20 @@ fn bootstrap_never_promotes_local_fallback_handles_or_recovers_absent_old_keys_b
         .all(|h| h.value() < 1 << 52));
 }
 
-#[path = "../../ocs_io/src/io/xref/ifc_slice/view.rs"]
-mod view;
-
 #[test]
 fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_token() {
     let model = ocs_ifc::load_model(include_bytes!(
         "../../../tests/fixtures/ifc-xref/two-walls.ifc"
     ))
     .unwrap();
-    let original = view::View::new(&model, 0, 1.2, 1.5).unwrap();
+    let original = View::new(&model, 0, 1.2, 1.5).unwrap();
     assert_eq!(
         original.elevation(&model).unwrap(),
         v2_recipe(&model).absolute_cut
     );
     let mut insert = document::entities::Insert::new("IFC", document::types::Vector3::ZERO);
     original.set_on_insert(&mut insert);
-    assert_eq!(view::View::from_insert(&insert), Some(original.clone()));
+    assert_eq!(View::from_insert(&insert), Some(original.clone()));
     let old_record = insert
         .common
         .extended_data
@@ -874,27 +858,27 @@ fn tracked_view_tags_keep_generation_separate_from_storage_and_require_a_valid_t
             record.values[0],
             document::xdata::XDataValue::String("tracked-v1".into())
         );
-        assert_eq!(view::View::from_insert(&insert), Some(tracked));
+        assert_eq!(View::from_insert(&insert), Some(tracked));
         let mut damaged = record.clone();
         damaged.values.pop();
         insert.common.extended_data.upsert_record(damaged);
-        assert!(view::View::from_insert(&insert).is_none());
+        assert!(View::from_insert(&insert).is_none());
         let mut damaged = record.clone();
         damaged.values[6] = document::xdata::XDataValue::String("bad/token".into());
         insert.common.extended_data.upsert_record(damaged);
-        assert!(view::View::from_insert(&insert).is_none());
+        assert!(View::from_insert(&insert).is_none());
         let mut damaged = record.clone();
         damaged.values[5] =
             document::xdata::XDataValue::String("bim-drawing.downward-plan/999".into());
         insert.common.extended_data.upsert_record(damaged);
-        assert!(view::View::from_insert(&insert).is_none());
+        assert!(View::from_insert(&insert).is_none());
     }
     assert!(original
         .tracked(ProjectionProfile::OcsLegacyV1, "scope-A")
         .is_err());
     assert!(original.tracked(ProjectionProfile::Current, "").is_err());
     insert.common.extended_data.upsert_record(old_record);
-    assert_eq!(view::View::from_insert(&insert), Some(original));
+    assert_eq!(View::from_insert(&insert), Some(original));
 }
 
 #[test]
@@ -1109,9 +1093,6 @@ fn usable_preparation_warning_retires_old_keys_without_forging_a_qualified_basel
         .contains(&previous.source_handles[0].value()));
 }
 
-#[path = "../../ocs_io/src/io/xref/ifc_slice/reload_policy.rs"]
-mod reload_policy;
-
 #[test]
 fn reload_choice_is_logical_reference_scoped_and_survives_dwg_dxf() {
     use reload_policy::{choice, set_choice, Choice};
@@ -1273,7 +1254,7 @@ fn v4_view_reader_preserves_actual_saved_v3_tag_until_successful_generation() {
         "../../../tests/fixtures/ifc-xref/two-walls.ifc"
     ))
     .unwrap();
-    let current = view::View::new(&model, 0, 1.2, 1.5)
+    let current = View::new(&model, 0, 1.2, 1.5)
         .unwrap()
         .tracked(ProjectionProfile::Current, "scope-A")
         .unwrap();
@@ -1291,7 +1272,7 @@ fn v4_view_reader_preserves_actual_saved_v3_tag_until_successful_generation() {
     );
     data.values[5] = document::xdata::XDataValue::String("bim-drawing.downward-plan/3".into());
     insert.common.extended_data.upsert_record(data.clone());
-    let saved = view::View::from_insert(&insert).unwrap();
+    let saved = View::from_insert(&insert).unwrap();
     assert_eq!(saved.profile, ProjectionProfile::Current);
     assert_eq!(saved.accepted_generation, Some(3));
     saved.set_on_insert(&mut insert);
@@ -1299,4 +1280,67 @@ fn v4_view_reader_preserves_actual_saved_v3_tag_until_successful_generation() {
         insert.common.extended_data.get_record("OPENAEC_IFC_XREF"),
         Some(&data)
     );
+}
+
+#[test]
+fn a_reference_saved_and_opened_again_stages_its_reload_on_the_document_alone() {
+    let bytes = include_bytes!("../../../tests/fixtures/ifc-xref/two-walls.ifc").as_slice();
+    let path = std::path::Path::new("house.ifc");
+    let model = ocs_ifc::load_model(bytes).unwrap();
+    let view = View::new(&model, 0, 1.2, 1.5)
+        .unwrap()
+        .tracked(ProjectionProfile::Current, "scope-A")
+        .unwrap();
+    let (_, first) = staging::initial(&model, path, &view).unwrap();
+    let (mut doc, block, _) = host();
+    let guard = transaction::ReloadGuard::capture(&doc, block).unwrap();
+    transaction::commit_reload(&mut doc, block, &guard, &first.packet, |doc| {
+        ensure_app(doc);
+        for entity in doc.entities_mut() {
+            if let document::EntityType::Insert(insert) = entity {
+                if insert.block_name == "IFC-A" {
+                    first.view.set_on_insert(insert);
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let moved = std::str::from_utf8(bytes)
+        .unwrap()
+        .replace("(6.,0.,0.)", "(7.,0.,0.)");
+    let input = bootstrap::FrozenIfcReloadInput::prepare(
+        std::sync::Arc::new(moved.into_bytes()),
+        "house.ifc",
+    )
+    .unwrap();
+    for format in [&document::Dwg as &dyn Format, &document::Dxf as &dyn Format] {
+        let (saved, loss) = format.write(&doc).unwrap();
+        assert!(loss.is_empty());
+        let (mut fresh, _) = format.read(&saved).unwrap();
+        let block = fresh.block_records.get("IFC-A").unwrap().handle;
+        let view = view_requests(&fresh).remove(&block).unwrap().unwrap();
+        assert_eq!(view, first.view);
+        let (source, next) = staging::prepare(&input, path, &view, &fresh, block).unwrap();
+        assert_eq!(
+            source.document.entities().count(),
+            next.packet.view.lines.len()
+        );
+        assert_ne!(next.packet.source_digest, first.packet.source_digest);
+        assert_eq!(
+            next.packet.source_handles.iter().collect::<BTreeSet<_>>(),
+            first.packet.source_handles.iter().collect::<BTreeSet<_>>()
+        );
+        let guard = next.guard.as_ref().unwrap();
+        transaction::commit_reload(&mut fresh, block, guard, &next.packet, |_| Ok(())).unwrap();
+        assert_eq!(
+            storage::read_snapshot(&fresh, block).unwrap().unwrap().source_digest,
+            next.packet.source_digest
+        );
+        // The guard describes the state before this reload: it is used once.
+        assert!(
+            transaction::commit_reload(&mut fresh, block, guard, &next.packet, |_| Ok(())).is_err()
+        );
+    }
 }

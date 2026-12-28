@@ -3,7 +3,7 @@ name = "ocs_ifc"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Open CAD Studio's IFC plan adapter: loads an IFC model through open-bim-drawing and turns a storey cut into drawing lines with their IFC source XDATA. Headless: no windowing, GPU or solid modelling."
+description = "Open CAD Studio's IFC plan adapter: loads an IFC model through open-bim-drawing and turns a storey cut into drawing lines with their IFC source XDATA, and keeps, stages and commits IFC references on the document. Headless: no windowing, GPU or solid modelling."
 publish = false
 
 [features]
@@ -18,6 +18,9 @@ bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.gi
 bim-drawing-ifc = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189" }
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "a7f68496abdb4647c6ee69c24e3f107d1191b6ff", features = ["serde", "mline-pilot", "toolsets"] }
 log = "0.4"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.11"
 
 [target.'cfg(any(windows, target_arch = "wasm32"))'.dependencies]
@@ -29,10 +32,5 @@ getrandom = "0.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bim-drawing = { git = "https://github.com/OpenAEC-Foundation/open-bim-drawing.git", rev = "841851f55eeaba3d8bb0aa11f55c00ba58e85189", features = ["worker"] }
-serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 getrandom = { version = "0.4", features = ["wasm_js"] }
-
-[dev-dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"

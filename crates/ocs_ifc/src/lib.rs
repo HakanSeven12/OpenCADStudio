@@ -13,6 +13,7 @@ mod shared_projection;
 pub mod source;
 
 pub mod layers;
+pub mod xref;
 pub use bim_drawing_ifc::IfcLoadCancellation;
 use std::collections::BTreeMap;
 

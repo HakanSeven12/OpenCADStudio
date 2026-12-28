@@ -201,6 +201,42 @@ pub(super) fn scaled(text: &str, factor: f64) -> String {
     numbers.map_or_else(|| text.to_string(), |n| n.join(", "))
 }
 
+/// The most bytes of a string of XDATA.
+const STRING: usize = 255;
+
+/// The strings that keep `value` under `key`: `KEY=…`, and `KEY+=…` for each
+/// that goes on with it.
+fn strings(key: &str, value: &str) -> Vec<String> {
+    // a DWG from before 2007 writes a letter it has no code for as \U+03A9, and
+    // a backslash too
+    let bytes = |c: char| if c.is_ascii() && c != '\\' { 1 } else { 7 * c.len_utf16() };
+    let mut all = Vec::new();
+    let mut now = format!("{key}=");
+    let mut left = STRING - now.len();
+    for c in value.chars() {
+        if bytes(c) > left {
+            all.push(std::mem::replace(&mut now, format!("{key}+=")));
+            left = STRING - now.len();
+        }
+        now.push(c);
+        left -= bytes(c);
+    }
+    all.push(now);
+    all
+}
+
+/// What [`strings`] made, by its keys.
+fn joined<'a>(strings: impl Iterator<Item = &'a str>) -> Vec<(&'a str, String)> {
+    let mut all: Vec<(&str, String)> = Vec::new();
+    for (key, value) in strings.filter_map(|s| s.split_once('=')) {
+        match (key.strip_suffix('+'), all.last_mut()) {
+            (Some(key), Some((before, whole))) if key == *before => whole.push_str(value),
+            _ => all.push((key, value.to_string())),
+        }
+    }
+    all
+}
+
 impl Typed {
     pub fn get(&self, field: Field) -> &str {
         &self.fields[field as usize]
@@ -379,21 +415,13 @@ impl Typed {
             format!("SWAP={}", on(self.swap)),
             format!("MM={}", on(self.millimetres)),
         ];
-        lines.extend(Field::ALL.iter().map(|f| format!("{}={}", f.key(), self.get(*f))));
-        // a line for each, as a string holds no more than 255 bytes
+        lines.extend(Field::ALL.iter().flat_map(|f| strings(f.key(), self.get(*f))));
         if let Some(only) = &self.classes {
             lines.push("ONLY=".to_string());
             lines.extend(only.iter().map(|c| format!("CLASS={c}")));
         }
-        lines.extend(self.names.iter().map(|(c, name)| format!("NAME{c}={name}")));
-        // a string of XDATA holds 255 bytes
-        let fits = |mut s: String| {
-            while s.len() > 255 {
-                s.pop();
-            }
-            XDataValue::String(s)
-        };
-        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some([cloud, surface].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(fits)).collect()));
+        lines.extend(self.names.iter().flat_map(|(c, name)| strings(&format!("NAME{c}"), name)));
+        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some([cloud, surface].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(XDataValue::String)).collect()));
     }
 
     /// The settings a cloud keeps, and the handle of the surface.
@@ -406,7 +434,8 @@ impl Typed {
             _ => None,
         });
         let mut typed = Typed::default();
-        for (key, value) in lines.filter_map(|l| l.split_once('=')) {
+        for (key, value) in joined(lines) {
+            let value = value.as_str();
             match key {
                 "WAY" => typed.way = WAYS.iter().find(|(_, k)| *k == value).map_or(typed.way, |(way, _)| *way),
                 "FACING" => typed.facing = value == "1",

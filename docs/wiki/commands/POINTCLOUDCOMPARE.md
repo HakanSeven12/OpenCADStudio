@@ -87,7 +87,7 @@ A point is outside when the place of the surface nearest to it is on its rim, or
 
 ## Notes
 - The cloud is measured where it is placed, at its scale.
-- When the cloud or the surface is changed afterwards, the window and the report say that the comparison is out of date. So they do when classes were chosen and the points got other classes. A cloud that was moved shows its own colours again.
+- When the cloud or the surface is changed afterwards, or the file of the cloud is replaced, the window and the report say that the comparison is out of date. So they do when classes were chosen and the points got other classes. A cloud that was moved shows its own colours again.
 - The report says how many points the file has and how many of them were read. A very large file may be read thinned out, and then the window and the report say so with both numbers.
 - The settings and the handles of the cloud and the surface are kept on the cloud, and nothing else. The colours are not saved, and nothing is worked out while a drawing opens. After the drawing is opened again, run the command and press **Compare**: the settings are on the cloud.
 - The colours belong to the file of the cloud and its place. Another open drawing with the same cloud at the same place shows them too.

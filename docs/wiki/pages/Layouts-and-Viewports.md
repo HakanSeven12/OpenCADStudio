@@ -41,6 +41,7 @@ Other viewport tools:
 | `ALIGNSPACE` | Pans, zooms and rotates a viewport so model points line up with points on the sheet. |
 | `VPSYNC` / `SYNCPVIEWPORTS` | Lines up the views of several viewports with a master viewport. |
 | `VPAREAS` | In the Model tab, outlines the area of each layout viewport with its layout name and scale. Double-click an outline to open its layout. |
+| [`VIEWDETAIL`](VIEWDETAIL-Command) | Circles part of a viewport or of the model and places it enlarged in a round viewport. |
 | [`VIEWTITLE`](VIEWTITLE-Command) | Places a title under a viewport with its name and scale. Both follow the viewport. |
 | [`SCALEBAR`](SCALEBAR-Command) | Places a scale bar for a viewport. It is drawn again when the scale of the viewport changes. |
 | **Ctrl+R** | Moves to the next viewport. |

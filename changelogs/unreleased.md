@@ -13,6 +13,10 @@
 - **Find normals only** in the same window gives normals to a cloud whose file has none, so that `POINTCLOUDSTYLIZE` › Normals works for it. **Pick scanner…** says where the scanner stood, and the normals look towards it (#6117).
 - `POINTCLOUDCLASSIFY` takes seconds instead of minutes on a dense scan: its time grows with the number of points, not with how close they are (#6115, #6118).
 
+## Layouts
+
+- `VIEWDETAIL` also takes a detail of a **viewport** or of the **model**, so of 2D drawings too: pick the center and the radius, type the scale, and click where it goes. The detail is a round viewport with a title. Its circle and letter stay right when the scale of a viewport changes.
+
 ## Property sets
 
 - **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).

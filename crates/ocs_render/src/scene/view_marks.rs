@@ -1,7 +1,8 @@
-//! Keeps the titles and the scale bars of layout viewports
+//! Keeps the titles, the scale bars and the detail circles of layout viewports
 //! (`entities::view_mark`) in step with the viewports they belong to.
 
 use document::{EntityType, Handle};
+use glam::DVec2;
 use rustc_hash::FxHashSet;
 
 use super::viewport_areas::scale_text;
@@ -102,7 +103,8 @@ impl Scene {
             let EntityType::Insert(insert) = entity else {
                 continue;
             };
-            if let Some(mark) = Mark::of(insert).filter(|mark| viewports.contains(&mark.viewport)) {
+            if let Some(mark) = Mark::of(insert).filter(|mark| mark.follows(|one| viewports.contains(one)))
+            {
                 found.push((insert.common.handle, mark));
             }
         }
@@ -226,6 +228,85 @@ impl Scene {
         Some((viewport, ChangeKind::Modified))
     }
 
+    /// The circle round the part of the model that `detail` shows enlarged: its
+    /// centre and radius on the sheet, where it lies on the viewport `parent`,
+    /// or in the model without one. `None` where the two views do not look the
+    /// same way, or the detail is not on the parent's sheet.
+    pub fn detail_circle(&self, detail: Handle, parent: Option<Handle>) -> Option<(DVec2, f64)> {
+        let document = &self.session.document;
+        let Some(EntityType::Viewport(vp)) = document.get_entity(detail) else {
+            return None;
+        };
+        let radius = vp.width.min(vp.height) / 2.0;
+        let shown = self.viewport_frame(detail)?;
+        let centre = shown.paper_to_model(shown.paper_center.extend(0.0));
+        let radius = radius / shown.scale;
+        let (centre, radius) = match parent {
+            Some(parent) => {
+                let owner = document.get_entity(parent)?.common().owner_handle;
+                let frame = self.viewport_frame(parent)?;
+                let turned = frame.plan.to_cols_array();
+                let same = shown
+                    .plan
+                    .to_cols_array()
+                    .iter()
+                    .zip(&turned)
+                    .all(|(a, b)| (a - b).abs() < 1e-9);
+                if owner != vp.common.owner_handle || !same {
+                    return None;
+                }
+                let on_sheet = frame.model_to_paper(centre).truncate();
+                (on_sheet, radius * frame.scale)
+            }
+            None if shown.is_plan() => (centre.truncate(), radius),
+            None => return None,
+        };
+        (centre.is_finite() && radius.is_finite() && radius > 0.0).then_some((centre, radius))
+    }
+
+    /// Whether the circle `handle` of the detail viewport `detail` changed.
+    fn refresh_detail_circle(
+        &mut self,
+        handle: Handle,
+        before: std::sync::Arc<EntityType>,
+        detail: Handle,
+        parent: Option<Handle>,
+    ) -> bool {
+        let EntityType::Insert(old) = before.as_ref() else {
+            return false;
+        };
+        let owner = |handle: Handle| {
+            let entity = self.session.document.get_entity(handle);
+            entity.map(|entity| entity.common().owner_handle)
+        };
+        // A layout copied into a block: the link is not one to follow.
+        let space = match parent {
+            Some(parent) => owner(parent),
+            None => Some(self.model_space_block_handle()),
+        };
+        if space != Some(old.common.owner_handle) {
+            return false;
+        }
+        let Some((centre, radius)) = self.detail_circle(detail, parent) else {
+            return false;
+        };
+        let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * (1.0 + b.abs());
+        if near(old.insert_point.x, centre.x)
+            && near(old.insert_point.y, centre.y)
+            && near(old.x_scale(), radius)
+            && near(old.y_scale(), radius)
+        {
+            return false;
+        }
+        let mut insert = old.clone();
+        view_mark::place_circle(&mut insert, centre, radius);
+        self.record_undo_before(handle, Some(before.clone()));
+        if let Some(EntityType::Insert(slot)) = self.session.document.get_entity_mut(handle) {
+            *slot = insert;
+        }
+        true
+    }
+
     /// Whether the title or bar `handle` changed.
     fn refresh_view_mark(&mut self, handle: Handle, mark: Mark) -> bool {
         let document = &self.session.document;
@@ -235,6 +316,9 @@ impl Scene {
         let EntityType::Insert(old) = before.as_ref() else {
             return false;
         };
+        if let Kind::Detail { parent } = mark.kind {
+            return self.refresh_detail_circle(handle, before.clone(), mark.viewport, parent);
+        }
         // A layout copied into a block, or a viewport on another sheet: the
         // link is not one to follow.
         let follows = document.get_entity(mark.viewport).is_some_and(|entity| {
@@ -280,6 +364,8 @@ impl Scene {
                     view_mark::set_attribute(&mut insert, tag, label);
                 }
             }
+            // Placed above.
+            Kind::Detail { .. } => {}
         }
         let relinked = kind != mark.kind;
         if insert == *old && !relinked {

@@ -125,6 +125,7 @@ mod drafting_settings_toggle_tests;
 mod drafting_settings_units_tests;
 mod drawing_properties;
 mod drawing_views;
+mod viewport_details;
 pub(crate) mod filter_dialog;
 mod find_replace;
 pub(crate) use crate::text_match;

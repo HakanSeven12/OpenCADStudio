@@ -347,7 +347,13 @@ fn apply_geom_prop(vp: &mut Viewport, field: &str, value: &str) {
         "center_y" => vp.center.y = v,
         "center_z" => vp.center.z = v,
         "vp_w" if v > 0.0 => vp.width = v,
-        "vp_h" if v > 0.0 => vp.height = v,
+        "vp_h" if v > 0.0 => {
+            // A taller window shows more of the drawing, at the same scale.
+            if vp.height > 1e-9 {
+                vp.view_height *= v / vp.height;
+            }
+            vp.height = v;
+        }
         "vscale" if v > 0.0 => {
             vp.custom_scale = v;
             vp.view_height = vp.height / v;
@@ -625,6 +631,19 @@ mod tests {
         assert_eq!(key.first(), Some(&[0.0, 0.0, 0.0]));
         assert!(key.contains(&[10.0, 4.0, 0.0]));
         assert_eq!(key.len(), 5, "closed: the last edge has a midpoint too");
+    }
+
+    #[test]
+    fn a_typed_height_keeps_the_scale_of_the_viewport() {
+        let mut vp = Viewport::new();
+        vp.height = 200.0;
+        vp.view_height = 50.0;
+        vp.custom_scale = 4.0;
+        apply_geom_prop(&mut vp, "vp_h", "120");
+        assert_eq!(vp.height, 120.0);
+        assert_eq!(vp.view_height, 30.0);
+        apply_geom_prop(&mut vp, "vp_w", "80");
+        assert_eq!(vp.view_height, 30.0);
     }
 
     /// D#2542: a 10× viewport read "1:10:1" as its annotation scale.

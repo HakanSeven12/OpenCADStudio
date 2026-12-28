@@ -1705,8 +1705,11 @@ fn region_round(lines: &[Vec<Vector3>], pick: [f64; 2]) -> Option<Vec<Vector3>> 
 /// group's footprints and target lines bound. `Ok(None)`: no closed area
 /// there (measured: the command then ends without a message).
 pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str, style: &str) -> Result<Option<Handle>, String> {
-    // Graded or filled already: nothing to fill.
-    if faces_of(document, group).iter().any(|t| in_triangle(pick, t)) {
+    // Graded or filled already: nothing to fill. A record's faces by
+    // their rings, so the hole a closed footprint's grading leaves (an area
+    // it surrounds) stays free.
+    let in_record = group_record_rings(document, group).iter().filter(|r| in_polygon(&ring_points(r, 0.0, None), pick)).count() % 2 == 1;
+    if in_record || member_faces(document, group).iter().any(|t| in_triangle(pick, t)) {
         return Ok(None);
     }
     // The site's lines bound it too (measured: a feature line across a
@@ -1746,6 +1749,12 @@ fn place_infill(document: &mut Document, infill: &Infill, layer: &str) -> Result
 /// The face rings of the gradings `group`'s record keeps as records (each
 /// point with the bulge of the segment that leaves it).
 fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
+    group_record_rings(document, group).into_iter().filter(|r| r.len() > 3).collect()
+}
+
+/// Every face ring of `group`'s record gradings, a circle's two nodes
+/// (and the first again) among them.
+fn group_record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
     g.references
@@ -1753,7 +1762,6 @@ fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>>
         .map(|h| Handle::new(*h))
         .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
         .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
-        .filter(|r| r.len() > 3)
         .collect()
 }
 
@@ -3103,6 +3111,13 @@ fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
 /// The graded faces of `group` (for volumes and its surface).
 pub fn faces_of(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
     let mut out: Vec<[Vector3; 3]> = record_rings(document, group).iter().flat_map(|r| triangulate(&r.iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect::<Vec<_>>())).collect();
+    out.extend(member_faces(document, group));
+    out
+}
+
+/// The faces of `group`'s gradings and infills these tools keep.
+fn member_faces(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
+    let mut out = Vec::new();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {

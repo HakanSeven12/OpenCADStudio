@@ -2,7 +2,10 @@
 //! after each edit that changes its size or how it is attached: what opens the
 //! drawing next draws it where it is stored.
 
-use document::entities::{Circle, EntityType, LwPolyline, LwVertex, MultiLeader};
+use document::entities::attribute_definition::{HorizontalAlignment, VerticalAlignment};
+use document::entities::{
+    AttributeDefinition, Circle, EntityType, LwPolyline, LwVertex, MultiLeader,
+};
 use document::objects::{LeaderContentType, MultiLeaderStyle, ObjectContextKind, ObjectType};
 use document::tables::BlockRecord;
 use document::types::Vector3;
@@ -13,7 +16,9 @@ use super::{Message, OpenCADStudio};
 use crate::command::{EntityTransform, StepInput};
 use crate::entities::annotative::{create_annotation_context, scale_handle_by_name};
 use crate::entities::block_ref::insert_transform;
-use crate::entities::multileader::{block_content_insert, grips, landing_end};
+use crate::entities::multileader::{
+    block_content_insert, grips, landing_end, set_block_attribute_value,
+};
 use crate::entities::multileader_text::settle;
 use crate::modules::annotate::mleader_cmd::build_mleader;
 use crate::scene::model::object::GripApply;
@@ -627,5 +632,52 @@ fn a_saved_balloon_is_stored_where_it_is_drawn() {
     ] {
         assert_at(ml.context.block_content_location, at(x, 9.0 - HALF), what);
         assert_stands(&reopened, &ml, what);
+    }
+}
+
+/// Put a number in the middle of the circle, and a seven there in this balloon.
+fn write_a_seven(app: &mut OpenCADStudio, handle: Handle) {
+    let document = &mut app.tabs[app.active_tab].scene.session.document;
+    let mut number = AttributeDefinition::new("NUMBER".into(), "Number".into(), "1".into());
+    let block = document.block_records.get("ROUND").expect("a block");
+    number.common.owner_handle = block.handle;
+    number.horizontal_alignment = HorizontalAlignment::Center;
+    number.vertical_alignment = VerticalAlignment::Middle;
+    number.height = 2.0;
+    let number = document
+        .add_entity(EntityType::AttributeDefinition(number))
+        .expect("a new definition");
+    match document.get_entity_mut(handle) {
+        Some(EntityType::MultiLeader(ml)) => set_block_attribute_value(ml, number, 0, "7"),
+        _ => panic!("no balloon"),
+    };
+}
+
+/// MIRROR leaves the number of a balloon one to read, in the middle of its circle, and
+/// EXPLODE leaves it there, in the attribute it belongs to.
+#[test]
+fn a_mirrored_balloon_keeps_its_number() {
+    for line in [DVec3::X, DVec3::Y] {
+        let mut app = new_app();
+        let handle = beside(&mut app, "ROUND", 1.0);
+        write_a_seven(&mut app, handle);
+        let by = EntityTransform::Mirror {
+            p1: DVec3::ONE,
+            p2: DVec3::ONE + line,
+            working_normal: DVec3::Z,
+        };
+        transform(&mut app, handle, by);
+        let middle = drawn(&app, &balloon(&app, handle));
+        select(&mut app, handle);
+        let _ = app.dispatch_command("EXPLODE");
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let reference = document.entities().find_map(|entity| match entity {
+            EntityType::Insert(insert) if insert.block_name == "ROUND" => Some(insert),
+            _ => None,
+        });
+        let number = &reference.expect("the block").attributes[0];
+        assert_eq!([number.tag.as_str(), &number.value], ["NUMBER", "7"]);
+        assert_at(number.alignment_point, middle, "its middle");
+        assert!(number.rotation.sin().abs() < 1e-9 && number.rotation.cos() > 0.0);
     }
 }

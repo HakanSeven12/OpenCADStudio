@@ -2682,7 +2682,6 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 }
 
 /// [`ring_points_by`] at the default angle.
-#[allow(dead_code)]
 fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     ring_points_by(ring, &[ring], spacing, TESSELLATION.1, frame)
 }

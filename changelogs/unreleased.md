@@ -69,9 +69,12 @@
 - **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).
 - **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).
+- **Grips:** the place a grip was taken from is a point to snap to, once the cursor has left it. A click there ends the edit and changes nothing (#6139).
 - **Weed Point Cloud:** a file with another name than the one chosen in the file window is written over only after you tick it. A `site.bak` chosen there wrote over a `site.bak.las` without a question (#6116).
 - **Surface contours:** no contour runs along the edge of a flat area when that edge lies exactly east-west (#6119).
 - **Customize User Interface:** its window stops at a size where every page still shows its fields and buttons (#6112), and the table of the keyboard shortcuts takes the width of the window (#6113).
 - **Menus:** the pointer stays on the menu over a greyed row or a separator. It disappeared there, and the drawing's crosshair moved behind the menu (#6110).
 - **DXF R12:** a multileader keeps its balloon with the number, and an arrowhead that is a block (hakanaktt/acadrust#1966).
+- **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).
+- **Plugins:** a click in a plugin's own command no longer waits half a second when the plugin asked the program for something just before (#6140).
 - **VBA project:** a drawing that holds a VBA project keeps it when it is saved as a DWG of 2004 or later (hakanaktt/acadrust#1974).

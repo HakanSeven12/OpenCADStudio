@@ -1835,12 +1835,70 @@ fn dim_seg(a: Vector3, b: Vector3, common: &document::entities::EntityCommon) ->
     })
 }
 
+/// The circle an angular or arc length dimension's line runs along.
+fn angular_circle(dim: &Dimension) -> Option<(Vector3, f64)> {
+    let (centre, on_arc) = match dim {
+        Dimension::Angular3Pt(d) => (d.angle_vertex, d.definition_point),
+        Dimension::Arc(d) => (d.center_point, d.definition_point),
+        Dimension::Angular2Ln(d) => {
+            let (u, v) = (d.second_point - d.first_point, d.definition_point - d.angle_vertex);
+            let turn = u.x * v.y - u.y * v.x;
+            let off = d.angle_vertex - d.first_point;
+            let t = (off.x * v.y - off.y * v.x) / turn;
+            let vertex = d.first_point + u * t;
+            (vertex.x.is_finite() && vertex.y.is_finite()).then_some((vertex, d.dimension_arc))?
+        }
+        _ => return None,
+    };
+    let radius = (on_arc.x - centre.x).hypot(on_arc.y - centre.y);
+    (radius > 1e-9).then_some((centre, radius))
+}
+
+/// Takes the chords of the circle out of `pieces` and gives the arcs they
+/// stand for, as start angle and sweep; chords that meet are one arc. The
+/// layout builds a curved dimension line from chords, some of them cut at
+/// the text, so a piece's end can lie as far inside as a chord does.
+fn arcs_from_chords(
+    pieces: &mut Vec<(Vector3, Vector3)>,
+    centre: Vector3,
+    radius: f64,
+) -> Vec<(f64, f64)> {
+    let on = |p: &Vector3| ((p.x - centre.x).hypot(p.y - centre.y) - radius).abs() <= radius * 6e-4;
+    let angle = |p: &Vector3| (p.y - centre.y).atan2(p.x - centre.x);
+    let mut arcs: Vec<(f64, f64)> = Vec::new();
+    pieces.retain(|(a, b)| {
+        if !on(a) || !on(b) || a.distance(b) >= radius {
+            return true;
+        }
+        let from = angle(a);
+        let sweep = short_turn(angle(b) - from);
+        match arcs.last_mut() {
+            Some((start, turned))
+                if *turned * sweep > 0.0 && short_turn(*start + *turned - from).abs() < 1e-4 =>
+            {
+                *turned += sweep;
+            }
+            _ if sweep.abs() > 1e-9 => arcs.push((from, sweep)),
+            _ => {}
+        }
+        false
+    });
+    arcs
+}
+
+/// `angle` as the short way round.
+fn short_turn(angle: f64) -> f64 {
+    let turned = angle.rem_euclid(std::f64::consts::TAU);
+    if turned > std::f64::consts::PI { turned - std::f64::consts::TAU } else { turned }
+}
+
 fn dim_geom_entities(
     geometry: &crate::display::dim_geom::DimGeom,
     first_ext_common: &document::entities::EntityCommon,
     second_ext_common: &document::entities::EntityCommon,
     dim_common: &document::entities::EntityCommon,
     join_dim_line: bool,
+    circle: Option<(Vector3, f64)>,
 ) -> Vec<EntityType> {
     let mut entities = Vec::new();
     let origin = geometry.origin;
@@ -1872,17 +1930,32 @@ fn dim_geom_entities(
             corner(a) && corner(b)
         })
     };
+    let mut dim_lines = segments(&geometry.dim_lines);
+    if let Some((centre, radius)) = circle {
+        let mut run = geometry.dim_lines.clone();
+        crate::display::dim_geom::trim_lines_at_arrow_bases(&mut run, &geometry.arrow_bases);
+        let mut pieces: Vec<_> = segments(&run).iter().map(|(a, b)| (point(*a), point(*b))).collect();
+        for (start, sweep) in arcs_from_chords(&mut pieces, centre, radius) {
+            let (from, to) = if sweep < 0.0 { (start + sweep, start) } else { (start, start + sweep) };
+            let mut arc = ArcEnt::new();
+            arc.common = dim_common.clone();
+            arc.common.handle = Handle::NULL;
+            arc.center = centre;
+            arc.radius = radius;
+            arc.start_angle = norm_angle(from);
+            arc.end_angle = norm_angle(to);
+            entities.push(EntityType::Arc(arc));
+        }
+        entities.extend(pieces.into_iter().map(|(a, b)| dim_seg(a, b, dim_common)));
+        dim_lines.clear();
+    }
     let mut arrow_lines = segments(&geometry.arrow_lines);
     arrow_lines.retain(|(a, b)| !fill_edge(*a, *b));
     for (pieces, common) in [
         (segments(first), first_ext_common),
         (segments(second), second_ext_common),
         (
-            if join_dim_line {
-                join_collinear(segments(&geometry.dim_lines))
-            } else {
-                segments(&geometry.dim_lines)
-            },
+            if join_dim_line { join_collinear(dim_lines) } else { dim_lines },
             dim_common,
         ),
         (arrow_lines, &arrow_common),
@@ -2177,6 +2250,7 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         &line_common(&dim_c, met.dimltype),
         // A diameter keeps the two halves that meet at the centre.
         matches!(dim, Dimension::Linear(_) | Dimension::Aligned(_)),
+        angular_circle(dim),
     ));
 
     let symbol_points = crate::entities::dimension::baked_arc_length_symbol_points(dim, doc, 1.0);
@@ -2392,6 +2466,29 @@ fn next_dimension_block_name(doc: &Document, next: &mut u64) -> String {
 
 inventory::submit!(crate::entities::dimension::DimensionBlockBaker(bake_dimension_blocks));
 
+const DEFPOINTS: &str = "Defpoints";
+
+/// The points a dimension is defined by, as other programs keep them in its
+/// block: on the layer that does not plot.
+fn definition_points(dim: &Dimension) -> Vec<EntityType> {
+    let mut common = dim_common(&dim.base().common, 0, -1);
+    common.layer = DEFPOINTS.into();
+    common.layer_handle = None;
+    common.color = document::types::Color::ByBlock;
+    common.color_name = None;
+    common.color_book_handle = None;
+    common.reactors.clear();
+    crate::entities::dimension::dimension_snap_pts(dim)
+        .into_iter()
+        .filter(|(at, _)| at.is_finite())
+        .map(|(at, _)| {
+            let mut point = document::entities::Point::at(Vector3::new(at.x, at.y, at.z));
+            point.common = common.clone();
+            EntityType::Point(point)
+        })
+        .collect()
+}
+
 /// Build missing anonymous dimension geometry blocks before writing.
 pub fn bake_dimension_blocks(doc: &mut Document) {
     drop_detached_dimension_blocks(doc);
@@ -2411,8 +2508,20 @@ pub fn bake_dimension_blocks(doc: &mut Document) {
     let doc_ref: &Document = doc;
     let generated: Vec<(Handle, Vec<EntityType>)> = dimensions
         .par_iter()
-        .map(|(handle, dim)| (*handle, explode_dimension(dim, doc_ref)))
+        .map(|(handle, dim)| {
+            let mut parts = explode_dimension(dim, doc_ref);
+            if !parts.is_empty() {
+                parts.extend(definition_points(dim));
+            }
+            (*handle, parts)
+        })
         .collect();
+    if generated.iter().any(|(_, parts)| !parts.is_empty()) && !doc.layers.contains(DEFPOINTS) {
+        let mut layer = document::tables::Layer::new(DEFPOINTS);
+        layer.handle = doc.allocate_handle();
+        layer.is_plottable = false;
+        let _ = doc.layers.add(layer);
+    }
 
     let mut next_block_number = 0u64;
     for (handle, subs) in generated {
@@ -3192,7 +3301,7 @@ mod tests {
 
     // An angular dimension must bake its swept ARC (not just two rays), else a
     // saved+reloaded angular dim collapses to a V. The block should carry the
-    // two extension lines plus many arc chords.
+    // two extension lines and a true arc, whatever chords the layout has.
     #[test]
     fn angular_dim_bakes_an_arc() {
         use document::entities::DimensionAngular3Pt;
@@ -3212,14 +3321,19 @@ mod tests {
             _ => panic!("dimension missing"),
         };
         let rec = doc.block_records.get(&name).expect("block");
-        let lines = doc
+        let arcs: Vec<_> = doc
             .entities()
-            .filter(|e| matches!(e, EntityType::Line(l) if l.common.owner_handle == rec.handle))
-            .count();
-        assert!(
-            lines > 5,
-            "angular bake must include arc chords, got {lines} lines"
-        );
+            .filter_map(|e| match e {
+                EntityType::Arc(arc) if arc.common.owner_handle == rec.handle => Some(arc),
+                _ => None,
+            })
+            .collect();
+        assert!(!arcs.is_empty());
+        for arc in arcs {
+            assert_eq!((arc.center, arc.radius), (Vector3::ZERO, 50.0_f64.sqrt()));
+            assert!(arc.start_angle > 0.0 && arc.end_angle < std::f64::consts::FRAC_PI_2);
+        }
+        assert!(baked_segments(&doc, &name).len() <= 2, "chords left in the block");
     }
 
     #[test]
@@ -3300,21 +3414,27 @@ mod tests {
             );
         }
         // The arc remains on both sides of the text, with a gap at its centre.
-        let mut sides = [false; 2];
-        for (a, b) in &lines {
-            if (a.distance(&vertex) - 8.0).abs() < 1e-4 && (b.distance(&vertex) - 8.0).abs() < 1e-4
-            {
-                let delta = *b - *a;
-                let t =
-                    ((label.insertion_point - *a).dot(&delta) / delta.dot(&delta)).clamp(0.0, 1.0);
-                assert!(
-                    (*a + delta * t).distance(&label.insertion_point) > 0.15,
-                    "arc crosses the limits"
-                );
-                sides[usize::from(a.y > on_ray(22.5, 8.0).y)] = true;
-            }
+        let mut arcs: Vec<_> = parts()
+            .filter_map(|e| match e {
+                EntityType::Arc(a) => Some((a.start_angle.to_degrees(), a.end_angle.to_degrees(), a)),
+                _ => None,
+            })
+            .collect();
+        arcs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let [(from, gap, first), (resume, to, _)] = arcs[..] else {
+            panic!("one arc on each side of the label: {arcs:?}");
+        };
+        assert!(first.center.distance(&vertex) < 1e-9 && (first.radius - 8.0).abs() < 1e-9);
+        // It ends where the arrows begin.
+        assert!(from > 0.1 && to < 44.9, "{from} {to}");
+        for edge in [gap, resume] {
+            assert!(on_ray(edge, 8.0).distance(&label.insertion_point) > 0.15, "arc crosses the limits");
         }
-        assert_eq!(sides, [true, true], "arc missing beside the label");
+        assert!(gap < 22.5 && resume > 22.5);
+        // The points it was made from, on the layer that does not plot.
+        let points: Vec<_> = parts().filter(|e| matches!(e, EntityType::Point(_))).collect();
+        assert!(points.len() >= 4 && points.iter().all(|p| p.common().layer == "Defpoints"));
+        assert!(loaded.layers.get("Defpoints").is_some_and(|layer| !layer.is_plottable));
     }
 
     #[test]

@@ -35,6 +35,7 @@ pub mod statusbar;
 pub mod style;
 pub mod text_util;
 pub mod title_bar;
+pub mod tool_pallet;
 pub mod user_commands;
 pub mod user_icons;
 mod virtual_rows;

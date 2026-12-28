@@ -47,6 +47,10 @@
 
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
+## Civil palettes
+
+- **Create Parcels** and **Create Gradings** are palettes like **Create Points** now: docked at the right edge, with the commands by name in groups that fold open. They were wide toolbars of icons over the drawing, named Parcel Creation Tools and Grading Creation Tools. The layout parameters and the criteria's values are in the same palette, each under a bar of its own. A wide place kept from before is dropped once.
+
 ## Grading
 
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
@@ -69,7 +73,7 @@
 ## Fixes
 
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
-- **Palettes:** Quick Profile, Surface Explorer, the parcel layout tools and the grading tools and editors are open again after a restart when they were open before (#6152).
+- **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).

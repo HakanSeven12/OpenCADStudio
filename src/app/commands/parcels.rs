@@ -1,4 +1,4 @@
-//! The Parcel menu: Parcel Creation Tools (the Parcel Layout Tools pallet
+//! The Parcel menu: Create Parcels (the pallet of the layout tools
 //! and its command line), Create Parcel from Objects and Create Right of
 //! Way, with their windows.
 
@@ -15,7 +15,7 @@ use ocs_geom::geom2d::right_of_way::{right_of_way_lines, RightOfWay, RowCleanup}
 use ocs_geom::geom2d::Vec2;
 use crate::scene::ChangeKind;
 use crate::ui::dock::PanelId;
-use crate::ui::window::parcel_dialogs::{layout_menu, Cleanup, MarkerDesign, StyleDesign, StyleField, HatchField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, LayoutMenu, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, ParcelTableWindow, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList, LAYOUT_PARAMETERS};
+use crate::ui::window::parcel_dialogs::{Cleanup, MarkerDesign, StyleDesign, StyleField, HatchField, StyleHatchRow, StyleRow, STYLE_COLORS, STYLE_LINEWEIGHTS, Multiline, ParcelCreateWindow, ParcelDialogMsg as M, ParcelForm, ParcelTableWindow, RenumberWindow, RowWindow, SitePropsWindow, StyleAction, StyleDetailWindow, StyleEditWindow, StyleList};
 
 /// A lot line to add: its vertices with the bulge of the segment from
 /// each, and whether it closes.
@@ -742,34 +742,7 @@ impl OpenCADStudio {
                 .as_ref(),
             ),
             M::Tool(tool) => return self.parcel_layout_tool(tool),
-            M::Menu(menu) => {
-                let l = &mut self.palettes.parcel_layout;
-                l.menu = if l.menu == Some(menu) { None } else { Some(menu) };
-            }
-            M::MenuPick(menu, k) => {
-                let l = &mut self.palettes.parcel_layout;
-                l.menu = None;
-                match menu {
-                    LayoutMenu::Curve => l.curve = k,
-                    LayoutMenu::Slide => l.slide = k,
-                    LayoutMenu::Pi => l.pi = k,
-                    LayoutMenu::Union => l.union = k,
-                }
-                if let Some((tool, _)) = layout_menu(menu).get(k) {
-                    return self.parcel_layout_tool(tool);
-                }
-            }
-            M::Expand => {
-                let l = &mut self.palettes.parcel_layout;
-                l.expanded = !l.expanded;
-                // Floating, the pallet grows to show the parameters and
-                // shrinks back to the toolbar.
-                let id = PanelId::ParcelLayoutTools;
-                if let Some(f) = self.dock_ui.dock.float_rect(id) {
-                    let h = if self.palettes.parcel_layout.expanded { 440.0 } else { 120.0 };
-                    self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
-                }
-            }
+            M::Fold(k) => self.palettes.parcel_layout.toggle(k),
             M::Parameter(k, v) => {
                 if let Some(p) = self.palettes.parcel_layout.parameters.get_mut(k) {
                     *p = v;
@@ -998,32 +971,20 @@ impl OpenCADStudio {
         }
     }
 
-    /// Parcel Creation Tools: the pallet and the tools' prompt.
+    /// Create Parcels: the pallet and the tools' prompt.
     pub(in crate::app) fn open_parcel_layout(&mut self) {
         let l = &mut self.palettes.parcel_layout;
         let fresh = !l.open;
         l.open = true;
-        l.menu = None;
         l.current = None;
         if fresh {
             l.settled = false;
             l.undo = 0;
             l.redo = 0;
-            if l.parameters.len() != LAYOUT_PARAMETERS.len() {
-                l.parameters = LAYOUT_PARAMETERS.iter().map(|p| p.2.to_string()).collect();
-            }
         }
         let id = PanelId::ParcelLayoutTools;
-        if !self.dock_ui.dock.is_placed(id) {
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, 24.0, 24.0, 640.0, 120.0));
-        } else if let Some(f) = self.dock_ui.dock.float_rect(id) {
-            // A floating pallet kept from an expanded session opens at the
-            // height of what it shows now.
-            let h = if self.palettes.parcel_layout.expanded { 440.0 } else { 120.0 };
-            self.dock_ui.dock.float(crate::ui::dock::FloatPanel::new(id, f.x, f.y, f.w, h));
-        }
         self.dock_ui.dock.raise_float(id);
-        self.dock_reveal(id);
+        self.dock_open_at_default(id);
         self.start_parcel_layout_command(Tool::Idle);
     }
 
@@ -1044,7 +1005,7 @@ impl OpenCADStudio {
 
     /// A layout tool's message (measured: a warning box with OK).
     fn parcel_layout_notice(&mut self, message: &str) {
-        self.palettes.traverse_notice = Some(("Parcel Layout Tools", message.to_string(), 1));
+        self.palettes.traverse_notice = Some(("Create Parcels", message.to_string(), 1));
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }
 
@@ -1149,7 +1110,6 @@ impl OpenCADStudio {
         let l = &mut self.palettes.parcel_layout;
         l.open = false;
         l.current = None;
-        l.menu = None;
         self.dock_set_open(PanelId::ParcelLayoutTools, false)
     }
 }

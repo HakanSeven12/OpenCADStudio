@@ -2349,11 +2349,6 @@ retained_contributors={}",
                 &vp.points,
                 (&draw_depths, vp.draw_depth_generation),
             );
-            let (selected_annotation_changed, annotation_context_changed) =
-                self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
-            inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
-            inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
-            inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
             memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
@@ -2396,6 +2391,11 @@ retained_contributors={}",
             if vp.full_mesh_detail {
                 inner.draw_full_mesh_detail();
             }
+            // After the meshes: a solid's edges are told by the faces it has.
+            let (selected_annotation_changed, annotation_context_changed) =
+                self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
+            inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
+            inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
             // Selection / hover highlight overlay — tinted copies of just the
             // picked solids, rebuilt only when the highlight set (or geometry)
             // changes. Drawn over the static batch so the base never re-packs.
@@ -2417,6 +2417,7 @@ retained_contributors={}",
                 inner.cached_highlight_key = hl_key;
                 inner.cached_mesh_hover_generation = Some(vp.hover_generation);
             }
+            inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
             // Live overlay (command preview / interim / grip drag) — small and
             // refreshed every frame it's present, so a drag never re-uploads
             // the resident base wire buffer.

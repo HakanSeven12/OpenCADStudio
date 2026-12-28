@@ -329,7 +329,8 @@ impl MultiPipeline {
             total.wire_arena += slot.wire_arena;
             total.block_geometry +=
                 wire_gpu::block_arena_bytes(&inner.gpu_block_wires, &mut counted)
-                    + wire_gpu::block_arena_bytes(&inner.gpu_selected_block_wires, &mut counted);
+                    + wire_gpu::block_arena_bytes(&inner.gpu_selected_block_wires, &mut counted)
+                    + wire_gpu::block_arena_bytes(&inner.solid_edges.blocks, &mut counted);
         }
         for entry in self.wire_buffer_cache.values() {
             total.block_geometry += wire_gpu::block_arena_bytes(&entry.1, &mut counted);

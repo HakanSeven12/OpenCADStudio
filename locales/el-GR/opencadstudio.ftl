@@ -16071,6 +16071,7 @@ cui-title =
     .analyze-civil = Ανάλυση (Πολιτικός μηχανικός)
     .output-civil = Έξοδος (Πολιτικός μηχανικός)
     .home-civil-palettes = Κεντρική (Πολιτικός μηχανικός) - Παλέτες
+    .home-civil-draw = Κεντρική (Πολιτικός μηχανικός) - Σχεδίαση
     .home-civil-create-ground-data = Κεντρική (Πολιτικός μηχανικός) - Create Ground Data
     .home-civil-profile-section-views = Κεντρική (Πολιτικός μηχανικός) - Όψεις μηκοτομών και διατομών
     .modify-civil-surface = Τροποποίηση (Πολιτικός μηχανικός) - Επιφάνεια

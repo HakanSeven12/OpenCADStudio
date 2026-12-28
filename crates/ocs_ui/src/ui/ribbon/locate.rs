@@ -181,17 +181,29 @@ impl Ribbon {
                     .or_else(|| {
                         let key = extras::panel_key(module.id(), group.title);
                         extras::for_panel(&key)?.tools().find_map(|more| {
-                            if more.command().eq_ignore_ascii_case(want) {
-                                return Some((more.tool.label, more.tool.icon));
+                            if let Some(split) = &more.split {
+                                return item_face(split, want);
                             }
-                            more.options
-                                .iter()
-                                .find(|(cmd, _)| cmd.eq_ignore_ascii_case(want))
-                                .map(|(_, label)| (*label, more.tool.icon))
+                            more.command()
+                                .eq_ignore_ascii_case(want)
+                                .then_some((more.tool.label, more.tool.icon))
                         })
                     })
             })
         })
+    }
+
+    /// The items of every tab's panels, then the split buttons in the
+    /// slide-outs.
+    fn all_items(&self) -> impl Iterator<Item = &RibbonItem> {
+        let slide_outs = extras::all()
+            .flat_map(|panel| panel.tools())
+            .filter_map(|tool| tool.split.as_ref());
+        self.modules
+            .iter()
+            .flat_map(|module| module.ribbon_groups())
+            .flat_map(|group| &group.tools)
+            .chain(slide_outs)
     }
 
     /// The ribbon dropdown `id` (ignoring case), on any tab: its id, label,
@@ -207,53 +219,44 @@ impl Ribbon {
         &'static str,
     )> {
         let id = id.trim();
-        self.modules.iter().find_map(|module| {
-            module
-                .ribbon_groups()
-                .iter()
-                .flat_map(|group| &group.tools)
-                .find_map(|item| match item {
-                    RibbonItem::Dropdown {
-                        id: dd,
-                        items,
-                        default,
-                        ..
-                    } if dd.eq_ignore_ascii_case(id) => {
-                        let label = items
-                            .iter()
-                            .find(|(cmd, _, _)| cmd == default)
-                            .map_or(*dd, |(_, label, _)| *label);
-                        Some((*dd, label, items.as_slice(), *default))
-                    }
-                    RibbonItem::LabeledDropdown {
-                        id: dd,
-                        label,
-                        items,
-                        default,
-                        ..
-                    }
-                    | RibbonItem::LargeDropdown {
-                        id: dd,
-                        label,
-                        items,
-                        default,
-                        ..
-                    } if dd.eq_ignore_ascii_case(id) => {
-                        let name = dropdown_name(label, items, default);
-                        Some((*dd, name, items.as_slice(), *default))
-                    }
-                    _ => None,
-                })
+        self.all_items().find_map(|item| match item {
+            RibbonItem::Dropdown {
+                id: dd,
+                items,
+                default,
+                ..
+            } if dd.eq_ignore_ascii_case(id) => {
+                let label = items
+                    .iter()
+                    .find(|(cmd, _, _)| cmd == default)
+                    .map_or(*dd, |(_, label, _)| *label);
+                Some((*dd, label, items.as_slice(), *default))
+            }
+            RibbonItem::LabeledDropdown {
+                id: dd,
+                label,
+                items,
+                default,
+                ..
+            }
+            | RibbonItem::LargeDropdown {
+                id: dd,
+                label,
+                items,
+                default,
+                ..
+            } if dd.eq_ignore_ascii_case(id) => {
+                let name = dropdown_name(label, items, default);
+                Some((*dd, name, items.as_slice(), *default))
+            }
+            _ => None,
         })
     }
 
     /// The item of the ribbon list `id` (ignoring case), on any tab.
     pub(super) fn list_item(&self, id: &str) -> Option<&RibbonItem> {
         let id = id.trim();
-        self.modules
-            .iter()
-            .flat_map(|module| module.ribbon_groups())
-            .flat_map(|group| &group.tools)
+        self.all_items()
             .find(|item| list_face(item).is_some_and(|(own, _)| own.eq_ignore_ascii_case(id)))
     }
 

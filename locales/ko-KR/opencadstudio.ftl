@@ -16060,6 +16060,7 @@ cui-title =
     .analyze-civil = 분석 (토목)
     .output-civil = 출력 (토목)
     .home-civil-palettes = 홈 (토목) - 팔레트
+    .home-civil-draw = 홈 (토목) - 그리기
     .home-civil-create-ground-data = 홈 (토목) - Create Ground Data
     .home-civil-profile-section-views = 홈 (토목) - 종단 및 횡단 뷰
     .modify-civil-surface = 수정 (토목) - 표면

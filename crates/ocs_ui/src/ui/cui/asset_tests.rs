@@ -410,7 +410,14 @@ fn every_shipped_command_is_in_a_listed_toolbox() {
             .collect();
         assert!(missing.is_empty(), "{missing:?}");
         let groups = file.toolbox_names();
-        for wanted in ["Draw", "Modify", "Dimensions", "View", "Civil", "Surfaces"] {
+        for wanted in [
+            "Draw",
+            "Modify",
+            "Dimensions",
+            "View",
+            "Civil Points",
+            "Surfaces",
+        ] {
             assert!(groups.iter().any(|g| g == wanted), "{wanted}");
         }
         assert!(groups

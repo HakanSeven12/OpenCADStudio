@@ -16073,6 +16073,7 @@ cui-title =
     .analyze-civil = Analiza (Inżynieria lądowa)
     .output-civil = Wyjście (Inżynieria lądowa)
     .home-civil-palettes = Narzędzia główne (Inżynieria lądowa) - Palety
+    .home-civil-draw = Narzędzia główne (Inżynieria lądowa) - Narysuj
     .home-civil-create-ground-data = Narzędzia główne (Inżynieria lądowa) - Create Ground Data
     .home-civil-profile-section-views = Narzędzia główne (Inżynieria lądowa) - Widoki profili i przekrojów
     .modify-civil-surface = Modyfikuj (Inżynieria lądowa) - Powierzchnia

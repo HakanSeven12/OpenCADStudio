@@ -12652,6 +12652,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Analyze Civil" => Some(("cui-title", "analyze-civil")),
         "Output Civil" => Some(("cui-title", "output-civil")),
         "Home Civil - Palettes" => Some(("cui-title", "home-civil-palettes")),
+        "Home Civil - Draw" => Some(("cui-title", "home-civil-draw")),
         "Home Civil - Create Ground Data" => Some(("cui-title", "home-civil-create-ground-data")),
         "Home Civil - Profile & Section Views" => Some(("cui-title", "home-civil-profile-section-views")),
         "Modify Civil - Surface" => Some(("cui-title", "modify-civil-surface")),

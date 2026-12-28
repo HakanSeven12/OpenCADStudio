@@ -16055,6 +16055,7 @@ cui-title =
     .analyze-civil = विश्लेषण (सिविल)
     .output-civil = आउटपुट (सिविल)
     .home-civil-palettes = होम (सिविल) - पैलेट
+    .home-civil-draw = होम (सिविल) - ड्रा
     .home-civil-create-ground-data = होम (सिविल) - Create Ground Data
     .home-civil-profile-section-views = होम (सिविल) - प्रोफ़ाइल और सेक्शन दृश्य
     .modify-civil-surface = संशोधित करें (सिविल) - सतह

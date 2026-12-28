@@ -16049,6 +16049,7 @@ cui-title =
     .analyze-civil = Elemzés (Mélyépítés)
     .output-civil = Kimenet (Mélyépítés)
     .home-civil-palettes = Kezdőlap (Mélyépítés) - Paletták
+    .home-civil-draw = Kezdőlap (Mélyépítés) - Rajzolás
     .home-civil-create-ground-data = Kezdőlap (Mélyépítés) - Create Ground Data
     .home-civil-profile-section-views = Kezdőlap (Mélyépítés) - Hossz- és keresztszelvénynézetek
     .modify-civil-surface = Módosítás (Mélyépítés) - Felület

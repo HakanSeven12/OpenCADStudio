@@ -16062,6 +16062,7 @@ cui-title =
     .analyze-civil = ວິເຄາະ (ວິສະວະກຳໂຍທາ)
     .output-civil = ຜົນອອກ (ວິສະວະກຳໂຍທາ)
     .home-civil-palettes = ໜ້າຫຼັກ (ວິສະວະກຳໂຍທາ) - ແຜ່ນເຄື່ອງມື (Palettes)
+    .home-civil-draw = ໜ້າຫຼັກ (ວິສະວະກຳໂຍທາ) - ແຕ້ມ
     .home-civil-create-ground-data = ໜ້າຫຼັກ (ວິສະວະກຳໂຍທາ) - Create Ground Data
     .home-civil-profile-section-views = ໜ້າຫຼັກ (ວິສະວະກຳໂຍທາ) - ມຸມມອງໂປຣໄຟລ໌ ແລະ ໜ້າຕັດ
     .modify-civil-surface = ດັດແປງ (ວິສະວະກຳໂຍທາ) - ພື້ນຜິວ

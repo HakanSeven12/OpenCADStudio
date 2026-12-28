@@ -16078,6 +16078,7 @@ cui-title =
     .analyze-civil = Analýza (Stavební)
     .output-civil = Výstup (Stavební)
     .home-civil-palettes = Domů (Stavební) - Palety
+    .home-civil-draw = Domů (Stavební) - Kreslit
     .home-civil-create-ground-data = Domů (Stavební) - Create Ground Data
     .home-civil-profile-section-views = Domů (Stavební) - Pohledy profilů a řezů
     .modify-civil-surface = Upravit (Stavební) - Plocha

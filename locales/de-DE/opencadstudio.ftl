@@ -16069,6 +16069,7 @@ cui-title =
     .analyze-civil = Analysieren (Tiefbau)
     .output-civil = Ausgabe (Tiefbau)
     .home-civil-palettes = Start (Tiefbau) - Paletten
+    .home-civil-draw = Start (Tiefbau) - Zeichnen
     .home-civil-create-ground-data = Start (Tiefbau) - Create Ground Data
     .home-civil-profile-section-views = Start (Tiefbau) - Längs- und Querprofilpläne
     .modify-civil-surface = Ändern (Tiefbau) - Oberfläche

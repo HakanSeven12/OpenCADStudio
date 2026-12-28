@@ -16070,6 +16070,7 @@ cui-title =
     .analyze-civil = Analyze Civil
     .output-civil = Output Civil
     .home-civil-palettes = Home Civil - Palettes
+    .home-civil-draw = Home Civil - Draw
     .home-civil-create-ground-data = Home Civil - Create Ground Data
     .home-civil-profile-section-views = Home Civil - Profile & Section Views
     .modify-civil-surface = Modify Civil - Surface

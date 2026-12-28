@@ -9,6 +9,8 @@ fn every_tool_command_is_registered() {
     registered.extend(crate::modules::mesh::COMMANDS);
     registered.extend(crate::modules::civil::COMMANDS);
     registered.push("MESH");
+    // The Sheet Set Manager's button, matched by its name.
+    registered.push("_SSMTOGGLE");
     // Those that the application starts itself.
     registered.extend(
         inventory::iter::<crate::app::commands::AppCommandStart>
@@ -16,9 +18,10 @@ fn every_tool_command_is_registered() {
             .flat_map(|start| start.names.iter().copied()),
     );
     let mut missing = Vec::new();
-    for command in all().flat_map(|extras| extras.tools()).flat_map(|tool| {
-        std::iter::once(tool.command()).chain(tool.options.iter().map(|o| o.0))
-    }) {
+    for command in all()
+        .flat_map(|extras| extras.tools())
+        .flat_map(|tool| tool.commands())
+    {
         // A command line answers prompts after `;`; DIMTEDIT_LEFT and
         // the like are DIMTEDIT with an answer, `_MTED PARAGRAPH` the
         // Text Editor's `_MTED` with its tool.

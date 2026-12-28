@@ -16076,6 +16076,7 @@ cui-title =
     .analyze-civil = Анализ (Гражданское строительство)
     .output-civil = Вывод (Гражданское строительство)
     .home-civil-palettes = Главная (Гражданское строительство) - Палетки
+    .home-civil-draw = Главная (Гражданское строительство) - Начертить
     .home-civil-create-ground-data = Главная (Гражданское строительство) - Create Ground Data
     .home-civil-profile-section-views = Главная (Гражданское строительство) - Виды профилей и сечений
     .modify-civil-surface = Изменить (Гражданское строительство) - Поверхность

@@ -16070,6 +16070,7 @@ cui-title =
     .analyze-civil = Analizza (Civile)
     .output-civil = Output (Civile)
     .home-civil-palettes = Home (Civile) - Tavolozze
+    .home-civil-draw = Home (Civile) - Disegna
     .home-civil-create-ground-data = Home (Civile) - Create Ground Data
     .home-civil-profile-section-views = Home (Civile) - Viste profilo e sezione
     .modify-civil-surface = Modifica (Civile) - Superficie

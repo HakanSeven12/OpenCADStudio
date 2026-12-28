@@ -111,7 +111,7 @@ fn the_ribbon_reads_its_tabs_from_main_cui() {
     ribbon.set_user_ribbon(&main.ribbon_tabs, &main.ribbon_panels, |_| true);
     let from_cui = shipped_panels()
         .into_iter()
-        .filter(|(module, panel)| to_native(panel, module, &keep, &keep_list).is_none())
+        .filter(|(module, panel)| to_native(panel, module, &keep).is_none())
         .count();
     assert_eq!(ribbon.user_built.len(), from_cui);
     assert!(ribbon
@@ -131,7 +131,7 @@ fn the_ribbon_reads_its_tabs_from_main_cui() {
             .panels
             .iter()
             .map(|alias| main.ribbon_panel(alias).expect("panel"))
-            .filter_map(|panel| to_native(panel, &id, &keep, &keep_list))
+            .filter_map(|panel| to_native(panel, &id, &keep))
             .map(|native| group(&native.group))
             .collect();
         let read: Vec<_> = module
@@ -217,9 +217,9 @@ fn a_changed_shipped_panel_draws_as_the_users_in_its_place() {
             .ribbon_panel(&panel_alias("draw", "Draw"))
             .expect("Draw")
             .clone();
-        assert!(to_native(&panel, "draw", &keep, &keep_list).is_some());
+        assert!(to_native(&panel, "draw", &keep).is_some());
         panel.rows[0].items.push(PanelItem::Separator);
-        assert!(to_native(&panel, "draw", &keep, &keep_list).is_none());
+        assert!(to_native(&panel, "draw", &keep).is_none());
     }
 }
 

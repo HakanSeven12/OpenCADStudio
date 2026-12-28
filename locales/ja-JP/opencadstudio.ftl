@@ -16046,6 +16046,7 @@ cui-title =
     .analyze-civil = 解析 (土木)
     .output-civil = 出力 (土木)
     .home-civil-palettes = ホーム (土木) - パレット
+    .home-civil-draw = ホーム (土木) - 作図
     .home-civil-create-ground-data = ホーム (土木) - Create Ground Data
     .home-civil-profile-section-views = ホーム (土木) - 縦断図と横断図
     .modify-civil-surface = 修正 (土木) - サーフェス

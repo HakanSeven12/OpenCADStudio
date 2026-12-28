@@ -309,28 +309,12 @@ impl Ribbon {
             }
         }
         let intern = |text: &str| self.name(text);
-        let lists = |list: Vec<(&'static str, &'static str)>| self.option_list(list);
-        let found = native::to_native(def, module, &intern, &lists)?;
+        let found = native::to_native(def, module, &intern)?;
         let key = super::extras::panel_key(module, found.group.title);
         let host = super::extras::for_panel(&key);
         (native::print_extras(found.extras.as_ref()) == native::print_extras(host)
             && found.trail == native::trail_for(&key).into_iter().collect::<Vec<_>>())
         .then_some(found.group)
-    }
-
-    /// `list` as `'static`, each list once for the whole run.
-    fn option_list(
-        &self,
-        list: Vec<(&'static str, &'static str)>,
-    ) -> &'static [(&'static str, &'static str)] {
-        let key: String = list
-            .iter()
-            .map(|(command, label)| format!("{command}\u{1}{label}\u{2}"))
-            .collect();
-        self.option_lists
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| Box::leak(list.into_boxed_slice()))
     }
 
     /// Whether a panel of the user's holds list `kind`.

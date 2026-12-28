@@ -16068,6 +16068,7 @@ cui-title =
     .analyze-civil = Analysointi (Maa- ja vesirakennus)
     .output-civil = Tulostus (Maa- ja vesirakennus)
     .home-civil-palettes = Aloitus (Maa- ja vesirakennus) - Paletit
+    .home-civil-draw = Aloitus (Maa- ja vesirakennus) - Piirrä
     .home-civil-create-ground-data = Aloitus (Maa- ja vesirakennus) - Create Ground Data
     .home-civil-profile-section-views = Aloitus (Maa- ja vesirakennus) - Profiili- ja leikkausnäkymät
     .modify-civil-surface = Muokkaa (Maa- ja vesirakennus) - Pinta

@@ -324,6 +324,21 @@ impl Ribbon {
         })
     }
 
+    /// The split button `item` of a shipped slide-out, as the panels have it.
+    pub(super) fn slide_out_split<'a>(&self, item: &RibbonItem) -> Element<'a, Message> {
+        let open = self
+            .slide_list
+            .clone()
+            .or_else(|| self.open_dropdown.clone());
+        widgets::render_natural_item(
+            &self.with_pick(item),
+            self.lit_tool(),
+            &open,
+            &self.last_cmd,
+            self.toggle_state(false),
+        )
+    }
+
     /// `item` as its face shows now: a list that takes the look of the tool
     /// picked from it has that tool's picture and, without a text of its
     /// own, its name; the first tool's until one is picked.
@@ -1259,24 +1274,29 @@ fn slide_holds(built: &Built, open: &str) -> bool {
     holds(&built.slide, open)
 }
 
+/// How wide the small button `item` is, with its arrow and its name.
+pub(super) fn item_width(item: &RibbonItem) -> f32 {
+    match item {
+        RibbonItem::LabeledTool(tool) => draw_panel::named_width(tool.label),
+        RibbonItem::LabeledDropdown { label, items, .. } => {
+            // Without a name of its own it shows the tool picked.
+            let names = items.iter().map(|(_, name, _)| *name);
+            let widest = if label.is_empty() {
+                names.map(draw_panel::named_width).fold(0.0, f32::max)
+            } else {
+                draw_panel::named_width(label)
+            };
+            widest + metrics::SPLIT_ARROW_W
+        }
+        RibbonItem::Dropdown { .. } => SMALL_W + metrics::SPLIT_ARROW_W,
+        _ => SMALL_W,
+    }
+}
+
 /// How wide `rows` are at least: their buttons with the names beside them.
 fn rows_width(rows: &[Vec<Part>]) -> f32 {
     let part_width = |part: &Part| match part {
-        Part::Item { item, .. } => match item {
-            RibbonItem::LabeledTool(tool) => draw_panel::named_width(tool.label),
-            RibbonItem::LabeledDropdown { label, items, .. } => {
-                // Without a name of its own it shows the tool picked.
-                let names = items.iter().map(|(_, name, _)| *name);
-                let widest = if label.is_empty() {
-                    names.map(draw_panel::named_width).fold(0.0, f32::max)
-                } else {
-                    draw_panel::named_width(label)
-                };
-                widest + metrics::SPLIT_ARROW_W
-            }
-            RibbonItem::Dropdown { .. } => SMALL_W + metrics::SPLIT_ARROW_W,
-            _ => SMALL_W,
-        },
+        Part::Item { item, .. } => item_width(item),
         Part::Wide(tool) => draw_panel::named_width(tool.label),
         Part::SubPanel(rows, _) => rows_width(rows),
         Part::Control(..) => SMALL_W,

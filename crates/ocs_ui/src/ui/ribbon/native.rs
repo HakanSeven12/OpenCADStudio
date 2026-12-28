@@ -30,21 +30,10 @@ use ocs_plugin_api::ribbon::FOLLOW_CHOSEN;
 /// Makes text `'static`, kept once (`Ribbon::name`).
 pub type Intern<'a> = &'a dyn Fn(&str) -> &'static str;
 
-/// Hands out a slide-out tool's submenu as `'static`, each list once.
-pub type InternList<'a> =
-    &'a dyn Fn(Vec<(&'static str, &'static str)>) -> &'static [(&'static str, &'static str)];
-
 /// An [`Intern`] for tables made once for the whole run (the command
 /// table, the shipped slide-outs): the text is kept until the app ends.
 pub(crate) fn keep(text: &str) -> &'static str {
     Box::leak(text.to_string().into_boxed_str())
-}
-
-/// The [`InternList`] beside [`keep`].
-pub(crate) fn keep_list(
-    list: Vec<(&'static str, &'static str)>,
-) -> &'static [(&'static str, &'static str)] {
-    Box::leak(list.into_boxed_slice())
 }
 
 /// A CUI panel as the ribbon's own panel.
@@ -371,26 +360,28 @@ fn item_to_ribbon(item: &PanelItem, intern: Intern<'_>) -> Option<RibbonItem> {
     }
 }
 
-fn more_tool(item: &PanelItem, intern: Intern<'_>, lists: InternList<'_>) -> Option<MoreTool> {
+fn more_tool(item: &PanelItem, intern: Intern<'_>) -> Option<MoreTool> {
     match item {
         PanelItem::Button {
             tool,
             style: style @ (ButtonStyle::SmallWithText | ButtonStyle::SmallWithoutText),
         } => Some(MoreTool {
             tool: tool_def(tool, intern)?,
-            options: &[],
+            split: None,
             labelled: *style == ButtonStyle::SmallWithText,
         }),
-        PanelItem::Split(split) => {
-            let (first, rest) = split.tools.split_first()?;
-            let options: Vec<(&'static str, &'static str)> = rest
-                .iter()
-                .map(|t| (intern(run_line(t)), intern(tool_text(t))))
-                .collect();
+        // Without an id of its own the list is drawn from the CUI.
+        PanelItem::Split(split)
+            if !split.id.is_empty()
+                && matches!(
+                    split.style,
+                    ButtonStyle::SmallWithText | ButtonStyle::SmallWithoutText
+                ) =>
+        {
             Some(MoreTool {
-                tool: tool_def(first, intern)?,
-                options: lists(options),
-                labelled: split.style != ButtonStyle::SmallWithoutText,
+                tool: tool_def(split.tools.first()?, intern)?,
+                split: Some(split_to_item(split, intern)?),
+                labelled: split.style == ButtonStyle::SmallWithText,
             })
         }
         _ => None,
@@ -427,7 +418,7 @@ pub fn shipped() -> &'static [Shipped] {
                 let Some(panel) = main.ribbon_panel(alias) else {
                     continue;
                 };
-                if let Some(native) = to_native(panel, &module, &keep, &keep_list) {
+                if let Some(native) = to_native(panel, &module, &keep) {
                     out.push(Shipped {
                         alias: panel.alias.as_str(),
                         module: module.clone(),
@@ -447,7 +438,6 @@ pub fn to_native(
     panel: &RibbonPanelDef,
     module: &str,
     intern: Intern<'_>,
-    lists: InternList<'_>,
 ) -> Option<Native> {
     let title = intern(if panel.title.trim().is_empty() {
         &panel.alias
@@ -503,7 +493,7 @@ pub fn to_native(
                 tools: row
                     .items
                     .iter()
-                    .map(|item| more_tool(item, intern, lists))
+                    .map(|item| more_tool(item, intern))
                     .collect::<Option<_>>()?,
             });
         }
@@ -556,7 +546,14 @@ pub fn print_extras(extras: Option<&PanelExtras>) -> String {
             let tools: Vec<String> = g
                 .tools
                 .iter()
-                .map(|t| format!("{} {:?}", print_def(&t.tool), t.options))
+                .map(|t| {
+                    let list: Vec<String> = t
+                        .list()
+                        .iter()
+                        .map(|(cmd, label, icon)| format!("{cmd}|{label}|{}", print_icon(icon)))
+                        .collect();
+                    format!("{} {:?} {list:?}", print_def(&t.tool), t.list_id())
+                })
                 .collect();
             format!("{:?}: {}", g.title, tools.join("; "))
         })

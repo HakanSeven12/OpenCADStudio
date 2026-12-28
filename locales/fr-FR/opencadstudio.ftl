@@ -16072,6 +16072,7 @@ cui-title =
     .analyze-civil = Analyser (Génie civil)
     .output-civil = Sortie (Génie civil)
     .home-civil-palettes = Accueil (Génie civil) - Palettes
+    .home-civil-draw = Accueil (Génie civil) - Dessin
     .home-civil-create-ground-data = Accueil (Génie civil) - Créer des données au sol
     .home-civil-profile-section-views = Accueil (Génie civil) - Vues de profil et de section
     .modify-civil-surface = Modifier (Génie civil) - Surface

@@ -354,13 +354,16 @@ impl Ribbon {
                             },
                             command,
                         ));
-                        for &(option, option_label) in more.options {
+                        for &(option, option_label, icon) in more.list() {
+                            if option == command {
+                                continue;
+                            }
                             found.push((
                                 format!("{label} › {}", crate::t!(option_label)),
                                 Some(option),
-                                Some(more.tool.icon),
+                                Some(icon),
                                 Message::DropdownSelectItem {
-                                    dropdown_id: panel.id,
+                                    dropdown_id: more.list_id().unwrap_or(panel.id),
                                     cmd: option,
                                 },
                                 option,

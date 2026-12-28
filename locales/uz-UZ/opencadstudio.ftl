@@ -16071,6 +16071,7 @@ cui-title =
     .analyze-civil = Tahlil (Qurilish)
     .output-civil = Çiqiş (Qurilish)
     .home-civil-palettes = Asosiy (Qurilish) - Palitralar
+    .home-civil-draw = Asosiy (Qurilish) - Çiziş
     .home-civil-create-ground-data = Asosiy (Qurilish) - Yer ma’lumotlarini yaratiş
     .home-civil-profile-section-views = Asosiy (Qurilish) - Profil va kesim koʻrinishlari
     .modify-civil-surface = Özgartiriş (Qurilish) - Sirt

@@ -16071,6 +16071,7 @@ cui-title =
     .analyze-civil = Анализ (Гражданско)
     .output-civil = Извеждане (Гражданско)
     .home-civil-palettes = Начало (Гражданско) - Палитри
+    .home-civil-draw = Начало (Гражданско) - Чертай
     .home-civil-create-ground-data = Начало (Гражданско) - Create Ground Data
     .home-civil-profile-section-views = Начало (Гражданско) - Изгледи на профили и сечения
     .modify-civil-surface = Промени (Гражданско) - Повърхност

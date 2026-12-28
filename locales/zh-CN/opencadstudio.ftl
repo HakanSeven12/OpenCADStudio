@@ -16036,6 +16036,7 @@ cui-title =
     .analyze-civil = 分析 (土木)
     .output-civil = 输出 (土木)
     .home-civil-palettes = 常用 (土木) - 面板
+    .home-civil-draw = 常用 (土木) - 绘制
     .home-civil-create-ground-data = 常用 (土木) - Create Ground Data
     .home-civil-profile-section-views = 常用 (土木) - 纵断面与横断面视图
     .modify-civil-surface = 修改 (土木) - 曲面

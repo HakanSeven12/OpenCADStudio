@@ -5,7 +5,7 @@
 //! Only the kinds live here; the extras of the panels that come with OCS are
 //! read from the shipped customization file (`ocs_ui::ui::ribbon::extras`).
 
-use crate::modules::ToolDef;
+use crate::modules::{IconKind, RibbonItem, ToolDef};
 
 /// The stable key of the panel `title` on the tab of module `module_id`.
 pub fn panel_key(module_id: &str, title: &str) -> String {
@@ -28,11 +28,11 @@ pub enum Layout {
     CenterLayer,
 }
 
-/// A slide-out tool, with the submenu its arrow opens (empty for a plain
-/// button).
+/// A slide-out tool: a plain button, or a split button as the panels have.
 pub struct MoreTool {
+    /// The button, or the first tool of the split button's list.
     pub tool: ToolDef,
-    pub options: &'static [(&'static str, &'static str)],
+    pub split: Option<RibbonItem>,
     /// Shows its name after its picture (a small button with text).
     pub labelled: bool,
 }
@@ -42,12 +42,40 @@ impl MoreTool {
         self.tool.id
     }
 
-    /// Whether the slide-out lights this tool: it or one of its submenu
-    /// options runs.
+    /// The tools in its list, the first one included; none for a button.
+    pub fn list(&self) -> &[(&'static str, &'static str, IconKind)] {
+        match &self.split {
+            Some(
+                RibbonItem::Dropdown { items, .. }
+                | RibbonItem::LabeledDropdown { items, .. }
+                | RibbonItem::LargeDropdown { items, .. },
+            ) => items,
+            _ => &[],
+        }
+    }
+
+    /// The dropdown id of its list.
+    pub fn list_id(&self) -> Option<&'static str> {
+        match &self.split {
+            Some(
+                RibbonItem::Dropdown { id, .. }
+                | RibbonItem::LabeledDropdown { id, .. }
+                | RibbonItem::LargeDropdown { id, .. },
+            ) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Every command it runs: the button's, or the list's.
+    pub fn commands(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let own = self.split.is_none().then(|| self.command());
+        own.into_iter()
+            .chain(self.list().iter().map(|(cmd, _, _)| *cmd))
+    }
+
+    /// Whether the slide-out lights this tool: it or one in its list runs.
     pub fn is_active(&self, active_tool: Option<&str>) -> bool {
-        active_tool.is_some_and(|active| {
-            self.command() == active || self.options.iter().any(|(cmd, _)| *cmd == active)
-        })
+        active_tool.is_some_and(|active| self.commands().any(|cmd| cmd == active))
     }
 }
 

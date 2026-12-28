@@ -313,6 +313,7 @@ impl Ribbon {
             let columns = group.tools.chunks(3).map(|chunk| {
                 iced::widget::Column::with_children(chunk.iter().map(|tool| {
                     draw_panel::sized_tool_button(
+                        self,
                         tool,
                         draw_panel::lit(self, tool, active),
                         panel.id,

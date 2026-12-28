@@ -264,14 +264,14 @@ fn build(file: &CuiFile) -> HashMap<String, Entry> {
         .filter_map(|panel| panel.native.extras.as_ref());
     for extras in slide_outs {
         for tool in extras.tools() {
-            let IconKind::Svg(icon) = tool.tool.icon else {
-                continue;
-            };
-            let lines = std::iter::once((tool.command(), tool.tool.label))
-                .chain(tool.options.iter().copied());
-            for (command, label) in lines {
-                out.entry(command.to_string())
-                    .or_insert((label, IconKind::Svg(icon)));
+            for &(command, label, icon) in tool.list() {
+                if let IconKind::Svg(_) = icon {
+                    out.entry(command.to_string()).or_insert((label, icon));
+                }
+            }
+            if let IconKind::Svg(_) = tool.tool.icon {
+                out.entry(tool.command().to_string())
+                    .or_insert((tool.tool.label, tool.tool.icon));
             }
         }
     }

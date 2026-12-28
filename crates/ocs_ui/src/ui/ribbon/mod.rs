@@ -474,9 +474,6 @@ pub struct Ribbon {
     /// The tabs shown only while each state holds (text being edited, table
     /// cells picked, a block open), by module id.
     context_tabs: Vec<(crate::ui::cui::ribbon::ContextRule, Vec<&'static str>)>,
-    /// The submenus of slide-out tools read from the customization, each
-    /// handed out as `'static` once for the whole run.
-    option_lists: std::cell::RefCell<HashMap<String, &'static [(&'static str, &'static str)]>>,
     /// Layer displayed for the selection, or the creation default when empty.
     pub active_layer: String,
     /// Drawing creation default; selection changes must not move its tick.
@@ -792,7 +789,6 @@ impl Ribbon {
             shipped_codes: CodeMap::default(),
             shipped_cui: Vec::new(),
             context_tabs: Vec::new(),
-            option_lists: Default::default(),
             // Empty until a document is open — populated by sync_ribbon_layers.
             active_layer: String::new(),
             current_layer: String::new(),
@@ -1804,13 +1800,11 @@ impl Ribbon {
     }
 
     pub fn toggle_dropdown(&mut self, id: &str) {
-        // A slide-out tool's submenu that was open goes.
-        self.slide.closed(false);
         // A list inside the open slide-out opens over it; the slide-out
         // stays.
         if self.open_slide_out().is_some()
             && self.open_dropdown.as_deref() != Some(id)
-            && !draw_panel::owns_dropdown(id)
+            && !self.owns_dropdown(id)
             && self.user_slide_key(id).is_none()
         {
             self.slide_list = if self.slide_list.as_deref() == Some(id) {
@@ -1840,7 +1834,7 @@ impl Ribbon {
             // ribbon minimized to tabs holds the panel, so it stays open
             // under the slide-out (#5324).
             let in_tool_area = self.layout.minimize == RibbonMinimize::Tabs && self.popup_open();
-            if !in_tool_area && draw_panel::parent_panel(id) == Some(id) {
+            if !in_tool_area && self.owns_dropdown(id) {
                 self.close_popup();
             }
         }
@@ -1873,29 +1867,25 @@ impl Ribbon {
         self.collapsed_open = None;
         self.layer_filter.clear();
         self.layer_matches.clear();
-        self.slide.closed(true);
+        self.slide.closed();
     }
 
+    /// Escape on the open slide-out: a list open over it closes first.
     pub fn escape_extension(&mut self) -> bool {
+        if self.slide_list.take().is_some() {
+            return true;
+        }
         let Some(id) = self.open_dropdown.as_deref() else {
             return false;
         };
-        let Some(parent) = draw_panel::parent_panel(id) else {
+        if !self.owns_dropdown(id) {
             return false;
-        };
-        // From a submenu back to its slide-out, unless that one is pinned
-        // and shows anyway.
-        let pinned = self
-            .panel_for_dropdown(parent)
-            .is_some_and(|panel| self.layout.pinned_slideouts.contains(panel.key));
-        self.slide.closed(false);
-        // In a peek, from a submenu back to the peek.
+        }
+        // In a peek, back to the peek.
         if self.collapsed_open.is_some() {
             self.open_dropdown = None;
-        } else if id == parent || pinned {
-            self.close_dropdown();
         } else {
-            self.open_dropdown = Some(parent.to_string());
+            self.close_dropdown();
         }
         true
     }
@@ -1915,7 +1905,7 @@ impl Ribbon {
         // and so does a list whose style manager at its foot was picked: it
         // opens its window (#5216).
         if !self.no_follow.borrow().contains(dropdown_id)
-            && !matches!(cmd, "STYLE" | "DIMSTYLE" | "MLEADERSTYLE")
+            && !matches!(cmd, "STYLE" | "DIMSTYLE" | "MLEADERSTYLE" | "DDPTYPE")
         {
             self.last_cmd.insert(dropdown_id, cmd);
         }
@@ -2673,7 +2663,7 @@ impl Ribbon {
             return None;
         }
 
-        if draw_panel::owns_dropdown(open_id) {
+        if self.owns_dropdown(open_id) {
             return Some(draw_panel::overlay(self, open_id, win));
         }
         if let Some(overlay) = self.user_slide_overlay(open_id, win) {
@@ -2839,33 +2829,33 @@ impl Ribbon {
         // The tab's panels, and the floating ones, whose dropdowns open from
         // any tab.
         let floating = self.floating_groups();
-        let groups = self
+        let tools = self
             .groups_for(self.active)
-            .chain(floating.iter().map(|(_, group, _)| *group));
+            .chain(floating.iter().map(|(_, group, _)| *group))
+            .flat_map(|group| &group.tools)
+            .chain(self.slide_out_lists());
         let mut items_list: Option<Vec<(&'static str, &'static str, IconKind)>> = None;
         let mut dd_default = "";
         let mut dd_id: &'static str = "";
 
-        'outer: for group in groups {
-            for item in &group.tools {
-                let (id, items, default) = match item {
-                    RibbonItem::Dropdown {
-                        id, items, default, ..
-                    }
-                    | RibbonItem::LabeledDropdown {
-                        id, items, default, ..
-                    }
-                    | RibbonItem::LargeDropdown {
-                        id, items, default, ..
-                    } => (*id, items, *default),
-                    _ => continue,
-                };
-                if id == open_id {
-                    items_list = Some(items.clone());
-                    dd_default = default;
-                    dd_id = id;
-                    break 'outer;
+        for item in tools {
+            let (id, items, default) = match item {
+                RibbonItem::Dropdown {
+                    id, items, default, ..
                 }
+                | RibbonItem::LabeledDropdown {
+                    id, items, default, ..
+                }
+                | RibbonItem::LargeDropdown {
+                    id, items, default, ..
+                } => (*id, items, *default),
+                _ => continue,
+            };
+            if id == open_id {
+                items_list = Some(items.clone());
+                dd_default = default;
+                dd_id = id;
+                break;
             }
         }
         let items = items_list?;
@@ -4473,11 +4463,14 @@ mod tests {
     }
 
     #[test]
-    fn escape_returns_from_an_extension_submenu_then_closes_the_panel() {
+    fn escape_returns_from_a_list_in_a_slide_out_then_closes_the_panel() {
         let mut ribbon = Ribbon::default();
-        ribbon.open_dropdown = Some("DRAWORDER_FRONT".to_string());
+        ribbon.toggle_dropdown("modify_extension");
+        ribbon.toggle_dropdown("DRAWORDER_TYPES");
+        assert!(ribbon.dropdown_open("DRAWORDER_TYPES"));
 
         assert!(ribbon.escape_extension());
+        assert!(!ribbon.dropdown_open("DRAWORDER_TYPES"));
         assert_eq!(ribbon.open_dropdown.as_deref(), Some("modify_extension"));
         assert!(ribbon.escape_extension());
         assert_eq!(ribbon.open_dropdown, None);

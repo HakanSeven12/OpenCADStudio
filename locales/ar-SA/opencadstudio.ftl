@@ -16078,6 +16078,7 @@ cui-title =
     .analyze-civil = تحليل (مدني)
     .output-civil = الإخراج (مدني)
     .home-civil-palettes = الرئيسية (مدني) - لوحات الأدوات
+    .home-civil-draw = الرئيسية (مدني) - رسم
     .home-civil-create-ground-data = الرئيسية (مدني) - Create Ground Data
     .home-civil-profile-section-views = الرئيسية (مدني) - عروض المقاطع الطولية والعرضية
     .modify-civil-surface = تعديل (مدني) - سطح

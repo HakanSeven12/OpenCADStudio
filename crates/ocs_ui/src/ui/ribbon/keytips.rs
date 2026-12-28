@@ -1150,49 +1150,53 @@ impl Ribbon {
             return tips;
         }
         let scope = self.list_name_in_cui(open);
-        let mut items = draw_panel::keytip_items(open);
-        if items.is_empty() {
-            for item in self.groups_for(index).flat_map(|group| &group.tools) {
-                if let RibbonItem::Dropdown {
-                    id, items: list, ..
-                }
-                | RibbonItem::LabeledDropdown {
-                    id, items: list, ..
-                }
-                | RibbonItem::LargeDropdown {
-                    id, items: list, ..
-                } = item
-                {
-                    if *id == open {
-                        items = list
-                            .iter()
-                            .filter(|(cmd, _, _)| !super::widgets::is_disabled_item(cmd))
-                            .map(|(cmd, _, _)| (*id, *cmd, false))
-                            .collect();
-                        break;
+        let numbered = |position: usize| (position + 1).to_string();
+        let run = |position: usize, dropdown_id: &'static str, cmd: &'static str| Tip {
+            anchor: item_anchor(dropdown_id, cmd),
+            target: cmd.into(),
+            code: Some(self.code(scope, cmd).unwrap_or_else(|| numbered(position))),
+            action: Action::Run(Message::DropdownSelectItem { dropdown_id, cmd }),
+        };
+        let mut tips: Vec<Tip> = match self.panel_for_dropdown(open) {
+            Some(panel) => panel
+                .tools()
+                .enumerate()
+                .map(|(position, tool)| match tool.list_id() {
+                    // The CUI keeps its code under its first tool.
+                    Some(list) => Tip {
+                        code: Some(
+                            self.code(scope, tool.command())
+                                .unwrap_or_else(|| numbered(position)),
+                        ),
+                        ..self.dropdown_tip(scope, list)
+                    },
+                    None => run(position, panel.id, tool.command()),
+                })
+                .collect(),
+            None => self
+                .groups_for(index)
+                .flat_map(|group| &group.tools)
+                .chain(self.slide_out_lists())
+                .find_map(|item| match item {
+                    RibbonItem::Dropdown { id, items, .. }
+                    | RibbonItem::LabeledDropdown { id, items, .. }
+                    | RibbonItem::LargeDropdown { id, items, .. }
+                        if *id == open =>
+                    {
+                        Some((*id, items))
                     }
-                }
-            }
-        }
-        let mut tips: Vec<Tip> = items
-            .into_iter()
-            .enumerate()
-            .map(|(position, (dropdown_id, cmd, submenu))| Tip {
-                anchor: item_anchor(dropdown_id, cmd),
-                target: cmd.into(),
-                code: Some(
-                    self.code(scope, cmd)
-                        .unwrap_or_else(|| (position + 1).to_string()),
-                ),
-                action: if submenu {
-                    Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
-                        cmd.to_string(),
-                    )))
-                } else {
-                    Action::Run(Message::DropdownSelectItem { dropdown_id, cmd })
-                },
-            })
-            .collect();
+                    _ => None,
+                })
+                .map(|(id, items)| {
+                    items
+                        .iter()
+                        .filter(|(cmd, _, _)| !super::widgets::is_disabled_item(cmd))
+                        .enumerate()
+                        .map(|(position, (cmd, _, _))| run(position, id, cmd))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
         if open == extras::CENTERLINES_ID {
             tips.push(self.dropdown_tip(open, super::widgets::CENTER_LAYER_COMBO));
         }

@@ -16069,6 +16069,7 @@ cui-title =
     .analyze-civil = Analyseren (Civiel)
     .output-civil = Uitvoer (Civiel)
     .home-civil-palettes = Start (Civiel) - Paletten
+    .home-civil-draw = Start (Civiel) - Tekenen
     .home-civil-create-ground-data = Start (Civiel) - Create Ground Data
     .home-civil-profile-section-views = Start (Civiel) - Lengte- en dwarsprofielen
     .modify-civil-surface = Modificeren (Civiel) - Oppervlakte

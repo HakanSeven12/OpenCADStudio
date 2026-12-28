@@ -15983,6 +15983,7 @@ cui-title =
     .analyze-civil = Analiz (İnşaat)
     .output-civil = Çıktı (İnşaat)
     .home-civil-palettes = Giriş (İnşaat) - Paletler
+    .home-civil-draw = Giriş (İnşaat) - Çiz
     .home-civil-create-ground-data = Giriş (İnşaat) - Zemin Verisi Oluştur
     .home-civil-profile-section-views = Giriş (İnşaat) - Profil ve Kesit Görünümleri
     .modify-civil-surface = Değiştir (İnşaat) - Yüzey

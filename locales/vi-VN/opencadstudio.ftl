@@ -16068,6 +16068,7 @@ cui-title =
     .analyze-civil = Phân tích (Xây dựng dân dụng)
     .output-civil = Đầu ra (Xây dựng dân dụng)
     .home-civil-palettes = Trang chủ (Xây dựng dân dụng) - Bảng công cụ
+    .home-civil-draw = Trang chủ (Xây dựng dân dụng) - Vẽ
     .home-civil-create-ground-data = Trang chủ (Xây dựng dân dụng) - Create Ground Data
     .home-civil-profile-section-views = Trang chủ (Xây dựng dân dụng) - Khung nhìn trắc dọc và trắc ngang
     .modify-civil-surface = Sửa đổi (Xây dựng dân dụng) - Bề mặt

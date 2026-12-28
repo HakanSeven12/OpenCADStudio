@@ -212,6 +212,7 @@ fn what_is_set_for_a_large_assembly_survives_a_save() {
             shown: k % 2 == 0,
             assembly: false,
             inside: None,
+            same: Vec::new(),
         })
         .collect();
     super::write_edits(&mut app, i, viewport, &rows, &Default::default());
@@ -272,6 +273,59 @@ fn numbers(app: &OpenCADStudio, i: usize) -> Vec<String> {
     let mut all: Vec<_> = balloons(app, i).iter().map(|ml| ml.block_attributes[0].text.clone()).collect();
     all.sort();
     all
+}
+
+/// The bolt comes in three blocks, one of them drawn elsewhere in its block;
+/// a fourth of that name is larger, and a fifth is of the same shape only.
+#[test]
+fn the_same_part_in_several_blocks_is_one_item() {
+    let (mut app, i, viewport) = assembly();
+    let scene = &mut app.tabs[i].scene;
+    let mut moved = plate(5.0);
+    if let EntityType::PolyfaceMesh(mesh) = &mut moved {
+        for vertex in &mut mesh.vertices {
+            vertex.location.x += 8.0;
+        }
+    }
+    for (name, solid) in [("BOLT_1", plate(5.0)), ("BOLT_2", moved), ("BOLT_3", plate(6.0)), ("PIN", plate(5.0))] {
+        scene.define_block_from_owned_entities(vec![solid], name, glam::DVec3::ZERO).unwrap();
+    }
+    let members = vec![
+        insert("BASE", 0.0, 0.0),
+        insert("BOLT", 50.0, 0.0),
+        insert("BOLT", 60.0, 0.0),
+        insert("BOLT_1", 50.0, 30.0),
+        insert("BOLT_2", 52.0, 45.0),
+        insert("BOLT_3", 70.0, 0.0),
+        insert("PIN", 70.0, 30.0),
+    ];
+    scene.define_block_from_owned_entities(members, "TOP2", glam::DVec3::ZERO).unwrap();
+    let old: Vec<Handle> = scene
+        .session
+        .document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(insert) if insert.block_name == "TOP"))
+        .map(|e| e.common().handle)
+        .collect();
+    scene.erase_entities(&old);
+    scene.session.current_layout = "Model".into();
+    scene.add_entity(insert("TOP2", 0.0, 0.0));
+    scene.session.current_layout = "Layout1".into();
+    scene.populate_meshes_from_document();
+
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let table = [["1", "BASE", "1"], ["2", "BOLT", "4"], ["3", "BOLT_3", "1"], ["4", "PIN", "1"]];
+    assert_eq!(listed(&app, i), table);
+    // Each of the three blocks has its balloon, with the one number.
+    let _ = app.dispatch_command("AUTOBALLOON");
+    assert_eq!(numbers(&app, i), ["1", "2", "2", "2", "3", "4"]);
+
+    // They change together, and none is made twice.
+    use crate::ui::window::parts_list::PartsListMsg as M;
+    let _ = app.dispatch_command("PARTSLISTEDIT");
+    let _ = app.on_parts_list(M::Item(1, "7".into()));
+    let _ = app.on_parts_list(M::Apply);
+    assert_eq!(numbers(&app, i), ["1", "3", "4", "7", "7", "7"]);
 }
 
 #[test]

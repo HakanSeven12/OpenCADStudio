@@ -2601,6 +2601,10 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
             continue;
         }
         let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
+        // A node of the footprint (any point of the rings without a frame):
+        // the frame keeps its arcs as chords, so a point on one is no node.
+        let node = |p: [f64; 3]| frame.map_or(true, |f| f.footprint.iter().any(|q| (q[0] - p[0]).hypot(q[1] - p[1]) <= 1e-6 * (1.0 + p[0].abs().max(p[1].abs()))));
+        let own = frame.is_some() && node(a) && node(b);
         // The corner an arc goes round and its turn there, signed as the arc.
         // Not its center: where the slope changes round the corner the
         // daylight's circle is off the node (measured: 0.21 off at radius
@@ -2608,8 +2612,15 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
         // radius; another node is nearer only past an edge shorter than
         // twice that offset.
         let corner = arc.as_ref().map(|arc| {
+            // A footprint's own arc goes round none.
             let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
-            let v = rings.iter().flat_map(|r| r.iter()).map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0).min_by(|p, q| near(p).total_cmp(&near(q)));
+            let v = rings
+                .iter()
+                .flat_map(|r| r.iter())
+                .filter(|(p, _)| !own && node(*p))
+                .map(|(p, _)| [p[0], p[1]])
+                .filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0)
+                .min_by(|p, q| near(p).total_cmp(&near(q)));
             let o = v.unwrap_or(c);
             let start = (a[1] - o[1]).atan2(a[0] - o[0]);
             let turn = ((b[1] - o[1]).atan2(b[0] - o[0]) - start).rem_euclid(std::f64::consts::TAU);
@@ -2625,9 +2636,8 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
             // at radius 5 5 and 12, whatever the angle).
             (Some(arc), Some((.., false))) if spacing > 0.0 => {
                 let pieces = |length: f64| (length / spacing).ceil().clamp(1.0, MAX_PIECES);
-                let on = |p: [f64; 3]| frame.is_some_and(|f| f.on_footprint([p[0], p[1]]));
-                let across = (!(on(a) && on(b)))
-                    .then(|| rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].1 != 0.0 && on(w[0].0) && on(w[1].0)))
+                let across = (frame.is_some() && !own)
+                    .then(|| rings.iter().flat_map(|r| r.windows(2)).filter(|w| w[0].1 != 0.0 && node(w[0].0) && node(w[1].0)))
                     .into_iter()
                     .flatten()
                     .filter_map(|w| ocs_geom::geom2d::BulgeArc::from_bulge([w[0].0[0], w[0].0[1]], [w[1].0[0], w[1].0[1]], w[0].1))

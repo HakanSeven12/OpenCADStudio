@@ -87,9 +87,14 @@ fn a_paper_with_no_room_and_a_mistyped_scale_are_refused() {
     assert!(matches!(many.grid(), Err(GridError::TooMany(count)) if count > 1e12));
 }
 
+const MM: PaperUnits = PaperUnits::Millimeters;
+const INCH: PaperUnits = PaperUnits::Inches;
+const ANSI_D: &str = "ANSI D (22.00 x 34.00 Inches)";
+
+/// A drawing in inches or in millimetres, with one page in millimetres.
 fn command(inches: bool) -> PlanSheetsCommand {
     PlanSheetsCommand::new(Drawing {
-        pages: vec![("Layout1".into(), DVec2::new(420.0, 297.0))],
+        pages: vec![("Layout1".into(), Paper::new(DVec2::new(420.0, 297.0), MM))],
         sheet_unit: 1.0,
         inches,
         ..Drawing::default()
@@ -99,27 +104,37 @@ fn command(inches: bool) -> PlanSheetsCommand {
 #[test]
 fn a_paper_is_read_from_its_size_its_name_or_a_layout() {
     let mut metric = command(false);
-    assert_eq!(
-        metric.read_paper("333,1500"),
-        Some(DVec2::new(333.0, 1500.0))
-    );
-    let inches = metric.read_paper("24in,36in").unwrap();
-    assert!(inches.abs_diff_eq(DVec2::new(609.6, 914.4), 1e-9));
-    assert_eq!(metric.read_paper("594x420"), Some(DVec2::new(594.0, 420.0)));
-    assert_eq!(metric.read_paper("a1"), Some(DVec2::new(841.0, 594.0)));
-    assert_eq!(metric.read_paper("layout1"), Some(DVec2::new(420.0, 297.0)));
-    assert_eq!(metric.read_paper("0,100"), None);
-    assert_eq!(metric.read_paper("nothing"), None);
+    let read = |command: &PlanSheetsCommand, text: &str| {
+        command
+            .read_paper(text)
+            .map(|paper| (paper.size, paper.units))
+    };
+    let mm = |w, h| Some((DVec2::new(w, h), MM));
+    assert_eq!(read(&metric, "333,1500"), mm(333.0, 1500.0));
+    assert_eq!(read(&metric, "594x420"), mm(594.0, 420.0));
+    assert_eq!(read(&metric, "a1"), mm(841.0, 594.0));
+    assert_eq!(read(&metric, "layout1"), mm(420.0, 297.0));
+    for (text, w, h) in [
+        ("24in,36in", 609.6, 914.4),
+        ("36,24in", 36.0, 609.6),
+        (ANSI_D, 863.6, 558.8),
+    ] {
+        let (size, units) = read(&metric, text).unwrap();
+        assert!(size.abs_diff_eq(DVec2::new(w, h), 1e-9), "{text}: {size}");
+        assert_eq!(units, INCH, "{text}");
+    }
+    assert_eq!(read(&metric, "0,100"), None);
+    assert_eq!(read(&metric, "nothing"), None);
     metric.step = Step::Paper;
     let _ = metric.on_text_input("T");
     assert_eq!(metric.settings.paper, DVec2::new(297.0, 420.0));
-    assert_eq!(
-        metric.read_paper("A1"),
-        Some(DVec2::new(594.0, 841.0)),
-        "turned too"
-    );
-    let inches = command(true).read_paper("36,24").unwrap();
-    assert!(inches.abs_diff_eq(DVec2::new(914.4, 609.6), 1e-9));
+    assert_eq!(read(&metric, "A1"), mm(594.0, 841.0), "turned too");
+    // Plain numbers go on in the unit of the paper before.
+    let _ = metric.on_text_input(ANSI_D);
+    let (size, units) = read(&metric, "36,24").unwrap();
+    assert!(size.abs_diff_eq(DVec2::new(914.4, 609.6), 1e-9));
+    assert_eq!(units, INCH);
+    assert_eq!(read(&metric, "300mm,200mm"), mm(300.0, 200.0));
 }
 
 /// The box is drawn square to the screen, so in a turned view its sides are
@@ -294,8 +309,7 @@ fn a_label_is_inside_at_a_narrow_margin_only() {
 
 #[test]
 fn a_margin_is_typed_for_all_sides_or_for_each() {
-    let millimetres = Drawing::default();
-    let sides = |text: &str| millimetres.read_margins(text).map(Margins::sides);
+    let sides = |text: &str| read_margins(MM, text).map(Margins::sides);
     assert_eq!(sides("15"), Some([15.0; 4]));
     assert_eq!(sides("1in"), Some([25.4; 4]));
     assert_eq!(sides("20, 10,5,2.5in"), Some([20.0, 10.0, 5.0, 63.5]));
@@ -311,17 +325,13 @@ fn a_margin_is_typed_for_all_sides_or_for_each() {
     ] {
         assert_eq!(sides(wrong), None, "{wrong}");
     }
-    let inches = Drawing {
-        inches: true,
-        ..Drawing::default()
-    };
-    for drawing in [&millimetres, &inches] {
-        assert!(!drawing.shown_margins(Margins::all(12.7)).contains(','));
+    for units in [MM, INCH] {
+        assert!(!shown_margins(units, Margins::all(12.7)).contains(','));
         let margins = Margins::from([12.7, 25.4, 6.35, 63.5]);
-        let shown = drawing.shown_margins(margins);
+        let shown = shown_margins(units, margins);
         // Without the unit at its end it can be typed back.
         let typed = shown.rsplit_once(' ').unwrap().0;
-        assert_eq!(drawing.read_margins(typed), Some(margins), "{shown}");
+        assert_eq!(read_margins(units, typed), Some(margins), "{shown}");
     }
 }
 

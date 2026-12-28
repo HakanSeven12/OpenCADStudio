@@ -16,7 +16,7 @@ use ocs_session::view_templates as templates;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, Margins, PlanSheetsCommand, Request, Settings, ViewTemplate,
+    layout_name, Drawing, Margins, Paper, PlanSheetsCommand, Request, Settings, ViewTemplate,
     LABEL_HEIGHT, NAME,
 };
 use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
@@ -462,7 +462,10 @@ pub(super) fn drawing(scene: &Scene) -> Drawing {
             .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
-            .filter_map(|name| scene.layout_page_mm(&name).map(|page| (name, page)))
+            .filter_map(|name| {
+                let page = Paper::new(scene.layout_page_mm(&name)?, scene.layout_page_units(&name));
+                Some((name, page))
+            })
             .collect(),
         scales: scene.mview_scales(),
         sheet_unit: scene.default_scale_unit_factor(),

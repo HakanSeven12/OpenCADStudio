@@ -2800,7 +2800,17 @@ pub fn insert_walks(
         };
         let mut batches = Batches::default();
         let mut visited = vec![block_name];
-        expand_defn(&defn, &xform, &ctx, &mut batches, &mut visited, 0, false, (0.0, 1.0));
+        expand_defn(
+            &defn,
+            &xform,
+            &ctx,
+            &mut batches,
+            &mut visited,
+            0,
+            false,
+            (0.0, 1.0),
+            None,
+        );
         batches.finalize(&name, false, bg_color)
     }))
 }
@@ -2832,6 +2842,63 @@ pub fn expand_insert_with_defn(
     suppress_root_points: bool,
     complex_lt_anno: f32,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
+) -> Option<Vec<WireModel>> {
+    expand_insert_with_clip(
+        doc,
+        cache,
+        defn,
+        ins,
+        ins_handle,
+        ins_resolved_color,
+        ins_aci,
+        ins_pat_len,
+        ins_pat,
+        ins_lw_px,
+        ins_layer,
+        ins_layer_aci,
+        ins_layer_plottable,
+        selected,
+        pslt_factor,
+        view_aabb,
+        world_per_pixel,
+        is_xref,
+        bg_color,
+        anno_scale,
+        scale_policy,
+        suppress_root_points,
+        complex_lt_anno,
+        display_options,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::scene) fn expand_insert_with_clip(
+    doc: &Document,
+    cache: &BlockCache,
+    defn: &Arc<BlockDefn>,
+    ins: &document::entities::Insert,
+    ins_handle: Handle,
+    ins_resolved_color: [f32; 4],
+    ins_aci: u8,
+    ins_pat_len: f32,
+    ins_pat: [f32; 8],
+    ins_lw_px: f32,
+    ins_layer: crate::scene::view::render::InheritStyle,
+    ins_layer_aci: u8,
+    ins_layer_plottable: bool,
+    selected: bool,
+    pslt_factor: f32,
+    view_aabb: Option<[f32; 4]>,
+    world_per_pixel: Option<f32>,
+    is_xref: bool,
+    bg_color: [f32; 4],
+    anno_scale: f32,
+    scale_policy: crate::scene::BlockScalePolicy,
+    suppress_root_points: bool,
+    complex_lt_anno: f32,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
+    clip: Option<&[[f64; 2]]>,
 ) -> Option<Vec<WireModel>> {
     let (ins_complex, l0_complex) = inherited_linetypes(doc, cache, ins);
     let xform = crate::scene::render_graph::insert_transform_with_policy(
@@ -2871,6 +2938,12 @@ pub fn expand_insert_with_defn(
         }
     }
 
+    let finish = |mut wires: Vec<WireModel>| {
+        if let Some(polygon) = clip {
+            crate::scene::pick::xclip::clip_wires(&mut wires, polygon);
+        }
+        Some(wires)
+    };
     let instantiate = |cached: &CachedExpansion| {
         let mut wires = Vec::new();
         cached.append_instance(transform_translation(&xform), &name, selected, &mut wires);
@@ -2926,11 +2999,11 @@ pub fn expand_insert_with_defn(
         };
         let hash = key.hash_u64();
         if let Some(cached) = defn.prototypes.get_ready(hash, key) {
-            return Some(instantiate(&cached));
+            return finish(instantiate(&cached));
         }
         match defn.prototypes.acquire_or_get(hash, key) {
             ProtoAcquire::Ready(cached) => {
-                return Some(instantiate(&cached));
+                return finish(instantiate(&cached));
             }
             ProtoAcquire::InFlight(slot) => {
                 proto_slot = Some(slot);
@@ -2940,7 +3013,7 @@ pub fn expand_insert_with_defn(
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 if let Some(cached) = guard.as_ref().cloned() {
                     drop(guard);
-                    return Some(instantiate(&cached));
+                    return finish(instantiate(&cached));
                 }
                 proto_guard = Some(guard);
                 proto_lookup = Some((hash, numeric));
@@ -2976,6 +3049,20 @@ pub fn expand_insert_with_defn(
         complex_lt_anno,
         walks_only: false,
     };
+    // A cached prototype or an array must remain whole for the other
+    // placements. Only the single-use root can clip during expansion.
+    let mut grouped = clip
+        .filter(|poly| {
+            !cfg!(target_arch = "wasm32")
+                && poly.len() >= 3
+                && is_xref
+                && defn.has_nested
+                && defn.subs.len() >= 8192
+                && !can_prototype
+                && offsets.len() == 1
+                && !crate::scene::Scene::low_memory_viewing()
+        })
+        .map(|poly| (poly, ClipGroups::default()));
     expand_defn(
         defn,
         &xform,
@@ -2985,7 +3072,16 @@ pub fn expand_insert_with_defn(
         0,
         suppress_root_points,
         (0.0, 1.0),
+        grouped.as_mut().map(|(_, groups)| groups),
     );
+    if let Some((polygon, groups)) = grouped {
+        let extra = std::mem::take(&mut batches.extra_wires);
+        let mut wires = batches.finalize(&name, selected, bg_color);
+        crate::scene::pick::xclip::clip_wires(&mut wires, polygon);
+        let clipped = groups.finish(&ins.block_name, polygon, extra);
+        append_extra_wires(&mut wires, clipped, &name, selected);
+        return Some(wires);
+    }
     let mut wires = batches.finalize(&name, selected, bg_color);
     if proto_guard.is_some() || offsets.len() > 1 {
         let translation = transform_translation(&xform);
@@ -3020,7 +3116,7 @@ pub fn expand_insert_with_defn(
             );
         }
     }
-    Some(wires)
+    finish(wires)
 }
 
 fn transform_translation(transform: &Transform) -> [f64; 3] {
@@ -3125,6 +3221,7 @@ fn is_standalone_analytical_curve(wire: &WireModel) -> bool {
         )
 }
 
+#[derive(Clone)]
 struct ExpandCtx<'a> {
     cache: &'a BlockCache,
     ins_color: [f32; 4],
@@ -3718,14 +3815,23 @@ impl Batches {
                 }
             })
             .collect();
-        // Clipped nested-insert wires are already whole WireModels; stamp the
-        // host insert's name/selected so picking maps them back correctly.
-        for mut w in extra {
-            w.name = name.clone();
-            w.selected = selected;
-            out.push(w);
-        }
+        append_extra_wires(&mut out, extra, &name, selected);
         out
+    }
+}
+
+// Clipped nested-insert wires are already whole WireModels. Stamp the
+// host insert's name/selection so picking maps them back correctly.
+fn append_extra_wires(
+    out: &mut Vec<WireModel>,
+    extra: Vec<WireModel>,
+    name: &crate::display::wire_model::WireName,
+    selected: bool,
+) {
+    for mut w in extra {
+        w.name = name.clone();
+        w.selected = selected;
+        out.push(w);
     }
 }
 
@@ -3799,10 +3905,175 @@ fn style_key(
     }
 }
 
-fn expand_defn(
+impl NestedPrototype {
+    fn new(wires: Vec<WireModel>, translation: [f64; 3], depth_base: f32) -> Self {
+        // Further copies carry the block-drawn part as one stub instead
+        // of a wire per primitive (#1698).
+        let (stubbed, repeated): (Vec<_>, Vec<_>) = wires.into_iter().partition(stubbable);
+        let stubbed = (!stubbed.is_empty()).then(|| {
+            let aabb = crate::display::instance_model::prototype_aabb(&stubbed);
+            (Arc::new(stubbed), aabb)
+        });
+        Self {
+            translation,
+            depth_base,
+            wires: Arc::new(repeated),
+            stubbed,
+        }
+    }
+
+    fn append(&self, out: &mut Vec<WireModel>, translation: [f64; 3], depth: f32) {
+        let delta = std::array::from_fn(|axis| translation[axis] - self.translation[axis]);
+        let depth_delta = depth - self.depth_base;
+        out.extend(self.wires.iter().map(|wire| {
+            let mut wire = translated_prototype_wire(wire, "", delta);
+            crate::display::instance_model::shift_depth(&mut wire, depth_delta);
+            wire
+        }));
+        if let Some((prototype, aabb)) = &self.stubbed {
+            out.push(crate::display::instance_model::stub_wire(
+                Arc::clone(prototype),
+                *aabb,
+                delta,
+                depth_delta,
+            ));
+        }
+    }
+}
+
+fn nested_wires(
+    defn: &BlockDefn,
+    transform: &Transform,
+    ctx: &ExpandCtx<'_>,
+    visited: &mut Vec<String>,
+    depth: usize,
+    suppress_root_points: bool,
+    range: (f32, f32),
+) -> Vec<WireModel> {
+    let mut sub = Batches::default();
+    expand_defn(
+        defn,
+        transform,
+        ctx,
+        &mut sub,
+        visited,
+        depth,
+        suppress_root_points,
+        range,
+        None,
+    );
+    let mut wires = sub.finalize("", ctx.selected, ctx.bg_color);
+    let translation = transform_translation(transform);
+    for wire in &mut wires {
+        if !is_standalone_analytical_curve(wire) && wire.render_instance.is_none() {
+            wire.render_instance = Some(Box::new(crate::display::instance_model::RenderInstance {
+                source_id: crate::display::instance_model::next_source_id(),
+                translation,
+            }));
+        }
+    }
+    wires
+}
+
+/// At the root of a large clipped reference, group just the independent
+/// nested prototypes. The parent's style batches and inline children still
+/// follow the ordinary walk. Positions in `extra_wires` include any text,
+/// analytical curves and nested clips interleaved with these instances.
+#[derive(Default)]
+struct ClipGroups<'a> {
+    keys: HashMap<NestedPrototypeKey, usize>,
+    groups: Vec<ClipGroup<'a>>,
+    order: Vec<(usize, usize)>,
+}
+
+struct ClipGroup<'a> {
+    defn: &'a BlockDefn,
+    name: String,
+    transform: Transform,
+    ctx: ExpandCtx<'a>,
+    suppress_root_points: bool,
+    range: (f32, f32),
+    copies: Vec<([f64; 3], f32)>,
+}
+
+impl ClipGroup<'_> {
+    fn clipped(self, root: &str, polygon: &[[f64; 2]]) -> std::vec::IntoIter<Box<[WireModel]>> {
+        use crate::scene::pick::xclip::clip_wires;
+        let mut path = vec![root.to_owned(), self.name];
+        let mut first = nested_wires(
+            self.defn,
+            &self.transform,
+            &self.ctx,
+            &mut path,
+            1,
+            self.suppress_root_points,
+            self.range,
+        );
+        let mut results = Vec::with_capacity(1 + self.copies.len());
+        // Each instance has its own intersection with the world boundary.
+        // Derive every translation from the original, never from a cut copy.
+        let source = (!self.copies.is_empty()).then(|| {
+            NestedPrototype::new(
+                first.clone(),
+                transform_translation(&self.transform),
+                self.range.0,
+            )
+        });
+        clip_wires(&mut first, polygon);
+        // A retain can leave a mostly empty vector with the capacity of
+        // the entire reference. Only hold the survivors until the merge.
+        results.push(first.into_boxed_slice());
+        if let Some(source) = source {
+            for (translation, depth) in self.copies {
+                let mut copy = Vec::new();
+                source.append(&mut copy, translation, depth);
+                clip_wires(&mut copy, polygon);
+                results.push(copy.into_boxed_slice());
+            }
+        }
+        results.into_iter()
+    }
+}
+
+impl ClipGroups<'_> {
+    fn finish(self, root: &str, polygon: &[[f64; 2]], extra: Vec<WireModel>) -> Vec<WireModel> {
+        use crate::par::prelude::*;
+        use crate::scene::pick::xclip::clip_wires;
+        drop(self.keys);
+        let mut groups: Vec<_> = self
+            .groups
+            .into_par_iter()
+            .map(|group| group.clipped(root, polygon))
+            .collect();
+        let mut out = Vec::new();
+        let mut plain = extra.into_iter();
+        let mut at = 0;
+        for (position, group) in self.order {
+            if position > at {
+                let mut run: Vec<_> = plain.by_ref().take(position - at).collect();
+                clip_wires(&mut run, polygon);
+                out.extend(run);
+                at = position;
+            }
+            out.extend(
+                groups[group]
+                    .next()
+                    .expect("one result per nested placement")
+                    .into_vec(),
+            );
+        }
+        let mut tail: Vec<_> = plain.collect();
+        clip_wires(&mut tail, polygon);
+        out.extend(tail);
+        out
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn expand_defn<'a>(
     defn: &BlockDefn,
     accum_xform: &Transform,
-    ctx: &ExpandCtx,
+    ctx: &ExpandCtx<'a>,
     out: &mut Batches,
     visited: &mut Vec<String>,
     depth: usize,
@@ -3811,6 +4082,7 @@ fn expand_defn(
     // inserts: a child at rank r lands at `base + r * scale`, all within
     // (-1,1) of the top-level insert. Seeded `(0.0, 1.0)` by `expand_insert`.
     d_range: (f32, f32),
+    mut groups: Option<&mut ClipGroups<'a>>,
 ) {
     if depth > MAX_NESTING_DEPTH {
         eprintln!("block_cache: nested-block depth > {MAX_NESTING_DEPTH}, truncating");
@@ -4020,6 +4292,7 @@ fn expand_defn(
                             depth + 1,
                             nref.suppress_root_points,
                             nested_range,
+                            None,
                         );
                     }
                 } else if let Some(cp) = &nref.clip_poly {
@@ -4059,6 +4332,7 @@ fn expand_defn(
                             depth + 1,
                             nref.suppress_root_points,
                             nested_range,
+                            None,
                         );
                         let mut wires = sub.finalize("", ctx.selected, ctx.bg_color);
                         let poly_delta = [
@@ -4094,76 +4368,43 @@ fn expand_defn(
                             nested_range.1,
                             nref.suppress_root_points,
                         );
-                        if let Some(cached) = out.nested_prototypes.get(&key).cloned() {
-                            let delta = [
-                                translation[0] - cached.translation[0],
-                                translation[1] - cached.translation[1],
-                                translation[2] - cached.translation[2],
-                            ];
-                            let depth_delta = nested_range.0 - cached.depth_base;
-                            out.extra_wires.extend(cached.wires.iter().map(|wire| {
-                                let mut wire = translated_prototype_wire(wire, "", delta);
-                                crate::display::instance_model::shift_depth(
-                                    &mut wire,
-                                    depth_delta,
-                                );
-                                wire
-                            }));
-                            if let Some((prototype, aabb)) = &cached.stubbed {
-                                out.extra_wires.push(
-                                    crate::display::instance_model::stub_wire(
-                                        Arc::clone(prototype),
-                                        *aabb,
-                                        delta,
-                                        depth_delta,
-                                    ),
-                                );
-                            }
+                        if let Some(plan) = groups.as_deref_mut() {
+                            let index = *plan
+                                .keys
+                                .entry(key)
+                                .and_modify(|&mut i| {
+                                    plan.groups[i].copies.push((translation, nested_range.0));
+                                })
+                                .or_insert_with(|| {
+                                    let i = plan.groups.len();
+                                    plan.groups.push(ClipGroup {
+                                        defn: nested_defn,
+                                        name: nref.block_name.clone(),
+                                        transform: composed,
+                                        ctx: inner_ctx.clone(),
+                                        suppress_root_points: nref.suppress_root_points,
+                                        range: nested_range,
+                                        copies: Vec::new(),
+                                    });
+                                    i
+                                });
+                            plan.order.push((out.extra_wires.len(), index));
+                        } else if let Some(cached) = out.nested_prototypes.get(&key) {
+                            cached.append(&mut out.extra_wires, translation, nested_range.0);
                         } else {
-                            let mut sub = Batches::default();
-                            expand_defn(
+                            let wires = nested_wires(
                                 nested_defn,
                                 &composed,
                                 &inner_ctx,
-                                &mut sub,
                                 visited,
                                 depth + 1,
                                 nref.suppress_root_points,
                                 nested_range,
                             );
-                            let mut wires = sub.finalize("", ctx.selected, ctx.bg_color);
-                            for wire in &mut wires {
-                                if !is_standalone_analytical_curve(wire)
-                                    && wire.render_instance.is_none()
-                                {
-                                    wire.render_instance =
-                                        Some(Box::new(crate::display::instance_model::RenderInstance {
-                                            source_id:
-                                                crate::display::instance_model::next_source_id(
-                                                ),
-                                            translation,
-                                        }));
-                                }
-                            }
                             out.extra_wires.extend(wires.iter().cloned());
-                            // Further copies carry the block-drawn part as one
-                            // stub instead of a wire per primitive (#1698).
-                            let (stubbed, repeated): (Vec<_>, Vec<_>) = wires
-                                .into_iter()
-                                .partition(stubbable);
-                            let stubbed = (!stubbed.is_empty()).then(|| {
-                                let aabb =
-                                    crate::display::instance_model::prototype_aabb(&stubbed);
-                                (Arc::new(stubbed), aabb)
-                            });
                             out.nested_prototypes.insert(
                                 key,
-                                NestedPrototype {
-                                    translation,
-                                    depth_base: nested_range.0,
-                                    wires: Arc::new(repeated),
-                                    stubbed,
-                                },
+                                NestedPrototype::new(wires, translation, nested_range.0),
                             );
                         }
                     }
@@ -5896,6 +6137,135 @@ mod compact_nested_tests {
     fn add_owned(document: &mut Document, owner: Handle, mut entity: EntityType) {
         entity.common_mut().owner_handle = owner;
         document.add_entity(entity).unwrap();
+    }
+
+    // The first instance is completely outside. Two later instances of the
+    // same nested prototype meet different edges, around an unrelated block
+    // and a curve drawn by the parent itself.
+    #[test]
+    fn clipped_nested_groups_match_the_full_walk_in_placement_order() {
+        use crate::scene::pick::xclip::clip_wires;
+        use document::entities::Circle;
+        let mut doc = Document::new();
+        let circle = |x, y, radius| EntityType::Circle(Circle::from_coords(x, y, 0.0, radius));
+        let leaf = add_block(&mut doc, "LEAF");
+        add_owned(&mut doc, leaf, circle(0.0, 0.0, 2.0));
+        add_owned(
+            &mut doc,
+            leaf,
+            EntityType::Line(Line::from_points(
+                Vector3::new(-3.0, 0.0, 0.0),
+                Vector3::new(3.0, 0.0, 0.0),
+            )),
+        );
+        let group = add_block(&mut doc, "GROUP");
+        let mut row = Insert::new("LEAF", Vector3::ZERO);
+        row.column_count = 2;
+        row.column_spacing = 5.0;
+        add_owned(&mut doc, group, EntityType::Insert(row));
+        let root = add_block(&mut doc, "ROOT");
+        let at = |name, x, y| EntityType::Insert(Insert::new(name, Vector3::new(x, y, 0.0)));
+        add_owned(&mut doc, root, at("GROUP", -50., 2.));
+        add_owned(&mut doc, root, at("LEAF", 5., 8.));
+        add_owned(&mut doc, root, at("GROUP", 0., 2.));
+        add_owned(&mut doc, root, circle(4.0, 4.0, 0.5));
+        add_owned(&mut doc, root, at("GROUP", 9., 5.));
+        add_owned(&mut doc, root, at("LEAF", 1., 8.));
+        add_owned(
+            &mut doc,
+            root,
+            EntityType::Line(Line::from_points(
+                Vector3::new(-1., -40., 0.),
+                Vector3::new(1., -40., 0.),
+            )),
+        );
+        let x = 6_000_000.125;
+        let mut insert = Insert::new("ROOT", Vector3::new(x, 0., 0.));
+        let handle = doc.add_entity(EntityType::Insert(insert.clone())).unwrap();
+        let bg = [0., 0., 0., 1.];
+        let cache = BlockCache::build(
+            &doc,
+            1.,
+            None,
+            true,
+            bg,
+            None,
+            &Default::default(),
+            Default::default(),
+        );
+        let mut defn = Arc::clone(cache.defn("ROOT").unwrap());
+        // Pad with off-clip strokes to exercise the production threshold.
+        let root = Arc::make_mut(&mut defn);
+        root.is_xref = true;
+        assert!(root.has_nested && !root.is_prototype);
+        let subs = Arc::make_mut(&mut root.subs);
+        let pad = subs.last().unwrap().clone();
+        subs.resize(8192, pad);
+        let polygon = [[x, 0.], [x + 10., 0.], [x + 9., 10.], [x + 1., 10.]];
+        for columns in [1, 2] {
+            // A top-level array must place every uncut copy before clipping.
+            insert.column_count = columns;
+            insert.column_spacing = 4.;
+            let expand = |clip: Option<&[[f64; 2]]>| {
+                expand_insert_with_clip(
+                    &doc,
+                    &cache,
+                    &defn,
+                    &insert,
+                    handle,
+                    [1.; 4],
+                    0,
+                    0.,
+                    [0.; 8],
+                    1.,
+                    InheritStyle {
+                        color: [1.; 4],
+                        pat_len: 0.,
+                        pat: [0.; 8],
+                        lw_px: 1.,
+                        off: false,
+                    },
+                    0,
+                    true,
+                    true,
+                    1.,
+                    None,
+                    None,
+                    true,
+                    bg,
+                    1.,
+                    crate::scene::BlockScalePolicy::FromInsert,
+                    false,
+                    1.,
+                    Default::default(),
+                    clip,
+                )
+                .unwrap()
+            };
+            let mut reference = expand(None);
+            clip_wires(&mut reference, &polygon);
+            let clipped = expand(Some(&polygon));
+            assert!(reference.len() > 5);
+            assert_eq!(clipped.len(), reference.len());
+            for (wire, expected) in clipped.iter().zip(&reference) {
+                assert!(wire.stub().is_none() && wire.selected);
+                assert_eq!(wire.name.as_str(), handle.value().to_string());
+                assert_eq!(wire.depth_override(), expected.depth_override());
+                assert_eq!(wire.color, expected.color);
+                assert_eq!(wire.aabb, expected.aabb);
+                assert_eq!(wire.key_vertices, expected.key_vertices);
+                assert_eq!(wire.snap_pts.len(), expected.snap_pts.len());
+                for ((p, hint), (q, kind)) in wire.snap_pts.iter().zip(&expected.snap_pts) {
+                    assert_eq!(p, q);
+                    assert_eq!(std::mem::discriminant(hint), std::mem::discriminant(kind));
+                }
+                assert_eq!(wire.points.len(), expected.points.len());
+                for (i, p) in wire.points.iter().enumerate() {
+                    assert_eq!(p.map(f32::to_bits), expected.points[i].map(f32::to_bits));
+                    assert_eq!(wire.points_low.get(i), expected.points_low.get(i));
+                }
+            }
+        }
     }
 
     #[test]

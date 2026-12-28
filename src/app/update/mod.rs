@@ -1166,18 +1166,18 @@ impl OpenCADStudio {
                 .is_some_and(|tab| tab.scene.session.selection_set.table_cells.is_some());
         self.ribbon.set_table_cell_context(cells_picked);
         // The Text Editor tab follows the in-place text editor, the Hatch
-        // tab the running hatch command.
+        // tab the running hatch command or the one selected hatch.
         if !pointer_motion {
             // The Layout tab comes first: the tabs a selection or an editor
             // opens go over it.
             self.sync_layout_tab(testing || block_editing);
             self.sync_text_editor_ribbon();
-            self.sync_hatch_ribbon();
-            // The Image tab follows a selection of raster images only.
             let blocked = testing
                 || block_editing
                 || cells_picked
                 || crate::ui::ribbon::text_editor::open();
+            self.sync_hatch_ribbon(blocked);
+            // The Image tab follows a selection of raster images only.
             self.sync_image_tab(blocked);
         }
         // The ribbon light follows the pane that is actually rendered, so a

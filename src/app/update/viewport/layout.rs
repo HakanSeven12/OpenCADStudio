@@ -623,15 +623,7 @@ impl OpenCADStudio {
             return self.commit_active_grip_edit_as_copy(grip);
         }
         self.tabs[i].grip_base_pending = false;
-        if matches!(
-            grip.mode,
-            GripEditMode::Lengthen
-                | GripEditMode::Radius
-                | GripEditMode::ArcLength
-                | GripEditMode::RectangleWidth
-                | GripEditMode::RectangleHeight
-                | GripEditMode::MoveParallel
-        ) {
+        if grip.mode.uses_scalar_dynamic_input() {
             self.grip_edit.grip_pending = None;
             self.command_line.input.clear();
         }

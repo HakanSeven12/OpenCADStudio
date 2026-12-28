@@ -1209,26 +1209,7 @@ impl OpenCADStudio {
                     }
                 }))
                 .collect();
-            let menu_action = match grip.mode {
-                GripEditMode::Lengthen => {
-                    Some(crate::scene::model::object::GripMenuAction::Lengthen)
-                }
-                GripEditMode::Radius => Some(crate::scene::model::object::GripMenuAction::Radius),
-                GripEditMode::ArcLength => {
-                    Some(crate::scene::model::object::GripMenuAction::ArcLength)
-                }
-                GripEditMode::RectangleWidth => {
-                    Some(crate::scene::model::object::GripMenuAction::RectangleWidth)
-                }
-                GripEditMode::RectangleHeight => {
-                    Some(crate::scene::model::object::GripMenuAction::RectangleHeight)
-                }
-                GripEditMode::MoveParallel => {
-                    Some(crate::scene::model::object::GripMenuAction::MoveParallel)
-                }
-                GripEditMode::RectangleResize => None,
-                GripEditMode::Stretch => None,
-            };
+            let menu_action = grip.mode.menu_action();
             let actions: Vec<_> = if self.grip_edit.grip_rigid_deferred {
                 // Placed by `flush_rigid_grip_drag`.
                 Vec::new()

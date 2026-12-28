@@ -162,6 +162,11 @@ impl OpenCADStudio {
         use crate::command::StepInput;
         use crate::ui::window::hatch_panel::HatchPanelMsg as M;
         let i = self.active_tab;
+        // The ribbon's Hatch tab shows a selected hatch too; the first change
+        // starts its edit.
+        if self.running_hatch_settings().is_none() {
+            self.edit_selected_hatch();
+        }
         let Some(mut settings) = self.tabs[i]
             .active_cmd
             .as_ref()

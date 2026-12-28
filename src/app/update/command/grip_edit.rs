@@ -606,6 +606,27 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
+        // The pattern's origin follows the cursor to the next click.
+        if matches!(item.action, GripMenuAction::OriginPoint) {
+            if let Some(world) = self.tabs[i]
+                .selected_grip_handles
+                .iter()
+                .zip(self.tabs[i].selected_grips.iter())
+                .find(|(owner, g)| **owner == popup.handle && g.id == popup.grip_id)
+                .map(|(_, g)| g.world)
+            {
+                self.tabs[i].active_grip = Some(GripEdit::single(
+                    popup.handle,
+                    crate::entities::hatch::ORIGIN_GRIP,
+                    false,
+                    world,
+                ));
+                self.command_line
+                    .push_info("Specify new hatch origin point:");
+                self.sync_dyn_fields();
+            }
+            return Task::none();
+        }
         // Actions that need a follow-up number stash a pending
         // state + prompt; the next typed value drives
         // `apply_grip_menu_value`.
@@ -622,15 +643,7 @@ impl OpenCADStudio {
                 label,
                 diameter: false,
             });
-            if matches!(
-                item.action,
-                GripMenuAction::Lengthen
-                    | GripMenuAction::Radius
-                    | GripMenuAction::ArcLength
-                    | GripMenuAction::RectangleWidth
-                    | GripMenuAction::RectangleHeight
-                    | GripMenuAction::MoveParallel
-            ) {
+            if let Some(mode) = GripEditMode::of_action(item.action) {
                 if let Some((_, grip)) = self.tabs[i]
                     .selected_grip_handles
                     .iter()
@@ -647,24 +660,12 @@ impl OpenCADStudio {
                             .unwrap_or_default();
                     }
                     let grip_world = grip.world;
-                    self.tabs[i].active_grip = Some(match item.action {
-                        GripMenuAction::Radius => {
-                            GripEdit::radius(popup.handle, popup.grip_id, grip.world)
-                        }
-                        GripMenuAction::ArcLength => {
-                            GripEdit::arc_length(popup.handle, popup.grip_id, grip.world)
-                        }
-                        GripMenuAction::RectangleWidth => {
-                            GripEdit::rectangle_width(popup.handle, popup.grip_id, grip.world)
-                        }
-                        GripMenuAction::RectangleHeight => {
-                            GripEdit::rectangle_height(popup.handle, popup.grip_id, grip.world)
-                        }
-                        GripMenuAction::MoveParallel => {
-                            GripEdit::move_parallel(popup.handle, popup.grip_id, grip.world)
-                        }
-                        _ => GripEdit::lengthen(popup.handle, popup.grip_id, grip.world),
-                    });
+                    self.tabs[i].active_grip = Some(GripEdit::valued(
+                        mode,
+                        popup.handle,
+                        popup.grip_id,
+                        grip.world,
+                    ));
                     // The value is measured from the grip: start it there, so
                     // the field reads 0 and the end stays put until the
                     // mouse moves. The last cursor point is the raw spot the
@@ -692,6 +693,12 @@ impl OpenCADStudio {
                 } else if matches!(item.action, GripMenuAction::MoveParallel) {
                     self.command_line
                         .push_info("Specify point or enter parallel offset:");
+                } else if matches!(item.action, GripMenuAction::HatchAngle) {
+                    self.command_line
+                        .push_info("Specify point or enter hatch angle:");
+                } else if matches!(item.action, GripMenuAction::HatchScale) {
+                    self.command_line
+                        .push_info("Specify point or enter hatch scale:");
                 } else {
                     self.command_line
                         .push_info(crate::t!("Specify point or enter distance:").as_ref());

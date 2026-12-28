@@ -44,25 +44,7 @@ impl OpenCADStudio {
         // Arc Length prompt consume Enter or coordinates from a later
         // drawing command.
         let stale_interactive_grip_prompt = self.grip_edit.grip_pending.as_ref().is_some_and(|pending| {
-            let expected_mode = match pending.action {
-                crate::scene::model::object::GripMenuAction::Lengthen => {
-                    Some(GripEditMode::Lengthen)
-                }
-                crate::scene::model::object::GripMenuAction::Radius => Some(GripEditMode::Radius),
-                crate::scene::model::object::GripMenuAction::ArcLength => {
-                    Some(GripEditMode::ArcLength)
-                }
-                crate::scene::model::object::GripMenuAction::RectangleWidth => {
-                    Some(GripEditMode::RectangleWidth)
-                }
-                crate::scene::model::object::GripMenuAction::RectangleHeight => {
-                    Some(GripEditMode::RectangleHeight)
-                }
-                crate::scene::model::object::GripMenuAction::MoveParallel => {
-                    Some(GripEditMode::MoveParallel)
-                }
-                _ => None,
-            };
+            let expected_mode = GripEditMode::of_action(pending.action);
             expected_mode.is_some_and(|mode| {
                 !self.tabs[self.active_tab]
                     .active_grip
@@ -144,28 +126,8 @@ impl OpenCADStudio {
                 None => v,
             };
             let interactive_value_grip = self.tabs[i].active_grip.as_ref().is_some_and(|grip| {
-                matches!(
-                    (grip.mode, pending.action),
-                    (
-                        GripEditMode::Lengthen,
-                        crate::scene::model::object::GripMenuAction::Lengthen,
-                    ) | (
-                        GripEditMode::Radius,
-                        crate::scene::model::object::GripMenuAction::Radius,
-                    ) | (
-                        GripEditMode::ArcLength,
-                        crate::scene::model::object::GripMenuAction::ArcLength,
-                    ) | (
-                        GripEditMode::RectangleWidth,
-                        crate::scene::model::object::GripMenuAction::RectangleWidth,
-                    ) | (
-                        GripEditMode::RectangleHeight,
-                        crate::scene::model::object::GripMenuAction::RectangleHeight,
-                    ) | (
-                        GripEditMode::MoveParallel,
-                        crate::scene::model::object::GripMenuAction::MoveParallel,
-                    )
-                ) && grip.handle == pending.handle
+                grip.mode.menu_action() == Some(pending.action)
+                    && grip.handle == pending.handle
                     && grip.grip_id == pending.grip_id
             });
             if interactive_value_grip {

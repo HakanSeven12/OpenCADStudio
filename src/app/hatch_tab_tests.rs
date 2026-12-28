@@ -10,13 +10,13 @@ fn hatching() -> OpenCADStudio {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let _ = app.update(super::Message::Command("HATCH".into()));
-    app.sync_hatch_ribbon();
+    app.sync_hatch_ribbon(false);
     app
 }
 
 fn tool(app: &mut OpenCADStudio, action: &str) {
     let _ = app.dispatch_command(&format!("_HATCHTAB {action}"));
-    app.sync_hatch_ribbon();
+    app.sync_hatch_ribbon(false);
 }
 
 fn shown(app: &OpenCADStudio) -> bool {
@@ -141,7 +141,7 @@ fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
     let _ = app.on_viewport_move(iced::Point::new(at.x, at.y));
     let _ = app.on_viewport_left_press();
     let _ = app.on_viewport_left_release();
-    app.sync_hatch_ribbon();
+    app.sync_hatch_ribbon(false);
 }
 
 fn hatches(app: &OpenCADStudio) -> Vec<document::entities::Hatch> {
@@ -171,7 +171,7 @@ fn pick_points_hatches_the_area_clicked() {
     for first in ["METHOD 0", "METHOD 1"] {
         let (mut app, squares) = two_squares();
         let _ = app.dispatch_command("HATCH");
-        app.sync_hatch_ribbon();
+        app.sync_hatch_ribbon(false);
         tool(&mut app, first);
         tool(&mut app, "METHOD 0");
         click(&mut app, 25.0, 5.0);
@@ -189,7 +189,7 @@ fn pick_points_and_select_add_a_boundary_to_an_edited_hatch() {
     for method in ["METHOD 0", "METHOD 1"] {
         let (mut app, squares) = two_squares();
         let _ = app.dispatch_command("HATCH");
-        app.sync_hatch_ribbon();
+        app.sync_hatch_ribbon(false);
         tool(&mut app, "METHOD 0");
         click(&mut app, 5.0, 5.0);
         tool(&mut app, "OK");
@@ -198,7 +198,7 @@ fn pick_points_and_select_add_a_boundary_to_an_edited_hatch() {
         app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(handle, true);
         let _ = app.dispatch_command("HATCHEDIT");
-        app.sync_hatch_ribbon();
+        app.sync_hatch_ribbon(false);
         assert!(shown(&app) && !lit("_HATCHTAB METHOD 0"));
         tool(&mut app, method);
         if method == "METHOD 0" {
@@ -217,5 +217,92 @@ fn pick_points_and_select_add_a_boundary_to_an_edited_hatch() {
         assert_eq!(made.len(), 1, "{method}");
         assert_eq!(bounded_by(&made[0]), vec![squares[0], squares[1]], "{method}");
         assert!(app.tabs[i].active_cmd.is_none(), "{method}");
+    }
+}
+
+/// A selected hatch shows the tab with its own values; the first change
+/// starts its edit, and Cancel or another selection takes the tab away (#6173).
+#[test]
+fn a_selected_hatch_shows_the_tab_and_a_change_edits_it() {
+    let (mut app, squares) = two_squares();
+    let _ = app.dispatch_command("HATCH");
+    app.sync_hatch_ribbon(false);
+    tool(&mut app, "KIND 2");
+    tool(&mut app, "METHOD 0");
+    click(&mut app, 5.0, 5.0);
+    tool(&mut app, "OK");
+    let i = app.active_tab;
+    let made = hatches(&app)[0].clone();
+    app.tabs[i].scene.session.deselect_all();
+    app.sync_hatch_ribbon(false);
+    assert!(!shown(&app));
+    app.tabs[i].scene.select_entity(made.common.handle, true);
+    app.sync_hatch_ribbon(false);
+    assert!(shown(&app) && app.tabs[i].active_cmd.is_none());
+    app.sync_hatch_ribbon(true);
+    assert!(!shown(&app), "an editor of its own holds the ribbon");
+    // Two objects are no hatch to edit.
+    app.tabs[i].scene.select_entity(squares[1], false);
+    app.sync_hatch_ribbon(false);
+    assert!(!shown(&app));
+    app.tabs[i].scene.select_entity(made.common.handle, true);
+    app.sync_hatch_ribbon(false);
+    tool(&mut app, "CANCEL");
+    assert!(app.tabs[i].scene.session.selection_set.selected.is_empty() && !shown(&app));
+    // A change starts HATCHEDIT with that change; OK writes it.
+    app.tabs[i].scene.select_entity(made.common.handle, true);
+    app.sync_hatch_ribbon(false);
+    use crate::ui::window::hatch_panel::HatchPanelMsg as M;
+    let _ = app.update(super::Message::HatchPanel(M::Pattern("ANSI37".into())));
+    assert!(app.running_hatch_settings().is_some() && shown(&app));
+    tool(&mut app, "OK");
+    assert_eq!(hatches(&app)[0].pattern.name, "ANSI37");
+}
+
+/// The options of the grip in the middle of a hatch follow the cursor, as
+/// those of other grips do (#6176).
+#[test]
+fn the_middle_grip_of_a_hatch_sets_origin_angle_and_scale_with_the_cursor() {
+    use crate::entities::traits::EntityTypeOps;
+    use crate::scene::model::object::GripMenuAction as A;
+    for (action, at) in [(A::OriginPoint, [7.0, 6.0]), (A::HatchAngle, [5.0, 9.0]), (A::HatchScale, [7.5, 7.5])] {
+        let (mut app, _) = two_squares();
+        let _ = app.dispatch_command("HATCH");
+        app.sync_hatch_ribbon(false);
+        tool(&mut app, "KIND 2");
+        tool(&mut app, "METHOD 0");
+        click(&mut app, 5.0, 5.0);
+        tool(&mut app, "OK");
+        let i = app.active_tab;
+        let before = hatches(&app)[0].clone();
+        let handle = before.common.handle;
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(handle, true);
+        app.refresh_selected_grips();
+        let items = document::EntityType::Hatch(Box::new(before.clone())).grip_menu(0);
+        let index = items.iter().position(|item| item.action == action).unwrap();
+        app.grip_edit.grip_popup = Some(crate::app::GripPopup {
+            handle,
+            grip_id: 0,
+            anchor: iced::Point::ORIGIN,
+            items,
+            selected: index,
+            pinned: true,
+        });
+        let _ = app.on_grip_menu_pick(index);
+        assert!(app.tabs[i].active_grip.is_some(), "{action:?}");
+        click(&mut app, at[0], at[1]);
+        assert!(app.tabs[i].active_grip.is_none(), "{action:?}: one click sets it");
+        let after = hatches(&app)[0].clone();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        let origin = after.pattern_origin();
+        match action {
+            A::OriginPoint => assert!(near(origin.x, 7.0) && near(origin.y, 6.0), "{origin:?}"),
+            A::HatchAngle => assert!(near(after.pattern_angle.to_degrees(), 90.0)),
+            // Half way to the corner: half the scale.
+            _ => assert!(near(after.pattern_scale, before.pattern_scale * 0.5)),
+        }
+        app.undo_active_tab();
+        assert_eq!(hatches(&app)[0].pattern, before.pattern, "{action:?}: one undo");
     }
 }

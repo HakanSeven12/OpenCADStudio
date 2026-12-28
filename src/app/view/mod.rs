@@ -2894,27 +2894,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 .and_then(|c| c.dynamic_input().and_then(|c| c.dyn_live_value(w)))
                 .or_else(|| {
                     let grip = tab.active_grip.as_ref()?;
-                    let action = match grip.mode {
-                        crate::scene::pick::grip::GripEditMode::Lengthen => {
-                            crate::scene::model::object::GripMenuAction::Lengthen
-                        }
-                        crate::scene::pick::grip::GripEditMode::Radius => {
-                            crate::scene::model::object::GripMenuAction::Radius
-                        }
-                        crate::scene::pick::grip::GripEditMode::ArcLength => {
-                            crate::scene::model::object::GripMenuAction::ArcLength
-                        }
-                        crate::scene::pick::grip::GripEditMode::RectangleWidth => {
-                            crate::scene::model::object::GripMenuAction::RectangleWidth
-                        }
-                        crate::scene::pick::grip::GripEditMode::RectangleHeight => {
-                            crate::scene::model::object::GripMenuAction::RectangleHeight
-                        }
-                        crate::scene::pick::grip::GripEditMode::MoveParallel => {
-                            crate::scene::model::object::GripMenuAction::MoveParallel
-                        }
-                        _ => return None,
-                    };
+                    let action = grip.mode.menu_action()?;
                     let original = self
                         .grip_edit.grip_originals
                         .iter()
@@ -8309,15 +8289,7 @@ impl OpenCADStudio {
         // The MText preview also captures keystrokes (typing edits it), so the
         // command line must likewise release its on_input there.
         let interactive_value_grip = tab.active_grip.as_ref().is_some_and(|grip| {
-            matches!(
-                grip.mode,
-                crate::scene::pick::grip::GripEditMode::Lengthen
-                    | crate::scene::pick::grip::GripEditMode::Radius
-                    | crate::scene::pick::grip::GripEditMode::ArcLength
-                    | crate::scene::pick::grip::GripEditMode::RectangleWidth
-                    | crate::scene::pick::grip::GripEditMode::RectangleHeight
-                    | crate::scene::pick::grip::GripEditMode::MoveParallel
-            )
+            grip.mode.uses_scalar_dynamic_input()
         });
         // A plugin's custom grip shows the same distance/angle fields
         // (`dyn_boxes_shown`), so its digits must stay in them too.

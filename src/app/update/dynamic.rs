@@ -130,6 +130,12 @@ impl OpenCADStudio {
                 crate::scene::pick::grip::GripEditMode::MoveParallel => {
                     (grip.origin_world, Some(crate::command::DynRole::Distance))
                 }
+                crate::scene::pick::grip::GripEditMode::HatchAngle => {
+                    (grip.origin_world, Some(crate::command::DynRole::Angle))
+                }
+                crate::scene::pick::grip::GripEditMode::HatchScale => {
+                    (grip.origin_world, Some(crate::command::DynRole::Factor))
+                }
                 crate::scene::pick::grip::GripEditMode::RectangleResize => {
                     (grip.origin_world, None)
                 }

@@ -1203,8 +1203,8 @@ impl Ribbon {
         }
     }
 
-    /// Show the Hatch tab while a hatch is made or edited, and return to the
-    /// previous tab when the command ends.
+    /// Show the Hatch tab while a hatch is made, edited or selected, and
+    /// return to the previous tab after it.
     pub fn set_hatch_context(&mut self, hatching: bool) {
         let Some(index) = self
             .modules
@@ -1216,7 +1216,10 @@ impl Ribbon {
         match (hatching, self.hatch_open) {
             (true, None) => {
                 self.hatch_open = Some(self.active);
-                self.active = index;
+                // A tab the user hid is not brought forward.
+                if !self.layout.hidden_tabs.contains(crate::modules::hatch_editor::ID) {
+                    self.active = index;
+                }
             }
             (false, Some(previous)) => {
                 self.hatch_open = None;

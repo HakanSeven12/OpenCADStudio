@@ -52,6 +52,6 @@ Tick **Keep every point: a copy, to save the classes** to write them without los
 - The whole file is weeded, also what is cropped or hidden in the drawing.
 - Points that the file marks as withheld are left out, and counted. A copy with every point keeps them.
 - The new file has the version, scale, offset, coordinate system and other records of the original. A file of LAS 1.0 to 1.3 cannot hold class numbers above 31: when there are some, the new file is LAS 1.4.
-- Only point clouds from LAS files can be weeded.
+- Only point clouds from LAS and LAZ files can be weeded. The new file is a LAS file, also when the original is compressed.
 - A file so large that it is shown thinned out is still weeded in full. When classes were found for it in the drawing, only the points shown have one, and the others are left out and counted. A copy with every point keeps them with the class of the original file.
 - When the layer of the original is locked, the original stays as it is, and the window says so.

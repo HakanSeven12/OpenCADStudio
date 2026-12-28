@@ -3370,7 +3370,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "MicroStation DGN (*.dgn)" => Some(("insert", "xref-attach-filter-dgn")),
         "All DGN Files (*.*)" => Some(("insert", "xref-attach-filter-all-dgn")),
         "PDF files (*.pdf)" => Some(("insert", "xref-attach-filter-pdf")),
-        "Point Cloud (*.rcp; *.rcs; *.las)" => Some(("insert", "xref-attach-filter-point-cloud")),
+        "Point Cloud (*.rcp; *.rcs; *.las; *.laz)" => Some(("insert", "xref-attach-filter-point-cloud")),
         "All files (*.*)" => Some(("insert", "xref-attach-filter-all")),
         "Inserts references to external files such as other drawings, raster images, and underlays." => Some(("insert", "xref-attach-help")),
         "Invalid input." => Some(("insert", "xref-attach-invalid-input")),

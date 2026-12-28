@@ -531,6 +531,7 @@ viewport =
 
 plugin-busy =
     .before-save = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida saqlandi; ular tugatgach, qayta saqlang.
+    .before-plot = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida chop etiladi; ular tugatgach, qayta chop eting.
     .prompt = { $command } bajarilmoqda …
     .pill = { $command }
     .pill-tip = Plagin buyrug‘i bajarilmoqda. Boshqa buyruqlar u tugashini kutadi.

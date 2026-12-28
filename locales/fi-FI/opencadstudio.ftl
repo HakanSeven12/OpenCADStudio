@@ -532,6 +532,7 @@ viewport =
 
 plugin-busy =
     .before-save = Nämä lisäosat eivät ole vielä käsitelleet viimeisintä muutosta: { $plugins }. Piirustus tallennetaan sellaisenaan; tallenna se uudelleen, kun ne ovat valmiita.
+    .before-plot = Nämä lisäosat eivät ole vielä käsitelleet viimeisintä muutosta: { $plugins }. Piirustus tulostetaan sellaisenaan; tulosta se uudelleen, kun ne ovat valmiita.
     .prompt = { $command } on käynnissä …
     .pill = { $command }
     .pill-tip = Laajennuksen komento on käynnissä. Muut komennot odottavat, kunnes se valmistuu.

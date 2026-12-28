@@ -1069,6 +1069,16 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// The same for a plot of the drawing.
+    pub(crate) fn set_plot_waits_for(&mut self, plugin: &str, wait: bool) {
+        let waits = &mut self.app.tabs[self.tab].plots_wait_for;
+        if wait {
+            waits.insert(plugin.to_owned());
+        } else {
+            waits.remove(plugin);
+        }
+    }
+
     /// The blocks of model space and the sheets.
     pub(crate) fn layout_blocks(&self) -> rustc_hash::FxHashSet<document::Handle> {
         self.app.tabs[self.tab].scene.session.layout_block_handles()

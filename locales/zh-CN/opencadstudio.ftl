@@ -525,6 +525,7 @@ viewport =
 
 plugin-busy =
     .before-save = 以下插件尚未处理完最后一次更改：{ $plugins }。图形已按当前状态保存；待其完成后请再次保存。
+    .before-plot = 以下插件尚未处理完最后一次更改：{ $plugins }。图形按当前状态打印；待其完成后请再次打印。
     .prompt = 正在运行 { $command }…
     .pill = { $command }
     .pill-tip = 正在运行插件命令。其他命令将等待其完成。

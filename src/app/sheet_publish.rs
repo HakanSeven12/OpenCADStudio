@@ -295,7 +295,7 @@ impl OpenCADStudio {
     /// Plot sheets `start..end` of the job from the active drawing and add
     /// them to the output.
     fn publish_drawing_sheets(&mut self, job: &mut SheetPublish, start: usize, end: usize) {
-        self.stamp_plot_fields();
+        self.before_plot();
         // Print All's "same settings for every layout" is not the sheet
         // list's: each sheet plots with its own page setup.
         let settings_override = std::mem::replace(&mut self.print_all.print_all_settings_override, false);

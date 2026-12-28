@@ -532,6 +532,7 @@ viewport =
 
 plugin-busy =
     .before-save = 다음 플러그인이 마지막 변경을 아직 끝내지 않았습니다: { $plugins }. 도면은 현재 상태로 저장됩니다. 끝나면 다시 저장하십시오.
+    .before-plot = 다음 플러그인이 마지막 변경을 아직 끝내지 않았습니다: { $plugins }. 도면은 현재 상태로 플롯됩니다. 끝나면 다시 플롯하십시오.
     .prompt = { $command } 실행 중…
     .pill = { $command }
     .pill-tip = 플러그인 명령이 실행 중입니다. 다른 명령은 끝날 때까지 기다립니다.

@@ -641,7 +641,7 @@ impl OpenCADStudio {
         if !is_svg && !lower.ends_with(".pdf") {
             return Err(failure("invalid_path", "plot writes .pdf or .svg files"));
         }
-        self.stamp_plot_fields();
+        self.before_plot();
         let i = self.active_tab;
         // The solids an interactive open left to the background job print
         // too, as they do for the PLOT command.

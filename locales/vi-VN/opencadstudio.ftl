@@ -531,6 +531,7 @@ viewport =
 
 plugin-busy =
     .before-save = Các plugin này chưa xử lý xong thay đổi cuối cùng: { $plugins }. Bản vẽ được lưu như hiện tại; hãy lưu lại khi chúng hoàn tất.
+    .before-plot = Các plugin này chưa xử lý xong thay đổi cuối cùng: { $plugins }. Bản vẽ được in như hiện tại; hãy in lại khi chúng hoàn tất.
     .prompt = Đang chạy { $command } …
     .pill = { $command }
     .pill-tip = Một lệnh plugin đang chạy. Các lệnh khác chờ đến khi nó hoàn tất.

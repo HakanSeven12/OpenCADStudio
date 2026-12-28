@@ -534,6 +534,7 @@ viewport =
 
 plugin-busy =
     .before-save = Tyto doplňky ještě nedokončily poslední změnu: { $plugins }. Výkres byl uložen tak, jak je; uložte jej znovu, až skončí.
+    .before-plot = Tyto doplňky ještě nedokončily poslední změnu: { $plugins }. Výkres se vykreslí tak, jak je; vykreslete jej znovu, až skončí.
     .prompt = { $command } běží …
     .pill = { $command }
     .pill-tip = Běží příkaz zásuvného modulu. Ostatní příkazy čekají, dokud neskončí.

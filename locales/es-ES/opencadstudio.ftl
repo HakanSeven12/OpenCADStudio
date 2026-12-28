@@ -532,6 +532,7 @@ viewport =
 
 plugin-busy =
     .before-save = Estos complementos no han terminado con el último cambio: { $plugins }. El dibujo se guarda tal como está; guárdelo de nuevo cuando terminen.
+    .before-plot = Estos complementos no han terminado con el último cambio: { $plugins }. El dibujo se traza tal como está; trácelo de nuevo cuando terminen.
     .prompt = { $command } en ejecución …
     .pill = { $command }
     .pill-tip = Se está ejecutando un comando de complemento. Los demás comandos esperan hasta que termine.

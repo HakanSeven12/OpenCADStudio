@@ -531,6 +531,7 @@ viewport =
 
 plugin-busy =
     .before-save = 以下外掛程式尚未處理完最後一次變更：{ $plugins }。圖面已依目前狀態儲存；待其完成後請再次儲存。
+    .before-plot = 以下外掛程式尚未處理完最後一次變更：{ $plugins }。圖面依目前狀態出圖；待其完成後請再次出圖。
     .prompt = 正在執行 { $command }…
     .pill = { $command }
     .pill-tip = 正在執行外掛程式指令。其他指令會等待其完成。

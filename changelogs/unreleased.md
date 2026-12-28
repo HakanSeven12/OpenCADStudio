@@ -137,6 +137,7 @@
 - A negative first-line indent no longer moves an MTEXT line out of its box (#5812).
 - Plotting several sheets to PDF that show the same aerial photo is quicker: the photo is reduced and packed once. Five A1 sheets took 3.2 s instead of 20.5 s.
 - 3D objects that a plugin adds in batches no longer come in slower as the drawing fills: 15,400 buildings in batches of 500 took 3.2 s instead of 8.5 s. Lines added in batches come in faster too.
+- Blocks palette, Libraries tab: the two **Browse** buttons open in the library that the path box shows, instead of the folder the system used last (#6101).
 
 ## Animated previews in ribbon tooltips
 

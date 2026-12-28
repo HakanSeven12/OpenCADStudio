@@ -374,6 +374,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = Αρχείο ρυθμίσεων
+    .settings-file-label = Εξαγωγή ή εισαγωγή ρυθμίσεων
+    .settings-file-help = Τα πρόσφατα αρχεία, οι φάκελοι, οι επιτρεπόμενοι διακομιστές, τα πρόσθετα και οι θέσεις των παραθύρων ανήκουν σε αυτόν τον υπολογιστή και παραλείπονται.
+    .settings-export = Εξαγωγή…
+    .settings-exported = Οι ρυθμίσεις αποθηκεύτηκαν στο { $path }.
+    .settings-export-failed = Δεν ήταν δυνατή η αποθήκευση των ρυθμίσεων: { $error }
+    .settings-imported = Οι ρυθμίσεις φορτώθηκαν από το { $path }. Πατήστε Εφαρμογή ή OK για να τις κρατήσετε.
+    .settings-import-failed = Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων: { $error }
+    .settings-file-not = Αυτό δεν είναι αρχείο ρυθμίσεων του Open CAD Studio.
 
 command-line =
     .ready = Το Open CAD Studio είναι έτοιμο.

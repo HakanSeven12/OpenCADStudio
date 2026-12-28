@@ -374,6 +374,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = 設定ファイル
+    .settings-file-label = 設定の書き出しと読み込み
+    .settings-file-help = 最近使ったファイル、フォルダー、許可したサーバー、プラグイン、ウィンドウの位置はこのコンピューターのものなので含まれません。
+    .settings-export = 書き出し…
+    .settings-exported = 設定を { $path } に保存しました。
+    .settings-export-failed = 設定を保存できませんでした: { $error }
+    .settings-imported = { $path } から設定を読み込みました。適用または OK を押すと確定します。
+    .settings-import-failed = 設定を読み込めませんでした: { $error }
+    .settings-file-not = Open CAD Studio の設定ファイルではありません。
 
 command-line =
     .ready = Open CAD Studio の準備ができました。

@@ -374,6 +374,15 @@ options =
     .unapplied = Qöllanilmagan özgartirişlar
     .restore-ask = Barça sozlamalar standart holatga qaytadi. Oxirgi fayllaringiz saqlanib qoladi. Qöllaş yoki OK tugmasini bosmaguningizça heç narsa saqlanmaydi.
     .restore-go = Tiklaş
+    .settings-file = Sozlamalar fayli
+    .settings-file-label = Sozlamalarni eksport yoki import qiliş
+    .settings-file-help = Oxirgi fayllar, papkalar, ruxsat berilgan serverlar, plaginlar va oyna örinlari şu kompyuterga tegişli va faylga kirmaydi.
+    .settings-export = Eksport…
+    .settings-exported = Sozlamalar { $path } fayliga saqlandi.
+    .settings-export-failed = Sozlamalarni saqlab bölmadi: { $error }
+    .settings-imported = Sozlamalar { $path } faylidan yuklandi. Saqlab qoliş uçun Qöllaş yoki OK tugmasini bosing.
+    .settings-import-failed = Sozlamalarni yuklab bölmadi: { $error }
+    .settings-file-not = Bu Open CAD Studio sozlamalar fayli emas.
 
 command-line =
     .ready = Open CAD Studio tayyor.

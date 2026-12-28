@@ -374,6 +374,15 @@ options =
     .unapplied = 尚未套用的變更
     .restore-ask = 所有設定都會恢復為預設值。您的最近檔案會保留。在您按下「套用」或「確定」之前不會儲存任何變更。
     .restore-go = 還原
+    .settings-file = 設定檔
+    .settings-file-label = 匯出或匯入設定
+    .settings-file-help = 最近的檔案、資料夾、允許的伺服器、外掛程式和視窗位置屬於本機，不包含在內。
+    .settings-export = 匯出…
+    .settings-exported = 設定已儲存至 { $path }。
+    .settings-export-failed = 無法儲存設定：{ $error }
+    .settings-imported = 已從 { $path } 載入設定。按「套用」或「確定」以保留。
+    .settings-import-failed = 無法載入設定：{ $error }
+    .settings-file-not = 這不是 Open CAD Studio 的設定檔。
 
 command-line =
     .ready = Open CAD Studio 已就緒。

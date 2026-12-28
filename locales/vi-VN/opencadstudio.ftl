@@ -374,6 +374,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = Tệp thiết lập
+    .settings-file-label = Xuất hoặc nhập thiết lập
+    .settings-file-help = Tệp gần đây, thư mục, máy chủ được phép, plugin và vị trí cửa sổ thuộc về máy tính này và không được đưa vào.
+    .settings-export = Xuất…
+    .settings-exported = Đã lưu thiết lập vào { $path }.
+    .settings-export-failed = Không thể lưu thiết lập: { $error }
+    .settings-imported = Đã tải thiết lập từ { $path }. Nhấn Áp dụng hoặc OK để giữ lại.
+    .settings-import-failed = Không thể tải thiết lập: { $error }
+    .settings-file-not = Đây không phải là tệp thiết lập của Open CAD Studio.
 
 command-line =
     .ready = Open CAD Studio sẵn sàng.

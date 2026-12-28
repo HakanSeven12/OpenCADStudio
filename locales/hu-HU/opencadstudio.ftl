@@ -368,6 +368,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = Beállításfájl
+    .settings-file-label = Beállítások exportálása vagy importálása
+    .settings-file-help = A legutóbbi fájlok, mappák, engedélyezett kiszolgálók, bővítmények és ablakhelyzetek ehhez a számítógéphez tartoznak, ezért kimaradnak.
+    .settings-export = Exportálás…
+    .settings-exported = A beállítások mentve ide: { $path }.
+    .settings-export-failed = A beállítások mentése nem sikerült: { $error }
+    .settings-imported = A beállítások betöltve innen: { $path }. A megtartásukhoz nyomja meg az Alkalmaz vagy az OK gombot.
+    .settings-import-failed = A beállítások betöltése nem sikerült: { $error }
+    .settings-file-not = Ez nem az Open CAD Studio beállításfájlja.
 
 command-line =
     .ready = Az Open CAD Studio használatra kész.

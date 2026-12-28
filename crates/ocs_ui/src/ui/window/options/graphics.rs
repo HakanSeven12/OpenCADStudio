@@ -81,6 +81,7 @@ pub fn view(prefs: GraphicsPrefs, active: ActiveGpu) -> Vec<Section<'static>> {
 
     vec![
         Section::new(crate::t!("This session"), this_session),
-        Section::new(crate::t!("Next launch"), next_launch),
+        Section::new(crate::t!("Next launch"), next_launch)
+            .restores(super::OptionsSection::Graphics),
     ]
 }

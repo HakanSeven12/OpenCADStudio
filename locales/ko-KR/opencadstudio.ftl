@@ -374,6 +374,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = 설정 파일
+    .settings-file-label = 설정 내보내기 또는 가져오기
+    .settings-file-help = 최근 파일, 폴더, 허용된 서버, 플러그인, 창 위치는 이 컴퓨터에 속하므로 포함되지 않습니다.
+    .settings-export = 내보내기…
+    .settings-exported = 설정을 { $path }에 저장했습니다.
+    .settings-export-failed = 설정을 저장할 수 없습니다: { $error }
+    .settings-imported = { $path }에서 설정을 불러왔습니다. 유지하려면 적용 또는 확인을 누르세요.
+    .settings-import-failed = 설정을 불러올 수 없습니다: { $error }
+    .settings-file-not = Open CAD Studio 설정 파일이 아닙니다.
 
 command-line =
     .ready = Open CAD Studio가 준비되었습니다.

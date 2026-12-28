@@ -374,6 +374,15 @@ options =
     .unapplied = Unapplied changes
     .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
     .restore-go = Restore
+    .settings-file = Ayar dosyası
+    .settings-file-label = Ayarları dışa veya içe aktar
+    .settings-file-help = Son dosyalar, klasörler, izin verilen sunucular, eklentiler ve pencere konumları bu bilgisayara aittir ve dosyaya girmez.
+    .settings-export = Dışa aktar…
+    .settings-exported = Ayarlar { $path } dosyasına kaydedildi.
+    .settings-export-failed = Ayarlar kaydedilemedi: { $error }
+    .settings-imported = Ayarlar { $path } dosyasından yüklendi. Kalıcı olmaları için Uygula veya Tamam düğmesine basın.
+    .settings-import-failed = Ayarlar yüklenemedi: { $error }
+    .settings-file-not = Bu bir Open CAD Studio ayar dosyası değil.
 
 command-line =
     .ready = Open CAD Studio hazır.

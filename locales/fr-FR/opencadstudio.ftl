@@ -374,6 +374,15 @@ options =
     .unapplied = Modifications non appliquées
     .restore-ask = Tous les paramètres reviennent à leurs valeurs par défaut. Vos fichiers récents sont conservés. Rien n'est enregistré tant que vous n'avez pas cliqué sur « Appliquer » ou « OK ».
     .restore-go = Restaurer
+    .settings-file = Fichier de paramètres
+    .settings-file-label = Exporter ou importer les paramètres
+    .settings-file-help = Les fichiers récents, dossiers, serveurs autorisés, extensions et positions des fenêtres appartiennent à cet ordinateur et ne sont pas inclus.
+    .settings-export = Exporter…
+    .settings-exported = Paramètres enregistrés dans { $path }.
+    .settings-export-failed = Impossible d’enregistrer les paramètres : { $error }
+    .settings-imported = Paramètres chargés depuis { $path }. Appuyez sur Appliquer ou OK pour les conserver.
+    .settings-import-failed = Impossible de charger les paramètres : { $error }
+    .settings-file-not = Ce n’est pas un fichier de paramètres d’Open CAD Studio.
 
 command-line =
     .ready = Open CAD Studio est prêt.

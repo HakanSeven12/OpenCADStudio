@@ -374,6 +374,15 @@ options =
     .unapplied = Niet-toegepaste wijzigingen
     .restore-ask = Elke instelling krijgt weer de standaardwaarde. Uw recente bestanden blijven staan. Er wordt niets opgeslagen tot u op Toepassen of OK klikt.
     .restore-go = Herstellen
+    .settings-file = Instellingenbestand
+    .settings-file-label = Instellingen exporteren of importeren
+    .settings-file-help = Recente bestanden, mappen, toegestane servers, plug-ins en vensterposities horen bij deze computer en blijven erbuiten.
+    .settings-export = Exporteren…
+    .settings-exported = Instellingen opgeslagen in { $path }.
+    .settings-export-failed = De instellingen konden niet worden opgeslagen: { $error }
+    .settings-imported = Instellingen geladen uit { $path }. Druk op Toepassen of OK om ze te houden.
+    .settings-import-failed = De instellingen konden niet worden geladen: { $error }
+    .settings-file-not = Dit is geen instellingenbestand van Open CAD Studio.
 
 command-line =
     .ready = Open CAD Studio is gereed.

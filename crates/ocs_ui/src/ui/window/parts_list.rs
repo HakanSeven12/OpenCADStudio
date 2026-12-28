@@ -54,6 +54,8 @@ pub struct Row {
     pub assembly: bool,
     /// The subassembly taken apart to list it, if any.
     pub inside: Option<Handle>,
+    /// Other blocks that are the same part.
+    pub same: Vec<Handle>,
 }
 
 pub struct State {
@@ -295,6 +297,7 @@ mod tests {
                 shown: true,
                 assembly: false,
                 inside: None,
+                same: Vec::new(),
             })
             .collect()
     }

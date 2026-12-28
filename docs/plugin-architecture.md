@@ -349,6 +349,45 @@ state, as when PLINE pops its last vertex. Returning `None` (the default)
 leaves Ctrl+Z to the document undo. Plugins whose manifest declares an older
 API are never asked.
 
+### Clicks and drags in a preview (API v114)
+
+A `Sketch` or an `Svg` in a dialog or a panel is a picture only, until you ask for
+the pointer:
+
+```rust
+DialogDef::new("Title block")
+    .with_control(sketch)               // its id is "picture"
+    .pointer("picture", PointerUse::Drag) // with_pointer on a PanelDef
+```
+
+Your plugin then gets these actions of the left button, in `on_dialog_action` for a
+dialog and in `HostNotification::PanelAction` for a panel. The value is a
+`DialogValue::PreviewPoints`:
+
+| Action | Points | `Click` | `Drag` | `Live` |
+| --- | --- | --- | --- | --- |
+| `click` | the place, if the button comes up within 4 pixels of it | yes | yes | yes |
+| `drag` | the start, the place now | | | as it starts, then at most every 60 ms |
+| `drop` | the start, the end | | yes | yes |
+| `drag_cancel` | the start | | | yes |
+
+- **What is at a place, only your plugin knows.** The points of a `Sketch` are in the
+  units of its marks, also when it draws smaller in a narrow panel. An `Svg` is scaled by the host, so its points are parts of the
+  picture: `[0, 0]` is the top left corner and `[1, 1]` the bottom right one.
+- A drag can end outside of the picture. Its points are then outside of it too.
+- The right button, Escape or another window in front breaks a drag off. There is no
+  `drop` then.
+- Take `Drag` when nothing has to change while the pointer moves. A dialog waits for each
+  answer. A panel does not, so a slow plugin still gets old places after the drag.
+- A drag ends without an event when your answer hides, disables or replaces the preview, or
+  adds or removes a row above it. Do not change the rows in answer to a `drag`.
+- Use a `Sketch` for a picture that changes during a drag: a `DialogValue::Sketch`
+  update replaces its marks. An `Svg` changes only with the whole dialog.
+- Offer another way too, such as a list and buttons, for people who do not use a mouse.
+
+A client of the automation API does the same with the action `plugin_dialog`:
+`picture=10,20` is a click and `picture=10,20>30,40` a drag.
+
 ### AI tools (API v25)
 
 A plugin can offer typed operations to AI clients that drive OCS over its

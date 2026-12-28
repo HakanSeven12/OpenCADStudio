@@ -823,6 +823,69 @@ fn block_content_insert_uses_the_stored_insertion_point() {
     );
 }
 
+/// The context holds the scale the block is drawn at: SCALE and MIRROR change
+/// it alone, and a 0.5 balloon at 1:30 holds 15 (measured). #6096
+#[test]
+fn a_block_is_drawn_at_the_scale_its_context_keeps() {
+    use document::types::Vector3;
+    let mut doc = Document::default();
+    let mut record = document::tables::BlockRecord::new("LABEL");
+    record.handle = doc.allocate_handle();
+    let circle = document::entities::Circle::from_center_radius(Vector3::new(1.0, 0.0, 0.0), 1.0);
+    let handle = doc
+        .add_entity(document::EntityType::Circle(circle))
+        .unwrap();
+    record.entity_handles.push(handle);
+    let mut ml = MultiLeader::default();
+    ml.content_type = LeaderContentType::Block;
+    ml.block_connection_type = BlockContentConnectionType::BlockExtents;
+    ml.block_content_handle = Some(record.handle);
+    doc.block_records.add(record).unwrap();
+    ml.context.has_block_contents = true;
+    let root = ml.context.add_leader_root();
+    root.connection_point = Vector3::new(60.0, 5.0, 0.0);
+    root.direction = Vector3::new(1.0, 0.0, 0.0);
+    // Scale, and where the block's ends come: 0 and 2 along its own X.
+    let drawn = |ml: &MultiLeader| {
+        let insert = block_content_insert(&doc, ml).expect("block content");
+        let far = insert.rotation.cos() * insert.x_scale() * 2.0;
+        let at = insert.insert_point.x;
+        (insert.x_scale(), at.min(at + far), at.max(at + far))
+    };
+    let near = |a: (f64, f64, f64), b: (f64, f64, f64)| {
+        (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6 && (a.2 - b.2).abs() < 1e-6
+    };
+    ml.context.block_content_scale = Vector3::new(46.0, 46.0, 46.0);
+    assert!(near(drawn(&ml), (46.0, 60.0, 152.0)), "{:?}", drawn(&ml));
+    // Mirrored, it still begins where the leader ends.
+    ml.context.block_content_scale.x = -46.0;
+    assert!(near(drawn(&ml), (-46.0, 60.0, 152.0)), "{:?}", drawn(&ml));
+
+    // SCALE takes the block along.
+    let mut scaled = ml.clone();
+    apply_transform(
+        &mut scaled,
+        &EntityTransform::Scale {
+            center: DVec3::ZERO,
+            factor: 0.5,
+        },
+    );
+    assert!(near(drawn(&scaled), (-23.0, 30.0, 76.0)), "{:?}", drawn(&scaled));
+
+    // A new overall scale counts once, and a new block scale at that scale.
+    apply_geom_prop(&mut ml, "scale_factor", "2");
+    assert!((drawn(&ml).0 + 92.0).abs() < 1e-6, "{:?}", drawn(&ml));
+    assert_eq!(ml.block_scale.x, 1.0);
+    apply_geom_prop(&mut ml, "block_scale", "3");
+    assert!((drawn(&ml).0 + 6.0).abs() < 1e-6, "{:?}", drawn(&ml));
+
+    // Drawings saved before hold the entity's own scale there.
+    ml.block_scale = Vector3::new(0.5, 0.5, 0.5);
+    ml.context.block_content_scale = ml.block_scale;
+    ml.context.scale_factor = 30.0;
+    assert!((drawn(&ml).0 - 15.0).abs() < 1e-6, "{:?}", drawn(&ml));
+}
+
 /// MIRROR about x = 0, values as AutoCAD writes them: text stays readable
 /// and moves to the other side, block content is mirrored in place.
 #[test]

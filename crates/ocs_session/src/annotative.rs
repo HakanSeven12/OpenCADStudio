@@ -1667,7 +1667,7 @@ fn take_mleader_style(
     entity.context.block_content_color = entity.block_content_color;
     entity.context.block_connection_type = entity.block_connection_type;
     entity.context.block_rotation = entity.block_rotation;
-    entity.context.block_content_scale = entity.block_scale;
+    entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
     entity.enable_annotation_scale = style.is_annotative;
     match entity.content_type {
         document::entities::LeaderContentType::MText => {
@@ -1737,6 +1737,7 @@ fn apply_mleader_style_at_display_scale(
 
     // Context sizes are stored at their display scale.
     entity.context.scale_factor = scale;
+    entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
 
     entity.context.text_height = entity.text_height * scale;
     entity.context.arrowhead_size = entity.arrowhead_size * scale;

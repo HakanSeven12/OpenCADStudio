@@ -4389,7 +4389,8 @@ mod tests {
         ml.context.block_content_location = Vector3::new(20.0, 10.0, 0.0);
         ml.block_connection_type = document::entities::BlockContentConnectionType::BasePoint;
         ml.block_scale = Vector3::new(2.0, 2.0, 2.0);
-        ml.block_rotation = std::f64::consts::FRAC_PI_2;
+        ml.context.block_content_scale = ml.block_scale;
+        ml.context.block_rotation = std::f64::consts::FRAC_PI_2;
         let mut value = BlockAttribute::new("stored ID");
         value.attribute_definition_handle = Some(record.entity_handles[0]);
         let mut indexed = BlockAttribute::new("stored TYPE");

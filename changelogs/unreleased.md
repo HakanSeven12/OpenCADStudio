@@ -69,6 +69,7 @@
 - **3D polylines:** `LINETYPE3DPLINE` 2 runs the linetype from end to end through every vertex, so short segments keep their dashes (#6078).
 - **Home › Properties:** lists for the text, dimension and multileader style. With texts, dimensions or multileaders selected, the list for them shows and changes their style; with nothing selected it sets the style of new ones (#6084).
 - **Layer Manager:** the right-click menu of a layer has Select All, Invert Selection and Isolate Layer. Select All and Ctrl+A take the layers the list shows and leave out those a filter hides, and after a click in the drawing Ctrl+A selects its objects again, not the layers. Descriptions and viewport settings also apply to every selected layer in one undo step (#6074).
+- **Balloons of multileaders:** a multileader with a block is drawn at the scale it is stored with. After a `SCALE` in AutoCAD its balloon was drawn as a dot, `SCALE` and `MIRROR` here left the block as it was, and a new overall scale in Properties counted twice for it (#6096).
 - **Plan Sheets:** each side of the paper has a margin of its own, which leaves room for a title block along one edge (#6076).
 - **Paper units in Plan Sheets:** the paper size, the margins and the overlap are in the unit of the paper, so an ANSI, ARCH or Letter sheet has them in inches and an ISO or JIS sheet in millimetres, whatever the units of the drawing (#6086).
 - **Captures of a sheet:** a capture taken while the window is open shows the sheet's own notes, tables and balloon numbers again; they could be missing (#6073).

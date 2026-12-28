@@ -284,6 +284,8 @@ The MTEXT option of `DIMRADIUS`, `DIMDIAMETER`, `DIMARC`, `DIMANGULAR`, `DIMORDI
 
 A text angle that cannot be read is refused and asked for again in every dimension command, as in `DIMLINEAR`; the others dropped it without a word (#6087).
 
+`DIMLAYER` and `MLEADERLAYER` with a name that is no valid layer name (`bad/name`) mean the current layer. They made a layer other programs cannot name. Setting them can be undone, as with the other layer variables (#6090).
+
 ## Find and Replace
 
 A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).

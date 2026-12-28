@@ -10,6 +10,7 @@
 ## Speed
 
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
+- **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
 - **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
 
 ## Design Center

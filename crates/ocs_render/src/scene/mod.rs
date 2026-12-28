@@ -16483,7 +16483,10 @@ impl Scene {
                 && self.tessellation.building_resident_set.get();
             let mut out = hit_wires;
             if is_building_resident {
-                const MISS_CHUNK_SIZE: usize = 256;
+                // A site plan can be a hundred references with a million
+                // lines in them: they must not share one chunk, which one
+                // core then works through alone (11 s, #5862).
+                let miss_chunk = (misses.len() / 64).clamp(1, 256);
                 struct MissChunk {
                     wires: Vec<WireModel>,
                     handles: Vec<Handle>,
@@ -16491,7 +16494,7 @@ impl Scene {
                 }
                 let t_tess_miss = perf.then(iced::time::Instant::now);
                 let chunks: Vec<MissChunk> = misses
-                    .par_chunks(MISS_CHUNK_SIZE)
+                    .par_chunks(miss_chunk)
                     .map(|chunk| {
                         let mut wires = Vec::with_capacity(chunk.len());
                         let mut handles = Vec::with_capacity(chunk.len());

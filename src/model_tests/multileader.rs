@@ -845,6 +845,7 @@ fn a_block_is_drawn_at_the_scale_its_context_keeps() {
     let root = ml.context.add_leader_root();
     root.connection_point = Vector3::new(60.0, 5.0, 0.0);
     root.direction = Vector3::new(1.0, 0.0, 0.0);
+    root.landing_distance = 0.0;
     // Scale, and where the block's ends come: 0 and 2 along its own X.
     let drawn = |ml: &MultiLeader| {
         let insert = block_content_insert(&doc, ml).expect("block content");

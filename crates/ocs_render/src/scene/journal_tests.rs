@@ -1861,3 +1861,28 @@ fn a_sparse_block_takes_many_additions_at_its_end() {
         order.push(super::DrawDepthEntry::new(handle, label, half_label, false));
     }
 }
+
+/// The soft edge of a line keeps what is drawn after it out of its pixels, so
+/// the objects of one command reach the graphics card in their draw order.
+#[test]
+fn objects_added_together_reach_the_gpu_in_draw_order() {
+    let line = |x: f64| {
+        EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::new(x, 0.0, 0.0),
+            document::types::Vector3::new(x, 10.0, 0.0),
+        ))
+    };
+    let mut scene = Scene::new();
+    scene.add_entity(line(0.0));
+    let draw = |scene: &Scene| scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0).len();
+    assert_eq!(draw(&scene), 1);
+
+    let added: Vec<Handle> = (1..=64).map(|x| scene.add_entity(line(f64::from(x)))).collect();
+    assert_eq!(draw(&scene), 65);
+
+    let (_, patch) = scene
+        .model_wire_patch_for(scene.tessellation.last_model_wire_gen.get())
+        .expect("the lines are patched into the display");
+    let uploaded: Vec<Handle> = patch.changes.iter().map(|&(handle, _)| handle).collect();
+    assert_eq!(uploaded, added);
+}

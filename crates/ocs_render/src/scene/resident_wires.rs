@@ -2687,7 +2687,7 @@ impl Scene {
         if wire_gpu_patch_enabled() && block == self.model_space_block_handle() {
             let next_patch = WireGpuPatch {
                 preserve_hidden,
-                changes: Arc::new(deltas.clone()),
+                changes: Arc::new(placement),
                 runs: Arc::new(gpu_runs),
                 index_edits: Arc::new(index_edits),
                 new_handles_are_suffix,

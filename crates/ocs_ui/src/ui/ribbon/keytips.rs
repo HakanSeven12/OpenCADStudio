@@ -319,7 +319,7 @@ pub fn pointer_pressed() {
 
 /// A code made from `title` that clashes with none of `taken` (neither is
 /// the start of the other): its first letter, another of its letters, its
-/// first two, or its first letter and a digit.
+/// first two, its first letter and a digit, or two others of its letters.
 pub(super) fn made_code(title: &str, taken: &[String]) -> String {
     let letters: Vec<char> = title
         .chars()
@@ -333,6 +333,10 @@ pub(super) fn made_code(title: &str, taken: &[String]) -> String {
         candidates.push(format!("{first}{second}"));
     }
     candidates.extend((1..=9).map(|n| format!("{first}{n}")));
+    for a in &letters {
+        let others = letters.iter().filter(|b| *b != a);
+        candidates.extend(others.map(|b| format!("{a}{b}")));
+    }
     candidates.extend((1..).take(99).map(|n| format!("U{n}")));
     candidates
         .into_iter()
@@ -431,7 +435,7 @@ fn control_anchors(
         ControlKind::XrefFade => (Some(XREF_FADE), None),
         ControlKind::TextFind => (Some(super::widgets::TEXT_FIND_ID), None),
         ControlKind::TextHeight => (Some(TEXT_HEIGHT), None),
-        _ => (None, None),
+        kind => (crate::ui::toolbars::controls::ribbon_app_list(kind), None),
     }
 }
 
@@ -698,6 +702,12 @@ impl Ribbon {
                     .filter(|c| **c != first)
                     .map(|c| format!("{first}{c}")),
             );
+            // Then its other letters, alone or two together: a letter that
+            // is not in the title cannot be underlined.
+            candidates.extend(letters.iter().skip(1).map(char::to_string));
+            for (at, a) in letters.iter().enumerate() {
+                candidates.extend(letters[at + 1..].iter().map(|b| format!("{a}{b}")));
+            }
             let code = candidates
                 .into_iter()
                 .find(|c| is_free(c, &taken))
@@ -729,7 +739,15 @@ impl Ribbon {
             .collect();
         // Tabs without a KeyTip of their own (the user's, a partial
         // file's) get one made from their title.
-        let mut taken: Vec<String> = tips.iter().filter_map(|t| t.code.clone()).collect();
+        let mut taken: Vec<String> = Vec::new();
+        for tip in &mut tips {
+            // Two Home tabs: the second gets another code.
+            match &tip.code {
+                Some(code) if taken.contains(code) => tip.code = None,
+                Some(code) => taken.push(code.clone()),
+                None => {}
+            }
+        }
         for (tip, (_, module)) in
             tips.iter_mut()
                 .zip(self.modules.iter().enumerate().filter(|(index, module)| {
@@ -841,7 +859,21 @@ impl Ribbon {
         let scope = module.id();
         let mut tips = Vec::new();
         for group in self.groups_for(index) {
-            for item in &group.tools {
+            // A panel drawn from the CUI has the controls and the slide-out
+            // it was built with.
+            let drawn = self.user_layout(scope, group.title);
+            if let Some(built) = drawn {
+                self.part_tips(scope, &built.main, false, &mut tips);
+                if let Some((command, anchor)) = built.launcher {
+                    tips.push(Tip {
+                        anchor: anchor.to_string(),
+                        target: anchor.into(),
+                        code: self.code(scope, built.launcher_code),
+                        action: Action::Run(draw_panel::launcher_message(command)),
+                    });
+                }
+            }
+            for item in group.tools.iter().filter(|_| drawn.is_none()) {
                 match item {
                     RibbonItem::Tool(tool)
                     | RibbonItem::LabeledTool(tool)
@@ -902,7 +934,7 @@ impl Ribbon {
             };
             let key = extras::panel_key(scope, group.title);
             // The panel's dialog launcher, with or without a slide-out.
-            if let Some(panel) = extras::for_panel(&key) {
+            if let Some(panel) = extras::for_panel(&key).filter(|_| drawn.is_none()) {
                 if let Some(dialog) = panel.dialog {
                     tips.push(Tip {
                         anchor: panel.launcher.to_string(),
@@ -912,15 +944,11 @@ impl Ribbon {
                     });
                 }
             }
-            if key == extras::panel_key("annotate", "Text") {
-                tips.push(Tip {
-                    anchor: TEXT_HEIGHT.to_string(),
-                    target: TEXT_HEIGHT.into(),
-                    code: self.code(scope, TEXT_HEIGHT),
-                    action: Action::Run(Message::Ribbon(RibbonMsg::TextHeightFocus)),
-                });
-            }
-            let Some(id) = draw_panel::slide_out_id(&key) else {
+            let slide = match drawn {
+                Some(built) => built.slide_id,
+                None => draw_panel::slide_out_id(&key),
+            };
+            let Some(id) = slide else {
                 tips.push(flyout);
                 continue;
             };
@@ -943,10 +971,118 @@ impl Ribbon {
         tips
     }
 
+    /// The tips of `rows` of a panel drawn from the CUI, at the anchors its
+    /// widgets report. The CUI keeps a list of the `slide`-out under its
+    /// first tool, another under its own id.
+    fn part_tips(
+        &self,
+        scope: &str,
+        rows: &[Vec<super::user_panel::Part>],
+        slide: bool,
+        tips: &mut Vec<Tip>,
+    ) {
+        use super::user_panel::Part;
+        for part in rows.iter().flatten() {
+            match part {
+                Part::Item { item, .. } => match item {
+                    RibbonItem::Tool(tool)
+                    | RibbonItem::LabeledTool(tool)
+                    | RibbonItem::LargeTool(tool) => tips.push(self.tool_tip(scope, tool)),
+                    RibbonItem::Dropdown { id, items, .. }
+                    | RibbonItem::LabeledDropdown { id, items, .. }
+                    | RibbonItem::LargeDropdown { id, items, .. } => {
+                        let held = if slide {
+                            items.first().map_or("", |(command, _, _)| *command)
+                        } else {
+                            self.list_name_in_cui(id)
+                        };
+                        tips.push(Tip {
+                            code: self.code(scope, held),
+                            ..self.dropdown_tip(scope, id)
+                        });
+                    }
+                    _ => {}
+                },
+                Part::Wide(tool) => tips.push(self.tool_tip(scope, tool)),
+                Part::Control(kind, _) => {
+                    let (Some(held), _) = control_anchors(*kind) else {
+                        continue;
+                    };
+                    if held == TEXT_HEIGHT {
+                        tips.push(Tip {
+                            anchor: TEXT_HEIGHT.to_string(),
+                            target: TEXT_HEIGHT.into(),
+                            code: self.code(scope, TEXT_HEIGHT),
+                            action: Action::Run(Message::Ribbon(RibbonMsg::TextHeightFocus)),
+                        });
+                        continue;
+                    }
+                    use crate::ui::cui::ControlKind;
+                    // A list the app fills opens as a toolbar's does.
+                    if crate::ui::toolbars::controls::ribbon_app_list(*kind).is_some() {
+                        let id = crate::ui::toolbars::controls::ribbon_app_list_id(*kind);
+                        tips.push(Tip {
+                            anchor: id.clone(),
+                            target: held.into(),
+                            code: self.code(scope, held),
+                            action: Action::Run(Message::Toolbars(
+                                crate::ui::toolbars::Msg::ListToggle(id),
+                            )),
+                        });
+                        continue;
+                    }
+                    // The annotation layer lists open by the ribbon's own
+                    // id, the others by that of their copy on the panel.
+                    let id = match kind {
+                        ControlKind::DimLayer
+                        | ControlKind::MleaderLayer
+                        | ControlKind::CenterLayer
+                        | ControlKind::TextLayer => held.to_string(),
+                        kind => {
+                            let Some((list, _)) = crate::ui::toolbars::controls::ribbon_list(*kind)
+                                .and_then(super::qat::list_ids)
+                            else {
+                                continue;
+                            };
+                            super::qat::toolbar_list_id(list, "ribbon")
+                        }
+                    };
+                    tips.push(Tip {
+                        anchor: id.clone(),
+                        target: held.into(),
+                        code: self.code(scope, held),
+                        action: Action::Open(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id))),
+                    });
+                }
+                Part::SubPanel(rows, _) => self.part_tips(scope, rows, slide, tips),
+                Part::Separator | Part::Spacer => {}
+            }
+        }
+    }
+
+    /// The id the CUI gives the list `id` of a panel drawn from it; `id`
+    /// itself for another.
+    pub fn list_name_in_cui<'s>(&self, id: &'s str) -> &'s str {
+        self.list_ids.borrow().get(id).copied().unwrap_or(id)
+    }
+
     /// Codes for the buttons, lists and panels of tab `index` that have
     /// none in the CUI (a user's panel, a partial file's): made from their
     /// names when the tips show, clashing with no code of the tab.
     fn fill_codes(&self, index: usize, tips: &mut [Tip]) {
+        // Panels made for another tab may bring a code twice: the later one
+        // gets another.
+        for at in 1..tips.len() {
+            let (before, rest) = tips.split_at_mut(at);
+            let tip = &mut rest[0];
+            if tip.code.is_some()
+                && before
+                    .iter()
+                    .any(|b| b.code == tip.code && b.target != tip.target)
+            {
+                tip.code = None;
+            }
+        }
         if tips.iter().all(|tip| tip.code.is_some()) {
             return;
         }
@@ -1000,6 +1136,20 @@ impl Ribbon {
     /// The items of the open dropdown, slide-out or submenu `open` of tab
     /// `index`. Items the reference gives no code are numbered.
     fn item_tips(&self, index: usize, open: &str) -> Vec<Tip> {
+        // The slide-out of a panel drawn from the CUI.
+        if let Some((_, built)) = self
+            .user_built
+            .iter()
+            .find(|(_, built)| built.slide_id == Some(open))
+        {
+            let mut tips = Vec::new();
+            self.part_tips(built.slide_scope, &built.slide, true, &mut tips);
+            for (position, tip) in tips.iter_mut().enumerate() {
+                tip.code.get_or_insert_with(|| (position + 1).to_string());
+            }
+            return tips;
+        }
+        let scope = self.list_name_in_cui(open);
         let mut items = draw_panel::keytip_items(open);
         if items.is_empty() {
             for item in self.groups_for(index).flat_map(|group| &group.tools) {
@@ -1031,7 +1181,7 @@ impl Ribbon {
                 anchor: item_anchor(dropdown_id, cmd),
                 target: cmd.into(),
                 code: Some(
-                    self.code(open, cmd)
+                    self.code(scope, cmd)
                         .unwrap_or_else(|| (position + 1).to_string()),
                 ),
                 action: if submenu {

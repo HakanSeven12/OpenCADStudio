@@ -375,10 +375,13 @@ fn file_among<'p>(
     partials
         .rev()
         .find(|partial| match node {
-            Node::Toolbars | Node::Menus | Node::RibbonTabs | Node::RibbonPanels => {
+            Node::Toolbars
+            | Node::Menus
+            | Node::ShortcutMenus
+            | Node::RibbonTabs
+            | Node::RibbonPanels => {
                 crate::ui::cui::merge::without_group(&partial.group, key).is_some()
             }
-            Node::ShortcutMenus => partial.shortcut_menu(key).is_some(),
             // One with a name in use shows under another: by its ID.
             Node::Workspaces => resolved
                 .workspace(key)
@@ -608,21 +611,23 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
     }
 }
 
-/// The right-click menus in the order the tree lists them: the fixed ones,
-/// then the object menus by their shown title.
+/// The right-click menus in the order the tree lists them: those for the
+/// fixed aliases (OCS's own first), then the object menus by their shown
+/// title.
 pub fn shortcut_menus(cui: &CuiFile) -> Vec<&crate::ui::cui::Menu> {
     use crate::ui::cui::shortcut::FIXED;
-    let mut out: Vec<&crate::ui::cui::Menu> = FIXED
-        .iter()
-        .filter_map(|alias| cui.shortcut_menu(alias))
-        .collect();
-    let mut objects: Vec<&crate::ui::cui::Menu> = cui
-        .shortcut_menus
-        .iter()
-        .filter(|m| !FIXED.iter().any(|f| m.alias.eq_ignore_ascii_case(f)))
-        .collect();
-    objects.sort_by_key(|m| shortcut_title(m).to_lowercase());
-    out.extend(objects);
+    let mut out: Vec<&crate::ui::cui::Menu> = cui.shortcut_menus.iter().collect();
+    out.sort_by_cached_key(|m| {
+        let fixed = FIXED.iter().position(|alias| m.answers_to(alias));
+        let named = FIXED
+            .iter()
+            .any(|alias| m.alias.eq_ignore_ascii_case(alias));
+        (
+            fixed.unwrap_or(FIXED.len()),
+            !named,
+            shortcut_title(m).to_lowercase(),
+        )
+    });
     out
 }
 

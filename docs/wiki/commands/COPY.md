@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects to one or more new places, measured from a base point.
 related: MOVE, ARRAY, COPYCLIP, COPYBASE, COPYTOLAYER, MOCORO
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

@@ -1561,9 +1561,24 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// ── Draw Order ────────────────────────────────────────────────
 /// TEXTTOFRONT / TEXTTOBACK — move every text and dimension object to
 /// the front (or back) of the draw order via the DRAWORDER machinery.
+/// With a word on the line only the text (T), dimensions (D) or leaders (L),
+/// or all three (A).
 fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
+    let mut words = command_text.split_whitespace();
+    let cmd = words.next().unwrap_or(command_text);
     let to_front = cmd.ends_with("FRONT");
+    let (texts, dimensions, leaders) = match words.next().map(|w| w.trim_start_matches('_')) {
+        None => (true, true, false),
+        Some("T" | "TEXT") => (true, false, false),
+        Some("D" | "DIMENSIONS") => (false, true, false),
+        Some("L" | "LEADERS") => (false, false, true),
+        Some("A" | "ALL") => (true, true, true),
+        Some(_) => {
+            app.command_line
+                .push_error(&format!("{cmd} [Text/Dimensions/Leaders/All]"));
+            return Some(Task::none());
+        }
+    };
     let block_handle = app.tabs[i].scene.interaction_block_handle();
     let handles: rustc_hash::FxHashSet<document::Handle> = app.tabs[i]
         .scene
@@ -1572,18 +1587,24 @@ fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .filter(|e| {
             let c = e.common();
             (c.owner_handle == block_handle || c.owner_handle.is_null())
-                && matches!(
-                    e,
-                    document::EntityType::Text(_)
-                        | document::EntityType::MText(_)
-                        | document::EntityType::Dimension(_)
-                )
+                && match e {
+                    document::EntityType::Text(_) | document::EntityType::MText(_) => texts,
+                    document::EntityType::Dimension(_) => dimensions,
+                    document::EntityType::Leader(_) | document::EntityType::MultiLeader(_) => {
+                        leaders
+                    }
+                    _ => false,
+                }
         })
         .map(|e| e.common().handle)
         .collect();
     if handles.is_empty() {
-        app.command_line
-            .push_info(crate::tf!("{cmd}: no text or dimension objects.").as_ref());
+        let message = if leaders || !(texts && dimensions) {
+            crate::tf!("{cmd}: no objects of this kind.")
+        } else {
+            crate::tf!("{cmd}: no text or dimension objects.")
+        };
+        app.command_line.push_info(message.as_ref());
         return Some(Task::none());
     }
     app.tabs[i].scene.replace_selection(handles);
@@ -1601,6 +1622,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["TEXTTOFRONT", "TEXTTOBACK"],
     start_texttofront
 ));
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTTOFRONT ",
+    start: start_texttofront,
+});
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTTOBACK ",
+    start: start_texttofront,
+});
 
 fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -4615,25 +4644,28 @@ impl OpenCADStudio {
 #[cfg(test)]
 mod vports_dropdown_tests {
     use crate::app::{Message, OpenCADStudio};
-    use crate::modules::RibbonItem;
+    use crate::ui::cui::ribbon::{items_deep, PanelItem};
 
     #[test]
     fn each_viewport_configuration_in_the_dropdown_tiles_the_model_view() {
-        let RibbonItem::LargeDropdown { items, .. } =
-            crate::modules::view::vports_config::dropdown()
-        else {
-            panic!("a dropdown");
-        };
+        let panels = &crate::ui::cui::main_cui().ribbon_panels;
+        let items = panels.iter().flat_map(|panel| items_deep(&panel.rows));
+        let split = items
+            .filter_map(|item| match item {
+                PanelItem::Split(split) if split.id == "VPORTS_CONFIG" => Some(split),
+                _ => None,
+            })
+            .next()
+            .expect("a dropdown");
+        assert_eq!(split.tools.len(), 10);
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        for (cmd, label, _) in items {
-            let want = match label.split(':').next().unwrap() {
-                "Single" => 1,
-                "Two" => 2,
-                "Three" => 3,
-                "Four" => 4,
-                other => panic!("{other}"),
+        for tool in &split.tools {
+            let cmd = crate::ui::cui::xml::button_line(&tool.command);
+            let want = match cmd.trim_start_matches("VPORTS ").as_bytes()[0] {
+                b'S' => 1,
+                digit => usize::from(digit - b'0'),
             };
             let _ = app.update(Message::DropdownSelectItem {
                 dropdown_id: "VPORTS_CONFIG",
@@ -4642,7 +4674,7 @@ mod vports_dropdown_tests {
             assert_eq!(
                 app.tabs[i].scene.view_state.model_tiles.borrow().len(),
                 want,
-                "{label}"
+                "{cmd}"
             );
         }
     }
@@ -4653,21 +4685,6 @@ mod viewport_highlight_tests {
     use crate::ui::messages::ViewportMsg;
     use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
-
-    fn tool() -> crate::modules::ToolDef {
-        let ribbon = crate::ui::ribbon::Ribbon::new();
-        ribbon
-            .module_groups("view")
-            .iter()
-            .find(|g| g.title == "Model Viewports")
-            .and_then(|g| {
-                g.tools.iter().find_map(|t| match t {
-                    crate::modules::RibbonItem::Tool(t) if t.id == "VPHIGHLIGHT" => Some(t.clone()),
-                    _ => None,
-                })
-            })
-            .expect("a hover-outline switch in View > Model Viewports")
-    }
 
     /// On the chip's outline switch the active viewport keeps its outline
     /// (the pointer is off the drawing there), and a wheel step changes it
@@ -4776,11 +4793,13 @@ mod viewport_highlight_tests {
             app.theme.model_space.viewport_hover_opacity, 50,
             "soft by default"
         );
-        let t = tool();
-        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
-            tool_id: t.id.to_string(),
-            event: t.event.clone(),
-        }));
+        let click = || {
+            Message::Ribbon(RibbonMsg::ToolClick {
+                tool_id: "VPHIGHLIGHT".to_string(),
+                event: crate::modules::ModuleEvent::Command("VPHIGHLIGHT TOGGLE".to_string()),
+            })
+        };
+        let _ = app.update(click());
         assert!(
             !app.theme.model_space.viewport_hover_highlight,
             "the switch turns it off"
@@ -4789,10 +4808,7 @@ mod viewport_highlight_tests {
             !app.ribbon.show_viewport_highlight,
             "and its light goes out"
         );
-        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
-            tool_id: t.id.to_string(),
-            event: t.event.clone(),
-        }));
+        let _ = app.update(click());
         assert!(app.theme.model_space.viewport_hover_highlight, "and on again");
         assert!(app.ribbon.show_viewport_highlight);
 

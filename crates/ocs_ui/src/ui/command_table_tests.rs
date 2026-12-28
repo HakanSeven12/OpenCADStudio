@@ -217,7 +217,7 @@ fn ribbon_tools_are_found_by_line_word_and_id() {
     assert_eq!(table["LINE"].0, "Line");
     assert!(table.contains_key("ZOOM EXTENTS"));
     assert!(table.contains_key("ZOOM"));
-    assert!(table.contains_key("ZOOM_EXT"));
+    assert!(table.contains_key("CREATEPOINTS"));
     // Layout's tools, the side toolbar's, are known too.
     assert_eq!(table["PRINTALL"].0, "Print All");
 }

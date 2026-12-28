@@ -151,7 +151,9 @@ impl OpenCADStudio {
                 {
                     self.ribbon.close_dropdown();
                 } else {
-                    if id == crate::modules::insert::insert_block::GALLERY_ID
+                    // By its own id, or on a panel drawn from the CUI.
+                    if self.ribbon.list_name_in_cui(&id)
+                        == crate::modules::insert::insert_block::GALLERY_ID
                         && self.ribbon.open_dropdown.as_deref() != Some(id.as_str())
                     {
                         if self.block_palette_stale() {

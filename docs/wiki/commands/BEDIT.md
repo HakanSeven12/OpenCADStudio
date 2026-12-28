@@ -1,7 +1,7 @@
 ---
 summary: Opens a block definition in the Block Editor so you can change its geometry and add dynamic parameters and actions.
 related: BLOCK, BCLOSE, BSAVE, BSAVEAS, BTESTBLOCK, BPARAMETER, BACTION, BAUTHORPALETTE
-ribbon: Insert tab › Block Definition panel; Draw tab › Block panel; Block Editor tab › Open and Save panel
+ribbon: Insert tab › Block Definition panel; Home tab › Block panel; Block Editor tab › Open and Save panel
 ---
 
 ## Usage

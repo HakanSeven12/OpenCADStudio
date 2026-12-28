@@ -121,6 +121,10 @@ fn plain(title: &str) -> String {
 /// comes with OCS, else `None`.
 pub fn tab_title(ctx: &Ctx<'_>, id: &str) -> Option<String> {
     if let Some(tab) = ctx.cui.ribbon_tab(id) {
+        // Each of the Home tabs its own way.
+        if crate::ui::ribbon::native::is_other_home(&tab.alias) {
+            return Some(crate::ui::toolbars::button::title(tab.tree_title()));
+        }
         return Some(if tab.title.trim().is_empty() {
             tab.alias.clone()
         } else {

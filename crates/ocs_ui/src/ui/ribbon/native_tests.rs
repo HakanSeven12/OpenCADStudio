@@ -187,7 +187,10 @@ fn a_changed_shipped_panel_draws_as_the_users_in_its_place() {
         .items
         .push(crate::ui::cui::ribbon::PanelItem::Separator);
     ribbon.set_user_ribbon(&main.ribbon_tabs, &panels, |_| true);
-    assert_eq!(ribbon.user_built.len(), from_cui + 1);
+    // Once on each tab that has it.
+    let tabs = main.ribbon_tabs.iter();
+    let tabs = tabs.filter(|t| t.panels.contains(&alias)).count();
+    assert_eq!(ribbon.user_built.len(), from_cui + tabs);
     assert!(ribbon
         .user_built
         .iter()

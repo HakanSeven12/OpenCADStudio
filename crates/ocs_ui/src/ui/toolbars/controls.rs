@@ -34,6 +34,29 @@ pub fn ribbon_list(kind: ControlKind) -> Option<QatBuiltin> {
     })
 }
 
+/// The lists the app fills from the drawing that a ribbon panel shows as a
+/// list, and the name their key tip goes by.
+pub const RIBBON_APP_LISTS: [(ControlKind, &str); 5] = [
+    (ControlKind::NamedView, "NAMED_VIEW_LIST"),
+    (ControlKind::Ucs, "UCS_LIST"),
+    (ControlKind::VisualStyle, "VISUAL_STYLE_LIST"),
+    (ControlKind::ViewportScale, "VIEWPORT_SCALE_LIST"),
+    (ControlKind::SwitchWindows, "SWITCH_WINDOWS_LIST"),
+];
+
+/// The key tip name of `kind`, if it is one of [`RIBBON_APP_LISTS`].
+pub fn ribbon_app_list(kind: ControlKind) -> Option<&'static str> {
+    RIBBON_APP_LISTS
+        .iter()
+        .find(|(list, _)| *list == kind)
+        .map(|(_, name)| *name)
+}
+
+/// The id of list `kind` on a ribbon panel.
+pub fn ribbon_app_list_id(kind: ControlKind) -> String {
+    control_id(kind, "ribbon")
+}
+
 /// How long a control is along its toolbar: a list across, a button down.
 pub fn control_len(kind: ControlKind, width: Option<u16>, size: ButtonSize, vertical: bool) -> f32 {
     if vertical {
@@ -108,10 +131,7 @@ pub fn list_control<'a>(
     use iced::widget::{button, container};
     use iced::Length;
 
-    use super::Msg;
-    use crate::ui::dropdown_list::DropdownList;
-    let toggle = Message::Toolbars(Msg::ListToggle(list.id.clone()));
-    let close = Message::Toolbars(Msg::ListClose);
+    let toggle = Message::Toolbars(super::Msg::ListToggle(list.id.clone()));
     let head: Element<'a, Message> = if vertical {
         let side = tm::button(size);
         let bytes = list.icon.unwrap_or_else(super::button::placeholder_icon);
@@ -143,9 +163,23 @@ pub fn list_control<'a>(
         .on_press_maybe(list.enabled.then(|| toggle.clone()));
         crate::ui::kit::tooltip(head, list.tip.clone(), crate::ui::kit::TipPosition::Bottom)
     };
+    list_under(head, list, open, width)
+}
+
+/// `head` with the options of `list` under it while `open`, at least
+/// `width` px across.
+pub fn list_under<'a>(
+    head: Element<'a, Message>,
+    list: ListControl,
+    open: bool,
+    width: f32,
+) -> Element<'a, Message> {
+    use super::Msg;
+    use crate::ui::dropdown_list::DropdownList;
     if !list.enabled {
         return head;
     }
+    let close = Message::Toolbars(Msg::ListClose);
     // The items are only built while the list is open (see `ListControl`).
     let open = open && !list.items.is_empty();
     let list_w =

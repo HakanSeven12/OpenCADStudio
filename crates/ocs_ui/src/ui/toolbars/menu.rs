@@ -10,11 +10,15 @@ use crate::ui::cui::{ButtonSize, CuiFile};
 use crate::ui::kit::menu::{Item, Mark};
 use crate::ui::message::Message;
 
-/// The toolbar groups of the menu: the shipped and user toolbars first,
-/// then one per loaded partial file; each with its listable toolbars
-/// (alias, shown title), in file order.
-pub fn groups(cui: &CuiFile, partials: &[String]) -> Vec<(String, Vec<(String, String)>)> {
-    let mut out: Vec<(String, Vec<(String, String)>)> = vec![(cui.group.clone(), Vec::new())];
+/// A customization group's name and its toolbars: alias and title.
+pub type Group = (String, Vec<(String, String)>);
+
+/// The toolbar groups of this menu and of the menu bar's Toolbars submenu:
+/// the shipped and user toolbars first, then one per loaded partial file;
+/// each with its listable toolbars (alias, title as in the file), in file
+/// order.
+pub fn groups(cui: &CuiFile, partials: &[String]) -> Vec<Group> {
+    let mut out: Vec<Group> = vec![(cui.group.clone(), Vec::new())];
     for group in partials {
         out.push((group.clone(), Vec::new()));
     }
@@ -31,7 +35,7 @@ pub fn groups(cui: &CuiFile, partials: &[String]) -> Vec<(String, Vec<(String, S
             .unwrap_or(0);
         out[index]
             .1
-            .push((toolbar.alias.clone(), super::button::title(&toolbar.title)));
+            .push((toolbar.alias.clone(), toolbar.title.clone()));
     }
     out.retain(|(_, toolbars)| !toolbars.is_empty());
     out
@@ -61,15 +65,18 @@ fn first_word(title: &str) -> String {
         .to_string()
 }
 
-/// Toolbars (alias, title), A to Z; those whose titles start with the same
-/// word in a bundle of that word, also A to Z. `leaf` makes a toolbar's row,
-/// `bundle` a word's submenu of rows.
+/// Toolbars (alias, title), A to Z by their shown titles; those whose
+/// titles start with the same word in a bundle of that word, also A to Z.
+/// `leaf` makes a toolbar's row, `bundle` a word's submenu of rows.
 pub fn bundle<T>(
     list: Vec<(String, String)>,
     leaf: &dyn Fn(String, String) -> T,
     bundle: &dyn Fn(String, Vec<T>) -> T,
 ) -> Vec<T> {
-    let mut list = list;
+    let mut list: Vec<(String, String)> = list
+        .into_iter()
+        .map(|(alias, title)| (alias, super::button::title(&title)))
+        .collect();
     list.sort_by_key(|(_, title)| title.to_lowercase());
     let mut bundles: Vec<(String, Vec<(String, String)>)> = Vec::new();
     for (alias, title) in list {
@@ -109,7 +116,7 @@ fn bundled(list: Vec<(String, String)>, toggle: &dyn Fn(String, String) -> Item)
 /// open submenus level by level (from the menu's own rows), and
 /// no list is longer than `max_rows` (the rest goes under More).
 pub fn items(
-    groups: Vec<(String, Vec<(String, String)>)>,
+    groups: Vec<Group>,
     layout: &ToolbarLayout,
     state: &MenuState,
     toolbar: Option<String>,

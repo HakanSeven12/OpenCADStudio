@@ -668,7 +668,7 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
     let edit = msg(Msg::Dialog(Some(super::Dialog::ContextMenu(Box::new(
         super::context_menu::CtxDraft::editing(&menu.alias, &menu.title, aliases.clone()),
     )))));
-    vec![
+    let mut out = vec![
         prop_head_edited(
             crate::tr!("cui", "menu-props"),
             menu_edited(ctx, &menu.alias).then(|| msg(Msg::Revert)),
@@ -692,8 +692,32 @@ fn shortcut_menu_props<'a>(ctx: &Ctx<'a>, menu: &crate::ui::cui::Menu) -> Vec<Pr
             .align_y(iced::Center)
             .into(),
         ),
-        prop_note(crate::tr!("cui", "shortcut-menus-hint"), false),
-    ]
+    ];
+    out.extend(menu_in_use(ctx, menu).map(|note| prop_note(note, false)));
+    out.push(prop_note(crate::tr!("cui", "shortcut-menus-hint"), false));
+    out
+}
+
+/// Where right-click menu `menu` shows, when the workspace in use shows
+/// another one for the same alias.
+fn menu_in_use(ctx: &Ctx<'_>, menu: &crate::ui::cui::Menu) -> Option<String> {
+    use super::tree::owner;
+    let file = owner(ctx, Node::ShortcutMenus, &menu.alias);
+    let workspace = owner(ctx, Node::Workspaces, &ctx.current_workspace);
+    let shown = menu.answers().iter().any(|alias| {
+        let (own, _) = ctx.cui.shortcut_menus_in(alias, workspace);
+        own.iter().any(|m| m.alias == menu.alias)
+    });
+    if shown {
+        return None;
+    }
+    Some(match file.or(workspace) {
+        Some(group) if file.is_some() => {
+            crate::tr!("cui", "shortcut-menu-of-file", file = group)
+        }
+        Some(group) => crate::tr!("cui", "shortcut-menu-not-now", file = group),
+        None => return None,
+    })
 }
 
 /// Whether the menu or right-click menu `alias` comes with OCS and the

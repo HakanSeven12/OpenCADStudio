@@ -46,6 +46,15 @@ pub(super) fn is_user_tab(id: &str) -> bool {
     id.starts_with("user:")
 }
 
+/// Tab `id` as a list of tabs names it: each of the Home tabs its own way.
+pub fn list_title(id: &str, title: &str) -> String {
+    match id {
+        "home3d" => crate::t!("Home 3D").into_owned(),
+        "home_civil" => crate::t!("Home Civil").into_owned(),
+        _ => crate::i18n::ribbon_module_title(id, title),
+    }
+}
+
 impl Ribbon {
     /// Put the user's tabs and panels on the ribbon: the tabs `shown` lets
     /// through that hold at least one of `panels`, after the shipped tabs.
@@ -238,7 +247,20 @@ impl Ribbon {
                 };
                 super::keytips::cui_codes(id, &def, &mut self.shipped_codes);
                 match self.native_panel(&def, id) {
-                    Some(group) => groups.push(group),
+                    Some(group) => {
+                        for item in crate::ui::cui::ribbon::items_deep(&def.rows) {
+                            if let PanelItem::Split(split) = item {
+                                let list = self.name(&split.id);
+                                self.keep_breaks(list, &split.breaks);
+                                if split.behavior.follows() {
+                                    self.no_follow.borrow_mut().remove(list);
+                                } else {
+                                    self.no_follow.borrow_mut().insert(list);
+                                }
+                            }
+                        }
+                        groups.push(group);
+                    }
                     None => {
                         let panel = self.build_user_panel(&def, "ribbon", id);
                         groups.push(panel.group.clone());

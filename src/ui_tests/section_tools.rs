@@ -1,4 +1,4 @@
-//! The section tools are on the Model tab and in the Draw menu, each with an
+//! The section tools are on the Model tab and in the Model menu, each with an
 //! icon of its own. The test sits in the application because SECTION,
 //! SECTIONCULL and FLATSHOT are registered here, not in the UI crate.
 use crate::modules::{ModuleEvent, RibbonItem};
@@ -56,10 +56,10 @@ fn each_section_tool_has_an_icon_of_its_own() {
 }
 
 #[test]
-fn the_draw_menu_offers_each_section_tool() {
+fn the_model_menu_offers_each_section_tool() {
     // The menu search lists only items whose command is known, so this also
     // proves that none of them shows greyed out.
-    let path = format!("{} › {}", crate::t!("Draw"), crate::t!("Section"));
+    let path = format!("{} › {}", crate::t!("Model"), crate::t!("Section"));
     let menus = crate::ui::cui::main_cui().menus.clone();
     let lines: Vec<String> = crate::ui::menu_bar::search_entries(&menus)
         .into_iter()

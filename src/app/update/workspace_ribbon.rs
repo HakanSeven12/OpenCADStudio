@@ -93,6 +93,38 @@ impl OpenCADStudio {
         }
     }
 
+    /// Workspace `workspace` lists tabs `tabs` (by module) too, each in its
+    /// place among the tabs of the customization.
+    fn list_tabs(&self, workspace: &mut Workspace, tabs: &[String]) {
+        if tabs.is_empty() {
+            return;
+        }
+        let order: Vec<String> = self
+            .cui
+            .resolved()
+            .ribbon_tabs
+            .iter()
+            .map(|tab| self.ribbon.tab_module_name(&tab.alias))
+            .collect();
+        let place = |module: &str| order.iter().position(|m| m == module);
+        let listed = workspace
+            .ribbon_tabs
+            .get_or_insert_with(|| self.every_tab_ref());
+        for module in tabs {
+            let found = place(module);
+            let id = found.map_or_else(
+                || module.clone(),
+                |at| self.cui.resolved().ribbon_tabs[at].alias.clone(),
+            );
+            let before = |t: &WsRef| place(&self.ribbon.tab_module_name(&t.id));
+            let at = match found {
+                Some(_) => listed.iter().position(|t| before(t) > found),
+                None => None,
+            };
+            listed.insert(at.unwrap_or(listed.len()), WsRef::new(id));
+        }
+    }
+
     /// Every tab the ribbon has, as a workspace lists them: those of the
     /// customization (a partial file's aside) and the plugins'.
     fn every_tab_ref(&self) -> Vec<WsRef> {
@@ -105,6 +137,9 @@ impl OpenCADStudio {
                 continue;
             }
             modules.insert(module);
+            if crate::ui::ribbon::native::is_other_home(&tab.alias) {
+                continue;
+            }
             refs.push(WsRef::new(tab.alias.clone()));
         }
         for (id, _) in self.ribbon.shipped_tabs() {
@@ -144,6 +179,7 @@ impl OpenCADStudio {
         let Some(workspace) = self.cui.resolved().workspace(&name).cloned() else {
             return;
         };
+        let added = self.ribbon.take_added_tabs();
         let layout = self.ribbon.layout().clone();
         let hidden = (layout.hidden_tabs.clone(), layout.hidden_panels.clone());
         let order_moves = self.order_into_tabs(&layout.panel_order);
@@ -152,7 +188,8 @@ impl OpenCADStudio {
             .ribbon_hidden_synced
             .as_ref()
             .is_some_and(|(at, last)| at.eq_ignore_ascii_case(&name) && *last == hidden);
-        let hidden_changed = !synced && self.ribbon_hidden_of(&workspace) != hidden;
+        let hidden_changed =
+            !added.is_empty() || (!synced && self.ribbon_hidden_of(&workspace) != hidden);
         if !hidden_changed && order_moves.is_empty() {
             return;
         }
@@ -165,6 +202,7 @@ impl OpenCADStudio {
         if hidden_changed {
             self.lifecycle.ribbon_hidden_synced = Some((name.clone(), hidden.clone()));
             let mut changed = workspace;
+            self.list_tabs(&mut changed, &added);
             self.set_ribbon_hidden(&mut changed, &hidden.0, &hidden.1);
             let _ =
                 crate::ui::cui::edit::edit_workspace(&mut user, resolved, &name, |w| *w = changed);
@@ -251,6 +289,24 @@ fn panel_title(def: &crate::ui::cui::ribbon::RibbonPanelDef) -> &str {
 mod tests {
     use crate::app::OpenCADStudio;
 
+    /// A tab the workspace leaves out, shown from the ribbon's menu, joins
+    /// the workspace in its place.
+    #[test]
+    fn a_shown_tab_joins_the_workspace() {
+        use crate::ui::ribbon::RibbonMenuMsg;
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.set_workspace("Drafting & Annotation");
+        let _ = app.update(crate::app::Message::RibbonMenu(RibbonMenuMsg::ToggleTab(
+            "model",
+        )));
+        let workspace = app.cui.resolved().workspace("Drafting & Annotation");
+        let tabs = workspace.unwrap().ribbon_tabs.as_ref().unwrap();
+        assert!(tabs.iter().any(|t| t.id == "rtModel"));
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+    }
+
     /// A panel hidden on the ribbon is hidden in the workspace in use
     /// only; panels dragged to another place keep it in every workspace.
     #[test]
@@ -264,7 +320,12 @@ mod tests {
         layout.hidden_panels.insert("draw/Modify".into());
         app.ribbon.set_layout(layout);
         app.save_config();
-        let ribbon = app.cui.resolved().workspace("Ribbon").cloned().unwrap();
+        let ribbon = app
+            .cui
+            .resolved()
+            .workspace("Drafting & Annotation")
+            .cloned()
+            .unwrap();
         assert!(app.ribbon_hidden_of(&ribbon).1.contains("draw/Modify"));
         assert!(app.ribbon.layout().hidden_panels.contains("draw/Modify"));
         let _ = app.dispatch_command("WSCURRENT Classic");

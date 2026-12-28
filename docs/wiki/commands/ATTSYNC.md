@@ -1,7 +1,7 @@
 ---
 summary: Updates the block references of a block so their attributes match the block's current attribute definitions.
 related: ATTMAN, ATTREDEF, ATTDEF, BEDIT
-ribbon: Draw tab › Block panel (slide-out); Insert tab › Block Definition panel (slide-out)
+ribbon: Home tab › Block panel (slide-out); Insert tab › Block Definition panel (slide-out)
 ---
 
 ## Usage

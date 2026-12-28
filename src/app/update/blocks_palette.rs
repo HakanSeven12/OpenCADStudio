@@ -1151,9 +1151,9 @@ impl OpenCADStudio {
 
     /// Whether the ribbon's block gallery is open.
     pub(crate) fn block_gallery_open(&self) -> bool {
-        self.ribbon.open_dropdown.as_deref()
-            == Some(crate::modules::insert::insert_block::GALLERY_ID)
-            && !self.tabs[self.active_tab].is_start
+        self.ribbon.open_dropdown.as_deref().is_some_and(|id| {
+            self.ribbon.list_name_in_cui(id) == crate::modules::insert::insert_block::GALLERY_ID
+        }) && !self.tabs[self.active_tab].is_start
     }
 
     /// Work out block `name`'s preview if it is a block of the drawing whose

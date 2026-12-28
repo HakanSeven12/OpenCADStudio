@@ -10,7 +10,7 @@ ribbon: Model tab › Section panel
 3. The command line reports how many objects were erased and how many were cut.
 
 ## Notes
-- In the menu bar it is **Draw › Section › Section Cull**.
+- In the menu bar it is **Model › Section › Section Cull**.
 - Solids, surfaces and closed meshes that cross the section are cut to it. Open meshes, and closed meshes whose volume cannot be cut, are clipped face by face and stay meshes.
 - Objects wholly outside the section are erased. Objects across its boundary that cannot be cut stay whole.
 - Objects on locked layers are not changed, and neither are invisible objects other than solids, surfaces and meshes.

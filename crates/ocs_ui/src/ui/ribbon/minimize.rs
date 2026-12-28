@@ -716,6 +716,7 @@ impl Ribbon {
         let mut popup = column![PosReport::new(PEEK_BODY_ID, body)];
         if let Some(extras) = extras.filter(|_| more) {
             let width = recent_bounds(PEEK_BODY_ID).map_or(0.0, |body| body.width);
+            let width = draw_panel::extras_width(extras, width);
             popup = popup
                 .push(draw_panel::extra_tools(self, extras, width))
                 .push(draw_panel::peek_footer(extras));

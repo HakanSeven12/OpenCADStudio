@@ -2440,9 +2440,8 @@ fn workspace_named_by_id(app: &OpenCADStudio, id: &str) -> Option<String> {
     )
 }
 
-/// ── WSCURRENT — the workspace: Classic (menu bar and toolbars, no
-/// ribbon) or Ribbon. Classic shows the Draw, Modify, Layers and
-/// Properties toolbars when no toolbar is shown yet.
+/// ── WSCURRENT — the workspace: its menu bar, ribbon tabs, toolbars and
+/// palettes, by name.
 pub(super) fn start_wscurrent_args(
     app: &mut OpenCADStudio,
     command_text: &str,
@@ -2451,9 +2450,13 @@ pub(super) fn start_wscurrent_args(
     let cmd = command_text;
     let value = cmd.trim_start_matches("WSCURRENT").trim().trim_matches('"');
     let wanted = match value.to_ascii_uppercase().as_str() {
-        // Short forms of the Classic and Ribbon workspaces.
+        // Short forms of Classic and of Drafting & Annotation (Ribbon).
         "C" => workspace_named_by_id(app, crate::ui::cui::CLASSIC_WORKSPACE),
         "R" => workspace_named_by_id(app, crate::ui::cui::RIBBON_WORKSPACE),
+        // The name of a workspace OCS had before.
+        "RIBBON" if app.find_workspace(value).is_none() => {
+            workspace_named_by_id(app, crate::ui::cui::RIBBON_WORKSPACE)
+        }
         "" => None,
         _ => Some(value.to_string()),
     };
@@ -2469,22 +2472,7 @@ pub(super) fn start_wscurrent_args(
             super::workspace_cmd::list_workspaces(app, &names);
         }
         Some(wanted) => match app.find_workspace(&wanted) {
-            Some(name) => {
-                // The Ribbon and Classic workspaces are the Interface
-                // Settings layouts too; the On Switch commands run last.
-                let id = app
-                    .cui
-                    .resolved()
-                    .workspace(&name)
-                    .map(|w| w.uid().to_string())
-                    .unwrap_or_default();
-                if id.eq_ignore_ascii_case(crate::ui::cui::CLASSIC_WORKSPACE) {
-                    app.set_interface_layout(true);
-                } else if id.eq_ignore_ascii_case(crate::ui::cui::RIBBON_WORKSPACE) {
-                    app.set_interface_layout(false);
-                }
-                return Some(app.switch_workspace(&name));
-            }
+            Some(name) => return Some(app.switch_workspace(&name)),
             None => app.command_line.push_error(&crate::tr!(
                 "toolbar",
                 "workspace-unknown",

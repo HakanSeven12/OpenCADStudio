@@ -85,7 +85,6 @@ pub const EXTERNAL: &[u8] = icon!(
 );
 pub const MINUS: &[u8] = icon!(r#"<path d="M5 12h14"/>"#);
 pub const CHEVRON_RIGHT: &[u8] = icon!(r#"<path d="m9 18 6-6-6-6"/>"#);
-pub const CHEVRON_LEFT: &[u8] = icon!(r#"<path d="m15 18-6-6 6-6"/>"#);
 pub const ALIAS: &[u8] = icon!(
     r#"<path d="M4 7h10"/><path d="M4 12h6"/><path d="m15 15 3 3 3-3"/><path d="M18 18V8a3 3 0 0 0-3-3"/>"#
 );

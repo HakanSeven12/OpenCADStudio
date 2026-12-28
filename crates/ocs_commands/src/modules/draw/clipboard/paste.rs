@@ -1,11 +1,4 @@
-// Paste tool — ribbon definition + CadCommand implementation.
-
-use crate::modules::IconKind;
-
-/// The Paste button, its dropdown face and plain Paste (PASTECLIP).
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/paste.svg"));
-
-// ── CadCommand implementation ─────────────────────────────────────────────
+// Paste tool — CadCommand implementation.
 
 use crate::t;
 use document::Handle;

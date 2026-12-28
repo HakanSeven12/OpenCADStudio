@@ -1,7 +1,7 @@
 ---
 summary: Creates a block definition from selected objects in the current drawing.
 related: BEDIT, INSERT, WBLOCK, BASE, ATTDEF, BLOCKPALETTE
-ribbon: Insert tab › Block Definition panel; Draw tab › Block panel
+ribbon: Insert tab › Block Definition panel; Home tab › Block panel
 ---
 
 ## Usage

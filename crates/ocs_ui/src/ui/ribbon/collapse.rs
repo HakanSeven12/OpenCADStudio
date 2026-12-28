@@ -2,7 +2,7 @@
 //!
 //! Lays the active module's panels on one row. When they don't all fit, the row
 //! degrades **from the right**, one panel at a time: first a panel shrinks to
-//! compact icon columns, then it collapses to a title button. If even the
+//! compact icon columns without names, then it collapses to a title button. If even the
 //! all-collapsed row overflows, every button drops to its small icon together,
 //! then the buttons are squeezed. The row's height tracks the tallest shown
 //! panel, so it shrinks as the panels do.

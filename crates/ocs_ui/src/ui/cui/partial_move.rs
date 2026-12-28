@@ -133,7 +133,10 @@ fn all_tabs(resolved: &CuiFile, partials: &[CuiFile]) -> Vec<WsRef> {
     let mut out: Vec<WsRef> = Vec::new();
     let tabs = resolved.ribbon_tabs.iter().map(|t| &t.alias);
     for id in resolved.shipped_tabs.iter().chain(tabs) {
-        if owner(partials, id).is_none() && !out.iter().any(|t| same(&t.id, id)) {
+        if owner(partials, id).is_none()
+            && !crate::ui::ribbon::native::is_other_home(id)
+            && !out.iter().any(|t| same(&t.id, id))
+        {
             out.push(WsRef::new(id.clone()));
         }
     }
@@ -214,6 +217,7 @@ fn workspace_copy(
         // not added.
         known_menus: Vec::new(),
         known_tabs: Vec::new(),
+        follows_tabs: false,
         ..from.clone()
     };
     if copy.menus.is_none() {
@@ -447,6 +451,17 @@ pub fn take(
         }
     }
     let mut one = unprefixed(&one, partial);
+    // A right-click menu copied from another partial file leaves that
+    // file's group behind.
+    for menu in &mut one.shortcut_menus {
+        menu.alias = edit::unique(&plain(&menu.alias), |id| {
+            partial.shortcut_menus.iter().any(|m| same(&m.alias, id))
+        });
+    }
+    let menu_id = one
+        .shortcut_menus
+        .first()
+        .map(|menu| group_alias(&group, &menu.alias));
     for toolbar in &mut one.toolbars {
         let uid = toolbar.uid.clone();
         if !uid.is_empty() && partial.toolbars.iter().any(|t| same(&t.uid, &uid)) {
@@ -481,7 +496,7 @@ pub fn take(
 
     let alias = match what {
         What::Workspace { title, .. } => title.trim().to_string(),
-        What::ShortcutMenu(alias) => alias.clone(),
+        What::ShortcutMenu(_) => menu_id.unwrap_or_default(),
         _ => names
             .first()
             .map(|(_, _, new)| group_alias(&group, new))

@@ -7,6 +7,7 @@ use crate::ui::menu_keys::{Key, Letter};
 use crate::ui::message::Message;
 use crate::ui::runnable::runs;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
+use crate::ui::toolbars::{self, menu::Group};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
@@ -49,8 +50,8 @@ pub const CLOSE_KEY: &str = if cfg!(target_os = "macos") {
 #[derive(Clone, Debug)]
 pub struct MenuSet {
     menus: Vec<cui::Menu>,
-    /// Alias and title of each listable toolbar.
-    toolbars: Vec<(String, String)>,
+    /// The listable toolbars, per customization group.
+    toolbars: Vec<Group>,
     /// The first key of each command (by its id, lower case).
     keys: rustc_hash::FxHashMap<String, String>,
     /// The labels with DIESEL in them (see [`diesel_labels`]).
@@ -108,22 +109,19 @@ impl MenuSet {
         Self {
             diesel: diesel_labels(&file.menus),
             menus: file.menus.clone(),
-            toolbars: listable_toolbars(file),
+            toolbars: toolbars::menu::groups(file, &[]),
             commands: listed_commands(file),
             keys,
             generation,
         }
     }
 
-    /// The menus of `file`, replacing this set.
-    pub fn next(&self, file: &cui::CuiFile) -> Self {
-        Self::new(file, self.generation + 1)
-    }
-
-    /// The menus workspace `name` of `file` shows, in its order (every
-    /// menu when it lists none), replacing this set.
-    pub fn next_for(&self, file: &cui::CuiFile, name: &str) -> Self {
-        let mut set = self.next(file);
+    /// The menus workspace `name` of the customization in effect shows, in
+    /// its order (every menu when it lists none), replacing this set.
+    pub fn next_for(&self, cui: &cui::merge::Cui, name: &str) -> Self {
+        let file = cui.resolved();
+        let mut set = Self::new(file, self.generation + 1);
+        set.toolbars = toolbars::menu::groups(file, &cui.partial_groups());
         if let Some(ids) = file.workspace(name).and_then(cui::Workspace::shown_menus) {
             set.menus = ids
                 .into_iter()
@@ -174,13 +172,6 @@ fn shown_key(key: &str) -> String {
     held.into_iter()
         .map(|at| ["Ctrl+", "Shift+", "Alt+"][at])
         .chain([last.trim()])
-        .collect()
-}
-
-fn listable_toolbars(file: &cui::CuiFile) -> Vec<(String, String)> {
-    file.toolbars
-        .iter()
-        .map(|toolbar| (toolbar.alias.clone(), toolbar.title.clone()))
         .collect()
 }
 
@@ -937,7 +928,7 @@ fn letter(label: &str, marked: Option<usize>) -> Option<Letter> {
 fn rows(
     items: &[cui::MenuItem],
     keys: &rustc_hash::FxHashMap<String, String>,
-    toolbars: &[(String, String)],
+    toolbars: &[Group],
     shown: &[String],
     aliases: &rustc_hash::FxHashMap<String, Vec<String>>,
     diesel: &[(String, String)],
@@ -985,32 +976,18 @@ fn rows(
                 }
             }
             cui::MenuItem::Separator | cui::MenuItem::Kept(_) => Row::Sep,
-            // The toolbar list: a tick at each toolbar on show; an entry
-            // shows or hides its toolbar.
-            // A to Z, those that start with the same word bundled, as in
-            // the toolbars' right-click menu.
+            // The toolbar list, as in the toolbars' right-click menu: a
+            // submenu per customization group, A to Z, those that start
+            // with the same word bundled. A tick at each toolbar on show;
+            // an entry shows or hides its toolbar.
             cui::MenuItem::Sub(sub) if sub.generated == "toolbars" => Row::Sub(
                 shown_title(&sub.title),
-                crate::ui::toolbars::menu::bundle(
-                    toolbars
-                        .iter()
-                        // A toolbar's name has no mnemonic: its `&` stays.
-                        .map(|(alias, title)| (alias.clone(), crate::t!(title).into_owned()))
-                        .collect(),
-                    &|alias, title| Row::Cmd {
-                        icon: shown
-                            .iter()
-                            .any(|known| known.eq_ignore_ascii_case(&alias))
-                            .then_some(crate::icon_assets::CHECK),
-                        label: title,
-                        tail: String::new(),
-                        on_press: Some(Box::new(Message::Toolbars(
-                            crate::ui::toolbars::Msg::ToggleShown(alias),
-                        ))),
-                        key: None,
-                    },
-                    &|label, rows| Row::Sub(label, rows, None),
-                ),
+                toolbars
+                    .iter()
+                    .map(|(group, list)| {
+                        Row::Sub(group.clone(), toolbar_rows(list.clone(), shown), None)
+                    })
+                    .collect(),
                 marked_at(&sub.title, &shown_title(&sub.title)),
             ),
             cui::MenuItem::Sub(sub) => {
@@ -1024,6 +1001,27 @@ fn rows(
             }
         })
         .collect()
+}
+
+/// The rows of a group's toolbars. A toolbar's name has no mnemonic: its
+/// `&` stays.
+fn toolbar_rows(list: Vec<(String, String)>, shown: &[String]) -> Vec<Row> {
+    toolbars::menu::bundle(
+        list,
+        &|alias, title| Row::Cmd {
+            icon: shown
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&alias))
+                .then_some(crate::icon_assets::CHECK),
+            label: title,
+            tail: String::new(),
+            on_press: Some(Box::new(Message::Toolbars(toolbars::Msg::ToggleShown(
+                alias,
+            )))),
+            key: None,
+        },
+        &|label, rows| Row::Sub(label, rows, None),
+    )
 }
 
 /// A menu item's picture: its own, else its command's ribbon icon.
@@ -1305,7 +1303,7 @@ mod tests {
                 })
         };
         assert_eq!(letter("Open..."), Some('O'));
-        assert_eq!(letter("Plotter Manager..."), Some('M'));
+        assert_eq!(letter("Plot Style Manager..."), Some('Y'));
         // The marked letter itself is underlined, not the first like it.
         assert_eq!(super::marked_at("Save &As...", "Save As..."), Some(5));
         assert_eq!(super::marked_at("Save &As...", "Opslaan als"), Some(4));

@@ -82,6 +82,13 @@ pub fn tab_module(alias: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
+/// Whether tab `id` (its CUI ID or its module) is the Home tab of the 3D or
+/// the Civil workspaces: only a workspace that lists it shows it.
+pub fn is_other_home(id: &str) -> bool {
+    let module = tab_module(id);
+    matches!(module.as_deref().unwrap_or(id), "home3d" | "home_civil")
+}
+
 /// The CUI's ID of panel `title` on the tab of `module`: `rpDrawModify`.
 pub fn panel_alias(module: &str, title: &str) -> String {
     format!("rp{}{}", pascal(module), pascal(title))
@@ -305,6 +312,11 @@ fn split_to_item(split: &SplitDef, intern: Intern<'_>) -> Option<RibbonItem> {
         .or_else(|| items.first().map(|(_, _, icon)| *icon))?;
     let id = intern(&split.id);
     let default = match split.behavior {
+        // The face stays the first tool and runs it (the ribbon keeps such
+        // lists apart); one with its name beside it opens the list.
+        SplitBehavior::NoFollow if split.style != ButtonStyle::SmallWithText => {
+            items.first().map_or("", |(c, _, _)| *c)
+        }
         SplitBehavior::NoFollow | SplitBehavior::DropDown | SplitBehavior::DropDownFollow => "",
         _ if split.default.is_empty() => items.first().map_or("", |(c, _, _)| *c),
         _ => intern(&split.default),

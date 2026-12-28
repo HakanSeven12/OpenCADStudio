@@ -5,6 +5,13 @@ use crate::ui::cui::{ButtonSize, Tristate};
 use crate::ui::toolbars::{Placement, Side, ToolbarLayout};
 
 impl OpenCADStudio {
+    /// The partial file the current workspace comes from, by its group;
+    /// `None` for one of OCS or the user.
+    pub(crate) fn workspace_file(&self) -> Option<&str> {
+        use crate::ui::window::cui_editor::{tree::file_of, Node};
+        file_of(&self.cui, Node::Workspaces, &self.workspace_name())
+    }
+
     /// The current workspace's name in the customization file.
     pub(crate) fn workspace_name(&self) -> String {
         if !self.prefs.workspace.is_empty()
@@ -35,7 +42,7 @@ impl OpenCADStudio {
                     if self.prefs.ribbon_closed {
                         "Classic"
                     } else {
-                        "Ribbon"
+                        "Drafting & Annotation"
                     }
                     .to_string()
                 },
@@ -586,7 +593,16 @@ impl OpenCADStudio {
             }
             Msg::ListClose => self.toolbars_ui.open_list = None,
             Msg::ListPick(command) => {
-                self.toolbars_ui.open_list = None;
+                let list = self.toolbars_ui.open_list.take();
+                // The open drawings' list picks a tab, not a command.
+                let windows = crate::ui::cui::ControlKind::SwitchWindows.key();
+                if list.is_some_and(|id| id.split('#').next() == Some(windows)) {
+                    if let Ok(tab) = command.parse() {
+                        return self.update(crate::app::Message::Tab(
+                            crate::ui::messages::TabMsg::Switch(tab),
+                        ));
+                    }
+                }
                 return self.update(crate::ui::toolbars::button::run_message(&command, &command));
             }
             Msg::MenuOpen(toolbar, at) => {
@@ -872,7 +888,7 @@ mod tests {
         app.hide_toolbar("TB_SmoothMesh");
 
         let _ = app.dispatch_command("WSCURRENT civil-classic");
-        assert!(app.toolbar_layout().is_shown("TB_CreatePoints"));
+        assert!(app.toolbar_layout().is_shown("TB_CivilPoints"));
         assert!(!app.toolbar_layout().is_shown("TB_SmoothMesh"));
 
         let _ = app.dispatch_command("WSCURRENT 3d-modeling-classic");
@@ -882,7 +898,7 @@ mod tests {
         );
 
         let _ = app.dispatch_command("WSCURRENT R");
-        assert_eq!(app.workspace_name(), "Ribbon");
+        assert_eq!(app.workspace_name(), "Drafting & Annotation");
         assert!(!app.prefs.ribbon_closed);
 
         let _ = app.dispatch_command("WSCURRENT nowhere");

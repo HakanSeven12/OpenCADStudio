@@ -11,6 +11,10 @@
 //! constraint's row (Default, Edit); Recent Input follows Repeat, and the
 //! saved selection filters follow `FILTER`. A row that cannot run now is
 //! greyed.
+//!
+//! In a workspace of a partial file that file's menu shows; in one of OCS,
+//! OCS's menu with the rows of the loaded files it lacks and that run
+//! ([`CuiFile::shortcut_menus_in`]).
 
 use super::{
     command_icon, recent_input_submenu, tidy_separators, GripMenuCmd, MenuAction, MenuContext,
@@ -34,24 +38,27 @@ pub fn alias_for(ctx: &MenuContext) -> &'static str {
 }
 
 /// The rows of `cui`'s menu for `ctx`, with the submenu `open` expanded.
-/// `known` answers whether a command line starts something OCS has.
+/// `known` answers whether a command line starts something OCS has, and
+/// `group` is the partial file the workspace in use comes from.
 pub fn rows(
     cui: &CuiFile,
     ctx: &MenuContext,
     known: &dyn Fn(&str) -> bool,
     open: Option<SubmenuId>,
+    group: Option<&str>,
 ) -> Vec<MenuRow> {
-    // Every menu that shows for it, one after the other.
-    let menus = cui.shortcut_menus_for(alias_for(ctx));
-    if menus.is_empty() {
+    let (menus, more) = cui.shortcut_menus_in(alias_for(ctx), group);
+    if menus.is_empty() && more.is_empty() {
         return Vec::new();
     }
+    // The menus shown whole, one after the other.
     let items = joined(&menus);
     let build = Build {
         cui,
         ctx,
         known,
         open,
+        group,
     };
     let mut rows = Vec::new();
     let mut live_added = false;
@@ -77,6 +84,7 @@ pub fn rows(
         rows.push(MenuRow::Separator);
         build.live(&mut rows);
     }
+    build.missing_rows(&more, &mut subs, &mut rows);
     tidy_separators(rows)
 }
 
@@ -85,6 +93,8 @@ struct Build<'a> {
     ctx: &'a MenuContext,
     known: &'a dyn Fn(&str) -> bool,
     open: Option<SubmenuId>,
+    /// The partial file the workspace in use comes from.
+    group: Option<&'a str>,
 }
 
 impl Build<'_> {
@@ -113,9 +123,10 @@ impl Build<'_> {
                     self.open,
                 ));
                 if *has_point_step {
-                    let items = self
-                        .cui
-                        .shortcut_menu(shortcut::SNAP)
+                    let (own, more) = self.cui.shortcut_menus_in(shortcut::SNAP, self.group);
+                    let items = own
+                        .first()
+                        .or(more.first())
                         .map(|snap| self.flat_items(snap))
                         .unwrap_or_default();
                     rows.push(MenuRow::Submenu {
@@ -136,12 +147,19 @@ impl Build<'_> {
                 ..
             } => {
                 if *has_selection {
-                    let objects = object_menus
+                    // The first kind with a menu shown whole, else the first
+                    // a loaded file has rows for.
+                    let kinds: Vec<_> = object_menus
                         .iter()
-                        .map(|a| self.cui.shortcut_menus_for(a))
-                        .find(|menus| !menus.is_empty())
+                        .map(|a| self.cui.shortcut_menus_in(a, self.group))
+                        .collect();
+                    let (objects, more) = kinds
+                        .iter()
+                        .find(|(own, _)| !own.is_empty())
+                        .or_else(|| kinds.iter().find(|(_, more)| !more.is_empty()))
+                        .cloned()
                         .unwrap_or_default();
-                    if !objects.is_empty() {
+                    if !objects.is_empty() || !more.is_empty() {
                         // Their rows with their separators (a submenu in
                         // one shows its items in line), one after the other.
                         for item in joined(&objects) {
@@ -151,6 +169,20 @@ impl Build<'_> {
                                 }
                                 cui::MenuItem::Sub(sub) => {
                                     rows.extend(self.flat_items(sub).into_iter().map(MenuRow::Item))
+                                }
+                                cui::MenuItem::Separator => rows.push(MenuRow::Separator),
+                                cui::MenuItem::Kept(_) => {}
+                            }
+                        }
+                        for item in joined(&more) {
+                            match item {
+                                cui::MenuItem::Item(tool) => {
+                                    self.missing(self.item(tool), rows);
+                                }
+                                cui::MenuItem::Sub(sub) => {
+                                    for item in self.flat_items(sub) {
+                                        self.missing(Some(item), rows);
+                                    }
                                 }
                                 cui::MenuItem::Separator => rows.push(MenuRow::Separator),
                                 cui::MenuItem::Kept(_) => {}
@@ -168,6 +200,55 @@ impl Build<'_> {
                 }
             }
             MenuContext::Grip(_) | MenuContext::Snap => {}
+        }
+    }
+
+    /// The rows of loaded files' `menus` that `rows` lacks and that run,
+    /// after it. `subs` counts the submenus.
+    fn missing_rows(&self, menus: &[&Menu], subs: &mut u16, rows: &mut Vec<MenuRow>) {
+        if menus.is_empty() {
+            return;
+        }
+        rows.push(MenuRow::Separator);
+        for item in joined(menus) {
+            match item {
+                cui::MenuItem::Item(tool) => self.missing(self.item(tool), rows),
+                cui::MenuItem::Sub(sub) => {
+                    let (label, _) = label_of(&sub.title);
+                    let have = rows.iter().any(|row| {
+                        matches!(row, MenuRow::Submenu { label: l, .. } if same_label(l, &label))
+                    });
+                    if have {
+                        continue;
+                    }
+                    let mut row = self.submenu(sub, *subs);
+                    if let MenuRow::Submenu { items, .. } = &mut row {
+                        items.retain(|item| self.starts(item) && !holds(rows, item));
+                        if items.is_empty() {
+                            continue;
+                        }
+                    }
+                    *subs += 1;
+                    rows.push(row);
+                }
+                cui::MenuItem::Separator => rows.push(MenuRow::Separator),
+                cui::MenuItem::Kept(_) => {}
+            }
+        }
+    }
+
+    /// Add `item` when it starts something and `rows` has no such row.
+    fn missing(&self, item: Option<MenuItem>, rows: &mut Vec<MenuRow>) {
+        if let Some(item) = item.filter(|item| self.starts(item) && !holds(rows, item)) {
+            rows.push(MenuRow::Item(item));
+        }
+    }
+
+    /// Whether OCS has what `item` runs (it can be greyed for now).
+    fn starts(&self, item: &MenuItem) -> bool {
+        match &item.action {
+            MenuAction::Command(line) | MenuAction::MenuLine(line) => (self.known)(line),
+            _ => true,
         }
     }
 
@@ -257,7 +338,13 @@ impl Build<'_> {
         let plain = plain_macro(&tool.command);
         let macro_ = plain.as_deref().unwrap_or(tool.command.trim());
         let upper = macro_.to_ascii_uppercase();
-        let (label, mnemonic) = label_of(&tool.title);
+        let (mut label, mnemonic) = label_of(&tool.title);
+        if label.trim().is_empty() {
+            // A label that is all DIESEL: the command's name.
+            if let Some(command) = self.cui.command(&tool.cmd) {
+                label = label_of(&command.name).0;
+            }
+        }
         let grip = match self.ctx {
             MenuContext::Grip(grip) => Some(grip),
             _ => None,
@@ -501,6 +588,57 @@ fn joined<'m>(menus: &[&'m cui::Menu]) -> Vec<&'m cui::MenuItem> {
         items.extend(&menu.items);
     }
     items
+}
+
+/// Whether `rows` or one of their submenus has the row `item`: by its label
+/// or by what it runs. What was typed before (Recent Input) does not count.
+fn holds(rows: &[MenuRow], item: &MenuItem) -> bool {
+    let same = |have: &MenuItem| {
+        same_label(&have.label, &item.label)
+            || match (line_of(&have.action), line_of(&item.action)) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => have.action == item.action,
+                _ => false,
+            }
+    };
+    rows.iter().any(|row| match row {
+        MenuRow::Item(have) => same(have),
+        MenuRow::Submenu {
+            id: SubmenuId::RecentInput | SubmenuId::SavedFilters,
+            ..
+        } => false,
+        MenuRow::Submenu { items, .. } => items.iter().any(same),
+        _ => false,
+    })
+}
+
+/// Whether two labels read the same, but for their case and the dots of a
+/// dialog (`Quick Select…`).
+fn same_label(a: &str, b: &str) -> bool {
+    let plain = |label: &str| {
+        label
+            .trim_end_matches(['.', '…', ' '])
+            .trim_start()
+            .to_lowercase()
+    };
+    plain(a) == plain(b)
+}
+
+/// The command line `action` runs, without the marks that change nothing
+/// in it (`'_ZOOM _E` → `ZOOM E`).
+fn line_of(action: &MenuAction) -> Option<String> {
+    let (MenuAction::Command(line) | MenuAction::MenuLine(line)) = action else {
+        return None;
+    };
+    let words: Vec<String> = cui::xml::without_cancels(line)
+        .split([' ', ';', '\n'])
+        .map(|word| {
+            word.trim_start_matches(['\'', '_', '.'])
+                .to_ascii_uppercase()
+        })
+        .filter(|word| !word.is_empty())
+        .collect();
+    Some(words.join(" "))
 }
 
 /// The command a macro starts: its first word, without `^C^C`, `_`, `-`

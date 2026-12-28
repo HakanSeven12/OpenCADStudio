@@ -14,4 +14,5 @@ related: DCFORM, DYNCONSTRAINTDISPLAY, CONSTRAINTNAMEFORMAT
 
 ## Notes
 - [`DCFORM`](DCFORM-Command) sets the same value.
+- **Dynamic Constraint Mode** and **Annotational Constraint Mode** in the slide-out of the Dimensional panel on the Parametric tab set it too. The one in use is lit.
 - The value is kept for the current session only.

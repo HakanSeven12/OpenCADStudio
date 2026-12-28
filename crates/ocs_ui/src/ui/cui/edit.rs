@@ -781,12 +781,14 @@ pub fn edit_workspace(
 }
 
 /// What `workspace`'s menu and ribbon tab lists know of, as they are
-/// written now: every menu and tab there is (see `merge::add_newer`).
+/// written now: every menu and tab there is (see `merge::add_newer`), and
+/// whether its tabs are still those it comes with.
 pub fn stamp_known(workspace: &mut super::Workspace, resolved: &CuiFile) {
     workspace.known_menus = match workspace.menus {
         Some(_) => resolved.menus.iter().map(|m| m.alias.clone()).collect(),
         None => Vec::new(),
     };
+    workspace.follows_tabs = super::merge::has_shipped_list(workspace, &resolved.shipped_lists);
     // Without the tabs that come with OCS (not told yet), what it knew
     // stays: else every one of them would look new later.
     if resolved.shipped_tabs.is_empty() && workspace.ribbon_tabs.is_some() {

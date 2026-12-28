@@ -1,6 +1,7 @@
 ---
 summary: Same as `PRINTALL`: outputs several paper layouts at once to one multi-page PDF or to the printer. With a sheet list (.dsd) it publishes the sheets of many drawings into one PDF with a bookmark per sheet.
 related: PRINTALL, PLOT, PAGESETUP, SCRIPT
+ribbon: View tab › Plot panel
 web: Print opens a PDF of the chosen layouts in a browser tab, for the browser's print dialog; there are no system printers. Sheet lists are not available.
 ---
 

@@ -156,6 +156,11 @@ impl Cui {
         &self.partials
     }
 
+    /// The groups of the partial files, in the order they were loaded.
+    pub fn partial_groups(&self) -> Vec<String> {
+        self.partials.iter().map(|p| p.group.clone()).collect()
+    }
+
     /// Whether `alias` (a menu, toolbar or tab) comes from a partial file:
     /// it has that file's group in front (`ET:Blocks`).
     pub fn from_partial(&self, alias: &str) -> bool {
@@ -356,6 +361,10 @@ impl Cui {
     }
 
     fn resolve(&mut self) {
+        let shipped_lists = shipped_lists(&self.main);
+        for workspace in &mut self.user.workspaces {
+            follow_shipped_list(workspace, &shipped_lists);
+        }
         let mut out = self.main.clone();
         out.workspaces = std::mem::take(&mut out.workspaces)
             .into_iter()
@@ -459,8 +468,9 @@ impl Cui {
         out.accelerators.retain(|a| !a.key.is_empty());
         workspace_toolbars_by_alias(&mut out);
         out.shipped_tabs = self.shipped_tabs.clone();
+        out.shipped_lists = shipped_lists;
         own_menus_for_all(&mut out, &self.partials);
-        add_newer_entries(&mut out, &self.partials);
+        add_newer_entries(&mut out, &self.main, &self.partials);
         add_plugin_tabs(&mut out, &self.main);
         out.workspace_list = Some(switch_list(&self.main, &self.partials, user_list, &out));
         command::resolve(&mut out);
@@ -681,6 +691,14 @@ pub fn prefixed(partial: &CuiFile) -> CuiFile {
     for command in &mut out.commands {
         command.group = group_alias(group, &command.group);
     }
+    // Its right-click menus are its own too: one the file knows by an alias
+    // alone keeps showing for that alias.
+    for menu in &mut out.shortcut_menus {
+        if menu.aliases.is_empty() {
+            menu.aliases = vec![menu.alias.clone()];
+        }
+        menu.alias = group_alias(group, &menu.alias);
+    }
     // Its toolboxes are its own: a main toolbox of the same name is another.
     for toolbox in &mut out.toolboxes {
         toolbox.name = group_alias(group, &toolbox.name);
@@ -765,6 +783,13 @@ pub fn unprefixed(file: &CuiFile, partial: &CuiFile) -> CuiFile {
     for toolbox in &mut out.toolboxes {
         plain(&mut toolbox.name);
     }
+    for menu in &mut out.shortcut_menus {
+        plain(&mut menu.alias);
+        // Its own alias alone: known by it.
+        if matches!(menu.aliases.as_slice(), [one] if one.eq_ignore_ascii_case(&menu.alias)) {
+            menu.aliases.clear();
+        }
+    }
     for toolbar in &mut out.toolbars {
         plain(&mut toolbar.uid);
         for item in &mut toolbar.items {
@@ -778,8 +803,9 @@ pub fn unprefixed(file: &CuiFile, partial: &CuiFile) -> CuiFile {
 
 /// The resolved switch list: the user's own when it has one, else the main
 /// file's followed by the partial files' workspaces, each file's after a
-/// separator. A partial file's workspaces the user's list does not name
-/// come at its end, after a separator; any other workspace no list names
+/// separator. When the user's list leaves out workspaces of a partial
+/// file, all of that file's come together at its end, after a separator;
+/// any other workspace no list names
 /// after the one before it; a name without a workspace is dropped.
 fn switch_list(
     main: &CuiFile,
@@ -812,23 +838,29 @@ fn switch_list(
         seen.push(key);
         first
     });
-    // A partial file's the list does not name: together at the end.
+    // A partial file with workspaces the list does not name (just loaded,
+    // or again): all of its own go together at the end.
     if user_list.is_some() {
         for partial in partials {
-            let named = |list: &[crate::ui::cui::WsListEntry], name: &str| {
-                list.iter()
-                    .any(|e| !e.is_separator() && e.name.eq_ignore_ascii_case(name))
+            let mut own = shown_list(partial, out);
+            own.retain(|e| !e.is_separator() && out.workspace(&e.name).is_some());
+            let same = |a: &crate::ui::cui::WsListEntry, b: &crate::ui::cui::WsListEntry| {
+                !a.is_separator() && a.name.eq_ignore_ascii_case(&b.name)
             };
-            let new: Vec<_> = shown_list(partial, out)
-                .into_iter()
-                .filter(|e| {
-                    !e.is_separator() && out.workspace(&e.name).is_some() && !named(&list, &e.name)
-                })
-                .collect();
-            if !new.is_empty() {
-                list.push(crate::ui::cui::WsListEntry::separator());
-                list.extend(new);
+            if own.iter().all(|e| list.iter().any(|l| same(l, e))) {
+                continue;
             }
+            // Shown or hidden as the list has them.
+            for entry in &mut own {
+                if let Some(at) = list.iter().position(|l| same(l, entry)) {
+                    *entry = list.remove(at);
+                }
+            }
+            list.dedup_by(|a, b| a.is_separator() && b.is_separator());
+            if list.last().is_some_and(|e| !e.is_separator()) {
+                list.push(crate::ui::cui::WsListEntry::separator());
+            }
+            list.extend(own);
         }
     }
     // One no list names (one that came later): after the workspace before
@@ -952,8 +984,13 @@ fn own_menus_for_all(out: &mut CuiFile, partials: &[CuiFile]) {
 
 /// A workspace that lists its menus or ribbon tabs gets those that came
 /// after the list was written (not among what it knew of), each after the
-/// one before it.
-fn add_newer_entries(out: &mut CuiFile, partials: &[CuiFile]) {
+/// one before it. A menu a shipped workspace leaves out (Model in the 2D
+/// ones) stays out of it, also when the user's copy is from before it. A
+/// partial file's workspace shows what it lists, also in the user's copy:
+/// nothing of OCS's or the user's joins it.
+fn add_newer_entries(out: &mut CuiFile, main: &CuiFile, partials: &[CuiFile]) {
+    use crate::ui::ribbon::native;
+    let same_id = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
     // A partial file's menus and tabs are its own workspaces' business.
     let theirs: Vec<String> = partials
         .iter()
@@ -980,11 +1017,43 @@ fn add_newer_entries(out: &mut CuiFile, partials: &[CuiFile]) {
         .filter(ours)
         .collect();
     for workspace in &mut out.workspaces {
+        if workspace_owner(partials, &workspace.id).is_some() {
+            continue;
+        }
+        let shipped = main
+            .workspaces
+            .iter()
+            .find(|w| same_id(&w.id, &workspace.id));
         if let Some(list) = workspace.menus.as_mut() {
-            add_newer(list, &menus, &workspace.known_menus);
+            let shipped = shipped.and_then(|w| w.menus.as_ref());
+            let as_shipped = shipped.is_some_and(|s| *s == *list);
+            let mut known = workspace.known_menus.clone();
+            if as_shipped || !known.is_empty() {
+                let left_out = |alias: &String| {
+                    shipped.is_some_and(|s| !s.iter().any(|r| same_id(&r.id, alias)))
+                };
+                let all = main.menus.iter().map(|m| &m.alias);
+                known.extend(all.filter(|a| as_shipped || left_out(a)).cloned());
+            }
+            add_newer(list, &menus, &known);
         }
         if let Some(list) = workspace.ribbon_tabs.as_mut() {
-            add_newer(list, &tabs, &workspace.known_tabs);
+            // A tab a shipped workspace leaves out stays out of it, and the
+            // Home tabs of other workspaces out of the user's own.
+            let shipped = shipped.and_then(|w| w.ribbon_tabs.as_ref());
+            let mut known = workspace.known_tabs.clone();
+            if !known.is_empty() {
+                let left_out = |id: &&String| match shipped {
+                    Some(s) => {
+                        let alias = native::tab_alias(id);
+                        let of_ocs = main.ribbon_tab(id).or(main.ribbon_tab(&alias));
+                        of_ocs.is_some_and(|tab| !s.iter().any(|r| same_id(&r.id, &tab.alias)))
+                    }
+                    None => native::is_other_home(id),
+                };
+                known.extend(tabs.iter().filter(left_out).cloned());
+            }
+            add_newer(list, &tabs, &known);
         }
     }
 }
@@ -1008,6 +1077,72 @@ fn add_plugin_tabs(out: &mut CuiFile, main: &CuiFile) {
                 list.push(super::WsRef::new((*id).clone()));
             }
         }
+    }
+}
+
+type TabLists = Vec<(String, Vec<super::WsRef>)>;
+
+/// The ribbon tabs each workspace of `main` lists, by its id.
+fn shipped_lists(main: &CuiFile) -> TabLists {
+    main.workspaces
+        .iter()
+        .filter_map(|w| Some((w.uid().to_string(), w.ribbon_tabs.clone()?)))
+        .collect()
+}
+
+fn list_of<'a>(workspace: &super::Workspace, lists: &'a TabLists) -> Option<&'a [super::WsRef]> {
+    lists
+        .iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(workspace.uid()))
+        .map(|(_, list)| list.as_slice())
+}
+
+/// Whether `id` is a tab of OCS: one of `main.cui`, by its id there or its
+/// module's.
+fn of_ocs(id: &str) -> bool {
+    let main = super::main_cui();
+    main.ribbon_tab(id).is_some()
+        || main
+            .ribbon_tab(&crate::ui::ribbon::native::tab_alias(id))
+            .is_some()
+}
+
+/// Whether the tabs of OCS in `workspace`'s list are those it comes with,
+/// as they come. Tabs of the user, a plugin or a partial file do not count.
+pub(super) fn has_shipped_list(workspace: &super::Workspace, lists: &TabLists) -> bool {
+    let (Some(list), Some(shipped)) = (&workspace.ribbon_tabs, list_of(workspace, lists)) else {
+        return false;
+    };
+    let theirs: Vec<_> = list.iter().filter(|tab| of_ocs(&tab.id)).collect();
+    theirs.len() == shipped.len()
+        && theirs.iter().zip(shipped).all(|(a, b)| {
+            a.id.eq_ignore_ascii_case(&b.id) && a.display == b.display && a.panels == b.panels
+        })
+}
+
+/// A workspace whose tabs the user left as they came gets the ones it comes
+/// with now. The other tabs in its list stay after the tab they followed.
+fn follow_shipped_list(workspace: &mut super::Workspace, lists: &TabLists) {
+    if !workspace.follows_tabs {
+        return;
+    }
+    let Some(shipped) = list_of(workspace, lists).map(<[_]>::to_vec) else {
+        return;
+    };
+    let Some(old) = workspace.ribbon_tabs.as_mut() else {
+        return;
+    };
+    let before = std::mem::replace(old, shipped);
+    for (i, tab) in before.iter().enumerate() {
+        if of_ocs(&tab.id) {
+            continue;
+        }
+        let place = before[..i]
+            .iter()
+            .rev()
+            .find_map(|b| old.iter().position(|n| n.id.eq_ignore_ascii_case(&b.id)))
+            .map_or(0, |at| at + 1);
+        old.insert(place, tab.clone());
     }
 }
 

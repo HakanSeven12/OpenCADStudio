@@ -1,7 +1,7 @@
 ---
 summary: Measures the angle at a vertex between two points, or the smaller angle between two lines.
 related: MEASUREGEOM, MEASURERADIUS, DIST
-ribbon: Draw tab › Measure panel › Measure menu
+ribbon: Home tab › Utilities panel › Measure menu
 ---
 
 ## Usage

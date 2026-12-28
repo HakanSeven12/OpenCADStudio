@@ -4,7 +4,7 @@ related: CREATEPOINTSTATIONOFFSET, CREATEPOINTMEASUREALIGN, CREATEPOINTATGEOMETR
 ---
 
 ## Usage
-`ALIGNMENTREPORT` (**Alignment Report** in Civil > Design, next to the alignment tools) opens a panel. An alignment that is selected already is chosen. Nothing is filled in for decimals, the interval or the offsets: they belong to the job, and what the report still needs is said under the fields.
+`ALIGNMENTREPORT` (**Alignment Report** in Civil > Alignments > Alignment Tools) opens a panel. An alignment that is selected already is chosen. Nothing is filled in for decimals, the interval or the offsets: they belong to the job, and what the report still needs is said under the fields.
 
 | Field | What it sets |
 |---|---|

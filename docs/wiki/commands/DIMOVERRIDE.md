@@ -1,7 +1,7 @@
 ---
 summary: Overrides dimension style settings on selected dimensions without changing the style, or clears those overrides.
 related: DIMSTYLE, DIMEDIT, DIMTEDIT
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel (slide-out)
 ---
 
 ## Usage

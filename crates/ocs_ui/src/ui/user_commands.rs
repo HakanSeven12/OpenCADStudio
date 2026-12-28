@@ -399,18 +399,14 @@ pub fn exists(name: &str) -> bool {
     with(name, |_| ()).is_some()
 }
 
+/// What the user's command `name` types.
+pub fn sequence(name: &str) -> Option<String> {
+    with(name, |s| s.command.sequence.clone())
+}
+
 /// The text on the buttons of the user's command `name`, and its icon.
 pub fn face(name: &str) -> Option<(String, &'static [u8])> {
     with(name, |s| (s.command.title().to_string(), s.art))
-}
-
-/// The picture of the user's command `name`, `size` × `size`; `None` when
-/// it is not a command of the user's or has no picture.
-pub fn picture_of<'a, M: 'a>(name: &str, size: f32) -> Option<Element<'a, M>> {
-    with(name, |s| {
-        s.picture(size).map(|picture| picture.view(size, 1.0))
-    })
-    .flatten()
 }
 
 /// The tooltip of the user's command `name`, when it has one.

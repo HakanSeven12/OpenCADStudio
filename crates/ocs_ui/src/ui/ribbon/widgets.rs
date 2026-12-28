@@ -33,6 +33,22 @@ use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::RenderMenuMsg;
 use crate::ui::ribbon::RibbonMsg;
 
+/// The commands of the palettes whose buttons light while they show, beside
+/// the ones with a field of their own in [`ToggleState`].
+pub const PALETTE_COMMANDS: [(&str, crate::ui::dock::PanelId); 8] = {
+    use crate::ui::dock::PanelId;
+    [
+        ("FILESPALETTE", PanelId::Files),
+        ("ASSISTANT", PanelId::Assistant),
+        ("QUICKCALC", PanelId::QuickCalc),
+        ("EXTERNALREFERENCES", PanelId::ExternalReferences),
+        ("GEOMETRYCLEANUPOPEN", PanelId::GeometryCleanup),
+        ("ADCENTER", PanelId::DesignCenter),
+        ("TEXTSCR", PanelId::CommandHistory),
+        ("LAYERS", PanelId::Layers),
+    ]
+};
+
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
 /// plus the `Ribbon::toggle_state` builder — not every render-function signature
@@ -55,7 +71,11 @@ pub(super) struct ToggleState<'t> {
     pub show_layout_tabs: bool,
     pub show_table_cell_panel: bool,
     pub group_selection: bool,
+    pub group_box: bool,
+    pub constraint_annotational: bool,
     pub surface_associativity: bool,
+    /// Which of [`PALETTE_COMMANDS`]' palettes show.
+    pub palettes_on: [bool; PALETTE_COMMANDS.len()],
     /// The user's toggle buttons that are on, by their state's place.
     pub toggles_on: &'t [bool],
 }
@@ -578,17 +598,23 @@ pub(super) fn is_active_tool(
         "LAYOUTTAB" => state.show_layout_tabs,
         "_TCELLPANEL" => state.show_table_cell_panel,
         "TOGGLEGROUPS" => state.group_selection,
+        "GROUPDISPLAYMODE TOGGLE" => state.group_box,
+        "CCONSTRAINTFORM 0" => !state.constraint_annotational,
+        "CCONSTRAINTFORM 1" => state.constraint_annotational,
         "SURFACEASSOCIATIVITY" => state.surface_associativity,
         "SURFACEMODELINGMODE" => crate::modules::surface::modeling_mode() == 1,
         "SURFACEAUTOTRIM" => crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0,
-        id => toggle_on(id, state.toggles_on)
-            .unwrap_or_else(|| {
-                active_tool.as_deref() == Some(id)
-                    || super::text_editor::lit(id)
-                    || super::hatch_tab::lit(id)
-                    || super::image_tab::lit(id)
-                    || super::layout_tab::lit(id)
-            }),
+        id => toggle_on(id, state.toggles_on).unwrap_or_else(|| {
+            PALETTE_COMMANDS
+                .iter()
+                .zip(state.palettes_on)
+                .any(|((command, _), on)| on && *command == id)
+                || active_tool.as_deref() == Some(id)
+                || super::text_editor::lit(id)
+                || super::hatch_tab::lit(id)
+                || super::image_tab::lit(id)
+                || super::layout_tab::lit(id)
+        }),
     }
 }
 
@@ -1036,6 +1062,27 @@ pub(super) fn render_small<'a>(
     )
 }
 
+/// `item` as a narrow panel draws it: a small button with a name as its icon
+/// only; the tip still names it.
+pub(super) fn without_name(item: &RibbonItem) -> RibbonItem {
+    match item {
+        RibbonItem::LabeledTool(tool) => RibbonItem::Tool(tool.clone()),
+        RibbonItem::LabeledDropdown {
+            id,
+            icon,
+            items,
+            default,
+            ..
+        } => RibbonItem::Dropdown {
+            id,
+            icon: *icon,
+            items: items.clone(),
+            default,
+        },
+        item => item.clone(),
+    }
+}
+
 /// A small item at its natural width: a button with a name as wide as its
 /// name, an icon button one cell wide. The user's own panels lay their rows
 /// out with it.
@@ -1401,7 +1448,8 @@ pub(super) struct RenderCtx<'a> {
     pub active_linetype: &'a str,
     pub active_lineweight: LineWeight,
     pub style_ctx: &'a StyleContext<'a>,
-    /// When compact, the Properties panel's Match button shrinks to a small icon.
+    /// When compact, the Properties panel's Match button shrinks to a small icon
+    /// and small tools show without their names.
     pub compact: bool,
 }
 
@@ -1494,36 +1542,7 @@ pub(super) fn render_large_dropdown<'a>(
         left: 4.0,
     });
 
-    let arrow = icons::dropdown_arrow();
-    let (first, second) = split_label(&label);
-    let lines: Element<'_, Message> = match second {
-        Some(second) => column![
-            large_label(first.to_string()),
-            row![
-                text(second.to_string())
-                    .size(LARGE_LABEL_SIZE)
-                    .line_height(Pixels(LARGE_LABEL_LINE)),
-                arrow,
-            ]
-            .spacing(2)
-            .align_y(iced::Center),
-        ]
-        .align_x(iced::Center)
-        .width(Fill)
-        .into(),
-        // The arrow sits a fixed distance above the bottom, just under the
-        // label.
-        None => column![
-            large_label(first.to_string()).wrapping(advanced_text::Wrapping::None),
-            iced::widget::Space::new().height(Fill),
-            arrow,
-            iced::widget::Space::new().height(metrics::LARGE_ARROW_BOTTOM),
-        ]
-        .align_x(iced::Center)
-        .width(Fill)
-        .height(Fill)
-        .into(),
-    };
+    let lines = arrow_label(&label);
     let arr_btn = button(super::keytips::label_anchor(
         || super::keytips::label_id(id),
         lines,
@@ -1567,6 +1586,78 @@ pub(super) fn render_large_dropdown<'a>(
         automatic_split_button(label, split_outline(content.into())),
     )
     .into()
+}
+
+/// A large button's label with the arrow of its list: under a one-line
+/// label, at the end of a two-line one's second line.
+fn arrow_label<'a>(label: &str) -> Element<'a, Message> {
+    let arrow = icons::dropdown_arrow();
+    let (first, second) = split_label(label);
+    match second {
+        Some(second) => column![
+            large_label(first.to_string()),
+            row![
+                text(second.to_string())
+                    .size(LARGE_LABEL_SIZE)
+                    .line_height(Pixels(LARGE_LABEL_LINE)),
+                arrow,
+            ]
+            .spacing(2)
+            .align_y(iced::Center),
+        ]
+        .align_x(iced::Center)
+        .width(Fill)
+        .into(),
+        // The arrow sits a fixed distance above the bottom, just under the
+        // label.
+        None => column![
+            large_label(first.to_string()).wrapping(advanced_text::Wrapping::None),
+            iced::widget::Space::new().height(Fill),
+            arrow,
+            iced::widget::Space::new().height(metrics::LARGE_ARROW_BOTTOM),
+        ]
+        .align_x(iced::Center)
+        .width(Fill)
+        .height(Fill)
+        .into(),
+    }
+}
+
+/// A large button that opens a list and runs nothing itself: its picture,
+/// and its name with an arrow. Lit while its list is `open`.
+pub(super) fn render_large_menu<'a>(
+    label: &str,
+    icon: IconKind,
+    open: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let face = button(
+        column![
+            container(make_icon(icon, LARGE_ICON))
+                .width(Fill)
+                .height(LARGE_ICON)
+                .align_x(iced::Center),
+            arrow_label(label),
+        ]
+        .spacing(2)
+        .width(Fill),
+    )
+    .on_press(on_press)
+    .style(move |theme: &Theme, status| tool_btn_style(theme, open, status))
+    .width(Fill)
+    .height(Length::Fixed(LARGE_H))
+    .padding(Padding {
+        top: metrics::LARGE_PAD_TOP,
+        right: 2.0,
+        bottom: 0.0,
+        left: 2.0,
+    });
+    crate::ui::kit::tooltip_gap(
+        automatic_split_button(label.to_string(), face.into()),
+        label.to_string(),
+        TipPos::Right,
+        crate::ui::style::ribbon_metrics::TIP_GAP,
+    )
 }
 
 /// A row of small tool buttons beneath a combo dropdown. Shared by the

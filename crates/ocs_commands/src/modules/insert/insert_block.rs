@@ -18,7 +18,6 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, DynField, InputKind, WorkingPlane};
-use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
@@ -28,18 +27,6 @@ mod alignment;
 /// The ribbon's Insert button: its face opens the Blocks palette, its arrow
 /// the gallery of the drawing's blocks.
 pub const GALLERY_ID: &str = "INSERT_GALLERY";
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/insert.svg"));
-pub const GALLERY_ITEMS: &[(&str, &str, IconKind)] = &[("INSERT", "Insert Block", ICON)];
-
-pub fn gallery() -> crate::modules::RibbonItem {
-    crate::modules::RibbonItem::LargeDropdown {
-        id: GALLERY_ID,
-        label: "Insert Block",
-        icon: ICON,
-        items: GALLERY_ITEMS.to_vec(),
-        default: "INSERT",
-    }
-}
 
 /// What the drawing knows about its blocks, for `-INSERT`'s name step.
 #[derive(Clone, Default)]

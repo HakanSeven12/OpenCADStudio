@@ -44,13 +44,19 @@ const LIST_MIN_W: f32 = 180.0;
 /// panel, so the pointer can cross the gap between them.
 const CLOSE_DELAY: Duration = Duration::from_millis(300);
 
-pub(super) fn panel_for_dropdown(id: &str) -> Option<&'static PanelExtras> {
-    extras::all().find(|panel| {
+/// The slide-outs dropdown `id` is, or is in: one per tab with the panel.
+fn panels_for_dropdown(id: &str) -> impl Iterator<Item = &'static PanelExtras> + '_ {
+    extras::all().filter(move |panel| {
         panel.id == id
             || panel
                 .tools()
                 .any(|tool| tool.command() == id && !tool.options.is_empty())
     })
+}
+
+/// The first of them: on every tab it holds the same tools.
+fn panel_for_dropdown(id: &str) -> Option<&'static PanelExtras> {
+    panels_for_dropdown(id).next()
 }
 
 pub(super) fn owns_dropdown(id: &str) -> bool {
@@ -178,6 +184,18 @@ impl SlideState {
 }
 
 impl Ribbon {
+    /// The slide-out dropdown `id` is, or is in: of the panel on the tab on
+    /// show, else of the one that floats.
+    pub(super) fn panel_for_dropdown(&self, id: &str) -> Option<&'static PanelExtras> {
+        let tab = self.modules.get(self.active).map_or("", |m| m.id());
+        let on_tab = |panel: &&PanelExtras| panel.key.split_once('/').is_some_and(|k| k.0 == tab);
+        let floats = |panel: &&PanelExtras| self.layout.floating.iter().any(|f| f.key == panel.key);
+        panels_for_dropdown(id)
+            .find(on_tab)
+            .or_else(|| panels_for_dropdown(id).find(floats))
+            .or_else(|| panel_for_dropdown(id))
+    }
+
     /// How the slide-out of panel `key` shows.
     pub(super) fn slide_look(&self, key: &str) -> SlideLook {
         let Some(panel) = panel_for_group(key) else {
@@ -196,7 +214,7 @@ impl Ribbon {
     /// a shipped panel's, or one of the user's.
     fn open_slide_key(&self) -> Option<&'static str> {
         let open = self.open_dropdown.as_deref()?;
-        panel_for_dropdown(open)
+        self.panel_for_dropdown(open)
             .map(|panel| panel.key)
             .or_else(|| self.user_slide_key(open))
     }
@@ -578,7 +596,7 @@ fn slide_out_place(ribbon: &Ribbon, panel: &PanelExtras) -> Option<(f32, f32, f3
         }
         Layout::Grid | Layout::Reference => body.width + icons::hairline(),
     };
-    Some((body.x, top, width))
+    Some((body.x, top, extras_width(panel, width)))
 }
 
 /// `content` (`width` wide) at (`left`, `top`), kept inside the window.
@@ -674,7 +692,7 @@ pub(super) fn extra_tools<'a>(
         if labelled {
             groups = groups.push(group_label(group));
         }
-        groups = groups.push(tool_rows(&group.tools, panel.id, active, inner));
+        groups = groups.push(tool_rows(ribbon, &group.tools, panel.id, active, inner));
     }
     if let Some(special) = extra_special(ribbon, panel) {
         groups = groups.push(special);
@@ -737,6 +755,25 @@ fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
     .into()
 }
 
+/// How wide the extra tools of `panel` are: `width`, or more where a tool
+/// with its name does not fit in it.
+pub(super) fn extras_width(panel: &PanelExtras, width: f32) -> f32 {
+    panel
+        .more
+        .iter()
+        .flat_map(|group| &group.tools)
+        .filter(|tool| tool.labelled)
+        .map(|tool| {
+            let arrow = if tool.options.is_empty() {
+                0.0
+            } else {
+                SPLIT_W
+            };
+            (labelled_face_width(tool) + arrow + 2.0 * PAD).ceil()
+        })
+        .fold(width, f32::max)
+}
+
 /// Width of the face of `tool` with its name after its picture.
 fn labelled_face_width(tool: &MoreTool) -> f32 {
     let label = t!(tool.tool.label).replace('\n', " ");
@@ -747,9 +784,16 @@ fn labelled_face_width(tool: &MoreTool) -> f32 {
         + metrics::LABEL_PAD_RIGHT
 }
 
+/// Whether slide-out tool `tool` is lit: its command runs, or it is the
+/// Group Bounding Box switch and the box is on.
+pub(super) fn lit(ribbon: &Ribbon, tool: &MoreTool, active: Option<&str>) -> bool {
+    tool.is_active(active) || (ribbon.group_box && tool.command() == "GROUPDISPLAYMODE TOGGLE")
+}
+
 /// `tools` as buttons (a picture, or a picture and a name) in rows that
 /// wrap at `inner` px.
 fn tool_rows<'a>(
+    ribbon: &Ribbon,
     tools: &[MoreTool],
     panel_id: &'static str,
     active: Option<&str>,
@@ -778,7 +822,7 @@ fn tool_rows<'a>(
             rows.push(row(std::mem::take(&mut current)).spacing(GAP).into());
             needed = width;
         }
-        current.push(tool_button(tool, tool.is_active(active), panel_id));
+        current.push(tool_button(tool, lit(ribbon, tool, active), panel_id));
         used = needed;
     }
     if !current.is_empty() {
@@ -1076,7 +1120,9 @@ fn options_list<'a>(
 /// The open slide-out `id`, or a submenu of one of its tools over it. A
 /// click elsewhere closes it.
 pub(super) fn overlay<'a>(ribbon: &Ribbon, id: &str, win: (f32, f32)) -> Element<'a, Message> {
-    let panel = panel_for_dropdown(id).expect("registered ribbon extension");
+    let panel = ribbon
+        .panel_for_dropdown(id)
+        .expect("registered ribbon extension");
     let mut layers: Vec<Element<'a, Message>> = Vec::new();
     // A pinned slide-out shows on its own layer, and a peek shows the
     // extra tools inside itself.

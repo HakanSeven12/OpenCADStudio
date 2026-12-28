@@ -21,7 +21,7 @@ ribbon: Model tab › Section panel
 You can type the whole request in one line, for example `SECTION Z 5`. Without an axis, Z is used: `SECTION 5`.
 
 ## Notes
-- In the menu bar it is **Draw › Section › Section**.
+- In the menu bar it is **Model › Section › Section**.
 - Exactly one 3D solid must be selected; otherwise the command stops with a message. Solids on locked layers do not count.
 - The result is a set of lines, not a region. The solid is not changed.
 - If the plane does not reach the solid, nothing is drawn.

@@ -1,7 +1,7 @@
 ---
 summary: Removes leader lines from an existing multileader.
 related: AIMLEADEREDITADD, MLEADEREDIT, MLEADER
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel
 ---
 
 ## Usage

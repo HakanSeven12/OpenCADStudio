@@ -1,6 +1,7 @@
 //! The words the file uses: control names, shortcut keys, right-click menu
 //! aliases.
 
+use crate::ui::cui::ribbon::ButtonStyle;
 use crate::ui::cui::ControlKind;
 
 /// The name the file gives control `kind`.
@@ -54,11 +55,19 @@ pub fn control_from_name(name: &str) -> Option<ControlKind> {
 
 /// Other names files give a control OCS has.
 pub(super) const OTHER_CONTROLS: &[(&str, ControlKind)] = &[
+    ("AcBlockVisibilitiesCombo", ControlKind::VisibilityState),
+    ("AcCenterLayerCombo", ControlKind::CenterLayer),
     ("AcDimensionStyleCombo", ControlKind::DimStyle),
     ("AcDimLayerCombo", ControlKind::DimLayer),
+    ("AcLinetypeCombo", ControlKind::Linetype),
+    ("AcLineWeightCombo", ControlKind::Lineweight),
+    ("AcMleaderLayerCombo", ControlKind::MleaderLayer),
     ("AcMultiLeaderStyleCombo", ControlKind::MleaderStyle),
     ("AcNamedUcsCombo", ControlKind::Ucs),
     ("AcNamedViewControl", ControlKind::NamedView),
+    ("AcObjectColorCombo", ControlKind::Color),
+    ("AcOpenDrawingsList", ControlKind::SwitchWindows),
+    ("AcPlotStyleCombo", ControlKind::PlotStyle),
     ("AcRibbonFindTextControl", ControlKind::TextFind),
     ("AcTableStyleCombo", ControlKind::TableStyle),
     ("AcTextLayerCombo", ControlKind::TextLayer),
@@ -68,19 +77,65 @@ pub(super) const OTHER_CONTROLS: &[(&str, ControlKind)] = &[
     ("AcXDwgFadingSlider", ControlKind::XrefFade),
 ];
 
-/// Toggle buttons files name by what they toggle instead of by a command,
+/// Buttons files name by what they do or toggle instead of by a command,
 /// and the OCS command that does it.
 pub(super) const TOGGLES: &[(&str, &str)] = &[
+    (
+        "AcAnnoConstraintFormToggleButton",
+        "cconstraintform_annotational",
+    ),
+    ("AcAuthorPaletteCommandToggleButton", "bauthorpalette"),
+    (
+        "AcBlockConstraintStatusToggleButton",
+        "bconstatusmode_toggle",
+    ),
+    ("AcBlocksPaletteCommandToggleButton", "blockpalette"),
+    ("AcBlockVisibilityHideButton", "bvhide"),
+    ("AcBlockVisibilityModeButton", "bvmode_toggle"),
+    ("AcBlockVisibilityShowButton", "bvshow"),
+    ("AcBlockVisibilityStatesButton", "bvstate_dialog"),
+    ("AcCommandLineCommandToggleButton", "commandlinetoggle"),
+    ("AcCountPaletteCommandToggleButton", "countlist"),
+    ("AcDesignCenterCommandToggleButton", "adcenter"),
+    (
+        "AcDynaConstraintFormToggleButton",
+        "cconstraintform_dynamic",
+    ),
     (
         "AcExternalReferencesCommandToggleButton",
         "externalreferences",
     ),
     ("AcFileTabToggleButton", "filetab"),
+    (
+        "AcGeometrycleanupPaletteCommandToggleButton",
+        "geometrycleanupopen",
+    ),
+    ("AcGroupBoundBoxToggleButton", "groupdisplaymode_toggle"),
+    ("AcGroupSelectionToggleButton", "togglegroups"),
     ("AcLayerCommandToggleButton", "layer"),
     ("AcLayoutTabToggleButton", "layouttab"),
+    ("AcParametersManagerCommandToggleButton", "parameters"),
+    ("AcPerspectiveToggleButton", "persp"),
+    (
+        "AcProjectAutoTrimCommandToggleButton",
+        "surfaceautotrim_toggle",
+    ),
+    ("AcPropertiesCommandToggleButton", "properties"),
     ("AcQuickCalcCommandToggleButton", "quickcalc"),
+    ("AcRibbonCommandButtonViewportJoin", "vpjoin"),
+    ("AcSheetSetManagerCommandToggleButton", "sheetset"),
+    (
+        "AcSurfaceAssociativityToggleButton",
+        "surfaceassociativity_toggle",
+    ),
+    (
+        "AcSurfaceModelingModeToggleButton",
+        "surfacemodelingmode_toggle",
+    ),
+    ("AcToolPaletteCommandToggleButton", "toolpalettes"),
     ("AcUcsiconToggleButton", "ucsicon_toggle"),
     ("AcViewCubeToggleButton", "navvcube"),
+    ("AcVisualStylesCommandToggleButton", "visualstyles"),
     ("AeccCommandLineCommandToggleButton", "commandlinetoggle"),
     ("AeccDesignCenterCommandToggleButton", "adcenter"),
     (
@@ -88,14 +143,48 @@ pub(super) const TOGGLES: &[(&str, &str)] = &[
         "externalreferences",
     ),
     ("AeccLayerCommandToggleButton", "layer"),
-    ("AeccMarkupCommandToggleButton", "markup"),
     ("AeccPropertiesCommandToggleButton", "properties"),
     ("AeccQuickCalcCommandToggleButton", "quickcalc"),
     ("AeccSheetSetCommandToggleButton", "sheetset"),
     ("AeccToolPaletteCommandToggleButton", "toolpalettes"),
 ];
 
-/// The OCS command a toggle button named `id` runs, if it has one.
+/// Lists of files of other programs OCS has a window for instead: shown as a
+/// button that runs the command, large or small.
+pub(super) const LIST_BUTTONS: &[(&str, &str, ButtonStyle)] = &[
+    (
+        "AcInsertGalleryControl",
+        "insert",
+        ButtonStyle::LargeVertical,
+    ),
+    (
+        "AcLayerStateCombo",
+        "layerstate",
+        ButtonStyle::SmallWithText,
+    ),
+];
+
+/// Lists of a drawing setting's choices in files of other programs, without
+/// commands in the file: the `OcsId` of OCS's own list and the commands in it.
+pub(super) const OPTION_LISTS: &[(&str, &str, &[&str])] = &[
+    (
+        "AcATTMODEDataBoundDropDown",
+        "ATTMODE_DROPDOWN",
+        &["attmode1", "attmode2", "attmode0"],
+    ),
+    (
+        "AcFrameDataBoundDropDown",
+        "FRAMES_DROPDOWN",
+        &["frames0", "frames1", "frames2", "frames3"],
+    ),
+    (
+        "AcUOSNAPDataBoundDropDown",
+        "UOSNAP_DROPDOWN",
+        &["uosnap1", "uosnap0", "uosnap2"],
+    ),
+];
+
+/// The OCS command a button named `id` runs, if it has one.
 pub(super) fn toggle_command(id: &str) -> Option<&'static str> {
     TOGGLES
         .iter()
@@ -140,6 +229,7 @@ pub const OTHER_COMMANDS: &[(&str, &str)] = &[
     ("AI_DRAWORDER FRONT", "DRAWORDER_FRONT"),
     ("AI_DRAWORDER UNDER", "DRAWORDER_UNDER"),
     ("AI_SELALL", "SELECTALL"),
+    ("BREPLACE", "BLOCKREPLACE"),
     // Where the location comes from is asked in OCS's window.
     ("GEOGRAPHICLOCATION B", "GEOGRAPHICLOCATION"),
     ("GEOGRAPHICLOCATION F", "GEOGRAPHICLOCATION"),

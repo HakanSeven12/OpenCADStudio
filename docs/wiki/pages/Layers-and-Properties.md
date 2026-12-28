@@ -48,7 +48,7 @@ The Layer Manager's **Import** brings layer definitions in from another drawing.
 
 ## Layer tools
 
-The **Layers** panel on the Draw tab works on the layers of objects you pick, without opening the manager:
+The **Layers** panel on the Home tab works on the layers of objects you pick, without opening the manager:
 
 | | Tool | Command | What it does |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Colours can be:
 - a colour from a **colour book**;
 - **ByLayer** (take the layer's colour) or **ByBlock** (take the colour of the block reference).
 
-Set the colour for new objects with `COLOR`, or in the **Properties** panel of the Draw tab.
+Set the colour for new objects with `COLOR`, or in the **Properties** panel of the Home tab.
 
 In the Select Color window, the arrow keys move through the colours. In a grid, Left and Right stop at the ends of a row. In a list, Up and Down move one row.
 

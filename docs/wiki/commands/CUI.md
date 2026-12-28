@@ -90,9 +90,12 @@ The right-click menus in the drawing, edited like the menus of the menu bar:
 | **Object Snap** | on <kbd>Shift</kbd>+right-click |
 | an **object menu** (*Polyline Object*, *Dimension Objects*, …) | added to Edit when such an object, or several of one kind, is selected |
 
+OCS has object menus for text, blocks, xrefs, polylines, splines, arrays, dimensions, leaders, hatches, images, PDF, DWF and DGN underlays, point clouds, meshes, surfaces, center marks and centerlines, viewports and OLE objects.
+
 - Drag commands from the Command List into a menu, or add an item, a submenu (one level deep) or a separator after the picked row. Move, drag or delete rows; a menu item has its own **Label** and its command's properties.
 - **New shortcut menu…** (right-click **Shortcut Menus**) makes a menu for a kind of object, for one or for several. **Delete** removes a menu of your own; **Revert to default** puts back a menu that comes with OCS.
 - Some parts are filled in when the menu opens and are not in the list: the running command's options, **Recent Input** and **Snap Overrides** in Command; the last command in **Repeat**, Recent Input after it, what **Undo** and **Redo** undo, your saved selection filters after **Filter…**, and a picked constraint's row in Default and Edit. A row whose command cannot run now is greyed, and so is a row whose command OCS does not have yet.
+- A partial file's right-click menus are listed under that file. In a workspace of the file its menu shows alone, or OCS's when the file has none for it. In OCS's and your own workspaces OCS's menu shows, followed by the file's rows that it lacks and that OCS can run. A menu the current workspace does not use says so in its properties.
 - Changes you made to the right-click menu in an earlier version are carried over into your Default and Edit menus.
 
 ## Ribbon

@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects onto the layer of an object you pick, then lets you move the copies.
 related: LAYMATCH, COPY, MATCHPROP, LAYER
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

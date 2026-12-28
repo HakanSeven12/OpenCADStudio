@@ -1,6 +1,7 @@
 ---
 summary: Resets center marks and centerlines to the current center settings, undoing length changes made with grips.
 related: CENTERMARK, CENTERLINE, CENTERDISASSOCIATE, CENTERREASSOCIATE
+ribbon: Annotate tab › Centerlines panel (slide-out)
 ---
 
 ## Usage

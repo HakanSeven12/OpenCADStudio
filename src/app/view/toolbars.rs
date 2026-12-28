@@ -147,14 +147,8 @@ impl OpenCADStudio {
         layers.extend(floating::layer(&ctx, window));
         layers.extend(self.open_flyout_layer(&layout));
         if let Some(menu) = &self.toolbars_ui.menu {
-            let partials: Vec<String> = self
-                .cui
-                .partials()
-                .iter()
-                .map(|partial| partial.group.clone())
-                .collect();
             let items = crate::ui::toolbars::menu::items(
-                crate::ui::toolbars::menu::groups(self.cui.resolved(), &partials),
+                crate::ui::toolbars::menu::groups(self.cui.resolved(), &self.cui.partial_groups()),
                 &layout,
                 &self.toolbar_menu_state(),
                 menu.toolbar.clone(),
@@ -309,11 +303,17 @@ impl OpenCADStudio {
         }
     }
 
-    /// The Quick Access Toolbar's lists the app fills from the drawing, as
-    /// a toolbar's, each with whether it is open.
+    /// The lists the app fills from the drawing for the Quick Access Toolbar
+    /// and the ribbon's panels, as a toolbar's, each with whether it is open.
     pub(in crate::app) fn qat_app_lists(
         &self,
     ) -> Vec<(crate::ui::toolbars::controls::ListControl, bool)> {
+        use crate::ui::toolbars::controls::{ribbon_app_list_id, RIBBON_APP_LISTS};
+        let ribbon = RIBBON_APP_LISTS.iter().map(|(kind, _)| {
+            let id = ribbon_app_list_id(*kind);
+            let open = self.toolbars_ui.open_list.as_deref() == Some(id.as_str());
+            (self.toolbar_list_control(*kind, id, open), open)
+        });
         self.ribbon
             .qat_app_kinds()
             .into_iter()
@@ -321,6 +321,7 @@ impl OpenCADStudio {
                 let open = self.toolbars_ui.open_list.as_deref() == Some(id.as_str());
                 (self.toolbar_list_control(kind, id, open), open)
             })
+            .chain(ribbon)
             .collect()
     }
 
@@ -344,23 +345,12 @@ impl OpenCADStudio {
                 Vec::new()
             }
         };
-        let named = |names: Vec<String>, prefix: &str| -> Vec<(String, String)> {
-            let mut names: Vec<String> = names
-                .into_iter()
-                .filter(|name| !name.is_empty() && !name.contains('|'))
-                .collect();
-            names.sort_by_key(|name| name.to_lowercase());
-            names
-                .into_iter()
-                .map(|name| (name.clone(), format!("{prefix}{name}")))
-                .collect()
-        };
         match kind {
             ControlKind::NamedView => ListControl {
                 id,
                 shown: crate::tr!("toolbar", "control-named-view"),
                 items: offer(&|| {
-                    named(
+                    named_rows(
                         doc.views.iter().map(|view| view.name.clone()).collect(),
                         "-VIEW >RESTORE ",
                     )
@@ -370,26 +360,8 @@ impl OpenCADStudio {
                 tip: crate::tr!("toolbar", "control-named-view"),
                 enabled: true,
             },
-            ControlKind::Ucs => {
-                let items = offer(&|| {
-                    let mut items =
-                        vec![(crate::t!("World").into_owned(), "UCS WORLD".to_string())];
-                    items.extend(named(
-                        doc.ucss.iter().map(|ucs| ucs.name.clone()).collect(),
-                        "UCS ",
-                    ));
-                    items
-                });
-                ListControl {
-                    id,
-                    shown: crate::tr!("toolbar", "control-ucs"),
-                    items,
-                    current: None,
-                    icon: crate::ui::icons::builtin_icon("ucs_icon"),
-                    tip: crate::tr!("toolbar", "control-ucs"),
-                    enabled: true,
-                }
-            }
+            ControlKind::Ucs => self.ucs_list(id, open),
+            ControlKind::SwitchWindows => self.windows_list(id, open),
             ControlKind::Workspace => {
                 let current = self.workspace_name();
                 let workspaces = &self.cui.resolved().workspaces;
@@ -467,6 +439,98 @@ impl OpenCADStudio {
             },
         }
     }
+
+    /// The saved UCSs, after World, with the one in use.
+    fn ucs_list(&self, id: String, open: bool) -> crate::ui::toolbars::controls::ListControl {
+        let tab = &self.tabs[self.active_tab];
+        let doc = &tab.scene.session.document;
+        let world = crate::t!("World").into_owned();
+        let mut items = Vec::new();
+        if open {
+            items.push((world.clone(), "UCS WORLD".to_string()));
+            items.extend(named_rows(
+                doc.ucss.iter().map(|ucs| ucs.name.clone()).collect(),
+                "UCS ",
+            ));
+        }
+        // The saved UCS in use; one that was moved or turned since
+        // has no name of its own.
+        let saved = tab.active_ucs.as_ref().and_then(|active| {
+            doc.ucss
+                .get(&active.name)
+                .filter(|saved| same_ucs(active, saved))
+                .map(|saved| saved.name.clone())
+        });
+        let current = match (&tab.active_ucs, &saved) {
+            (None, _) => Some(0),
+            (Some(_), Some(name)) => items
+                .iter()
+                .skip(1)
+                .position(|(label, _)| label == name)
+                .map(|at| at + 1),
+            (Some(_), None) => None,
+        };
+        crate::ui::toolbars::controls::ListControl {
+            id,
+            shown: match &tab.active_ucs {
+                None => world,
+                Some(_) => saved.unwrap_or_else(|| crate::t!("Unnamed").into_owned()),
+            },
+            items,
+            current,
+            icon: crate::ui::icons::builtin_icon("ucs_icon"),
+            tip: crate::tr!("toolbar", "control-ucs"),
+            enabled: true,
+        }
+    }
+
+    /// The open drawings, each by its place among the tabs
+    /// (`Msg::ListPick`).
+    fn windows_list(&self, id: String, open: bool) -> crate::ui::toolbars::controls::ListControl {
+        let drawings = || {
+            let tabs = self.tabs.iter().enumerate();
+            tabs.filter(|(_, tab)| !tab.is_start)
+        };
+        let items = if open {
+            drawings()
+                .map(|(at, tab)| (tab.tab_display_name(), at.to_string()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        crate::ui::toolbars::controls::ListControl {
+            id,
+            shown: self.tabs[self.active_tab].tab_display_name(),
+            items,
+            current: drawings().position(|(at, _)| at == self.active_tab),
+            icon: None,
+            tip: crate::tr!("ribbon-menu", "switch-windows"),
+            enabled: true,
+        }
+    }
+}
+
+/// A row for each of `names`, A to Z, that runs `prefix` and the name; a
+/// name from an attached drawing is left out.
+fn named_rows(mut names: Vec<String>, prefix: &str) -> Vec<(String, String)> {
+    names.retain(|name| !name.is_empty() && !name.contains('|'));
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+        .into_iter()
+        .map(|name| (name.clone(), format!("{prefix}{name}")))
+        .collect()
+}
+
+/// Whether two UCSs have the same origin and axes.
+fn same_ucs(one: &document::tables::Ucs, other: &document::tables::Ucs) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+    [
+        (one.origin, other.origin),
+        (one.x_axis, other.x_axis),
+        (one.y_axis, other.y_axis),
+    ]
+    .iter()
+    .all(|(a, b)| near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z))
 }
 
 /// The viewport scales a toolbar's list offers, each with the zoom that

@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::cui::merge::{prefixed, Cui};
-use crate::ui::cui::{edit, edit_workspace, main_cui, xml, Tool, Toolbar, ToolbarItem};
+use crate::ui::cui::{edit, edit_workspace, main_cui, xml, Menu, Tool, Toolbar, ToolbarItem};
 
 fn tool(cmd: &str) -> ToolbarItem {
     ToolbarItem::Tool(Tool {
@@ -57,6 +57,25 @@ fn edit(cui: &mut Cui, change: impl FnOnce(&mut CuiFile, &CuiFile)) {
         &mut partials,
     );
     cui.set_edited(user, partials);
+}
+
+/// The user's copy of a partial file's workspace, written before OCS had
+/// its newest menus and tabs, does not take them in.
+#[test]
+fn newer_menus_of_ocs_stay_out_of_a_partial_workspace() {
+    let mut copy = blocks().workspaces.remove(0);
+    copy.menus = Some(vec![WsRef::new("ET:mnTools")]);
+    copy.known_menus = vec!["mnFile".into(), "ET:mnTools".into()];
+    copy.ribbon_tabs = Some(vec![WsRef::new("ET:tab")]);
+    copy.known_tabs = vec!["ET:tab".into()];
+    let cui = setup(CuiFile {
+        workspaces: vec![copy.clone()],
+        ..CuiFile::default()
+    });
+    let shown = cui.resolved().workspace("Blocks").unwrap();
+    assert!(shown.menus == copy.menus);
+    let ours = |tab: &WsRef| main_cui().ribbon_tab(&tab.id).is_some();
+    assert!(!shown.ribbon_tabs.as_ref().unwrap().iter().any(ours));
 }
 
 #[test]
@@ -195,4 +214,45 @@ fn deleting_and_renaming_a_partial_toolbar_changes_the_file() {
     };
     delete_toolbar(files, "ET:TB_New").unwrap();
     assert!(partials[0].toolbars.is_empty());
+}
+
+/// A partial file's right-click menu stands beside OCS's of the same
+/// alias; its workspaces show it alone, OCS's only take its missing rows.
+#[test]
+fn a_partial_right_click_menu_stays_beside_the_shipped_one() {
+    use crate::ui::cui::shortcut::{DEFAULT, EDIT};
+    let mut file = blocks();
+    file.shortcut_menus.push(Menu {
+        alias: DEFAULT.into(),
+        title: "Theirs".into(),
+        ..Menu::default()
+    });
+    let mut cui = Cui::new(main_cui().clone(), vec![file], CuiFile::default());
+    let group = cui.partials()[0].group.clone();
+    let theirs = group_alias(&group, DEFAULT);
+    let names =
+        |menus: Vec<&Menu>| -> Vec<String> { menus.into_iter().map(|m| m.alias.clone()).collect() };
+    let (own, more) = cui.resolved().shortcut_menus_in(DEFAULT, None);
+    assert_eq!(names(own), [DEFAULT]);
+    assert_eq!(names(more), [theirs.clone()]);
+    let (own, more) = cui.resolved().shortcut_menus_in(DEFAULT, Some(&group));
+    assert_eq!(names(own), [theirs.clone()]);
+    assert!(more.is_empty());
+    // It has no Edit menu: OCS's.
+    let (own, _) = cui.resolved().shortcut_menus_in(EDIT, Some(&group));
+    assert_eq!(names(own), [EDIT]);
+
+    // An edit of each goes to its own file.
+    edit(&mut cui, |user, resolved| {
+        edit::set_menu_title(user, resolved, &theirs, "Changed").unwrap();
+        edit::set_menu_title(user, resolved, DEFAULT, "Mine").unwrap();
+    });
+    let kept = cui.partials()[0].shortcut_menu(DEFAULT).unwrap();
+    assert_eq!(
+        (kept.alias.as_str(), kept.title.as_str()),
+        (DEFAULT, "Changed")
+    );
+    assert!(kept.aliases.is_empty());
+    assert_eq!(cui.user().shortcut_menus.len(), 1);
+    assert_eq!(cui.user().shortcut_menus[0].title, "Mine");
 }

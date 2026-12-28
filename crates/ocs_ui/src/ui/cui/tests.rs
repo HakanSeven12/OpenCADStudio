@@ -221,6 +221,7 @@ fn sample() -> CuiFile {
         // Written and read back: what the switch list knew of.
         workspace_known: vec!["ribbon".into(), "classic".into()],
         shipped_tabs: Vec::new(),
+        shipped_lists: Vec::new(),
         ribbon_panels: vec![ribbon_sample()],
         tab_rules: vec![ribbon::TabRule {
             rule: ribbon::ContextRule::BlockEdit,
@@ -1219,18 +1220,19 @@ mod shortcut_menus {
         for alias in shortcut::FIXED {
             assert!(file.shortcut_menu(alias).is_some(), "{alias}");
         }
-        let objects: Vec<&Menu> = file
+        // A menu can answer to several kinds (the arrays, the surfaces).
+        let objects: Vec<&str> = file
             .shortcut_menus
             .iter()
-            .filter(|m| object_kind(&m.alias).is_some())
+            .flat_map(Menu::answers)
+            .filter(|alias| object_kind(alias).is_some())
             .collect();
-        assert!(objects.len() >= 19, "{}", objects.len());
-        for menu in objects {
-            let (kind, _) = object_kind(&menu.alias).unwrap();
+        assert!(objects.len() >= 38, "{}", objects.len());
+        for alias in objects {
+            let (kind, _) = object_kind(alias).unwrap();
             assert!(
                 shortcut::OBJECT_KINDS.iter().any(|(k, _)| *k == kind),
-                "{}",
-                menu.alias
+                "{alias}"
             );
         }
         assert_eq!(commands(&shipped(shortcut::COMMAND))[..2], [";", "^C"]);
@@ -1349,12 +1351,12 @@ fn a_partial_files_workspaces_follow_a_separator() {
         workspaces: vec![ws("a"), ws("b")],
         ..CuiFile::default()
     };
-    let partial = CuiFile {
+    let mut partial = CuiFile {
         group: "ET".into(),
         workspaces: vec![ws("extra")],
         ..CuiFile::default()
     };
-    let names = |user: CuiFile| -> Vec<String> {
+    let names = |partial: &CuiFile, user: CuiFile| -> Vec<String> {
         let cui = merge::Cui::new(main.clone(), vec![partial.clone()], user);
         cui.resolved()
             .switch_items()
@@ -1368,7 +1370,10 @@ fn a_partial_files_workspaces_follow_a_separator() {
             })
             .collect()
     };
-    assert_eq!(names(CuiFile::default()), ["a", "b", "-", "extra"]);
+    assert_eq!(
+        names(&partial, CuiFile::default()),
+        ["a", "b", "-", "extra"]
+    );
     let user = CuiFile {
         workspace_list: Some(vec![
             WsListEntry::workspace("b"),
@@ -1376,7 +1381,25 @@ fn a_partial_files_workspaces_follow_a_separator() {
         ]),
         ..CuiFile::default()
     };
-    assert_eq!(names(user), ["b", "a", "-", "extra"]);
+    assert_eq!(names(&partial, user), ["b", "a", "-", "extra"]);
+
+    // A list that still names some of the file's from an earlier time.
+    partial.workspaces = vec![ws("one"), ws("two"), ws("three")];
+    let user = CuiFile {
+        workspace_list: Some(
+            ["a", "three", "two", "b"]
+                .map(WsListEntry::workspace)
+                .into(),
+        ),
+        ..CuiFile::default()
+    };
+    let cui = merge::Cui::new(main.clone(), vec![partial], user);
+    let list = cui.resolved().switch_list();
+    let list: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(
+        list,
+        ["a", "b", workspace::SEPARATOR, "one", "two", "three"]
+    );
 }
 
 /// A partial file's workspace with a name or an ID in use shows beside the
@@ -1544,6 +1567,87 @@ fn a_later_menu_and_tab_join_a_workspace_that_lists_its_own() {
     assert_eq!(ids(&w.ribbon_tabs), ["home", "mesh"]);
 }
 
+/// A palette moved in a shipped workspace keeps its tabs following OCS: a
+/// tab a later version takes out goes, the user's own tab stays. A list the
+/// user changed stays theirs.
+#[test]
+fn a_workspaces_tabs_follow_ocs_until_the_user_changes_them() {
+    use super::merge::Cui;
+    use super::WsRef;
+    let main = super::main_cui();
+    let ids = |cui: &Cui| -> Vec<String> {
+        let w = cui.resolved().workspace("3D Modeling").unwrap();
+        w.ribbon_tabs
+            .iter()
+            .flatten()
+            .map(|r| r.id.clone())
+            .collect()
+    };
+    // The version before: another first tab.
+    let mut before = main.clone();
+    let shipped = before
+        .workspaces
+        .iter_mut()
+        .find(|w| w.name == "3D Modeling");
+    shipped.unwrap().ribbon_tabs.as_mut().unwrap()[0] = WsRef::new("rtDraw");
+    let cui = Cui::new(before.clone(), Vec::new(), Default::default());
+    let later = |change: &dyn Fn(&mut super::Workspace)| {
+        let mut user = super::CuiFile::default();
+        super::edit::edit_workspace(&mut user, cui.resolved(), "3D Modeling", |w| change(w))
+            .unwrap();
+        let user = super::xml::read(&super::xml::write(&user)).unwrap();
+        ids(&Cui::new(main.clone(), Vec::new(), user))
+    };
+    let mut now = ids(&Cui::shipped());
+    assert_eq!(later(&|w| w.panels.clear()), now);
+    let own = |w: &mut super::Workspace| {
+        let tabs = w.ribbon_tabs.as_mut().unwrap();
+        tabs.insert(2, WsRef::new("rtMine"));
+    };
+    now.insert(2, "rtMine".into());
+    assert_eq!(later(&own), now);
+    let changed = later(&|w| {
+        w.ribbon_tabs.as_mut().unwrap().pop();
+    });
+    assert_eq!(changed[0], "rtDraw");
+}
+
+/// The 2D workspaces come without the Model menu and take a menu of the
+/// user's; a user's copy from before the Model menu does not get it.
+#[test]
+fn a_menu_a_shipped_workspace_leaves_out_stays_out() {
+    use super::merge::Cui;
+    use super::WsRef;
+    let main = super::main_cui().clone();
+    let mut user = super::CuiFile::default();
+    user.menus.push(super::Menu {
+        alias: "mnMine".into(),
+        title: "Mine".into(),
+        ..Default::default()
+    });
+    let shows = |cui: &Cui, name: &str, alias: &str| {
+        let workspace = cui.resolved().workspace(name).unwrap();
+        let menus = workspace.menus.as_ref();
+        menus.is_none_or(|m| m.iter().any(|r| r.id == alias))
+    };
+    let cui = Cui::new(main.clone(), Vec::new(), user.clone());
+    for (name, model) in [
+        ("3D Modeling", true),
+        ("3D Basics", true),
+        ("Classic", false),
+    ] {
+        assert_eq!(shows(&cui, name, "mnModel"), model, "{name}");
+        assert!(shows(&cui, name, "mnMine"), "{name}");
+    }
+    let mut old = main.workspace("Classic").unwrap().clone();
+    old.menus = Some(vec![WsRef::new("mnFile"), WsRef::new("mnWindow")]);
+    old.known_menus = vec!["mnFile".into(), "mnWindow".into()];
+    user.workspaces.push(old);
+    let cui = Cui::new(main, Vec::new(), user);
+    assert!(!shows(&cui, "Classic", "mnModel"));
+    assert!(shows(&cui, "Classic", "mnExpress"));
+}
+
 /// A plugin's ribbon tab shows in a workspace that lists its tabs, also in
 /// the shipped ones, which know of no plugin; one taken out stays out.
 #[test]
@@ -1684,10 +1788,12 @@ fn a_reverted_switch_list_keeps_every_workspace_after_a_restart() {
     }
     // Written without a list of its own, the old file still reads whole.
     let mut old = user.clone();
-    old.workspace_known = vec!["wsRibbon".into(), "wsClassic".into()];
+    old.workspace_known = vec!["wsDraftingAnnotation".into(), "wsClassic".into()];
     let again = read(&write(&old)).expect("the user's file");
     let back = names(&merge::Cui::new(main, vec![], again));
-    assert!(back.iter().any(|n| n == "Ribbon") && back.iter().any(|n| n == "Classic"));
+    assert!(
+        back.iter().any(|n| n == "Drafting & Annotation") && back.iter().any(|n| n == "Classic")
+    );
 }
 
 /// Manage customizations shows no row for the whole switch list: one for

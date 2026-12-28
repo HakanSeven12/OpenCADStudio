@@ -370,7 +370,7 @@ fn controls(node: super::Node) -> Vec<crate::ui::cui::ControlKind> {
         Node::Toolbars => all
             .filter(|kind| !kind.ribbon_only() && !kind.qat_only())
             .collect(),
-        Node::RibbonPanels | Node::RibbonTabs => all.filter(|kind| !kind.qat_only()).collect(),
+        Node::RibbonPanels | Node::RibbonTabs => all.filter(|kind| kind.on_ribbon()).collect(),
         _ => Vec::new(),
     }
 }

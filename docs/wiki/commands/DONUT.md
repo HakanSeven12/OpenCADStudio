@@ -1,7 +1,7 @@
 ---
 summary: Draws filled rings or filled circles from an inside and an outside diameter.
 related: CIRCLE, PLINE, PEDIT
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

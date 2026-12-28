@@ -66,18 +66,40 @@ pub fn generation() -> u64 {
 /// expression, a command of OCS or one of its aliases, a command of the
 /// user's, or one a plugin or LISP file registered.
 pub fn runs(line: &str) -> bool {
+    runs_within(line, 4)
+}
+
+/// [`runs`], looking through at most `depth` commands of the user's or a
+/// loaded file that run one another.
+fn runs_within(line: &str, depth: u8) -> bool {
     is_lisp(line)
         || super::menu_bar::built_in(line)
         || xml::macro_command(line).is_some_and(|row| {
             let row = row.trim_start_matches(['\'', '_', '.']);
             // The command alone: its answers can follow it.
             let verb = row.split(' ').next().unwrap_or_default();
-            super::user_commands::exists(verb)
+            user_command_runs(verb, depth)
                 || REGISTERED.with_borrow(|names| {
                     !names.is_empty() && (names.contains(verb) || names.contains(row))
                 })
         })
         || APP.get().is_some_and(|runs| runs(line))
+}
+
+/// Whether `name` is a command of the user's or a loaded file that starts
+/// something: a file of another program names commands OCS lacks.
+fn user_command_runs(name: &str, depth: u8) -> bool {
+    let Some(sequence) = super::user_commands::sequence(name) else {
+        return false;
+    };
+    let first = super::user_commands::sequence_rows(&sequence)
+        .into_iter()
+        .find(|row| !row.is_empty())
+        .unwrap_or_default();
+    // Anything but a command name (a point, DIESEL) is left to run.
+    let word = xml::without_cancels(&first).trim_start_matches(['\'', '_', '.', '-']);
+    !word.starts_with(|c: char| c.is_ascii_alphabetic())
+        || depth > 0 && runs_within(&first, depth - 1)
 }
 
 /// Whether the first entry of `line` is a LISP expression.
@@ -115,5 +137,24 @@ mod tests {
         assert!(runs("OTHER"));
         publish_registered(&[]);
         assert!(!runs("OTHER"));
+    }
+
+    /// A name a loaded file gives a command runs only when the command does.
+    #[test]
+    fn a_named_command_runs_when_its_macro_does() {
+        use crate::ui::user_commands::{publish, UserCommand};
+        let named = |name: &str, sequence: &str| UserCommand {
+            name: name.into(),
+            sequence: sequence.into(),
+            ..UserCommand::default()
+        };
+        publish(&[
+            named("MYWHEEL", "NOSUCHWHEEL 5"),
+            named("MYLINE", "LINE\n0,0"),
+            named("MYLOOP", "MYLOOP"),
+        ]);
+        assert!(!runs("'_mywheel") && !runs("MYLOOP"));
+        assert!(runs("^C^C_MYLINE"));
+        publish(&[]);
     }
 }

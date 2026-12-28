@@ -1,7 +1,7 @@
 ---
 summary: Browses the blocks, layers, layouts, linetypes and styles of an open or saved drawing and adds the picked ones to the current drawing.
 related: CONTENTBROWSER, LAYER, BLOCKSPALETTE
-ribbon: Insert tab › Content panel
+ribbon: Insert tab › Content panel; View tab › Palettes panel
 ---
 
 ## Usage
@@ -12,6 +12,7 @@ ribbon: Insert tab › Content panel
 5. Click **Add to Drawing**.
 
 ## Notes
+- The **Design Center** button on the ribbon opens the palette, and closes it when it is open. The command only opens it.
 - After a click under **Drawings** or **Named Objects**, Up and Down select the row above or below in that list, as a click does. They stop at the first and the last row. A click in the drawing or a typed command gives the keys back.
 - What an item needs comes with it: a layer's linetype, a dimension style's text style and arrow blocks, the blocks nested in a block.
 - A layout comes with its page setup and its paper-space objects, and what they use, as `LAYOUT` › Template adds it. A layout name the drawing already has gets a ` (2)` suffix, and the first added layout becomes current.

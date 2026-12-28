@@ -1,7 +1,7 @@
 ---
 summary: Places a raster image in the drawing as a reference to the image file.
 related: IMAGEEMBED, IMAGECLIP, IMAGEADJUST, PDFATTACH, EXTERNALREFERENCES
-ribbon: Insert tab › Reference panel
+ribbon: Insert tab › Reference panel (Attach drop-down)
 ---
 ## Usage
 1. Pick the image file in the file window. PNG, JPEG, BMP, TIFF, WebP and GIF files are accepted.

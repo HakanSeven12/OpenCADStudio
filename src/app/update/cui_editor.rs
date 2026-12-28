@@ -343,9 +343,10 @@ impl OpenCADStudio {
     }
 
     /// Apply: the working copy goes in effect, and is written.
-    fn apply_cui_draft(&mut self) {
+    fn apply_cui_draft(&mut self) -> Task<Message> {
+        let mut shown = Task::none();
         if !self.cui_draft_changed() {
-            return;
+            return shown;
         }
         // What the keys and aliases pages still hold goes first: their rows
         // are read again below, and must not undo what Apply brings.
@@ -355,7 +356,7 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|state| state.draft.clone())
         else {
-            return;
+            return shown;
         };
         if self.prefs.ws_autosave {
             self.keep_live_palettes(&mut draft.cui);
@@ -369,6 +370,7 @@ impl OpenCADStudio {
         };
         let before = current(self);
         let old_user = self.cui.user().clone();
+        let same_sizes = draft.sizes == self.prefs.toolbar_button_sizes;
         self.cui = draft.cui;
         self.prefs.toolbar_layouts = draft.layouts;
         self.prefs.toolbar_button_sizes = draft.sizes;
@@ -394,9 +396,22 @@ impl OpenCADStudio {
             if before.as_ref().is_none_or(|b| b.toolbars != after.toolbars) {
                 self.prefs.toolbar_layouts.remove(&after.name);
             }
-            let _ = self.set_workspace(&after.name);
+            // So does its button size, unless this session's was edited.
+            if same_sizes
+                && before
+                    .as_ref()
+                    .is_some_and(|b| b.button_size != after.button_size)
+            {
+                self.prefs.toolbar_button_sizes.remove(&after.name);
+            }
+            let closed = match &before {
+                Some(before) => self.close_unnamed_palettes(before, after),
+                None => Task::none(),
+            };
+            shown = Task::batch([closed, self.set_workspace(&after.name)]);
         }
         self.save_config();
+        shown
     }
 
     /// Apply, for what acts on the customization in effect: with the window
@@ -410,7 +425,7 @@ impl OpenCADStudio {
             app.commit_ribbon_draft();
             app.commit_ws_draft();
         });
-        self.apply_cui_draft();
+        let _ = self.apply_cui_draft();
         self.keep_cui_keys_and_aliases();
     }
 
@@ -765,13 +780,13 @@ impl OpenCADStudio {
         // every other message edits the working copy.
         match msg {
             Msg::Ok => {
-                self.apply_cui_draft();
-                self.close_cui_editor()
+                let shown = self.apply_cui_draft();
+                Task::batch([shown, self.close_cui_editor()])
             }
             Msg::Apply => {
-                self.apply_cui_draft();
+                let shown = self.apply_cui_draft();
                 self.keep_cui_keys_and_aliases();
-                Task::none()
+                shown
             }
             // Cancel, ✕ and Esc close the window, asking first when there
             // are changes not applied.
@@ -795,10 +810,12 @@ impl OpenCADStudio {
                 }
                 match answer {
                     Some(apply) => {
-                        if apply {
-                            self.apply_cui_draft();
-                        }
-                        self.close_cui_editor()
+                        let shown = if apply {
+                            self.apply_cui_draft()
+                        } else {
+                            Task::none()
+                        };
+                        Task::batch([shown, self.close_cui_editor()])
                     }
                     None => Task::none(),
                 }

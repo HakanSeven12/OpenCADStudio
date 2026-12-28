@@ -163,6 +163,7 @@ impl Ribbon {
                     // title strip; their footer is the title now.
                     let width = crate::ui::wrap_bar::recent_bounds(&body_id(&key))
                         .map_or(metrics::FLOAT_EXTRAS_MIN_W, |b| b.width);
+                    let width = draw_panel::extras_width(panel, width);
                     let pinned = look == SlideLook::Pinned;
                     // As wide as the panel: the layer lays its panels out
                     // unbounded, where a filling width has no end.
@@ -311,7 +312,12 @@ impl Ribbon {
             }
             let columns = group.tools.chunks(3).map(|chunk| {
                 iced::widget::Column::with_children(chunk.iter().map(|tool| {
-                    draw_panel::sized_tool_button(tool, tool.is_active(active), panel.id, cell)
+                    draw_panel::sized_tool_button(
+                        tool,
+                        draw_panel::lit(self, tool, active),
+                        panel.id,
+                        cell,
+                    )
                 }))
                 .spacing(metrics::GAP)
                 .into()
@@ -1746,13 +1752,13 @@ mod tests {
         use std::time::Duration;
         let mut ribbon = Ribbon::default();
         ribbon.set_layout(RibbonLayout {
-            floating: vec![floating("draw/Draw", 1), floating("draw/Groups", 2)],
+            floating: vec![floating("draw/Draw", 1), floating("draw/Clipboard", 2)],
             ..RibbonLayout::default()
         });
         let t0 = iced::time::Instant::now();
         // A panel without extra tools has none to open.
-        ribbon.on_float(FloatMsg::ToggleExtras("draw/Groups".into()), t0);
-        assert_eq!(ribbon.float_look("draw/Groups"), SlideLook::Closed);
+        ribbon.on_float(FloatMsg::ToggleExtras("draw/Clipboard".into()), t0);
+        assert_eq!(ribbon.float_look("draw/Clipboard"), SlideLook::Closed);
 
         ribbon.on_float(FloatMsg::ToggleExtras("draw/Draw".into()), t0);
         assert_eq!(ribbon.float_look("draw/Draw"), SlideLook::Open);

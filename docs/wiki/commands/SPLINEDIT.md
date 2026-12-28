@@ -1,7 +1,7 @@
 ---
 summary: Edits a spline: fit points, control vertices, closing, joining, direction, and conversion to a polyline.
 related: SPLINE, SPLINECV, SPLINEFIT, PEDIT, JOIN
-ribbon: Draw tab › Modify panel (slide-out)
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

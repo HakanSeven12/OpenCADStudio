@@ -1037,7 +1037,10 @@ impl OpenCADStudio {
             }
         }
         self.refresh_layer_counts();
+        self.ribbon.constraint_annotational = self.constraint_ui.constraint_form_annotational;
         if !pointer_motion {
+            self.ribbon.palettes_on = crate::ui::ribbon::widgets::PALETTE_COMMANDS
+                .map(|(_, panel)| self.dock_panel_wanted(panel));
             self.refresh_ribbon_toggles();
         }
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {

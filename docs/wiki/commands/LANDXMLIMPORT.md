@@ -1,7 +1,7 @@
 ---
 summary: Imports the survey points of a LandXML file as point objects and its TIN surfaces as surfaces.
 related: IMPORT, ZOOM
-ribbon: Insert tab › Import panel
+ribbon: Insert tab › Import panel (slide-out)
 web: Not available in the web app.
 ---
 ## Usage

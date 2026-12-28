@@ -204,7 +204,11 @@ impl Ribbon {
             }
             RibbonMenuMsg::ToggleTab(id) => {
                 self.menu = None;
-                if !self.layout.hidden_tabs.remove(id) {
+                if self.unlisted(id) {
+                    // Into the workspace, which leaves it out.
+                    self.layout.hidden_tabs.remove(id);
+                    self.added_tabs.push(id.to_string());
+                } else if !self.layout.hidden_tabs.remove(id) {
                     self.layout.hidden_tabs.insert(id.to_string());
                 }
                 self.show_a_visible_tab();
@@ -249,12 +253,12 @@ impl Ribbon {
             .modules
             .iter()
             .filter(|module| module.id() != "block_editor")
-            .map(|module| (module, !self.layout.hidden_tabs.contains(module.id())))
+            .map(|module| (module, !self.left_out(module.id())))
             .collect();
         let shown = tabs.iter().filter(|(_, shown)| *shown).count();
         tabs.into_iter()
             .map(|(module, checked)| Row {
-                label: crate::i18n::ribbon_module_title(module.id(), module.title()),
+                label: super::user_tabs::list_title(module.id(), module.title()),
                 checked,
                 // The last tab shown stays.
                 enabled: !(checked && shown == 1),

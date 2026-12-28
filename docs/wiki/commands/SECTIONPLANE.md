@@ -18,6 +18,6 @@ ribbon: Model tab › Section panel
 | **Type** (`T`) | Chooses the section type: **Plane** (`P`), **Slice** (`S`), **Boundary** (`B`) or **Volume** (`V`). Press Enter for Plane. |
 
 ## Notes
-- In the menu bar it is **Draw › Section › Section Plane**.
+- In the menu bar it is **Model › Section › Section Plane**.
 - Each new section object gets a name such as "Section Plane (1)".
 - The source objects are not modified. Use [`SECTIONCULL`](SECTIONCULL-Command) to remove what lies outside a section.

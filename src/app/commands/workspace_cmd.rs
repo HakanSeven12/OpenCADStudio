@@ -285,8 +285,8 @@ mod tests {
         let _ = app.dispatch_command(r#"WORKSPACE D "Bars""#);
         assert!(app.cui.resolved().workspace("Bars").is_none());
         assert_ne!(app.workspace_name(), "Bars");
-        let _ = app.dispatch_command("WORKSPACE C ribbon");
-        assert_eq!(app.workspace_name(), "Ribbon");
+        let _ = app.dispatch_command("WORKSPACE C drafting-annotation");
+        assert_eq!(app.workspace_name(), "Drafting & Annotation");
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 }

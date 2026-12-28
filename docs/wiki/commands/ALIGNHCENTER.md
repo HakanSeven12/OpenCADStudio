@@ -1,7 +1,7 @@
 ---
 summary: Moves the selected objects left or right so their centers line up on one vertical line through the center of the selection.
 related: ALIGNLEFT, ALIGNRIGHT, ALIGNTOP, ALIGNVCENTER, ALIGNBOTTOM, ALIGN
-ribbon: Draw tab › Modify panel (slide-out)
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

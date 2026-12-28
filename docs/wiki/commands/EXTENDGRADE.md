@@ -4,7 +4,7 @@ related: GRADINGTOOLS, CREATECORRIDOR, CREATEFEATURELINES, SURFACEOFFSET
 ---
 
 ## Usage
-`EXTENDGRADE` (**Extend Grade** in the Grading list of Civil > Design) opens a panel. A string that is selected already is the start string. Nothing is filled in for distances or slopes: they belong to the project. The drawing remembers the last line used, and the panel starts from it.
+`EXTENDGRADE` (**Extend Grade** in the Grading list of Civil > Parcels & Grading) opens a panel. A string that is selected already is the start string. Nothing is filled in for distances or slopes: they belong to the project. The drawing remembers the last line used, and the panel starts from it.
 
 | Field | What it sets |
 |---|---|

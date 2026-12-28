@@ -241,8 +241,11 @@ fn write_workspace(out: &mut String, file: &CuiFile, workspace: &Workspace, dept
     }
     write_panels(out, workspace, depth + 1);
     if let Some(tabs) = &workspace.ribbon_tabs {
-        let known = known_attr(&workspace.known_tabs);
-        open(out, depth + 1, "WSRibbonRoot", &known, tabs.is_empty());
+        let mut attrs = known_attr(&workspace.known_tabs);
+        if workspace.follows_tabs {
+            attrs.push(("OcsFollow", "yes".to_string()));
+        }
+        open(out, depth + 1, "WSRibbonRoot", &attrs, tabs.is_empty());
         if !tabs.is_empty() {
             for tab in tabs {
                 let mut attrs = vec![("MenuGroup", file.group.clone()), ("TabId", tab.id.clone())];

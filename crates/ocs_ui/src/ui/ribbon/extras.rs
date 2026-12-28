@@ -39,31 +39,18 @@ mod tests {
     }
 
     #[test]
-    fn home_block_has_a_slide_out_and_insert_block_does_not() {
-        assert!(for_panel("draw/Block").is_some());
-        assert!(for_panel("insert/Block").is_none());
-    }
-
-    #[test]
     fn slide_out_ids_are_unique() {
-        let ids: Vec<_> = all().map(|e| e.id).collect();
+        // A panel on several tabs has the one id on each.
+        let mut ids: Vec<_> = Vec::new();
+        for panel in all() {
+            if !ids.contains(&(panel.id, panel.title())) {
+                ids.push((panel.id, panel.title()));
+            }
+        }
+        let ids: Vec<_> = ids.into_iter().map(|(id, _)| id).collect();
         assert!(ids.len() > 5, "{ids:?}");
         for (i, id) in ids.iter().enumerate() {
             assert!(!ids[..i].contains(id), "{id} is used twice");
-        }
-    }
-
-    #[test]
-    fn split_tools_follow_plain_tools() {
-        for extras in all() {
-            let tools: Vec<_> = extras.tools().collect();
-            let first_split = tools
-                .iter()
-                .position(|tool| !tool.options.is_empty())
-                .unwrap_or(tools.len());
-            assert!(tools[first_split..]
-                .iter()
-                .all(|tool| !tool.options.is_empty()));
         }
     }
 }

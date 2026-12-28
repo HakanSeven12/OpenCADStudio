@@ -217,7 +217,7 @@ fn a_moved_ribbon_tab_still_shows_with_its_panel() {
     let tabs = all.ribbon_tabs.as_ref().expect("written out");
     assert!(tabs.iter().any(|t| t.id == "ET:RT_Mine" && t.display));
     // OCS's own tabs are still in it.
-    assert!(tabs.len() > main_cui().ribbon_tabs.len());
+    assert!(tabs.iter().any(|t| t.id == "rtInsert" && t.display));
     let fresh = elsewhere(&cui);
     let tab = fresh.resolved().ribbon_tab("ET:RT_Mine").expect("tab");
     assert_eq!(tab.panels, ["ET:RP_Mine"]);

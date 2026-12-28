@@ -1,7 +1,7 @@
 ---
 summary: Pastes the copied objects at the same coordinates they had when you copied them.
 related: PASTECLIP, PASTEBLOCK, COPYCLIP, CUTCLIP
-ribbon: Draw tab › Clipboard panel
+ribbon: Home tab › Clipboard panel
 ---
 
 ## Usage

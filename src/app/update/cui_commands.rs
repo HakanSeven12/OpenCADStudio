@@ -296,13 +296,18 @@ impl OpenCADStudio {
                     edit::set_menu_aliases(user, resolved, key, draft.shown())
                 })
                 .map(|()| key.clone()),
-            None => self.edit_toolboxes(|files, resolved| {
-                let file = match &draft.file {
-                    Some(group) => files.partial(group)?,
-                    None => files.user,
-                };
-                edit::append_context_menu(file, resolved, &draft.title, draft.shown())
-            }),
+            None => self
+                .edit_toolboxes(|files, resolved| {
+                    let file = match &draft.file {
+                        Some(group) => files.partial(group)?,
+                        None => files.user,
+                    };
+                    edit::append_context_menu(file, resolved, &draft.title, draft.shown())
+                })
+                .map(|id| match &draft.file {
+                    Some(group) => crate::ui::cui::merge::group_alias(group, &id),
+                    None => id,
+                }),
         };
         if let Some(key) = key {
             if let Some(state) = self.cui_editor.as_mut() {

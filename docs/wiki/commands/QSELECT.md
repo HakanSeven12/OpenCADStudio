@@ -1,6 +1,7 @@
 ---
 summary: Selects objects by type and property values, through the Quick Select panel or a one-line condition.
 related: FILTER, SELECTSIMILAR, PROPERTIES, NAMEDSEL
+ribbon: Home tab › Utilities panel
 ---
 
 ## Usage

@@ -711,7 +711,7 @@ fn format_values(template: &str, rendered: &str) -> Option<Vec<String>> {
 /// until they provide their own localization bundle.
 pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
     match id {
-        "draw" => crate::tr!("ribbon-tab", "draw"),
+        "draw" | "home3d" | "home_civil" => crate::tr!("ribbon-tab", "home"),
         "parametric" => crate::tr!("ribbon-tab", "parametric"),
         "annotate" => crate::tr!("ribbon-tab", "annotate"),
         "insert" => crate::tr!("ribbon-tab", "insert"),
@@ -1535,7 +1535,7 @@ mod tests {
         let chinese = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
         load_language(&chinese, Language::ZhCn).expect("Chinese Fluent resources must parse");
         let cache = RefCell::new(LanguageLabelMap::default());
-        let source = "Draw";
+        let source = "Home";
         let english_label = cached_translation_with(
             &english,
             &cache,
@@ -1543,7 +1543,7 @@ mod tests {
             0,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
         let chinese_label = cached_translation_with(
             &chinese,
@@ -1552,7 +1552,7 @@ mod tests {
             1,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
         let english_again = cached_translation_with(
             &english,
@@ -1561,10 +1561,10 @@ mod tests {
             2,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
-        assert_eq!(english_label, "Draw");
-        assert_eq!(chinese_label, chinese.get_attr("ribbon-tab", "draw"));
+        assert_eq!(english_label, "Home");
+        assert_eq!(chinese_label, chinese.get_attr("ribbon-tab", "home"));
         assert_ne!(
             english_label, chinese_label,
             "the memo must serve the active language"

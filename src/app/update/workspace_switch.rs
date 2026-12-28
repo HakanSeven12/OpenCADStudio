@@ -89,10 +89,7 @@ impl OpenCADStudio {
         if let Some(on) = workspace.menubar.value() {
             self.prefs.show_menu_bar = on;
         }
-        self.ribbon.menu_set = self
-            .ribbon
-            .menu_set
-            .next_for(self.cui.resolved(), &workspace.name);
+        self.ribbon.menu_set = self.ribbon.menu_set.next_for(&self.cui, &workspace.name);
         let mut layout = self.ribbon.layout().clone();
         workspace.qat.apply(&mut layout);
         // Its ribbon tabs follow in `show_user_ribbon`.
@@ -206,8 +203,7 @@ impl OpenCADStudio {
             return;
         };
         let mut after = before.clone();
-        after.panels = with_kept(self.workspace_panels_now(), &before.panels);
-        after.stacks = self.workspace_stacks_now(&before.stacks);
+        (after.panels, after.stacks) = self.palettes_to_keep(&before);
         if after.menubar != Tristate::Keep {
             after.menubar = Tristate::of(self.prefs.show_menu_bar);
         }
@@ -244,6 +240,171 @@ impl OpenCADStudio {
         }
     }
 
+    /// The palettes and side settings `workspace` keeps: those on screen,
+    /// or its own as they are when the screen already shows them. So a
+    /// workspace that names only a few palettes, as the shipped ones do,
+    /// is not written out as changed.
+    fn palettes_to_keep(&self, workspace: &Workspace) -> (Vec<WsPanel>, Vec<WsStack>) {
+        let panels = self.workspace_panels_now();
+        let stacks = self.workspace_stacks_now(&workspace.stacks);
+        if self.shows_palettes_of(workspace, &panels, &stacks) {
+            return (workspace.panels.clone(), workspace.stacks.clone());
+        }
+        (with_kept(panels, &workspace.panels), stacks)
+    }
+
+    /// Whether the screen (`now`, `stacks`) shows the palettes as
+    /// `workspace` says: the same ones open, in the same groups and sizes.
+    /// Where it gives no size, the usual one counts; where a closed palette
+    /// is does not.
+    fn shows_palettes_of(
+        &self,
+        workspace: &Workspace,
+        now: &[WsPanel],
+        stacks: &[WsStack],
+    ) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() < 1.0;
+        let mut open = Vec::new();
+        for panel in now {
+            let shown = panel.display == Tristate::On;
+            let Some(named) = workspace
+                .panels
+                .iter()
+                .find(|p| p.id.eq_ignore_ascii_case(&panel.id))
+            else {
+                if shown {
+                    return false;
+                }
+                continue;
+            };
+            if panel.display != Tristate::Keep
+                && named.display != Tristate::Keep
+                && named.display != panel.display
+            {
+                return false;
+            }
+            // A palette placed nowhere may be anywhere.
+            if !shown || named.state.is_none() {
+                continue;
+            }
+            if named.state != panel.state {
+                return false;
+            }
+            if panel.state == Some(PanelState::Floating) {
+                let usual = PanelId::from_cui_id(&panel.id).map_or(0.0, |id| id.default_width());
+                let same = |now: Option<f32>, named: Option<f32>, usual: f32| {
+                    near(now.unwrap_or(usual), named.unwrap_or(usual))
+                };
+                if !(same(panel.float_x, named.float_x, FLOAT_AT.0)
+                    && same(panel.float_y, named.float_y, FLOAT_AT.1)
+                    && same(panel.float_width, named.float_width, usual)
+                    && same(panel.float_height, named.float_height, FLOAT_H))
+                {
+                    return false;
+                }
+            } else {
+                open.push((panel, named));
+            }
+        }
+        [DockSide::Left, DockSide::Right].into_iter().all(|side| {
+            let state = match side {
+                DockSide::Left => PanelState::Left,
+                DockSide::Right => PanelState::Right,
+            };
+            let (now, named): (Vec<&WsPanel>, Vec<&WsPanel>) = open
+                .iter()
+                .filter(|(panel, _)| panel.state == Some(state))
+                .copied()
+                .unzip();
+            if now.is_empty() {
+                return true;
+            }
+            let setting = |stacks: &[WsStack]| {
+                let stack = stacks
+                    .iter()
+                    .find(|s| s.id.eq_ignore_ascii_case(stack_of(side)));
+                stack.map(|s| {
+                    let fold = palette_layout::SideFold::from_key(&s.collapse);
+                    (s.active.clone(), fold)
+                })
+            };
+            let (now_set, named_set) = (setting(stacks), setting(&workspace.stacks));
+            let active = |set: &Option<(String, palette_layout::SideFold)>| {
+                set.as_ref().map(|(active, _)| active.clone())
+            };
+            let fold = |set: &Option<(String, palette_layout::SideFold)>| {
+                set.as_ref()
+                    .map_or_else(Default::default, |(_, fold)| *fold)
+            };
+            let (now, now_front) = palette_layout::read_side(&now, active(&now_set).as_deref());
+            let (named, named_front) =
+                palette_layout::read_side(&named, active(&named_set).as_deref());
+            fold(&now_set) == fold(&named_set)
+                && now_front == named_front
+                && now.len() == named.len()
+                && now
+                    .iter()
+                    .zip(&named)
+                    .all(|(now, named)| self.same_group(now, named))
+        })
+    }
+
+    /// Whether two docked groups hold the same palettes in the same order,
+    /// as wide and with the same shares of the height.
+    fn same_group(
+        &self,
+        now: &palette_layout::PaletteGroup,
+        named: &palette_layout::PaletteGroup,
+    ) -> bool {
+        // A group never sized is as wide as its widest palette.
+        let usual = || {
+            now.panels
+                .iter()
+                .filter_map(|(id, _)| PanelId::from_cui_id(id))
+                .map(|id| self.dock_ui.dock.settings(id).width)
+                .fold(0.0, f32::max)
+        };
+        let shares = |group: &palette_layout::PaletteGroup| -> Vec<f32> {
+            let heights = group.heights(self.dock_group_height());
+            let sum: f32 = heights.iter().sum::<f32>().max(1.0);
+            heights.iter().map(|height| height / sum).collect()
+        };
+        now.panels.len() == named.panels.len()
+            && now
+                .panels
+                .iter()
+                .zip(&named.panels)
+                .all(|((a, _), (b, _))| a.eq_ignore_ascii_case(b))
+            && now
+                .width
+                .is_none_or(|width| (width - named.width.unwrap_or_else(usual)).abs() < 1.0)
+            && shares(now)
+                .iter()
+                .zip(shares(named))
+                .all(|(a, b)| (a - b).abs() < 0.01)
+    }
+
+    /// The palettes `before` names and `after` does not (its changes went
+    /// back to the shipped workspace) close.
+    pub(crate) fn close_unnamed_palettes(
+        &mut self,
+        before: &Workspace,
+        after: &Workspace,
+    ) -> Task<Message> {
+        let names = |workspace: &Workspace, id: PanelId| {
+            workspace
+                .panels
+                .iter()
+                .any(|p| PanelId::from_cui_id(&p.id) == Some(id))
+        };
+        let gone: Vec<PanelId> = PanelId::ALL
+            .into_iter()
+            .filter(|id| names(before, *id) && !names(after, *id))
+            .filter(|id| !id.opened_by_its_command() && self.dock_panel_wanted(*id))
+            .collect();
+        Task::batch(gone.into_iter().map(|id| self.dock_set_open(id, false)))
+    }
+
     /// WSAUTOSAVE, on Apply in Customize: palettes moved while the window
     /// was open stay where they are, unless the window changed the
     /// palettes of the workspace in use; then its changes count.
@@ -258,8 +419,7 @@ impl OpenCADStudio {
         if saved.panels != edited.panels || saved.stacks != edited.stacks {
             return;
         }
-        let panels = with_kept(self.workspace_panels_now(), &edited.panels);
-        let stacks = self.workspace_stacks_now(&edited.stacks);
+        let (panels, stacks) = self.palettes_to_keep(edited);
         if panels == edited.panels && stacks == edited.stacks {
             return;
         }
@@ -449,10 +609,10 @@ mod tests {
         app
     }
 
-    /// Put `change` into workspace "Ribbon" (the user's copy).
+    /// Put `change` into workspace "Drafting & Annotation" (the user's copy).
     fn change(app: &mut OpenCADStudio, change: impl FnOnce(&mut crate::ui::cui::Workspace)) {
         app.edit_cui(|user, resolved| {
-            crate::ui::cui::edit::edit_workspace(user, resolved, "Ribbon", change)
+            crate::ui::cui::edit::edit_workspace(user, resolved, "Drafting & Annotation", change)
         });
     }
 
@@ -467,16 +627,17 @@ mod tests {
             .map(|(id, _)| id.to_string())
             .collect();
         let titles = |app: &OpenCADStudio| app.ribbon.tab_titles().len();
+        app.ribbon.set_workspace_tabs(None);
         let all = titles(&app);
         let keep = tabs[0].clone();
         change(&mut app, |w| w.ribbon_tabs = Some(vec![WsRef::new(keep)]));
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert!(titles(&app) < all);
         // The tabs the user hid are not touched.
         assert!(app.ribbon.layout().hidden_tabs.is_empty());
         // A list of none shows them all again.
         change(&mut app, |w| w.ribbon_tabs = None);
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert_eq!(titles(&app), all);
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
@@ -487,8 +648,9 @@ mod tests {
     fn the_workspace_in_use_at_start_shows_only_its_tabs() {
         let _file = crate::app::update::customization_file_lock();
         let mut app = app();
-        let _ = app.set_workspace("Ribbon");
+        let _ = app.set_workspace("Drafting & Annotation");
         let titles = |app: &OpenCADStudio| app.ribbon.tab_titles().len();
+        app.ribbon.set_workspace_tabs(None);
         let all = titles(&app);
         let keep = app.ribbon.shipped_tabs()[0].0.to_string();
         change(&mut app, |w| w.ribbon_tabs = Some(vec![WsRef::new(keep)]));
@@ -507,7 +669,7 @@ mod tests {
     fn a_partial_files_workspace_waits_to_be_picked() {
         let _file = crate::app::update::customization_file_lock();
         let mut app = app();
-        let _ = app.set_workspace("Ribbon");
+        let _ = app.set_workspace("Drafting & Annotation");
         // As in a first session: no workspace picked yet.
         app.prefs.workspace.clear();
         let before = app.workspace_name();
@@ -606,7 +768,7 @@ mod tests {
             let menus = app.ribbon.menu_set.menus().iter();
             menus.map(|m| m.alias.clone()).collect()
         };
-        let _ = app.set_workspace("Ribbon");
+        let _ = app.set_workspace("Drafting & Annotation");
         let shipped = titles(&app);
         let file = crate::ui::cui::xml::read(
             "<CustSection><Header><WorkspaceRoot>\
@@ -627,7 +789,7 @@ mod tests {
         let shown = titles(&app);
         assert_eq!(shown.len(), 2, "{shown:?}");
         assert!(shown.iter().all(|m| m.starts_with("ACME:")), "{shown:?}");
-        let _ = app.set_workspace("Ribbon");
+        let _ = app.set_workspace("Drafting & Annotation");
         assert_eq!(titles(&app), shipped);
         let _ = app.dispatch_command("CUIUNLOAD ACME");
         let _ = crate::ui::cui::store::save_user(&Default::default());
@@ -640,7 +802,7 @@ mod tests {
         change(&mut app, |w| {
             w.menus = Some(vec![WsRef::new("mnEdit"), WsRef::new("mnFile")]);
         });
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let aliases: Vec<String> = app
             .ribbon
             .menu_set
@@ -656,7 +818,7 @@ mod tests {
         let _file = crate::app::update::customization_file_lock();
         let mut app = app();
         let running = |app: &OpenCADStudio| app.tabs[app.active_tab].active_cmd.is_some();
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert!(!running(&app));
         app.edit_cui(|user, _| {
             user.commands.push(crate::ui::cui::command::CommandDef {
@@ -669,9 +831,9 @@ mod tests {
         });
         change(&mut app, |w| w.on_switch = vec!["test-line".into()]);
         // Making it current without switching (Apply, WSSAVE) runs nothing.
-        let _ = app.set_workspace("Ribbon");
+        let _ = app.set_workspace("Drafting & Annotation");
         assert!(!running(&app));
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert!(running(&app));
     }
 
@@ -685,13 +847,17 @@ mod tests {
             ..WsPanel::default()
         };
         change(&mut app, |w| w.panels = vec![layers(Tristate::Off)]);
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let _ = app.dock_set_open(PanelId::Layers, true);
         // Off: the workspace stays as saved.
         app.prefs.ws_autosave = false;
         let _ = app.switch_workspace("Classic");
         let kept = |app: &OpenCADStudio| {
-            let ribbon = app.cui.resolved().workspace("Ribbon").unwrap();
+            let ribbon = app
+                .cui
+                .resolved()
+                .workspace("Drafting & Annotation")
+                .unwrap();
             ribbon
                 .panels
                 .iter()
@@ -701,7 +867,7 @@ mod tests {
         };
         assert_eq!(kept(&app), Tristate::Off);
         // On: it keeps the panel open.
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let _ = app.dock_set_open(PanelId::Layers, true);
         app.prefs.ws_autosave = true;
         let _ = app.switch_workspace("Classic");
@@ -720,18 +886,22 @@ mod tests {
         let mut app = app();
         let shown = |app: &OpenCADStudio| WsQat::of(app.ribbon.layout());
         change(&mut app, |w| w.qat = WsQat::Hidden);
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert_eq!(shown(&app), WsQat::Hidden);
         let below = WsQat::At(QatPosition::BelowRibbon);
         change(&mut app, |w| w.qat = below);
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert_eq!(shown(&app), below);
         change(&mut app, |w| w.qat = WsQat::Keep);
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         assert_eq!(shown(&app), below);
         app.prefs.ws_autosave = true;
         let _ = app.switch_workspace("Classic");
-        let saved = app.cui.resolved().workspace("Ribbon").unwrap();
+        let saved = app
+            .cui
+            .resolved()
+            .workspace("Drafting & Annotation")
+            .unwrap();
         assert_eq!(saved.qat, WsQat::Keep);
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
@@ -745,7 +915,7 @@ mod tests {
         let _ = crate::ui::cui::store::save_user(&Default::default());
         let mut app = app();
         app.prefs.ws_autosave = true;
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let _ = app.dock_set_open(PanelId::Properties, true);
         let _ = app.dock_set_open(PanelId::GraphicAttributes, true);
         let _ = app.dock_set_open(PanelId::Layers, true);
@@ -769,7 +939,7 @@ mod tests {
         dock.set_folded(DockSide::Left, false);
         dock.set_edge_auto_hide(DockSide::Right, false);
         app.prefs.ws_autosave = false;
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let dock = &app.dock_ui.dock;
         let after: Vec<Vec<PanelId>> = dock
             .groups(DockSide::Left)
@@ -794,7 +964,7 @@ mod tests {
         let _ = crate::ui::cui::store::save_user(&Default::default());
         let mut app = app();
         app.prefs.ws_autosave = true;
-        let _ = app.switch_workspace("Ribbon");
+        let _ = app.switch_workspace("Drafting & Annotation");
         let _ = app.dock_set_open(PanelId::Properties, true);
         let _ = app.dock_set_open(PanelId::GraphicAttributes, true);
         let dock = &mut app.dock_ui.dock;
@@ -805,13 +975,18 @@ mod tests {
             panic!("Customize is open");
         };
         let mut user = draft.cui.user().clone();
-        crate::ui::cui::edit::edit_workspace(&mut user, draft.cui.resolved(), "Ribbon", |w| {
-            for panel in &mut w.panels {
-                if panel.id.eq_ignore_ascii_case("PROPERTIES") {
-                    panel.dock_width = Some(500.0);
+        crate::ui::cui::edit::edit_workspace(
+            &mut user,
+            draft.cui.resolved(),
+            "Drafting & Annotation",
+            |w| {
+                for panel in &mut w.panels {
+                    if panel.id.eq_ignore_ascii_case("PROPERTIES") {
+                        panel.dock_width = Some(500.0);
+                    }
                 }
-            }
-        })
+            },
+        )
         .expect("edits");
         draft.cui.set_user(user);
         let _ = app.update(crate::ui::message::Message::Cui(
@@ -821,6 +996,37 @@ mod tests {
         assert!(groups.iter().any(|g| g.panels
             == [PanelId::Properties, PanelId::GraphicAttributes]
             && g.width.round() == 500.0));
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+    }
+
+    /// Reverted to the defaults in Manage and applied, the workspace in use
+    /// closes the palettes opened in it, and is not listed as changed when
+    /// Customize opens again.
+    #[test]
+    fn a_reverted_workspace_closes_its_palettes_and_stays_reverted() {
+        use crate::ui::window::cui_editor::{Dialog, Msg};
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
+        let mut app = app();
+        app.prefs.ws_autosave = true;
+        let _ = app.switch_workspace("Classic");
+        let _ = app.switch_workspace("Drafting & Annotation");
+        let _ = app.dock_set_open(PanelId::Layers, true);
+        let _ = app.open_customize(None);
+        assert!(app.cui.user().workspace("Drafting & Annotation").is_some());
+        for msg in [
+            Msg::Dialog(Some(Dialog::Manage)),
+            Msg::ManageAll(false),
+            Msg::ManageOk,
+            Msg::Ok,
+        ] {
+            let _ = app.update(crate::ui::message::Message::Cui(
+                crate::ui::cui::Msg::Editor(msg),
+            ));
+        }
+        assert!(!app.dock_panel_wanted(PanelId::Layers));
+        let _ = app.open_customize(None);
+        assert_eq!(app.cui.user().workspace("Drafting & Annotation"), None);
         let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 }

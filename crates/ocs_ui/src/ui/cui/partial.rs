@@ -16,7 +16,7 @@ use super::edit::EditError;
 use super::edit_toolbox::Files;
 use super::merge::{group_alias, put, unprefixed, without_group};
 use super::rename::{menu_ids, renamed, Renames};
-use super::{CuiFile, Menu, Workspace, WsRef};
+use super::{CuiFile, Workspace, WsRef};
 
 pub(super) fn same(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
@@ -69,14 +69,13 @@ pub fn settle(
         changed: Vec::new(),
     };
     work.elements(before);
-    work.shortcut_menus(before);
     work.workspaces(before);
     work.finish();
 }
 
 /// What an earlier version kept in the user's file of the partial file
-/// `group` goes to that file. Not its workspaces and right-click menus:
-/// those of the user's own look the same.
+/// `group` goes to that file. Not its workspaces: those of the user's own
+/// look the same.
 pub fn settle_older(
     main: &CuiFile,
     resolved: &CuiFile,
@@ -90,6 +89,7 @@ pub fn settle_older(
     before.commands.retain(|c| others(&c.id));
     before.toolbars.retain(|t| others(&t.alias));
     before.menus.retain(|m| others(&m.alias));
+    before.shortcut_menus.retain(|m| others(&m.alias));
     before.ribbon_panels.retain(|p| others(&p.alias));
     before.ribbon_tabs.retain(|t| others(&t.alias));
     let mut work = Settling {
@@ -134,8 +134,8 @@ fn touched<T: PartialEq>(
 }
 
 impl Settling<'_> {
-    /// The commands, toolbars, menus, ribbon panels and tabs with a group
-    /// in front.
+    /// The commands, toolbars, menus, right-click menus, ribbon panels and
+    /// tabs with a group in front.
     fn elements(&mut self, before: &CuiFile) {
         macro_rules! move_all {
             ($list:ident, $key:expr) => {{
@@ -165,51 +165,11 @@ impl Settling<'_> {
         move_all!(ribbon_tabs, |t| &t.alias);
         move_all!(toolbars, |t| &t.alias);
         move_all!(menus, |m| &m.alias);
+        move_all!(shortcut_menus, |m| &m.alias);
         // A menu taken out goes from the file.
         for at in self.changed.clone() {
             self.partials[at].menus.retain(|m| !m.deleted);
-        }
-    }
-
-    /// The right-click menus: known by the fixed names OCS gives them, in
-    /// every file. One the user's file had before the edit is the user's
-    /// own.
-    fn shortcut_menus(&mut self, before: &CuiFile) {
-        let had = |menu: &Menu| {
-            before
-                .shortcut_menus
-                .iter()
-                .any(|m| same(&m.alias, &menu.alias))
-        };
-        let partials = &*self.partials;
-        let of = |menu: &Menu| {
-            partials
-                .iter()
-                .rposition(|p| p.shortcut_menus.iter().any(|m| same(&m.alias, &menu.alias)))
-                .filter(|_| !had(menu))
-        };
-        let mut moved = Vec::new();
-        self.user.shortcut_menus.retain(|menu| match of(menu) {
-            Some(at) => {
-                moved.push((at, menu.clone()));
-                false
-            }
-            None => true,
-        });
-        for (at, menu) in moved {
-            let one = CuiFile {
-                shortcut_menus: vec![menu.clone()],
-                ..CuiFile::default()
-            };
-            let Some(mut one) = self.for_partial(at, one) else {
-                self.user.shortcut_menus.push(menu);
-                continue;
-            };
-            let list = &mut self.partials[at].shortcut_menus;
-            for menu in std::mem::take(&mut one.shortcut_menus) {
-                put(list, menu, |m| &m.alias);
-            }
-            list.retain(|m| !m.deleted);
+            self.partials[at].shortcut_menus.retain(|m| !m.deleted);
         }
     }
 
@@ -307,6 +267,7 @@ pub(super) fn refers_wrongly(one: &CuiFile, partial: &CuiFile) -> bool {
     for workspace in &mut one.workspaces {
         workspace.known_menus.clear();
         workspace.known_tabs.clear();
+        workspace.follows_tabs = false;
     }
     renamed(&one, &names) != one
 }
@@ -449,6 +410,7 @@ fn take_changes(partial: &mut CuiFile, was: &Workspace, now: &Workspace, new: &W
     if now.ribbon_tabs != was.ribbon_tabs {
         own.ribbon_tabs = new.ribbon_tabs.clone();
         own.known_tabs = new.known_tabs.clone();
+        own.follows_tabs = new.follows_tabs;
     }
     if now.name != was.name {
         // It stays the same workspace under its new name.

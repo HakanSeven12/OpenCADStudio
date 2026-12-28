@@ -1,7 +1,7 @@
 ---
 summary: Opens the text style manager, where you create, edit, copy, import and delete text styles and set the current one.
 related: TEXT, MTEXT, RENAME, PURGE
-ribbon: Annotate tab › Text panel
+ribbon: Annotate tab › Text panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage

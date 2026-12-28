@@ -522,6 +522,14 @@ fn lists_and_toggles_under_other_names_are_ocss_own() {
             "{id}: no command {command}"
         );
     }
+    for (id, _, commands) in super::names::OPTION_LISTS {
+        for command in *commands {
+            assert!(
+                crate::ui::cui::main_cui().command(command).is_some(),
+                "{id}: no command {command}"
+            );
+        }
+    }
     let text = REFERENCE.replace(
         r#"<RibbonControl Id="TextStyleControl" Text="Text Style"/>"#,
         r#"<RibbonGalleryControl Id="AcTextStyleCombo" Text="Styles"/>

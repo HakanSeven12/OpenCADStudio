@@ -88,7 +88,7 @@ fn a_workspace_seeds_its_layout() {
     );
     assert_eq!(ToolbarLayout::seed(&Workspace { toolbars: layout.to_workspace(), ..Workspace::default() }), layout);
     let classic = ToolbarLayout::seed(main_cui().workspace("classic").expect("classic"));
-    assert_eq!(classic.shown.len(), 6);
+    assert_eq!(classic.shown.len(), 8);
 }
 
 #[test]

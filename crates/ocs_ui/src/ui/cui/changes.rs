@@ -796,6 +796,13 @@ pub fn revert(user: &mut CuiFile, below: &CuiFile, part: &Part) {
         // added or hid stays.
         Part::SwitchList => {
             if let Some(now) = user.workspace_list.as_mut() {
+                // Those of a file not loaded any more go.
+                now.retain(|e| {
+                    let named = |w: &super::Workspace| same(&w.name, &e.name);
+                    e.is_separator()
+                        || below.workspaces.iter().any(named)
+                        || user.workspaces.iter().any(named)
+                });
                 *now = files_order(now, &below.switch_list());
             }
             plain_list(user, below);
@@ -2175,7 +2182,8 @@ mod tests {
             .iter()
             .find(|p| {
                 p.rows.first().is_some_and(|r| {
-                    r.items.len() > 1 && r.items.iter().any(|i| matches!(i, PanelItem::SubPanel(_)))
+                    let sub = |i: &&PanelItem| matches!(i, PanelItem::SubPanel(_));
+                    r.items.len() > 1 && r.items.iter().filter(sub).count() == 1
                 })
             })
             .cloned()

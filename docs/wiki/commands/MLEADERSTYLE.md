@@ -1,7 +1,7 @@
 ---
 summary: Opens the Multileader Style manager, where you create, edit and set the current multileader style.
 related: MLEADER, MLSTYLE, DIMSTYLE, TABLESTYLE
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage

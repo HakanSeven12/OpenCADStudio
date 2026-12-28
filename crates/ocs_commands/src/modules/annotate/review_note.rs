@@ -4,24 +4,11 @@
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-pub const ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../assets/icons/reviewnote.svg"));
 
 /// What the host runs with the picked world point.
 pub const POINT_PICKED: &str = "REVIEWNOTE_POINT_PICKED";
 /// What the host runs for the Resolved keyword.
 pub const RESOLVED: &str = "REVIEWNOTE_RESOLVED";
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "REVIEWNOTE",
-        label: "Review Note",
-        icon: ICON,
-        event: ModuleEvent::Command("REVIEWNOTE".to_string()),
-    }
-}
 
 /// Asks for the place of a new note.
 pub struct ReviewNotePointCommand;

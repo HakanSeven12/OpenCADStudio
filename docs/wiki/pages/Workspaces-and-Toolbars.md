@@ -6,13 +6,17 @@ OCS comes with seven workspaces:
 
 | Workspace | What you get |
 |---|---|
-| **Ribbon** | The ribbon with all its tabs. The default. |
-| **Drafting & Annotation** | The ribbon with the tabs for 2D drawing, dimensions and text. |
+| **Drafting & Annotation** | The ribbon with the tabs for 2D drawing, dimensions and text. The default. |
 | **3D Basics** | The ribbon with the tabs for simple 3D models. |
 | **3D Modeling** | The ribbon with the tabs for 3D models, surfaces and meshes. |
+| **Civil** | The ribbon with the tabs for civil engineering. |
 | **Classic** | Menus and toolbars instead of the ribbon, for 2D drawing. |
 | **3D Modeling Classic** | Menus and toolbars instead of the ribbon, for 3D models. |
 | **Civil Classic** | Menus and toolbars instead of the ribbon, for civil engineering. |
+
+Each ribbon workspace starts with a **Home** tab that holds what you use most in that kind of work.
+
+**Ribbon** and **Toolbar** in Interface Settings switch between a workspace and its partner: Drafting & Annotation and Classic, 3D Modeling and 3D Modeling Classic, Civil and Civil Classic. 3D Basics goes to 3D Modeling Classic and back. From a workspace of your own, Toolbar goes to Classic and Ribbon to Drafting & Annotation, and the other one brings you back.
 
 Switch with the Workspace Switching gear in the status bar or the workspace list in the Quick Access Toolbar. Both also have **Save Current As…** ([`WSSAVE`](WSSAVE-Command)) to keep what is on screen as a workspace of your own, **Workspace Settings…** ([`WSSETTINGS`](WSSETTINGS-Command)) and **Customize…**.
 
@@ -36,13 +40,15 @@ Every ribbon panel can also be shown as a floating toolbar.
 | `>TOOLBAR <name>` | Shows or hides that toolbar. |
 | `>TOOLBAR <name> Show` / `Hide` | Shows or hides it explicitly. |
 
+**View › Toolbars** and **Tools › Toolbars** in the menu bar, and a right-click where toolbars dock, list the toolbars too: OCS's own and yours under **OCS**, those of each customization file you loaded under that file's name. Click one to show or hide it.
+
 Drag a toolbar by its handle to move it.
 
 Ribbon panels you docked at a side of the window in an earlier version are not carried over: show the toolbar of that name there, or make one in [`CUI`](CUI-Command).
 
 ## The menu bar
 
-`MENUBAR` set to 1 shows the classic menu bar (File, Edit, View, Insert, Format, Tools, Draw, Dimension, Modify, Parametric, Window, Help) above the ribbon. The workspaces that come with OCS all show it. Press and release **Alt** to underline the letter of each menu; press that letter to open the menu, then the letter of an item to run it. The arrow keys, Enter and Esc work too.
+`MENUBAR` set to 1 shows the classic menu bar (File, Edit, View, Insert, Format, Tools, Draw, Model, Dimension, Modify, Parametric, Express Tools, Civil, Window, Help) above the ribbon. The workspaces that come with OCS all show it. **Model**, for 3D work, is in 3D Basics, 3D Modeling and 3D Modeling Classic; **Civil** is in Civil and Civil Classic. [`WSSETTINGS`](WSSETTINGS-Command) adds a menu to another workspace. Press and release **Alt** to underline the letter of each menu; press that letter to open the menu, then the letter of an item to run it. The arrow keys, Enter and Esc work too.
 
 ## Showing and hiding parts of the window
 

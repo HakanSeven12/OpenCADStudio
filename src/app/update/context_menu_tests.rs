@@ -438,8 +438,8 @@ fn idle_selection_menu_erase_deletes_selection() {
     });
 }
 
-/// A selected polyline adds its object menu to the Edit menu, its
-/// rows whose command OCS lacks greyed; two lines take no object menu
+/// A selected polyline adds its object menu to the Edit menu; two lines
+/// take no object menu
 /// (none is shipped for lines).
 #[test]
 fn a_selected_polyline_adds_its_object_menu() {
@@ -465,15 +465,151 @@ fn a_selected_polyline_adds_its_object_menu() {
         assert!(sel
             .iter()
             .any(|s| s.action == MenuAction::Command("PEDIT".into()) && s.enabled));
-        let vertex = sel
-            .iter()
-            .find(|s| matches!(&s.action, MenuAction::MenuLine(m) if m.contains("PEDITEXT")))
-            .expect("a vertex row");
-        assert!(!vertex.enabled, "OCS has no PEDITEXT yet");
         assert!(matches!(
             sel.last().map(|s| &s.action),
             Some(MenuAction::Customize)
         ));
+    });
+}
+
+/// The handle of the last entity `is` holds for.
+fn last_of(app: &OpenCADStudio, is: impl Fn(&document::EntityType) -> bool) -> Handle {
+    let entities = app.tabs[0].scene.session.document.entities();
+    let found = entities.filter(|e| is(e)).last();
+    found.expect("the object is drawn").common().handle
+}
+
+/// The menu row for `command`, picked with `handle` selected.
+fn pick_row(app: &mut OpenCADStudio, handle: Handle, command: &str) {
+    app.tabs[0].scene.select_entities(&[handle]);
+    right_click(app);
+    let menu = app.current_context_menu();
+    let row = menu.selectable().into_iter().find(|s| match &s.action {
+        MenuAction::Command(line) | MenuAction::MenuLine(line) => line == command,
+        _ => false,
+    });
+    let row = row.unwrap_or_else(|| panic!("no row {command}"));
+    assert!(row.enabled, "{command}");
+    let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(row.action)));
+}
+
+/// The rows of a spline's and an array's menu work on the selected object
+/// without asking for it again.
+#[test]
+fn spline_and_array_rows_take_the_selected_object() {
+    with_stack(|| {
+        let mut app = app();
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.control_points = [(0.0, 0.0), (1.0, 2.0), (3.0, 2.0), (4.0, 0.0)]
+            .map(|(x, y)| document::types::Vector3::new(x, y, 0.0))
+            .to_vec();
+        spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let handle = app.tabs[0]
+            .scene
+            .add_entity(document::EntityType::Spline(spline));
+        let before = app.tabs[0]
+            .scene
+            .session
+            .document
+            .get_entity(handle)
+            .cloned();
+        app.tabs[0].scene.select_entities(&[handle]);
+        assert_eq!(app.object_menus(), ["OBJECT_SPLINE"]);
+        pick_row(&mut app, handle, "SPLINEDIT E X");
+        assert_eq!(active(&app), None);
+        let first = |e: &document::EntityType| match e {
+            document::EntityType::Spline(s) => s.control_points[0].x,
+            other => panic!("{other:?}"),
+        };
+        let spline = last_of(&app, |e| matches!(e, document::EntityType::Spline(_)));
+        let after = app.tabs[0]
+            .scene
+            .session
+            .document
+            .get_entity(spline)
+            .cloned();
+        assert_eq!(
+            (first(&before.unwrap()), first(&after.unwrap())),
+            (0.0, 4.0)
+        );
+
+        start(&mut app, "CIRCLE", &[(20.0, 0.0), (21.0, 0.0)]);
+        let circle = last_of(&app, |e| matches!(e, document::EntityType::Circle(_)));
+        app.tabs[0].scene.select_entities(&[circle]);
+        let _ = app.run_command_line("ARRAYRECT");
+        for answer in ["3", "2", "10", "5"] {
+            let _ = app.feed_script_line(answer);
+        }
+        // The array's own reference, not one of an item in its block.
+        let doc = &app.tabs[0].scene.session.document;
+        let insert = last_of(&app, |e| array_kind(doc, e.common().handle).is_some());
+        app.tabs[0].scene.select_entities(&[insert]);
+        assert_eq!(app.object_menus(), ["OBJECT_ARRAY"]);
+        pick_row(&mut app, insert, "ARRAYEDIT M");
+        let command = app.tabs[0].active_cmd.as_ref().expect("ARRAYEDIT runs");
+        assert_eq!(command.prompt(), crate::t!("ARRAYEDIT  Select item:"));
+    });
+}
+
+/// Every row of the shipped object menus runs something.
+#[test]
+fn the_shipped_object_menus_run_commands_ocs_has() {
+    use crate::ui::cui::MenuItem;
+    fn commands(menu: &crate::ui::cui::Menu, out: &mut Vec<String>) {
+        for item in &menu.items {
+            match item {
+                MenuItem::Item(tool) => out.push(tool.command.clone()),
+                MenuItem::Sub(sub) => commands(sub, out),
+                MenuItem::Separator | MenuItem::Kept(_) => {}
+            }
+        }
+    }
+    let _app = app();
+    let mut lines = Vec::new();
+    for menu in &crate::ui::cui::main_cui().shortcut_menus {
+        let kinds = menu.answers();
+        if kinds
+            .iter()
+            .any(|k| crate::ui::cui::shortcut::object_kind(k).is_some())
+        {
+            commands(menu, &mut lines);
+        }
+    }
+    lines.retain(|line| !crate::ui::runnable::runs(line));
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+/// Underlays, center marks and surfaces have menus of their kind.
+#[test]
+fn objects_name_the_menu_of_their_kind() {
+    use document::entities::{Surface, SurfaceKind, Underlay, UnderlayType};
+    use document::EntityType;
+    with_stack(|| {
+        let mut app = app();
+        let doc = &app.tabs[0].scene.session.document;
+        let underlay = |kind| EntityType::Underlay(Underlay::new(kind));
+        let surface = |kind| EntityType::Surface(Box::new(Surface::new(kind)));
+        for (entity, kind) in [
+            (underlay(UnderlayType::Pdf), "PDFUNDERLAY"),
+            (underlay(UnderlayType::Dwf), "DWFUNDERLAY"),
+            (underlay(UnderlayType::Dgn), "DGNUNDERLAY"),
+            (surface(SurfaceKind::Plane), "PLANESURF"),
+            (surface(SurfaceKind::Nurb), "NURBSURFACE"),
+        ] {
+            assert_eq!(object_kind(doc, &entity), kind);
+            let alias = crate::ui::cui::shortcut::object_alias(kind, false);
+            let main = crate::ui::cui::main_cui();
+            assert!(!main.shortcut_menus_for(&alias).is_empty(), "{alias}");
+        }
+        start(&mut app, "CIRCLE", &[(0.0, 0.0), (5.0, 0.0)]);
+        let circle = last_of(&app, |e| matches!(e, EntityType::Circle(_)));
+        let _ = app.run_command_line(&format!("CENTERMARK {:X}", circle.value()));
+        let mark = last_of(&app, |e| matches!(e, EntityType::Line(_)));
+        app.tabs[0].scene.select_entities(&[mark]);
+        assert_eq!(app.object_menus(), ["OBJECT_CENTERMARK"]);
+        pick_row(&mut app, mark, "CENTERRESET");
+        assert_eq!(active(&app), None);
     });
 }
 
@@ -633,6 +769,9 @@ fn a_context_menu_goes_into_its_partial_file() {
         .expect("in the partial file");
     assert_eq!(menu.aliases, ["mine"]);
     assert!(draft.cui.user().shortcut_menu("cmMine").is_none());
+    // Picked in the tree, under its file.
+    let picked = app.cui_editor.as_ref().and_then(|s| s.menu.clone());
+    assert_eq!(picked, Some(("MINE:cmMine".to_string(), Vec::new())));
 }
 
 // ── Grip menu ─────────────────────────────────────────────────────

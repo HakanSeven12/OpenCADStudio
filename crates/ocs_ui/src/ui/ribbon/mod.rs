@@ -92,22 +92,6 @@ pub use qat::{QatMsg, QatOutcome};
 pub use ribbon_menu::{MenuTarget, RibbonMenuMsg, Submenu};
 pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
 
-/// A line over the items of a split button whose face names the chosen item.
-fn dropdown_header(id: &str) -> Option<&'static str> {
-    (id == "IMPORT_FILE").then_some("Import File — the face runs the last one chosen")
-}
-
-/// The items a dropdown's list sets apart with a line above them.
-fn dropdown_breaks(id: &str) -> &'static [&'static str] {
-    match id {
-        "SURFACES_DROPDOWN" => &["CREATESURFACEGRIDFROMDEM", "CREATEDETACHEDGRADINGSURF"],
-        "PARCEL_DROPDOWN" => &["CREATEPARCELFROMOBJECTS"],
-        "FEATURE_LINE_DROPDOWN" => &["CREATEFEATURELINES"],
-        "GRADING_DROPDOWN" => &["CREATEGRADINGGROUP"],
-        _ => &[],
-    }
-}
-
 fn hash_tool_layout(tool: &ToolDef, hasher: &mut impl Hasher) {
     tool.id.hash(hasher);
     crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).as_ref().hash(hasher);
@@ -309,8 +293,6 @@ const DD_PAD: Padding = Padding {
     left: 6.0,
 };
 const DD_GAP: f32 = 6.0;
-/// The least width of a list with a header, which wraps within it.
-const DD_HEADER_MIN_W: f32 = 190.0;
 /// Width of the accent outline of a contextual tab: a hairline, one
 /// physical pixel like every other line.
 fn tab_outline_w() -> f32 {
@@ -431,6 +413,13 @@ pub struct Ribbon {
     /// PICKSTYLE group selection of the drawing — drives the Group Selection
     /// button highlight.
     pub group_selection: bool,
+    /// GROUPDISPLAYMODE 2 — drives the Group Bounding Box button highlight.
+    pub group_box: bool,
+    /// CCONSTRAINTFORM 1: new dimensional constraints are annotational —
+    /// drives which of the two constraint mode buttons is lit.
+    pub constraint_annotational: bool,
+    /// Which palettes of [`widgets::PALETTE_COMMANDS`] show, set by the app.
+    pub palettes_on: [bool; widgets::PALETTE_COMMANDS.len()],
     /// SURFACEASSOCIATIVITY, for its button on the Surface tab.
     pub surface_associativity: bool,
     pub open_dropdown: Option<String>,
@@ -449,8 +438,14 @@ pub struct Ribbon {
     /// The texts of the user's panels handed out as `'static`, each once
     /// for the whole run (see `user_panel`).
     user_names: std::cell::RefCell<std::collections::HashMap<String, &'static str>>,
-    /// The user's split buttons whose face stays their first tool.
+    /// The split buttons whose face stays their first tool.
     no_follow: std::cell::RefCell<std::collections::HashSet<&'static str>>,
+    /// The lists on the user's panels, with their id in the customization:
+    /// one that shows a drawing setting follows it as OCS's own list does.
+    list_ids: std::cell::RefCell<std::collections::HashMap<&'static str, &'static str>>,
+    /// The items a split button's list draws a line above, by their place
+    /// in it; only the lists that have such lines.
+    list_breaks: std::cell::RefCell<std::collections::HashMap<&'static str, Vec<usize>>>,
     /// The states (DIESEL) of the user's toggle buttons, each once; a
     /// toggle's id carries its state's place here.
     toggle_states: std::cell::RefCell<Vec<String>>,
@@ -593,6 +588,9 @@ pub struct Ribbon {
     /// lists them (`None`: all). Apart from the tabs the user hid, and
     /// never saved: the workspace sets it each time it becomes current.
     workspace_tabs: Option<Vec<String>>,
+    /// Tabs (by module) the user showed that the workspace does not list,
+    /// until they are in it (see [`Ribbon::take_added_tabs`]).
+    added_tabs: Vec<String>,
     /// The plugin contextual tabs the selection matches now, and the tab
     /// that was active before the first of them showed.
     plugin_context_on: rustc_hash::FxHashSet<&'static str>,
@@ -750,6 +748,9 @@ impl Ribbon {
             show_layout_tabs: true,
             show_table_cell_panel: false,
             group_selection: true,
+            group_box: true,
+            constraint_annotational: false,
+            palettes_on: [false; widgets::PALETTE_COMMANDS.len()],
             surface_associativity: true,
             open_dropdown: None,
             collapsed_open: None,
@@ -760,6 +761,8 @@ impl Ribbon {
             user_generation: 0,
             user_names: Default::default(),
             no_follow: Default::default(),
+            list_ids: Default::default(),
+            list_breaks: Default::default(),
             toggle_states: Default::default(),
             toggles_on: Vec::new(),
             user_built: Vec::new(),
@@ -822,6 +825,7 @@ impl Ribbon {
             block_editing: None,
             table_cell_open: None,
             workspace_tabs: None,
+            added_tabs: Vec::new(),
             text_editor_open: None,
             hatch_open: None,
             image_open: None,
@@ -958,12 +962,24 @@ impl Ribbon {
     /// workspace lists the tabs that come with OCS and not this one (a
     /// contextual tab or one of the user's is never left out that way).
     fn left_out(&self, id: &str) -> bool {
-        self.layout.hidden_tabs.contains(id)
-            || self.workspace_tabs.as_ref().is_some_and(|tabs| {
+        // The Close panel of a tested block is on this one.
+        if id == "draw" && self.block_testing.is_some() {
+            return false;
+        }
+        self.layout.hidden_tabs.contains(id) || self.unlisted(id)
+    }
+
+    /// Whether the current workspace does not list tab `id`. One that lists
+    /// none shows them all, with one Home tab.
+    pub(super) fn unlisted(&self, id: &str) -> bool {
+        match &self.workspace_tabs {
+            None => native::is_other_home(id),
+            Some(tabs) => {
                 !self.is_contextual(id)
                     && !user_tabs::is_user_tab(id)
                     && !tabs.iter().any(|tab| tab.eq_ignore_ascii_case(id))
-            })
+            }
+        }
     }
 
     /// The tabs that come with OCS the current workspace shows (`None`:
@@ -983,6 +999,12 @@ impl Ribbon {
             self.workspace_tabs = tabs;
             self.show_a_visible_tab();
         }
+    }
+
+    /// The tabs (by module) the user showed that the workspace does not
+    /// list yet, once.
+    pub fn take_added_tabs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.added_tabs)
     }
 
     /// Move off a tab the user hid onto the first one still shown.
@@ -1173,12 +1195,20 @@ impl Ribbon {
     /// The tabs each state shows, as the customization's rules say (the
     /// tab aliases of `rules`); none at all: no tab waits for a state.
     pub fn set_context_rules(&mut self, rules: &[crate::ui::cui::ribbon::TabRule]) {
+        // A tab the workspace lists that a rule OCS does not know names too
+        // is an ordinary tab: such a rule never holds, so it would never show.
+        let listed = |alias: &str| {
+            let tabs = self.workspace_tabs.as_deref().unwrap_or_default();
+            tabs.iter().any(|tab| tab.eq_ignore_ascii_case(alias))
+        };
         self.context_tabs = rules
             .iter()
             .map(|rule| {
+                let unknown = matches!(rule.rule, ContextRule::Other(_));
                 let tabs = rule
                     .tabs
                     .iter()
+                    .filter(|alias| !(unknown && listed(alias)))
                     .map(|alias| match user_tabs::shipped_module(alias) {
                         Some(id) => self.name(&id),
                         None => self.name(&user_panel::tab_module_id(alias)),
@@ -1543,7 +1573,10 @@ impl Ribbon {
             show_layout_tabs: self.show_layout_tabs,
             show_table_cell_panel: self.show_table_cell_panel,
             group_selection: self.group_selection,
+            group_box: self.group_box,
+            constraint_annotational: self.constraint_annotational,
             surface_associativity: self.surface_associativity,
+            palettes_on: self.palettes_on,
             toggles_on: &self.toggles_on,
         }
     }
@@ -1714,7 +1747,7 @@ impl Ribbon {
         // stays.
         if self.open_slide_out().is_some()
             && self.open_dropdown.as_deref() != Some(id)
-            && draw_panel::panel_for_dropdown(id).is_none()
+            && !draw_panel::owns_dropdown(id)
             && self.user_slide_key(id).is_none()
         {
             self.slide_list = if self.slide_list.as_deref() == Some(id) {
@@ -1738,9 +1771,7 @@ impl Ribbon {
             // ribbon minimized to tabs holds the panel, so it stays open
             // under the slide-out (#5324).
             let in_tool_area = self.layout.minimize == RibbonMinimize::Tabs && self.popup_open();
-            if !in_tool_area
-                && draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id)
-            {
+            if !in_tool_area && draw_panel::parent_panel(id) == Some(id) {
                 self.close_popup();
             }
         }
@@ -1784,7 +1815,8 @@ impl Ribbon {
         };
         // From a submenu back to its slide-out, unless that one is pinned
         // and shows anyway.
-        let pinned = draw_panel::panel_for_dropdown(parent)
+        let pinned = self
+            .panel_for_dropdown(parent)
             .is_some_and(|panel| self.layout.pinned_slideouts.contains(panel.key));
         self.slide.closed(false);
         // In a peek, from a submenu back to the peek.
@@ -1825,6 +1857,17 @@ impl Ribbon {
     pub fn set_dropdown_current(&mut self, dropdown_id: &'static str, cmd: &'static str) {
         if self.last_cmd.get(dropdown_id) != Some(&cmd) {
             self.last_cmd.insert(dropdown_id, cmd);
+        }
+        // The same list on a panel of the user's or of a loaded file.
+        for (list, _) in self
+            .list_ids
+            .get_mut()
+            .iter()
+            .filter(|(_, id)| **id == dropdown_id)
+        {
+            if self.last_cmd.get(list) != Some(&cmd) {
+                self.last_cmd.insert(list, cmd);
+            }
         }
     }
 
@@ -2332,7 +2375,8 @@ impl Ribbon {
 
             // Adaptive tool area: panels sit on one row; when they don't all
             // fit they degrade from the right — a panel's large buttons first
-            // shrink to compact icon columns, then it collapses to a ▾ flyout
+            // shrink to compact icon columns and its small ones lose their
+            // names, then it collapses to a ▾ flyout
             // button. See `CollapsePanels`.
             let ts = self.toggle_state(show_block_palette);
             let measure_key = if mode == CollapseMode::Auto {
@@ -2692,6 +2736,25 @@ impl Ribbon {
         Some(dropdown_backdrop(positioned))
     }
 
+    /// Remember where the list of split button `id` draws its lines.
+    fn keep_breaks(&self, id: &'static str, breaks: &[usize]) {
+        let mut kept = self.list_breaks.borrow_mut();
+        if breaks.is_empty() {
+            kept.remove(id);
+        } else {
+            kept.insert(id, breaks.to_vec());
+        }
+    }
+
+    /// The items the list of split button `id` draws a line above.
+    fn breaks_of(&self, id: &str) -> Vec<usize> {
+        self.list_breaks
+            .borrow()
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// The list of the tool dropdown `open_id` of the tab on show or of a
     /// floating panel, under it.
     pub(super) fn tool_dropdown_list(
@@ -2735,19 +2798,17 @@ impl Ribbon {
         // A list whose face does not follow the choice lights no item.
         let last_cmd = match dd_default {
             "" => "",
+            _ if self.no_follow.borrow().contains(dd_id) => "",
             _ => self.last_cmd.get(dd_id).copied().unwrap_or(dd_default),
         };
 
-        let (panel, panel_w) = dropdown_list(
-            dd_id,
-            &items,
-            last_cmd,
-            dropdown_header(dd_id).map(|header| t!(header).into_owned()),
-            |cmd| Message::DropdownSelectItem {
-                dropdown_id: dd_id,
-                cmd,
-            },
-        );
+        let (panel, panel_w) =
+            dropdown_list(dd_id, &items, &self.breaks_of(dd_id), last_cmd, |cmd| {
+                Message::DropdownSelectItem {
+                    dropdown_id: dd_id,
+                    cmd,
+                }
+            });
         let (align_right, h_pad, top) = self.dd_anchor(open_id, panel_w, win.0);
         Some(dropdown_backdrop(position_ribbon_dropdown(
             panel,
@@ -3260,32 +3321,22 @@ enum Strip {
 }
 
 /// The list of the ribbon dropdown `dd_id`: each of `items` with its large
-/// icon and name, `current` lit, under an optional `header`. Returns the
-/// list and its width, as wide as the longest name.
+/// icon and name, `current` lit, a line above those at `breaks`. Returns
+/// the list and its width, as wide as the longest name.
 fn dropdown_list<'a>(
     dd_id: &'static str,
     items: &[(&'static str, &'static str, IconKind)],
+    breaks: &[usize],
     current: &str,
-    header: Option<String>,
     pick: impl Fn(&'static str) -> Message,
 ) -> (Element<'a, Message>, f32) {
     use crate::ui::dropdown_list::{DropdownList, DropdownRow};
     let last_cmd = current;
     let mut rows: Vec<DropdownRow<Message>> = Vec::with_capacity(items.len() + 1);
-    if let Some(header) = &header {
-        rows.push(DropdownRow::header(
-            container(
-                text(header.clone())
-                    .size(ui_text::UI_SMALL)
-                    .style(muted_text_style),
-            )
-            .padding([4, 10]),
-        ));
-    }
     let mut initial_selected: Option<usize> = None;
     // Each item: its large icon and its name, the current one lit.
-    for (cmd, label, item_icon) in items {
-        if dropdown_breaks(dd_id).contains(cmd) {
+    for (index, (cmd, label, item_icon)) in items.iter().enumerate() {
+        if index > 0 && breaks.contains(&index) {
             rows.push(DropdownRow::header(crate::ui::kit::menu::entry(
                 crate::ui::kit::menu::Item::Separator,
             )));
@@ -3351,18 +3402,12 @@ fn dropdown_list<'a>(
             rows.push(DropdownRow::header(anchored));
         }
     }
-    // As wide as the longest name, as the right-click menus are; a
-    // header wraps rather than widening the list.
+    // As wide as the longest name, as the right-click menus are.
     let longest = items
         .iter()
         .map(|(_, label, _)| crate::ui::style::text_metrics::width(&t!(*label), DD_LABEL, false))
         .fold(0.0, f32::max);
     let panel_w = DD_PAD.left + LARGE_ICON + DD_GAP + longest + DD_PAD.right + 2.0;
-    let panel_w = if header.is_some() {
-        panel_w.max(DD_HEADER_MIN_W)
-    } else {
-        panel_w
-    };
 
     let list = DropdownList::new(rows)
         .selected(initial_selected)
@@ -3374,7 +3419,8 @@ fn dropdown_list<'a>(
 }
 
 /// Render a single ribbon panel (tools + group label), fixed `TOOL_BAR_H` tall.
-/// When `compact`, large tools/dropdowns are drawn as small icon columns.
+/// When `compact`, large tools/dropdowns are drawn as small icon columns and
+/// the small ones without their names.
 #[allow(clippy::too_many_arguments)]
 fn render_group<'a>(
     compact: bool,
@@ -3412,14 +3458,6 @@ fn render_group<'a>(
         compact,
     };
 
-    // A compact panel whose small tools carry their names.
-    let labeled_column = compact
-        && group.tools.iter().any(|item| {
-            matches!(
-                item,
-                RibbonItem::LabeledTool(_) | RibbonItem::LabeledDropdown { .. }
-            )
-        });
     let mut tools = group.tools.iter().peekable();
     while let Some(item) = tools.next() {
         // Dimensions: the small tools after the style / layer lists are their
@@ -3464,38 +3502,16 @@ fn render_group<'a>(
         if is_large {
             flush_small_col(&mut small_buf, &mut items_row);
             items_row.push(render_large(item, &ctx));
-        } else if let (
-            true,
-            RibbonItem::LargeDropdown {
-                id,
-                label,
-                icon,
-                items,
-                default,
-            },
-        ) = (labeled_column, item)
-        {
-            // Beside labeled tools an icon-only face would stretch over their
-            // width and say nothing: it names its action like them.
-            let labeled = RibbonItem::LabeledDropdown {
-                id: *id,
-                label: *label,
-                icon: *icon,
-                items: items.clone(),
-                default: *default,
-            };
+        } else {
+            // A compact panel drops the names before it folds into a button.
+            let short = compact.then(|| widgets::without_name(item));
             small_buf.push(render_small(
-                &labeled,
+                short.as_ref().unwrap_or(item),
                 active_tool,
                 open_dd,
                 last_cmd,
                 state,
             ));
-            if small_buf.len() == 3 {
-                flush_small_col(&mut small_buf, &mut items_row);
-            }
-        } else {
-            small_buf.push(render_small(item, active_tool, open_dd, last_cmd, state));
             if small_buf.len() == 3 {
                 flush_small_col(&mut small_buf, &mut items_row);
             }

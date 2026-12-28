@@ -1,7 +1,7 @@
 ---
 summary: Opens the Dimension Style Manager, where you create, edit, compare and set the current dimension style.
 related: DIMOVERRIDE, DIMLINEAR, STYLE, MLEADERSTYLE
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage

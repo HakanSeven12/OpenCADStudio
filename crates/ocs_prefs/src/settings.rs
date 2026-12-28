@@ -376,9 +376,8 @@ pub struct UserSettings {
     pub ribbon_closed: bool,
     /// The toolbars each workspace shows and where, by workspace name, as
     /// they are this session. A workspace with no entry is seeded from the
-    /// customization file, which keeps them (WSAUTOSAVE): read from older
-    /// settings once, to move them there, and no longer written.
-    #[serde(skip_serializing)]
+    /// customization file, which keeps them (WSAUTOSAVE).
+    #[serde(skip)]
     pub toolbar_layouts: std::collections::BTreeMap<String, crate::ui::toolbars::ToolbarLayout>,
     /// The workspace layout (menu bar, ribbon, toolbars, palettes) is kept
     /// in the customization file only. A settings file from before has
@@ -386,8 +385,12 @@ pub struct UserSettings {
     #[serde(default)]
     pub layout_in_cui: bool,
     /// WSCURRENT: the current workspace of the customization file. Empty:
-    /// Ribbon, or Classic while the ribbon is closed (older settings).
+    /// Drafting & Annotation, or Classic while the ribbon is closed (older
+    /// settings).
     pub workspace: String,
+    /// The last switch between the Ribbon and the Toolbar layout: the
+    /// workspace left and the one it went to, to come back to the first.
+    pub workspace_switched: Option<(String, String)>,
     /// The workspaces WSSAVE kept here before they had a place in the
     /// customization file: read once, to move them there. Written only as
     /// long as they have not moved.
@@ -398,9 +401,8 @@ pub struct UserSettings {
     pub flyout_last: std::collections::BTreeMap<String, String>,
     /// TOOLBUTTONSIZE per workspace (0 small, 1 large, 2 extra large) this
     /// session; a workspace with no entry takes the customization file's
-    /// size. Kept in the workspace: read from older settings once, no
-    /// longer written.
-    #[serde(skip_serializing)]
+    /// size. Kept in the workspace.
+    #[serde(skip)]
     pub toolbar_button_sizes: std::collections::BTreeMap<String, u8>,
     /// LOCKUI: bit 1 locks docked toolbars, bit 4 floating ones (2 and 8,
     /// the palettes, are kept as set); a negative value suspends the lock.
@@ -1180,6 +1182,7 @@ impl Default for UserSettings {
             ribbon_closed: false,
             toolbar_layouts: Default::default(),
             layout_in_cui: true,
+            workspace_switched: None,
             workspace: String::new(),
             saved_workspaces: Vec::new(),
             flyout_last: Default::default(),

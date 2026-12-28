@@ -169,6 +169,9 @@ pub struct CuiFile {
     /// The ribbon tabs that come with OCS and those of the plugins, by id,
     /// in tab-row order. Not read or written: set by the app, for the merge and the edits.
     pub shipped_tabs: Vec<String>,
+    /// The ribbon tabs each workspace that comes with OCS lists, by the
+    /// workspace's id. Not read or written: set by the merge, for the edits.
+    pub shipped_lists: Vec<(String, Vec<WsRef>)>,
     /// The user's own ribbon panels.
     pub ribbon_panels: Vec<ribbon::RibbonPanelDef>,
     /// The user's own ribbon tabs, in tab-row order.
@@ -315,14 +318,6 @@ impl CuiFile {
             })
     }
 
-    /// The alias of the toolbar `alias` names, also by its name from
-    /// before toolbar aliases started with `TB_` (`draw` → `TB_Draw`).
-    pub fn known_toolbar_alias(&self, alias: &str) -> Option<String> {
-        self.toolbar(alias)
-            .or_else(|| self.toolbar(&format!("TB_{alias}")))
-            .map(|t| t.alias.clone())
-    }
-
     pub fn menu(&self, alias: &str) -> Option<&Menu> {
         self.menus
             .iter()
@@ -344,6 +339,26 @@ impl CuiFile {
             .iter()
             .filter(|m| !m.deleted && m.answers_to(alias))
             .collect()
+    }
+
+    /// The right-click menus for `alias` in a workspace of partial file
+    /// `group` (`None`: of OCS or the user): the menus it shows, and those
+    /// it takes only the missing rows of. A workspace of a partial file
+    /// shows that file's menu alone, or OCS's when the file has none; one of
+    /// OCS shows OCS's and the user's, then what the partial files add.
+    pub fn shortcut_menus_in(&self, alias: &str, group: Option<&str>) -> (Vec<&Menu>, Vec<&Menu>) {
+        let (of_files, own): (Vec<&Menu>, Vec<&Menu>) = self
+            .shortcut_menus_for(alias)
+            .into_iter()
+            .partition(|m| m.alias.contains(':'));
+        let Some(group) = group else {
+            return (own, of_files);
+        };
+        let its: Vec<&Menu> = of_files
+            .into_iter()
+            .filter(|m| merge::without_group(group, &m.alias).is_some())
+            .collect();
+        (if its.is_empty() { own } else { its }, Vec::new())
     }
 
     pub fn ribbon_panel(&self, alias: &str) -> Option<&ribbon::RibbonPanelDef> {
@@ -757,6 +772,12 @@ impl ControlKind {
         )
     }
 
+    /// Whether a ribbon panel takes the control: all but the Quick Access
+    /// Toolbar's User Interface menu.
+    pub fn on_ribbon(self) -> bool {
+        self != ControlKind::UserInterface
+    }
+
     pub fn from_key(key: &str) -> Option<ControlKind> {
         Self::ALL
             .into_iter()
@@ -828,11 +849,19 @@ pub fn save_filter() -> String {
     crate::tr!("cui", "file-filter", types = "*.cui".to_string())
 }
 
-/// The ID of the shipped Ribbon workspace, the Interface Settings' Ribbon
-/// layout.
-pub const RIBBON_WORKSPACE: &str = "wsRibbon";
-/// The ID of the shipped Classic workspace, the Toolbar layout.
+/// The workspace of a new user, with the ribbon.
+pub const RIBBON_WORKSPACE: &str = "wsDraftingAnnotation";
+/// Its partner with toolbars.
 pub const CLASSIC_WORKSPACE: &str = "wsClassic";
+/// The ribbon workspaces that come with OCS, each with the toolbar one the
+/// Interface Settings switch to and back from; a toolbar one goes back to
+/// the first that names it.
+pub const WORKSPACE_PARTNERS: [(&str, &str); 4] = [
+    (RIBBON_WORKSPACE, CLASSIC_WORKSPACE),
+    ("ws3dModeling", "ws3dModelingClassic"),
+    ("ws3dBasics", "ws3dModelingClassic"),
+    ("wsCivil", "wsCivilClassic"),
+];
 
 /// A workspace's name as shown: one that comes with OCS, under its name,
 /// translated by its ID; any other as it is written.
@@ -843,9 +872,9 @@ pub fn workspace_title(name: &str) -> String {
         .find(|w| w.name.eq_ignore_ascii_case(name))
         .map(|w| w.uid());
     let shipped = match id {
-        Some(RIBBON_WORKSPACE) => Some(crate::tr!("cui", "workspace-ribbon")),
         Some(CLASSIC_WORKSPACE) => Some(crate::tr!("cui", "workspace-classic")),
         Some("ws3dModelingClassic") => Some(crate::tr!("cui", "workspace-3d-modeling-classic")),
+        Some("wsCivil") => Some(crate::tr!("cui", "workspace-civil")),
         Some("wsCivilClassic") => Some(crate::tr!("cui", "workspace-civil-classic")),
         _ => None,
     };
@@ -1020,6 +1049,9 @@ pub struct Workspace {
     pub known_menus: Vec<String>,
     /// The same for `ribbon_tabs`.
     pub known_tabs: Vec<String>,
+    /// Its `ribbon_tabs` are those the workspace comes with, not changed by
+    /// the user: the tabs of a later OCS version take their place.
+    pub follows_tabs: bool,
     /// Attributes this version does not use, kept for the next save.
     pub attrs: Vec<(String, String)>,
     pub extra: Vec<String>,

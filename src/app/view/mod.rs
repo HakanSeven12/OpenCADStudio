@@ -4899,7 +4899,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
         let dropdown_layer: Element<'_, Message> = if self.block_gallery_open() {
             self.ribbon.place_dropdown(
-                crate::modules::insert::insert_block::GALLERY_ID,
+                open_dropdown.unwrap_or(crate::modules::insert::insert_block::GALLERY_ID),
                 crate::ui::window::block_palette::gallery(&self.block_dialogs.block_palette),
                 crate::ui::window::block_palette::GALLERY_W,
                 self.win_size.0,

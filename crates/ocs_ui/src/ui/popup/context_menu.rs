@@ -512,14 +512,16 @@ pub fn customize_row() -> MenuRow {
 
 /// The rows of the right-click menu `cui` holds for `ctx`, with
 /// `open_submenu` expanded. `known` answers whether a command line starts
-/// something OCS has (a row whose command it lacks is greyed).
+/// something OCS has (a row whose command it lacks is greyed), and `group`
+/// is the partial file the workspace in use comes from.
 pub fn build_context_menu(
     cui: &crate::ui::cui::CuiFile,
     ctx: &MenuContext,
     known: &dyn Fn(&str) -> bool,
     open_submenu: Option<SubmenuId>,
+    group: Option<&str>,
 ) -> ContextMenu {
-    let mut rows = shortcut_rows::rows(cui, ctx, known, open_submenu);
+    let mut rows = shortcut_rows::rows(cui, ctx, known, open_submenu, group);
     // The menus whose rows have no keywords of their own: each row's first
     // letter picks it (shared letters cycle).
     if matches!(ctx, MenuContext::Idle { .. } | MenuContext::Snap) {
@@ -597,7 +599,7 @@ mod tests {
 
     /// The shipped menu for `ctx`, every command known.
     fn build(ctx: &MenuContext, open: Option<SubmenuId>) -> ContextMenu {
-        build_context_menu(crate::ui::cui::main_cui(), ctx, &|_| true, open)
+        build_context_menu(crate::ui::cui::main_cui(), ctx, &|_| true, open, None)
     }
 
     fn labels(menu: &ContextMenu) -> Vec<String> {
@@ -1022,8 +1024,8 @@ mod tests {
             unreachable!()
         };
         *object_menus = vec!["OBJECT_LWPOLYLINE".into()];
-        let known = |line: &str| !line.to_ascii_uppercase().contains("PEDITEXT");
-        let menu = build_context_menu(crate::ui::cui::main_cui(), &ctx, &known, None);
+        let known = |line: &str| !line.to_ascii_uppercase().contains("PEDIT");
+        let menu = build_context_menu(crate::ui::cui::main_cui(), &ctx, &known, None, None);
         let sel = menu.selectable();
         let edit = sel
             .iter()
@@ -1031,11 +1033,7 @@ mod tests {
             .expect("Edit Polyline");
         let erase = sel.iter().position(|s| s.action == MenuAction::DeleteSelected).unwrap();
         assert!(edit < erase);
-        let vertex = sel
-            .iter()
-            .find(|s| matches!(&s.action, MenuAction::MenuLine(m) if m.contains("PEDITEXT")))
-            .expect("a vertex row");
-        assert!(!vertex.enabled);
+        assert!(!sel[edit].enabled);
 
         let MenuContext::Idle { object_menus, .. } = &mut ctx else {
             unreachable!()
@@ -1045,6 +1043,58 @@ mod tests {
         assert!(acts.contains(&MenuAction::Command("DIMDISASSOCIATE".into())));
     }
 
+    /// A loaded file's Default menu: alone in its own workspaces; in OCS's
+    /// only its rows OCS's menu lacks and that run.
+    #[test]
+    fn a_loaded_menu_shows_nothing_twice() {
+        use crate::ui::cui::{main_cui, merge::Cui, CuiFile, Menu, MenuItem as Entry, Tool};
+        let row = |title: &str, command: &str| {
+            Entry::Item(Tool {
+                title: title.into(),
+                command: command.into(),
+                ..Tool::default()
+            })
+        };
+        let file = CuiFile {
+            group: "ET".into(),
+            shortcut_menus: vec![Menu {
+                alias: "cmTheirs".into(),
+                title: "Theirs".into(),
+                aliases: vec!["CMDEFAULT".into()],
+                items: vec![
+                    row("P&an", "'_pan"),
+                    row("&Options...", "^C^C_options"),
+                    row("Wheel", "'_nosuchwheel"),
+                    row("Draw a circle", "^C^C_circle"),
+                ],
+                ..Menu::default()
+            }],
+            ..CuiFile::default()
+        };
+        let cui = Cui::new(main_cui().clone(), vec![file], CuiFile::default());
+        let known = |line: &str| !line.to_ascii_uppercase().contains("NOSUCH");
+        let labels = |group: Option<&str>| -> Vec<String> {
+            build_context_menu(cui.resolved(), &idle_ctx(false), &known, None, group)
+                .rows
+                .into_iter()
+                .filter_map(|row| match row {
+                    MenuRow::Item(item) => Some(item.label),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut both: Vec<String> = build(&idle_ctx(false), None)
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                MenuRow::Item(item) => Some(item.label),
+                _ => None,
+            })
+            .collect();
+        both.push("Draw a circle".into());
+        assert_eq!(labels(None), both);
+        assert_eq!(labels(Some("ET")).len(), 4);
+    }
 }
 
 /// The changes an earlier version kept in its settings for the menu shown

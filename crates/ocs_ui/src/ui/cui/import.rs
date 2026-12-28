@@ -818,6 +818,7 @@ fn text_of(part: &Part, file: &CuiFile) -> Option<String> {
         workspace.default = false;
         workspace.known_menus.clear();
         workspace.known_tabs.clear();
+        workspace.follows_tabs = false;
     }
     Some(xml::write(&one))
 }
@@ -962,7 +963,7 @@ mod tests {
         user.workspace_list = Some(vec![
             WsListEntry::workspace("Mine"),
             WsListEntry::separator(),
-            WsListEntry::workspace("Ribbon"),
+            WsListEntry::workspace("Classic"),
         ]);
         user.workspace_known = main_cui()
             .workspaces

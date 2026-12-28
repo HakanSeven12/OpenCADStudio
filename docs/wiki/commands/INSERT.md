@@ -1,11 +1,11 @@
 ---
 summary: Inserts a block into the drawing from the Blocks palette.
 related: BLOCKSPALETTE, BLOCK, WBLOCK, MINSERT, EXPLODE, BEDIT
-ribbon: Insert tab › Block panel
+ribbon: Insert tab › Block panel; Home tab › Block panel
 web: Inserting a drawing file by typing its name at the -INSERT prompt is not available in the web app.
 ---
 ## Usage
-1. Run `INSERT`. The Blocks palette opens on its **Current Drawing** tab.
+1. Run `INSERT`. The Blocks palette opens on its **Current Drawing** tab. The arrow of **Insert Block** on the ribbon shows the blocks of the drawing with their pictures; click one to insert it.
 2. Click a block in the palette. The palette's options decide which values are asked.
 3. Specify the insertion point, or type an option.
 4. Answer the remaining prompts for scale and rotation, if any.

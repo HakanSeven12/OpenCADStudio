@@ -3984,8 +3984,8 @@ mod submenu_beside_tests {
             recent_inputs: Vec::new(),
         };
         let main = crate::ui::cui::main_cui();
-        let closed = build_context_menu(main, &ctx, &|_| true, None);
-        let open = build_context_menu(main, &ctx, &|_| true, Some(SubmenuId::SnapOverrides));
+        let closed = build_context_menu(main, &ctx, &|_| true, None, None);
+        let open = build_context_menu(main, &ctx, &|_| true, Some(SubmenuId::SnapOverrides), None);
         let first = match &closed.rows[0] {
             MenuRow::Item(item) => item.label.clone(),
             MenuRow::Submenu { label, .. } => label.clone(),

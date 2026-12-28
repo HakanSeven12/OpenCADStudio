@@ -437,7 +437,7 @@ impl PanelId {
         match self {
             PanelId::Properties => 250.0,
             PanelId::GraphicAttributes => 250.0,
-            PanelId::BlockPalette => 260.0,
+            PanelId::BlockPalette => 360.0,
             PanelId::ToolPalettes => 260.0,
             PanelId::AuthoringPalettes => 260.0,
             PanelId::ParametersManager => 420.0,
@@ -2342,7 +2342,7 @@ mod tests {
         state.ensure_settings();
         assert_eq!(state.width(PanelId::Properties, 1600.0), 250.0);
         assert_eq!(state.width(PanelId::GraphicAttributes, 1600.0), 250.0);
-        assert_eq!(state.width(PanelId::BlockPalette, 1600.0), 260.0);
+        assert_eq!(state.width(PanelId::BlockPalette, 1600.0), 360.0);
         assert!(!state.auto_collapse(PanelId::Properties));
     }
 
@@ -2540,7 +2540,7 @@ mod tests {
         assert_eq!(state.group_width(DockSide::Left, 0), 333.0);
         // Pallet widths are untouched; other groups keep theirs.
         assert_eq!(state.settings(PanelId::Properties).width, 250.0);
-        assert_eq!(state.group_width(DockSide::Right, 0), 260.0);
+        assert_eq!(state.group_width(DockSide::Right, 0), 360.0);
         state.set_group_width(DockSide::Left, 0, 5000.0);
         assert_eq!(state.group_width(DockSide::Left, 0), DOCK_MAX_W);
         state.set_group_width(DockSide::Left, 0, 10.0);

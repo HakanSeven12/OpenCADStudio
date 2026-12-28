@@ -154,7 +154,13 @@ impl OpenCADStudio {
         }
         let context = self.context_menu_context();
         let known = crate::ui::runnable::runs;
-        let menu = build_context_menu(self.cui.resolved(), &context, &known, open);
+        let menu = build_context_menu(
+            self.cui.resolved(),
+            &context,
+            &known,
+            open,
+            self.workspace_file(),
+        );
         if !matches!(
             context,
             crate::ui::popup::context_menu::MenuContext::Idle { .. }
@@ -207,7 +213,11 @@ impl OpenCADStudio {
         if several {
             return vec![object_alias(first, true), object_alias(first, false)];
         }
-        let mut menus = vec![object_alias(first, false)];
+        let array = tab.scene.session.selection_set.selected.iter().next();
+        let array = array
+            .filter(|_| first == "BLOCKREF")
+            .and_then(|h| array_kind(doc, *h));
+        let mut menus = vec![object_alias(array.unwrap_or(first), false)];
         // A composite surface is a surface with a menu of its own besides.
         if crate::app::commands::composite_surface::selected_composite(&tab.scene).is_some() {
             menus.push(object_alias("COMPOSITE_SURFACE", false));
@@ -346,14 +356,23 @@ impl OpenCADStudio {
         // Customize: the menu closes and the Customize window opens on it,
         // the menu that was shown picked and open.
         if action == MenuAction::Customize {
-            let alias = crate::ui::popup::context_menu::alias_for(&self.context_menu_context());
+            let shown = crate::ui::popup::context_menu::alias_for(&self.context_menu_context());
+            // The workspace's own menu for it: OCS's or a loaded file's.
+            let (own, _) = self
+                .cui
+                .resolved()
+                .shortcut_menus_in(shown, self.workspace_file());
+            let alias = own
+                .first()
+                .map_or(shown, |menu| menu.alias.as_str())
+                .to_string();
             let _ = self.close_context_menu();
             let task = self.open_customize_at(crate::ui::window::cui_editor::Node::ShortcutMenus);
             if let Some(state) = self.cui_editor.as_mut() {
-                state.menu = Some((alias.to_string(), Vec::new()));
                 state
                     .open_menus
-                    .insert(crate::ui::window::cui_editor::tree::menu_key(alias, &[]));
+                    .insert(crate::ui::window::cui_editor::tree::menu_key(&alias, &[]));
+                state.menu = Some((alias, Vec::new()));
             }
             return task;
         }
@@ -392,10 +411,14 @@ impl OpenCADStudio {
                     self.run_command_line(&token)
                 }
             }
-            MenuAction::Command(cmd) => self.update(Message::Command(cmd)),
-            MenuAction::MenuLine(line) => {
-                        self.update(Message::MenuCommand(line))
+            // A command with answers (`SPLINEDIT E X`) runs as a menu bar
+            // row does: the answers go to its prompts. A transparent or
+            // internal line is one command, words and all.
+            MenuAction::Command(line) if line.contains(' ') && !line.starts_with(['\'', '_']) => {
+                self.update(Message::MenuCommand(line))
             }
+            MenuAction::Command(cmd) => self.update(Message::Command(cmd)),
+            MenuAction::MenuLine(line) => self.update(Message::MenuCommand(line)),
             MenuAction::Mtp => self.update(Message::Snap(SnapMsg::OverrideMtp)),
             MenuAction::From => self.update(Message::Snap(SnapMsg::OverrideFrom)),
             MenuAction::SnapOverride(t) => self.update(Message::Snap(SnapMsg::OverridePick(t))),
@@ -1516,6 +1539,9 @@ impl OpenCADStudio {
 /// The kind of object `entity` is, as an object menu's alias names it
 /// (`LINE`, `LWPOLYLINE`, `BLOCKREF`, `XREF`, `ACAD_TABLE`, …).
 fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
+    use document::entities::{
+        CenterLineAssociation, CenterMarkAssociation, ExtendedEntityData, SurfaceKind, UnderlayType,
+    };
     use document::EntityType;
     match entity {
         EntityType::Insert(insert) => {
@@ -1535,8 +1561,44 @@ fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'sta
         EntityType::Polyline3D(_) => "3DPOLYLINE",
         EntityType::Table(_) => "ACAD_TABLE",
         EntityType::RasterImage(_) => "IMAGE",
+        EntityType::Underlay(underlay) => match underlay.underlay_type {
+            UnderlayType::Pdf => "PDFUNDERLAY",
+            UnderlayType::Dwf => "DWFUNDERLAY",
+            UnderlayType::Dgn => "DGNUNDERLAY",
+        },
+        EntityType::Surface(surface) => match surface.kind {
+            SurfaceKind::Plane => "PLANESURF",
+            kind => kind.dxf_name(),
+        },
+        EntityType::Extended(extended)
+            if matches!(extended.data, ExtendedEntityData::PointCloudEx(_)) =>
+        {
+            "ACDBPOINTCLOUDEX"
+        }
+        EntityType::Line(line)
+            if CenterMarkAssociation::read(&line.common.extended_data).is_some() =>
+        {
+            "CENTERMARK"
+        }
+        EntityType::Line(line)
+            if CenterLineAssociation::read(&line.common.extended_data).is_some() =>
+        {
+            "CENTERLINE"
+        }
         other => crate::entities::names::dxf_name(other),
     }
+}
+
+/// The kind of associative array the block reference `insert` shows, as an
+/// object menu's alias names it. It searches the drawing's objects, so it
+/// is asked for one reference, not for each of a selection.
+fn array_kind(doc: &document::Document, insert: Handle) -> Option<&'static str> {
+    use crate::scene::assoc_array::{array_of_insert, ArrayKind};
+    Some(match array_of_insert(doc, insert)?.kind {
+        ArrayKind::Rectangular => "ARRAY",
+        ArrayKind::Path => "PATHARRAY",
+        ArrayKind::Polar => "POLARARRAY",
+    })
 }
 
 #[cfg(test)]

@@ -273,7 +273,7 @@ impl OpenCADStudio {
         self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
         self.prefs.mtext_toolbar = s.mtext_toolbar.clamp(0, 2);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
-        self.prefs.group_display_mode = s.group_display_mode.clamp(0, 2);
+        self.set_group_display_mode(s.group_display_mode.clamp(0, 2));
         self.set_selection_anno_display(s.selection_anno_display);
         self.set_anno_monitor(s.anno_monitor);
         self.set_viewport_areas(s.viewport_areas);

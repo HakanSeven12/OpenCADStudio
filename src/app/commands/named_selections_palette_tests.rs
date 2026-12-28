@@ -555,17 +555,8 @@ fn namedselopen_and_namedselclose_show_and_hide_the_palette() {
 
 #[test]
 fn the_groups_panel_has_the_selection_sets_tool() {
-    use crate::modules::RibbonItem;
-    let ribbon = crate::ui::ribbon::Ribbon::new();
-    let groups = ribbon
-        .module_groups("draw")
-        .iter()
-        .find(|group| group.title == "Groups")
-        .expect("the Groups panel");
-    assert!(groups.tools.iter().any(|tool| matches!(
-        tool,
-        RibbonItem::Tool(tool) if tool.id == "NAMEDSELOPEN"
-    )));
+    let groups = crate::ui::ribbon::extras::for_panel("draw/Groups").expect("the slide-out");
+    assert!(groups.tools().any(|tool| tool.command() == "NAMEDSELOPEN"));
 }
 
 fn open_rename(app: &mut OpenCADStudio, name: &str, text: &str) {

@@ -84,6 +84,7 @@ impl OpenCADStudio {
             "ORTHOMODE" => return flag(self.effective_ortho_mode()),
             "MENUBAR" => return flag(self.prefs.show_menu_bar),
             "STATUSBAR" => return flag(!self.prefs.status_bar_hidden),
+            "BLOCKSTATE" => return flag(self.panels_shown.show_block_palette),
             "RIBBONSTATE" => return flag(!self.ribbon.closed),
             "CLEANSCREENSTATE" => return flag(self.clean_screen_saved.clean_screen),
             "NAVVCUBEDISPLAY" => {

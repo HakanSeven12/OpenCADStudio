@@ -227,7 +227,7 @@ fn dock_icon_press_switches_the_shown_group() {
     assert_eq!(app.dock_column_width(DockSide::Left), 400.0);
     let _ = app.on_dock(DockMsg::IconPress(PanelId::BlockPalette));
     let _ = app.on_dock(DockMsg::DragRelease);
-    assert_eq!(app.dock_column_width(DockSide::Left), 260.0);
+    assert_eq!(app.dock_column_width(DockSide::Left), 360.0);
 }
 
 #[test]
@@ -972,9 +972,9 @@ fn dock_divider_resizes_only_its_group() {
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(300.0, 100.0)));
     let _ = app.on_dock(DockMsg::DragMove(iced::Point::new(330.0, 100.0)));
     let _ = app.on_dock(DockMsg::DragRelease);
-    // The group was 260 wide (its widest pallet); it is now 290, while
+    // The group was 360 wide (its widest pallet); it is now 390, while
     // the other group and the pallets' own widths are untouched.
-    assert_eq!(app.dock_group_width(DockSide::Left, 0), 290.0);
+    assert_eq!(app.dock_group_width(DockSide::Left, 0), 390.0);
     assert_eq!(app.dock_group_width(DockSide::Left, 1), 280.0);
     assert_eq!(app.dock_ui.dock.settings(PanelId::Properties).width, 250.0);
 }
@@ -1361,9 +1361,9 @@ fn layers_ribbon_button_opens_the_pallet_without_staying_highlighted() {
     let _ = app.update(click());
     assert!(app.panels_shown.show_layers);
     assert_eq!(app.ribbon.active_tool(), None);
-    // Pressing it again keeps it open, like the Blocks palette's button.
+    // Pressing it again closes it, like the other palettes' buttons.
     let _ = app.update(click());
-    assert!(app.panels_shown.show_layers);
+    assert!(!app.panels_shown.show_layers);
 }
 
 #[test]
@@ -1394,7 +1394,7 @@ fn blockpalette_width_reset() {
     let id = crate::ui::dock::PanelId::BlockPalette;
     app.dock_ui.dock.set_group_width(DockSide::Right, 0, 500.0);
     let _ = app.on_dock(crate::ui::dock::DockMsg::WidthReset(id));
-    assert_eq!(app.dock_ui.dock.group_width(DockSide::Right, 0), 260.0);
+    assert_eq!(app.dock_ui.dock.group_width(DockSide::Right, 0), 360.0);
 }
 
 #[test]
@@ -2472,6 +2472,8 @@ fn authoring_palettes_unwired_move_action_does_not_start_a_command() {
         let mut app = authoring_app();
         let _ = app.dispatch_command("BAUTHORPALETTE");
         app.palettes.authoring_palette_tab = crate::ui::window::authoring_palettes::Tab::Actions;
+        // The ribbon has a Move of its own.
+        app.prefs.ribbon_closed = true;
         let point = find_in_view(&app, "Move");
         let before = app.tabs[app.active_tab].scene.session.document.clone();
         drive_view(

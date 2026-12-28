@@ -94,17 +94,17 @@ fn item_face(item: &RibbonItem, want: &str) -> Option<(&'static str, IconKind)> 
             label,
             icon,
             items,
-            ..
+            default,
         }
         | RibbonItem::LargeDropdown {
             id,
             label,
             icon,
             items,
-            ..
+            default,
         } => {
             if id.eq_ignore_ascii_case(want) {
-                return Some((label, *icon));
+                return Some((dropdown_name(label, items, default), *icon));
             }
             dropdown_item_face(items, want)
         }
@@ -119,6 +119,23 @@ fn dropdown_item_face(
         .iter()
         .find(|(cmd, _, _)| cmd.eq_ignore_ascii_case(want))
         .map(|(_, label, icon)| (*label, *icon))
+}
+
+/// The name of a dropdown: its text, or its default item's when its face
+/// follows the choice and it has none.
+fn dropdown_name(
+    text: &'static str,
+    items: &[(&'static str, &'static str, IconKind)],
+    default: &str,
+) -> &'static str {
+    if !text.is_empty() {
+        return text;
+    }
+    items
+        .iter()
+        .find(|(cmd, _, _)| *cmd == default)
+        .or(items.first())
+        .map_or("", |(_, label, _)| *label)
 }
 
 impl Ribbon {
@@ -195,7 +212,8 @@ impl Ribbon {
                         default,
                         ..
                     } if dd.eq_ignore_ascii_case(id) => {
-                        Some((*dd, *label, items.as_slice(), *default))
+                        let name = dropdown_name(label, items, default);
+                        Some((*dd, name, items.as_slice(), *default))
                     }
                     _ => None,
                 })

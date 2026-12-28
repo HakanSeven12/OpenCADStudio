@@ -1,7 +1,7 @@
 ---
 summary: Lines up selected multileaders along a line, spreads them evenly, or makes their leader lines parallel.
 related: MLEADER, MLEADERCOLLECT, MLEADEREDIT
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel
 ---
 
 ## Usage

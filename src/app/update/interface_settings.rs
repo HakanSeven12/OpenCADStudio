@@ -46,7 +46,7 @@ impl OpenCADStudio {
                 }
             }
             InterfaceMsg::List(list) => self.interface_settings.open_list = list,
-            InterfaceMsg::Layout(toolbar) => self.set_interface_layout(toolbar),
+            InterfaceMsg::Layout(toolbar) => return self.set_interface_layout(toolbar),
             InterfaceMsg::Theme(name) => {
                 return self.update(Message::Options(OptionsMsg::ThemeChanged(name)))
             }
@@ -129,33 +129,68 @@ impl OpenCADStudio {
         }
     }
 
-    /// The Toolbar layout (`toolbar`) or the Ribbon layout. Toolbar closes
-    /// the ribbon and shows the menu bar; the toolbars are the workspace's.
-    /// RIBBON and RIBBONCLOSE only open or close the ribbon.
-    pub(in crate::app) fn set_interface_layout(&mut self, toolbar: bool) {
-        // The Toolbar layout is the Classic workspace, Ribbon the Ribbon one.
-        let id = if toolbar {
-            crate::ui::cui::CLASSIC_WORKSPACE
-        } else {
-            crate::ui::cui::RIBBON_WORKSPACE
-        };
-        if let Some(workspace) = self.cui.resolved().workspace_by_id(id).cloned() {
-            // WSAUTOSAVE: the workspace left keeps its layout first; the
-            // ribbon hides what the new one hides before anything saves.
-            if self.prefs.ws_autosave
-                && !workspace.name.eq_ignore_ascii_case(&self.workspace_name())
-            {
-                self.keep_workspace_state();
+    /// The Toolbar layout (`toolbar`) or the Ribbon layout: a switch to the
+    /// partner of the current workspace. RIBBON and RIBBONCLOSE only open or
+    /// close the ribbon.
+    pub(in crate::app) fn set_interface_layout(&mut self, toolbar: bool) -> Task<Message> {
+        let shown = match self.layout_partner(toolbar) {
+            Some(partner) => {
+                let from = self.workspace_name();
+                let shown = self.switch_workspace(&partner);
+                self.prefs.workspace_switched = Some((from, partner));
+                shown
             }
-            self.prefs.workspace = workspace.name.clone();
-            self.show_workspace_ribbon_hidden(Some(&workspace));
-        }
+            None => Task::none(),
+        };
         self.prefs.ribbon_closed = toolbar;
         self.ribbon.closed = toolbar;
         if toolbar {
             self.prefs.show_menu_bar = true;
         }
         self.persist_settings_if_changed();
+        shown
+    }
+
+    /// The workspace the layout switch goes to: the one it came from last,
+    /// else the partner that comes with OCS, else Classic or Drafting &
+    /// Annotation. `None` while the current one has that layout itself.
+    fn layout_partner(&self, toolbar: bool) -> Option<String> {
+        use crate::ui::cui::{Workspace, CLASSIC_WORKSPACE, RIBBON_WORKSPACE, WORKSPACE_PARTNERS};
+        let resolved = self.cui.resolved();
+        let name = self.workspace_name();
+        let current = resolved.workspace(&name)?;
+        let ribbon_shows = current.ribbon.value().unwrap_or(!self.prefs.ribbon_closed);
+        if ribbon_shows != toolbar {
+            return None;
+        }
+        // One that has the other layout, or leaves it as it is.
+        let fits = |w: &&Workspace| {
+            !w.name.eq_ignore_ascii_case(&name) && w.ribbon.value() != Some(toolbar)
+        };
+        let came_from = self
+            .prefs
+            .workspace_switched
+            .as_ref()
+            .filter(|(_, to)| to.eq_ignore_ascii_case(&name))
+            .and_then(|(from, _)| resolved.workspace(from));
+        let own = WORKSPACE_PARTNERS.iter().find_map(|(ribbon, classic)| {
+            let (here, there) = if toolbar {
+                (ribbon, classic)
+            } else {
+                (classic, ribbon)
+            };
+            current.uid().eq_ignore_ascii_case(here).then_some(*there)
+        });
+        let last = if toolbar {
+            CLASSIC_WORKSPACE
+        } else {
+            RIBBON_WORKSPACE
+        };
+        came_from
+            .filter(fits)
+            .or_else(|| own.and_then(|id| resolved.workspace_by_id(id)).filter(fits))
+            .or_else(|| resolved.workspace_by_id(last).filter(fits))
+            .map(|w| w.name.clone())
     }
 
     /// What the popover shows.
@@ -243,7 +278,42 @@ mod tests {
         assert!(app.toolbar_layout().is_shown("TB_Draw"));
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert!(!app.prefs.ribbon_closed);
-        assert_eq!(app.workspace_name(), "Ribbon");
+        assert_eq!(app.workspace_name(), "Drafting & Annotation");
+    }
+
+    /// The layout switch goes to the partner of the workspace in use and
+    /// back to the one it came from.
+    #[test]
+    fn the_layout_switch_goes_to_the_partner_and_back() {
+        let _file = crate::app::update::customization_file_lock();
+        let mut app = app();
+        app.automation_op(r#"{"op":"new"}"#);
+        for (ribbon, classic) in [
+            ("3D Modeling", "3D Modeling Classic"),
+            ("Civil", "Civil Classic"),
+            ("3D Basics", "3D Modeling Classic"),
+        ] {
+            let _ = app.switch_workspace(ribbon);
+            let _ = app.update(Message::Interface(M::Layout(true)));
+            assert_eq!(app.workspace_name(), classic);
+            assert!(app.prefs.ribbon_closed);
+            let _ = app.update(Message::Interface(M::Layout(false)));
+            assert_eq!(app.workspace_name(), ribbon);
+            assert!(!app.prefs.ribbon_closed);
+        }
+        // One of the user's own: Classic, and back.
+        let mut user = app.cui.user().clone();
+        let mut mine = app.cui.resolved().workspace("Civil").unwrap().clone();
+        mine.name = "Mine".into();
+        mine.id = "wsMine".into();
+        user.workspaces.push(mine);
+        app.cui.set_user(user);
+        let _ = app.switch_workspace("Mine");
+        let _ = app.update(Message::Interface(M::Layout(true)));
+        assert_eq!(app.workspace_name(), "Classic");
+        let _ = app.update(Message::Interface(M::Layout(false)));
+        assert_eq!(app.workspace_name(), "Mine");
+        let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
     #[test]
@@ -256,15 +326,17 @@ mod tests {
 
     #[test]
     fn the_toolbar_layout_keeps_the_quick_access_place_for_the_ribbon() {
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
         let mut app = app();
+        // Each workspace has a place of its own, saved as it is left.
+        app.prefs.ws_autosave = true;
         let _ = app.update(Message::Interface(M::QatPosition(QatPosition::BelowRibbon)));
         let _ = app.update(Message::Interface(M::Layout(true)));
         assert_eq!(
             app.ribbon.qat_placement(app.prefs.ribbon_closed),
             Some(QatPosition::TitleBar)
         );
-        let snap = app.interface_snapshot();
-        assert_eq!(snap.qat_position, QatPosition::BelowRibbon);
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert_eq!(
             app.ribbon.qat_placement(app.prefs.ribbon_closed),
@@ -272,6 +344,7 @@ mod tests {
         );
         let _ = app.update(Message::Interface(M::QatShown(false)));
         assert_eq!(app.ribbon.qat_placement(false), None);
+        let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
     #[test]

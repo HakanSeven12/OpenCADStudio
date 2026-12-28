@@ -918,7 +918,7 @@ fn item_props<'a>(ctx: &Ctx<'a>, item: &'a PanelItem) -> Vec<Prop<'a>> {
         } => {
             let kinds = ControlKind::ALL
                 .into_iter()
-                .filter(|k| !k.qat_only())
+                .filter(|k| k.on_ribbon())
                 .map(|k| (k, super::tree::control_name(k)))
                 .collect();
             let mut out = vec![

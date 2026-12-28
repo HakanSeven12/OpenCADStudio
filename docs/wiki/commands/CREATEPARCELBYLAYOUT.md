@@ -4,7 +4,7 @@ related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPAR
 ---
 
 ## Usage
-1. Run the command (Civil › Design › Parcel › Parcel Creation Tools). The **Parcel Layout Tools** toolbar opens and the command line asks `Select from the layout tools or [eXit]`.
+1. Run the command (Civil › Parcels & Grading › Parcel › Parcel Creation Tools). The **Parcel Layout Tools** toolbar opens and the command line asks `Select from the layout tools or [eXit]`.
 2. Pick a tool on the toolbar. The first drawing tool asks for **Create Parcels - Layout**: the site, parcel style, layers and label styles the new lot lines take (the same settings as [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command)). The **Create Parcel** button opens this window at any time.
 3. Follow the tool's prompts. A drawing tool starts again after each lot line, ready for the next.
 4. Type `X` (eXit) or press Esc to end; closing the toolbar ends the command too.

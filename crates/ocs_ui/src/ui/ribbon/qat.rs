@@ -1192,12 +1192,13 @@ impl Ribbon {
         if let Some(id) = open_id.strip_prefix(SPLIT_PREFIX) {
             let (id, _, items, default) = self.ribbon_dropdown(id)?;
             let current = self.qat_face_command(id, items, default);
-            let (panel, width) = super::dropdown_list(id, items, current, None, |cmd| {
-                Message::RibbonQat(QatMsg::Pick {
-                    item: id.to_string(),
-                    cmd,
-                })
-            });
+            let (panel, width) =
+                super::dropdown_list(id, items, &self.breaks_of(id), current, |cmd| {
+                    Message::RibbonQat(QatMsg::Pick {
+                        item: id.to_string(),
+                        cmd,
+                    })
+                });
             return Some(self.place_dropdown(open_id, panel, width, win.0));
         }
         match open_id {
@@ -1849,7 +1850,7 @@ mod tests {
         let mut ribbon = Ribbon::default();
         let preview = QatItem::Command("PREVIEW".into());
         assert!(!ribbon.item_runs(&preview));
-        assert!(ribbon.item_runs(&QatItem::Command("SHEETSET".into())));
+        assert!(ribbon.item_runs(&QatItem::Command("LINE".into())));
         assert!(ribbon.item_runs(&QatItem::Command("MEASURE_MENU".into())));
         assert!(ribbon.item_runs(&QatItem::Builtin(QatBuiltin::UserInterface)));
         assert!(matches!(

@@ -1,6 +1,7 @@
 ---
 summary: Opens the Keyboard shortcuts page of the Customize window, where you view, add, change and remove key bindings.
 related: ALIASEDIT, CUIEXPORT, CUIIMPORT, OPTIONS
+ribbon: Manage tab › Customization panel
 ---
 
 ## Usage

@@ -25,4 +25,4 @@ ribbon: View tab › Navigate panel
 ## Notes
 - You can type a scale factor (`2`, `0.5X`, `1/50XP`) straight at the first prompt.
 - `ZOOM` runs transparently inside another command when you type `'ZOOM`.
-- The ribbon offers Zoom Extents, Zoom Window, Zoom In and Zoom Out.
+- The ribbon offers Zoom Extents as a button and the other options in a list below Pan and Orbit.

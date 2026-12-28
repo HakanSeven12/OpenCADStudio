@@ -116,6 +116,10 @@ pub(super) struct Built {
     pub slide_id: Option<&'static str>,
     /// The launcher: its command and its key tip anchor.
     pub launcher: Option<(&'static str, &'static str)>,
+    /// What the customization file keeps the key tips of the slide-out's
+    /// tools and of the launcher under.
+    pub slide_scope: &'static str,
+    pub launcher_code: &'static str,
 }
 
 impl Ribbon {
@@ -220,10 +224,16 @@ impl Ribbon {
             })
             .collect();
         let first = items.first().map_or("", |(command, _, _)| *command);
-        let icon = items.first().map_or(
-            IconKind::Svg(crate::ui::toolbars::button::placeholder_icon()),
-            |(_, _, icon)| *icon,
-        );
+        // A list whose face stays has a picture of its own when it names one.
+        let own = split
+            .image
+            .as_ref()
+            .filter(|_| !split.behavior.follows())
+            .and_then(crate::ui::cui::Image::picture)
+            .map(IconKind::Svg);
+        let icon = own
+            .or_else(|| items.first().map(|(_, _, icon)| *icon))
+            .unwrap_or_else(|| IconKind::Svg(crate::ui::toolbars::button::placeholder_icon()));
         // Without a text of its own a small face names the tool picked, as a
         // large one does (see [`FOLLOW_CHOSEN`]).
         let names_pick = split.behavior.names_pick() && split.style == ButtonStyle::SmallWithText;
@@ -237,6 +247,8 @@ impl Ribbon {
         if !split.behavior.follows() {
             self.no_follow.borrow_mut().insert(id);
         }
+        self.keep_breaks(id, &split.breaks);
+        self.list_ids.borrow_mut().insert(id, self.name(&split.id));
         match split.style {
             ButtonStyle::SmallWithoutText => RibbonItem::Dropdown {
                 id,
@@ -411,6 +423,8 @@ impl Ribbon {
                     self.name(&format!("ulaunch:{scope}/{}", def.alias)),
                 )
             }),
+            slide_scope: self.name(&def.slide_id),
+            launcher_code: self.name(&def.launcher_anchor),
             main,
             slide,
         }
@@ -492,7 +506,7 @@ impl Ribbon {
         let tall = depth == 0
             && parts.iter().any(|part| match part {
                 Part::Item { large, .. } => *large && !compact,
-                Part::Wide(_) => !compact,
+                Part::Wide(_) | Part::Control(ControlKind::SwitchWindows, _) => !compact,
                 Part::SubPanel(..) => true,
                 _ => false,
             });
@@ -508,8 +522,15 @@ impl Ribbon {
                     Part::Wide(tool) if !compact && depth == 0 => {
                         widgets::render_large_horizontal(tool, ctx)
                     }
-                    // In a sub-panel or a narrow panel: a row with its name.
+                    // In a sub-panel a row with its name, in a narrow panel
+                    // its icon.
                     Part::Wide(tool) => small_part(&RibbonItem::LabeledTool(tool.clone()), ctx),
+                    // The open drawings beside the large buttons are one
+                    // too, in a narrow panel an icon; in a sub-panel's row
+                    // they are a list.
+                    Part::Control(ControlKind::SwitchWindows, _) if depth == 0 => {
+                        self.switch_windows_button(compact)
+                    }
                     Part::Control(kind, width) => self.user_control(*kind, *width, ctx),
                     // Rows of one icon button each stack as the shipped panels
                     // stack them: all as wide as the widest.
@@ -521,7 +542,7 @@ impl Ribbon {
                                     item: RibbonItem::Tool(_) | RibbonItem::Dropdown { .. },
                                     ..
                                 }]
-                            )
+                            ) || compact && matches!(parts.as_slice(), [Part::Item { .. }])
                         }) =>
                     {
                         return super::stretch_column::StretchColumn::new(
@@ -590,16 +611,79 @@ impl Ribbon {
         *self.qat_lists.borrow_mut() = lists;
     }
 
-    /// A list in a row: the ribbon's own list, or for a list that reads the
-    /// drawing on its own (views, UCSs, workspaces, scales, history) a
-    /// button running its command.
+    /// List `kind` as the app filled it from the drawing, `width` px across.
+    fn app_list(&self, kind: ControlKind, width: f32) -> Element<'_, Message> {
+        let (list, open) = self.held_list(kind);
+        super::keytips::anchor_with(
+            || crate::ui::toolbars::controls::ribbon_app_list_id(kind),
+            crate::ui::toolbars::controls::list_control(
+                list,
+                open,
+                width,
+                false,
+                crate::ui::cui::ButtonSize::Small,
+            ),
+        )
+    }
+
+    /// The open drawings as a button that opens their list: a large one
+    /// with its name, or its icon while the panel is `compact`.
+    fn switch_windows_button(&self, compact: bool) -> Element<'_, Message> {
+        use crate::ui::toolbars::controls::{list_control, list_under, ribbon_app_list_id};
+        const KIND: ControlKind = ControlKind::SwitchWindows;
+        let (mut list, open) = self.held_list(KIND);
+        let icon = crate::ui::icons::builtin_icon("switch_windows")
+            .unwrap_or_else(crate::ui::toolbars::button::placeholder_icon);
+        let button = if compact {
+            list.icon = Some(icon);
+            list_control(list, open, SMALL_W, true, crate::ui::cui::ButtonSize::Small)
+        } else {
+            let head = widgets::render_large_menu(
+                &crate::ui::window::cui_editor::control_name(KIND),
+                IconKind::Svg(icon),
+                open,
+                Message::Toolbars(crate::ui::toolbars::Msg::ListToggle(list.id.clone())),
+            );
+            list_under(head, list, open, CONTROL_W)
+        };
+        super::keytips::anchor_with(|| ribbon_app_list_id(KIND), button)
+    }
+
+    /// List `kind` as the app filled it from the drawing (`set_qat_lists`)
+    /// and whether it is open; with none (a preview in Customize), a closed
+    /// one.
+    fn held_list(&self, kind: ControlKind) -> (crate::ui::toolbars::controls::ListControl, bool) {
+        use crate::ui::toolbars::controls::{ribbon_app_list_id, ListControl};
+        let id = ribbon_app_list_id(kind);
+        let held = self
+            .qat_lists
+            .borrow()
+            .iter()
+            .find(|(list, _)| list.id == id)
+            .cloned();
+        held.unwrap_or_else(|| {
+            let name = crate::ui::window::cui_editor::control_name(kind);
+            let list = ListControl {
+                id,
+                shown: name.clone(),
+                tip: name,
+                enabled: true,
+                ..ListControl::default()
+            };
+            (list, false)
+        })
+    }
+
+    /// A list in a row: the ribbon's own list, one the app fills from the
+    /// drawing (views, UCSs, scales, open drawings), or for another
+    /// (workspaces, history) a button running its command.
     fn user_control<'a>(
         &'a self,
         kind: ControlKind,
         width: crate::ui::cui::ribbon::ControlWidth,
         ctx: &RenderCtx<'_>,
     ) -> Element<'a, Message> {
-        use crate::ui::toolbars::controls::ribbon_list;
+        use crate::ui::toolbars::controls::{ribbon_app_list, ribbon_list};
         // The text editor's lists, the xref fading row and the text layer
         // list are drawn by the widgets that draw them on the shipped tabs.
         let special = match kind {
@@ -672,6 +756,7 @@ impl Ribbon {
                     ),
                 }
             }
+            None if ribbon_app_list(kind).is_some() => self.app_list(kind, width.clamp(CONTROL_W)),
             None => {
                 let tool = Tool {
                     title: crate::ui::window::cui_editor::control_name(kind),
@@ -1071,7 +1156,15 @@ fn slide_holds(built: &Built, open: &str) -> bool {
 /// out at its natural width, as the shipped panels' columns of small
 /// buttons lay theirs.
 fn small_part<'a>(item: &RibbonItem, ctx: &RenderCtx<'_>) -> Element<'a, Message> {
-    widgets::render_natural_item(item, ctx.active_tool, ctx.open_dd, ctx.last_cmd, ctx.state)
+    // A narrow panel drops the names before it folds into a button.
+    let short = ctx.compact.then(|| widgets::without_name(item));
+    widgets::render_natural_item(
+        short.as_ref().unwrap_or(item),
+        ctx.active_tool,
+        ctx.open_dd,
+        ctx.last_cmd,
+        ctx.state,
+    )
 }
 
 /// A panel standing by itself: framed in the page's colour, with a shadow
@@ -1108,13 +1201,9 @@ fn separator<'a>(height: f32) -> Element<'a, Message> {
 /// The command a control that is no ribbon list runs.
 fn control_command(kind: ControlKind) -> &'static str {
     match kind {
-        ControlKind::NamedView => "VIEW",
-        ControlKind::Ucs => "UCSMAN",
         ControlKind::Workspace => "WSCURRENT",
-        ControlKind::ViewportScale => "-VPORTS",
         ControlKind::UndoList => "UNDO",
         ControlKind::RedoList => "REDO",
-        ControlKind::VisualStyle => "VISUALSTYLES",
         ControlKind::PlotStyle => "PLOTSTYLE",
         ControlKind::VisibilityState => "BVSTATE",
         _ => "PROPERTIES",

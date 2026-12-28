@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::names::{
-    cli_command, control_from_name, is_shortcut_menu_alias, toggle_command, KeyCombo,
+    cli_command, control_from_name, is_shortcut_menu_alias, toggle_command, KeyCombo, LIST_BUTTONS,
+    OPTION_LISTS,
 };
 use super::{attr, child_text, yes, CuiError, Node, Reader};
 use crate::ui::cui::command::CommandDef;
@@ -379,13 +380,15 @@ impl<'a, 'input> Reader<'a, 'input> {
         };
         for child in elements(node) {
             let item = match child.tag_name().name() {
-                "RibbonCommandButton" | "RibbonToggleButton" => match ribbon_tool(child) {
-                    Some(tool) => PanelItem::Button {
-                        tool,
-                        style: style_attr(child),
-                    },
-                    None => PanelItem::Kept(self.raw(child)),
-                },
+                "RibbonCommandButton" | "RibbonToggleButton" | "RibbonButton" => {
+                    match ribbon_tool(child) {
+                        Some(tool) => PanelItem::Button {
+                            tool,
+                            style: style_attr(child),
+                        },
+                        None => PanelItem::Kept(self.raw(child)),
+                    }
+                }
                 "RibbonSplitButton" => {
                     // One OCS does not know is no reason to refuse the file.
                     let behavior =
@@ -411,6 +414,10 @@ impl<'a, 'input> Reader<'a, 'input> {
                     }
                     PanelItem::Split(split)
                 }
+                "RibbonDataBoundDropDown" => match option_list(child) {
+                    Some(split) => PanelItem::Split(split),
+                    None => PanelItem::Kept(self.raw(child)),
+                },
                 "RibbonSeparator"
                     if attr(child, "SeparatorStyle")
                         .trim()
@@ -430,7 +437,10 @@ impl<'a, 'input> Reader<'a, 'input> {
                                 max: attr(child, "MaxWidth").trim().parse().ok(),
                             },
                         },
-                        None => PanelItem::Kept(self.raw(child)),
+                        None => match list_button(child) {
+                            Some((tool, style)) => PanelItem::Button { tool, style },
+                            None => PanelItem::Kept(self.raw(child)),
+                        },
                     }
                 }
                 "RibbonRowPanel" => {
@@ -555,6 +565,7 @@ impl<'a, 'input> Reader<'a, 'input> {
                 }
                 "WSRibbonRoot" => {
                     workspace.known_tabs = known(child);
+                    workspace.follows_tabs = yes(attr(child, "OcsFollow"));
                     let tabs = workspace.ribbon_tabs.get_or_insert_with(Vec::new);
                     for tab in child
                         .children()
@@ -945,6 +956,42 @@ fn place(node: Node<'_, '_>, label: &str) -> Option<Tool> {
     })
 }
 
+/// The button that stands for a list OCS has a window for instead.
+fn list_button(node: Node<'_, '_>) -> Option<(Tool, ButtonStyle)> {
+    let id = attr(node, "Id").trim();
+    let (_, command, style) = LIST_BUTTONS
+        .iter()
+        .find(|(name, _, _)| name.eq_ignore_ascii_case(id))?;
+    Some((
+        Tool {
+            cmd: command.to_string(),
+            keytip: attr(node, "KeyTip").to_string(),
+            ..Tool::default()
+        },
+        *style,
+    ))
+}
+
+/// The split button that stands for a list of a drawing setting's choices.
+fn option_list(node: Node<'_, '_>) -> Option<SplitDef> {
+    let name = attr(node, "Id").trim();
+    let (_, id, commands) = OPTION_LISTS
+        .iter()
+        .find(|(known, _, _)| known.eq_ignore_ascii_case(name))?;
+    let tools = commands.iter().map(|command| Tool {
+        cmd: command.to_string(),
+        ..Tool::default()
+    });
+    Some(SplitDef {
+        id: id.to_string(),
+        tools: tools.collect(),
+        style: style_attr(node),
+        behavior: SplitBehavior::Follow,
+        keytip: attr(node, "KeyTip").to_string(),
+        ..SplitDef::default()
+    })
+}
+
 /// A ribbon button's command and its own text.
 fn ribbon_tool(node: Node<'_, '_>) -> Option<Tool> {
     let own = attr(node, "MenuMacroID").trim();
@@ -953,7 +1000,12 @@ fn ribbon_tool(node: Node<'_, '_>) -> Option<Tool> {
     } else {
         own
     };
-    let label = attr(node, "Text").to_string();
+    // Text that only says what kind of thing it is ("Ribbon Toggle Button -
+    // …") is no name: the command's own shows.
+    let label = Some(attr(node, "Text"))
+        .filter(|text| !own.is_empty() || !text.starts_with("Ribbon "))
+        .unwrap_or_default()
+        .to_string();
     Some(Tool {
         title: label.clone(),
         cmd: cmd.to_string(),

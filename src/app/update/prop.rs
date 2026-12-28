@@ -364,6 +364,11 @@ impl OpenCADStudio {
                                         entity, field, "toggle",
                                     );
                                 }
+                                crate::entities::multileader_text::settle_after(
+                                    &mut app.tabs[i].scene.session.document,
+                                    handle,
+                                    field,
+                                );
                             }
                         }
                         if field.starts_with("tbl_") {

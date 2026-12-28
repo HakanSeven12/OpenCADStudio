@@ -19,7 +19,7 @@ At the first prompt:
 | **pre enter Text** (`T`) | Type the text first, then place the leader. |
 | **leader Landing first** (`L`) | Pick the landing location first, then the arrowhead. |
 | **leader arrowHead first** (`H`) | Pick the arrowhead first, then the landing. |
-| **Content first** (`C`) | Pick two corners of the text box first, then the arrowhead. |
+| **Content first** (`C`) | Pick two corners of the text box first, then the arrowhead. With a block, pick its insertion point first. |
 | **select Mtext** (`M`) | In content-first order: use an existing multiline text object as the content. |
 | **Options** (`O`) | Opens the options below. Pressing Enter at the first prompt does the same. |
 

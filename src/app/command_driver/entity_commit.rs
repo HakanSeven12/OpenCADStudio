@@ -1255,7 +1255,7 @@ impl OpenCADStudio {
     pub(super) fn handle_update_entity_and_finish(
         &mut self,
         handle: Handle,
-        entity: document::EntityType,
+        mut entity: document::EntityType,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
         if self.reject_locked_edit(i, handle) {
@@ -1279,6 +1279,14 @@ impl OpenCADStudio {
             .collect();
         for app in &apps {
             self.tabs[i].scene.session.ensure_app_id(app);
+        }
+        let document = &self.tabs[i].scene.session.document;
+        if let (
+            Some(document::EntityType::MultiLeader(was)),
+            document::EntityType::MultiLeader(label),
+        ) = (document.get_entity(handle), &mut entity)
+        {
+            crate::entities::multileader_text::follow_leaders(was, label, document);
         }
         if let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
             *current = entity;

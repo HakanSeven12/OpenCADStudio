@@ -153,10 +153,9 @@ impl OpenCADStudio {
                     }
                     let of_leaders = matches!(se, document::EntityType::MultiLeader(_));
                     if of_leaders && match_opts.has(MatchOpts::MLEADER) {
-                        crate::entities::multileader_text::settle_in(
-                            &mut app.tabs[i].scene.session.document,
-                            handle,
-                        );
+                        let document = &mut app.tabs[i].scene.session.document;
+                        crate::entities::multileader_text::settle_in(document, handle);
+                        crate::entities::multileader_block::settle_at_each_scale(document, handle);
                     }
                     // The justification moves the anchor points with it, so
                     // it is measured against the document after the kernel.

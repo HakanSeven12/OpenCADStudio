@@ -2556,6 +2556,7 @@ impl Scene {
         let settles = matches!(self.session.document.get_entity(handle),
             Some(EntityType::MultiLeader(leader))
                 if crate::entities::multileader::grip_moves_the_text(leader, grip_id));
+        let came = crate::entities::multileader_block::approach(&self.session.document, handle);
         // An underlay's page-corner grip scales it by its page frame.
         let underlay_page = (grip_id >= crate::entities::underlay::CORNER_GRIP_BASE)
             .then(|| match self.session.document.get_entity(handle) {
@@ -2586,6 +2587,7 @@ impl Scene {
         if settles {
             crate::entities::multileader_text::settle_in(&mut self.session.document, handle);
         }
+        crate::entities::multileader_block::meet_from(&mut self.session.document, handle, came);
         // A table's grips stop at its text.
         if let Some(before) = table_before {
             if let Some(EntityType::Table(dragged)) = self.session.document.get_entity(handle) {

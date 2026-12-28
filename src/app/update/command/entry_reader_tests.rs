@@ -445,6 +445,10 @@ fn line_with_hot_grip(grip_id: usize, cursor: DVec3) -> (OpenCADStudio, document
     let grip = [DVec3::ZERO, DVec3::new(93.0, 0.0, 0.0), DVec3::new(46.5, 0.0, 0.0)][grip_id];
     app.tabs[i].active_grip = Some(GripEdit::single(handle, grip_id, false, grip));
     app.tabs[i].last_cursor_world = cursor;
+    // A view at half a unit to the pixel: a cursor 3 units off is a drift.
+    let scene = &app.tabs[i].scene;
+    let height = scene.view_state.camera.borrow().ortho_size() * 4.0;
+    scene.selection.borrow_mut().view.vp_size = (height, height);
     // A session always has a pointer position; the commit reads it.
     app.tabs[i].scene.selection.borrow_mut().input.last_move_pos =
         Some(iced::Point::new(400.0, 300.0));

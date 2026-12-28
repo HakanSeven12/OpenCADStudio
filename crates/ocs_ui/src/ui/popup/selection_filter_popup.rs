@@ -3,6 +3,7 @@
 //! type from interactive selection. Above the types are the parts of objects
 //! a Ctrl+click picks (SELECTIONMODES). Opened from the FILTER status pill.
 
+use crate::ui::popup::snap_popup::header_btn;
 use rustc_hash::FxHashSet as HashSet;
 
 use crate::t;
@@ -116,8 +117,3 @@ fn empty_row() -> Element<'static, Message> {
     .into()
 }
 
-fn header_btn(label: &str, msg: Message, enabled: bool) -> Element<'_, Message> {
-    let b = button(text(t!(label)).size(10));
-    let b = if enabled { b.on_press(msg) } else { b };
-    b.style(button::secondary).padding([3, 8]).into()
-}

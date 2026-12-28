@@ -11,14 +11,14 @@ use ocs_plugin_api::host::codec::entities::{
 use ocs_plugin_api::host::codec::types::Vector3;
 use ocs_plugin_api::host::{Document as CadDocument, EntityType, Handle};
 
-fn point(elist: &[(i16, DxfValue)], code: i16) -> Option<Vector3> {
+pub(super) fn point(elist: &[(i16, DxfValue)], code: i16) -> Option<Vector3> {
     elist.iter().find_map(|(c, v)| match v {
         DxfValue::Point(p) if *c == code => Some(Vector3::new(p[0], p[1], p[2])),
         _ => None,
     })
 }
 
-fn points(elist: &[(i16, DxfValue)], code: i16) -> Vec<Vector3> {
+pub(super) fn points(elist: &[(i16, DxfValue)], code: i16) -> Vec<Vector3> {
     elist
         .iter()
         .filter_map(|(c, v)| match v {
@@ -28,7 +28,7 @@ fn points(elist: &[(i16, DxfValue)], code: i16) -> Vec<Vector3> {
         .collect()
 }
 
-fn real(elist: &[(i16, DxfValue)], code: i16) -> Option<f64> {
+pub(super) fn real(elist: &[(i16, DxfValue)], code: i16) -> Option<f64> {
     elist
         .iter()
         .find(|(c, _)| *c == code)

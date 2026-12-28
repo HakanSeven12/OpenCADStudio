@@ -222,7 +222,7 @@ fn hatch_moves_whole(hatch: &Hatch, a: &BlockStretchAction) -> bool {
     }
     let points = hatch_control_points(hatch);
     let polygon = outline(&a.points, points.first().map_or(0.0, |p| p.z));
-    points.iter().all(|p| frame_inside(*p, &polygon))
+    points.iter().all(|p| outline_holds(&polygon, *p))
 }
 
 /// A native Hatch binding numbers the corners in boundary order across
@@ -656,31 +656,7 @@ pub fn validate_polar(
 
 /// Whether the action's stretch frame holds `p`.
 pub(super) fn frame_holds(action: &BlockStretchAction, p: DVec3) -> bool {
-    frame_inside(p, &outline(&action.points, p.z))
-}
-
-fn frame_inside(p: DVec3, polygon: &[Vector3]) -> bool {
-    let mut crossing = false;
-    for (a, b) in polygon
-        .iter()
-        .zip(polygon.iter().cycle().skip(1))
-        .take(polygon.len())
-    {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let cross = (p.x - a.x) * dy - (p.y - a.y) * dx;
-        if cross.abs() < 1e-8
-            && p.x >= a.x.min(b.x) - 1e-8
-            && p.x <= a.x.max(b.x) + 1e-8
-            && p.y >= a.y.min(b.y) - 1e-8
-            && p.y <= a.y.max(b.y) + 1e-8
-        {
-            return true;
-        }
-        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-            crossing = !crossing;
-        }
-    }
-    crossing
+    outline_holds(&outline(&action.points, p.z), p)
 }
 
 fn move_points(points: &mut [&mut Vector3], indexes: &[i32], delta: DVec3) {
@@ -724,7 +700,7 @@ pub fn apply(
             let indexes: Vec<i32> = points
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| frame_inside(**p, &polygon))
+                .filter(|(_, p)| outline_holds(&polygon, **p))
                 .map(|(i, _)| i as i32)
                 .collect();
             if indexes.is_empty() || indexes.len() == points.len() {

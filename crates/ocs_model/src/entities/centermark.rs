@@ -1,3 +1,4 @@
+pub use crate::entities::centerline::ocs_point;
 use document::{EntityType, Handle};
 use document::entities::{CenterMarkAssociation, CenterMarkSource, CenterMarkSourceKind};
 use document::types::Vector3;
@@ -10,12 +11,6 @@ pub fn vector(point: DVec3) -> Vector3 {
 
 pub fn dvec(point: Vector3) -> DVec3 {
     DVec3::new(point.x, point.y, point.z)
-}
-
-pub fn ocs_point(point: (f64, f64, f64), normal: Vector3) -> DVec3 {
-    let point =
-        crate::entities::transform::ocs_point_to_wcs(point, (normal.x, normal.y, normal.z));
-    DVec3::new(point.0, point.1, point.2)
 }
 
 pub fn axes(normal: Vector3) -> (DVec3, DVec3) {

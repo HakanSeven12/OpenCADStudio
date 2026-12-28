@@ -686,18 +686,7 @@ impl Grippable for PolyfaceMesh {
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
         if let Some(v) = self.vertices.get_mut(grip_id) {
-            match apply {
-                GripApply::Translate(d) => {
-                    v.location.x += d.x;
-                    v.location.y += d.y;
-                    v.location.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    v.location.x = p.x;
-                    v.location.y = p.y;
-                    v.location.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(&mut v.location, &apply);
         }
     }
 }
@@ -1500,18 +1489,7 @@ impl Grippable for Mesh {
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
         if let Some(v) = self.vertices.get_mut(grip_id) {
-            match apply {
-                GripApply::Translate(d) => {
-                    v.x += d.x;
-                    v.y += d.y;
-                    v.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    v.x = p.x;
-                    v.y = p.y;
-                    v.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(v, &apply);
         }
     }
 }

@@ -432,7 +432,7 @@ pub fn find(name: &str) -> Option<&'static HeaderVar> {
 }
 
 /// A boolean given as 0/1, ON/OFF or TRUE/FALSE.
-fn parse_bool(s: &str) -> Option<bool> {
+pub fn parse_bool(s: &str) -> Option<bool> {
     match s.to_uppercase().as_str() {
         "1" | "ON" | "TRUE" => Some(true),
         "0" | "OFF" | "FALSE" => Some(false),

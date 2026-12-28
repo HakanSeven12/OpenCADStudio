@@ -1,3 +1,6 @@
+use crate::modules::model::primitive_cmd::{
+    history_transform, push_ellipse_world as push_ellipse, three_point_frame,
+};
 use document::entities::Solid3D;
 use document::objects::SolidHistoryOperation;
 use document::EntityType;
@@ -149,24 +152,6 @@ impl CylinderCommand {
         true
     }
 
-    fn three_point_frame(a: DVec3, b: DVec3, c: DVec3) -> Option<(WorkingPlane, f64)> {
-        let normal = (b - a).cross(c - a).try_normalize()?;
-        let first_axis = (b - a).try_normalize()?;
-        let second_axis = normal.cross(first_axis).try_normalize()?;
-        let plane = WorkingPlane::new(a, first_axis, second_axis);
-        let local_b = plane.to_local(b);
-        let local_c = plane.to_local(c);
-        let circle = ocs_geom::geom2d::arc_through_points(
-            [0.0, 0.0],
-            [local_b.x, local_b.y],
-            [local_c.x, local_c.y],
-        )?;
-        let center = plane.to_world(DVec3::new(circle.centre[0], circle.centre[1], 0.0));
-        let x = (a - center).try_normalize()?;
-        let y = normal.cross(x).try_normalize()?;
-        Some((WorkingPlane::new(center, x, y), circle.radius))
-    }
-
     fn axis_frame(&self, axis: DVec3) -> Option<(WorkingPlane, f64)> {
         let current = self.frame?;
         let height = axis.length();
@@ -181,16 +166,6 @@ impl CylinderCommand {
         let x = x.try_normalize()?;
         let y = z.cross(x).try_normalize()?;
         Some((WorkingPlane::new(current.origin, x, y), height))
-    }
-
-    fn history_transform(frame: WorkingPlane) -> [f64; 16] {
-        glam::DMat4::from_cols(
-            frame.x.extend(0.0),
-            frame.y.extend(0.0),
-            frame.z.extend(0.0),
-            frame.origin.extend(1.0),
-        )
-        .to_cols_array()
     }
 
     fn build(&self, axis: DVec3) -> Option<(ocs_solid::model::Brep, SolidHistoryOperation, f64)> {
@@ -211,7 +186,7 @@ impl CylinderCommand {
         Some((
             placed,
             crate::scene::model::solid_history::elliptical_cylinder_op(
-                Self::history_transform(frame),
+                history_transform(frame),
                 self.major_radius,
                 self.minor_radius,
                 height,
@@ -428,7 +403,7 @@ impl CylinderCommand {
                 Some(self.base_preview(self.frame_at(center), radius, radius))
             }
             Step::ThreePointThird(first, second) => {
-                let (frame, radius) = Self::three_point_frame(first, second, point)?;
+                let (frame, radius) = three_point_frame(first, second, point)?;
                 Some(self.base_preview(frame, radius, radius))
             }
             Step::EllipseThird(first, second) => {
@@ -601,7 +576,7 @@ impl CadCommand for CylinderCommand {
                 CmdResult::NeedPoint
             }
             Step::ThreePointThird(first, second) => {
-                if let Some((frame, radius)) = Self::three_point_frame(first, second, point) {
+                if let Some((frame, radius)) = three_point_frame(first, second, point) {
                     self.set_base(frame, radius, radius);
                 }
                 CmdResult::NeedPoint
@@ -867,23 +842,6 @@ fn push_break(points: &mut Vec<[f32; 3]>) {
 fn push_segment(points: &mut Vec<[f32; 3]>, first: DVec3, second: DVec3) {
     push_break(points);
     points.extend([first.as_vec3().to_array(), second.as_vec3().to_array()]);
-}
-
-fn push_ellipse(
-    points: &mut Vec<[f32; 3]>,
-    center: DVec3,
-    x_axis: DVec3,
-    y_axis: DVec3,
-    x_radius: f64,
-    y_radius: f64,
-) {
-    push_break(points);
-    const SEGMENTS: usize = 64;
-    for index in 0..=SEGMENTS {
-        let angle = index as f64 / SEGMENTS as f64 * std::f64::consts::TAU;
-        let point = center + x_axis * (x_radius * angle.cos()) + y_axis * (y_radius * angle.sin());
-        points.push(point.as_vec3().to_array());
-    }
 }
 
 fn wire(name: &str, points: Vec<[f32; 3]>) -> WireModel {

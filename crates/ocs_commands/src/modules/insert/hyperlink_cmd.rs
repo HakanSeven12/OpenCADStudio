@@ -1,16 +1,9 @@
 // HYPERLINK object selection, -HYPERLINK and HYPERLINKOPTIONS.
 
+use crate::modules::annotate::text_edit::hex;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use document::Handle;
 use glam::DVec3;
-
-fn hex(handles: &[Handle]) -> String {
-    handles
-        .iter()
-        .map(|h| format!("{:X}", h.value()))
-        .collect::<Vec<_>>()
-        .join(",")
-}
 
 fn keyword(text: &str) -> String {
     text.trim()

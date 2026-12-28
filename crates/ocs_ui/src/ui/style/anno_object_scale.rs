@@ -6,6 +6,7 @@
 //! takes the selected scale off the objects. Nothing changes the drawing until
 //! OK, which applies the edits as one undo step; Cancel drops them.
 
+use ocs_commands::modules::annotate::text_edit::fmt_number as number;
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::style_manager::{hdivider, muted_text_style, tb_button, tb_button_maybe};
@@ -413,16 +414,6 @@ pub fn units_line(paper: f64, drawing: f64) -> String {
 
 fn ratio_label(paper: f64, drawing: f64) -> String {
     format!("{}:{}", number(paper), number(drawing))
-}
-
-fn number(value: f64) -> String {
-    let text = format!("{value:.6}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() || text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
 }
 
 /// The object's annotation scales list: the messages it sends the application.

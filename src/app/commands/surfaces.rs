@@ -2,6 +2,7 @@
 //! (Select Grading Group, then Create Surface) and Create Surface from
 //! Corridor (Create Corridor Surfaces).
 
+pub(super) use ocs_model::entities::civil::civil_data as arch_entity;
 use document::classes::aec::civil as c3d;
 use document::objects::ObjectType;
 use document::Handle;
@@ -120,16 +121,6 @@ fn new_layer_columns() -> [String; 5] {
 
 /// The classes of surface entities.
 const SURFACE_CLASSES: [&str; 4] = ["AECC_TIN_SURFACE", "AECC_GRID_SURFACE", "AECC_TIN_VOLUME_SURFACE", "AECC_GRID_VOLUME_SURFACE"];
-
-pub(super) fn arch_entity(e: &document::EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        document::EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 
 pub(super) fn arch(o: &ObjectType) -> Option<&document::classes::ToolsetObject> {
     match o {

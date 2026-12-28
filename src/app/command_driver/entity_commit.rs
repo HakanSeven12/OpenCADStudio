@@ -417,7 +417,7 @@ impl OpenCADStudio {
         let mut committed = None;
         let pending =
             if association_mode == 0 {
-                let layer = self.new_dimension_layer(i);
+                let layer = self.new_variable_layer(i, "DIMLAYER");
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }
@@ -565,7 +565,7 @@ impl OpenCADStudio {
         let pending = if association_mode == 0 {
             let mut pieces = Vec::new();
             for (mut entity, _) in dimensions {
-                let layer = self.new_dimension_layer(i);
+                let layer = self.new_variable_layer(i, "DIMLAYER");
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }

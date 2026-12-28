@@ -260,6 +260,24 @@ pub enum GripApply {
     Translate(DVec3),
 }
 
+/// The hover menu of a vertex grip.
+pub fn vertex_grip_menu() -> Vec<GripMenuItem> {
+    vec![
+        GripMenuItem {
+            label: "Stretch",
+            action: GripMenuAction::Stretch,
+        },
+        GripMenuItem {
+            label: "Add Vertex",
+            action: GripMenuAction::AddVertex,
+        },
+        GripMenuItem {
+            label: "Remove Vertex",
+            action: GripMenuAction::RemoveVertex,
+        },
+    ]
+}
+
 /// One entry in the hover-popup menu that opens when the cursor dwells
 /// on a grip. The `label` is the user-visible string; `action` is the
 /// operation the entity will perform when the item is committed.

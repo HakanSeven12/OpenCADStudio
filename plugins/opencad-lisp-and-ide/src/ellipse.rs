@@ -8,22 +8,12 @@
 //! parameter below the start one gets a turn added; a sweep of more than a turn
 //! becomes a full ellipse.
 
+use super::dxf_entities::{point, real};
 use super::dxf_to_f64;
 use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::Ellipse;
 use ocs_plugin_api::host::codec::types::Vector3;
 use std::f64::consts::TAU;
-
-fn point(elist: &[(i16, DxfValue)], code: i16) -> Option<Vector3> {
-    elist.iter().find_map(|(c, v)| match v {
-        DxfValue::Point(p) if *c == code => Some(Vector3::new(p[0], p[1], p[2])),
-        _ => None,
-    })
-}
-
-fn real(elist: &[(i16, DxfValue)], code: i16) -> Option<f64> {
-    elist.iter().find(|(c, _)| *c == code).and_then(|(_, v)| dxf_to_f64(v))
-}
 
 fn has_marker(elist: &[(i16, DxfValue)], name: &str) -> bool {
     elist

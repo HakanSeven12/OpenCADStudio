@@ -7,6 +7,8 @@
 //! becomes current), Cancel takes them back. Everything done in the window
 //! is one undo step when it closes.
 
+use crate::ui::style::mlstyle::aci_color;
+pub use ocs_commands::modules::annotate::text_edit::fmt_number as trim_number;
 use crate::ui::message::Message;
 use crate::tr;
 use crate::ui::style::common::muted_style;
@@ -21,7 +23,7 @@ use iced::widget::{
     text_input, Space,
 };
 use iced::{
-    mouse, Background, Border, Color, Element, Fill, Length, Point, Rectangle, Size, Theme,
+    mouse, Background, Border, Element, Fill, Length, Point, Rectangle, Size, Theme,
 };
 use std::fmt;
 use crate::ui::messages::ColorWindowMsg;
@@ -2289,24 +2291,6 @@ fn preview_well<'a>(v: &View<'a>, height: Length) -> Element<'a, Message> {
         .height(height)
         .style(preview_style)
         .into()
-}
-
-fn aci_color(value: &str, fallback: Color) -> Color {
-    crate::ui::color_select::aci_string_to_color(value)
-        .rgb()
-        .map(|(r, g, b)| Color::from_rgb8(r, g, b))
-        .unwrap_or(fallback)
-}
-
-/// A number as the dialog shows it: no trailing zeros.
-pub fn trim_number(value: f64) -> String {
-    let text = format!("{value:.6}");
-    let text = text.trim_end_matches('0').trim_end_matches('.');
-    if text.is_empty() || text == "-0" {
-        "0".to_string()
-    } else {
-        text.to_string()
-    }
 }
 
 struct LeaderPreview {

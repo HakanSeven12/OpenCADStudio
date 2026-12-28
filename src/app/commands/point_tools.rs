@@ -2,6 +2,7 @@
 //! Group Properties window), Create COGO Points from Corridor, Create Blocks
 //! from COGO Points, Convert CAD Points and Replace Legacy Point Blocks.
 
+use ocs_model::entities::civil::civil_data as arch_entity;
 use std::collections::HashMap;
 
 use document::classes::aec::civil as c3d;
@@ -812,16 +813,6 @@ impl OpenCADStudio {
 /// drawing's settings, else the current layer (as CREATEPOINTMANUAL).
 pub(super) fn point_layer(doc: &document::Document, current: String) -> String {
     c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some()).unwrap_or(current)
-}
-
-fn arch_entity(e: &document::EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        document::EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
 }
 
 /// The COGO point entity with number `n`.

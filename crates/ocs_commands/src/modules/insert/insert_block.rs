@@ -409,15 +409,6 @@ impl InsertBlockCommand {
         crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar).ok()
     }
 
-    fn yes_no(text: &str, default: bool) -> Option<bool> {
-        match text.trim().to_ascii_uppercase().as_str() {
-            "" => Some(default),
-            "Y" | "YES" => Some(true),
-            "N" | "NO" => Some(false),
-            _ => None,
-        }
-    }
-
     /// `-INSERT ?`: the reference's listing.
     fn listing(&self, pattern: &str) -> String {
         let pattern = if pattern.trim().is_empty() {
@@ -1144,7 +1135,7 @@ impl InsertBlockCommand {
 
     fn answer(&mut self, ask: Ask, text: Option<&str>) -> CmdResult {
         let default = !matches!(ask, Ask::RepeatScale | Ask::RepeatRotate);
-        let Some(yes) = Self::yes_no(text.unwrap_or(""), default) else {
+        let Some(yes) = super::block_cmdline::yes_no(text.unwrap_or(""), default) else {
             return CmdResult::ReportError("Invalid option keyword.".to_string());
         };
         self.step = match ask {

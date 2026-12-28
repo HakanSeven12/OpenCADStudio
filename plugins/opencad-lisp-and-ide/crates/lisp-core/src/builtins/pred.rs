@@ -1,3 +1,4 @@
+use super::math::to_float as to_num;
 use crate::ast::{Symbol, Value};
 use crate::env::Env;
 use crate::error::LispError;
@@ -240,14 +241,6 @@ pub fn register(env: &mut Env) {
             Ok(Value::Sym(Symbol::new(args[0].type_name())))
         }
     });
-}
-
-fn to_num(val: &Value) -> Result<f64, LispError> {
-    match val {
-        Value::Int(n) => Ok(*n as f64),
-        Value::Real(r) => Ok(*r),
-        other => Err(LispError::TypeError { expected: "number", actual: other.to_string() }),
-    }
 }
 
 fn equal_with_fuzz(a: &Value, b: &Value, fuzz: f64) -> bool {

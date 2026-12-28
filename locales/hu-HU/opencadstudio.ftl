@@ -9330,9 +9330,6 @@ layer-walk =
     .locked-tip = Zárolva
     .pin-hold-tip = Bejárás közben látható marad
     .pin-held-tip = Rögzítve - kattintson a feloldáshoz
-dim-layer =
-    .prompt = Adja meg a DIMLAYER új értékét, vagy . = aktuális fólia <"{ $current }">:
-    .use-current = use current
 dim-cmd =
     .main = DIM  Jelöljön ki objektumokat, vagy adja meg az első méretsegédvonal kezdőpontját, vagy [Angular/Baseline/Continue/Ordinate/aliGn/Distribute/Layer/Undo]:
     .diameter-location = DIM  Adja meg az átmérőméret helyét vagy [Radius/Jogged/Angular/Mtext/Text/text aNgle/Undo]:
@@ -9398,9 +9395,6 @@ dim-prompts =
     .select-disassociate = Jelölje ki azokat a méreteket, amelyek társítását megszünteti ...
     .select-or-disassociated = Jelöljön ki objektumokat vagy [Disassociated]:
     .disassociated = __ocs_fmt_0__ társítása megszüntetve.
-mleader-layer =
-    .prompt = Adja meg az MLEADERLAYER új értékét, vagy . = aktuális fólia <"{ $current }">:
-    .use-current = use current
 mleader-cmd =
     .layer = Adja meg a többszörös mutatóvonalak fóliájának nevét, jelöljön ki egy objektumot, vagy . = aktuális fólia [?/eXit] <"{ $current }">:
     .use-current = Use Current

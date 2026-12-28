@@ -1,3 +1,4 @@
+use crate::entities::underlay::yes_no as yes_no_row;
 use crate::t;
 use crate::entities::point_cloud_adjust::{CloudAdjust, CloudGroup};
 use crate::entities::point_cloud_align::CloudAlign;
@@ -1468,17 +1469,6 @@ fn scale_row(label: &str, field: &'static str, value: f64) -> Property {
         label: label.into(),
         field,
         value: PropValue::EditText(text.trim_end_matches('0').trim_end_matches('.').to_string()),
-    }
-}
-
-fn yes_no_row(label: &str, field: &'static str, flag: bool) -> Property {
-    Property {
-        label: label.into(),
-        field,
-        value: PropValue::Choice {
-            selected: if flag { t!("Yes") } else { t!("No") }.into_owned(),
-            options: vec![t!("Yes").into_owned(), t!("No").into_owned()],
-        },
     }
 }
 

@@ -1,3 +1,4 @@
+use crate::entities::lwpolyline::tapered_band_verts as tapered_band_verts_2d;
 use crate::t;
 use document::entities::{Polyline, Polyline2D, Polyline3D};
 use document::types::Vector3;
@@ -64,37 +65,12 @@ impl Grippable for Polyline {
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
         if let Some(v) = self.vertices.get_mut(grip_id) {
-            match apply {
-                GripApply::Translate(d) => {
-                    v.location.x += d.x;
-                    v.location.y += d.y;
-                    v.location.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    v.location.x = p.x;
-                    v.location.y = p.y;
-                    v.location.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(&mut v.location, &apply);
         }
     }
 
     fn grip_menu(&self, _grip_id: usize) -> Vec<crate::entities::object::GripMenuItem> {
-        use crate::entities::object::{GripMenuAction, GripMenuItem};
-        vec![
-            GripMenuItem {
-                label: "Stretch",
-                action: GripMenuAction::Stretch,
-            },
-            GripMenuItem {
-                label: "Add Vertex",
-                action: GripMenuAction::AddVertex,
-            },
-            GripMenuItem {
-                label: "Remove Vertex",
-                action: GripMenuAction::RemoveVertex,
-            },
-        ]
+        crate::entities::object::vertex_grip_menu()
     }
 
     fn apply_grip_menu(
@@ -565,20 +541,6 @@ fn band_verts_2d(pl: &document::entities::Polyline2D) -> Vec<([f64; 2], f64, f64
         .collect()
 }
 
-fn tapered_band_verts_2d(
-    band: &[([f64; 2], f64, f64, f64)],
-) -> Option<&[([f64; 2], f64, f64, f64)]> {
-    let w0 = band.first().map_or(0.0, |v| v.2);
-    let varies = band
-        .iter()
-        .any(|&(_, _, sw, ew)| (sw - w0).abs() > 1e-9 || (ew - w0).abs() > 1e-9);
-    if varies && w0.max(band.iter().map(|v| v.3).fold(0.0, f64::max)) > 1e-9 {
-        Some(band)
-    } else {
-        None
-    }
-}
-
 fn centerline_metadata_2d(
     verts: &[document::entities::Vertex2D],
     closed: bool,
@@ -698,21 +660,7 @@ impl Grippable for Polyline2D {
     }
 
     fn grip_menu(&self, _grip_id: usize) -> Vec<crate::entities::object::GripMenuItem> {
-        use crate::entities::object::{GripMenuAction, GripMenuItem};
-        vec![
-            GripMenuItem {
-                label: "Stretch",
-                action: GripMenuAction::Stretch,
-            },
-            GripMenuItem {
-                label: "Add Vertex",
-                action: GripMenuAction::AddVertex,
-            },
-            GripMenuItem {
-                label: "Remove Vertex",
-                action: GripMenuAction::RemoveVertex,
-            },
-        ]
+        crate::entities::object::vertex_grip_menu()
     }
 
     fn apply_grip_menu(
@@ -1324,18 +1272,7 @@ impl Grippable for Polyline3D {
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
         let raw_index = polyline3d_control_indices(self).get(grip_id).copied();
         if let Some(v) = raw_index.and_then(|index| self.vertices.get_mut(index)) {
-            match apply {
-                GripApply::Translate(d) => {
-                    v.position.x += d.x;
-                    v.position.y += d.y;
-                    v.position.z += d.z;
-                }
-                GripApply::Absolute(p) => {
-                    v.position.x = p.x;
-                    v.position.y = p.y;
-                    v.position.z = p.z;
-                }
-            }
+            crate::entities::dimension::apply_to_v3(&mut v.position, &apply);
             if self.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None {
                 let _ = rebuild_polyline3d_fit(self);
             }

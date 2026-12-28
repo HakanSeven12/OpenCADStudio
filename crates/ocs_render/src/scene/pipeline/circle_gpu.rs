@@ -476,7 +476,7 @@ pub fn extract_circle_instance(
     }
 }
 
-fn split_ds_xyz(x: f64, y: f64, z: f64) -> ([f32; 3], [f32; 3]) {
+pub(crate) fn split_ds_xyz(x: f64, y: f64, z: f64) -> ([f32; 3], [f32; 3]) {
     let hx = x as f32;
     let lx = (x - hx as f64) as f32;
     let hy = y as f32;

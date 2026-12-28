@@ -475,7 +475,7 @@ impl Alignment {
 }
 
 /// The centre of the circle through three points; none when they are in line.
-fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
+pub(crate) fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
     let (u, v) = (b - a, c - a);
     let d = 2.0 * u.perp_dot(v);
     (d.abs() > 1e-12).then(|| a + (u.perp() * v.length_squared() - v.perp() * u.length_squared()) / d)
@@ -538,19 +538,10 @@ pub fn profile_elevation(pvis: &[(f64, f64, f64)], station: f64) -> Option<f64> 
 /// The profiles of the alignment `handle`, and whether a profile view
 /// shows it.
 fn profiles_of(document: &document::Document, handle: u64) -> (Vec<Profile>, bool) {
-    fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-        match e {
-            EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Civil(a) => Some(a),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
     let mut profiles: Vec<(u64, Profile)> = Vec::new();
     let mut views = Vec::new();
     for e in document.entities() {
-        let Some(a) = arch(e) else { continue };
+        let Some(a) = crate::entities::civil::civil_data(e) else { continue };
         let handles = a.decode().handles;
         if !handles.contains(&handle) {
             continue;

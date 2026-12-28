@@ -208,7 +208,7 @@ fn sort_key(name: &str) -> Vec<(u8, char)> {
         .collect()
 }
 
-fn yes_no(text: &str, default: bool) -> Option<bool> {
+pub(super) fn yes_no(text: &str, default: bool) -> Option<bool> {
     match text.trim().to_ascii_uppercase().as_str() {
         "" => Some(default),
         "Y" | "YES" => Some(true),

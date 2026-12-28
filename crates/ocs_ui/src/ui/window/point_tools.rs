@@ -218,7 +218,7 @@ fn count_field<'a>(
     )
 }
 
-fn field<'a>(value: &'a str, enabled: bool, on: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
+pub(crate) fn field<'a>(value: &'a str, enabled: bool, on: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
     let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
     if enabled {
         input = input.on_input(on);
@@ -226,7 +226,7 @@ fn field<'a>(value: &'a str, enabled: bool, on: impl Fn(String) -> Message + 'a)
     input.into()
 }
 
-fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     row![small(label).style(muted_style).width(Length::Fixed(130.0)), content.into()].spacing(8).align_y(iced::Center).into()
 }
 

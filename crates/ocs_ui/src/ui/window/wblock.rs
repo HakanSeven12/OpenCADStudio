@@ -1,5 +1,6 @@
 //! Write Block (WBLOCK) dialog window — write a block, selected entities, or entire drawing to an external DWG/DXF file.
 
+use crate::ui::window::block_definition::{group, typed_point};
 use std::fmt;
 
 use document::Handle;
@@ -132,10 +133,7 @@ impl WblockState {
     }
 
     pub fn parse_base_point(&self) -> glam::DVec3 {
-        let x = crate::entities::common::parse_typed_length(&self.base_point_x).unwrap_or(0.0);
-        let y = crate::entities::common::parse_typed_length(&self.base_point_y).unwrap_or(0.0);
-        let z = crate::entities::common::parse_typed_length(&self.base_point_z).unwrap_or(0.0);
-        glam::DVec3::new(x, y, z)
+        typed_point(&self.base_point_x, &self.base_point_y, &self.base_point_z)
     }
 
     /// A point taken from the drawing lands in the fields printed at the
@@ -155,36 +153,6 @@ fn platform_path(text: &str) -> String {
     } else {
         text.replace('\\', "/")
     }
-}
-
-fn group<'a>(
-    title: impl Into<String>,
-    body: impl Into<Element<'a, Message>>,
-    height: impl Into<Length>,
-) -> Element<'a, Message> {
-    container(
-        column![
-            text(title.into())
-                .size(11)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(crate::ui::style::readable::muted_text(theme)),
-                }),
-            body.into(),
-        ]
-        .spacing(4),
-    )
-    .padding([5, 8])
-    .width(Fill)
-    .height(height)
-    .style(|theme: &Theme| container::Style {
-        border: Border {
-            width: 1.0,
-            radius: 4.0.into(),
-            color: theme.palette().background.strong.color,
-        },
-        ..Default::default()
-    })
-    .into()
 }
 
 pub fn view_window<'a>(

@@ -1,5 +1,6 @@
 //! Semantic block instance, attribute, definition-tag, and dynamic property extraction.
 
+use ocs_session::block_authoring::element_id as entity_element_id;
 use super::failure;
 use crate::app::control::text_ops::decode_dxf_escapes;
 use crate::app::OpenCADStudio;
@@ -14,19 +15,6 @@ use serde_json::{json, Map, Value};
 const ELEMENT_TAG: &str = "AcDbBlockRepETag";
 const REPRESENTATION_TAG: &str = "AcDbBlockRepBTag";
 const TRUE_NAME: &str = "AcDbDynamicBlockTrueName";
-
-fn entity_element_id(entity: &EntityType) -> Option<i32> {
-    entity
-        .common()
-        .extended_data
-        .get_record(ELEMENT_TAG)?
-        .values
-        .iter()
-        .find_map(|value| match value {
-            XDataValue::Integer32(id) => Some(*id),
-            _ => None,
-        })
-}
 
 fn resolve_visibility_state(
     doc: &Document,

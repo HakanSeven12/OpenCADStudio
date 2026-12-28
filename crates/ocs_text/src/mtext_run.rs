@@ -7,6 +7,7 @@
 //! one on its upright box, which leans as a whole where the run ends. (Every
 //! rule here was measured, in both kinds of fonts.)
 
+use crate::single_line::joined;
 use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
@@ -645,15 +646,6 @@ const NO_INK: [f32; 4] = [
     f32::NEG_INFINITY,
     f32::NEG_INFINITY,
 ];
-
-fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
-}
 
 /// How the two halves of a `\S` stack sit in their slot.
 #[derive(Clone, Copy, Debug, PartialEq)]

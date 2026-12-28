@@ -2758,7 +2758,14 @@ fn place(
     }
 }
 
-fn arch_of(document: &document::Document, handle: u64, kind: CivilKind) -> Option<&ToolsetEntity> {
+/// The civil record an object holds, `None` for every other object.
+pub fn civil_data(entity: &document::EntityType) -> Option<&ToolsetEntity> {
+    let document::EntityType::Extended(entity) = entity else { return None };
+    let ExtendedEntityData::Civil(data) = &entity.data else { return None };
+    Some(data)
+}
+
+pub(crate) fn arch_of(document: &document::Document, handle: u64, kind: CivilKind) -> Option<&ToolsetEntity> {
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
     };

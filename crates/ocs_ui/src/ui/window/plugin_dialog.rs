@@ -4,6 +4,7 @@
 //! widget trees with rows, columns, inputs, checkboxes, pick lists, and buttons,
 //! matching the OpenCADStudio design system and theme.
 
+pub(crate) use crate::ui::style::linetype::read_scale as plugin_number;
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Theme};
 use ocs_plugin_api::dialog::{
@@ -880,12 +881,6 @@ pub(crate) fn sized_width(width: ocs_plugin_api::dialog::ControlWidth) -> Length
         ocs_plugin_api::dialog::ControlWidth::Fixed(w) => Length::Fixed(w.max(0.0)),
         ocs_plugin_api::dialog::ControlWidth::Fill(share) => Length::FillPortion(share.max(1)),
     }
-}
-
-pub(crate) fn plugin_number(text: &str) -> Option<f64> {
-    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
-        .ok()
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

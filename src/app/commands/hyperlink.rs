@@ -1,6 +1,7 @@
 //! HYPERLINK (the Insert / Edit Hyperlink window), -HYPERLINK,
 //! HYPERLINKOPTIONS and HYPERLINKBASE.
 
+use ocs_commands::modules::annotate::text_edit::parse_handles;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::insert::hyperlink_cmd::{
@@ -19,12 +20,6 @@ inventory::submit!(crate::modules::registry::VariableNames(|| vec!["HYPERLINKBAS
 
 /// The layer -HYPERLINK Area draws its rectangle on (red).
 const AREA_LAYER: &str = "URLLAYER";
-
-fn parse_handles(text: &str) -> Vec<Handle> {
-    text.split(',')
-        .filter_map(|s| u64::from_str_radix(s.trim(), 16).ok().map(Handle::new))
-        .collect()
-}
 
 impl OpenCADStudio {
     pub(super) fn dispatch_hyperlink(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {

@@ -609,24 +609,6 @@ impl PrimitiveCommand {
         true
     }
 
-    fn cone_three_point_frame(a: DVec3, b: DVec3, c: DVec3) -> Option<(WorkingPlane, f64)> {
-        let normal = (b - a).cross(c - a).try_normalize()?;
-        let first_axis = (b - a).try_normalize()?;
-        let second_axis = normal.cross(first_axis).try_normalize()?;
-        let plane = WorkingPlane::new(a, first_axis, second_axis);
-        let local_b = plane.to_local(b);
-        let local_c = plane.to_local(c);
-        let circle = ocs_geom::geom2d::arc_through_points(
-            [0.0, 0.0],
-            [local_b.x, local_b.y],
-            [local_c.x, local_c.y],
-        )?;
-        let center = plane.to_world(DVec3::new(circle.centre[0], circle.centre[1], 0.0));
-        let x = (a - center).try_normalize()?;
-        let y = normal.cross(x).try_normalize()?;
-        Some((WorkingPlane::new(center, x, y), circle.radius))
-    }
-
     fn cone_axis_frame(&self, axis: DVec3) -> Option<(WorkingPlane, f64)> {
         let current = self.cone_frame?;
         let height = axis.length();
@@ -641,16 +623,6 @@ impl PrimitiveCommand {
         let x = x.try_normalize()?;
         let y = z.cross(x).try_normalize()?;
         Some((WorkingPlane::new(current.origin, x, y), height))
-    }
-
-    fn cone_history_transform(frame: WorkingPlane) -> [f64; 16] {
-        glam::DMat4::from_cols(
-            frame.x.extend(0.0),
-            frame.y.extend(0.0),
-            frame.z.extend(0.0),
-            frame.origin.extend(1.0),
-        )
-        .to_cols_array()
     }
 
     fn build_cone(&self, axis: DVec3) -> Option<(ocs_solid::model::Brep, SolidHistoryOperation, f64)> {
@@ -672,7 +644,7 @@ impl PrimitiveCommand {
         Some((
             placed,
             crate::scene::model::solid_history::cone_op(
-                Self::cone_history_transform(frame),
+                history_transform(frame),
                 self.cone_base_x_radius,
                 self.cone_base_y_radius,
                 self.cone_top_radius,
@@ -928,7 +900,7 @@ impl PrimitiveCommand {
                 CmdResult::NeedPoint
             }
             ConeStep::ThreePointThird(first, second) => {
-                if let Some((frame, radius)) = Self::cone_three_point_frame(first, second, point) {
+                if let Some((frame, radius)) = three_point_frame(first, second, point) {
                     self.set_cone_base(frame, radius, radius);
                 }
                 CmdResult::NeedPoint
@@ -1158,7 +1130,7 @@ impl PrimitiveCommand {
                 Some(self.cone_base_preview(self.cone_frame_at(center), radius, radius))
             }
             ConeStep::ThreePointThird(first, second) => {
-                let (frame, radius) = Self::cone_three_point_frame(first, second, point)?;
+                let (frame, radius) = three_point_frame(first, second, point)?;
                 Some(self.cone_base_preview(frame, radius, radius))
             }
             ConeStep::EllipseThird(first, second) => {
@@ -1300,16 +1272,6 @@ impl PrimitiveCommand {
         Some((WorkingPlane::new(current.origin, x, y), height))
     }
 
-    fn pyramid_history_transform(frame: WorkingPlane) -> [f64; 16] {
-        glam::DMat4::from_cols(
-            frame.x.extend(0.0),
-            frame.y.extend(0.0),
-            frame.z.extend(0.0),
-            frame.origin.extend(1.0),
-        )
-        .to_cols_array()
-    }
-
     fn build_pyramid(&self, axis: DVec3) -> Option<(ocs_solid::model::Brep, SolidHistoryOperation, f64)> {
         let (frame, height) = self.pyramid_axis_frame(axis)?;
         let local = solid_model::pyramid_frustum_solid(
@@ -1329,7 +1291,7 @@ impl PrimitiveCommand {
         Some((
             placed,
             crate::scene::model::solid_history::pyramid_op(
-                Self::pyramid_history_transform(frame),
+                history_transform(frame),
                 self.pyramid_base_radius,
                 self.pyramid_top_radius,
                 height,
@@ -3669,7 +3631,36 @@ fn push_circle(points: &mut Vec<[f32; 3]>, center: DVec3, radius: f64) {
     circle_points(points, center, radius);
 }
 
-fn push_ellipse_world(
+/// The plane and radius of the circle through three points, its X axis at `a`.
+pub(crate) fn three_point_frame(a: DVec3, b: DVec3, c: DVec3) -> Option<(WorkingPlane, f64)> {
+    let normal = (b - a).cross(c - a).try_normalize()?;
+    let first_axis = (b - a).try_normalize()?;
+    let second_axis = normal.cross(first_axis).try_normalize()?;
+    let plane = WorkingPlane::new(a, first_axis, second_axis);
+    let local_b = plane.to_local(b);
+    let local_c = plane.to_local(c);
+    let circle = ocs_geom::geom2d::arc_through_points(
+        [0.0, 0.0],
+        [local_b.x, local_b.y],
+        [local_c.x, local_c.y],
+    )?;
+    let center = plane.to_world(DVec3::new(circle.centre[0], circle.centre[1], 0.0));
+    let x = (a - center).try_normalize()?;
+    let y = normal.cross(x).try_normalize()?;
+    Some((WorkingPlane::new(center, x, y), circle.radius))
+}
+
+pub(crate) fn history_transform(frame: WorkingPlane) -> [f64; 16] {
+    glam::DMat4::from_cols(
+        frame.x.extend(0.0),
+        frame.y.extend(0.0),
+        frame.z.extend(0.0),
+        frame.origin.extend(1.0),
+    )
+    .to_cols_array()
+}
+
+pub(crate) fn push_ellipse_world(
     points: &mut Vec<[f32; 3]>,
     center: DVec3,
     x_axis: DVec3,

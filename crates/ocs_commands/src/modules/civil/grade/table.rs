@@ -5,6 +5,7 @@
 //! row after it to put the break before, so it is given at the end of the
 //! table instead.
 
+use ocs_survey::conform::csv_field;
 use ocs_survey::conform::{csv, text, Align, Column, Report};
 
 use super::extend::{Extended, GradePoint};
@@ -150,15 +151,3 @@ fn number(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}")
 }
 
-/// One CSV field, quoted when it holds a comma, a quote or a line break.
-///
-/// The program's own CSV writer puts a break before a row, and a gap at
-/// the very end of a line has no row after it, so that one is written
-/// here. The writer's own quoting is not public, so it is done again.
-fn csv_field(cell: &str) -> String {
-    if cell.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", cell.replace('"', "\"\""))
-    } else {
-        cell.to_string()
-    }
-}

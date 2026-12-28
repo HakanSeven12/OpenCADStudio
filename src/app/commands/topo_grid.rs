@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::{PromptAnswers, PromptStep, ScriptPromptCommand};
 
-fn parse_xy(text: &str) -> Option<[f64; 2]> {
+pub(crate) fn parse_xy(text: &str) -> Option<[f64; 2]> {
     let mut parts = text.split(',');
     Some([parts.next()?.trim().parse().ok()?, parts.next()?.trim().parse().ok()?])
 }

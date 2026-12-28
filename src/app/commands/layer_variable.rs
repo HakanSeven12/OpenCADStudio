@@ -1,6 +1,6 @@
-//! HATCHLAYER, XREFLAYER, REVCLOUDLAYER, TABLELAYER and VIEWPORTLAYER: the
-//! layer new hatches, external references, revision clouds, tables and
-//! viewports go on. Kept in the drawing's variable dictionary; "." (or
+//! DIMLAYER, MLEADERLAYER, HATCHLAYER, XREFLAYER, REVCLOUDLAYER, TABLELAYER
+//! and VIEWPORTLAYER: the layer new dimensions, multileaders, hatches,
+//! external references, revision clouds, tables and viewports go on. Kept in the drawing's variable dictionary; "." (or
 //! empty) means the current layer.
 
 use crate::app::{Message, OpenCADStudio};
@@ -8,9 +8,11 @@ use iced::Task;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
-inventory::submit!(crate::modules::registry::VariableNames(|| vec!["HATCHLAYER", "REVCLOUDLAYER", "TABLELAYER", "VIEWPORTLAYER", "XREFLAYER"]));
+inventory::submit!(crate::modules::registry::VariableNames(|| vec!["DIMLAYER", "HATCHLAYER", "MLEADERLAYER", "REVCLOUDLAYER", "TABLELAYER", "VIEWPORTLAYER", "XREFLAYER"]));
 
 const NAMES: &[&str] = &[
+    "DIMLAYER",
+    "MLEADERLAYER",
     "HATCHLAYER",
     "XREFLAYER",
     "REVCLOUDLAYER",
@@ -122,6 +124,22 @@ mod tests {
         let _ = app.dispatch_layer_variable("HATCHLAYER Hatches", i);
         assert_eq!(app.new_variable_layer(i, "HATCHLAYER"), "Hatches");
         assert!(app.tabs[i].scene.session.document.layers.contains("Hatches"));
+    }
+
+    #[test]
+    fn dimlayer_and_mleaderlayer_follow_the_same_rules() {
+        let mut app = OpenCADStudio::new_for_test();
+        let i = app.active_tab;
+        let current = app.tabs[i].active_layer.clone();
+        for name in ["DIMLAYER", "MLEADERLAYER"] {
+            let _ = app.dispatch_command(&format!("{name} bad/name"));
+            assert_eq!(app.new_variable_layer(i, name), current);
+            let _ = app.dispatch_command(&format!("SETVAR {name} Notes"));
+            assert_eq!(app.new_variable_layer(i, name), "Notes");
+            app.finish_all_pending_history();
+            app.undo_active_tab();
+            assert_eq!(app.layer_variable(i, name).as_deref(), Some("bad/name"));
+        }
     }
 
     #[test]

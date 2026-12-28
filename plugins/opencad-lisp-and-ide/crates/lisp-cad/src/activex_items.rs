@@ -13,7 +13,7 @@ pub(crate) fn vlax_bool(on: bool) -> Value {
     Value::Sym(Symbol::new(if on { ":VLAX-TRUE" } else { ":VLAX-FALSE" }))
 }
 
-fn text(val: &Value) -> Result<String, LispError> {
+pub(crate) fn text(val: &Value) -> Result<String, LispError> {
     match val {
         Value::Str(s) => Ok(s.clone()),
         other => Err(LispError::TypeError { expected: "string", actual: other.to_string() }),

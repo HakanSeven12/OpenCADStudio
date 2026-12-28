@@ -1046,21 +1046,7 @@ impl Grippable for MLine {
     }
 
     fn grip_menu(&self, _grip_id: usize) -> Vec<crate::entities::object::GripMenuItem> {
-        use crate::entities::object::{GripMenuAction, GripMenuItem};
-        vec![
-            GripMenuItem {
-                label: "Stretch",
-                action: GripMenuAction::Stretch,
-            },
-            GripMenuItem {
-                label: "Add Vertex",
-                action: GripMenuAction::AddVertex,
-            },
-            GripMenuItem {
-                label: "Remove Vertex",
-                action: GripMenuAction::RemoveVertex,
-            },
-        ]
+        crate::entities::object::vertex_grip_menu()
     }
 
     fn apply_grip_menu(

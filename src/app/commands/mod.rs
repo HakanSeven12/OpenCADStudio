@@ -128,7 +128,6 @@ pub(in crate::app) use named_selections::{
 mod dim;
 mod dim_cmd;
 mod dim_inspect;
-mod dim_layer;
 pub(crate) mod display;
 mod draw;
 pub(crate) mod extraction_eval;
@@ -145,7 +144,6 @@ mod modemacro;
 pub(in crate::app) use modemacro::diesel;
 mod layer_variable;
 mod log_file;
-mod mleader_layer;
 pub(crate) use log_file::{
     set_log_file_folder, set_log_file_mode,
 };

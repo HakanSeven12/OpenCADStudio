@@ -17,6 +17,7 @@
 //! interval, width or gap: what is needed and not typed is said. Areas are
 //! in square metres and volumes in cubic metres of drawing units.
 
+pub(crate) use crate::modules::civil::cutfill_map::yes;
 use document::entities::{Line, Text, TextHorizontalAlignment, TextVerticalAlignment};
 use document::types::Vector3;
 use document::EntityType;
@@ -133,14 +134,6 @@ pub(crate) fn positive(keyword: &str, text: &str) -> Result<f64, String> {
 
 pub(crate) fn not_negative(keyword: &str, text: &str) -> Result<f64, String> {
     Some(number(keyword, text)?).filter(|v| *v >= 0.0).ok_or_else(|| format!("{keyword} is zero or more, not \"{text}\"."))
-}
-
-pub(crate) fn yes(keyword: &str, text: &str) -> Result<bool, String> {
-    match text.to_ascii_uppercase().as_str() {
-        "YES" => Ok(true),
-        "NO" => Ok(false),
-        _ => Err(format!("{keyword} is YES or NO, not \"{text}\".")),
-    }
 }
 
 /// Reads a SECTIONVOLUMES line (its first word the command).

@@ -153,7 +153,7 @@ fn span(cells: &[[f32; 2]]) -> Option<[f32; 2]> {
     Some(cells.iter().fold(first, ends))
 }
 
-fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+pub(crate) fn joined(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
         a[0].min(b[0]),
         a[1].min(b[1]),

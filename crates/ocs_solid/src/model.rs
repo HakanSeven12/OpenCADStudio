@@ -530,7 +530,7 @@ pub fn make_frustum(origin: [f64; 3], base_x_radius: f64, base_y_radius: f64, to
     transform(&circular, &squeeze)
 }
 
-fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
+pub fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
     (0..sides)
         .map(|i| {
             let angle = std::f64::consts::TAU * i as f64 / sides as f64;

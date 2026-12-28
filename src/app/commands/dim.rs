@@ -820,7 +820,7 @@ pub(super) fn mleader_command(
             MLeaderCommand::with_style(*(style), multiplier)
         })
         .with_drawing_resources(block_sources, layers, text_styles)
-        .with_layer(app.mleader_layer(i))
+        .with_layer(app.layer_variable(i, "MLEADERLAYER"))
 }
 
 fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

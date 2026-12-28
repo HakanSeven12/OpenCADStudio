@@ -493,7 +493,7 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
     let room = BalloonRoom { radius, drawn, ink: &found.ink, lines: &lines, sheet, frame: edges(viewport), taken: &taken, fixed: &fixed };
     let places = places_for(&parts, &room);
 
-    let layer = app.mleader_layer(i);
+    let layer = app.layer_variable(i, "MLEADERLAYER");
     app.tabs[i].scene.session.ensure_app_id(APP);
     let doc = &mut app.tabs[i].scene.session.document;
     let Some(block) = crate::entities::leader_blocks::resolve(doc, "Circle") else {

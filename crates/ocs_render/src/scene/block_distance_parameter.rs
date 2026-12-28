@@ -1,4 +1,5 @@
 //! Native Linear, Polar and XY parameter authoring with one end grip.
+use crate::scene::block_point_parameter::graph_handle;
 use super::block_authoring::{self as authoring, *};
 use document::objects::{
     BlockConnection, BlockElement, BlockEvalValue, BlockGrip, BlockGripExpression,
@@ -94,17 +95,6 @@ pub struct Parameter<'a> {
     pub native: &'a BlockTwoPointParameter,
     pub labels: Vec<String>,
     pub offsets: [f64; 2],
-}
-
-fn graph_handle(document: &Document, definition: Handle) -> Option<Handle> {
-    match document
-        .objects
-        .get(&super::block_authoring::definition_dictionary(
-            document, definition,
-        )?)? {
-        ObjectType::Dictionary(dictionary) => dictionary.get("ACAD_ENHANCEDBLOCK"),
-        _ => None,
-    }
 }
 
 pub fn label_names(document: &Document, definition: Handle) -> Vec<String> {

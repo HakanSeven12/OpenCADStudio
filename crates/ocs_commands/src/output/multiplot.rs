@@ -358,7 +358,7 @@ pub fn collect_attribute_tags(frames: &[DetectedFrame]) -> Vec<String> {
     tags.into_iter().collect()
 }
 
-fn format_short_dim(v: f64) -> String {
+pub fn format_short_dim(v: f64) -> String {
     if (v - v.round()).abs() < 0.05 {
         format!("{}", v.round() as i64)
     } else {

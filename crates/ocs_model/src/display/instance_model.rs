@@ -134,6 +134,28 @@ fn shown_on_a_hidden_layer(wire: &WireModel, hidden: &impl Fn(&str) -> bool) -> 
             .any(|layer| hidden(layer.as_ref()))
 }
 
+/// Whether `own` holds for `wire` or, through its stub, for a wire of its
+/// prototype. `checked` decides a prototype once for all its copies.
+fn holds(
+    wire: &WireModel,
+    own: &dyn Fn(&WireModel) -> bool,
+    checked: &mut std::collections::HashMap<*const Vec<WireModel>, bool>,
+) -> bool {
+    let Some(stub) = wire.stub() else {
+        return own(wire);
+    };
+    let key = Arc::as_ptr(&stub.prototype);
+    if let Some(&known) = checked.get(&key) {
+        return known;
+    }
+    let found = stub
+        .prototype
+        .iter()
+        .any(|child| holds(child, own, checked));
+    checked.insert(key, found);
+    found
+}
+
 /// `wires` without the ones shown on a layer `hidden` names, or drawn through
 /// a reference on one, through stubs: a stub whose prototype holds such a wire
 /// is expanded and filtered, the others are kept as they are. `None` when no
@@ -146,25 +168,6 @@ pub fn without_layers(
     // A prototype is shared by every copy of its block: decide it once.
     let mut checked: std::collections::HashMap<*const Vec<WireModel>, bool> =
         std::collections::HashMap::new();
-    fn holds(
-        wire: &WireModel,
-        own: &dyn Fn(&WireModel) -> bool,
-        checked: &mut std::collections::HashMap<*const Vec<WireModel>, bool>,
-    ) -> bool {
-        let Some(stub) = wire.stub() else {
-            return own(wire);
-        };
-        let key = Arc::as_ptr(&stub.prototype);
-        if let Some(&known) = checked.get(&key) {
-            return known;
-        }
-        let found = stub
-            .prototype
-            .iter()
-            .any(|child| holds(child, own, checked));
-        checked.insert(key, found);
-        found
-    }
     let touched: Vec<bool> = wires
         .iter()
         .map(|wire| holds(wire, &own, &mut checked))
@@ -198,25 +201,6 @@ pub fn without_objects_and_layers(
     let own = |wire: &WireModel| shown_on_a_hidden_layer(wire, &hidden);
     let mut checked: std::collections::HashMap<*const Vec<WireModel>, bool> =
         std::collections::HashMap::new();
-    fn holds(
-        wire: &WireModel,
-        own: &dyn Fn(&WireModel) -> bool,
-        checked: &mut std::collections::HashMap<*const Vec<WireModel>, bool>,
-    ) -> bool {
-        let Some(stub) = wire.stub() else {
-            return own(wire);
-        };
-        let key = Arc::as_ptr(&stub.prototype);
-        if let Some(&known) = checked.get(&key) {
-            return known;
-        }
-        let found = stub
-            .prototype
-            .iter()
-            .any(|child| holds(child, own, checked));
-        checked.insert(key, found);
-        found
-    }
     // 0 keep, 1 leave out, 2 expand the stub and filter its copies.
     let action: Vec<u8> = wires
         .iter()

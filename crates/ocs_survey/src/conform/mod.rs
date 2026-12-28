@@ -296,7 +296,7 @@ pub fn text(report: &Report) -> String {
 }
 
 /// One CSV field, quoted when it holds a comma, a quote or a line break.
-fn csv_field(cell: &str) -> String {
+pub fn csv_field(cell: &str) -> String {
     if cell.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", cell.replace('"', "\"\""))
     } else {

@@ -5242,9 +5242,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 _ => false,
             };
             let layer = if matches!(entity, document::EntityType::Dimension(_)) {
-                self.new_dimension_layer(i)
+                self.new_variable_layer(i, "DIMLAYER")
             } else if matches!(entity, document::EntityType::MultiLeader(_)) {
-                self.new_mleader_layer(i)
+                self.new_variable_layer(i, "MLEADERLAYER")
             } else if matches!(entity, document::EntityType::Hatch(_)) {
                 let layer = self.hatch_layer(i);
                 self.tabs[i].scene.ensure_layer(&layer);

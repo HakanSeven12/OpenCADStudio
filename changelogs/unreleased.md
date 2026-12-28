@@ -47,7 +47,8 @@
 ## Grading
 
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
-- **Pick from Drawing** in the lists of grading styles also reads the styles of an infill, and of the gradings and infills that a drawing brings with it (#6137).
+- **Pick from Drawing** in the lists of grading styles also reads the styles of an infill, and of the gradings and infills that a drawing brings with it. A list of fill styles takes the cut style of the grading you pick, as the list of cut styles does (#6137).
+- An infill also fills an area that an arc bounds, with the arc in chords of the group's tessellation spacing, and it is saved as the drawing's own infill record. An area that a drawing's own grading or infill covers already is not filled a second time (#6149).
 
 ## Plugins
 

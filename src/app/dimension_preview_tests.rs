@@ -717,3 +717,97 @@ fn annotative_dimension_follows_the_scale_after_metres_become_millimetres() {
     let height = rendered_text_height(&app, dimension);
     assert!(height > 100.0 && height < 200.0, "text {height} high at 1:50");
 }
+
+/// Start `command` on a circle of radius 100, take `points` and open its text
+/// in the MTEXT editor; the height the editor writes at.
+fn dimension_editor_height(app: &mut OpenCADStudio, command: &str, points: &[DVec3]) -> f64 {
+    let i = app.active_tab;
+    let _ = app.dispatch_command(command);
+    let picks_an_object = !matches!(command, "DIMORDINATE" | "DIMANGULAR");
+    if picks_an_object {
+        let mut arc = Arc::new();
+        arc.radius = 100.0;
+        arc.start_angle = -std::f64::consts::FRAC_PI_4;
+        arc.end_angle = std::f64::consts::FRAC_PI_4;
+        let handle = app.tabs[i].scene.add_entity(EntityType::Arc(arc));
+        let _ = app.feed_command(StepInput::EntityPick(handle, DVec3::new(100.0, 0.0, 0.0)));
+    }
+    for point in points {
+        let _ = app.feed_command(StepInput::Point(*point));
+    }
+    let _ = app.feed_command(StepInput::Text("MTEXT".into()));
+    let height = app
+        .mtext_editor
+        .as_ref()
+        .unwrap_or_else(|| panic!("{command} opened no editor"))
+        .height
+        .parse()
+        .unwrap();
+    app.mtext_cancel();
+    app.tabs[i].suspended_cmd = None;
+    height
+}
+
+#[test]
+fn a_dimension_text_opens_in_the_editor_at_the_height_it_is_drawn() {
+    let (mut app, i) = app();
+    let center = DVec3::new(30.0, 0.0, 0.0);
+    let corner = [
+        DVec3::ZERO,
+        DVec3::new(100.0, 0.0, 0.0),
+        DVec3::new(0.0, 100.0, 0.0),
+    ];
+    let commands: [(&str, &[DVec3]); 6] = [
+        ("DIMRADIUS", &[]),
+        ("DIMDIAMETER", &[]),
+        ("DIMARC", &[]),
+        ("DIMJOGGED", &[center]),
+        ("DIMORDINATE", &corner[..1]),
+        ("DIMANGULAR", &corner),
+    ];
+    let name = app.tabs[i]
+        .scene
+        .session
+        .document
+        .header
+        .current_dimstyle_name
+        .clone();
+    let set_style = |app: &mut OpenCADStudio, text: f64, annotative: bool, fixed: f64| {
+        let document = &mut app.tabs[i].scene.session.document;
+        let style = document.dim_styles.get_mut(&name).unwrap();
+        style.dimtxt = text;
+        style.dimscale = 50.0;
+        style.annotative = annotative;
+        let text_style = style.dimtxsty.clone();
+        document.text_styles.get_mut(&text_style).unwrap().height = fixed;
+    };
+    let check = |app: &mut OpenCADStudio, expected: f64, case: &str| {
+        for (command, points) in commands {
+            let height = dimension_editor_height(app, command, points);
+            assert!(
+                (height - expected).abs() < 1e-2 * expected,
+                "{command}, {case}: {height}, not {expected}"
+            );
+        }
+    };
+
+    let drawn = |app: &mut OpenCADStudio| {
+        let line = DVec3::new(50.0, 20.0, 0.0);
+        let dimension = place_linear(app, DVec3::ZERO, DVec3::new(100.0, 0.0, 0.0), line);
+        f64::from(rendered_text_height(app, dimension))
+    };
+
+    set_style(&mut app, 0.18, false, 0.0);
+    check(&mut app, 9.0, "DIMTXT times DIMSCALE");
+    let drawn_at_nine = drawn(&mut app);
+    // The text style's own height replaces DIMTXT.
+    set_style(&mut app, 0.18, false, 0.3);
+    check(&mut app, 15.0, "fixed text height");
+    // The factor of an annotation scale depends on the drawing's unit, so the
+    // height comes from the text as it is drawn.
+    set_style(&mut app, 5000.0, true, 0.0);
+    let _ = app.dispatch_command("CANNOSCALE 1:2");
+    let expected = 9.0 * drawn(&mut app) / drawn_at_nine;
+    assert!((expected - 9.0).abs() > 0.5, "the scale changes nothing here");
+    check(&mut app, expected, "annotative");
+}

@@ -15,6 +15,7 @@ pub mod dim_cmd;
 pub mod dim_continue;
 pub mod dim_distribute;
 pub mod dim_inspect;
+mod dim_text;
 pub mod dimbreak;
 pub mod dimedit;
 pub mod dimjogline;

@@ -2602,6 +2602,11 @@ fn ring_points_by(ring: &[([f64; 3], f64)], rings: &[&[([f64; 3], f64)]], spacin
         }
         let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
         // The corner an arc goes round and its turn there, signed as the arc.
+        // Not its center: where the slope changes round the corner the
+        // daylight's circle is off the node (measured: 0.21 off at radius
+        // 2.02, the 95.74 degree arc), so the nearest node within half the
+        // radius; another node is nearer only past an edge shorter than
+        // twice that offset.
         let corner = arc.as_ref().map(|arc| {
             let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
             let v = rings.iter().flat_map(|r| r.iter()).map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius / 2.0).min_by(|p, q| near(p).total_cmp(&near(q)));

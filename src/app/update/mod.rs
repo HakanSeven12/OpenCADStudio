@@ -1139,10 +1139,6 @@ impl OpenCADStudio {
         if self.tabs.get(self.active_tab).map(|tab| tab.id) != before {
             self.sync_underlay_tab();
             self.trim_inactive_drawing_views(before);
-            if let Some(tab) = self.tabs.get(self.active_tab) {
-                let show = crate::app::view::show_doc_tab(tab.id);
-                task = Task::batch([task, iced::advanced::widget::operate(show)]);
-            }
         }
         if !pointer_motion {
             self.sync_frame_dropdown();

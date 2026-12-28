@@ -325,6 +325,8 @@ impl OpenCADStudio {
     /// The update iced runs: one message, then open tools parked again.
     pub fn update_root(&mut self, msg: Message) -> Task<Message> {
         let msg = self.route_tool_keyboard(msg);
+        let front = |app: &Self| app.tabs.get(app.active_tab).map(|tab| tab.id);
+        let front_before = front(self);
         let windows_before = (
             self.tool_ui.tool_windows.len(),
             self.os_window_count(),
@@ -369,7 +371,16 @@ impl OpenCADStudio {
         {
             crate::ui::overlay::note_window_close();
         }
-        Task::batch([task, settled])
+        // Here and not in `update`: a request over the bridge waits for the
+        // tasks its messages return, and this one is for the window alone.
+        let front_after = front(self);
+        let shown = match front_after {
+            Some(id) if front_after != front_before => {
+                iced::advanced::widget::operate(crate::app::view::show_doc_tab(id))
+            }
+            _ => Task::none(),
+        };
+        Task::batch([task, settled, shown])
     }
 
     /// Whether the active modal may park: the colour picker is drawn over

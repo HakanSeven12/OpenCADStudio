@@ -221,6 +221,23 @@ pub enum HostRequest {
     GetDraftingBase {
         command_id: u64,
     },
+    /// V108 (additive): what the plugin offers for new sheets on a paper
+    /// (`BuiltinPlugin::sheet_setups`); `request` is JSON text. The runner
+    /// answers with [`HostResponse::ToolResult`], the list as JSON text. Sent
+    /// only to plugins declaring v108 with the `sheet_setup` key in their
+    /// declarations.
+    SheetSetups {
+        tab_index: usize,
+        request: String,
+    },
+    /// V108 (additive): sheets were made with a sheet setup of the plugin
+    /// (`BuiltinPlugin::on_sheets_made`); `request` is JSON text. The runner
+    /// answers with [`HostResponse::ToolResult`]. Sent only to plugins
+    /// declaring v108.
+    SheetsMade {
+        tab_index: usize,
+        request: String,
+    },
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.
@@ -1223,6 +1240,37 @@ mod tests {
             back,
             HostRequest::ContextMenu { tab_index: 1, id, handles }
                 if id == "edit" && handles == [Handle::new(0x2B), Handle::new(0x2C)]
+        ));
+    }
+
+    /// The API v108 sheet setup requests append at the request wire tail, one
+    /// past the v71 drafting base.
+    #[test]
+    fn sheet_setup_v108_wire_tail_is_pinned() {
+        assert_eq!(
+            discriminant_of(&HostRequest::GetDraftingBase { command_id: 1 }),
+            27
+        );
+        let text = r#"{"paper":{"width":420.0,"height":297.0}}"#;
+        let ask = HostRequest::SheetSetups {
+            tab_index: 1,
+            request: text.to_owned(),
+        };
+        assert_eq!(discriminant_of(&ask), 28);
+        let bytes = bincode::serialize(&ask).expect("request encodes");
+        assert!(matches!(
+            bincode::deserialize(&bytes).expect("request decodes"),
+            HostRequest::SheetSetups { tab_index: 1, request } if request == text
+        ));
+        let made = HostRequest::SheetsMade {
+            tab_index: 2,
+            request: text.to_owned(),
+        };
+        assert_eq!(discriminant_of(&made), 29);
+        let bytes = bincode::serialize(&made).expect("request encodes");
+        assert!(matches!(
+            bincode::deserialize(&bytes).expect("request decodes"),
+            HostRequest::SheetsMade { tab_index: 2, request } if request == text
         ));
     }
 

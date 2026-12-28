@@ -16,6 +16,19 @@ use std::sync::Arc;
 
 const DEFINITIONS: &str = "ACAD_POINTCLOUD_EX_DICT";
 
+/// What to tell the user about a cloud that gave no points when it was read.
+pub(super) fn why_unread(path: &std::path::Path) -> String {
+    match point_cloud::stopped_read(path) {
+        Some(detail) => cannot_be_read(path, &detail),
+        None => "All scans are not found or invalid.".to_string(),
+    }
+}
+
+fn cannot_be_read(path: &std::path::Path, detail: &str) -> String {
+    let shown = crate::entities::underlay::display_path(&path.to_string_lossy());
+    format!("Point cloud {shown} cannot be read: {detail}")
+}
+
 fn vector(v: glam::DVec3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
@@ -51,7 +64,7 @@ fn definitions_dictionary(document: &mut document::Document) -> Option<Handle> {
 /// The definition for a file: the existing one, or a new one registered
 /// under the file's name ("Chair", "Chair(2)" …). Its point count and
 /// extents come from the file.
-fn ensure_definition(
+pub(super) fn ensure_definition(
     document: &mut document::Document,
     path: &str,
     name: &str,
@@ -116,7 +129,7 @@ fn ensure_definition(
 /// The name a new cloud of file `stem` takes: the stem, or with a number
 /// when a cloud of the drawing has it already. Measured: the same scan
 /// attached again is named "<stem> (1)".
-fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
+pub(super) fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
     let taken: std::collections::HashSet<String> = document
         .entities()
         .filter_map(|entity| match entity {
@@ -131,6 +144,39 @@ fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
         .chain((1..).map(|n| format!("{stem} ({n})")))
         .find(|name| !taken.contains(&name.to_lowercase()))
         .unwrap_or_default()
+}
+
+/// The path stored for the file of a cloud, and whether it is to be made
+/// relative on the first save: as it is, or relative to the drawing once that
+/// has a file.
+pub(super) fn stored_path(file: &std::path::Path, relative: bool, host: Option<&std::path::Path>) -> (String, bool) {
+    use crate::io::xref_model::{to_pathtype_result, Pathtype};
+    let path = file.to_string_lossy().into_owned();
+    let made = host.filter(|_| relative).and_then(|host| to_pathtype_result(&path, host, Pathtype::Relative).ok());
+    let stored = made.map_or_else(|| path.clone(), |relative| relative.replace('/', "\\"));
+    if stored != path {
+        point_cloud::register_source(&stored, file.to_path_buf());
+    }
+    (stored, relative && host.is_none())
+}
+
+/// Gives the cloud `cloud` its reactor, which tells the definition who uses it.
+pub(super) fn link_reactor(document: &mut document::Document, cloud: Handle, definition: Handle) {
+    let reactor = document.allocate_handle();
+    let mut object = ClassObject::new(ClassObjectData::PointCloudDefinitionReactorEx(
+        PointCloudDefinitionReactor { class_version: 1 },
+    ));
+    object.handle = reactor;
+    object.owner = cloud;
+    document.objects.insert(reactor, ObjectType::ClassObject(object));
+    if let Some(ObjectType::ClassObject(definition)) = document.objects.get_mut(&definition) {
+        definition.reactors.push(reactor);
+    }
+    if let Some(document::EntityType::Extended(extended)) = document.get_entity_mut(cloud) {
+        if let document::entities::ExtendedEntityData::PointCloudEx(data) = &mut extended.data {
+            data.reactor_handle = reactor;
+        }
+    }
 }
 
 /// The clouds of a drawing whose file is found, each with the file.
@@ -178,7 +224,8 @@ impl OpenCADStudio {
         }
     }
 
-    /// The end of POINTCLOUDATTACH: the file is read off the UI thread,
+    /// The end of POINTCLOUDATTACH: the file is read off the UI thread, unless
+    /// the command has read it already,
     /// and [`Self::finish_point_cloud_attach`] places the cloud when the
     /// read ends. A panic in the reader becomes an error on the command
     /// line.
@@ -197,24 +244,31 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         label: String,
-        placement: PointCloudPlacement,
+        mut placement: PointCloudPlacement,
         reader: fn(&std::path::Path) -> Option<Arc<point_cloud::CloudPoints>>,
     ) -> Task<Message> {
         let tab_id = self.tabs[i].id;
         let generation = self.tabs[i].document_generation;
         let path = placement.path.clone();
-        crate::app::update::background_task(
-            "POINTCLOUDATTACH",
-            move || reader(&path),
-            move |cloud| {
-                Message::PdfDialog(PdfDialogMsg::CloudAttachRead(
-                    tab_id,
-                    generation,
-                    Box::new((label, placement)),
-                    cloud,
-                ))
-            },
-        )
+        let read = placement.options.read.take();
+        let attach = Box::new((label, placement));
+        let attach_read = move |attach, cloud| {
+            Message::PdfDialog(PdfDialogMsg::CloudAttachRead(tab_id, generation, attach, cloud))
+        };
+        let read_here = move |path: std::path::PathBuf, attach| {
+            crate::app::update::background_task(
+                "POINTCLOUDATTACH",
+                move || reader(&path),
+                move |cloud| attach_read(attach, cloud),
+            )
+        };
+        let Some(read) = read else {
+            return read_here(path, attach);
+        };
+        Task::perform(read.cloud(path.clone()), |cloud| cloud).then(move |cloud| match cloud {
+            Some(cloud) => Task::done(attach_read(attach.clone(), Some(cloud))),
+            None => read_here(path.clone(), attach.clone()),
+        })
     }
 
     /// The -POINTCLOUDATTACH file name prompt: the file is read off the UI
@@ -224,8 +278,9 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         path: std::path::PathBuf,
+        sender: point_cloud::CloudSender,
     ) -> Task<Message> {
-        self.read_point_cloud_for_prompt_with(i, path, point_cloud::load)
+        self.read_point_cloud_for_prompt_with(i, path, sender, point_cloud::load)
     }
 
     /// [`Self::read_point_cloud_for_prompt`] with the reader given, so a
@@ -234,6 +289,7 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         path: std::path::PathBuf,
+        sender: point_cloud::CloudSender,
         reader: fn(&std::path::Path) -> Option<Arc<point_cloud::CloudPoints>>,
     ) -> Task<Message> {
         self.command_line.push_info(&format!(
@@ -245,7 +301,12 @@ impl OpenCADStudio {
         let worker_path = path.clone();
         crate::app::update::background_task(
             "POINTCLOUDATTACH",
-            move || reader(&worker_path).is_some(),
+            move || {
+                let cloud = reader(&worker_path);
+                let found = cloud.is_some();
+                let _ = sender.send(cloud);
+                found
+            },
             move |found| Message::PdfDialog(PdfDialogMsg::CloudPromptRead(tab_id, path, found)),
         )
     }
@@ -254,7 +315,7 @@ impl OpenCADStudio {
     /// command that asked is still the current command of the current
     /// drawing, the command ends with the two lines that the prompt gave
     /// before the read moved to a worker. If not, the attach reads the file
-    /// again and reports there.
+    /// again when this read gave nothing, and reports there.
     pub(in crate::app) fn finish_point_cloud_prompt_read(
         &mut self,
         tab_id: u64,
@@ -279,9 +340,10 @@ impl OpenCADStudio {
         if !asked {
             return Task::none();
         }
-        self.apply_cmd_result(crate::command::CmdResult::Measurement(
-            "All scans are not found or invalid.\nAttach point cloud failed".to_string(),
-        ))
+        self.apply_cmd_result(crate::command::CmdResult::Measurement(format!(
+            "{}\nAttach point cloud failed",
+            why_unread(path)
+        )))
     }
 
     /// Draws again the clouds of tab `i` whose scan files are read now.
@@ -303,9 +365,7 @@ impl OpenCADStudio {
     /// error; the drawing keeps the extents box.
     pub(in crate::app) fn finish_point_cloud_display_read(&mut self, done: &point_cloud::ReadDone) {
         if let Some(detail) = &done.failure {
-            let shown = crate::entities::underlay::display_path(&done.path.to_string_lossy());
-            self.command_line
-                .push_error(&format!("Point cloud {shown} cannot be read: {detail}"));
+            self.command_line.push_error(&cannot_be_read(&done.path, detail));
         }
         let mut referenced = std::collections::HashSet::new();
         for tab in &mut self.tabs {
@@ -359,8 +419,7 @@ impl OpenCADStudio {
             return;
         }
         let Some(points) = cloud else {
-            self.command_line
-                .push_error("All scans are not found or invalid.");
+            self.command_line.push_error(&why_unread(&placement.path));
             self.command_line.push_error("Attach point cloud failed");
             return;
         };
@@ -376,26 +435,15 @@ impl OpenCADStudio {
         // The path stored: as chosen; relative to the drawing once it has a
         // file (until then the full path, made relative on the first save).
         let host = self.tabs[i].current_path.clone();
-        let stored = match &options.stored {
-            Some(stored) => stored.clone(),
-            None if options.relative => host
-                .as_deref()
-                .and_then(|host| {
-                    crate::io::xref_model::to_pathtype_result(
-                        &path,
-                        host,
-                        crate::io::xref_model::Pathtype::Relative,
-                    )
-                    .ok()
-                })
-                .map(|relative| relative.replace('/', "\\"))
-                .unwrap_or_else(|| path.clone()),
-            None => path.clone(),
+        let (stored, relative_later) = match &options.stored {
+            Some(stored) => {
+                if *stored != path {
+                    crate::scene::model::point_cloud::register_source(stored, placement.path.clone());
+                }
+                (stored.clone(), false)
+            }
+            None => stored_path(&placement.path, options.relative, host.as_deref()),
         };
-        if stored != path {
-            crate::scene::model::point_cloud::register_source(&stored, placement.path.clone());
-        }
-        let relative_later = options.relative && options.stored.is_none() && host.is_none();
         let stem = placement
             .path
             .file_stem()
@@ -453,28 +501,7 @@ impl OpenCADStudio {
         point_cloud::hold(&placement.path, &points);
         self.point_ui.held_clouds.insert(placement.path.clone());
         if let Some(cloud) = self.commit_entity_handle(entity) {
-            // The reactor, owned by the cloud, tells the definition who uses it.
-            let document = &mut self.tabs[i].scene.session.document;
-            let reactor = document.allocate_handle();
-            let mut object = ClassObject::new(ClassObjectData::PointCloudDefinitionReactorEx(
-                PointCloudDefinitionReactor { class_version: 1 },
-            ));
-            object.handle = reactor;
-            object.owner = cloud;
-            document
-                .objects
-                .insert(reactor, ObjectType::ClassObject(object));
-            if let Some(ObjectType::ClassObject(definition)) = document.objects.get_mut(&definition)
-            {
-                definition.reactors.push(reactor);
-            }
-            if let Some(document::EntityType::Extended(extended)) = document.get_entity_mut(cloud) {
-                if let document::entities::ExtendedEntityData::PointCloudEx(data) =
-                    &mut extended.data
-                {
-                    data.reactor_handle = reactor;
-                }
-            }
+            link_reactor(&mut self.tabs[i].scene.session.document, cloud, definition);
             state.write(&mut self.tabs[i].scene.session.document, cloud);
             // Those of an attach that was undone go now.
             self.release_point_clouds();
@@ -678,7 +705,9 @@ mod prompt_read_tests {
     use super::*;
     use super::test_support::new_app;
     use crate::command::StepInput;
-    use crate::scene::model::point_cloud::test_scan_file;
+    use crate::modules::insert::pc_attach::AttachOptions;
+    use crate::scene::model::point_cloud::{test_scan_file, PendingRead};
+    use glam::DVec3;
 
     fn history(app: &OpenCADStudio) -> String {
         app.command_line
@@ -802,7 +831,7 @@ mod prompt_read_tests {
         let good = test_scan_file("prompt-newer", 10);
         let _ = app.dispatch_command("-POINTCLOUDATTACH");
         let older = app.feed_command(StepInput::Text(bad.to_string_lossy().into_owned()));
-        let newer = app.read_point_cloud_for_prompt(i, good.clone());
+        let newer = app.read_point_cloud_for_prompt(i, good.clone(), PendingRead::new().0);
         app.drive_headless_task(older).expect("the older read");
         assert_eq!(command(&app), Some("POINTCLOUDATTACH"));
         assert!(
@@ -824,13 +853,45 @@ mod prompt_read_tests {
         let i = app.active_tab;
         let _ = app.dispatch_command("-POINTCLOUDATTACH");
         let task = app
-            .read_point_cloud_for_prompt_with(i, "panics.rcs".into(), |_| panic!("a reader bug"));
+            .read_point_cloud_for_prompt_with(i, "panics.rcs".into(), PendingRead::new().0, |_| panic!("a reader bug"));
         app.drive_headless_task(task).expect("the read task");
         assert_eq!(
             app.command_line.last_error.as_deref(),
             Some("POINTCLOUDATTACH failed: a reader bug")
         );
         assert_eq!(command(&app), Some("POINTCLOUDATTACH"));
+    }
+
+    /// The attach takes the cloud that the prompt read, also while that read
+    /// still runs, and reads the file itself when it has changed since.
+    #[test]
+    fn the_attach_reads_again_only_a_file_that_changed() {
+        for changed in [false, true] {
+            let mut app = new_app();
+            let i = app.active_tab;
+            let path = test_scan_file(&format!("prompt-one-read-{changed}"), 10);
+            let (sender, read) = PendingRead::new();
+            let placement = PointCloudPlacement {
+                path: path.clone(),
+                insertion: DVec3::ZERO,
+                axes: [DVec3::X, DVec3::Y, DVec3::Z],
+                options: AttachOptions { read: Some(read), ..AttachOptions::default() },
+            };
+            let attach = app.attach_point_cloud_with(i, "POINTCLOUDATTACH".into(), placement, |_| {
+                panic!("read again")
+            });
+            let prompt = app.read_point_cloud_for_prompt(i, path.clone(), sender);
+            if changed {
+                app.drive_headless_task(prompt).expect("the prompt's read");
+                let file = std::fs::File::options().write(true).open(&path).expect("the scan");
+                file.set_modified(std::time::UNIX_EPOCH).expect("another time");
+            }
+            app.drive_headless_task(attach).expect("the attach");
+            let again = changed.then_some("POINTCLOUDATTACH failed: read again");
+            assert_eq!(app.command_line.last_error.as_deref(), again);
+            assert_eq!(history(&app).contains("1 point cloud attached"), !changed, "{}", history(&app));
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     /// The full prompt sequence attaches the cloud when the attach's read
@@ -1026,6 +1087,9 @@ mod cloud_adjust_tests;
 #[cfg(test)]
 #[path = "cloud_compare_tests.rs"]
 mod cloud_compare_tests;
+#[cfg(test)]
+#[path = "cloud_weed_tests.rs"]
+mod cloud_weed_tests;
 #[cfg(test)]
 #[path = "cloud_align_tests.rs"]
 mod cloud_align_tests;

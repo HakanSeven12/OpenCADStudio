@@ -1564,6 +1564,8 @@ fn take_mleader_style(
     use document::entities::MultiLeaderPropertyOverrideFlags as F;
 
     let flags = entity.property_override_flags;
+    let block_before = crate::entities::multileader::drawn_block_scale(entity);
+    let overall_before = entity.context.scale_factor.max(1.0e-12);
     entity.style_handle = Some(style.handle);
     if !flags.contains(F::CONTENT_TYPE) {
         entity.content_type = (style.content_type as i16).into();
@@ -1666,8 +1668,16 @@ fn take_mleader_style(
     entity.context.block_content_handle = entity.block_content_handle;
     entity.context.block_content_color = entity.block_content_color;
     entity.context.block_connection_type = entity.block_connection_type;
-    entity.context.block_rotation = entity.block_rotation;
-    entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
+    // A scale or a turn of its own stays as it is drawn, at the new overall scale.
+    if flags.contains(F::BLOCK_CONTENT_SCALE) {
+        let ratio = entity.context.scale_factor.max(1.0e-12) / overall_before;
+        entity.context.block_content_scale = block_before * ratio;
+    } else {
+        entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
+    }
+    if !flags.contains(F::BLOCK_CONTENT_ROTATION) {
+        entity.context.block_rotation = entity.block_rotation;
+    }
     entity.enable_annotation_scale = style.is_annotative;
     match entity.content_type {
         document::entities::LeaderContentType::MText => {
@@ -1736,8 +1746,9 @@ fn apply_mleader_style_at_display_scale(
     };
 
     // Context sizes are stored at their display scale.
+    let ratio = scale / entity.context.scale_factor.max(1.0e-12);
+    entity.context.block_content_scale = entity.context.block_content_scale * ratio;
     entity.context.scale_factor = scale;
-    entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
 
     entity.context.text_height = entity.text_height * scale;
     entity.context.arrowhead_size = entity.arrowhead_size * scale;

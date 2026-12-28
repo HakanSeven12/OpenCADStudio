@@ -5,7 +5,7 @@
 //! attribute definitions do not, unless they are constant. The attributes of the insert count
 //! when they are visible.
 
-use super::{block_objects, entity_to_dxf, find_insert_child, InsertChild};
+use super::{block_objects, entity_to_dxf, find_insert_child, mtext_direction, InsertChild};
 use lisp_cad::activex::compute_entity_bbox;
 use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::{
@@ -340,7 +340,7 @@ fn mtext(t: &MText) -> Option<BoundingBox3D> {
         down: height * (2 - place / 3) as f64 / 2.0,
         width,
         height,
-        rotation: t.rotation,
+        rotation: mtext_direction::angle(t),
         normal: t.normal,
         wcs_origin: true,
     }
@@ -630,6 +630,8 @@ mod tests {
         mt.height = 2.0;
         mt.insertion_point = Vector3::new(100.0, 200.0, 50.0);
         mt.normal = Vector3::new(0.0, 1.0, 0.0);
+        // Read from the back of the XZ plane it runs towards -X. This is the angle seen from above.
+        mt.rotation = std::f64::consts::PI;
         mt.attachment_point = ocs_plugin_api::host::codec::entities::AttachmentPoint::TopLeft;
         let bb = mtext(&mt).expect("bbox");
         assert!(

@@ -636,8 +636,14 @@
 /// appended to the wire; an older host answers `InvalidPart` and
 /// `InvalidRequest`.
 ///
+/// v108 appends `HostRequest::SheetSetups` and `SheetsMade` (request tags 28
+/// and 29) with the `BuiltinPlugin` defaults `sheet_setups` and
+/// `on_sheets_made`, and the `sheet_setup` key of the declarations (#6071): a
+/// plugin offers title blocks for plan sheets and draws the chosen one on
+/// them.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 107;
+pub const API_VERSION: u32 = 108;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

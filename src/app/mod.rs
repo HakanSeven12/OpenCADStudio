@@ -1157,6 +1157,7 @@ pub(crate) struct Palettes {
     pub(crate) cloud_align: crate::ui::window::cloud_align::CloudAlign,
     pub(crate) cloud_adjust: crate::ui::window::cloud_adjust::CloudAdjust,
     pub(crate) cloud_compare: crate::ui::window::cloud_compare::CloudCompare,
+    pub(crate) cloud_weed: crate::ui::window::cloud_weed::CloudWeed,
     pub(crate) surface_explorer: crate::ui::window::surface_explorer::SurfaceExplorerPalette,
     /// The surface numbers the Surface Explorer worked out.
     pub(crate) surface_facts: std::collections::HashMap<u64, crate::scene::surface_explorer::FactsCache>,
@@ -3342,6 +3343,7 @@ impl OpenCADStudio {
                 cloud_align: Default::default(),
                 cloud_adjust: Default::default(),
                 cloud_compare: Default::default(),
+                cloud_weed: Default::default(),
                 surface_explorer: Default::default(),
                 surface_facts: Default::default(),
                 named_selections: Default::default(),

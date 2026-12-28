@@ -795,6 +795,10 @@ impl OpenCADStudio {
                 let seen = self.cloud_compare_seen(self.active_tab);
                 crate::ui::window::cloud_compare::view(&self.palettes.cloud_compare, tab.id, &seen, width, chrome)
             }
+            crate::ui::dock::PanelId::CloudWeed => {
+                let seen = self.cloud_weed_seen(self.active_tab);
+                crate::ui::window::cloud_weed::view(&self.palettes.cloud_weed, tab.id, &seen, width, chrome)
+            }
             crate::ui::dock::PanelId::QuickProfile => {
                 crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
             }

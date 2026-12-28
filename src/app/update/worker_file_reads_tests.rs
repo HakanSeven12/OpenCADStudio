@@ -108,7 +108,7 @@ fn design_center_loads_browsed_drawing_off_ui_thread_and_drops_stale_read() {
     app.drive_headless_task(second_task).unwrap();
     let state = app.dialogs.design_center.as_ref().unwrap();
     assert_eq!(state.sources.len(), initial_sources + 1);
-    assert!(matches!(state.sources.last().unwrap().1, Source::File(_)));
+    assert!(matches!(state.sources.last().unwrap().1, Source::File(..)));
     assert!(state.items.iter().any(|name| name == "DC_SECOND"));
     assert!(!state.items.iter().any(|name| name == "DC_FIRST"));
 
@@ -120,6 +120,76 @@ fn design_center_loads_browsed_drawing_off_ui_thread_and_drops_stale_read() {
         app.dialogs.design_center.as_ref().unwrap().sources.len(),
         initial_sources + 1
     );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A drawing read from disk is listed once, with what the file holds now, and
+/// goes off the list alone or with the others. The open drawings stay.
+#[test]
+fn design_center_reads_a_file_again_and_takes_files_off_the_list() {
+    let dir = temp_dir("dc_list");
+    let write = |name: &str, layer: &str| {
+        let path = dir.join(name);
+        write_dxf(&path, |doc| doc.layers.add(Layer::new(layer)).unwrap());
+        path
+    };
+    let mut app = new_drawing_app();
+    app.open_design_center();
+    let open = app.dialogs.design_center.as_ref().unwrap().sources.len();
+    let send = |app: &mut crate::app::OpenCADStudio, msg| {
+        let task = app.update(Message::DesignCenter(msg));
+        app.drive_headless_task(task).unwrap();
+        let state = app.dialogs.design_center.as_ref().unwrap();
+        (state.sources.len() - open, state.source, state.items.clone())
+    };
+    let has = |items: &[String], layer: &str| items.iter().any(|name| name == layer);
+
+    let a = write("a.dxf", "DC_OLD");
+    let b = write("b.dxf", "DC_B");
+    send(&mut app, DesignCenterMsg::Picked(Ok(a.clone())));
+    send(&mut app, DesignCenterMsg::Picked(Ok(b.clone())));
+    write("a.dxf", "DC_NEW");
+    let (files, shown, items) = send(&mut app, DesignCenterMsg::Picked(Ok(a.clone())));
+    assert_eq!((files, shown), (2, open), "listed once, in its place");
+    assert!(has(&items, "DC_NEW") && !has(&items, "DC_OLD"));
+
+    // Another place in the list, below the open drawings. What is shown stays.
+    use crate::ui::window::design_center::Move;
+    let c = write("c.dxf", "DC_C");
+    send(&mut app, DesignCenterMsg::Picked(Ok(c.clone())));
+    for (path, to, order, shown) in [
+        (&c, Move::Top, "cab", 0),
+        (&c, Move::Up, "cab", 0),
+        (&a, Move::Bottom, "cba", 0),
+        (&c, Move::Down, "bca", 1),
+        (&a, Move::Up, "bac", 2),
+        (&a, Move::Top, "abc", 2),
+        (&c, Move::Bottom, "abc", 2),
+    ] {
+        let (_, source, items) = send(&mut app, DesignCenterMsg::Move(path.clone(), to));
+        let names = app.dialogs.design_center.as_ref().unwrap().sources[open..].iter();
+        let listed: String = names.map(|(name, _)| &name[..1]).collect();
+        assert_eq!((listed.as_str(), source - open), (order, shown), "{to:?}");
+        assert!(has(&items, "DC_C"));
+    }
+    send(&mut app, DesignCenterMsg::Remove(c));
+
+    // The drawing shown stays shown when one before it goes.
+    send(&mut app, DesignCenterMsg::Source(open + 1));
+    let (files, shown, items) = send(&mut app, DesignCenterMsg::Remove(a.clone()));
+    assert_eq!((files, shown), (1, open));
+    assert!(has(&items, "DC_B"));
+
+    // When it goes itself, the active drawing is shown.
+    let (files, shown, items) = send(&mut app, DesignCenterMsg::Remove(b.clone()));
+    assert!(files == 0 && shown < open && !has(&items, "DC_B"));
+
+    send(&mut app, DesignCenterMsg::Picked(Ok(a.clone())));
+    send(&mut app, DesignCenterMsg::Picked(Ok(b)));
+    let (files, shown, items) = send(&mut app, DesignCenterMsg::RemoveAll);
+    assert!(files == 0 && shown < open && !has(&items, "DC_B"));
+    assert!(a.exists(), "the file itself stays");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

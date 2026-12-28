@@ -36,6 +36,7 @@ pub mod browser;
 pub mod cloud_adjust;
 pub mod cloud_align;
 pub mod cloud_compare;
+pub mod cloud_weed;
 pub mod count_palette;
 pub mod cui_transfer;
 pub mod close_drawings;

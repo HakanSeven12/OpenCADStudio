@@ -452,6 +452,53 @@ most, and no longer when your process ends; then it saves the drawing as it is a
 names your plugin in the command line. `"before_save": false` ends the waiting. An
 automatic save does not wait. An older host answers `InvalidRequest`.
 
+### Title blocks for new sheets (API v108)
+
+A plugin can offer title blocks where the user makes plan sheets. Add
+`"sheet_setup": true` to your declarations and answer two calls.
+
+`sheet_setups` says what you have for a paper. The request gives its width and
+height in millimetres, as the sheet lies:
+
+```json
+{"paper": {"width": 420.0, "height": 297.0}}
+```
+
+Answer with one entry for each title block that fits. The margins, in
+millimetres, keep the views clear of it:
+
+```json
+[{"id": "office-a3", "label": "Office A3",
+  "margins": {"left": 25.0, "right": 15.0, "top": 15.0, "bottom": 60.0}}]
+```
+
+The `id` is yours: up to 255 bytes, without control characters, and different
+for each entry. The user sees the label with the name of your plugin after it. An
+entry is left out when a margin is negative or missing, or when the margins leave
+no room for a view.
+
+The window does not wait for you. It shows the choices of a plugin that answers
+within two seconds, and asks again when the paper changes. Until you answer you can
+read the drawing and send messages; every other request is refused, for the user
+has not decided anything yet.
+
+`on_sheets_made` comes when the sheets are there, with the `id` the user chose:
+
+```json
+{"id": "office-a3", "set": "SITE",
+ "sheets": [{"number": 3, "layout": "SITE-3", "viewport": "2F1"}],
+ "kept": [{"number": 1, "layout": "SITE-1", "viewport": "2A0"}]}
+```
+
+`sheets` are new. `kept` were in the set before the user changed it, and their
+viewports have moved to the margins of this `id`: move or replace the title block
+you put there. `viewport` is a handle in hexadecimal.
+
+The host holds one undo step open around this call, so the sheets and what you draw
+undo together. An undo group of yours joins that step, and undo is refused: do not
+use `U` to take back failed work, but remove what you added and return an error. The
+sheets then stay, and the command line shows your text.
+
 ### Ground: what the drawing lies on
 
 A terrain, an aerial photo or a point cloud lies above most of a flat drawing,

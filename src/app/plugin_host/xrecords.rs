@@ -219,12 +219,25 @@ impl<'a> HostSession<'a> {
         handle
     }
 
-    /// Tells the plugins that records of `owner` changed with this publish.
-    fn mark_xrecord_owner_dirty(&mut self, owner: Handle) {
-        if !owner.is_null() {
-            let epoch = self.document_epoch();
-            self.app.tabs[self.tab].mark_plugin_entity_dirty(owner, epoch);
+    /// Names `record` of `owner`, a null one for the drawing, in the next
+    /// notification.
+    fn mark_xrecord_dirty(&mut self, owner: Handle, record: Handle) {
+        let epoch = self.document_epoch();
+        let tab = &mut self.app.tabs[self.tab];
+        if owner.is_null() {
+            tab.mark_plugin_record_dirty(record, "NOD".to_string(), epoch);
+        } else {
+            tab.mark_plugin_entity_dirty(owner, epoch);
         }
+    }
+
+    /// Records are no geometry, so they count as a document change of their
+    /// own. Without it no notification left until something else changed, and
+    /// a follow-up could not join the step (`begin_undo_group_joining`).
+    fn publish_xrecords(&mut self) {
+        self.set_dirty();
+        self.app.tabs[self.tab].scene.note_other_record_changes();
+        self.publish_document_view();
     }
 
     /// [`Self::create_xrecord`] in the dictionary of `owner`, which is made
@@ -286,9 +299,8 @@ impl<'a> HostSession<'a> {
             entries.add_entry(name, handle);
         }
         self.note_records_written(owner, namespace, &[dictionary, handle]);
-        self.mark_xrecord_owner_dirty(owner);
-        self.set_dirty();
-        self.publish_document_view();
+        self.mark_xrecord_dirty(owner, handle);
+        self.publish_xrecords();
         if own_scope {
             self.app.finish_pending_history(self.tab);
         }
@@ -349,8 +361,7 @@ impl<'a> HostSession<'a> {
         entries: Vec<document::objects::XRecordEntry>,
     ) -> Result<Handle, String> {
         let handle = self.update_xrecord_quiet(owner, dictionary_path, name, entries)?;
-        self.set_dirty();
-        self.publish_document_view();
+        self.publish_xrecords();
         Ok(handle)
     }
 
@@ -388,12 +399,7 @@ impl<'a> HostSession<'a> {
         let namespace = dictionary_path.first().copied().unwrap_or(name);
         self.note_records_written(owner, namespace, &[handle]);
         // API v13 dirty regions — before the publish that carries them.
-        let epoch = self.document_epoch();
-        if owner.is_null() {
-            self.app.tabs[self.tab].mark_plugin_record_dirty(handle, "NOD".to_string(), epoch);
-        } else {
-            self.mark_xrecord_owner_dirty(owner);
-        }
+        self.mark_xrecord_dirty(owner, handle);
         if own_scope {
             // The dirty flag must flip BEFORE the scope closes:
             // finish_pending_history snapshots `dirty_after` into the undo
@@ -444,9 +450,8 @@ impl<'a> HostSession<'a> {
                 .retain(|(key, value)| !key.eq_ignore_ascii_case(&name) || *value != handle);
         }
         self.note_records_written(owner, namespace, &[dictionary, handle]);
-        self.mark_xrecord_owner_dirty(owner);
-        self.set_dirty();
-        self.publish_document_view();
+        self.mark_xrecord_dirty(owner, handle);
+        self.publish_xrecords();
         if own_scope {
             self.app.finish_pending_history(self.tab);
         }
@@ -666,8 +671,7 @@ impl<'a> HostSession<'a> {
             })
             .collect();
         if results.iter().any(|result| result.is_ok()) {
-            self.set_dirty();
-            self.publish_document_view();
+            self.publish_xrecords();
         }
         Ok(results)
     }

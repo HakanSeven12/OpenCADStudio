@@ -178,6 +178,40 @@ fn a_follow_up_joins_the_record_write_it_answers() {
     assert_eq!(steps(&app), before + 1, "the write and its follow-up are one step");
 }
 
+/// A record of the drawing itself changes no object, yet every write of one is
+/// told, so what follows it can join its step.
+#[test]
+fn a_write_of_a_drawing_record_is_told_and_can_be_joined() {
+    let (mut app, _) = drawing();
+    app.finish_pending_history(0);
+    let entries = |value: &str| {
+        let value = document::objects::XRecordValue::String(value.to_string());
+        vec![document::objects::XRecordEntry::new(1, value)]
+    };
+    let steps = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.step_labels(None).len();
+    let before = steps(&app);
+    let mut told = 0;
+    let writes: [&dyn Fn(&mut HostSession<'_>); 3] = [
+        &|host| host.create_xrecord(&["DEMO"], "LOG", entries("a")).map(drop).unwrap(),
+        &|host| host.update_xrecord(&["DEMO"], "LOG", entries("b")).map(drop).unwrap(),
+        &|host| host.delete_xrecord(&["DEMO"], "LOG").map(drop).unwrap(),
+    ];
+    for write in writes {
+        let tab = app.tabs[0].id;
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group_joining("Log", tab, told);
+        write(&mut host);
+        host.end_undo_group();
+        drop(host);
+        let now = app.tabs[0].scene.epochs.document_epoch();
+        assert!(now > told, "a version of its own");
+        assert_eq!(app.plugin_ui.last_plugin_document, Some((tab, now)), "told at once");
+        assert!(now > app.tabs[0].scene.epochs.geometry_epoch, "nothing redraws");
+        told = now;
+    }
+    assert_eq!(steps(&app), before + 1, "three writes that follow each other are one step");
+}
+
 #[test]
 fn a_moved_object_with_a_foreign_record_redraws() {
     let (mut app, handle) = drawing();

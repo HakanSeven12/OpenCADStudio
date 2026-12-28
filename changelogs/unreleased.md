@@ -45,6 +45,14 @@
 
 - `POINTCLOUDADJUST` fits every two placed scans that overlap onto each other and adjusts them all at once, as a survey network is. Scans can be fixed, move, move together as a group, or be left out, and points with known coordinates hold or check them. The window shows how far each scan moves and how well it is then known, names a pair that does not agree, and saves a report as text and CSV. No scan moves before *Accept* (#6041).
 
+## Comparing a point cloud with a surface
+
+- `POINTCLOUDCOMPARE` colours a placed point cloud by its distance from a surface, square to it or in height, in the colours of the cut/fill map. The window says the mean, the spread, the share within the tolerance and where the greatest distances are, and saves a report as text and CSV. Points beside the surface or too far away are grey and counted on their own. Each class of the cloud can be taken in or left out, and classes from 64 up can be named. Everything can be typed on one line for a script (#6105, part of #6091).
+
+## Weeding a point cloud
+
+- `POINTCLOUDWEED` writes a copy of a point cloud in which no two points are closer than a typed spacing, and attaches it at the same place. A finer spacing can hold at edges, so that kerbs and corners stay sharp, and each class has its own rule. The points keep everything the file has of them, and the new file has the classes found or set in the program, which otherwise last until it closes. Only LAS files, and the original file is never changed (#6106).
+
 ## Parts lists and balloons
 
 - `PARTSLIST` places a table of the parts a layout viewport shows, with their quantities, and `AUTOBALLOON` numbers the parts in view with balloons whose leaders keep clear of each other. `PARTSLISTEDIT`, or a double click on either, changes numbers, names and order, and leaves parts out (#6050).

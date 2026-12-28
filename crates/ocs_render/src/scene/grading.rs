@@ -2611,15 +2611,30 @@ fn ring_points_by(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Opt
         });
         let step = if angle > 0.0 { angle } else { TESSELLATION.1 };
         let steps = match (&arc, corner) {
-            // An arc no corner holds (one a footprint's arc gives): as
-            // many pieces as the spacing goes into it, rounded up
-            // (measured: a half circle of radius 15, 5 at a spacing of 10
-            // and 12 at 4, whatever the angle).
-            // ponytail: the daylight across from such an arc is measured
-            // otherwise (radius 25: 10 and 24; radius 5: 5 and 12, the
-            // footprint's count times the radii's ratio rounded up?); it
-            // takes this rule until a frame pairs the two.
-            (Some(arc), Some((.., false))) if spacing > 0.0 => (arc.radius * arc.sweep.abs() / spacing).ceil().clamp(1.0, MAX_PIECES),
+            // An arc no corner holds: a footprint's own arc in as many
+            // pieces as the spacing goes into it, rounded up; the daylight
+            // across from one in its pieces, each cut again the same way
+            // (measured on a half circle of radius 15 at a spacing of 10
+            // and 4: itself 5 and 12, its daylight at radius 25 10 and 24,
+            // at radius 5 5 and 12, whatever the angle).
+            (Some(arc), Some((.., false))) if spacing > 0.0 => {
+                let pieces = |length: f64| (length / spacing).ceil().clamp(1.0, MAX_PIECES);
+                let on = |p: [f64; 3]| frame.is_some_and(|f| f.on_footprint([p[0], p[1]]));
+                let across = (!(on(a) && on(b)))
+                    .then(|| ring.windows(2).filter(|w| w[0].1 != 0.0 && on(w[0].0) && on(w[1].0)))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|w| ocs_geom::geom2d::BulgeArc::from_bulge([w[0].0[0], w[0].0[1]], [w[1].0[0], w[1].0[1]], w[0].1))
+                    .find(|o| (o.center[0] - arc.center[0]).hypot(o.center[1] - arc.center[1]) <= 1e-6 * (1.0 + arc.radius));
+                let length = arc.radius * arc.sweep.abs();
+                match across {
+                    Some(o) => {
+                        let n = pieces(o.radius * o.sweep.abs());
+                        (n * pieces(length / n)).min(MAX_PIECES)
+                    }
+                    None => pieces(length),
+                }
+            }
             (_, Some((.., turn, _))) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
             (_, None) if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
             _ => 1.0,

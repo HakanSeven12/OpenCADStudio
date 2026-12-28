@@ -538,7 +538,7 @@ impl OpenCADStudio {
             self.ensure_find_undo(i);
             let doc = &mut self.tabs[i].scene.session.document;
             if let Some(value) = field_text(doc, key) {
-                let mut ranges = crate::app::text_match::str_ranges(&value, &pattern, &opts);
+                let mut ranges = stored_ranges(doc, key, &value, &pattern, &opts);
                 if run.single {
                     ranges.truncate(1);
                 }
@@ -718,12 +718,14 @@ impl OpenCADStudio {
         let edits: Vec<(Handle, String)> = source
             .entities()
             .filter_map(|e| {
-                let value = match e {
-                    EntityType::Text(t) => &t.value,
-                    EntityType::MText(t) => &t.value,
+                use crate::app::text_match::{formatted_ranges, str_ranges};
+                let (value, ranges) = match e {
+                    EntityType::Text(t) => (&t.value, str_ranges(&t.value, pattern, &opts)),
+                    EntityType::MText(t) => {
+                        (&t.value, formatted_ranges(&t.value, pattern, &opts))
+                    }
                     _ => return None,
                 };
-                let ranges = crate::app::text_match::str_ranges(value, pattern, &opts);
                 (!ranges.is_empty()).then(|| {
                     let replaced = crate::app::text_match::replace_ranges(value, &ranges, with);
                     (e.common().handle, replaced)
@@ -1403,17 +1405,36 @@ const FIND_FRAME_FILL: [f32; 4] = [0.0, 0.0, 0.0, 0.28];
 /// A text as it reads: multiline text, a multileader's text, a dimension's
 /// override and a table cell carry formatting codes, shown without them.
 fn shown_text(doc: &document::Document, target: Handle, part: FindPart, value: &str) -> String {
-    let formatted = matches!(
+    if has_codes(doc, target, part) {
+        document::entities::mtext_format::parse_mtext(value, true).to_plain_text()
+    } else {
+        value.to_string()
+    }
+}
+
+/// Whether the text is stored with formatting codes.
+fn has_codes(doc: &document::Document, target: Handle, part: FindPart) -> bool {
+    matches!(
         (part, doc.get_entity(target)),
         (
             FindPart::Text,
             Some(EntityType::MText(_) | EntityType::MultiLeader(_) | EntityType::Dimension(_))
         ) | (FindPart::Cell(..), Some(EntityType::Table(_)))
-    );
-    if formatted {
-        document::entities::mtext_format::parse_mtext(value, true).to_plain_text()
+    )
+}
+
+/// The matches in a text as stored, never inside its formatting codes.
+fn stored_ranges(
+    doc: &document::Document,
+    key: FindMatchKey,
+    value: &str,
+    pattern: &str,
+    opts: &crate::app::text_match::MatchOptions,
+) -> Vec<(usize, usize)> {
+    if has_codes(doc, key.target, key.part) {
+        crate::app::text_match::formatted_ranges(value, pattern, opts)
     } else {
-        value.to_string()
+        crate::app::text_match::str_ranges(value, pattern, opts)
     }
 }
 

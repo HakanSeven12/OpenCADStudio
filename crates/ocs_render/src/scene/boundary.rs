@@ -1458,10 +1458,37 @@ impl Scene {
         }
         let additions = pieces.map(|mut piece| {
             piece.common.handle = Handle::NULL;
+            // The extension dictionary belongs to one hatch: each piece gets a copy below.
+            piece.common.xdictionary_handle = None;
+            piece.common.reactors.clear();
             document::EntityType::Hatch(piece)
         });
         let mut handles = vec![handle];
         handles.extend(self.add_entities_where_owned(additions.collect()).into_iter().filter(|handle| !handle.is_null()));
+        if let Some(root) = hatch.common.xdictionary_handle {
+            let none = rustc_hash::FxHashMap::default();
+            for &piece in &handles[1..] {
+                let copy = ocs_session::Session::clone_xdict_tree(
+                    &mut self.session.document,
+                    handle,
+                    root,
+                    piece,
+                    &none,
+                    &none,
+                    &mut Vec::new(),
+                );
+                if let Some(entity) = self.session.document.get_entity_mut(piece) {
+                    entity.common_mut().xdictionary_handle = copy;
+                }
+            }
+            for &piece in &handles {
+                crate::scene::annotative::sync_hatch_boundary_to_contexts(&mut self.session.document, piece);
+            }
+            // The dictionaries are objects: an undo of the entities alone would leave them.
+            self.session.poison_undo_recording();
+            let changes: Vec<_> = handles.iter().map(|h| (*h, ChangeKind::Modified)).collect();
+            self.bump_entities(&changes);
+        }
         self.caches.associative_hatch_source_cache.borrow_mut().take();
         handles
     }

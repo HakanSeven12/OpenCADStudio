@@ -257,6 +257,49 @@ fn hatchedit_separate_on_ok_keeps_holes_with_their_region_and_undoes_as_one_edit
     assert_eq!(counts(&app), [3]);
 }
 
+/// The scale representations of an annotative hatch hold its boundary too: each
+/// separated hatch has its own, with its own region.
+#[test]
+fn separated_annotative_hatches_share_no_scale_data() {
+    use crate::scene::annotative;
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::objects::{ObjectContextKind, ObjectType};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let mut hatch = the_hatch(&app, handle);
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        [[20.0, 0.0], [30.0, 0.0], [30.0, 10.0]].map(|p| Vector2::new(p[0], p[1])).to_vec(),
+        true,
+    )));
+    hatch.paths.push(path);
+    let scene = &mut app.tabs[i].scene;
+    scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+    let scale = scene.creation_annotation_scale_handle().expect("a current annotation scale");
+    let doc = &mut scene.session.document;
+    annotative::set_entity_annotative(doc, handle, true);
+    annotative::create_annotation_context(doc, handle, scale);
+    let pieces = scene.separate_hatch(handle);
+    assert_eq!(pieces.len(), 2);
+    let doc = &scene.session.document;
+    let mut seen = std::collections::HashSet::new();
+    for piece in pieces {
+        let entity = doc.get_entity(piece).unwrap();
+        assert!(seen.insert(entity.common().xdictionary_handle.expect("a dictionary")));
+        let document::EntityType::Hatch(hatch) = entity else { panic!("a hatch") };
+        let contexts = annotative::annotation_context_objects_for_entity(doc, entity);
+        assert_eq!(contexts.len(), 1);
+        let Some(ObjectType::ObjectContextData(data)) = doc.objects.get(&contexts[0].0) else {
+            panic!("scale data")
+        };
+        let ObjectContextKind::HatchScale(value) = &data.kind else { panic!("of a hatch") };
+        assert_eq!(value.loops.len(), hatch.paths.len());
+    }
+}
+
 /// Cancel leaves the hatch as it was.
 #[test]
 fn hatchedit_panel_cancel_leaves_the_hatch() {

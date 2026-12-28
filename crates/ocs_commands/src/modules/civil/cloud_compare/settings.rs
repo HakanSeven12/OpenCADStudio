@@ -99,10 +99,23 @@ pub enum Wrong {
     TooMany(Field),
     /// A step so small that it gives too many colours.
     SmallStep,
+    /// So large beside the distance between the places that each patch would
+    /// hold far too many of them.
+    Crowded(Field),
 }
 
 /// The most limits on one side: those of the cut/fill map.
 const MOST_LIMITS: usize = 30;
+
+/// The shortest distance between places, in metres. Every place has a number
+/// for each axis, and with this one they last for 200 km.
+const LEAST_SPACING: f64 = 0.0001;
+
+/// The most places along a radius: the memory for a patch grows with it.
+const MOST_ALONG: f64 = 100.0;
+
+/// The tallest text of the legend, in drawing units.
+const MOST_HEIGHT: f64 = 1e6;
 
 /// Everything typed and chosen, as typed.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,7 +158,7 @@ impl Default for Typed {
     }
 }
 
-const WAYS: [(Way, &str); 3] = [(Way::Square, "SQUARE"), (Way::AlongNormal, "NORMAL"), (Way::Height, "HEIGHT")];
+pub(super) const WAYS: [(Way, &str); 3] = [(Way::Square, "SQUARE"), (Way::AlongNormal, "NORMAL"), (Way::Height, "HEIGHT")];
 
 /// The usual name of a LAS class.
 pub fn usual_name(class: u8) -> Option<&'static str> {
@@ -176,12 +189,12 @@ pub fn class_text(class: u8, names: &BTreeMap<u8, String>) -> String {
 /// The most letters of a class's name: 192 names fit on a cloud.
 const LONGEST_NAME: usize = 40;
 
-fn parts(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn parts(text: &str) -> impl Iterator<Item = &str> {
     text.split([',', ' ', ';']).filter(|p| !p.is_empty())
 }
 
 /// The numbers of `text` times `factor`; text that is not numbers stays.
-fn scaled(text: &str, factor: f64) -> String {
+pub(super) fn scaled(text: &str, factor: f64) -> String {
     let numbers: Option<Vec<String>> = parts(text)
         .map(|p| p.parse::<f64>().ok().map(|v| format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor).to_string()))
         .collect();
@@ -270,6 +283,14 @@ impl Typed {
         let radius = self.asked(Field::Radius, f64::MAX)?;
         let spacing = self.positive(Field::Spacing, radius)?.unwrap_or(radius / 10.0);
         let mean_radius = self.positive(Field::MeanRadius, f64::MAX)?.unwrap_or(radius / 2.0);
+        if spacing < LEAST_SPACING {
+            return Err(Wrong::Number(if self.get(Field::Spacing).trim().is_empty() { Field::Radius } else { Field::Spacing }));
+        }
+        for (field, r) in [(Field::Radius, radius), (Field::MeanRadius, mean_radius)] {
+            if r > spacing * MOST_ALONG {
+                return Err(Wrong::Crowded(field));
+            }
+        }
         let least = self.asked(Field::LeastPlaces, 1e6)?;
         if least.fract() != 0.0 || least < 3.0 {
             return Err(Wrong::Number(Field::LeastPlaces));
@@ -344,15 +365,14 @@ impl Typed {
 
     /// The height of the legend's text, in drawing units.
     pub fn text_height(&self) -> Result<f64, Wrong> {
-        self.asked(Field::TextHeight, f64::MAX)
+        self.asked(Field::TextHeight, MOST_HEIGHT)
     }
 
-    /// Keeps the settings and the name of the surface on a cloud.
-    pub fn write(&self, surface: &str, document: &mut Document, cloud: Handle) {
+    /// Keeps the settings on a cloud, after its handle and that of the surface.
+    pub fn write(&self, surface: Handle, document: &mut Document, cloud: Handle) {
         let way = WAYS.iter().find(|(way, _)| *way == self.way).map_or("", |(_, key)| key);
         let on = |on: bool| if on { "1" } else { "0" }.to_string();
         let mut lines = vec![
-            surface.to_string(),
             format!("WAY={way}"),
             format!("FACING={}", on(self.facing)),
             format!("COLORS={}", self.scheme.keyword()),
@@ -373,17 +393,18 @@ impl Typed {
             }
             XDataValue::String(s)
         };
-        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some(lines.into_iter().map(fits).collect()));
+        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some([cloud, surface].map(XDataValue::Handle).into_iter().chain(lines.into_iter().map(fits)).collect()));
     }
 
-    /// The settings a cloud keeps, and the name of the surface.
-    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, String)> {
+    /// The settings a cloud keeps, and the handle of the surface.
+    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, Handle)> {
         let record = document.get_entity(cloud)?.common().extended_data.get_record(APP)?;
-        let mut lines = record.values.iter().filter_map(|v| match v {
+        let handles = record.values.iter().filter_map(|v| if let XDataValue::Handle(h) = v { Some(*h) } else { None });
+        let surface = handles.skip(1).next()?;
+        let lines = record.values.iter().filter_map(|v| match v {
             XDataValue::String(s) => Some(s.as_str()),
             _ => None,
         });
-        let surface = lines.next()?.to_string();
         let mut typed = Typed::default();
         for (key, value) in lines.filter_map(|l| l.split_once('=')) {
             match key {

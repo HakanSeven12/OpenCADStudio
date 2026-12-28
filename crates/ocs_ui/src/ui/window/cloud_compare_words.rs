@@ -100,6 +100,7 @@ pub fn wrong_text(wrong: Wrong) -> String {
         Wrong::Limits(field) => crate::tr!("cloud-compare", "wrong-limits", field = field_text(field)),
         Wrong::TooMany(field) => crate::tr!("cloud-compare", "wrong-many", field = field_text(field)),
         Wrong::SmallStep => crate::tr!("cloud-compare", "wrong-step"),
+        Wrong::Crowded(field) => crate::tr!("cloud-compare", "wrong-crowded", field = field_text(field)),
     }
 }
 
@@ -114,6 +115,11 @@ pub fn left_text(why: Why, n: usize) -> String {
         Why::OnALine => crate::tr!("cloud-compare", "left-line", count = n),
         Why::LooksAway => crate::tr!("cloud-compare", "left-away", count = n),
     }
+}
+
+/// The points without a distance, a line for each reason there is.
+pub fn left_lines(left: &[usize; Why::ALL.len()]) -> Vec<String> {
+    Why::ALL.into_iter().zip(left).filter(|(_, n)| **n > 0).map(|(why, n)| left_text(why, *n)).collect()
 }
 
 /// The numbers of a comparison, a line each.

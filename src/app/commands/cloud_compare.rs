@@ -23,6 +23,7 @@ use crate::modules::civil::cloud_align::run::Progress;
 use crate::modules::civil::cloud_compare::report::{write as write_report, Header};
 use crate::modules::civil::cloud_compare::run::{run, Answer, Job, Painted, Task as Asked};
 use crate::modules::civil::cloud_compare::settings::{Field, Typed};
+use crate::modules::civil::cloud_compare::line::{self, Line};
 use crate::modules::civil::cloud_compare::{legend, APP, LAYER_LEGEND, NAME, PICKED};
 use crate::modules::civil::cutfill_map::fingerprint;
 use crate::scene::model::point_cloud::{self, measured, CloudView};
@@ -30,10 +31,28 @@ use crate::scene::ChangeKind;
 use crate::ui::dock::{DockMsg, PanelId};
 use crate::ui::messages::RenderMenuMsg;
 use crate::ui::window::cloud_align::listed;
-use crate::ui::window::cloud_compare::{words, Classes, CloudCompareMsg, Running, Seen, Slot, Work};
+use crate::ui::window::cloud_compare::{words, Classes, CloudCompareMsg, Running, Seen, Slot, Then, Work};
 
-fn surface_named(document: &Document, name: &str) -> Option<Handle> {
-    super::surfaces::surfaces(document).into_iter().find(|(n, _)| n == name).map(|(_, h)| Handle::new(h))
+type Surface = (Handle, String);
+
+fn surfaces_of(document: &Document) -> Vec<Surface> {
+    super::surfaces::surfaces(document).into_iter().map(|(name, h)| (Handle::new(h), name)).collect()
+}
+
+/// The surface chosen as the drawing has it now: by its handle, or by its name
+/// when it was made anew.
+fn surface_now(document: &Document, chosen: &Surface) -> Option<Surface> {
+    let all = surfaces_of(document);
+    let same = all.iter().find(|s| s.0 == chosen.0).or_else(|| all.iter().find(|s| s.1 == chosen.1));
+    same.cloned()
+}
+
+/// The surface a line names: its name, else its handle.
+fn surface_said(document: &Document, said: &str) -> Option<Surface> {
+    let all = surfaces_of(document);
+    let handle = u64::from_str_radix(said, 16).ok().map(Handle::new);
+    let named = all.iter().find(|s| s.1.eq_ignore_ascii_case(said)).or_else(|| all.iter().find(|s| Some(s.0) == handle));
+    named.cloned()
 }
 
 /// Where the scanner of the cloud chosen stood: picked in the window, or kept
@@ -52,7 +71,7 @@ fn view_of(document: &Document, handle: Handle) -> Option<CloudView> {
 /// What the answer hangs on: the cloud's file, its place and what it shows,
 /// the classes found for it when some were chosen (`by_class`), and the
 /// triangles of the surface. Its colouring is not in it.
-fn marks_of(document: &Document, work: &Work, surface: Option<&str>, by_class: bool) -> String {
+fn marks_of(document: &Document, work: &Work, surface: Option<Handle>, by_class: bool) -> String {
     let of_cloud = work.cloud.and_then(|handle| {
         let (data, view) = (cloud(document, handle)?, view_of(document, handle)?);
         let modified = std::fs::metadata(&view.source).and_then(|m| m.modified()).ok();
@@ -60,19 +79,15 @@ fn marks_of(document: &Document, work: &Work, surface: Option<&str>, by_class: b
         let classes = by_class.then(|| point_cloud::classes::found_generation(&view.source));
         Some(format!("{:?} {modified:?} {:?} {crops:?} {:?} {classes:?}", view.source, view.lie(), point_cloud::hidden(data)))
     });
-    let of_surface = surface.map(|name| {
-        let tin = surface_named(document, name).and_then(|h| crate::entities::civil::engine_tin(document, h));
-        tin.map(|tin| fingerprint(&tin))
-    });
+    let of_surface = surface.map(|h| crate::entities::civil::engine_tin(document, h).map(|tin| fingerprint(&tin)));
     format!("{of_cloud:?} {of_surface:?}")
 }
 
 /// The legends the drawing keeps for a cloud.
 fn legend_of(document: &Document, cloud: Handle) -> Vec<Handle> {
-    let tag = format!("{:X}", cloud.value());
     let of_cloud = |e: &&EntityType| {
         let record = e.common().extended_data.get_record(APP);
-        e.common().layer == LAYER_LEGEND && record.is_some_and(|r| matches!(r.values.first(), Some(XDataValue::String(s)) if *s == tag))
+        e.common().layer == LAYER_LEGEND && record.is_some_and(|r| matches!(r.values.first(), Some(XDataValue::Handle(h)) if *h == cloud))
     };
     document.entities().filter(of_cloud).map(|e| e.common().handle).collect()
 }
@@ -120,7 +135,7 @@ impl OpenCADStudio {
     /// Takes a cloud, with the settings the drawing keeps for it.
     fn cloud_compare_choose(&mut self, i: usize, chosen: Handle) {
         let document = &self.tabs[i].scene.session.document;
-        let surfaces = super::surfaces::surfaces(document);
+        let surfaces = surfaces_of(document);
         let pallet = &mut self.palettes.cloud_compare;
         let Some(work) = &mut pallet.work else { return };
         if work.cloud == Some(chosen) {
@@ -130,11 +145,10 @@ impl OpenCADStudio {
         work.forget_answer(None);
         if let Some((typed, surface)) = Typed::read(document, chosen) {
             pallet.typed = typed;
-            work.surface = Some(surface);
+            work.surface = Some((surface, String::new()));
         }
-        if !work.surface.as_ref().is_some_and(|name| surfaces.iter().any(|(n, _)| n == name)) {
-            work.surface = (surfaces.len() == 1).then(|| surfaces[0].0.clone());
-        }
+        let now = work.surface.as_ref().and_then(|s| surface_now(document, s));
+        work.surface = now.or_else(|| (surfaces.len() == 1).then(|| surfaces[0].clone()));
     }
 
     /// Drops the work when its drawing was closed or another one opened in its
@@ -174,7 +188,7 @@ impl OpenCADStudio {
                 return changed;
             }
         }
-        let surface = outcome.distances.as_ref().map(|d| d.surface.as_str());
+        let surface = outcome.distances.as_ref().map(|d| d.surface.0);
         let changed = marks_of(&self.tabs[i].scene.session.document, work, surface, outcome.only.is_some()) != work.marks;
         work.looked.set(Some((epoch, changed)));
         changed
@@ -201,9 +215,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn cloud_compare_seen(&self, i: usize) -> Seen {
         let document = &self.tabs[i].scene.session.document;
         let work = self.palettes.cloud_compare.work.as_ref().filter(|work| work.tab == self.tabs[i].id);
-        let mut surfaces: Vec<String> = super::surfaces::surfaces(document).into_iter().map(|(name, _)| name).collect();
-        surfaces.sort();
-        surfaces.dedup();
+        let mut surfaces = surfaces_of(document);
+        surfaces.sort_by(|a, b| a.1.cmp(&b.1));
         Seen {
             clouds: listed(document),
             surfaces,
@@ -226,41 +239,193 @@ impl OpenCADStudio {
         }
     }
 
+    /// The line of what is chosen and typed in the window.
+    fn cloud_compare_line(&self, i: usize, normals_alone: bool) -> Option<String> {
+        let pallet = &self.palettes.cloud_compare;
+        let work = pallet.work.as_ref()?;
+        let document = &self.tabs[i].scene.session.document;
+        let surface = if normals_alone { None } else { Some(work.surface.as_ref().and_then(|s| surface_now(document, s))?) };
+        // the name when it finds this surface, else the handle
+        let said = surface.map(|(handle, name)| {
+            let finds = !name.contains('"') && surface_said(document, name.trim()).is_some_and(|s| s.0 == handle);
+            if finds { name } else { format!("{:X}", handle.value()) }
+        });
+        let mut line = line::write(work.cloud?, said.as_deref(), &pallet.typed, work.metres);
+        let picked = work.scanners.get(&work.cloud?).filter(|_| normals_alone || pallet.typed.wants_normals());
+        if let Some(at) = picked.and_then(|at| Some(in_drawing(cloud(document, work.cloud?)?, *at))) {
+            line.push_str(&format!(" SCANNER \"{},{},{}\"", at.x, at.y, at.z));
+        }
+        Some(line)
+    }
+
+    /// Compare or Find normals in the window: the line it builds is said, so
+    /// that it can be put in a script, and run.
+    fn cloud_compare_from_window(&mut self, i: usize, normals_alone: bool) -> Task<Message> {
+        let pallet = &self.palettes.cloud_compare;
+        let typed = &pallet.typed;
+        let wrong = if normals_alone { typed.normals().is_err() } else { typed.measuring().is_err() || typed.colours().is_err() };
+        if wrong || pallet.work.as_ref().is_none_or(|work| work.running.is_some() || work.cloud.is_none()) {
+            return Task::none();
+        }
+        let Some(line) = self.cloud_compare_line(i, normals_alone) else {
+            self.cloud_compare_without(crate::tr!("cloud-compare", "empty-surface"), false);
+            return Task::none();
+        };
+        self.command_line.push_info(&line);
+        self.cloud_compare_do(i, &line, false).unwrap_or_else(|why| {
+            self.cloud_compare_without(why, false);
+            Task::none()
+        })
+    }
+
+    /// Runs a line; `typed` when it did not come from the window.
+    fn cloud_compare_do(&mut self, i: usize, text: &str, typed: bool) -> Result<Task<Message>, String> {
+        self.cloud_compare_forget_replaced();
+        if self.tabs[i].scene.session.current_layout != "Model" {
+            return Err(crate::tr!("cloud-compare", "model-only"));
+        }
+        let document = &self.tabs[i].scene.session.document;
+        let metres = crate::entities::civil::metres_per_unit(document);
+        let Line { cloud: said, surface, typed: mut asked, keep, report, scanner, normals_only: normals_alone } = line::read(text, metres)?;
+        let clouds = listed(document);
+        let chosen = match said {
+            Some(said) => {
+                let handle = u64::from_str_radix(&said, 16).ok().map(Handle::new);
+                let named: Vec<Handle> = clouds.iter().filter(|c| c.name.eq_ignore_ascii_case(&said)).map(|c| c.handle).collect();
+                match (clouds.iter().find(|c| Some(c.handle) == handle), &named[..]) {
+                    (Some(c), _) => c.handle,
+                    (None, [one]) => *one,
+                    (None, []) => return Err(crate::tr!("cloud-compare", "no-such-cloud", name = said)),
+                    (None, _) => return Err(crate::tr!("cloud-compare", "clouds-share", name = said)),
+                }
+            }
+            None if clouds.len() == 1 => clouds[0].handle,
+            None if clouds.is_empty() => return Err(crate::tr!("cloud-compare", "no-clouds")),
+            None => return Err(crate::tr!("cloud-compare", "say-cloud")),
+        };
+        let all = surfaces_of(document);
+        let surface = match surface {
+            Some(said) => Some(surface_said(document, &said).ok_or_else(|| crate::tr!("cloud-compare", "no-such-surface", name = said))?),
+            None if all.len() == 1 => Some(all[0].clone()),
+            None => None,
+        };
+        if surface.is_none() && !normals_alone {
+            return Err(if all.is_empty() { crate::tr!("cloud-compare", "no-surfaces") } else { crate::tr!("cloud-compare", "say-surface") });
+        }
+        if asked.get(Field::TextHeight).is_empty() {
+            asked.set(Field::TextHeight, plain(document.header.text_height, 4));
+        }
+        let wrong = if normals_alone { asked.normals().err() } else { asked.measuring().err().or(asked.colours().err()) };
+        let wrong = wrong.or_else(|| asked.text_height().err().filter(|_| keep));
+        if let Some(wrong) = wrong {
+            return Err(words::wrong_text(wrong));
+        }
+        let tab = self.tabs[i].id;
+        let running = self.palettes.cloud_compare.work.as_ref().is_some_and(|work| work.running.is_some());
+        if running {
+            return Err(crate::tr!("cloud-compare", "still-running"));
+        }
+        if !self.palettes.cloud_compare.work.as_ref().is_some_and(|work| work.tab == tab) {
+            let work = Work::new(tab, self.tabs[i].document_generation, metres);
+            self.cloud_compare_drop();
+            self.palettes.cloud_compare.work = Some(work);
+        }
+        let scanner = scanner.and_then(|at| Some(in_file(cloud(&self.tabs[i].scene.session.document, chosen)?, DVec3::from(at))));
+        let pallet = &mut self.palettes.cloud_compare;
+        // the window keeps what is typed in it, its own unit and spaces included
+        if typed {
+            pallet.typed = asked;
+        }
+        if let Some(work) = &mut pallet.work {
+            work.cloud = Some(chosen);
+            if !normals_alone {
+                work.surface = surface;
+            }
+            if let Some(at) = scanner.filter(|_| typed) {
+                work.scanners.insert(chosen, at);
+            }
+        }
+        let then = Then { typed, keep, report: report.map(PathBuf::from) };
+        Ok(self.cloud_compare_run(i, normals_alone, then))
+    }
+
+    /// Says why there is no answer, also on the command line when a line asked.
+    fn cloud_compare_without(&mut self, why: String, typed: bool) {
+        if typed {
+            self.command_line.push_error(&format!("{NAME}: {why}"));
+        }
+        if let Some(work) = &mut self.palettes.cloud_compare.work {
+            work.forget_answer(Some(why));
+        }
+    }
+
+    /// What a typed line asked for beside the colours, and the numbers.
+    fn cloud_compare_then(&mut self, i: usize, then: Then) {
+        let Some(work) = &self.palettes.cloud_compare.work else { return };
+        let mut said = Vec::new();
+        if let Some(outcome) = &work.outcome {
+            if let Some((d, painted)) = outcome.distances.as_ref().zip(work.painted.as_ref()) {
+                said.extend(d.numbers.as_ref().map_or_else(|| vec![crate::tr!("cloud-compare", "none-measured")], |n| words::number_lines(painted, n)));
+                said.extend(words::left_lines(&d.left));
+            }
+            if let Some(n) = &outcome.normals {
+                said.push(crate::tr!("cloud-compare", "normals-found", count = words::count(n.good), thick = words::plain(n.thickness * 100.0, 1)));
+            }
+            if outcome.left_out() > 0 {
+                said.push(crate::tr!("cloud-compare", "left-class", count = words::count(outcome.left_out())));
+            }
+            if outcome.in_file > outcome.points as u64 {
+                said.push(crate::tr!("cloud-compare", "thinned", read = words::count(outcome.points), whole = words::count(outcome.in_file as usize)));
+            }
+        }
+        said.iter().for_each(|line| self.command_line.push_output(line));
+        if then.keep {
+            self.cloud_compare_keep(i);
+        }
+        if let Some(file) = then.report {
+            self.cloud_compare_report(i, &file);
+        }
+    }
+
+    /// A line is being worked on: a script waits for it.
+    pub(in crate::app) fn cloud_compare_busy(&self) -> bool {
+        let running = self.palettes.cloud_compare.work.as_ref().and_then(|work| work.running.as_ref());
+        running.is_some_and(|running| running.then.typed)
+    }
+
     /// Starts a run in the background: the distances, or the normals alone.
-    fn cloud_compare_run(&mut self, i: usize, normals_alone: bool) -> Task<Message> {
+    fn cloud_compare_run(&mut self, i: usize, normals_alone: bool, then: Then) -> Task<Message> {
+        let by_line = then.typed;
         let pallet = &self.palettes.cloud_compare;
         let Some(work) = pallet.work.as_ref().filter(|work| work.running.is_none()) else { return Task::none() };
         let document = &self.tabs[i].scene.session.document;
         let Some(handle) = work.cloud else { return Task::none() };
         let Some(view) = view_of(document, handle) else {
-            let said = crate::tr!("cloud-align", "file-missing");
-            if let Some(work) = &mut self.palettes.cloud_compare.work {
-                work.forget_answer(Some(said));
-            }
+            self.cloud_compare_without(crate::tr!("cloud-align", "file-missing"), by_line);
             return Task::none();
         };
         let asked = if normals_alone {
             pallet.typed.normals().ok().map(Asked::Normals)
         } else {
             let (Ok(options), Ok(_)) = (pallet.typed.measuring(), pallet.typed.colours()) else { return Task::none() };
-            let tin = |name: &String| crate::entities::civil::current_tin(document, surface_named(document, name)?);
-            work.surface.as_ref().and_then(|name| Some(Asked::Distances { surface: name.clone(), tin: tin(name)?, options }))
+            let surface = work.surface.as_ref().and_then(|s| surface_now(document, s));
+            surface.and_then(|surface| Some(Asked::Distances { tin: crate::entities::civil::current_tin(document, surface.0)?, surface, options }))
         };
         let Some(task) = asked else {
             // the settings read, so it is the surface that does not
-            if let Some(work) = self.palettes.cloud_compare.work.as_mut().filter(|_| !normals_alone) {
-                work.forget_answer(Some(crate::tr!("cloud-compare", "empty-surface")));
+            if !normals_alone {
+                self.cloud_compare_without(crate::tr!("cloud-compare", "empty-surface"), by_line);
             }
             return Task::none();
         };
-        let surface = work.surface.as_deref().filter(|_| !normals_alone);
+        let surface = if let Asked::Distances { surface, .. } = &task { Some(surface.0) } else { None };
         let marks = marks_of(document, work, surface, pallet.typed.classes.is_some());
         let job = Job { view, scanner: scanner(document, work), task, only: pallet.typed.classes.clone(), metres: work.metres };
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (progress, answer) = (Arc::new(Progress::default()), Slot::default());
         let percent = Arc::clone(&progress.percent);
-        let running = Running { id, progress: Arc::clone(&progress), answer: Arc::clone(&answer) };
+        let running = Running { id, progress: Arc::clone(&progress), answer: Arc::clone(&answer), then };
         if let Some(work) = &mut self.palettes.cloud_compare.work {
             work.forget_answer(None);
             work.marks = marks;
@@ -279,28 +444,33 @@ impl OpenCADStudio {
     fn cloud_compare_finished(&mut self, id: u64) {
         let Some(work) = self.palettes.cloud_compare.work.as_ref() else { return };
         let Some(running) = work.running.as_ref().filter(|running| running.id == id) else { return };
+        let then = running.then.clone();
         let answer = running.answer.lock().unwrap_or_else(|p| p.into_inner()).take().flatten();
         let Some(i) = self.tabs.iter().position(|tab| tab.id == work.tab) else { return };
         let of_distances = |answer: &Option<Answer>| match answer {
-            Some(Answer::Done(o)) => o.distances.as_ref().map(|d| d.surface.clone()),
+            Some(Answer::Done(o)) => o.distances.as_ref().map(|d| d.surface.0),
             _ => None,
         };
         let surface = of_distances(&answer);
         let by_class = matches!(&answer, Some(Answer::Done(o)) if o.only.is_some());
         let done = matches!(answer, Some(Answer::Done(_)));
-        let same = !done || marks_of(&self.tabs[i].scene.session.document, work, surface.as_deref(), by_class) == work.marks;
+        let same = !done || marks_of(&self.tabs[i].scene.session.document, work, surface, by_class) == work.marks;
         let Some(work) = self.palettes.cloud_compare.work.as_mut() else { return };
         work.running = None;
         work.looked.set(None);
-        let mut outcome = match answer {
-            _ if !same => return work.forget_answer(Some(crate::tr!("cloud-compare", "changed-meanwhile"))),
-            None => return work.forget_answer(Some(crate::tr!("cloud-align", "cancelled"))),
-            Some(Answer::Unread) => return work.forget_answer(Some(crate::tr!("cloud-compare", "unread"))),
-            Some(Answer::Empty) => return work.forget_answer(Some(crate::tr!("cloud-compare", "empty-cloud"))),
-            Some(Answer::NoneOfClass) => return work.forget_answer(Some(crate::tr!("cloud-compare", "none-of-class"))),
-            Some(Answer::NoSurface) => return work.forget_answer(Some(crate::tr!("cloud-compare", "empty-surface"))),
-            Some(Answer::Done(outcome)) => outcome,
+        let why = match &answer {
+            _ if !same => crate::tr!("cloud-compare", "changed-meanwhile"),
+            None => crate::tr!("cloud-align", "cancelled"),
+            Some(Answer::Unread) => crate::tr!("cloud-compare", "unread"),
+            Some(Answer::Empty) => crate::tr!("cloud-compare", "empty-cloud"),
+            Some(Answer::NoneOfClass) => crate::tr!("cloud-compare", "none-of-class"),
+            Some(Answer::NoSurface) => crate::tr!("cloud-compare", "empty-surface"),
+            Some(Answer::Done(_)) => String::new(),
         };
+        let Some(Answer::Done(mut outcome)) = answer.filter(|_| same) else {
+            return self.cloud_compare_without(why, then.typed);
+        };
+        let Some(work) = self.palettes.cloud_compare.work.as_mut() else { return };
         let source = outcome.view.source.clone();
         if let Some(found) = &mut outcome.normals {
             // The display keeps them; the window needs the counts only.
@@ -308,14 +478,17 @@ impl OpenCADStudio {
         }
         work.outcome = Some(*outcome);
         if surface.is_some() {
-            self.cloud_compare_paint(i);
+            self.cloud_compare_paint(i, then.typed);
         } else {
             self.cloud_compare_redraw(&source);
+        }
+        if then.typed {
+            self.cloud_compare_then(i, then);
         }
     }
 
     /// Colours the points by their distances, as the settings say now.
-    fn cloud_compare_paint(&mut self, i: usize) {
+    fn cloud_compare_paint(&mut self, i: usize, by_line: bool) {
         let document = &self.tabs[i].scene.session.document;
         let pallet = &mut self.palettes.cloud_compare;
         let Some(work) = pallet.work.as_mut() else { return };
@@ -324,7 +497,11 @@ impl OpenCADStudio {
         let painted = match pallet.typed.colours().and_then(|request| Painted::of(distances, request)) {
             Ok(painted) => painted,
             Err(wrong) => {
-                work.said = Some(words::wrong_text(wrong));
+                let why = words::wrong_text(wrong);
+                work.said = Some(why.clone());
+                if by_line {
+                    self.command_line.push_error(&format!("{NAME}: {why}"));
+                }
                 return;
             }
         };
@@ -379,18 +556,18 @@ impl OpenCADStudio {
         entities.iter_mut().for_each(|e| e.common_mut().layer = LAYER_LEGEND.to_string());
         let mut align = CloudAlign::of(document.get_entity(handle).map(EntityType::common).unwrap_or(&Default::default()));
         let picked = work.scanners.get(&handle).copied();
-        let (typed, surface) = (pallet.typed.clone(), distances.surface.clone());
+        let (typed, surface) = (pallet.typed.clone(), distances.surface.0);
 
         self.push_undo_snapshot(i, NAME);
         self.ensure_layer(i, LAYER_LEGEND);
         self.tabs[i].scene.erase_entities(&old);
         let made = self.tabs[i].scene.add_entities(entities);
         let document = &mut self.tabs[i].scene.session.document;
-        let tag = XDataValue::String(format!("{:X}", handle.value()));
+        let tag = XDataValue::Handle(handle);
         for h in &made {
             crate::entities::dispatch::set_entity_xdata(document, *h, APP, Some(vec![tag.clone()]));
         }
-        typed.write(&surface, document, handle);
+        typed.write(surface, document, handle);
         if picked.is_some() {
             align.scanner = picked;
             align.write(document, handle);
@@ -408,7 +585,7 @@ impl OpenCADStudio {
     /// Asks where the report goes.
     fn cloud_compare_ask_report(&self, i: usize) -> Task<Message> {
         let Some(outcome) = self.palettes.cloud_compare.work.as_ref().and_then(|work| work.outcome.as_ref()) else { return Task::none() };
-        let surface = outcome.distances.as_ref().map_or("", |d| &d.surface);
+        let surface = outcome.distances.as_ref().map_or("", |d| &d.surface.1);
         let proposed = default_file(self.tabs[i].current_path.as_deref(), &outcome.view.name, surface);
         let ask = async move {
             let mut dialog = crate::sys::file_dialog()
@@ -435,10 +612,17 @@ impl OpenCADStudio {
         let csv = file.with_extension("csv");
         let file = if file.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { file.with_extension("txt") } else { file.to_path_buf() };
         let said = match std::fs::write(&file, text).and_then(|()| std::fs::write(&csv, table)) {
-            Ok(()) => crate::tr!("cloud-adjust", "report-saved", text = file.display().to_string(), table = csv.display().to_string()),
-            Err(why) => crate::tr!("cloud-adjust", "report-failed", why = why.to_string()),
+            Ok(()) => {
+                let said = crate::tr!("cloud-adjust", "report-saved", text = file.display().to_string(), table = csv.display().to_string());
+                self.command_line.push_output(&said);
+                said
+            }
+            Err(why) => {
+                let said = crate::tr!("cloud-adjust", "report-failed", why = why.to_string());
+                self.command_line.push_error(&said);
+                said
+            }
         };
-        self.command_line.push_output(&said);
         if let Some(work) = &mut self.palettes.cloud_compare.work {
             work.said = Some(said);
         }
@@ -469,10 +653,10 @@ impl OpenCADStudio {
             M::EveryClass => pallet.typed.classes = None,
             M::NoClass => pallet.typed.classes = Some(Default::default()),
             M::ClassName(class, name) => pallet.typed.name(class, &name),
-            M::Compare => return self.cloud_compare_run(i, false),
-            M::FindNormals => return self.cloud_compare_run(i, true),
+            M::Compare => return self.cloud_compare_from_window(i, false),
+            M::FindNormals => return self.cloud_compare_from_window(i, true),
             M::Cloud(handle) => self.cloud_compare_choose(i, handle),
-            M::Surface(name) => work.surface = Some(name),
+            M::Surface(handle, name) => work.surface = Some((handle, name)),
             M::Scanner => {
                 let Some(handle) = work.cloud else { return Task::none() };
                 let command = ScannerPick::new(NAME, PICKED, handle, self.shown_points(i, |h| h == handle));
@@ -502,20 +686,20 @@ impl OpenCADStudio {
             M::Field(field, value) => {
                 pallet.typed.set(field, value);
                 if field.of_colours() {
-                    self.cloud_compare_paint(i);
+                    self.cloud_compare_paint(i, false);
                 }
             }
             M::Millimetres(on) => {
                 pallet.typed.show_in(on);
-                self.cloud_compare_paint(i);
+                self.cloud_compare_paint(i, false);
             }
             M::Scheme(scheme) => {
                 pallet.typed.scheme = scheme;
-                self.cloud_compare_paint(i);
+                self.cloud_compare_paint(i, false);
             }
             M::Swap => {
                 pallet.typed.swap = !pallet.typed.swap;
-                self.cloud_compare_paint(i);
+                self.cloud_compare_paint(i, false);
             }
             M::Close | M::Finished(_) | M::ReportFile(None) => {}
         }
@@ -524,10 +708,22 @@ impl OpenCADStudio {
 }
 
 fn start_pointcloudcompare(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let word = command_text.split_whitespace().nth(1);
-    let named = word.and_then(|word| u64::from_str_radix(word, 16).ok()).map(Handle::new);
-    app.cloud_compare_open(i, named);
-    Some(app.finish_dispatch(command_text))
+    let mut words = command_text.split_whitespace().skip(1);
+    let (first, more) = (words.next(), words.next().is_some());
+    // bare, or with only a cloud: the window
+    let named = first.and_then(|word| u64::from_str_radix(word, 16).ok()).map(Handle::new);
+    if first.is_none() || (named.is_some() && !more) {
+        app.cloud_compare_open(i, named);
+        return Some(app.finish_dispatch(command_text));
+    }
+    let work = match app.cloud_compare_do(i, command_text, true) {
+        Ok(task) => task,
+        Err(why) => {
+            app.command_line.push_error(&format!("{NAME}: {why}"));
+            Task::none()
+        }
+    };
+    Some(Task::batch([work, app.finish_dispatch(command_text)]))
 }
 
 fn start_picked(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {

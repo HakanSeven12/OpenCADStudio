@@ -45,7 +45,7 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
     say("Date", head.date.clone());
     say("Drawing", head.drawing.clone());
     say("Point cloud", outcome.view.name.clone());
-    say("Surface", d.surface.clone());
+    say("Surface", d.surface.1.clone());
     let compared = match (outcome.classes.is_empty(), &outcome.only) {
         (true, None) => "all: the cloud has no classes, so cars and plants are in it".to_string(),
         (true, Some(only)) => {
@@ -76,6 +76,7 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
         let [e, n, h] = place;
         rows.push(vec![name.to_string(), value, unit.to_string(), e, n, h]);
     };
+    row("Points in the file", outcome.in_file.to_string(), "", None);
     row("Points read", outcome.points.to_string(), "", None);
     if outcome.left_out() > 0 {
         row("Points left out by class", outcome.left_out().to_string(), "", None);
@@ -95,7 +96,7 @@ fn summary(outcome: &Outcome, d: &Distances, painted: &Painted, head: &Header) -
     }
     let mut notes = vec!["Plus: the cloud is above the surface. Minus: it is below. Shares are of the points measured.".to_string()];
     if outcome.in_file > outcome.points as u64 {
-        notes.push(format!("The file holds {} points and was read thinned out.", outcome.in_file));
+        notes.push(format!("From a part of the points: {} of the {} in the file were read.", outcome.points, outcome.in_file));
     }
     if head.outdated {
         notes.push("OUT OF DATE: the surface or the point cloud was changed after this comparison.".to_string());
@@ -149,7 +150,13 @@ fn colours(d: &Distances, painted: &Painted) -> Report {
 }
 
 fn left_out(d: &Distances) -> Report {
-    let rows = Why::ALL.into_iter().zip(d.left).filter(|(_, n)| *n > 0).map(|(why, n)| vec![why_text(why).to_string(), n.to_string()]);
+    // those past the limit and past the rim are said also when there are none
+    let always = |why: Why| matches!(why, Why::Far | Why::Outside);
+    let text = |why: Why| match why {
+        Why::Far => format!("{} of {} m", why_text(why), plain(d.options.most)),
+        _ => why_text(why).to_string(),
+    };
+    let rows = Why::ALL.into_iter().zip(d.left).filter(|(why, n)| *n > 0 || always(*why)).map(|(why, n)| vec![text(why), n.to_string()]);
     Report { title: "Points without a distance".into(), columns: vec![Column::new("Why", Align::Left), Column::new("Points", Align::Right)], rows: rows.collect(), ..Default::default() }
 }
 
@@ -159,9 +166,7 @@ pub fn write(outcome: &Outcome, distances: &Distances, painted: &Painted, head: 
     if !outcome.classes.is_empty() {
         parts.push(by_class(outcome, &head.names));
     }
-    if distances.left.iter().any(|n| *n > 0) {
-        parts.push(left_out(distances));
-    }
+    parts.push(left_out(distances));
     let texts: Vec<String> = parts.iter().map(text).collect();
     // The CSV writer writes the table only: the head goes on top of it.
     let row = |name: &str, value: &str| vec![name.to_string(), value.to_string(), String::new(), String::new(), String::new(), String::new()];

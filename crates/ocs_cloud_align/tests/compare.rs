@@ -224,6 +224,72 @@ fn the_side_is_right_at_a_breakline() {
     }
 }
 
+/// Aside of a sharp ridge or valley, and of a peak or a pit, one of the faces
+/// that meet there has the point on its other side. All of them together, by
+/// their angles, tell the side.
+#[test]
+fn the_side_is_right_where_one_face_would_tell_it_wrongly() {
+    let normal = |t: &[Vec3; 3]| (t[1] - t[0]).cross(t[2] - t[0]);
+    let up = |n: Vec3| if n.z < 0.0 { -n } else { n };
+    for at in PLACES {
+        // up: a ridge and a peak, seen from above; down: a valley and a pit,
+        // seen from below
+        for sign in [1.0, -1.0] {
+            let ridge = surface(at, 10, |x, _| -(x - 5.0).abs() * 10.0 * sign, no_hole);
+            // a peak 1 m high on a base 0.2 m wide, its west side cut into slivers
+            let peak = at + v(0.0, 0.0, sign);
+            let base = |x: f64, y: f64| at + v(x, y, 0.0);
+            let mut round: Vec<Vec3> = vec![base(-0.1, -0.1), base(0.1, -0.1), base(0.1, 0.1)];
+            round.extend((0..=20).map(|k| base(-0.1, 0.1 - 0.01 * f64::from(k))));
+            let cone: Vec<[Vec3; 3]> = (0..round.len() - 1).map(|k| [peak, round[k], round[k + 1]]).collect();
+            for (triangles, from, aside) in [(&ridge, at + v(5.0, 4.3, 0.0), v(0.05, 0.0, 0.02)), (&cone, peak, v(0.05, 0.0, 0.02))] {
+                let point = from + v(aside.x, aside.y, aside.z * sign);
+                let meet = triangles.iter().filter(|t| t.iter().any(|c| (*c - from).norm() < 1.0));
+                let sides: Vec<bool> = meet.map(|t| (point - from).dot(up(normal(t))) * sign > 0.0).collect();
+                assert!(sides.iter().any(|s| *s) && sides.iter().any(|s| !*s), "single faces do not agree");
+                // it is in front, however the triangles run
+                let turned: Vec<[Vec3; 3]> = triangles.iter().map(|t| [t[0], t[2], t[1]]).collect();
+                for triangles in [triangles, &turned] {
+                    let found = answers(&[point], &Faces::upward(triangles), &square(0.5), None)[0].expect("measured");
+                    assert!((found - sign * aside.norm()).abs() < TINY, "{sign} {found}");
+                }
+            }
+        }
+    }
+}
+
+/// On a batter the rim is not where the plan says: what counts is the place
+/// that is nearest. On the rim and square over it a point is measured, just
+/// past it it is outside, also at the rim of a hole.
+#[test]
+fn just_past_the_rim_is_outside_and_on_it_is_not() {
+    for at in PLACES {
+        let faces = Faces::upward(&surface(at, 10, |x, _| x * 0.5, |i, j| (4..6).contains(&i) && (4..6).contains(&j)));
+        let on = |x: f64| at + v(x, 5.0, x * 0.5);
+        let out = v(-0.5, 0.0, 1.0) / 1.25f64.sqrt();
+        let along = v(1.0, 0.0, 0.5) / 1.25f64.sqrt();
+        // the outer rim at x 0, and the west rim of the hole at x 4
+        for (rim, past) in [(0.0, -1.0), (4.0, 1.0)] {
+            for lift in [0.0, 0.05, -0.05] {
+                let point = |beyond: f64| on(rim) + along * (past * beyond) + out * lift;
+                let found = answers(&[point(0.0), point(-0.001), point(0.001), point(0.00001)], &faces, &square(0.5), None);
+                assert!((found[0].expect("on the rim") - lift).abs() < TINY && (found[1].expect("inside") - lift).abs() < TINY, "{found:?}");
+                assert_eq!(found[2..], [Err(Why::Outside); 2], "{rim} {lift}");
+            }
+            // above the batter in plan, and yet its nearest place is the rim
+            if rim == 0.0 {
+                assert_eq!(answers(&[on(-0.05) - out * 0.5], &faces, &square(1.0), None)[0], Err(Why::Outside));
+            }
+            // straight up or down the plan counts
+            let height = CompareOptions { way: Way::Height, ..square(0.5) };
+            let up = |x: f64| on(x) + v(0.0, 0.0, 0.02);
+            let found = answers(&[up(rim), up(rim + past * 0.001)], &faces, &height, None);
+            assert!((found[0].expect("on the rim") - 0.02).abs() < TINY);
+            assert_eq!(found[1], Err(Why::Outside));
+        }
+    }
+}
+
 #[test]
 fn what_is_too_far_or_beside_the_surface_says_so() {
     for at in PLACES {

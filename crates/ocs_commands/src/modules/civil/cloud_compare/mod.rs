@@ -7,6 +7,7 @@
 //! place in [`run::Job`].
 
 pub mod legend;
+pub mod line;
 pub mod report;
 pub mod run;
 pub mod settings;
@@ -18,8 +19,9 @@ pub const NAME: &str = "POINTCLOUDCOMPARE";
 /// The internal command that hands the scanner's place back to the window.
 pub const PICKED: &str = "_POINTCLOUDCOMPARE_PICKED";
 
-/// The XDATA application of what the drawing keeps: the settings on the cloud,
-/// and on every object of the legend the cloud it belongs to.
+/// The XDATA application of what the drawing keeps: on the cloud its handle, that
+/// of the surface and the settings, and on every object of the legend the handle
+/// of the cloud it belongs to.
 pub const APP: &str = "OCS_POINTCLOUD_COMPARE";
 
 pub const LAYER_LEGEND: &str = "CLOUD-COMPARE-LEGEND";

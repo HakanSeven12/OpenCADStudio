@@ -139,7 +139,7 @@ impl Site {
 #[test]
 fn the_points_are_coloured_and_what_is_kept_is_one_undo_step() {
     let mut site = Site::new("compare-app");
-    assert!(site.work().cloud.is_some() && site.work().surface.as_deref() == Some("Batter"));
+    assert!(site.work().cloud.is_some() && site.work().surface.as_ref().is_some_and(|s| s.1 == "Batter"));
     let own = site.colours();
     site.say(M::Compare);
     let (_, count) = site.mean_and_count();
@@ -189,7 +189,7 @@ fn the_points_are_coloured_and_what_is_kept_is_one_undo_step() {
     assert!(legend > 10, "{:?}", site.work().said);
     let handle = cloud(&site.app).1;
     let kept = Typed::read(site.document(), handle).expect("the settings");
-    assert_eq!((kept.0.get(Field::LimitsAbove), kept.1.as_str()), ("20, 50", "Batter"));
+    assert_eq!((kept.0.get(Field::LimitsAbove), kept.1.value()), ("20, 50", super::surfaces::surfaces(site.document())[0].1));
     // again: the old legend goes, and it still is up to date
     assert!(!site.outdated());
     site.say(M::Keep);
@@ -429,4 +429,94 @@ fn a_class_of_the_users_own_is_compared_alone() {
         assert!(site.texts().iter().any(|t| t == "Classes: 70 lining, 255"), "{name}: {:?}", site.texts());
     }
     let _ = std::fs::remove_file(path);
+}
+
+/// Everything on one line, run from a script, with the prefix and without it,
+/// and with the window closed: the next row waits for the answer.
+#[test]
+fn a_script_compares_with_one_line() {
+    let mut site = Site::new("compare-script");
+    site.say(M::Compare);
+    let by_hand = site.mean_and_count();
+    // the window says the line it ran
+    let built = history(&site.app).lines().rfind(|l| l.contains("POINTCLOUDCOMPARE CLOUD")).expect("the line").trim().to_string();
+    let built = built[built.find("POINTCLOUDCOMPARE").expect("its name")..].to_string();
+    assert!(built.contains("SURFACE \"Batter\"") && built.contains("TOLERANCE \"0.01,0.01\""), "{built}");
+    site.say(M::OwnColours);
+    site.say(M::Close);
+    let own = site.colours();
+    let folder = tempfile::tempdir().expect("a folder");
+    let typed = "POINTCLOUDCOMPARE SURFACE batter MAXDISTANCE 2 TOLERANCE 0.01 LIMITS 0.02,0.05 HEIGHT 0.5 CLASSNAME \"70=lining\"";
+    for (k, line) in [typed.to_string(), format!("_{typed}"), built.clone(), format!("_{built}")].into_iter().enumerate() {
+        let report = folder.path().join(format!("report {k}.txt"));
+        // the rows after it need its answer: one undo step, and it is gone
+        let script = format!("{line} KEEP YES REPORT \"{}\"\nPOINTCLOUDCOMPARE\n", report.display());
+        let task = site.app.run_script("compare.scr", &script);
+        site.app.drive_headless_task(task).expect("the script");
+        assert!(!site.app.cloud_compare_busy() && site.app.scripts.script_queue.is_empty());
+        assert_eq!(site.mean_and_count(), by_hand, "{line}");
+        assert!(site.legend() > 10 && site.colours() != own, "{line}");
+        let text = std::fs::read_to_string(&report).unwrap_or_else(|why| panic!("{why}: {}", history(&site.app)));
+        assert!(text.contains("Batter") && text.contains("+36"), "{text}");
+        assert!(report.with_extension("csv").exists());
+        assert!(site.app.palettes.cloud_compare.show, "the bare name opens the window");
+        run(&mut site.app, "U");
+        assert_eq!(site.legend(), 0);
+        site.say(M::OwnColours);
+        site.say(M::Close);
+        assert_eq!(site.colours(), own);
+    }
+    // a script waits while it runs
+    let task = site.app.dispatch_command(typed);
+    assert!(site.app.script_busy());
+    let errors = site.app.command_line.error_revision;
+    let _ = site.app.dispatch_command(typed);
+    assert_ne!(site.app.command_line.error_revision, errors, "one at a time");
+    site.app.drive_headless_task(task).expect("the run");
+    assert!(!site.app.script_busy());
+    // what is wrong is an error, and nothing runs
+    let handle = cloud(&site.app).1.value();
+    for (line, said) in [
+        ("SURFACE Bank MAXDISTANCE 2", "Bank"),
+        ("CLOUD other MAXDISTANCE 2", "other"),
+        ("TOLERANCE 0.01", "POINTCLOUDCOMPARE:"),
+        ("MAXDISTANCE 2 STEP 0.0000001", "POINTCLOUDCOMPARE:"),
+        ("MAXDISTANCE 2 DEPTH 3", "DEPTH"),
+    ] {
+        let before = site.app.command_line.error_revision;
+        run(&mut site.app, &format!("POINTCLOUDCOMPARE {line}"));
+        assert_ne!(site.app.command_line.error_revision, before, "{line}");
+        assert!(history(&site.app).contains(said), "{line}: {}", history(&site.app));
+    }
+    // the normals alone, with the scanner on the line
+    run(&mut site.app, &format!("_POINTCLOUDCOMPARE CLOUD {handle:X} NORMALSONLY YES RADIUS 1 SPACING 0.2 SCANNER {},{},90", E + 10.0, N + 10.0));
+    assert!(site.work().outcome.as_ref().is_some_and(|o| o.normals.as_ref().is_some_and(|n| n.good > 4500)), "{}", history(&site.app));
+}
+
+/// A drawing that opens works nothing out: the cloud has its own colours. One
+/// without the data keeps the colouring it had.
+#[test]
+fn an_opened_drawing_shows_the_cloud_as_it_was() {
+    let mut site = Site::new("compare-opened");
+    let handle = cloud(&site.app).1;
+    let i = site.app.active_tab;
+    site.app.stylize_point_clouds_for_test(i, &[handle], 0);
+    let (own, colouring) = (site.colours(), cloud(&site.app).2.stylization_type);
+    site.say(M::Compare);
+    assert_ne!(site.colours(), own);
+    site.say(M::Keep);
+    assert_eq!(cloud(&site.app).2.stylization_type, colouring);
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("kept.dwg");
+    for op in ["save", "open"] {
+        let request = serde_json::json!({ "op": op, "path": path });
+        assert_eq!(site.app.automation_op(&request.to_string())["ok"], true);
+    }
+    let kept = site.document().get_entity(cloud(&site.app).1).expect("the cloud").common().extended_data.get_record(APP).expect("the data").clone();
+    use document::xdata::XDataValue;
+    let handles: Vec<u64> = kept.values.iter().filter_map(|v| if let XDataValue::Handle(h) = v { Some(h.value()) } else { None }).collect();
+    assert_eq!(handles, [cloud(&site.app).1.value(), super::surfaces::surfaces(site.document())[0].1]);
+    assert!(kept.values.iter().all(|v| matches!(v, XDataValue::Handle(_) | XDataValue::String(_))), "settings and handles only");
+    assert!(!site.app.cloud_compare_busy());
+    assert_eq!(cloud(&site.app).2.stylization_type, colouring);
 }

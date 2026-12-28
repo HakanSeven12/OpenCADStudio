@@ -170,6 +170,10 @@ fn in_blocks<T: Send + Copy, S>(count: usize, empty: T, watch: &Watch<'_>, start
         block.par_chunks_mut(SHARE).enumerate().for_each(|(s, share)| {
             let mut kept = start();
             for (k, value) in share.iter_mut().enumerate() {
+                // one patch can take long
+                if watch.stopped() {
+                    return;
+                }
                 *value = one(&mut kept, b * BLOCK + s * SHARE + k);
             }
         });

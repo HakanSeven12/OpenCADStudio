@@ -15,8 +15,9 @@ pub struct Place {
     pub distance: f64,
     /// The point is on the front side.
     pub in_front: bool,
-    /// The place is the edge of the faces (their outer edge or that of a
-    /// hole) and the point is not square over it: it lies beside the faces.
+    /// The place is on the rim of the faces (their outer edge or that of a
+    /// hole) and the point is not square over it: it lies past the rim, and
+    /// its distance is not one to the faces.
     pub beside: bool,
 }
 

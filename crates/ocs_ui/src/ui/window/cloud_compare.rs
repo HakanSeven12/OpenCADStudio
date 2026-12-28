@@ -41,7 +41,7 @@ impl CloudCompare {
     /// measured with.
     pub fn changed(&self) -> bool {
         let Some(work) = &self.work else { return false };
-        let same = |d: &Distances| work.surface.as_ref() == Some(&d.surface) && self.typed.measuring() == Ok(d.options) && self.typed.colours().is_ok();
+        let same = |d: &Distances| work.surface.as_ref().map(|s| s.0) == Some(d.surface.0) && self.typed.measuring() == Ok(d.options) && self.typed.colours().is_ok();
         let classes = |o: &Outcome| o.only == self.typed.classes;
         work.distances().is_some_and(|d| !same(d)) || work.outcome.as_ref().is_some_and(|o| o.distances.is_some() && !classes(o))
     }
@@ -56,6 +56,16 @@ pub struct Running {
     pub id: u64,
     pub progress: Arc<Progress>,
     pub answer: Slot,
+    pub then: Then,
+}
+
+/// What a typed line wants done with the answer.
+#[derive(Clone, Debug, Default)]
+pub struct Then {
+    /// A script waits for it, and what goes wrong is an error of the line.
+    pub typed: bool,
+    pub keep: bool,
+    pub report: Option<std::path::PathBuf>,
 }
 
 /// The comparison in one drawing.
@@ -67,8 +77,9 @@ pub struct Work {
     /// The length of a drawing unit.
     pub metres: f64,
     pub cloud: Option<Handle>,
-    /// The name of the surface.
-    pub surface: Option<String>,
+    /// The handle and the name of the surface. The name finds it when it was
+    /// made anew.
+    pub surface: Option<(Handle, String)>,
     /// The scanners picked here, in the coordinates of the clouds' files.
     pub scanners: BTreeMap<Handle, [f64; 3]>,
     pub running: Option<Running>,
@@ -132,7 +143,7 @@ impl Work {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CloudCompareMsg {
     Cloud(Handle),
-    Surface(String),
+    Surface(Handle, String),
     /// Compare the points of a class, or leave them out.
     Class(u8),
     EveryClass,
@@ -169,7 +180,7 @@ fn msg(m: CloudCompareMsg) -> Message {
 /// What the drawing says beside the pallet itself.
 pub struct Seen {
     pub clouds: Vec<super::cloud_align::Listed>,
-    pub surfaces: Vec<String>,
+    pub surfaces: Vec<(Handle, String)>,
     /// The classes of the cloud chosen, empty when it has none; None while its
     /// file is not read.
     pub classes: Option<Classes>,
@@ -205,7 +216,7 @@ fn what_view<'a>(work: &Work, seen: &Seen) -> Element<'a, Message> {
     let chosen = clouds.iter().find(|c| Some(c.0) == work.cloud).cloned();
     let mut list = column![
         choice(crate::tr!("cloud-compare", "cloud"), chosen, clouds, |c| c.1.clone(), |c| CloudCompareMsg::Cloud(c.0)),
-        choice(crate::tr!("cloud-compare", "surface"), work.surface.clone(), seen.surfaces.clone(), |s| s.clone(), CloudCompareMsg::Surface),
+        choice(crate::tr!("cloud-compare", "surface"), work.surface.clone(), seen.surfaces.clone(), |s| s.1.clone(), |s| CloudCompareMsg::Surface(s.0, s.1)),
     ]
     .spacing(4);
     if seen.surfaces.is_empty() {
@@ -320,8 +331,7 @@ fn colours_view<'a>(typed: &Typed) -> Element<'a, Message> {
 }
 
 fn left_view<'a>(left: &[usize; Why::ALL.len()]) -> Vec<Element<'a, Message>> {
-    let shown = Why::ALL.into_iter().zip(left).filter(|(_, n)| **n > 0);
-    shown.map(|(why, n)| small(words::left_text(why, *n))).collect()
+    words::left_lines(left).into_iter().map(small).collect()
 }
 
 fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool) -> Element<'a, Message> {

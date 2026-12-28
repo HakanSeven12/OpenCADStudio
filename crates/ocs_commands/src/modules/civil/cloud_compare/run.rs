@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use document::classes::aec::civil::TinSurface;
+use document::Handle;
 use glam::DVec3;
 use ocs_cloud_align::compare::{compare, normals, CompareOptions, NormalOptions, Places, Value, Why};
 use ocs_cloud_align::faces::Faces;
@@ -20,7 +21,8 @@ use crate::scene::model::point_cloud::{self, CloudView};
 /// What is asked for.
 #[derive(Clone, Debug)]
 pub enum Task {
-    Distances { surface: String, tin: Arc<TinSurface>, options: CompareOptions },
+    /// The surface by its handle and its name.
+    Distances { surface: (Handle, String), tin: Arc<TinSurface>, options: CompareOptions },
     /// The normals alone, to see the cloud by them.
     Normals(NormalOptions),
 }
@@ -75,7 +77,8 @@ pub struct NormalsFound {
 /// The answer to [`Task::Distances`].
 #[derive(Clone, Debug)]
 pub struct Distances {
-    pub surface: String,
+    /// Its handle and its name.
+    pub surface: (Handle, String),
     pub options: CompareOptions,
     pub values: Arc<Vec<Value>>,
     /// None when no point was measured.

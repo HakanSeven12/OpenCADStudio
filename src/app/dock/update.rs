@@ -130,8 +130,8 @@ impl OpenCADStudio {
                 // its title bar on that side.
                 let (ww, _) = self.dock_workspace_size();
                 let (w, h) = self.dock_float_size(id);
-                let strip = crate::ui::dock::DOCK_STRIP_W;
                 let bar = self.dock_ui.dock.location(id).map_or(DockSide::Left, |(s, _)| s);
+                let strip = self.dock_strip_width(bar);
                 let x = match bar {
                     DockSide::Right => {
                         ww - strip - self.dock_column_width(DockSide::Right) - w - 60.0
@@ -1352,6 +1352,16 @@ impl OpenCADStudio {
         (layout, plus_top)
     }
 
+    /// Width of `side`'s icon strip: wider by the scroll bar when its tabs
+    /// overflow, so the bar stands beside the icons and not over them.
+    pub(crate) fn dock_strip_width(&self, side: crate::app::config::DockSide) -> f32 {
+        let (layout, plus_top) = self.dock_strip_layout(side);
+        let tabs_h = layout.last().map_or(0.0, |last| last.bottom() - layout[0].top);
+        let shown_h = plus_top - crate::ui::dock::STRIP_PLUS_GAP;
+        let bar = if tabs_h + crate::ui::dock::STRIP_DIVIDER_H > shown_h + 0.5 { super::view::STRIP_SCROLLBAR_W } else { 0.0 };
+        crate::ui::dock::DOCK_STRIP_W + bar
+    }
+
     /// The open pallets of `side`'s shown group, each as (position in the
     /// group, top, bottom) in the workspace.
     pub(crate) fn dock_slot_spans(
@@ -1395,9 +1405,9 @@ impl OpenCADStudio {
         // edge that doesn't auto-hide always shows it.
         let inset = |side: DockSide| match self.dock_shown_group(side) {
             None => 0.0,
-            Some(_) if self.dock_ui.dock.edge_auto_hide(side) => crate::ui::dock::DOCK_STRIP_W,
+            Some(_) if self.dock_ui.dock.edge_auto_hide(side) => self.dock_strip_width(side),
             // The grab band lies over the drawing: it takes no room.
-            Some(gi) => crate::ui::dock::DOCK_STRIP_W + self.dock_group_width(side, gi),
+            Some(gi) => self.dock_strip_width(side) + self.dock_group_width(side, gi),
         };
         (inset(DockSide::Left), inset(DockSide::Right))
     }
@@ -1529,7 +1539,7 @@ impl OpenCADStudio {
         bar: crate::app::config::DockSide,
     ) -> crate::ui::dock::DropTarget {
         use crate::app::config::DockSide;
-        use crate::ui::dock::{DropTarget, StripHit, DOCK_EDGE_ZONE, DOCK_STRIP_W};
+        use crate::ui::dock::{DropTarget, StripHit, DOCK_EDGE_ZONE};
         let (ww, _) = self.dock_workspace_size();
         for side in [DockSide::Left, DockSide::Right] {
             let listed = !self.dock_visible_groups(side).is_empty();
@@ -1547,7 +1557,8 @@ impl OpenCADStudio {
                 continue;
             }
             // Over the icon strip.
-            if from_edge <= DOCK_STRIP_W {
+            let strip = self.dock_strip_width(side);
+            if from_edge <= strip {
                 let (layout, _) = self.dock_strip_layout(side);
                 return match crate::ui::dock::strip_hit(p.y, &layout) {
                     StripHit::NewGroup(at) => DropTarget::Edge {
@@ -1568,7 +1579,7 @@ impl OpenCADStudio {
                 };
             }
             // Over the shown group's pallets: above or below the one there.
-            if from_edge <= DOCK_STRIP_W + self.dock_column_width(side) {
+            if from_edge <= strip + self.dock_column_width(side) {
                 let gi = self.dock_shown_group(side).expect("listed edge");
                 let spans = self.dock_slot_spans(side);
                 if let Some(&(pos, top, bottom)) = spans
@@ -1616,7 +1627,7 @@ impl OpenCADStudio {
         // touch it: the docked pallets there, else the edge itself.
         let reach = |side: DockSide| -> f32 {
             match self.dock_shown_group(side) {
-                Some(_) if docking => crate::ui::dock::DOCK_STRIP_W + self.dock_column_width(side),
+                Some(_) if docking => self.dock_strip_width(side) + self.dock_column_width(side),
                 _ => 0.0,
             }
         };

@@ -3170,7 +3170,7 @@ impl OpenCADStudio {
     /// right, whatever place it was last left at (a place kept from a
     /// session whose left column was narrower would cover the column).
     fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
-        let right = self.dock_workspace_size().0 - crate::ui::dock::DOCK_STRIP_W - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
+        let right = self.dock_workspace_size().0 - self.dock_strip_width(crate::app::config::DockSide::Right) - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
         let x = x.min(right - w).max(self.grading_float_left());
         let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
         let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
@@ -3191,7 +3191,7 @@ impl OpenCADStudio {
     /// Where a grading pallet first floats: right of the pallets docked on
     /// the left, so it covers none of them.
     fn grading_float_left(&self) -> f32 {
-        crate::ui::dock::DOCK_STRIP_W + self.dock_column_width(crate::app::config::DockSide::Left) + 12.0
+        self.dock_strip_width(crate::app::config::DockSide::Left) + self.dock_column_width(crate::app::config::DockSide::Left) + 12.0
     }
 
     /// Whether both editors are open, sharing one floating panel.

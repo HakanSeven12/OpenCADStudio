@@ -55,6 +55,7 @@
 
 ## Fixes
 
+- **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
 - **Annotative blocks:** the text in a tag changes its size with the frame around it when the annotation scale changes. A scale added to a block gives it, and its text, the size for that scale; the block kept the size it had (#4367).
 - **Balloons (multileaders with a block):** drawn where the drawing stores them, and the leader ends where it meets the block, also for a triangle or a turned box. `MLEADERCOLLECT` puts the balloons where you pick, and a balloon that loses its leader stays (#6146).

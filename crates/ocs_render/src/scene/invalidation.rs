@@ -314,14 +314,22 @@ impl Scene {
         &self,
         cached_epoch: u64,
         category: u16,
+        in_category: impl FnMut(Handle, ChangeKind) -> bool,
+    ) -> bool {
+        cached_epoch == self.epochs.geometry_epoch
+            || (self.category_unchanged_since(cached_epoch, category, in_category)
+                && self.draw_depths_kept_since(cached_epoch))
+    }
+
+    /// Whether no object of the category came, went or changed. For what holds
+    /// no draw depths: those can move without any object changing.
+    pub(super) fn category_unchanged_since(
+        &self,
+        cached_epoch: u64,
+        category: u16,
         mut in_category: impl FnMut(Handle, ChangeKind) -> bool,
     ) -> bool {
-        if cached_epoch == self.epochs.geometry_epoch {
-            return true;
-        }
-        if cached_epoch < self.tessellation.geometry_journal_floor.get()
-            || !self.draw_depths_kept_since(cached_epoch)
-        {
+        if cached_epoch < self.tessellation.geometry_journal_floor.get() {
             return false;
         }
         let ring = self.tessellation.geometry_deltas.borrow();
@@ -1957,7 +1965,16 @@ impl Scene {
             return Vec::new();
         }
         let mut out = Vec::new();
-        if self.caches.dependency_index_cache.borrow().is_none() {
+        // A block just made is placed nowhere yet: the index has nothing to add.
+        let document = &self.session.document;
+        let placed = || {
+            document.entities().any(|entity| {
+                render_graph::entity_block_uses(document, entity, 1.0)
+                    .iter()
+                    .any(|block_use| touched_norm.contains(&normalize_name(&block_use.insert.block_name)))
+            })
+        };
+        if self.caches.dependency_index_cache.borrow().is_none() && placed() {
             *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }

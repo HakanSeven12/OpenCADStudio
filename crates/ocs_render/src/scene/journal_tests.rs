@@ -1886,3 +1886,70 @@ fn objects_added_together_reach_the_gpu_in_draw_order() {
     let uploaded: Vec<Handle> = patch.changes.iter().map(|&(handle, _)| handle).collect();
     assert_eq!(uploaded, added);
 }
+
+/// A layer, linetype or block just made is carried by nothing yet, so making
+/// one neither redraws an object nor reads the whole drawing for the index.
+#[test]
+fn a_name_nothing_carries_redraws_nothing() {
+    let on = |layer: &str| {
+        let mut line = document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+        );
+        line.common.layer = layer.to_string();
+        EntityType::Line(line)
+    };
+    let mut scene = Scene::new();
+    let wall = scene.add_entity(on("Walls"));
+    scene.invalidate_dependency_index();
+
+    let epoch = scene.epochs.geometry_epoch;
+    let new = ["New".to_string()];
+    scene.invalidate_layer_dependencies(&new);
+    scene.invalidate_linetype_dependencies(&new);
+    assert!(scene.collect_block_dependent_handles(&new).is_empty());
+    assert_eq!(scene.epochs.geometry_epoch, epoch);
+    assert!(scene.caches.dependency_index_cache.borrow().is_none());
+
+    // With the index at hand, what was drawn since stays out as well.
+    let walls = ["WALLS".to_string()];
+    assert!(scene.dependency_targets(DependencyKind::Layer, &walls).renders_contain(&wall));
+    let door = scene.add_entity(on("Doors"));
+    let window = scene.add_entity(on("walls"));
+    assert!(scene.caches.dependency_index_cache.borrow().is_some());
+    let mut reached: Vec<_> =
+        scene.dependency_targets(DependencyKind::Layer, &walls).renders().collect();
+    reached.sort();
+    assert_eq!(reached, [wall, window]);
+    let doors = scene.dependency_targets(DependencyKind::Layer, &["Doors".to_string()]);
+    assert_eq!(doors.renders().collect::<Vec<_>>(), [door]);
+}
+
+/// Additions that find no room in the draw order move the depths of the rest.
+/// That says nothing about which objects follow the annotation scale.
+#[test]
+fn moved_draw_depths_leave_what_holds_no_depth() {
+    let line = || {
+        EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+        ))
+    };
+    let mut scene = Scene::new();
+    scene.add_entities((0..3).map(|_| line()).collect());
+    // As DRAWORDER leaves it: a few objects spread over the whole range.
+    scene.bump_geometry_no_blocks();
+    scene.draw_depth_map();
+    let epoch = scene.epochs.geometry_epoch;
+    scene.add_entities((0..3_000).map(|_| line()).collect());
+    assert!(!scene.draw_depths_kept_since(epoch), "the additions found no room");
+    let unchanged = |scene: &Scene| {
+        scene.category_unchanged_since(epoch, CACHE_CATEGORY_ANNOTATIVE, |handle, _| {
+            scene.session.document.get_entity(handle).is_some_and(|entity| {
+                crate::scene::annotative::is_annotative(&scene.session.document, entity)
+            })
+        })
+    };
+    assert!(unchanged(&scene));
+    assert!(!scene.category_cache_valid(epoch, CACHE_CATEGORY_TEXT, |_| false));
+}

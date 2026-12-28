@@ -643,7 +643,7 @@ impl Scene {
             // Skip the whole-document annotative scan when nothing annotative
             // changed since (PSLTSCALE toggles route through a full delta, which
             // fails this check and forces the recompute below).
-            if self.category_cache_valid(epoch, CACHE_CATEGORY_ANNOTATIVE, |h| {
+            if self.category_unchanged_since(epoch, CACHE_CATEGORY_ANNOTATIVE, |h, _| {
                 self.session.document
                     .get_entity(h)
                     .map(|e| crate::scene::annotative::is_annotative(&self.session.document, e))

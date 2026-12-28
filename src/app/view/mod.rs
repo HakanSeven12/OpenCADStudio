@@ -6135,7 +6135,7 @@ fn tab_bar_button_style(theme: &Theme, status: button::Status) -> button::Style 
 const DOC_TABS_SCROLL_ID: &str = "DOC_TABS_SCROLL";
 
 /// The widget id of the tab of the drawing `tab_id`.
-fn doc_tab_id(tab_id: u64) -> iced::advanced::widget::Id {
+pub(in crate::app) fn doc_tab_id(tab_id: u64) -> iced::advanced::widget::Id {
     format!("DOC_TAB_OF:{tab_id}").into()
 }
 

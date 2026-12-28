@@ -991,9 +991,6 @@ fn the_tab_bar_scrolls_to_the_drawing_in_front() {
     for n in app.tabs.len()..40 {
         app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(n));
     }
-    for (k, tab) in app.tabs.iter_mut().enumerate() {
-        tab.tab_title = format!("sheet {k}.");
-    }
     let mut renderer = headless_renderer();
     for front in [39, 20] {
         app.active_tab = front;
@@ -1008,7 +1005,7 @@ fn the_tab_bar_scrolls_to_the_drawing_in_front() {
                     next = Some(more);
                 }
             }
-            let mut find = Selector::find(label.as_str());
+            let mut find = Selector::find(crate::app::view::doc_tab_id(app.tabs[front].id));
             ui.operate(&renderer, &mut iced_test::core::widget::operation::black_box(&mut find));
             let Outcome::Some(Some(target)) = Operation::finish(&find) else { panic!("no tab {label}") };
             target.visible_bounds().is_some_and(|seen| seen.width >= target.bounds().width - 0.5)

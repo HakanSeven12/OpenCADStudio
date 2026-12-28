@@ -695,6 +695,9 @@ fn handle_host_request(
             HostResponse::InputKind(crate::host::InteractiveInputKind::Point)
         }
         HostRequest::GetDraftingBase { .. } => HostResponse::DraftingBase(None),
+        HostRequest::SheetSetups { .. } | HostRequest::SheetsMade { .. } => {
+            HostResponse::Error("sheet setups require the V4 protocol".to_string())
+        }
         HostRequest::ExecuteCode { .. } => {
             HostResponse::Error("ExecuteCode requires V4 protocol".to_string())
         }
@@ -748,6 +751,28 @@ pub(crate) fn write_region_pixels(path: &str, out: (u32, u32), rgba: &[u8]) -> R
     map.copy_from_slice(rgba);
     map.flush()
         .map_err(|error| format!("region pixels {path}: {error}"))
+}
+
+/// The answer to a sheet setup call (API v108): what `call` gives for the
+/// JSON text `request`. An older plugin is not called, and a panic of the
+/// plugin is an error.
+fn sheet_setup_answer(
+    api_version: u32,
+    request: &str,
+    call: impl FnOnce(&serde_json::Value) -> Result<String, String>,
+) -> HostResponse {
+    if api_version < 108 {
+        return HostResponse::ToolResult(Err(
+            "the plugin predates sheet setups (API v108)".to_string()
+        ));
+    }
+    let answer = serde_json::from_str(request)
+        .map_err(|error| format!("sheet setup request: {error}"))
+        .and_then(|request| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| call(&request)))
+                .unwrap_or_else(|_| Err("the plugin panicked".to_string()))
+        });
+    HostResponse::ToolResult(answer)
 }
 
 fn handle_host_request_v4(
@@ -1144,6 +1169,23 @@ fn handle_host_request_v4(
                 Ok(()) => HostResponse::Bool(true),
                 Err(error) => HostResponse::Error(error),
             })
+        }
+        // API v108 gate: an older cdylib's vtable has no sheet setup slots.
+        HostRequest::SheetSetups { tab_index, request } => {
+            let mut proxy = client.plugin_host_api(tab_index, interactive.clone());
+            Some(sheet_setup_answer(api_version, &request, |request| {
+                plugin
+                    .sheet_setups(&mut proxy, request)
+                    .map(|found| found.to_string())
+            }))
+        }
+        HostRequest::SheetsMade { tab_index, request } => {
+            let mut proxy = client.plugin_host_api(tab_index, interactive.clone());
+            Some(sheet_setup_answer(api_version, &request, |request| {
+                plugin
+                    .on_sheets_made(&mut proxy, request)
+                    .map(|()| String::new())
+            }))
         }
         HostRequest::GetDraftingBase { command_id } => {
             Some(drafting_base_answer(interactive, command_id, api_version))

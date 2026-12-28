@@ -1837,6 +1837,9 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   record holds as a `key<separator>value` string (separator default
     ///   `=`), in declared order, named by its `label` (default: the key).
     ///   Undeclared strings stay out, as does the record's raw row.
+    /// - `sheet_setup` (API v108): `true` when the plugin offers title blocks
+    ///   for new sheets through [`Self::sheet_setups`] and
+    ///   [`Self::on_sheets_made`].
     fn declarations(&self) -> Option<&'static str> {
         None
     }
@@ -1908,6 +1911,52 @@ pub trait BuiltinPlugin: Send + Sync {
         _out: (u32, u32),
     ) -> Result<Vec<u8>, String> {
         Err("this plugin decodes no rasters".to_string())
+    }
+
+    /// What the plugin offers for new sheets on a paper (API v108), for a
+    /// plugin with the `sheet_setup` key in its declarations.
+    ///
+    /// `request` is `{ "paper": { "width", "height" } }`: millimetres, as the
+    /// sheet lies. The answer is a list of `{ "id", "label", "margins":
+    /// { "left", "right", "top", "bottom" } }`, one entry for each title
+    /// block that fits this paper, with the margins in millimetres that keep
+    /// the views clear of it. The host leaves out an entry whose margins it
+    /// cannot use, and shows the name of the plugin after the label.
+    ///
+    /// The host does not wait for the answer: its window stays usable, and
+    /// shows the choices of a plugin that answers within two seconds. The
+    /// plugin can read the drawing and send messages meanwhile; every other
+    /// request is refused. The runner only calls this for plugins whose
+    /// exported `ocs_plugin_api_version` reports API major 108 or newer.
+    fn sheet_setups(
+        &mut self,
+        _host: &mut dyn HostApi,
+        _request: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        Ok(serde_json::Value::Array(Vec::new()))
+    }
+
+    /// Sheets were made or changed with the sheet setup `id` of this plugin
+    /// (API v108): draw the title block on them.
+    ///
+    /// `request` is `{ "id", "set", "sheets": [{ "number", "layout",
+    /// "viewport" }], "kept": [...] }`. `set` is the name of the set,
+    /// `viewport` the handle in hexadecimal. `sheets` are new; `kept` were
+    /// there before the set was changed, and their viewports have moved to
+    /// the margins of `id`.
+    ///
+    /// The host holds one undo step open around the call: what the plugin
+    /// writes undoes together with the sheets, an undo group of the plugin
+    /// joins that step, and undo is refused. On an error the sheets stay and
+    /// the host shows the text, so remove what is half done first. The runner
+    /// only calls this for plugins whose exported `ocs_plugin_api_version`
+    /// reports API major 108 or newer.
+    fn on_sheets_made(
+        &mut self,
+        _host: &mut dyn HostApi,
+        _request: &serde_json::Value,
+    ) -> Result<(), String> {
+        Ok(())
     }
 
     /// Whether the plugin exchanges none of the codec's types with the host

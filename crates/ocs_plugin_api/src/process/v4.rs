@@ -125,6 +125,17 @@ fn a_step_carries_out(payload: &PluginRequest) -> bool {
     )
 }
 
+/// Whether a question ([`V4Connection::begin_question`]) carries `payload`
+/// out: it reads the drawing and sends messages.
+fn a_question_reads(payload: &PluginRequest) -> bool {
+    use PluginRequest::*;
+    a_step_carries_out(payload)
+        && !matches!(
+            payload,
+            TableOperation { .. } | AddLayer(_) | ModifyLayer(_)
+        )
+}
+
 /// The error for a request that is not served while the host waits on a
 /// call, `None` for one that is.
 fn refusal(
@@ -188,6 +199,8 @@ struct Detached {
     timeout: Duration,
     deadline: Instant,
     hard_deadline: Option<Instant>,
+    /// Only what reads is served meanwhile ([`a_question_reads`]).
+    reads_only: bool,
 }
 
 /// Holds [`V4Connection::call_lock`] and says which thread does.
@@ -662,6 +675,31 @@ impl V4Connection {
     /// request id. One such dispatch per connection at a time.
     #[allow(clippy::result_large_err)]
     pub fn begin_dispatch(&self, cmd: &str, waker: DispatchWaker) -> Result<u64, PluginError> {
+        let req = HostRequest::Dispatch {
+            cmd: cmd.to_string(),
+        };
+        self.begin_detached(req, waker, false)
+    }
+
+    /// Send `req` as [`Self::begin_dispatch`] sends a command. The plugin only
+    /// reads the drawing until it answers: every other request is refused, for
+    /// the user goes on working and asked for no change.
+    #[allow(clippy::result_large_err)]
+    pub fn begin_question(
+        &self,
+        req: HostRequest,
+        waker: DispatchWaker,
+    ) -> Result<u64, PluginError> {
+        self.begin_detached(req, waker, true)
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn begin_detached(
+        &self,
+        req: HostRequest,
+        waker: DispatchWaker,
+        reads_only: bool,
+    ) -> Result<u64, PluginError> {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
@@ -673,9 +711,6 @@ impl V4Connection {
             ));
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let req = HostRequest::Dispatch {
-            cmd: cmd.to_string(),
-        };
         let kind = request_kind(&req);
         let timeout = request_timeout(kind);
         // Woken from the first frame on, even one that races this send.
@@ -701,6 +736,7 @@ impl V4Connection {
             timeout,
             deadline: Instant::now() + timeout,
             hard_deadline: call_hard_budget(timeout),
+            reads_only,
         });
         Ok(id)
     }
@@ -796,7 +832,18 @@ impl V4Connection {
                     served += 1;
                     state.deadline = Instant::now() + state.timeout;
                     let current_tab_id = host.tab_id();
-                    if serves_inline(tab_id, &payload, current_tab_id) {
+                    if state.reads_only && !a_question_reads(&payload) {
+                        let error = PluginResponse::Error(
+                            "a question of the host only reads the drawing; send this \
+                             request again after its answer"
+                                .to_string(),
+                        );
+                        if let Err(e) = self.refuse(rid, error) {
+                            drop(incoming);
+                            self.end_detached();
+                            return Err(e);
+                        }
+                    } else if serves_inline(tab_id, &payload, current_tab_id) {
                         if let Err(e) =
                             self.respond_to_plugin_request(host, rid, payload, on_start_interactive)
                         {

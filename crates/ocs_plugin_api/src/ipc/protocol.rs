@@ -221,6 +221,23 @@ pub enum HostRequest {
     GetDraftingBase {
         command_id: u64,
     },
+    /// V108 (additive): what the plugin offers for new sheets on a paper
+    /// (`BuiltinPlugin::sheet_setups`); `request` is JSON text. The runner
+    /// answers with [`HostResponse::ToolResult`], the list as JSON text. Sent
+    /// only to plugins declaring v108 with the `sheet_setup` key in their
+    /// declarations.
+    SheetSetups {
+        tab_index: usize,
+        request: String,
+    },
+    /// V108 (additive): sheets were made with a sheet setup of the plugin
+    /// (`BuiltinPlugin::on_sheets_made`); `request` is JSON text. The runner
+    /// answers with [`HostResponse::ToolResult`]. Sent only to plugins
+    /// declaring v108.
+    SheetsMade {
+        tab_index: usize,
+        request: String,
+    },
 }
 
 /// Responses the plugin runner sends back for `HostRequest`.

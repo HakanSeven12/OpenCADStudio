@@ -452,6 +452,12 @@ pub struct Ribbon {
     pub active_linetype: String,
     /// Active lineweight; `None` while the selected objects differ.
     pub active_lineweight: Option<LineWeight>,
+    /// Transparency of the selected objects or of new ones ("ByLayer", "50"),
+    /// or *VARIES*.
+    pub transparency: String,
+    /// Their plot style with the ones to choose from (none in a drawing that
+    /// plots by colour), or *VARIES*.
+    pub plot_style: (String, Vec<String>),
     /// Linetypes loaded from the current document (with ASCII art).
     pub available_linetypes: Vec<LinetypeItem>,
     /// Whether the full ACI palette is expanded inside the color picker overlay.
@@ -730,6 +736,8 @@ impl Ribbon {
             active_color_book: None,
             active_linetype: "ByLayer".to_string(),
             active_lineweight: Some(LineWeight::ByLayer),
+            transparency: "ByLayer".to_string(),
+            plot_style: ("ByColor".to_string(), Vec::new()),
             available_linetypes: vec![LinetypeItem {
                 name: "Continuous".to_string(),
                 art: String::new(),

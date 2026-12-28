@@ -1565,8 +1565,14 @@ fn large_item<'a>(
             };
 
             const PROP_W: f32 = 130.0;
+            /// Characters of a name that fit it.
+            const PROP_CHARS: usize = 14;
 
-            let prop_row = |label: String, dd_id: &'static str, swatch: Option<Color>, enabled: bool| {
+            let prop_row = |label: String,
+                            dd_id: &'static str,
+                            swatch: Option<Color>,
+                            enabled: bool|
+             -> Element<'a, Message> {
                 let is_open = open_dd.as_deref() == Some(dd_id);
                 let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
                     container(text(""))
@@ -1585,12 +1591,15 @@ fn large_item<'a>(
                 } else {
                     iced::widget::Space::new().width(0).into()
                 };
-                button(
+                // A name too long for the list is cut in the middle, and its
+                // tooltip has all of it.
+                let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
+                let combo = button(
                     row![
                         swatch_el,
                         container(super::keytips::label_anchor(
                             || super::keytips::label_id(dd_id),
-                            text(label).size(ui_text::UI),
+                            crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI),
                         ))
                         .width(Fill)
                         .clip(true),
@@ -1605,7 +1614,11 @@ fn large_item<'a>(
                 .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 2.0))
                 .padding([0, 8])
                 .height(metrics::COMBO_H)
-                .width(Length::Fixed(PROP_W))
+                .width(Length::Fixed(PROP_W));
+                match tip {
+                    Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
+                    None => combo.into(),
+                }
             };
 
             // ByLayer shows the current layer's colour.
@@ -1689,7 +1702,7 @@ fn large_item<'a>(
                 row![
                     container(super::keytips::label_anchor(
                         || super::keytips::label_id(combo_id),
-                        text(active.clone()).size(ui_text::UI),
+                        crate::ui::kit::one_line_middle(text(active.clone())).size(ui_text::UI),
                     ))
                     .width(Fill)
                     .clip(true),

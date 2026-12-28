@@ -1971,11 +1971,17 @@ pub mod combo_box {
             selection: Option<&T>,
             on_selected: impl Fn(T) -> Message + 'a,
         ) -> Self {
+            let selection_str = selection.map(T::to_string).unwrap_or_default();
+            // The field empties while the list is open, for typing. Until
+            // then it goes on naming the current value.
+            let placeholder = if selection_str.is_empty() {
+                placeholder
+            } else {
+                &selection_str
+            };
             let text_input = TextInput::new(placeholder, &state.value())
                 .on_input(TextInputEvent::TextChanged)
                 .class(Theme::default_input());
-
-            let selection_str = selection.map(T::to_string).unwrap_or_default();
 
             Self {
                 state,

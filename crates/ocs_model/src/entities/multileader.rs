@@ -4,8 +4,10 @@ use document::entities::{
     TextAlignmentType, TextAttachmentDirectionType, TextAttachmentType,
 };
 use document::types::Vector3;
-use ocs_geom::geom2d::Transform;
 
+use crate::entities::multileader_block::{
+    keeps_its_place, move_the_block, place_at_the_landing, take_the_matrix_along,
+};
 use crate::entities::multileader_plane::{
     change_content, coordinates_of, dvec, leveled, own_plane, vector,
 };
@@ -167,11 +169,16 @@ pub fn landing_end(ml: &MultiLeader, root: &LeaderRoot, scale: f64) -> Vector3 {
 }
 
 /// The direction a root's landing takes, unit length: its own, else along its
-/// plane toward the side the text stands on.
+/// plane toward the side the text or the block stands on.
 pub fn toward_the_text(ml: &MultiLeader, root: &LeaderRoot) -> Vector3 {
     landing_direction(root).unwrap_or_else(|| {
         let across = coordinates_of(ml).x;
-        let left = dvec(ml.context.text_location - root.connection_point).dot(across) < 0.0;
+        let content = if ml.content_type == LeaderContentType::Block {
+            ml.context.block_content_location
+        } else {
+            ml.context.text_location
+        };
+        let left = dvec(content - root.connection_point).dot(across) < 0.0;
         vector(if left { -across } else { across })
     })
 }
@@ -613,7 +620,7 @@ pub fn add_leader_line(ml: &mut MultiLeader, arrow: document::types::Vector3) {
         }
     }
     if ml.context.leader_roots.is_empty() {
-        ml.context.add_leader_root();
+        add_first_root(ml, arrow);
     }
     let root = &mut ml.context.leader_roots[target];
     let line = root.create_line(vec![arrow]);
@@ -634,6 +641,35 @@ pub fn add_leader_line(ml: &mut MultiLeader, arrow: document::types::Vector3) {
         line.arrowhead_handle = ml.arrowhead_handle;
         line.arrowhead_size = ml.arrowhead_size;
     }
+}
+
+/// Give a multileader without a leader its first root, which comes to the content
+/// from the side `arrow` is on. Where exactly is for
+/// [`follow_leaders`](crate::entities::multileader_text::follow_leaders) to say.
+fn add_first_root(ml: &mut MultiLeader, arrow: Vector3) {
+    let [reading, up] = reading_axes(ml);
+    let [near, far] = if ml.content_type == LeaderContentType::Block {
+        [ml.context.block_content_location; 2]
+    } else {
+        [ml.context.text_location, vector(text_box_geom(ml).1)]
+    };
+    let over_or_under = meets_top_or_bottom(ml);
+    let across = if over_or_under { up } else { reading };
+    let before = (arrow - (near + far) * 0.5).dot(&across) <= 0.0;
+    let direction = if before { reading } else { reading * -1.0 };
+    let landing = ml.dogleg_length.max(0.0) * ml.context.scale_factor.max(1.0e-12);
+    let attached = ml.text_attachment_direction;
+    let root = ml.context.add_leader_root();
+    root.direction = direction;
+    root.landing_distance = landing;
+    root.text_attachment_direction = attached;
+    root.connection_point = if over_or_under {
+        near
+    } else if (far - near).dot(&direction) >= 0.0 {
+        near - direction * landing
+    } else {
+        far - direction * landing
+    };
 }
 
 pub fn set_mleader_text_location(ml: &mut MultiLeader, location: DVec3) {
@@ -706,8 +742,9 @@ pub fn grips(ml: &MultiLeader) -> Vec<GripDef> {
 /// when the block passes over its arrow.
 fn move_block_content(ml: &mut MultiLeader, shift: DVec3) {
     let shift = document::types::Vector3::new(shift.x, shift.y, shift.z);
+    move_the_block(ml, shift);
     let context = &mut ml.context;
-    for point in [&mut context.block_content_location, &mut context.content_base_point, &mut context.base_point] {
+    for point in [&mut context.content_base_point, &mut context.base_point] {
         *point = *point + shift;
     }
     for root in &mut context.leader_roots {
@@ -1712,9 +1749,10 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
     }
 }
 
-/// Put the content one landing and its gap past the connection point. A text
-/// keeps how far off the line of its landing it stands, which goes by its
-/// lines; one over or under its leader has no landing to stand past.
+/// Put the content one landing past the connection point, and a text its gap
+/// further. A text keeps how far off the line of its landing it stands, which
+/// goes by its lines; one over or under its leader has no landing to stand past.
+/// [`settle`](crate::entities::multileader_text::settle) has to follow.
 pub fn place_content_after_landing(ml: &mut MultiLeader) {
     if meets_top_or_bottom(ml) {
         return;
@@ -1728,17 +1766,15 @@ pub fn place_content_after_landing(ml: &mut MultiLeader) {
     let from = root.connection_point;
     let past = |distance: f64, across: f64| from + along * distance + up * across;
     let landing = root.landing_distance.max(0.0);
-    let beyond = landing + ml.context.landing_gap.max(0.0);
-    let location = past(beyond, 0.0);
-    ml.context.block_content_location = location;
-    if ml.content_type == LeaderContentType::MText {
+    let end = past(landing, 0.0);
+    ml.context.block_content_location = end;
+    ml.context.content_base_point = end;
+    ml.context.text_location = if ml.content_type == LeaderContentType::MText {
         let across = (ml.context.text_location - from).dot(&up);
-        ml.context.text_location = past(beyond, across);
-        ml.context.content_base_point = past(landing, 0.0);
+        past(landing + ml.context.landing_gap.max(0.0), across)
     } else {
-        ml.context.text_location = location;
-        ml.context.content_base_point = location;
-    }
+        end
+    };
 }
 
 pub fn parse_attachment(s: &str) -> TextAttachmentType {
@@ -1833,6 +1869,7 @@ pub fn apply_transform(ml: &mut MultiLeader, t: &EntityTransform) {
             [x, y]
         });
     });
+    take_the_matrix_along(ml, &crate::entities::transform::codec_transform(t));
     stood.set_sizes(ml);
 }
 
@@ -1916,7 +1953,8 @@ impl Stood {
         };
         let ([ax, ay], [bx, by]) = (turned([1.0, 0.0]), turned([0.0, 1.0]));
         let mirrored = ax * by - ay * bx < 0.0;
-        if !(self.plane.is_identity() && plane.is_identity()) {
+        // The document turns the block of a level one but does not mirror it.
+        if mirrored || !(self.plane.is_identity() && plane.is_identity()) {
             let [x, y] = turned(self.reading);
             ml.context.text_rotation = y.atan2(x);
             let ([block, own], turn) = (self.block, ay.atan2(ax));
@@ -1930,6 +1968,7 @@ impl Stood {
         if mirrored {
             self.read_on(ml, turned);
         }
+        take_the_matrix_along(ml, transform);
         self.set_sizes(ml);
     }
 
@@ -2260,30 +2299,6 @@ impl crate::entities::traits::Transformable for MultiLeader {
     }
 }
 
-/// The block's extents in its own coordinates, without its attribute
-/// definitions: each is replaced by its value, so its tag does not count.
-pub fn block_content_bounds(
-    document: &document::Document,
-    record: &document::tables::BlockRecord,
-) -> Option<[f64; 4]> {
-    let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for handle in &record.entity_handles {
-        if let Some(entity) = document
-            .get_entity(*handle)
-            .filter(|entity| !matches!(entity, document::EntityType::AttributeDefinition(_)))
-        {
-            let aabb = crate::entities::bounds::entity_aabb(entity);
-            if aabb != crate::display::wire_model::WireModel::UNBOUNDED_AABB {
-                bounds[0] = bounds[0].min(aabb[0]);
-                bounds[1] = bounds[1].min(aabb[1]);
-                bounds[2] = bounds[2].max(aabb[2]);
-                bounds[3] = bounds[3].max(aabb[3]);
-            }
-        }
-    }
-    (bounds[0] <= bounds[2] && bounds[1] <= bounds[3]).then(|| bounds.map(f64::from))
-}
-
 fn block_record_definitions<'a>(
     document: &'a document::Document,
     record: &'a document::tables::BlockRecord,
@@ -2396,7 +2411,8 @@ pub fn drawn_block_scale(ml: &MultiLeader) -> Vector3 {
     }
 }
 
-pub fn block_content_insert(
+/// The block of a multileader as a reference to it, at the place that is stored.
+pub fn stored_block(
     document: &document::Document,
     ml: &MultiLeader,
 ) -> Option<document::entities::Insert> {
@@ -2410,61 +2426,32 @@ pub fn block_content_insert(
             .find(|record| record.handle == handle)
     })?;
     // A reference stores its place in the object coordinates of its normal.
-    let (level, plane) = leveled(ml);
-    let ml = &*level;
+    let plane = coordinates_of(ml);
+    let at = plane.to_local(dvec(ml.context.block_content_location));
+    let mut insert = document::entities::Insert::new(record.name.clone(), vector(at));
     let scale = drawn_block_scale(ml);
-    let rotation = ml.context.block_rotation;
-    let mut insertion = ml.context.block_content_location;
-    if ml.block_connection_type == BlockContentConnectionType::BlockExtents {
-        // The block's edge facing the arrow sits at the end of the first
-        // root's landing, drawn or not; the gap is for a text (measured).
-        // Derived from the root, not the content base point, which is stored at
-        // the block's left edge even when the leader comes from the right,
-        // while this program stores the landing end (#2640).
-        insertion = ml.context.content_base_point;
-        let root = ml
-            .context
-            .leader_roots
-            .first()
-            .filter(|root| root.direction.x.hypot(root.direction.y) > 1.0e-9);
-        let mut from_left = true;
-        if let Some(root) = root {
-            let toward = toward_the_text(ml, root);
-            let end = landing_end(ml, root, 1.0);
-            [insertion.x, insertion.y] = [end.x, end.y];
-            let to_block = Transform::rotation(-rotation);
-            // A mirrored block turns its other side to the arrow.
-            from_left = to_block.apply_vector([toward.x, toward.y])[0] * scale.x >= 0.0;
-        }
-        if let Some(bounds) = block_content_bounds(document, record) {
-            let placed_by = |anchor_x: f64| {
-                let anchor_y = (bounds[1] + bounds[3]) * 0.5;
-                let local_x = (anchor_x - record.base_point.x) * scale.x;
-                let local_y = (anchor_y - record.base_point.y) * scale.y;
-                let rotated = Transform::rotation(rotation).apply_vector([local_x, local_y]);
-                Vector3::new(insertion.x - rotated[0], insertion.y - rotated[1], insertion.z)
-            };
-            let (near, far) = if from_left {
-                (bounds[0], bounds[2])
-            } else {
-                (bounds[2], bounds[0])
-            };
-            let (at, across) = (placed_by(near), placed_by(far));
-            // A mirrored leader can keep the landing direction it had before, so
-            // which side its block is on shows in the stored place of the block
-            // (measured, #6096).
-            let stored = ml.context.block_content_location;
-            let is_across = scale.x * scale.y < 0.0
-                && (stored - across).length() < 0.25 * (at - across).length();
-            insertion = if is_across { across } else { at };
-        }
-    }
-    let mut insert = document::entities::Insert::new(record.name.clone(), insertion);
     insert.set_x_scale(scale.x);
     insert.set_y_scale(scale.y);
     insert.set_z_scale(scale.z);
-    insert.rotation = rotation;
+    insert.rotation = ml.context.block_rotation;
     insert.normal = vector(plane.z);
+    Some(insert)
+}
+
+pub fn block_content_insert(
+    document: &document::Document,
+    ml: &MultiLeader,
+) -> Option<document::entities::Insert> {
+    let mut insert = stored_block(document, ml)?;
+    // The format draws the block where it is stored. One that an older version of
+    // this program left behind still goes by the landing of its leader (#2640).
+    if ml.block_connection_type == BlockContentConnectionType::BlockExtents
+        && !keeps_its_place(ml, document)
+    {
+        if let Some(at) = place_at_the_landing(ml, document) {
+            insert.insert_point = vector(coordinates_of(ml).to_local(dvec(at)));
+        }
+    }
     insert.common = ml.common.clone();
     // ByBlock content takes the leader's own colour, as its ByBlock leader
     // lines do.
@@ -2476,7 +2463,8 @@ pub fn block_content_insert(
     // Each attribute definition shows the value the leader stores for it,
     // matched by definition handle, else by position.
     let transform = crate::entities::block_ref::insert_transform(document, &insert);
-    for (index, definition) in block_record_definitions(document, record).enumerate() {
+    let definitions = block_content_definitions(document, ml);
+    for (index, definition) in definitions.into_iter().enumerate() {
         let value =
             stored_block_attribute(ml, definition.common.handle, index).map(|a| a.text.clone());
         // A justified definition stores the start of its tag; the value

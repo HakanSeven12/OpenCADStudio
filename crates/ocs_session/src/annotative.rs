@@ -1724,9 +1724,12 @@ fn take_mleader_style(
             entity.context.has_block_contents = false;
         }
         document::entities::LeaderContentType::Block => {
+            // The block takes the place of a text; one that was there keeps its own.
+            if !entity.context.has_block_contents {
+                entity.context.block_content_location = entity.context.content_base_point;
+            }
             entity.context.has_text_contents = false;
             entity.context.has_block_contents = entity.block_content_handle.is_some();
-            entity.context.block_content_location = entity.context.content_base_point;
         }
         _ => {
             entity.context.has_text_contents = false;
@@ -1848,44 +1851,16 @@ pub fn apply_mleader_style_to_object(
         *entity = styled;
     }
 
-    let leaf_handles: Vec<_> = annotation_scales_dict(doc, handle)
-        .and_then(|collection| as_dict(doc, collection))
-        .map(|collection| collection.entries.iter().map(|(_, leaf)| *leaf).collect())
-        .unwrap_or_default();
-
-    for leaf_handle in leaf_handles {
-        let context_before = match doc.objects.get(&leaf_handle) {
-            Some(ObjectType::ObjectContextData(leaf)) => {
-                let ObjectContextKind::MLeader(context) = &leaf.kind else {
-                    continue;
-                };
-
-                context.clone()
-            }
-
-            _ => continue,
+    crate::entities::multileader_block::change_the_contexts(doc, &original, |per_scale, doc| {
+        let scale = per_scale.context.scale_factor;
+        let context_scale = if scale.is_finite() && scale > 1.0e-12 {
+            scale
+        } else {
+            base_display_scale
         };
-
-        let context_scale =
-            if context_before.scale_factor.is_finite() && context_before.scale_factor > 1.0e-12 {
-                context_before.scale_factor
-            } else {
-                base_display_scale
-            };
-
-        let mut per_scale = original.clone();
-
-        per_scale.context = context_before;
-
-        apply_mleader_style_at_display_scale(&mut per_scale, style, context_scale);
-        crate::entities::multileader_text::settle(&mut per_scale, doc);
-
-        if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&leaf_handle) {
-            if let ObjectContextKind::MLeader(context) = &mut leaf.kind {
-                context.clone_from(&per_scale.context);
-            }
-        }
-    }
+        apply_mleader_style_at_display_scale(per_scale, style, context_scale);
+        crate::entities::multileader_text::settle(per_scale, doc);
+    });
 
     true
 }

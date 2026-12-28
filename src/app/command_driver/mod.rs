@@ -3236,12 +3236,9 @@ fn shift_mleader_content(
     shift: glam::DVec2,
 ) {
     let shift = vector(plane.vector_to_world(shift.extend(0.0)));
+    crate::entities::multileader_block::move_the_block(ml, shift);
     let ctx = &mut ml.context;
-    for point in [
-        &mut ctx.content_base_point,
-        &mut ctx.text_location,
-        &mut ctx.block_content_location,
-    ] {
+    for point in [&mut ctx.content_base_point, &mut ctx.text_location] {
         *point = *point + shift;
     }
     for root in &mut ctx.leader_roots {
@@ -3407,6 +3404,22 @@ fn apply_mleader_align(
     !changed.is_empty()
 }
 
+/// Which of the gathered contents the leader joins, and whether it comes from the
+/// right: from the side its `arrow` is on, to that end of the first row or to the
+/// foot of a column (measured).
+fn joined_by_the_leader(
+    centres: &[glam::DVec2],
+    column: bool,
+    arrow: Option<f64>,
+) -> (usize, bool) {
+    let first_row = centres.iter().take_while(|at| column || at.y == centres[0].y);
+    let last = first_row.count() - 1;
+    let middle = (centres[0].x + centres[last].x) * 0.5;
+    let from_the_right = arrow.is_some_and(|x| x > middle);
+    let joined = if column || from_the_right { last } else { 0 };
+    (joined, from_the_right)
+}
+
 /// Lay block multileaders out from `point` in a row, a column or wrapped
 /// rows; the last one selected lends its leader to the collection, the rest
 /// lose theirs.
@@ -3416,6 +3429,8 @@ fn apply_mleader_collect(
     point: glam::DVec3,
     layout: crate::modules::annotate::mleader_edit::MLeaderCollectLayout,
 ) -> bool {
+    use crate::entities::multileader_block::{change_in, stand_alone, take_the_landing};
+    use crate::entities::multileader_text::settle;
     use crate::modules::annotate::mleader_edit::MLeaderCollectLayout as Layout;
     let sizes: Vec<(document::Handle, glam::DVec2)> = handles
         .iter()
@@ -3442,11 +3457,9 @@ fn apply_mleader_collect(
         return false;
     }
     let leader_source = *handles.last().unwrap_or(&sizes[0].0);
-    let (arrow_lines, plane) = match scene.session.document.get_entity(leader_source) {
+    let (lent, plane) = match scene.session.document.get_entity(leader_source) {
         Some(document::EntityType::MultiLeader(ml)) => {
-            let root = ml.context.leader_roots.first();
-            let lines = root.map(|r| (r.lines.clone(), r.direction, r.landing_distance));
-            (lines, coordinates_of(ml))
+            (ml.context.leader_roots.first().cloned(), coordinates_of(ml))
         }
         _ => (None, Default::default()),
     };
@@ -3459,7 +3472,7 @@ fn apply_mleader_collect(
         match layout {
             Layout::Vertical => {
                 if index > 0 {
-                    y += sizes[index - 1].1.y * 0.5 + size.y * 0.5;
+                    y -= sizes[index - 1].1.y * 0.5 + size.y * 0.5;
                 }
                 centres.push(glam::DVec2::new(point.x, y));
             }
@@ -3482,37 +3495,32 @@ fn apply_mleader_collect(
             }
         }
     }
-    // The leader joins the first content in a row and the top one in a column.
-    let carrier = match layout {
-        Layout::Vertical => sizes.len() - 1,
-        _ => 0,
-    };
+    let arrow = lent.as_ref().and_then(|root| root.lines.first()?.points.first());
+    let arrow = arrow.map(|at| seen_in(plane, *at).x);
+    let column = layout == Layout::Vertical;
+    let (carrier, from_the_right) = joined_by_the_leader(&centres, column, arrow);
+    let lent = lent.map(|mut root| {
+        if (plane.vector_to_local(dvec(root.direction)).x < 0.0) != from_the_right {
+            root.direction = root.direction * -1.0;
+        }
+        root
+    });
     let mut changed = Vec::new();
     for (index, ((handle, _), centre)) in sizes.iter().zip(&centres).enumerate() {
-        let Some(document::EntityType::MultiLeader(ml)) = scene.session.document.get_entity_mut(*handle)
-        else {
-            continue;
-        };
-        let shift = *centre - seen_in(plane, ml.context.block_content_location);
-        shift_mleader_content(ml, plane, shift);
-        if index == carrier {
-            if let Some((lines, direction, landing)) = arrow_lines.clone() {
-                let d = plane
-                    .vector_to_local(dvec(direction))
-                    .truncate()
-                    .try_normalize()
-                    .unwrap_or(glam::DVec2::X);
-                let connection = seen_in(plane, ml.context.content_base_point) - d * landing;
-                ml.context.leader_roots.truncate(1);
-                if let Some(root) = ml.context.leader_roots.first_mut() {
-                    root.lines = lines;
-                    let off = plane.to_local(dvec(root.connection_point)).z;
-                    root.connection_point = vector(plane.to_world(connection.extend(off)));
+        change_in(&mut scene.session.document, *handle, |ml, document| {
+            // An older version may have left the block elsewhere than it is drawn.
+            settle(ml, document);
+            let shift = *centre - seen_in(plane, ml.context.block_content_location);
+            shift_mleader_content(ml, plane, shift);
+            match &lent {
+                _ if index != carrier => stand_alone(ml, document),
+                Some(root) => {
+                    ml.context.leader_roots = vec![root.clone()];
+                    take_the_landing(ml, document);
                 }
+                None => {}
             }
-        } else {
-            ml.context.leader_roots.clear();
-        }
+        });
         changed.push((*handle, crate::scene::ChangeKind::Modified));
     }
     scene.bump_entities(&changed);

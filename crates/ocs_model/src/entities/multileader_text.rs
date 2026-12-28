@@ -14,11 +14,11 @@ use glam::DVec3;
 use crate::entities::annotative::mleader_is_annotative;
 use crate::entities::mtext_columns::MTextColumns;
 use crate::entities::multileader::{
-    active_vertical_attachment, attachment_column, block_content_insert, landing_end,
-    meets_top_or_bottom, mleader_justify, mleader_justify_text, underlined_line,
-    MLEADER_UNDERLINE_GAP,
+    active_vertical_attachment, attachment_column, landing_end, meets_top_or_bottom,
+    mleader_justify, mleader_justify_text, underlined_line, MLEADER_UNDERLINE_GAP,
 };
-use crate::entities::multileader_plane::{coordinates_of, dvec, leveled, own_plane, vector};
+use crate::entities::multileader_block;
+use crate::entities::multileader_plane::{dvec, leveled, own_plane, vector};
 use crate::entities::text_support::{
     layer_inline_color, layout_mtext, resolve_mtext_style, InlineColor, MTextLayout,
     MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
@@ -366,6 +366,12 @@ impl<'a> LeaderText<'a> {
         [along * cos - up * sin, along * sin + up * cos]
     }
 
+    /// The same, in the plane its label stands in.
+    fn step_in_the_drawing(&self, step: [f64; 2]) -> Vector3 {
+        let [x, y] = self.across_the_drawing(step);
+        vector(self.plane.vector_to_world(DVec3::new(x, y, 0.0)))
+    }
+
     /// Whether the edge of the text that faces its leader is off, which only
     /// its other edge or its middle is stored for: a font that is not there
     /// makes the text longer or shorter.
@@ -469,6 +475,9 @@ impl<'a> LeaderText<'a> {
 /// for them. The format draws by what is stored, so an edit of the text, its
 /// attachment or the landing has to be followed by this.
 pub fn settle(ml: &mut MultiLeader, document: &Document) {
+    if multileader_block::stand_at_the_landing(ml, document) {
+        return;
+    }
     if let Some(places) = settled(ml, document) {
         places.store_in(ml);
     }
@@ -476,17 +485,17 @@ pub fn settle(ml: &mut MultiLeader, document: &Document) {
 
 /// [`settle`] for a multileader of the drawing.
 pub fn settle_in(document: &mut Document, handle: Handle) {
-    let places = match document.get_entity(handle) {
-        Some(EntityType::MultiLeader(ml)) => {
-            settled(ml, document).filter(|places| *places != Places::of(ml))
+    multileader_block::change_in(document, handle, settle);
+}
+
+/// Settle a multileader of the drawing after a change of its property `field`.
+pub fn settle_after(document: &mut Document, handle: Handle, field: &str) {
+    match field {
+        "block_content_handle" | "block_connection_type" | "enable_dogleg" => {
+            multileader_block::settle_at_each_scale(document, handle);
         }
-        _ => None,
-    };
-    let Some(places) = places else {
-        return;
-    };
-    if let Some(EntityType::MultiLeader(ml)) = document.get_entity_mut(handle) {
-        places.store_in(ml);
+        _ if moves_the_content(field) => settle_in(document, handle),
+        _ => {}
     }
 }
 
@@ -514,7 +523,30 @@ pub fn transform_in(entity: &mut EntityType, t: &EntityTransform, document: &Doc
 /// Follow what a script or a plugin made of `was`: one that changes the text of a
 /// label or how it is attached, but not where, leaves that to its landing.
 pub fn follow_edit(was: &MultiLeader, ml: &mut MultiLeader, document: &Document) {
+    if ml.content_type == LeaderContentType::Block {
+        return multileader_block::follow_edit(was, ml, document);
+    }
     if Places::of(was) == Places::of(ml) && was != ml && stands_by_its_landing(was, document) {
+        settle(ml, document);
+    }
+}
+
+/// Follow the leaders a command gave to `was` or took from it: the content stays, and
+/// the first one it is given comes to it.
+pub fn follow_leaders(was: &MultiLeader, ml: &mut MultiLeader, document: &Document) {
+    if ml.content_type == LeaderContentType::Block {
+        return multileader_block::follow_leaders(was, ml, document);
+    }
+    if !was.context.leader_roots.is_empty() {
+        return;
+    }
+    // The landing makes the step the text would make to it.
+    let step = LeaderText::stored(ml, document).and_then(|text| {
+        let off = text.off_landing(&text.layout())?;
+        Some(text.step_in_the_drawing(off))
+    });
+    if let (Some(step), Some(root)) = (step, ml.context.leader_roots.first_mut()) {
+        root.connection_point = root.connection_point - step;
         settle(ml, document);
     }
 }
@@ -546,20 +578,12 @@ impl Places {
 
 /// The places the landing asks for.
 fn settled(ml: &MultiLeader, document: &Document) -> Option<Places> {
-    let Places([location, base, block]) = Places::of(ml);
-    if let Some(insert) = block_content_insert(document, ml) {
-        // A reference stores its place in its object coordinates.
-        let at = coordinates_of(ml).to_world(dvec(insert.insert_point));
-        return Some(Places([location, base, vector(at)]));
-    }
+    let Places([location, _, block]) = Places::of(ml);
     let text = LeaderText::stored(ml, document)?;
     let root = ml.context.leader_roots.first()?;
     let layout = text.layout();
     let off = text.off_landing(&layout)?;
-    let moved = |at: Vector3, step: [f64; 2]| {
-        let [x, y] = text.across_the_drawing(step);
-        at + vector(text.plane.vector_to_world(DVec3::new(x, y, 0.0)))
-    };
+    let moved = |at: Vector3, step: [f64; 2]| at + text.step_in_the_drawing(step);
     let [left, bottom, right, top] = layout.block.map(f64::from);
     let gap = text.landing_gap();
     if meets_top_or_bottom(ml) {
@@ -653,6 +677,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::entities::multileader_plane::coordinates_of;
     use crate::text::test_font::{bar_font, bear_shx_drawing};
 
     /// A label whose leader comes to the origin from the side it is told and

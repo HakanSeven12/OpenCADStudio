@@ -143,6 +143,8 @@ mod plugin_work;
 pub(crate) mod helpers;
 mod history;
 #[cfg(test)]
+mod balloon_place_tests;
+#[cfg(test)]
 mod label_place_tests;
 #[cfg(test)]
 mod dimension_text_place_tests;

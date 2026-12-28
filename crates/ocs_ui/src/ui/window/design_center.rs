@@ -250,3 +250,62 @@ pub fn view(state: &State, width: f32, chrome: crate::ui::dock::Chrome) -> Eleme
         .height(Fill);
     crate::ui::kit::palette(title_bar, body, width)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a right click on the drawing `row` and a click on `entry` of its
+    /// menu send. `None` when no menu with this entry opens.
+    fn menu_click(row: &str, entry: &str) -> Option<Vec<Message>> {
+        let doc = || Box::new(document::Document::default());
+        let state = State {
+            sources: vec![
+                ("open.dwg".into(), Source::Tab(7)),
+                ("a.dwg".into(), Source::File("/x/a.dwg".into(), doc())),
+                ("b.dwg".into(), Source::File("/x/b.dwg".into(), doc())),
+            ],
+            source: 0,
+            kind: 0,
+            items: Vec::new(),
+            picked: Default::default(),
+            pending_load: 0,
+            source_keys: Default::default(),
+            kind_keys: Default::default(),
+        };
+        let chrome = crate::ui::dock::Chrome {
+            auto_collapse: false,
+            floating: false,
+            title_hovered: false,
+        };
+        let mut ui = iced_test::simulator(view(&state, 300.0, chrome));
+        let place = ui.find(row).expect("the row").visible_bounds().expect("in view");
+        ui.point_at(place.center());
+        ui.simulate([iced_core::Event::Mouse(iced::mouse::Event::ButtonPressed(
+            iced::mouse::Button::Right,
+        ))]);
+        ui.click(entry).ok()?;
+        Some(ui.into_messages().collect())
+    }
+
+    #[test]
+    fn a_drawing_read_from_disk_has_a_menu_and_an_open_one_has_none() {
+        let sent = |label: &str| {
+            let messages = menu_click("b.dwg", label).expect("the menu");
+            messages.into_iter().find_map(|message| match message {
+                Message::DesignCenter(msg) => Some(msg),
+                _ => None,
+            })
+        };
+        let b = std::path::Path::new("/x/b.dwg");
+        let (reload, remove, all) = (
+            crate::tr!("design-center", "reload"),
+            crate::tr!("design-center", "remove"),
+            crate::tr!("design-center", "remove-all"),
+        );
+        assert!(matches!(sent(&reload), Some(DesignCenterMsg::Picked(Ok(path))) if path == b));
+        assert!(matches!(sent(&remove), Some(DesignCenterMsg::Remove(path)) if path == b));
+        assert!(matches!(sent(&all), Some(DesignCenterMsg::RemoveAll)));
+        assert!(menu_click("open.dwg", &remove).is_none());
+    }
+}

@@ -2769,6 +2769,13 @@ retained_contributors={}",
                 } else {
                     lod_requests.push((slots[i], owner_slot, arena_content, lod_wires(), step));
                 }
+            } else if let Some(step) = lod_step.filter(|_| {
+                vp.navigating && inner.overlay_blocks.use_lod && !Scene::low_memory_viewing()
+            }) {
+                // A zoom can outgrow the window's ready level before the
+                // mouse wheel stops. Queue the current step for the blocks
+                // already on the device. Leave the base wire gather for rest.
+                lod_requests.push((slots[i], owner_slot, arena_content, None, step));
             }
             if vp.show_viewcube {
                 inner.viewcube.upload(
@@ -2840,9 +2847,8 @@ retained_contributors={}",
                     drawn(),
                 );
             }
-            // Levels of detail off the screen for a while go; then the views
-            // at rest ask for the ones they lack, every view of the frame
-            // having drawn (a level drawn in it is in use).
+            // Drop old levels, then process requests once every view of the
+            // frame has drawn (a level drawn in it is in use).
             pipeline.shed_lod_levels(lod_now, crate::scene::pipeline::wire_lod::IDLE_MS, &slots);
             for (slot, owner, arena_content, wires, step) in lod_requests {
                 request_lod_levels(
@@ -3189,7 +3195,7 @@ fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
     crate::scene::pipeline::wire_lod::view_step(vp.uniforms.view_rot, [clip.width, clip.height])
 }
 
-/// Ask `pool` for the levels of detail a view at rest lacks at `step`, once
+/// Ask `pool` for the levels of detail a view lacks at `step`, once
 /// every view of frame `now` has drawn: its block arenas' and its base
 /// arena's (`owner`'s when it draws that one's).
 #[allow(clippy::too_many_arguments)]

@@ -51,22 +51,4 @@ pub fn aci_to_rgba(color: &AcadColor) -> [f32; 4] {
     }
 }
 
-/// Pure white and pure black are what the background adaptation swaps, and
-/// only colour 7 may be swapped. A colour chosen as-is (255,255,255 used as a
-/// white mask on a light sheet, say) is kept a hair off them so it is drawn
-/// exactly as authored; the difference is below one display step.
-pub fn authored_rgb(rgb: [f32; 3]) -> [f32; 3] {
-    const OFF: f32 = 1.0 / 1024.0;
-    if rgb == [1.0; 3] {
-        [1.0 - OFF; 3]
-    } else if rgb == [0.0; 3] {
-        [OFF; 3]
-    } else {
-        rgb
-    }
-}
-
-/// True for a colour [`authored_rgb`] moved off pure white.
-pub fn is_authored_white(rgb: [f32; 3]) -> bool {
-    rgb == authored_rgb([1.0; 3])
-}
+pub use ocs_text::screen_palette::{authored_rgb, is_authored_white};

@@ -4,7 +4,7 @@
 //! the stack properties.
 use super::prefs::{prefs, StackPosition, StackStyle};
 use super::raw_adapter::{EditError, Kind, SourceIndex};
-use super::raw_edit::{editor_document, font_code};
+use super::raw_edit::font_code;
 use super::raw_operations::{apply_patches, TextEdit};
 use super::raw_paragraph_codes::{rewrite, InForce};
 use super::*;
@@ -537,21 +537,51 @@ impl OpenCADStudio {
     }
 }
 
-/// The opening brace of the `{\H…x;` group that holds only the stack at
-/// `unit`: its text size.
-fn size_group(raw: &str, unit: &Range<usize>) -> Option<usize> {
+/// Sits a stack in the middle of its line: a one-sided one then rises above
+/// the letters or drops below them, as an index does.
+const CENTRED: &str = "\\A1;";
+
+/// The `\A` code that the codes of a stack's group end with.
+fn own_place(codes: &str) -> &str {
+    let places = ["\\A0;", CENTRED, "\\A2;"];
+    places.into_iter().find(|place| codes.ends_with(place)).unwrap_or("")
+}
+
+/// The opening brace of the group that holds only the stack at `unit`, with
+/// its text size (`{\H…x;`), its place in the line (`{\A1;`) or both.
+fn stack_group(raw: &str, unit: &Range<usize>) -> Option<usize> {
     let before_unit = &raw[..unit.start];
     before_unit.rfind('{').filter(|open| {
-        let head = &before_unit[open + 1..];
-        head.starts_with("\\H")
-            && head.ends_with("x;")
-            && head.matches(';').count() == 1
-            && raw[unit.end..].starts_with('}')
+        let codes = &before_unit[open + 1..];
+        let size = codes.strip_suffix(own_place(codes)).unwrap_or(codes);
+        let sized = size.starts_with("\\H") && size.ends_with("x;") && size.matches(';').count() == 1;
+        (sized || size.is_empty() && !codes.is_empty()) && raw[unit.end..].starts_with('}')
     })
 }
 
-/// `raw` with the size group of the stack at visible `start` taken off, so
-/// the stack's text goes back to the size around it.
+/// `edit` with the stack at visible `start` in the middle of its line, in the
+/// group of its text size or in one of its own.
+pub(super) fn centre_stack(edit: TextEdit, start: usize) -> Result<TextEdit, EditError> {
+    let after = SourceIndex::new(&edit.raw);
+    let count = after.validate(false)?;
+    let unit = after
+        .units
+        .iter()
+        .find(|u| u.kind == Kind::Stack && u.visible.start == start)
+        .ok_or(EditError::ProjectionMismatch)?
+        .raw
+        .clone();
+    let patch = match stack_group(&edit.raw, &unit) {
+        Some(_) => (unit.start..unit.start, CENTRED.to_string()),
+        None => (unit.clone(), format!("{{{CENTRED}{}}}", &edit.raw[unit.clone()])),
+    };
+    let raw = apply_patches(&edit.raw, vec![patch])?;
+    after.certify(&raw, count)?;
+    Ok(TextEdit { raw, ..edit })
+}
+
+/// `raw` with the group of the stack at visible `start` taken off, so the
+/// stack's text goes back to the size around it.
 pub(super) fn unsize_stack(raw: &str, start: usize) -> Result<String, EditError> {
     let index = SourceIndex::new(raw);
     let count = index.validate(false)?;
@@ -563,7 +593,7 @@ pub(super) fn unsize_stack(raw: &str, start: usize) -> Result<String, EditError>
     else {
         return Ok(raw.to_string());
     };
-    let Some(open) = size_group(raw, &unit) else {
+    let Some(open) = stack_group(raw, &unit) else {
         return Ok(raw.to_string());
     };
     let bare = apply_patches(
@@ -576,7 +606,9 @@ pub(super) fn unsize_stack(raw: &str, start: usize) -> Result<String, EditError>
 
 /// The stack at visible `start` of `edit` sized to `percent` of the text
 /// height: a `{\H…x;` group of its own, replaced, or one put round it. With
-/// `align`, the text's `\A` codes give way to that one (`None`: removed).
+/// `align`, the text's `\A` codes give way to that one (`None`: removed),
+/// save the one in the group of an index; a stack with one in its own group,
+/// as an index has, takes it there and leaves the text's alone.
 pub(super) fn size_stack(
     edit: TextEdit,
     start: usize,
@@ -593,24 +625,38 @@ pub(super) fn size_stack(
         .ok_or(EditError::ProjectionMismatch)?
         .raw
         .clone();
-    let own_group = size_group(&edit.raw, &unit);
+    let own_group = stack_group(&edit.raw, &unit);
     let stack_code = &edit.raw[unit.clone()];
-    let sized = if percent >= 100 {
+    let own = own_group.map_or("", |open| own_place(&edit.raw[open + 1..unit.start]));
+    let place = match align {
+        Some(align) if !own.is_empty() => align.unwrap_or("\\A0;"),
+        _ => own,
+    };
+    let size = if percent >= 100 {
+        String::new()
+    } else {
+        format!("\\H{}x;", raw_span::number(f64::from(percent) / 100.0))
+    };
+    let sized = if size.is_empty() && place.is_empty() {
         stack_code.to_string()
     } else {
-        format!(
-            "{{\\H{}x;{stack_code}}}",
-            raw_span::number(f64::from(percent) / 100.0)
-        )
+        format!("{{{size}{place}{stack_code}}}")
     };
-    let mut patches = match own_group {
-        Some(open) => vec![(open..unit.end + 1, sized)],
-        None => vec![(unit.clone(), sized)],
-    };
+    let replaced = own_group.map_or(unit.clone(), |open| open..unit.end + 1);
+    let mut patches = vec![(replaced.clone(), sized)];
     // Where stacks sit: the text's leading `\A` code.
-    if let Some(align) = align {
+    if let Some(align) = align.filter(|_| own.is_empty()) {
+        let of_an_index = |code: &Range<usize>| {
+            after.units.iter().any(|u| {
+                u.kind == Kind::Stack
+                    && u.raw.start == code.end
+                    && stack_group(&edit.raw, &u.raw).is_some()
+            })
+        };
         for t in after.tokens.iter().filter(|t| t.kind == Kind::Control('A')) {
-            patches.push((t.raw.clone(), String::new()));
+            if !replaced.contains(&t.raw.start) && !of_an_index(&t.raw) {
+                patches.push((t.raw.clone(), String::new()));
+            }
         }
         if let Some(align) = align {
             patches.push((0..0, align.to_string()));
@@ -643,15 +689,9 @@ pub(in crate::app) fn stack_draft_values(
     (data.numerator.clone(), data.denominator.clone(), style, percent)
 }
 
-/// Where the text's stacks sit, from its `\A` code.
-pub(in crate::app) fn stack_position_of(raw: &str) -> StackPosition {
-    let doc = editor_document(raw);
-    let first = doc
-        .paragraphs
-        .iter()
-        .flat_map(|p| p.spans.iter())
-        .find_map(|s| s.properties.line_align);
-    match first {
+/// Where a stack sits in its line, from the `\A` code in force on it.
+pub(in crate::app) fn stack_position_of(props: &SpanProperties) -> StackPosition {
+    match props.line_align {
         Some(document::entities::mtext_format::MTextLineAlignment::Top) => StackPosition::Top,
         Some(document::entities::mtext_format::MTextLineAlignment::Middle) => StackPosition::Center,
         _ => StackPosition::Bottom,

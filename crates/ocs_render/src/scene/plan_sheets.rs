@@ -38,8 +38,9 @@ pub struct SheetMatchLine {
 /// The part of a plan one sheet shows.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetView<'a> {
-    pub paper: DVec2,
-    /// The viewport's size on the paper; it is centred there.
+    /// The middle of the viewport, from the lower left corner of the paper.
+    pub middle: DVec2,
+    /// The viewport's size on the paper.
     pub size: DVec2,
     /// The middle of what it shows, in the world.
     pub target: DVec2,
@@ -85,6 +86,16 @@ impl Scene {
     pub fn layout_page_mm(&self, name: &str) -> Option<DVec2> {
         let page = page(self.paper_layout(name)?);
         (page.min_element() > 1.0).then_some(page)
+    }
+
+    /// The unit the page setup of layout `name` is in.
+    pub fn layout_page_units(&self, name: &str) -> PaperUnits {
+        match self.paper_layout(name) {
+            Some(layout) if layout.plot_paper_units == PlotPaperUnits::Inches.to_code() => {
+                PaperUnits::Inches
+            }
+            _ => PaperUnits::Millimeters,
+        }
     }
 
     /// Gives layout `name` a page of `paper` millimetres, plotted 1:1. A page
@@ -174,7 +185,7 @@ impl Scene {
         let layout = self.paper_layout(name)?;
         let (unit, origin) = Self::paper_frame(layout);
         let size = view.size * unit;
-        let centre = origin + view.paper * unit / 2.0;
+        let centre = origin + view.middle * unit;
         let handle = match viewport {
             Some(handle) => handle,
             None => {

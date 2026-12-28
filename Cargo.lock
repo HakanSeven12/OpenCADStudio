@@ -135,8 +135,8 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 
 [[package]]
 name = "acadrust"
-version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=2a1b70183421c32664fb2d75aea16452fde1fed1#2a1b70183421c32664fb2d75aea16452fde1fed1"
+version = "0.7.0"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=e9264a4dfc66b65d0a5430013fee5d1bb5707363#e9264a4dfc66b65d0a5430013fee5d1bb5707363"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -1478,7 +1478,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "cryoglyph"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -1640,7 +1640,7 @@ checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/HakanSeven12/winit.git?rev=48d1aeecf3676a714404ce52f548bf4be821ddc4#48d1aeecf3676a714404ce52f548bf4be821ddc4"
+source = "git+https://github.com/HakanSeven12/winit.git?rev=1f77a4b7e54d870417b386a1cad51bef56535c75#1f77a4b7e54d870417b386a1cad51bef56535c75"
 
 [[package]]
 name = "dtor"
@@ -2941,7 +2941,7 @@ checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
 [[package]]
 name = "iced"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -2970,7 +2970,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -2988,7 +2988,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -3010,7 +3010,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "futures",
  "iced_core",
@@ -3024,7 +3024,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -3045,7 +3045,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -3054,7 +3054,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -3066,7 +3066,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "bytes",
  "iced_core",
@@ -3077,7 +3077,7 @@ dependencies = [
 [[package]]
 name = "iced_selector"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_core",
 ]
@@ -3085,7 +3085,7 @@ dependencies = [
 [[package]]
 name = "iced_test"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_futures",
  "iced_program",
@@ -3101,7 +3101,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3118,7 +3118,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -3138,7 +3138,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "iced_renderer",
  "iced_runtime",
@@ -3153,7 +3153,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=f6d43ce88d754ebc9d8c07c5b49a156f14725a58#f6d43ce88d754ebc9d8c07c5b49a156f14725a58"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=0b601df3466619d7326d356936b5fbd5929d9113#0b601df3466619d7326d356936b5fbd5929d9113"
 dependencies = [
  "arboard",
  "iced_debug",
@@ -4911,6 +4911,7 @@ dependencies = [
  "log",
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
+ "ocs_files",
  "ocs_plugin_api",
  "open",
  "rayon",
@@ -4923,7 +4924,6 @@ dependencies = [
  "serde_json",
  "serial_test",
  "tempfile",
- "ureq",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5000,6 +5000,13 @@ version = "0.1.0"
 [[package]]
 name = "ocs_expr"
 version = "0.1.0"
+
+[[package]]
+name = "ocs_files"
+version = "0.1.0"
+dependencies = [
+ "ureq",
+]
 
 [[package]]
 name = "ocs_geom"
@@ -5113,24 +5120,20 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "bytemuck",
- "cosmic-text",
  "crs-definitions",
  "ecw2tiff",
  "encoding_rs",
  "flate2",
- "fontdb",
  "getrandom 0.4.3",
  "glam 0.34.3",
  "hayro",
  "hayro-jpeg2000",
- "iced_core",
  "image",
  "inventory",
  "js-sys",
  "libc",
  "log",
  "lru 0.19.2",
- "lyon_tessellation",
  "md-5",
  "ocs_base",
  "ocs_corridor",
@@ -5138,6 +5141,7 @@ dependencies = [
  "ocs_geom",
  "ocs_plugin_api",
  "ocs_solid",
+ "ocs_text",
  "ocs_tin",
  "opencaddocument",
  "proj4rs",
@@ -5149,11 +5153,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.1",
- "skrifa 0.50.0",
  "tiff",
  "tiny-skia",
- "ttf-parser",
- "unicode-bidi",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -5294,6 +5295,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_text"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "flate2",
+ "fontdb",
+ "glam 0.34.3",
+ "js-sys",
+ "log",
+ "lru 0.19.2",
+ "lyon_tessellation",
+ "ocs_files",
+ "opencaddocument",
+ "rstest",
+ "rustc-hash 2.1.3",
+ "serde_json",
+ "skrifa 0.50.0",
+ "sys-locale",
+ "ttf-parser",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ocs_tin"
 version = "0.1.0"
 dependencies = [
@@ -5397,7 +5426,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=fb0d3c27a4b06ef279c06899c468238c506a86bc#fb0d3c27a4b06ef279c06899c468238c506a86bc"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=6aa07f2da408beecd65bee75b3e362c8c340727e#6aa07f2da408beecd65bee75b3e362c8c340727e"
 dependencies = [
  "acadrust",
  "ifccad",
@@ -8898,7 +8927,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.8"
-source = "git+https://github.com/HakanSeven12/winit.git?rev=48d1aeecf3676a714404ce52f548bf4be821ddc4#48d1aeecf3676a714404ce52f548bf4be821ddc4"
+source = "git+https://github.com/HakanSeven12/winit.git?rev=1f77a4b7e54d870417b386a1cad51bef56535c75#1f77a4b7e54d870417b386a1cad51bef56535c75"
 dependencies = [
  "ahash 0.8.13",
  "android-activity",

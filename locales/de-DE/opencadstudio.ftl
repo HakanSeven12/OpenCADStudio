@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Werkzeugkästen zurücksetzen
     .options = Optionen…
     .qat-position-label = Schnellzugriff-Werkzeugkasten:
+    .qat-layer-width = Breite der Layerliste im Schnellzugriff:
     .menu-bar-position-label = Position der Menüleiste:
     .show-status-bar = Statusleiste anzeigen (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Layout wird vorbereitet…
 
 plugin-busy =
+    .before-save = Diese Plugins sind mit der letzten Änderung noch nicht fertig: { $plugins }. Die Zeichnung wurde gespeichert, wie sie ist; speichern Sie sie erneut, wenn sie fertig sind.
     .prompt = { $command } läuft …
     .pill = { $command }
     .pill-tip = Ein Plugin-Befehl läuft. Andere Befehle warten, bis er fertig ist.
@@ -1587,6 +1589,8 @@ common =
     .xref-reload-failed = XREF  Neuladen fehlgeschlagen: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Vorherige Ansicht
     .zoom-no-previous-view = ZOOM: keine vorherige Ansicht.
+    .zoom-next = Nächste Ansicht
+    .zoom-no-next-view = ZOOM: keine nächste Ansicht.
     .zoom-object = Auf Objekt zoomen
     .transaction-rolled-back-time = Transaktion nach Ablauf ihres Zeitlimits zurückgesetzt.
     .transaction-rolled-back-user = Transaktion nach einer Benutzereingabe zurückgesetzt.
@@ -2775,8 +2779,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Nach unten
+    .move-up = Nach oben
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Gesamt (__ocs_fmt_0__) Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Gesamt (__ocs_fmt_0__) Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Umgrenzungsrahmen  X=__ocs_fmt_0__ bis __ocs_fmt_1__  Y=__ocs_fmt_2__ bis __ocs_fmt_3__
+    .massprop-moments-2d = Trägheitsmomente  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviationsmoment  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Trägheitsradien  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hauptträgheitsmomente um den Schwerpunkt  I=__ocs_fmt_0__ entlang __ocs_fmt_1__  J=__ocs_fmt_2__ entlang __ocs_fmt_3__
+    .massprop-moments-centroid = Momente um den Schwerpunkt  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Widerstandsmoment  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analyse in eine Datei oder Tabelle schreiben? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: Bericht geschrieben in "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: Schreiben fehlgeschlagen: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: noch kein Bericht vorhanden. Wählen Sie zuerst Objekte.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5786,7 +5801,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Papiergröße eingeben (Breite,Höhe oder ein Name wie A3) oder [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Maßstab eingeben, z. B. 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Maßstab eingeben, z. B. 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Rand auf dem Papier eingeben <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Rand auf dem Papier eingeben, oder links,rechts,oben,unten <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Überlappung der Ansichten auf dem Papier eingeben <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Blätter: __ocs_fmt_0__ (__ocs_fmt_1__ nebeneinander, __ocs_fmt_2__ untereinander). Namen für den Satz eingeben <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: Ränder und Überlappung lassen auf diesem Papier keinen Platz für eine Ansicht.
@@ -10299,6 +10314,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = In der Zeichnung markierte Lücken: { $count } (größte { $size })
+    .zoom-gap = Auf Lücke zoomen
+    .close-gap = Lücke schließen
+    .gap-not-closed = Diese Lücke kann hier nicht geschlossen werden. Bearbeiten Sie die Objekte oder erhöhen Sie die Lückentoleranz.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11731,7 +11750,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Neu nummerieren
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12199,7 +12218,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16007,3 +16026,48 @@ clip-photo =
         zuschneiden
     .no-background = Um das Foto wurde kein weißer oder schwarzer Hintergrund gefunden.
     .unreadable = Die Bilddatei konnte nicht gelesen werden.
+
+parts-list =
+    .group = Teile
+    .list = Stückliste
+    .balloon = Teile nummerieren
+    .item = Pos.
+    .part = Teil
+    .quantity = Menge
+    .select-viewport = Ansichtsfenster wählen:
+    .in-model = __ocs_fmt_0__: Wechseln Sie zuerst in den Papierbereich eines Layouts.
+    .no-viewport = __ocs_fmt_0__: Das Layout hat kein Ansichtsfenster.
+    .no-part = __ocs_fmt_0__: Das Ansichtsfenster zeigt kein Teil. Ein Teil ist ein Block mit einem Volumenkörper, einer Fläche oder einem Netz.
+    .listed = PARTSLIST: __ocs_fmt_0__ verschiedene Teile, __ocs_fmt_1__ insgesamt.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ Teile nummeriert, __ocs_fmt_1__ im Ansichtsfenster nicht sichtbar.
+    .edit = Stückliste bearbeiten
+    .sort-item = Nach Position sortieren
+    .sort-name = Nach Name sortieren
+    .detail-level = Detailebene:
+    .take-apart = Baugruppe auflösen
+    .as-one = Baugruppe als eine Position
+    .assembly = Baugruppe
+    .ask-level = Anzahl der aufzulistenden Ebenen angeben, 1 bis __ocs_fmt_0__, oder [All] <__ocs_fmt_1__>:
+    .point-or-level = Einfügepunkt angeben oder [Level] (Ebene: __ocs_fmt_0__):
+
+sub-objects = Unterobjekte (Strg+Klick)
+    .heading = Unterobjekte (Strg+Klick)
+    .segments-and-edges = Segmente und Kanten
+    .faces = Flächen
+    .closed-areas = Geschlossene Bereiche
+    .selected-parts = Ausgewählte Teile
+    .corners-not-moved = Die Ecken konnten nicht verschoben werden: Dafür sind ein Volumenkörper mit ebenen Flächen und geraden Kanten und nach dem Verschieben eine gültige Form nötig.
+
+view-marks =
+    .title = Ansichtstitel
+    .bar = Maßstabsleiste
+    .labels = Ansichtsbeschriftung
+    .not-to-scale = Nicht maßstäblich
+    .left = Ansichtstitel oder Maßstabsleisten, die keinem Ansichtsfenster mehr folgen: __ocs_fmt_0__.
+    .enter-name = Namen der Ansicht eingeben <__ocs_fmt_0__>:
+    .place = Einfügepunkt angeben <unter dem Ansichtsfenster>:
+    .view-n = Ansicht __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: Eine perspektivische oder geneigte Ansicht hat keinen einheitlichen Maßstab, daher ist keine Maßstabsleiste für sie richtig.
+    .no-unit = SCALEBAR: Die Zeichnung hat keine Einheit (INSUNITS). Eine Zeichnungseinheit wird als Millimeter gelesen, in einer imperialen Zeichnung als Zoll.
+    .sheet-set-view = VIEWTITLE: Ein Plansatz hat diese Ansicht platziert und kann ihr einen Beschriftungsblock geben. Der hier eingegebene Name ändert den Plansatz nicht.
+    .no-attributes = __ocs_fmt_0__: Dem Block __ocs_fmt_1__ fehlen die Attribute __ocs_fmt_2__. Fügen Sie sie hinzu oder benennen Sie den Block um.

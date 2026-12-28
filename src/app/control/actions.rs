@@ -1011,9 +1011,7 @@ impl OpenCADStudio {
                     }
                 }
                 app.plot_ui.plot_dialog = page_dialog;
-                if app.plot_ui.plot_dialog.area == "Display" {
-                    app.tabs[i].scene.restore_saved_camera();
-                }
+                app.aim_at_plotted_layout(name, (&original_layout, &original_camera));
                 if app.plot_ui.plot_dialog.style_missing && app.plot_ui.plot_dialog.apply_plot_styles {
                     return Err(format!(
                         "Plot style table '{}' is not loaded.",
@@ -6177,7 +6175,8 @@ impl OpenCADStudio {
                 Message::HatchPanel(message)
             }
             // The boundary warning of an empty-area HATCH pick: "details",
-            // "dont_show" (ticks "Do not show this message again"), "close".
+            // "dont_show" (ticks "Do not show this message again"), "zoom" (Zoom
+            // to gap), "close".
             "hatch_boundary_warning" => {
                 use crate::ui::window::hatch_dialogs::HatchDialogMsg as H;
                 if !self.focus_dialog(crate::app::ModalKind::HatchBoundaryWarning) {
@@ -6190,6 +6189,7 @@ impl OpenCADStudio {
                 match string(req, "value")? {
                     "details" => Message::HatchDialog(H::WarningDetails(!state.details)),
                     "dont_show" => Message::HatchDialog(H::WarningDontShow(true)),
+                    "zoom" if state.gaps_marked.is_some() => Message::HatchDialog(H::WarningZoom),
                     "close" => Message::HatchDialog(H::WarningClose),
                     other => return Err(failure("invalid_value", other)),
                 }
@@ -6453,6 +6453,9 @@ impl OpenCADStudio {
                 Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialog(UnsavedDialogMsg::Save),
                 Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEdit(BlockEditMsg::ChangesSave),
                 Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
+                Some(crate::app::ModalKind::PartsList) => {
+                    Message::PartsList(crate::ui::window::parts_list::PartsListMsg::Apply)
+                }
                 Some(crate::app::ModalKind::XrefAttach) => {
                     Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
                 }

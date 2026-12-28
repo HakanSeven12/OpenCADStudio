@@ -256,8 +256,12 @@ pub fn match_special_props(
         let dc = &mut dm.context;
         dc.scale_factor = sc.scale_factor;
         dc.text_height = sc.text_height;
-        dc.text_width = sc.text_width;
-        dc.text_boundary_height = sc.text_boundary_height;
+        crate::entities::multileader::set_text_width(dm, sc.text_width);
+        let dc = &mut dm.context;
+        // The height stored beside a text says nothing of another one.
+        if dc.column_type == 0 {
+            dc.text_boundary_height = 0.0;
+        }
         dc.line_spacing_factor = sc.line_spacing_factor;
         dc.line_spacing_style = sc.line_spacing_style;
         dc.text_color = sc.text_color;
@@ -287,6 +291,9 @@ pub fn match_special_props(
         dc.arrowhead_size = sc.arrowhead_size;
         dc.landing_gap = sc.landing_gap;
         dc.scale_handle = sc.scale_handle;
+        for root in &mut dc.leader_roots {
+            root.text_attachment_direction = sm.text_attachment_direction;
+        }
     }
 
     // External-reference identity, placement and clip geometry stay. Only
@@ -804,6 +811,7 @@ pub fn match_annotation_onto_mleader(
             line.override_flags.insert(LineFlag::ARROWHEAD);
         }
     }
+    crate::entities::multileader_text::settle(&mut out, doc);
     let out = E::MultiLeader(out);
     // Equality of the parts that changed is what matters; a clone compare of
     // the whole entity is not available, so compare the fields touched.

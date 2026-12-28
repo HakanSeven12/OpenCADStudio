@@ -13,7 +13,7 @@ pub mod view_spec;
 pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
-pub use ocs_session::SUB_PART_EDGE;
+pub use ocs_session::{is_face_part, PickedBoundary, SubModes, SUB_PART_EDGE, SUB_PART_VERTEX};
 mod arch_bodies;
 mod off_plan;
 pub mod assoc_array;
@@ -51,6 +51,7 @@ pub use crate::entities::hyperlink;
 pub mod linetype_service;
 pub mod live_map;
 pub mod model;
+pub mod parts;
 pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;
@@ -72,6 +73,8 @@ pub mod surface_tie;
 pub mod text;
 pub mod true_curves;
 pub mod view;
+mod view_history;
+pub mod view_marks;
 
 // Topic submodules split out of this root (each contributes `impl Scene`
 // blocks and/or free functions). Pure text-move from the original mod.rs.
@@ -92,6 +95,7 @@ mod sheet_frozen_layer_tests;
 #[cfg(test)]
 mod block_solid_fill_tests;
 mod boundary;
+mod boundary_gaps;
 mod camera_ops;
 #[cfg(test)]
 mod draw_guard_key_tests;
@@ -217,6 +221,8 @@ mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
 #[cfg(test)]
+mod model_view_plot_tests;
+#[cfg(test)]
 mod viewport_fill_colour_tests;
 #[cfg(test)]
 mod viewport_solid_plot_tests;
@@ -274,6 +280,7 @@ pub use boundary::{
     BoundarySource,
 };
 pub use boundary::{drawn_hatch_path, new_hatch_paths, HatchLoopSource};
+pub use boundary_gaps::{boundary_gaps_among, boundary_gaps_around};
 
 // Parallel tessellation free functions live in `convert::tess` (alongside the
 // other tessellation code); re-exported here so this root and sibling topic
@@ -456,7 +463,18 @@ pub fn tessellate_entity_in(
     // What plugins show with the object draws, plots and is picked as part of
     // it: each part takes the object's handle, layer and properties.
     if let Some(attached) = marks.attached.filter(|store| store.has(entity.common().handle)) {
-        for part in attached.entities(entity.common(), f64::from(anno_scale)) {
+        // The scale of the view, by its record as for annotative objects: a
+        // pick or highlight in a viewport is not told the factor. A sheet's own
+        // objects are in paper units already.
+        let in_model = entity.common().owner_handle == document.header.model_space_block_handle;
+        let attached_scale = match annotation_scale_handle
+            .filter(|_| in_model)
+            .and_then(|handle| document.objects.get(&handle))
+        {
+            Some(ObjectType::Scale(scale)) => scale.inverse_factor(),
+            _ => f64::from(anno_scale),
+        };
+        for part in attached.entities(entity.common(), attached_scale) {
             // A mask has no frame; the fill comes with the other masks
             // (`Scene::attached_masks`).
             if matches!(part, EntityType::Wipeout(_)) {
@@ -3780,20 +3798,6 @@ pub struct PlanLock {
     pub seen: u64,
 }
 
-#[derive(Clone)]
-enum ViewSnapshot {
-    Main {
-        layout: String,
-        tile: usize,
-        camera: Camera,
-    },
-    Floating {
-        layout: String,
-        handle: Handle,
-        viewport: Box<document::entities::Viewport>,
-    },
-}
-
 /// Gap (pixels) between Model panes — the `pane_grid` spacing and the visible
 /// divider width. The renderer derives tile rects through this same spacing so
 /// the drawn viewports line up exactly with the pane_grid layout.
@@ -3939,8 +3943,10 @@ fn transform_block_mesh_lod_set(
         instance_source: Some(source),
         instance_transform: Some(*xform),
         instance_handle: None,
+        instance_path: Default::default(),
         instance_color: set.display_color(),
         edge_color: set.edge_color,
+        edge_weight_px: set.edge_weight_px,
         instance_aabb: bounds
             .iter()
             .all(|value| value.is_finite())
@@ -4065,6 +4071,8 @@ pub struct Scene {
     pub composite_rebuilds: composite_surface::CompositeRebuilds,
     /// Corridors and profile views, by what they are made from.
     pub civil_follow: civil_follow::CivilFollow,
+    /// The titles and scale bars that follow layout viewports.
+    pub view_marks: view_marks::ViewMarks,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -4561,6 +4569,9 @@ pub struct Tessellation {
     /// `base_exclude`'s set, by the dependency index it was read from.
     /// Keyed also by [`Scene::base_fade_sources`]' signature.
     base_reached: RefCell<Option<(std::sync::Weak<SceneDependencyIndex>, u64, Arc<HashSet<Handle>>)>>,
+    /// [`Scene::late_scale_objects`], by the geometry epoch and the number of
+    /// objects edited since the dependency index was built.
+    base_late: RefCell<((u64, usize), Arc<Vec<Handle>>, u64)>,
     /// The signature a base set's key mixes for `base_exclude`; its family
     /// key mixes only the annotation part, so a base of another lock set is
     /// derived from this one.
@@ -4683,6 +4694,7 @@ impl Tessellation {
             viewport_complex_lt: std::cell::Cell::new(None),
             base_exclude: RefCell::new(None),
             base_reached: RefCell::new(None),
+            base_late: RefCell::new(Default::default()),
             base_exclude_sig: std::cell::Cell::new(0),
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
@@ -5046,7 +5058,9 @@ pub struct Highlights {
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
     /// The face or edge of a solid a Ctrl+click would pick, and its halo.
-    part_hover: Option<(Handle, u64)>,
+    part_hover: Option<(Handle, u32)>,
+    /// The state of the drawing `part_hover_wires` was made in.
+    part_hover_epoch: u64,
     part_hover_wires: Vec<WireModel>,
     /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
     /// the picks they were built from.
@@ -5075,6 +5089,7 @@ impl Highlights {
             ducs_face: None,
             ducs_face_wires: Vec::new(),
             part_hover: None,
+            part_hover_epoch: 0,
             part_hover_wires: Vec::new(),
             picked_face_key: 0,
             picked_face_wires: Vec::new(),
@@ -5090,10 +5105,9 @@ impl Highlights {
 /// navigation timing and the background colours.
 pub struct ViewState {
     pub camera: Rc<RefCell<Camera>>,
-    /// View saved immediately before the latest navigation operation. ZOOM
-    /// Previous swaps with this snapshot, allowing the user to toggle between
-    /// the two most recent views without touching drawing history.
-    previous_view: Option<ViewSnapshot>,
+    /// The views before and after this one, for ZOOM Previous and ZOOM Next.
+    /// Not part of the drawing history.
+    history: view_history::ViewHistory,
     /// Model-space tiled viewport layout. One full-window tile by default;
     /// the split buttons / VPORTS subdivide the active tile.
     pub model_tiles: RefCell<Vec<ModelTile>>,
@@ -5170,7 +5184,7 @@ impl ViewState {
     fn new() -> Self {
         Self {
             camera: Rc::new(RefCell::new(Camera::default())),
-            previous_view: None,
+            history: Default::default(),
             model_tiles: RefCell::new(vec![ModelTile {
                 rect: iced::Rectangle {
                     x: 0.0,
@@ -5870,6 +5884,7 @@ impl Scene {
             annotation_edits: AnnotationEdits::new(),
             composite_rebuilds: Default::default(),
             civil_follow: Default::default(),
+            view_marks: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),
@@ -7310,8 +7325,8 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
-            if self.tessellation.transient_prune_floor.get() == 0 && self.idle_views_over_budget() {
-                self.discard_views_beside_model();
+            if self.tessellation.transient_prune_floor.get() == 0 {
+                self.prune_idle_views();
             }
             self.session.persist_current_layout_state();
             // An entered viewport belongs to the sheet it sits on. Left set,
@@ -8896,6 +8911,17 @@ impl Scene {
         render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
+        self.plot_wire_groups_seen(render_mode_override, skip, None)
+    }
+
+    /// [`Self::plot_wire_groups_skipping`], the Model tab laid flat as the camera `tab`
+    /// shows it. Without one it stays in the drawing's coordinates, seen from above.
+    pub fn plot_wire_groups_seen(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        skip: &[Handle],
+        tab: Option<&view::camera::Camera>,
+    ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
         let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
@@ -8912,17 +8938,20 @@ impl Scene {
             }
         };
         if self.session.current_layout == "Model" {
-            let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
-                    .into_owned();
-            // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
-            wires.extend(self.mesh_plot_wires(
-                &self.meshes_arc(),
-                [0.0, 0.0, 1.0],
-                None,
-                Some(mode),
-            ));
+            let mut wires = match tab {
+                Some(camera) => self.tab_view_wires(camera, Some(mode)),
+                // A plan, so solids show their top view.
+                None => {
+                    let wires = self.entity_wires_arc().all();
+                    let mut wires =
+                        crate::scene::model::instance_model::expand_stubs(&wires).into_owned();
+                    let meshes = self.meshes_arc();
+                    wires.extend(self.mesh_plot_wires(&meshes, [0.0, 0.0, 1.0], None, Some(mode)));
+                    project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
+                    wires
+                }
+            };
             apply_mode(&mut wires, mode);
             view::render::resolve_rules_for_bg(&mut wires, self.current_bg());
             // On screen the wire shader multiplies dash patterns by this ratio;
@@ -12245,7 +12274,10 @@ impl Scene {
                         material.diffuse = color;
                     }
                 }
+                transformed.edge_weight_px =
+                    Some(context.style_for(&self.session.document, entity).3);
                 transformed.instance_handle = Some(context.root_handle);
+                transformed.instance_path = context.insert_handles();
                 transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&entity.common().layer),
@@ -14121,7 +14153,7 @@ impl Scene {
                     | EntityType::Hatch(_)
                     | EntityType::MLine(_)
             ) || crate::scene::annotative::is_annotative(document, entity)
-                || civil_follows_annotation_scale(entity)
+                || self.scale_reaches_plain_object(entity)
             {
                 return false;
             }
@@ -15416,28 +15448,39 @@ impl Scene {
         &self.highlights.part_hover_wires
     }
 
-    /// Ring the face or edge of the solid at `at` (object, point on it) that
-    /// a Ctrl+click there would pick; `None` clears it.
-    pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
-        let wires = at.map_or(Vec::new(), |(handle, point)| {
-            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::hover())
-        });
-        let key = at.map(|(handle, _)| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for wire in &wires {
-                wire.points.len().hash(&mut hasher);
-                for point in wire.points.iter().take(4) {
-                    point.map(f32::to_bits).hash(&mut hasher);
-                }
-            }
-            (handle, hasher.finish())
-        });
-        if key == self.highlights.part_hover {
+    /// The part [`Self::set_part_hover`] ringed.
+    pub fn part_hover(&self) -> Option<(Handle, u32)> {
+        self.highlights.part_hover
+    }
+
+    /// Ring the part (object, [`Self::sub_part_at`]) a Ctrl+click would pick;
+    /// `None` clears it.
+    pub fn set_part_hover(&mut self, at: Option<(Handle, u32)>) {
+        let epoch = self.epochs.geometry_epoch;
+        if at == self.highlights.part_hover && (at.is_none() || epoch == self.highlights.part_hover_epoch) {
             return;
         }
-        self.highlights.part_hover = key;
+        self.highlights.part_hover_epoch = epoch;
+        let wires = at.map_or(Vec::new(), |(handle, key)| self.sub_halo(handle, key));
+        self.highlights.part_hover = at;
         self.highlights.part_hover_wires = wires;
+        self.bump_hover();
+    }
+
+    /// Ring a closed area (its outline) a Ctrl+click would pick.
+    pub fn set_boundary_hover(&mut self, outline: &[Vec<[f64; 3]>]) {
+        if self.highlights.part_hover.is_some() {
+            return;
+        }
+        let old = &self.highlights.part_hover_wires;
+        if outline.is_empty() && old.is_empty() {
+            return;
+        }
+        self.highlights.part_hover_wires = outline
+            .iter()
+            .filter(|points| points.len() >= 2)
+            .map(|points| WireModel::halo("boundary", points.clone(), WireModel::hover()))
+            .collect();
         self.bump_hover();
     }
 
@@ -16922,6 +16965,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         })
     }
 
+    /// Whether the annotation scale changes how an object that is not
+    /// annotative is drawn: a civil object, or one shown with graphics of a
+    /// plugin that follow the scale.
+    fn scale_reaches_plain_object(&self, entity: &EntityType) -> bool {
+        civil_follows_annotation_scale(entity)
+            || self
+                .session
+                .visibility
+                .attached_graphics
+                .follows_scale_with(entity.common().handle)
+    }
+
     fn entity_dependency_signature(&self, entity: &EntityType) -> u64 {
         self.entity_dependency_signature_with(
             entity,
@@ -16989,6 +17044,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         };
         category.hash(&mut hasher);
         crate::scene::annotative::is_annotative(&self.session.document, entity).hash(&mut hasher);
+        self.scale_reaches_plain_object(entity).hash(&mut hasher);
 
         for block_use in block_uses {
             block_use.block.hash(&mut hasher);
@@ -17345,7 +17401,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
             // A civil object rebuilt from its record sizes its markers and
             // labels by the current annotation scale (#5112).
-            let civil = civil_follows_annotation_scale(entity);
+            // So does an object whose attached graphics follow the scale (#6054).
+            let civil = self.scale_reaches_plain_object(entity);
             let wires_follow_scale = complex_linetype || complex_mline || annotative || civil;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);

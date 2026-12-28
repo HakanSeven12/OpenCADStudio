@@ -762,69 +762,42 @@ pub fn dimension_text_entity(
 
     let style_name = dimension_text_style_name(dim, style, document);
 
-    // Route through MText whenever the value carries inline format codes
-    // (`\f`, `\C`, `\H`, `\S`, brace scopes, …). Otherwise stay on the Text
-    // path — single-line dim text doesn't need the full MText pipeline.
-    if value_has_mtext_codes(&value) {
-        use document::entities::dimension::AttachmentPointType as DA;
-        use document::entities::AttachmentPoint as MA;
-        let attachment_point = match base.attachment_point {
-            DA::TopLeft => MA::TopLeft,
-            DA::TopCenter => MA::TopCenter,
-            DA::TopRight => MA::TopRight,
-            DA::MiddleLeft => MA::MiddleLeft,
-            DA::MiddleCenter => MA::MiddleCenter,
-            DA::MiddleRight => MA::MiddleRight,
-            DA::BottomLeft => MA::BottomLeft,
-            DA::BottomCenter => MA::BottomCenter,
-            DA::BottomRight => MA::BottomRight,
-        };
-        let mut mtext = MText::with_value(value, pos_f64);
-        mtext.height = text_height;
-        mtext.rotation = rotation;
-        mtext.style = style_name;
-        mtext.attachment_point = attachment_point;
-        if base.line_spacing_factor.abs() > 1e-9 {
-            mtext.line_spacing_factor = base.line_spacing_factor;
-        }
-        mtext.normal = base.normal;
-        mtext.common = synthesized_text_common(base);
-        return Some(EntityType::MText(Box::new(mtext)));
-    }
-
-    let value = if style.is_some_and(|style| style.dimtxtdirection) {
-        value.chars().rev().collect()
-    } else {
+    // The label is an MTEXT, the form a dimension's block holds in a file: a
+    // TEXT of the same letters is centred on their ink instead of on the
+    // room they take, and would stand a little beside it.
+    let value = if value_has_mtext_codes(&value) {
         value
+    } else {
+        let value: String = match style.is_some_and(|style| style.dimtxtdirection) {
+            true => value.chars().rev().collect(),
+            false => value,
+        };
+        value.replace('\\', "\\\\")
     };
-    let mut text = Text::with_value(value, pos_f64)
-        .with_height(text_height)
-        .with_rotation(rotation);
-    text.width_factor = style_width_factor(&style_name, document);
-    text.style = style_name;
-
-    // Map AttachmentPointType (1..9 grid) to Text horizontal + vertical
-    // alignments. 1=TopLeft … 9=BottomRight (column-major).
-    let (ha, va) = attachment_to_text_align(base.attachment_point);
-    text.horizontal_alignment = ha;
-    text.vertical_alignment = va;
-    // line_spacing_factor controls multi-line text spacing in MText. Our
-    // synthetic Text is single-line so this is a no-op, but pass through
-    // for completeness.
-    let _ = base.line_spacing_factor;
-    // normal would rotate the dim plane out of XY. The local 2D pipeline
-    // assumes XY, so non-XY normals are read but not applied here.
-    let _ = base.normal;
-
-    text.common = synthesized_text_common(base);
-    Some(EntityType::Text(text))
-}
-
-/// Width factor for a synthesized dimension TEXT. Dimension text is drawn at
-/// its text style's width factor; a TEXT's own factor (1.0 when synthesized)
-/// would otherwise win over the style's.
-pub fn style_width_factor(style_name: &str, document: &Document) -> f64 {
-    f64::from(crate::entities::text_support::resolve_text_style(style_name, document).width_factor)
+    use document::entities::dimension::AttachmentPointType as DA;
+    use document::entities::AttachmentPoint as MA;
+    let attachment_point = match base.attachment_point {
+        DA::TopLeft => MA::TopLeft,
+        DA::TopCenter => MA::TopCenter,
+        DA::TopRight => MA::TopRight,
+        DA::MiddleLeft => MA::MiddleLeft,
+        DA::MiddleCenter => MA::MiddleCenter,
+        DA::MiddleRight => MA::MiddleRight,
+        DA::BottomLeft => MA::BottomLeft,
+        DA::BottomCenter => MA::BottomCenter,
+        DA::BottomRight => MA::BottomRight,
+    };
+    let mut mtext = MText::with_value(value, pos_f64);
+    mtext.height = text_height;
+    mtext.rotation = rotation;
+    mtext.style = style_name;
+    mtext.attachment_point = attachment_point;
+    if base.line_spacing_factor.abs() > 1e-9 {
+        mtext.line_spacing_factor = base.line_spacing_factor;
+    }
+    mtext.normal = base.normal;
+    mtext.common = synthesized_text_common(base);
+    Some(EntityType::MText(Box::new(mtext)))
 }
 
 /// The dimension's properties for its synthesized text, less its extension
@@ -839,27 +812,6 @@ pub fn synthesized_text_common(base: &DimensionBase) -> document::entities::Enti
         common.extended_data.remove_record(marker);
     }
     common
-}
-
-pub fn attachment_to_text_align(
-    attach: document::entities::dimension::AttachmentPointType,
-) -> (
-    document::entities::text::TextHorizontalAlignment,
-    document::entities::text::TextVerticalAlignment,
-) {
-    use document::entities::dimension::AttachmentPointType as A;
-    use document::entities::text::{TextHorizontalAlignment as H, TextVerticalAlignment as V};
-    match attach {
-        A::TopLeft => (H::Left, V::Top),
-        A::TopCenter => (H::Center, V::Top),
-        A::TopRight => (H::Right, V::Top),
-        A::MiddleLeft => (H::Left, V::Middle),
-        A::MiddleCenter => (H::Center, V::Middle),
-        A::MiddleRight => (H::Right, V::Middle),
-        A::BottomLeft => (H::Left, V::Bottom),
-        A::BottomCenter => (H::Center, V::Bottom),
-        A::BottomRight => (H::Right, V::Bottom),
-    }
 }
 
 /// Reading rotation for a dimension's measurement text, resolving the style

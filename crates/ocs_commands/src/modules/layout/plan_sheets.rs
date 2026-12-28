@@ -6,7 +6,7 @@
 //   Specify opposite corner:
 //   Enter paper size (width,height or a name such as A3) or [Turn] <420,297 mm>:
 //   Enter scale, such as 1:75:
-//   Enter margin on the paper <10 mm>:
+//   Enter margin on the paper, or left,right,top,bottom <10 mm>:
 //   Enter overlap of the views on the paper <10 mm>:
 //   6 sheets (3 across, 2 down). Enter a name for the set <Plan>:
 //
@@ -17,7 +17,9 @@
 use glam::{DVec2, DVec3, Vec2Swizzles};
 
 use super::mview::read_scale;
-pub use crate::command::requests::{PlanSheetsRequest as Request, PlanSheetsSettings as Settings};
+pub use crate::command::requests::{
+    PlanSheetsRequest as Request, PlanSheetsSettings as Settings, SheetMargins as Margins,
+};
 use crate::command::result::HostRequest;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
@@ -33,6 +35,39 @@ pub const AREA_CANCELLED: &str = "PLANSHEETS_AREA_CANCELLED";
 
 /// The most sheets a run makes: a mistyped scale must not fill the drawing.
 pub const MOST_SHEETS: usize = 500;
+
+impl Margins {
+    pub fn all(margin: f64) -> Self {
+        Self::from([margin; 4])
+    }
+
+    /// Left, right, top and bottom.
+    pub fn sides(self) -> [f64; 4] {
+        [self.left, self.right, self.top, self.bottom]
+    }
+
+    /// What they leave of `paper`.
+    fn room(self, paper: DVec2) -> DVec2 {
+        paper - DVec2::new(self.left + self.right, self.top + self.bottom)
+    }
+
+    /// The middle of the room they leave on `paper`, from its lower left
+    /// corner.
+    pub fn middle(self, paper: DVec2) -> DVec2 {
+        DVec2::new(self.left, self.bottom) + self.room(paper) / 2.0
+    }
+}
+
+impl From<[f64; 4]> for Margins {
+    fn from([left, right, top, bottom]: [f64; 4]) -> Self {
+        Self {
+            left,
+            right,
+            top,
+            bottom,
+        }
+    }
+}
 
 /// The sheets a plan takes.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +108,7 @@ impl GridError {
 impl Settings {
     /// The sheets that cover the area, centred on it.
     pub fn grid(&self) -> Result<Grid, GridError> {
-        let view = self.paper - DVec2::splat(2.0 * self.margin);
+        let view = self.margins.room(self.paper);
         let step = view - DVec2::splat(self.overlap);
         // Also refuses NaN.
         if !(view.min_element() >= 1.0 && step.min_element() >= 1.0) {
@@ -152,11 +187,14 @@ impl Settings {
         // The label goes outside its line, where the neighbour shows the plan
         // too, or inside when the paper ends too soon.
         let out = LABEL_GAP + LABEL_HEIGHT / 2.0;
-        let out = if self.overlap / 2.0 + self.margin >= 2.0 * out {
-            out
-        } else {
-            -out
-        };
+        let Margins {
+            left,
+            right,
+            top,
+            bottom,
+        } = self.margins;
+        let margins = [left, right, bottom, top];
+        let middle = self.margins.middle(self.paper);
         others
             .into_iter()
             .enumerate()
@@ -170,7 +208,12 @@ impl Settings {
                 };
                 let point = |across: f64, along: f64| {
                     let p = DVec2::new(sign * across, along);
-                    self.paper / 2.0 + if upright { p } else { p.yx() }
+                    middle + if upright { p } else { p.yx() }
+                };
+                let out = if self.overlap / 2.0 + margins[side] >= 2.0 * out {
+                    out
+                } else {
+                    -out
                 };
                 Some(MatchLine {
                     ends: [point(at, low), point(at, high)],
@@ -246,7 +289,8 @@ impl Settings {
             })
         });
         Some(KeyPlan {
-            corner: (self.paper + grid.view) / 2.0 - DVec2::splat(self.overlap / 2.0 + KEY_GAP),
+            corner: self.margins.middle(self.paper) + grid.view / 2.0
+                - DVec2::splat(self.overlap / 2.0 + KEY_GAP),
             cells,
             text_height,
             text_gap: KEY_TEXT_GAP,
@@ -287,18 +331,99 @@ pub fn layout_name(set: &str, number: usize, last: usize) -> String {
     format!("{set} {number:0width$}")
 }
 
+/// A paper as it is seen, in millimetres, and the unit its distances are typed
+/// and shown in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paper {
+    pub size: DVec2,
+    pub units: PaperUnits,
+}
+
+impl Paper {
+    /// A paper of `size` in the unit of its paper size, whatever a page setup
+    /// says, or in `otherwise` when it is of no catalogue.
+    pub fn new(size: DVec2, otherwise: PaperUnits) -> Self {
+        let known = paper_catalog::match_dimensions_mm(size.x, size.y);
+        Self {
+            size,
+            units: known.map_or(otherwise, |paper| paper.units),
+        }
+    }
+}
+
+/// The margin and the overlap of a new set: 10 mm, or half an inch.
+pub fn usual_gap(units: PaperUnits) -> f64 {
+    match units {
+        PaperUnits::Millimeters => 10.0,
+        PaperUnits::Inches => 12.7,
+    }
+}
+
+/// `mm` on a paper in `to` that was in `from`: the usual gap becomes the usual
+/// one there, and any other stays as long as it is.
+pub fn gap_in(mm: f64, from: PaperUnits, to: PaperUnits) -> f64 {
+    if (mm - usual_gap(from)).abs() < 1e-6 {
+        usual_gap(to)
+    } else {
+        mm
+    }
+}
+
+/// A paper distance as it can be typed back.
+pub fn shown(units: PaperUnits, mm: f64) -> String {
+    let value = format!("{:.4}", units.from_mm(mm));
+    value
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
+}
+
+fn shown_with_unit(units: PaperUnits, mm: f64) -> String {
+    format!("{} {}", shown(units, mm), units.short_label())
+}
+
+/// Margins as they can be typed back, with the unit.
+fn shown_margins(units: PaperUnits, margins: Margins) -> String {
+    if margins == Margins::all(margins.left) {
+        return shown_with_unit(units, margins.left);
+    }
+    let sides = margins.sides().map(|side| shown(units, side)).join(",");
+    format!("{sides} {}", units.short_label())
+}
+
+/// A typed paper distance, in millimetres.
+pub fn read_distance(units: PaperUnits, text: &str) -> Option<f64> {
+    units
+        .read(text.trim())
+        .map(|value| units.to_mm(value))
+        .filter(|value| *value >= 0.0)
+}
+
+/// The margins `text` asks for: one for all sides, or the left, right, top and
+/// bottom one.
+fn read_margins(units: PaperUnits, text: &str) -> Option<Margins> {
+    if let Some(margin) = read_distance(units, text) {
+        return Some(Margins::all(margin));
+    }
+    let sides: Vec<f64> = text
+        .split(',')
+        .map(|side| read_distance(units, side))
+        .collect::<Option<_>>()?;
+    <[f64; 4]>::try_from(sides).ok().map(Margins::from)
+}
+
 /// What the command needs of the drawing.
 #[derive(Clone, Debug, Default)]
 pub struct Drawing {
     /// The sets made before.
     pub sets: Vec<(String, Settings)>,
-    /// The page of each layout, in millimetres as it is seen.
-    pub pages: Vec<(String, DVec2)>,
+    /// The page of each layout.
+    pub pages: Vec<(String, Paper)>,
     /// The listed scales, as (name, paper units per drawing unit).
     pub scales: Vec<(String, f64)>,
     /// Paper units in one drawing unit, for a typed `1:75`.
     pub sheet_unit: f64,
-    /// The paper is measured in inches.
+    /// The drawing is in inches or feet, so a new paper is in inches.
     pub inches: bool,
     /// The turn of the plan view the corners are picked in.
     pub twist: f64,
@@ -317,21 +442,26 @@ pub struct ViewTemplate {
 impl Drawing {
     /// What a new set starts with. It has no area and no scale yet.
     pub fn new_settings(&self) -> Settings {
-        let paper = self.pages.first().map_or_else(
-            || {
-                let (w, h) = paper_catalog::default_paper().sheet_mm(Orientation::Landscape);
-                DVec2::new(w, h)
-            },
-            |(_, page)| *page,
-        );
-        // 10 mm, or half an inch.
-        let gap = if self.inches { 12.7 } else { 10.0 };
+        let landscape = |paper: &paper_catalog::PaperSize| Paper {
+            size: paper.sheet_mm(Orientation::Landscape).into(),
+            units: paper.units,
+        };
+        let default = landscape(paper_catalog::default_paper());
+        let page = self.pages.first().map_or(default, |(_, page)| *page);
+        // The program gives every new layout this page, so in a drawing in
+        // inches it is not a paper that the user chose.
+        let paper = if self.inches && page.size.abs_diff_eq(default.size, 0.01) {
+            paper_catalog::resolve("Letter").map_or(page, |letter| landscape(&letter))
+        } else {
+            page
+        };
+        let gap = usual_gap(paper.units);
         Settings {
             centre: DVec2::ZERO,
             size: DVec2::ZERO,
             twist: self.twist,
-            paper,
-            margin: gap,
+            paper: paper.size,
+            margins: Margins::all(gap),
             overlap: gap,
             scale: String::new(),
             factor: 0.0,
@@ -339,7 +469,8 @@ impl Drawing {
         }
     }
 
-    pub fn units(&self) -> PaperUnits {
+    /// The unit of the drawing, which its scales are in.
+    fn own_units(&self) -> PaperUnits {
         if self.inches {
             PaperUnits::Inches
         } else {
@@ -347,22 +478,21 @@ impl Drawing {
         }
     }
 
-    /// A paper distance as it can be typed back.
-    pub fn shown(&self, mm: f64) -> String {
-        let value = format!("{:.4}", self.units().from_mm(mm));
-        value
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    }
-
-    pub fn shown_with_unit(&self, mm: f64) -> String {
-        format!("{} {}", self.shown(mm), self.units().short_label())
+    /// The unit of the paper of `settings`: that of the paper size, or for a
+    /// size of no catalogue that of a layout with such a page.
+    pub fn units_of(&self, settings: &Settings) -> PaperUnits {
+        let page = self
+            .pages
+            .iter()
+            .find(|(_, page)| page.size.abs_diff_eq(settings.paper, 0.01));
+        let otherwise = page.map_or_else(|| self.own_units(), |(_, page)| page.units);
+        Paper::new(settings.paper, otherwise).units
     }
 
     /// The paper `text` asks for: a width and a height, the name of a layout
-    /// to take the page of, or the name of a paper, turned as `shown`.
-    pub fn read_paper(&self, text: &str, shown: DVec2) -> Option<DVec2> {
+    /// to take the page of, or the name of a paper, turned as `shown`. Plain
+    /// numbers are in the unit of `shown`.
+    pub fn read_paper(&self, text: &str, shown: Paper) -> Option<Paper> {
         if let Some((_, page)) = self
             .pages
             .iter()
@@ -371,28 +501,26 @@ impl Drawing {
             return Some(*page);
         }
         if let Some(paper) = paper_catalog::resolve(text) {
-            let orientation = if shown.x < shown.y {
+            let orientation = if shown.size.x < shown.size.y {
                 Orientation::Portrait
             } else {
                 Orientation::Landscape
             };
-            let (w, h) = paper.sheet_mm(orientation);
-            return Some(DVec2::new(w, h));
+            return Some(Paper {
+                size: paper.sheet_mm(orientation).into(),
+                units: paper.units,
+            });
         }
         let (w, h) = text
             .split_once(',')
             .or_else(|| text.split_once(['x', 'X']))?;
-        let read = |text| self.read_distance(text).filter(|value| *value > 0.0);
-        Some(DVec2::new(read(w)?, read(h)?))
-    }
-
-    /// A typed paper distance, in millimetres.
-    pub fn read_distance(&self, text: &str) -> Option<f64> {
-        let units = self.units();
-        units
-            .read(text.trim())
-            .map(|value| units.to_mm(value))
-            .filter(|value| *value >= 0.0)
+        let read = |text| read_distance(shown.units, text).filter(|value| *value > 0.0);
+        Some(Paper {
+            size: DVec2::new(read(w)?, read(h)?),
+            units: PaperUnits::named_in(w)
+                .or_else(|| PaperUnits::named_in(h))
+                .unwrap_or(shown.units),
+        })
     }
 
     /// The first unused name of `Plan`, `Plan 2` ..
@@ -425,7 +553,7 @@ impl Drawing {
     /// one drawing unit.
     pub fn read_scale(&self, text: &str) -> Option<(String, f64)> {
         read_scale(text, &self.scales, self.sheet_unit)
-            .map(|(label, factor, _)| (label, self.units().to_mm(factor)))
+            .map(|(label, factor, _)| (label, self.own_units().to_mm(factor)))
     }
 
     /// Why a new set cannot have the name `name`.
@@ -462,6 +590,8 @@ pub struct PlanSheetsCommand {
     step: Step,
     first: DVec3,
     settings: Settings,
+    /// The unit of the chosen paper.
+    units: PaperUnits,
     /// The set being changed.
     changing: Option<String>,
     area_only: bool,
@@ -471,6 +601,7 @@ impl PlanSheetsCommand {
     pub fn new(drawing: Drawing) -> Self {
         let settings = drawing.new_settings();
         Self {
+            units: drawing.units_of(&settings),
             drawing,
             step: Step::First,
             first: DVec3::ZERO,
@@ -492,16 +623,32 @@ impl PlanSheetsCommand {
         }
     }
 
-    fn read_paper(&self, text: &str) -> Option<DVec2> {
-        self.drawing.read_paper(text, self.settings.paper)
+    fn read_paper(&self, text: &str) -> Option<Paper> {
+        let shown = Paper {
+            size: self.settings.paper,
+            units: self.units,
+        };
+        self.drawing.read_paper(text, shown)
+    }
+
+    /// Goes on with `paper` and its unit. A set made before keeps its margins
+    /// and its overlap.
+    fn take_paper(&mut self, paper: Paper) {
+        let from = std::mem::replace(&mut self.units, paper.units);
+        self.settings.paper = paper.size;
+        if self.changing.is_none() {
+            let gap = |mm| gap_in(mm, from, paper.units);
+            self.settings.margins = self.settings.margins.sides().map(gap).into();
+            self.settings.overlap = gap(self.settings.overlap);
+        }
     }
 
     fn shown_paper(&self) -> String {
         let paper = self.settings.paper;
         format!(
             "{},{}",
-            self.drawing.shown(paper.x),
-            self.drawing.shown_with_unit(paper.y)
+            shown(self.units, paper.x),
+            shown_with_unit(self.units, paper.y)
         )
     }
 
@@ -517,6 +664,7 @@ impl PlanSheetsCommand {
             );
         };
         self.changing = Some(set);
+        self.units = self.drawing.units_of(&settings);
         self.settings = settings;
         self.next(Step::Paper)
     }
@@ -616,13 +764,13 @@ impl CadCommand for PlanSheetsCommand {
             )
             .into_owned(),
             Step::Margin => tf!(
-                "PLANSHEETS  Enter margin on the paper <{}>:",
-                self.drawing.shown_with_unit(self.settings.margin)
+                "PLANSHEETS  Enter margin on the paper, or left,right,top,bottom <{}>:",
+                shown_margins(self.units, self.settings.margins)
             )
             .into_owned(),
             Step::Overlap => tf!(
                 "PLANSHEETS  Enter overlap of the views on the paper <{}>:",
-                self.drawing.shown_with_unit(self.settings.overlap)
+                shown_with_unit(self.units, self.settings.overlap)
             )
             .into_owned(),
             Step::Name => {
@@ -757,7 +905,7 @@ impl CadCommand for PlanSheetsCommand {
             }
             Step::Paper => match self.read_paper(text) {
                 Some(paper) => {
-                    self.settings.paper = paper;
+                    self.take_paper(paper);
                     self.next(Step::Scale)
                 }
                 None => CmdResult::ReportError(
@@ -774,14 +922,14 @@ impl CadCommand for PlanSheetsCommand {
                     tf!("PLANSHEETS: \"{}\" is not a scale.", text).into_owned(),
                 ),
             },
-            Step::Margin => match self.drawing.read_distance(text) {
-                Some(margin) => {
-                    self.settings.margin = margin;
+            Step::Margin => match read_margins(self.units, text) {
+                Some(margins) => {
+                    self.settings.margins = margins;
                     self.next(Step::Overlap)
                 }
                 None => not_a_distance(),
             },
-            Step::Overlap => match self.drawing.read_distance(text) {
+            Step::Overlap => match read_distance(self.units, text) {
                 Some(overlap) => {
                     self.settings.overlap = overlap;
                     self.after_overlap()

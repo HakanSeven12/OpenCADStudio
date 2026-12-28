@@ -203,8 +203,12 @@ impl<'a> HostSession<'a> {
             .is_some_and(|layer| layer.is_locked())
     }
 
+    /// An entity owned by model space goes there, whatever layout is
+    /// current; one without an owner goes to the current space.
     pub fn add_entity(&mut self, entity: EntityType) -> Handle {
-        self.add_entity_in(entity, false)
+        let owner = entity.common().owner_handle;
+        let model_space = !owner.is_null() && owner == self.app.tabs[self.tab].scene.model_space_block_handle();
+        self.add_entity_in(entity, model_space)
     }
 
     /// [`Self::add_entity`], with `model_space` into model space whatever
@@ -294,7 +298,7 @@ impl<'a> HostSession<'a> {
             }
         }
         let epoch = self.document_epoch();
-        let added = self.app.tabs[self.tab].scene.add_entities(prepared);
+        let added = self.app.tabs[self.tab].scene.add_entities_where_owned(prepared);
         self.app.sync_registered_layers(self.tab);
         let mut added_iter = added.into_iter();
         let mut handles = Vec::with_capacity(slots.len());

@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Đặt lại thanh công cụ
     .options = Tùy chọn…
     .qat-position-label = Thanh công cụ truy cập nhanh:
+    .qat-layer-width = Chiều rộng danh sách lớp trên thanh truy cập nhanh:
     .menu-bar-position-label = Vị trí thanh menu:
     .show-status-bar = Hiện thanh trạng thái (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Đóng khung nhìn
 
 plugin-busy =
+    .before-save = Các plugin này chưa xử lý xong thay đổi cuối cùng: { $plugins }. Bản vẽ được lưu như hiện tại; hãy lưu lại khi chúng hoàn tất.
     .prompt = Đang chạy { $command } …
     .pill = { $command }
     .pill-tip = Một lệnh plugin đang chạy. Các lệnh khác chờ đến khi nó hoàn tất.
@@ -1585,6 +1587,8 @@ common =
     .xref-reload-failed = XREF  Tải lại thất bại: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Thu phóng trước đó
     .zoom-no-previous-view = ZOOM: không có chế độ xem trước.
+    .zoom-next = Thu phóng tiếp theo
+    .zoom-no-next-view = ZOOM: không có chế độ xem tiếp theo.
     .zoom-object = Thu phóng đối tượng
     .transaction-rolled-back-time = Đã hoàn tác giao dịch vì hết thời gian cho phép.
     .transaction-rolled-back-user = Đã hoàn tác giao dịch sau thao tác của người dùng.
@@ -3362,6 +3366,17 @@ inquiry =
     .massprop-total-area-2d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Hộp bao  X=__ocs_fmt_0__ đến __ocs_fmt_1__  Y=__ocs_fmt_2__ đến __ocs_fmt_3__
+    .massprop-moments-2d = Momen quán tính  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Tích quán tính  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Bán kính hồi chuyển  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Mô men chính quanh trọng tâm  I=__ocs_fmt_0__ dọc theo __ocs_fmt_1__  J=__ocs_fmt_2__ dọc theo __ocs_fmt_3__
+    .massprop-moments-centroid = Mô men đối với trọng tâm  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Mô đun tiết diện  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Ghi kết quả phân tích ra tệp hoặc bảng? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: đã ghi báo cáo vào "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ghi thất bại: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: chưa có báo cáo. Hãy chọn đối tượng trước.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5795,7 +5810,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Nhập khổ giấy (chiều rộng,chiều cao hoặc tên như A3) hoặc [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Nhập tỷ lệ, ví dụ 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Nhập tỷ lệ, ví dụ 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Nhập lề trên giấy <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Nhập lề trên giấy, hoặc trái,phải,trên,dưới <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Nhập phần chồng lấn của các khung nhìn trên giấy <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Số tờ: __ocs_fmt_0__ (__ocs_fmt_1__ theo chiều ngang, __ocs_fmt_2__ theo chiều dọc). Nhập tên cho bộ <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: lề và phần chồng lấn không chừa chỗ cho khung nhìn trên khổ giấy này.
@@ -10298,6 +10313,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Khe hở được đánh dấu trong bản vẽ: { $count } (lớn nhất { $size })
+    .zoom-gap = Thu phóng đến khe hở
+    .close-gap = Đóng khe hở
+    .gap-not-closed = Không thể đóng khe hở này tại đây. Hãy chỉnh sửa đối tượng hoặc tăng dung sai khe hở.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11730,7 +11749,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Đánh số lại
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12198,7 +12217,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16006,3 +16025,48 @@ clip-photo =
         ảnh chụp
     .no-background = Không tìm thấy nền trắng hoặc đen quanh ảnh chụp.
     .unreadable = Không thể đọc tệp hình ảnh.
+
+parts-list =
+    .group = Chi tiết
+    .list = Bảng kê chi tiết
+    .balloon = Đánh số chi tiết
+    .item = STT
+    .part = Chi tiết
+    .quantity = Số lượng
+    .select-viewport = Chọn một khung nhìn:
+    .in-model = __ocs_fmt_0__: hãy chuyển sang không gian giấy của một layout trước.
+    .no-viewport = __ocs_fmt_0__: layout không có khung nhìn.
+    .no-part = __ocs_fmt_0__: khung nhìn không hiển thị chi tiết nào. Chi tiết là một khối chứa vật thể đặc, bề mặt hoặc lưới.
+    .listed = PARTSLIST: __ocs_fmt_0__ chi tiết khác nhau, tổng cộng __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: đã đánh số __ocs_fmt_0__ chi tiết, __ocs_fmt_1__ chi tiết không thấy trong khung nhìn.
+    .edit = Sửa bảng kê chi tiết
+    .sort-item = Sắp xếp theo STT
+    .sort-name = Sắp xếp theo tên
+    .detail-level = Mức chi tiết:
+    .take-apart = Tách cụm lắp ráp
+    .as-one = Liệt kê cụm thành một mục
+    .assembly = Cụm lắp ráp
+    .ask-level = Chỉ định số mức cần liệt kê, từ 1 đến __ocs_fmt_0__, hoặc [All] <__ocs_fmt_1__>:
+    .point-or-level = Chỉ định điểm chèn hoặc [Level] (mức: __ocs_fmt_0__):
+
+sub-objects = Đối tượng con (Ctrl+nhấp)
+    .heading = Đối tượng con (Ctrl+nhấp)
+    .segments-and-edges = Đoạn và cạnh
+    .faces = Mặt
+    .closed-areas = Vùng kín
+    .selected-parts = Các phần đã chọn
+    .corners-not-moved = Không thể di chuyển các đỉnh: cần khối đặc có mặt phẳng và cạnh thẳng, và hình dạng hợp lệ sau khi di chuyển.
+
+view-marks =
+    .title = Tiêu đề khung nhìn
+    .bar = Thước tỷ lệ
+    .labels = Nhãn khung nhìn
+    .not-to-scale = Không theo tỷ lệ
+    .left = Tiêu đề hoặc thước tỷ lệ không còn theo khung nhìn nào: __ocs_fmt_0__.
+    .enter-name = Nhập tên khung nhìn <__ocs_fmt_0__>:
+    .place = Chỉ định điểm chèn <bên dưới khung nhìn>:
+    .view-n = Khung nhìn __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: hình chiếu phối cảnh hoặc nghiêng không có một tỷ lệ duy nhất, nên không thước tỷ lệ nào đúng với nó.
+    .no-unit = SCALEBAR: bản vẽ không có đơn vị (INSUNITS). Một đơn vị vẽ được đọc là một milimét, hoặc một inch trong bản vẽ hệ Anh.
+    .sheet-set-view = VIEWTITLE: khung nhìn này do một bộ bản vẽ đặt vào và bộ đó có thể gắn khối nhãn cho nó. Tên nhập ở đây không thay đổi bộ bản vẽ.
+    .no-attributes = __ocs_fmt_0__: khối __ocs_fmt_1__ không có các thuộc tính __ocs_fmt_2__. Hãy thêm chúng hoặc đổi tên khối.

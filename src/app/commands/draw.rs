@@ -760,9 +760,30 @@ impl OpenCADStudio {
 }
 
 impl OpenCADStudio {
+    /// The points of the closed areas picked with Ctrl+click, for the command
+    /// that starts; they are no longer picked.
+    fn take_picked_areas(&mut self, i: usize) -> Vec<glam::DVec3> {
+        let session = &mut self.tabs[i].scene.session;
+        let areas = std::mem::take(&mut session.selection_set.boundaries);
+        if !areas.is_empty() {
+            session.bump_selection_set();
+        }
+        areas.into_iter().map(|picked| glam::DVec3::from_array(picked.at)).collect()
+    }
+
+    /// Give the running command `areas` as its picked points, after `task`.
+    fn feed_picked_areas(&mut self, task: Task<Message>, areas: Vec<glam::DVec3>) -> Task<Message> {
+        areas.into_iter().fold(task, |task, at| {
+            if self.tabs[self.active_tab].active_cmd.is_none() {
+                return task;
+            }
+            task.chain(self.feed_command(crate::command::StepInput::Point(at)))
+        })
+    }
+
     /// ERASE / Delete of `handles` as one undo step. A polyline picked by
-    /// segment (Ctrl+click) loses only those segments; the rest stays as
-    /// open polylines (#3552).
+    /// segment or vertex (Ctrl+click) loses only those; the rest stays, open
+    /// at an erased segment (#3552). A mesh loses its picked faces.
     pub(in crate::app) fn erase_selected_handles(
         &mut self,
         i: usize,
@@ -771,7 +792,7 @@ impl OpenCADStudio {
         // Faces picked on a solid (Ctrl+click) are deleted from it; the solid
         // stays.
         let mut handles = handles.to_vec();
-        self.picked_face_edits(i, &mut handles, |picks, handle| {
+        self.picked_face_edits(i, &mut handles, None, |picks, handle| {
             Some(crate::command::SolidEditRequest {
                 handle,
                 picks,
@@ -784,7 +805,10 @@ impl OpenCADStudio {
         let handles = &handles[..];
         let remains: Vec<document::EntityType> = handles
             .iter()
-            .filter_map(|h| self.tabs[i].scene.polyline_without_picked_segments(*h))
+            .filter_map(|h| {
+                let scene = &self.tabs[i].scene;
+                scene.polyline_without_picked_segments(*h).or_else(|| scene.mesh_without_picked_parts(*h))
+            })
             .flatten()
             .collect();
         // Erase is delta-safe unless a target is in a group (group cleanup
@@ -1442,7 +1466,9 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     });
     // -HATCH (scripts, LISP) always starts at the internal point prompt,
     // where its first answers (Properties, Select objects) are read.
-    let pick_start = app.hatch_ui.hatch_dash_start && selected.is_empty();
+    // Closed areas picked with Ctrl+click are its internal points.
+    let areas = app.take_picked_areas(i);
+    let pick_start = (app.hatch_ui.hatch_dash_start || !areas.is_empty()) && selected.is_empty();
     let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
         .with_deferred_screen_sources()
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
@@ -1464,7 +1490,8 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
             "[perf] hatch-command-start total={total_ms:.1}ms sources={source_count} source-query={sources_ms:.1}ms"
         );
     }
-    Some(app.finish_dispatch(command_text))
+    let task = app.finish_dispatch(command_text);
+    Some(app.feed_picked_areas(task, areas))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1614,9 +1641,11 @@ fn start_boundary(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         .collect();
     let new_cmd =
         BoundaryCommand::new(sources, selected, plane, app.prefs.hatch_gap_tolerance);
+    let areas = app.take_picked_areas(i);
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
-    Some(app.finish_dispatch(command_text))
+    let task = app.finish_dispatch(command_text);
+    Some(app.feed_picked_areas(task, areas))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

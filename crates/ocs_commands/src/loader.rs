@@ -585,6 +585,7 @@ async fn load_web_bytes(
     }
     let mut doc = outcome.document;
     normalize_block_origins(&mut doc);
+    crate::entities::drawing_vars::trust_the_open_space(&mut doc);
     ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     if name.to_ascii_lowercase().ends_with(".dxf") {
@@ -595,6 +596,8 @@ async fn load_web_bytes(
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
+    crate::entities::mtext::settle_linked_columns(&mut doc);
+    take_back_civil_proxies(&mut doc);
     fix_current_style_names(&mut doc);
     crate::entities::field::local_header_dates(&mut doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1), as on the

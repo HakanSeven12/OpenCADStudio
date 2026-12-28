@@ -181,6 +181,20 @@ pub fn reflected_point(p: DVec3, p1: DVec3, p2: DVec3, working_normal: DVec3) ->
     }
 }
 
+/// Whether text running at `angle` reads the right way up: from -90°
+/// (exclusive) to 90° (inclusive).
+pub fn reads_upright(angle: f64) -> bool {
+    let (sin, cos) = angle.sin_cos();
+    cos > 1e-9 || (cos.abs() <= 1e-9 && sin > 0.0)
+}
+
+/// Whether a text that read at `was` turns half a turn against `reflected`, the
+/// angle a mirror takes it to, for its letters to be read: it goes on reading
+/// the right way up, or upside down (measured).
+pub fn turns_back(reflected: f64, was: f64) -> bool {
+    reads_upright(reflected + std::f64::consts::PI) == reads_upright(was)
+}
+
 pub fn reflect_xy_point(x: &mut f64, y: &mut f64, p1: DVec3, p2: DVec3) {
     let ax = p2.x - p1.x;
     let ay = p2.y - p1.y;

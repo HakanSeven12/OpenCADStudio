@@ -1744,23 +1744,22 @@ bg={bg_ms:.1}ms n={view_count}"
                             // Layout is independent of the camera. Reuse it while the
                             // document revision and selected entity stay unchanged.
                             thread_local! {
-                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, [f32; 4])>> = const { std::cell::RefCell::new(None) };
+                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, ([f32; 4], usize))>> = const { std::cell::RefCell::new(None) };
                             }
-                            let b = MTEXT_FRAME_BOUNDS.with(|cache| {
+                            let (b, columns) = MTEXT_FRAME_BOUNDS.with(|cache| {
                                 let key = (tab.id, tab.scene.epochs.geometry_epoch, handle);
                                 if let Some((id, revision, h, bounds)) = *cache.borrow() {
                                     if (id, revision, h) == key {
                                         return bounds;
                                     }
                                 }
-                                let bounds = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false).local_bounds;
+                                let layout = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false);
+                                let bounds = (layout.local_bounds, layout.columns);
                                 *cache.borrow_mut() = Some((key.0, key.1, key.2, bounds));
                                 bounds
                             });
                             let h = mt.height.abs().max(1e-9);
-                            let width = if mt.column_data.column_type != 0 && mt.column_data.column_count > 1 && mt.column_data.width > 0.0 {
-                                mt.column_data.width * f64::from(mt.column_data.column_count) + mt.column_data.gutter * f64::from(mt.column_data.column_count - 1)
-                            } else { mt.rectangle_width.max(0.0) };
+                            let width = crate::entities::mtext::box_width(mt, columns);
                             use document::entities::AttachmentPoint as A;
                             let anchor = match mt.attachment_point {
                                 A::TopCenter | A::MiddleCenter | A::BottomCenter => 0.5,
@@ -1781,11 +1780,11 @@ bg={bg_ms:.1}ms n={view_count}"
                                 bottom = bottom.min(-(1.0 - vertical) * height);
                                 top = top.max(vertical * height);
                             }
-                            let (sin, cos) = mt.rotation.sin_cos();
+                            let [along, up] = crate::entities::mtext_plane::reading_axes(mt);
                             let base = glam::DVec3::new(mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z);
                             let corners: Vec<_> = [(left, top), (left + width, top), (left + width, bottom), (left, bottom)]
                                 .into_iter().map(|(x,y)| crate::entities::common::square_grip(0,
-                                    base + glam::DVec3::new(x * cos - y * sin, x * sin + y * cos, 0.0))).collect();
+                                    base + along * x + up * y)).collect();
                             let projected: Vec<_> = project(&corners).into_iter().map(|g| g.1).collect();
                             if projected.len() == 4 {
                                 boxes.push(projected);
@@ -1912,7 +1911,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // The vertex Tab lit, whose object need not be selected: a click
             // there takes it, so it shows as a hot grip.
             let mut grips = grips;
-            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|_| show_grips) {
+            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|vertex| show_grips && vertex.part.is_none()) {
                 grips.push(crate::ui::overlay::GripMarker {
                     pos: vertex.screen,
                     shape: crate::scene::model::object::GripShape::Square,
@@ -1924,6 +1923,29 @@ bg={bg_ms:.1}ms n={view_count}"
                     is_dynamic: false,
                     is_filled: false,
                 });
+            }
+            // The picked vertices of solids, meshes and polylines, and the one
+            // a held Ctrl shows.
+            let marks = if tab.active_grip.is_none() { tab.scene.sub_vertex_marks() } else { Vec::new() };
+            if !marks.is_empty() {
+                let (vw, vh) = sel_ref.view.vp_size;
+                let bounds = tab.scene.active_model_tile_bounds(vw, vh);
+                let list: Vec<crate::scene::model::object::GripDef> =
+                    marks.iter().map(|(at, _)| crate::entities::common::square_grip(0, *at)).collect();
+                let cam = tab.scene.view_state.camera.borrow();
+                for (grip, (_, hovered)) in grips_to_screen(&list, &cam, bounds).into_iter().zip(&marks) {
+                    grips.push(crate::ui::overlay::GripMarker {
+                        pos: grip.1,
+                        shape: crate::scene::model::object::GripShape::Square,
+                        is_hot: false,
+                        is_hovered: *hovered,
+                        dir: None,
+                        is_plugin: false,
+                        is_authoring: false,
+                        is_dynamic: false,
+                        is_filled: true,
+                    });
+                }
             }
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
@@ -2114,19 +2136,15 @@ bg={bg_ms:.1}ms n={view_count}"
             let drafting_alignment_active = self.snapper.alignment_active()
                 || (tab.active_grip.is_some() && (self.prefs.polar || self.effective_ortho_mode()));
 
-            let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
-                if drafting_alignment_active {
-                    Some(
-                        if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
-                            (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
-                        } else {
-                            let cam = tab.scene.view_state.camera.borrow();
-                            (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
-                        },
-                    )
+            let pane_proj = || -> (glam::Mat4, glam::DVec3, iced::Rectangle) {
+                if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
+                    (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
                 } else {
-                    None
-                };
+                    let cam = tab.scene.view_state.camera.borrow();
+                    (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
+                }
+            };
+            let otrack_proj = drafting_alignment_active.then(pane_proj);
             let ost_project =
                 |w: glam::DVec3, view_rot: glam::Mat4, eye: glam::DVec3, ob: iced::Rectangle| {
                     let ndc = view_rot.project_point3((w - eye).as_vec3());
@@ -2260,6 +2278,21 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                     _ => None,
                 };
+
+            // The gaps that kept HATCH from a closed boundary, with the marker
+            // of Geometry Cleanup. That one marks nothing while a command runs.
+            let gap_marks = self.hatch_gap_marks(i);
+            let gap_markers: Vec<crate::ui::overlay::CleanupMarker> = if gap_marks.is_empty() {
+                Vec::new()
+            } else {
+                let (view_rot, eye, ob) = pane_proj();
+                gap_marks
+                    .into_iter()
+                    .map(|(at, active)| (ost_project(at, view_rot, eye, ob), active))
+                    .filter(|(pos, _)| ob.contains(*pos))
+                    .map(|(pos, active)| crate::ui::overlay::CleanupMarker { pos, active })
+                    .collect()
+            };
 
             // The centre of the circle, arc or closed shape last hovered at a
             // point prompt (#311), unless the snap marker already sits on it.
@@ -2646,6 +2679,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         active: self.palettes.geometry_cleanup.menu == Some(index)
                             || self.palettes.geometry_cleanup.picked == Some(index),
                     })
+                    .chain(gap_markers)
                     .collect(),
                 // ViewCube hover region matches the drawn cube — gone when hidden.
                 !is_paper && viewcube_visible,
@@ -4090,8 +4124,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     };
                     let frame = (|| {
                         let origin = project(ed.pos)?;
-                        let mut x = project(ed.pos + glam::DVec3::X)? - origin;
-                        let mut y = project(ed.pos + glam::DVec3::Y)? - origin;
+                        let [mut x, mut y] = [
+                            project(ed.pos + ed.axes[0])? - origin,
+                            project(ed.pos + ed.axes[1])? - origin,
+                        ];
                         if (x.x * y.y - x.y * y.x).abs() < 1e-8 {
                             return None;
                         }
@@ -4400,12 +4436,12 @@ bg={bg_ms:.1}ms n={view_count}"
             .map_or(host_height, |b| b.height);
         let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
         let command_line = self.command_line.view(
-            // Lines the user keeps for good all stay over a docked pallet too.
-            (band > 0.0 && !self.command_line.keeps_lines()).then_some(1),
+            self.recent_line_limit(band),
             allow_autocomplete && !suggest_below,
             inline_allowed,
             dyn_capturing,
             &self.command_line_ui.history_content,
+            &self.command_line_ui.recent_contents,
             host_height,
             self.control.enabled,
             self.control_busy(),
@@ -4827,6 +4863,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         has_selection: !tab.scene.session.selection_set.selected.is_empty(),
                         selection_types,
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
+                        sub_object_picks: self.prefs.sub_modes(),
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                         workspace: self.workspace_menu(),
                         menu_max_height: self.win_size.1

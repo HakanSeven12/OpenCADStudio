@@ -14,6 +14,7 @@ You can also give the path directly: `SCRIPT "C:\scripts\setup.scr"`.
 - Each row is fed to the command line as if you typed it.
 - Rows that start with `#` or `;` are comments and are skipped.
 - A blank row presses Enter for the running command.
+- The text of [`MTEXT`](MTEXT-Command) and [`MLEADER`](MLEADER-Command) can stand on the same row after the points (`MLEADER 0,0 10,10 a note`), or on the rows after it. Then each row is a line of the text, and a blank row or the end of the script ends it.
 - A script that names a step that other commands and buttons use does not run. The command line answers "Unknown command" before the first row.
 - While a script runs, file commands such as [`SAVEAS`](SAVEAS-Command) and [`OPEN`](OPEN-Command) ask at the command line instead of opening a dialog.
 - The program can also run a script at startup or in batch mode from its own command-line flags (desktop only).

@@ -146,6 +146,10 @@ impl OpenCADStudio {
             }
         }
         self.scripts.script_queue.clear();
+        if self.scripts.note_rows {
+            let task = self.end_script_note();
+            let _ = self.drive_headless_task(task);
+        }
     }
 
     /// Run the next script row once the previous one has finished,
@@ -168,6 +172,10 @@ impl OpenCADStudio {
         }
         let Some(line) = self.scripts.script_queue.pop_front() else {
             self.scripts.script_running = false;
+            // A script that ends in a note has no blank row to end it.
+            if self.scripts.note_rows {
+                return self.end_script_note();
+            }
             return Task::none();
         };
         self.scripts.script_running = true;

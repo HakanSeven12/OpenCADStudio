@@ -74,6 +74,30 @@ fn roomy_view_budget(total: u64, available: Option<u64>) -> usize {
     }
 }
 
+/// The model may just miss the fixed budget while the machine is below
+/// the "roomy" threshold. Lend it at most one idle view budget,
+/// from a quarter of the free space above a one-sixteenth RAM reserve.
+fn shared_model_headroom(total: u64, available: Option<u64>) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    let spare = available.unwrap_or(0).saturating_sub(total / 16);
+    (spare / 4).min(IDLE_CPU_VIEW_BUDGET as u64) as usize
+}
+
+#[test]
+fn shared_model_headroom_is_bounded_and_requires_free_memory() {
+    const GB: u64 = 1 << 30;
+    assert_eq!(shared_model_headroom(0, Some(GB)), 0);
+    assert_eq!(shared_model_headroom(32 * GB, None), 0);
+    assert_eq!(shared_model_headroom(32 * GB, Some(2 * GB)), 0);
+    assert_eq!(shared_model_headroom(32 * GB, Some(5 * GB / 2)), 128 << 20);
+    assert_eq!(
+        shared_model_headroom(32 * GB, Some(7 * GB)),
+        IDLE_CPU_VIEW_BUDGET
+    );
+}
+
 #[cfg(test)]
 #[test]
 fn idle_views_stay_only_while_a_quarter_of_the_memory_is_free() {
@@ -230,6 +254,31 @@ impl Scene {
         bytes + self.interaction_cache_bytes() + self.gathered_text_bytes()
     }
 
+    /// Two views can need different colours, annotation or clipping for
+    /// the same insert. Match within the owning entity and share only
+    /// identical geometry. Each view keeps its own headers and draw order.
+    fn share_model_geometry(
+        wires: &mut [WireModel],
+        layout: &ResidentWireLayout,
+        other: &ResidentWireSet,
+    ) {
+        let Some(previous) = &other.layout else {
+            return;
+        };
+        for (handle, &(start, len)) in layout.ranges.iter() {
+            let Some(&(old, count)) = previous.ranges.get(&handle) else {
+                continue;
+            };
+            let current = &mut wires[start as usize..(start + len) as usize];
+            let prior = &other.wires[old as usize..(old + count) as usize];
+            for (wire, held) in current.iter_mut().zip(prior) {
+                if !Arc::ptr_eq(&wire.geom, &held.geom) && wire.geom.same_geometry(&held.geom) {
+                    wire.geom = Arc::clone(&held.geom);
+                }
+            }
+        }
+    }
+
     /// Give the plain wires of `wires`, a fresh tessellation of `handle`, the
     /// geometry its last tessellation holds where they come out the same. Only
     /// an object with walked complex linetypes ([`WireModel::follows_scale`]):
@@ -273,6 +322,19 @@ impl Scene {
         self.discard_view_caches(true);
     }
 
+    fn discard_interaction_indices(&mut self) {
+        self.tessellation.interaction_index_pending_key.set(None);
+        self.tessellation
+            .interaction_overlay_changes
+            .get_mut()
+            .take();
+        let c = &mut *self.caches;
+        *c.interaction_index_cache.get_mut() = Vec::new();
+        c.interaction_base_index_cache.get_mut().take();
+        c.interaction_overlay_index_cache.get_mut().take();
+        c.interaction_handle_index_cache.get_mut().clear();
+    }
+
     fn discard_view_caches(&mut self, keep_model: bool) {
         self.caches.model_layer_restore.get_mut().take();
         let model = self.model_space_block_handle();
@@ -303,16 +365,11 @@ impl Scene {
         t.layer_pick_source.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
-        t.interaction_index_pending_key.set(None);
-        t.interaction_overlay_changes.get_mut().take();
+        self.discard_interaction_indices();
 
         let c = &mut *self.caches;
         c.overlay_cache.get_mut().clear();
         c.hidden_cloud_wires.get_mut().clear();
-        *c.interaction_index_cache.get_mut() = Vec::new();
-        c.interaction_base_index_cache.get_mut().take();
-        c.interaction_overlay_index_cache.get_mut().take();
-        c.interaction_handle_index_cache.get_mut().clear();
         c.interaction_mesh_cache.get_mut().take();
         c.insert_hatch_cache.get_mut().clear();
         c.stub_expansion_cache.get_mut().take();
@@ -541,6 +598,10 @@ impl Scene {
     /// annotative entity. PSLTSCALE no longer participates because dash scaling
     /// is applied in the wire shader from the viewport uniform.
     pub fn annotation_affects_wires(&self) -> bool {
+        // What plugins show with plain objects can follow the scale too (#6054).
+        if self.session.visibility.attached_graphics.follows_scale() {
+            return true;
+        }
         if let Some((epoch, v)) = self.memos.annotation_affects_wires.get() {
             if epoch == self.epochs.geometry_epoch {
                 return v;
@@ -726,6 +787,21 @@ impl Scene {
         // is, and packing leaves a shared geometry alone.
         let layout = Self::resident_wire_layout(&wires);
         if let Some(layout) = &layout {
+            if block == self.model_space_block_handle()
+                && self.tessellation.base_exclude.borrow().is_none()
+            {
+                let sets = self.tessellation.resident_wire_sets.borrow();
+                if let Some(other) = sets
+                    .iter()
+                    .filter(|(k, set)| {
+                        **k != key && Self::is_model_base(set, block) && set.layout.is_some()
+                    })
+                    .map(|(_, set)| set)
+                    .max_by_key(|set| set.used.get())
+                {
+                    Self::share_model_geometry(&mut wires, layout, other);
+                }
+            }
             for (handle, &(start, len)) in layout.ranges.iter() {
                 let run = &mut wires[start as usize..(start + len) as usize];
                 if run.iter().any(WireModel::follows_scale) {
@@ -859,15 +935,34 @@ impl Scene {
         )
     }
 
-    /// Whether what the view being left holds beside the model has to go on a
-    /// layout switch.
-    pub(super) fn idle_views_over_budget(&self) -> bool {
+    /// Trim what the view being left holds beside the model on a layout switch.
+    pub(super) fn prune_idle_views(&mut self) {
         // The plain sum first: counting shared geometry once walks every
         // retained wire, which only a sheet past the budget pays. The
         // model every view draws is not idle: the next layout shows it.
-        self.retained_view_bytes() > IDLE_CPU_VIEW_BUDGET && {
-            let idle = self.idle_view_bytes_beside_model();
-            idle > IDLE_CPU_VIEW_BUDGET && idle > Self::roomy_budget()
+        if self.retained_view_bytes() <= IDLE_CPU_VIEW_BUDGET {
+            return;
+        }
+        let idle = self.idle_view_bytes_beside_model();
+        if idle > IDLE_CPU_VIEW_BUDGET {
+            self.trim_idle_views(idle, IDLE_CPU_VIEW_BUDGET.max(Self::roomy_budget()));
+        }
+    }
+
+    pub(super) fn trim_idle_views(&mut self, idle: usize, budget: usize) {
+        if idle <= budget {
+            return;
+        }
+        // A pick index can exceed the idle budget by itself. Retiring it
+        // already pays that bill when the other caches fit. Discarding the
+        // sheet too rebuilt frozen hatches, wipeouts and meshes every time
+        // the index finished building between switches.
+        if !Self::low_memory_viewing()
+            && idle.saturating_sub(self.interaction_cache_bytes()) <= budget
+        {
+            self.discard_interaction_indices();
+        } else {
+            self.discard_views_beside_model();
         }
     }
 
@@ -934,6 +1029,26 @@ impl Scene {
         bytes + reaper::pending_wire_bytes()
     }
 
+    // The usual sum of estimates is an upper bound. Only when that would
+    // evict a view, count the geometry the sets actually hold in common.
+    pub(super) fn shared_wire_bytes(sets: &HashMap<u64, ResidentWireSet>, needed: usize) -> usize {
+        let mut seen = HashSet::default();
+        let mut saved = 0usize;
+        for set in sets.values() {
+            for wire in set.wires.iter() {
+                if Arc::strong_count(&wire.geom) > 1
+                    && !seen.insert(Arc::as_ptr(&wire.geom) as usize)
+                {
+                    saved += wire.geom.estimated_bytes();
+                    if saved >= needed {
+                        return saved;
+                    }
+                }
+            }
+        }
+        saved
+    }
+
     /// Idle sets are bounded by bytes as well as count. Keep the visible
     /// layout and its content viewports even when one drawing exceeds budget.
     pub fn prune_resident_wire_sets(&self, sets: &mut HashMap<u64, ResidentWireSet>, shown: usize) {
@@ -969,10 +1084,20 @@ impl Scene {
             .iter()
             .map(|(_, _, _, index)| index.estimated_bytes())
             .sum();
-        let budget = self.derived_cpu_budget()
+        let mut budget = self
+            .derived_cpu_budget()
             .saturating_sub(self.model_derived_payload_bytes())
             .saturating_sub(index_bytes);
-        let budget = if bytes > budget { budget.max(Self::roomy_budget()) } else { budget };
+        let mut headroom = 0;
+        if bytes > budget && !Self::low_memory_viewing() {
+            let total = ocs_base::sysinfo::system_info().ram_total;
+            let available = ocs_base::sysinfo::available_memory();
+            let roomy = roomy_view_budget(total, available);
+            if roomy == 0 {
+                headroom = shared_model_headroom(total, available);
+            }
+            budget = budget.max(roomy);
+        }
 
         // Journal-compatible stale sets can be patched on the next use.
         while let Some((&key, _)) = sets
@@ -982,6 +1107,25 @@ impl Scene {
             })
             .min_by_key(|(_, set)| (set.epoch >= floor, set.used.get()))
         {
+            if budget > 0 && sets[&key].epoch >= floor && sets.len() <= cap && bytes > budget {
+                let over = bytes - budget;
+                let shared = Self::shared_wire_bytes(sets, over);
+                // Charge the whole collection against one allowance, even
+                // while a viewport holds both sides of a linetype scale
+                // change. Never lend more than the bytes actually shared.
+                let extra = if Self::is_model_base(&sets[&key], self.model_space_block_handle()) {
+                    headroom.min(shared)
+                } else {
+                    0
+                };
+                crate::perf_record!(
+                    "[perf] resident-budget bytes={bytes} budget={budget} shared_at_least={shared} extra={extra} sets={}",
+                    sets.len()
+                );
+                if over.saturating_sub(shared) <= extra {
+                    break;
+                }
+            }
             if let Some(evicted) = sets.remove(&key) {
                 bytes = bytes.saturating_sub(evicted.bytes());
                 let source = Arc::as_ptr(&evicted.wires) as usize;
@@ -1032,6 +1176,8 @@ impl Scene {
         }
         let index = self.caches.dependency_index_cache.borrow().clone()?;
         let (locked, xrefs, fade_sig) = self.base_fade_sources();
+        let (late, late_sig) = self.late_scale_objects(&index);
+        let fade_sig = fade_sig ^ late_sig;
         let reached = {
             let mut cached = self.tessellation.base_reached.borrow_mut();
             match cached.as_ref() {
@@ -1057,6 +1203,7 @@ impl Scene {
                     // linetypes stays: each view draws those walks again.
                     let mut reached: HashSet<Handle> = index.annotation_whole_wires.renders().collect();
                     reached.extend(faded.iter().copied());
+                    reached.extend(late.iter().copied());
                     let mut signature = index.annotation_whole_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
                     for handle in index.annotation_whole_wires.renders() {
                         signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -1087,6 +1234,37 @@ impl Scene {
         self.tessellation.viewport_complex_lt.set(complex);
         *self.tessellation.base_exclude.borrow_mut() = previous;
         Some((wires, gen, reached))
+    }
+
+    /// The objects the annotation scale reaches only since the dependency
+    /// index was built (an annotative text just drawn, an object a plugin now
+    /// shows graphics of the scale with), and their signature: left in the
+    /// base, every view would draw them at the scale of the Model view.
+    fn late_scale_objects(&self, index: &SceneDependencyIndex) -> (Arc<Vec<Handle>>, u64) {
+        let dirty = self.caches.dependency_dirty.borrow();
+        if dirty.is_empty() {
+            return Default::default();
+        }
+        let stamp = (self.epochs.geometry_epoch, dirty.len());
+        let mut cached = self.tessellation.base_late.borrow_mut();
+        if cached.0 != stamp {
+            let late: Vec<Handle> = dirty
+                .iter()
+                .copied()
+                .filter(|handle| {
+                    !index.annotation_whole_wires.renders_contain(handle)
+                        && self.session.document.get_entity(*handle).is_some_and(|entity| {
+                            crate::scene::annotative::is_annotative(&self.session.document, entity)
+                                || self.scale_reaches_plain_object(entity)
+                        })
+                })
+                .collect();
+            let signature = late.iter().fold(0u64, |signature, handle| {
+                signature ^ handle.value().wrapping_mul(0xA24B_AED4_963E_E407)
+            });
+            *cached = (stamp, Arc::new(late), signature);
+        }
+        (Arc::clone(&cached.1), cached.2)
     }
 
     /// What the annotative content of a set of `spec` is drawn at.

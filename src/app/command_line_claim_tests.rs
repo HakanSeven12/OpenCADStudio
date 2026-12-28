@@ -58,3 +58,29 @@ fn a_file_of_another_type_is_refused_without_a_recovery_report() {
     assert!(lines.contains("model.ifc") && lines.contains("XATTACH"), "{lines}");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// #6031: the lines above the input can be selected, and one that did not
+/// change keeps its selection when another line comes.
+#[test]
+fn the_lines_above_the_input_are_texts_to_select() {
+    use crate::ui::command_line::CommandHistoryMsg;
+    use iced::widget::text_editor::{Action, Edit};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    app.command_line.clear_history();
+    app.command_line.push_output("Distance = 12.5");
+    let recent = |app: &mut OpenCADStudio, action| {
+        let _ = app.update(Message::CommandHistory(CommandHistoryMsg::Recent(0, action)));
+    };
+    recent(&mut app, Action::Move(iced::advanced::text::editor::Motion::Home));
+    assert_eq!(app.command_line_ui.recent_contents.len(), 1);
+    recent(&mut app, Action::SelectAll);
+    let selected = |app: &OpenCADStudio| app.command_line_ui.recent_contents[0].selection();
+    assert_eq!(selected(&app).as_deref(), Some("Distance = 12.5"));
+    // They are not for typing in: a word of an input method goes to the input.
+    recent(&mut app, Action::Edit(Edit::Insert('x')));
+    recent(&mut app, Action::Edit(Edit::Paste(std::sync::Arc::new("LINE".to_string()))));
+    assert_eq!(app.command_line_ui.recent_contents[0].text(), "Distance = 12.5");
+    assert_eq!(app.command_line.input, "LINE");
+    assert_eq!(selected(&app).as_deref(), Some("Distance = 12.5"));
+}

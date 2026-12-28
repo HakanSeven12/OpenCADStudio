@@ -15,6 +15,8 @@ pub struct BoundaryWarningState {
     pub details: bool,
     pub dont_show: bool,
     pub gap: f64,
+    /// What the marks in the drawing are; none when no gap was found.
+    pub gaps_marked: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -22,6 +24,8 @@ pub enum HatchDialogMsg {
     WarningDetails(bool),
     WarningDontShow(bool),
     WarningClose,
+    /// Close, and zoom to the first marked gap.
+    WarningZoom,
 }
 
 fn msg(m: HatchDialogMsg) -> Message {
@@ -50,9 +54,12 @@ pub fn view_warning<'a>(
             ..iced::Font::DEFAULT
         }),
         text(tr("body")).size(11).style(muted_style),
-        toggle,
     ]
     .spacing(8);
+    if let Some(marked) = &state.gaps_marked {
+        text_column = text_column.push(text(marked.as_str()).size(11));
+    }
+    text_column = text_column.push(toggle);
     if state.details {
         text_column = text_column.push(
             container(
@@ -82,12 +89,18 @@ pub fn view_warning<'a>(
                 msg(HatchDialogMsg::WarningDontShow(!state.dont_show))
             ),
             Space::new().width(Fill),
+            state.gaps_marked.is_some().then(|| dialog_button(
+                std::borrow::Cow::Owned(tr("zoom-gap")),
+                msg(HatchDialogMsg::WarningZoom),
+                false
+            )),
             dialog_button(
                 std::borrow::Cow::Owned(tr("close")),
                 msg(HatchDialogMsg::WarningClose),
                 true
             ),
         ]
+        .spacing(8)
         .align_y(iced::Center),
     ]
     .spacing(12)

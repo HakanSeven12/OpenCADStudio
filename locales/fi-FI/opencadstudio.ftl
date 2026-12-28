@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Palauta työkalurivit
     .options = Asetukset…
     .qat-position-label = Pikatyökalurivi:
+    .qat-layer-width = Pikatyökalurivin tasoluettelon leveys:
     .menu-bar-position-label = Valikkorivin sijainti:
     .show-status-bar = Näytä tilarivi (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Asettelua valmistellaan…
 
 plugin-busy =
+    .before-save = Nämä lisäosat eivät ole vielä käsitelleet viimeisintä muutosta: { $plugins }. Piirustus tallennetaan sellaisenaan; tallenna se uudelleen, kun ne ovat valmiita.
     .prompt = { $command } on käynnissä …
     .pill = { $command }
     .pill-tip = Laajennuksen komento on käynnissä. Muut komennot odottavat, kunnes se valmistuu.
@@ -1586,6 +1588,8 @@ common =
     .xref-reload-failed = XREF  Uudelleenlataus epäonnistui: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Edellinen näkymä
     .zoom-no-previous-view = ZOOM: ei edellistä näkymää.
+    .zoom-next = Seuraava näkymä
+    .zoom-no-next-view = ZOOM: ei seuraavaa näkymää.
     .zoom-object = Zoomaa objektiin
     .transaction-rolled-back-time = Tapahtuma peruttiin, kun sen aikaraja umpeutui.
     .transaction-rolled-back-user = Tapahtuma peruttiin käyttäjän toiminnon vuoksi.
@@ -2774,8 +2778,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Siirrä alas
+    .move-up = Siirrä ylös
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3357,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Rajausruutu  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Hitausmomentit  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Hitaustulo  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Hitaussäteet  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Päähitausmomentit painopisteen suhteen  I=__ocs_fmt_0__ suunta __ocs_fmt_1__  J=__ocs_fmt_2__ suunta __ocs_fmt_3__
+    .massprop-moments-centroid = Momentit painopisteen suhteen  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Taivutusvastus  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Kirjoitetaanko analyysi tiedostoon vai taulukkoon? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: raportti kirjoitettu: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: kirjoitus epäonnistui: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: raporttia ei vielä ole. Valitse ensin objektit.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5787,7 +5802,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Anna paperikoko (leveys,korkeus tai nimi, esim. A3) tai [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Anna mittakaava, esim. 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Anna mittakaava, esim. 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Anna marginaali paperilla <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Anna marginaali paperilla tai vasen,oikea,ylä,ala <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Anna näkymien limitys paperilla <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Arkkeja: __ocs_fmt_0__ (__ocs_fmt_1__ vierekkäin, __ocs_fmt_2__ allekkain). Anna sarjan nimi <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: marginaalit ja limitys eivät jätä tilaa näkymälle tällä paperilla.
@@ -10298,6 +10313,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Piirustukseen merkityt raot: { $count } (suurin { $size })
+    .zoom-gap = Zoomaa rakoon
+    .close-gap = Sulje rako
+    .gap-not-closed = Tätä rakoa ei voi sulkea tässä. Muokkaa objekteja tai suurenna raon toleranssia.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11730,7 +11749,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Numeroi uudelleen
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12198,7 +12217,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16006,3 +16025,48 @@ clip-photo =
         valokuvaan
     .no-background = Valokuvan ympäriltä ei löytynyt valkoista tai mustaa taustaa.
     .unreadable = Kuvatiedostoa ei voitu lukea.
+
+parts-list =
+    .group = Osat
+    .list = Osaluettelo
+    .balloon = Numeroi osat
+    .item = Nro
+    .part = Osa
+    .quantity = Määrä
+    .select-viewport = Valitse näkymäikkuna:
+    .in-model = __ocs_fmt_0__: siirry ensin asettelun paperitilaan.
+    .no-viewport = __ocs_fmt_0__: asettelussa ei ole näkymäikkunaa.
+    .no-part = __ocs_fmt_0__: näkymäikkunassa ei näy osia. Osa on lohko, jossa on kappale, pinta tai verkko.
+    .listed = PARTSLIST: __ocs_fmt_0__ eri osaa, yhteensä __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ osaa numeroitu, __ocs_fmt_1__ ei näy näkymäikkunassa.
+    .edit = Muokkaa osaluetteloa
+    .sort-item = Lajittele numeron mukaan
+    .sort-name = Lajittele nimen mukaan
+    .detail-level = Tarkkuustaso:
+    .take-apart = Pura kokoonpano osiin
+    .as-one = Kokoonpano yhtenä rivinä
+    .assembly = Kokoonpano
+    .ask-level = Anna luettelon tasojen määrä, 1–__ocs_fmt_0__, tai [All] <__ocs_fmt_1__>:
+    .point-or-level = Anna lisäyspiste tai [Level] (taso: __ocs_fmt_0__):
+
+sub-objects = Osaobjektit (Ctrl+napsautus)
+    .heading = Osaobjektit (Ctrl+napsautus)
+    .segments-and-edges = Segmentit ja reunat
+    .faces = Tahkot
+    .closed-areas = Suljetut alueet
+    .selected-parts = Valitut osat
+    .corners-not-moved = Kulmia ei voitu siirtää: tarvitaan kappale, jossa on tasaiset tahkot ja suorat reunat, ja muodon on oltava siirron jälkeen kelvollinen.
+
+view-marks =
+    .title = Näkymän otsikko
+    .bar = Mittajana
+    .labels = Näkymien merkinnät
+    .not-to-scale = Ei mittakaavassa
+    .left = Näkymien otsikot tai mittajanat, jotka eivät enää seuraa näkymäikkunaa: __ocs_fmt_0__.
+    .enter-name = Anna näkymän nimi <__ocs_fmt_0__>:
+    .place = Määritä lisäyspiste <näkymäikkunan alla>:
+    .view-n = Näkymä __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektiivinäkymällä tai kallistetulla näkymällä ei ole yhtä mittakaavaa, joten mikään mittajana ei pidä siinä paikkaansa.
+    .no-unit = SCALEBAR: piirustuksella ei ole yksikköä (INSUNITS). Piirustusyksikkö luetaan millimetriksi tai brittiläisessä piirustuksessa tuumaksi.
+    .sheet-set-view = VIEWTITLE: arkkisarja sijoitti tämän näkymän ja voi antaa sille otsikkolohkon. Tässä annettu nimi ei muuta arkkisarjaa.
+    .no-attributes = __ocs_fmt_0__: lohkosta __ocs_fmt_1__ puuttuvat attribuutit __ocs_fmt_2__. Lisää ne tai nimeä lohko uudelleen.

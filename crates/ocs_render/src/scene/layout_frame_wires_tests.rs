@@ -252,3 +252,39 @@ fn a_frame_built_after_an_edit_keeps_its_wires_and_old_copies_are_let_go() {
         );
     }
 }
+
+/// The screen draws a sheet in two passes, under and over its viewports; a
+/// capture draws it whole. Text drawn last is in the pass over them, and a
+/// capture taken after a frame reused the empty text of the pass under them:
+/// it had no text at all.
+#[test]
+fn a_capture_after_a_frame_draws_the_text_of_the_sheet() {
+    use document::entities::{Text, Viewport};
+    use document::types::Vector3;
+    let mut scene = Scene::new();
+    scene.session.document.add_layout("Sheet").expect("unique layout");
+    scene.set_current_layout("Sheet".to_string());
+    let mut viewport = Viewport::new();
+    viewport.center = Vector3::new(0.0, 0.0, 0.0);
+    viewport.width = 40.0;
+    viewport.height = 40.0;
+    viewport.view_height = 40.0;
+    scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
+    scene.add_entity(document::EntityType::Text(
+        Text::with_value("NOTE", Vector3::new(30.0, 0.0, 0.0)).with_height(5.0),
+    ));
+    let glyph_corners = |primitive: &crate::scene::view::render::Primitive| -> usize {
+        primitive.viewports.iter().map(|view| view.text_verts.vertices().count()).sum()
+    };
+    let on_screen = glyph_corners(&crate::scene::base_walk_tests::frame(&scene));
+    assert!(on_screen > 0, "the screen draws the text");
+    let capture = scene.build_offscreen_primitive(
+        iced::Rectangle::with_size(iced::Size::new(1000.0, 400.0)),
+        document::entities::ViewportRenderMode::Wireframe2D,
+        None,
+        true,
+    );
+    assert_eq!(glyph_corners(&capture), on_screen, "and so does the capture");
+    let again = glyph_corners(&crate::scene::base_walk_tests::frame(&scene));
+    assert_eq!(again, on_screen, "the next frame draws it once");
+}

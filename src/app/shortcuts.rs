@@ -324,7 +324,7 @@ impl OpenCADStudio {
         if steps.is_empty() {
             return;
         }
-        let key = |vertex: Option<crate::app::CycleVertex>| vertex.map(|vertex| vertex.grip_id);
+        let key = |vertex: Option<crate::app::CycleVertex>| vertex.map(|vertex| (vertex.grip_id, vertex.part.is_some()));
         let lit = self.selection_ui.lit_cycle.and_then(|lit| {
             steps.iter().position(|(handle, vertex)| {
                 *handle == lit.handle && key(*vertex) == key(lit.vertex)
@@ -334,10 +334,11 @@ impl OpenCADStudio {
         // moves on to the second step, or back to the last. With no object
         // under the cursor the first vertex is still to be lit.
         let last = steps.len() - 1;
+        let vertex_first = self.status_ui.cycle_hits.is_empty() && steps[0].1.is_none_or(|step| step.part.is_none());
         let next = match (lit, forward) {
             (Some(at), true) => (at + 1) % steps.len(),
             (Some(at), false) => at.checked_sub(1).unwrap_or(last),
-            (None, true) if self.status_ui.cycle_hits.is_empty() => 0,
+            (None, true) if vertex_first => 0,
             (None, true) => 1.min(last),
             (None, false) => last,
         };
@@ -351,7 +352,9 @@ impl OpenCADStudio {
             camera_generation: scene.epochs.camera_generation,
             geometry_epoch: scene.epochs.geometry_epoch,
         });
-        scene.set_hover_highlight(Some(handle));
+        let part = vertex.filter(|vertex| vertex.part.is_some());
+        scene.set_part_hover(part.map(|vertex| (handle, vertex.grip_id as u32)));
+        scene.set_hover_highlight(part.is_none().then_some(handle));
     }
 
     /// Commit the working rows to the live bindings, discarding an

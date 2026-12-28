@@ -159,6 +159,7 @@ const MENUS: &[(&str, &[Entry])] = &[
                 &[
                     Cmd("Realtime", "ZOOM", ""),
                     Cmd("Previous", "ZOOM P", ""),
+                    Cmd("Next", "ZOOM N", ""),
                     Cmd("Window", "ZOOM W", ""),
                     Cmd("Dynamic", "ZOOM D", ""),
                     Cmd("Scale", "ZOOM S", ""),

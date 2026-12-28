@@ -15,6 +15,7 @@
 //! sides at each source edge crossed, so no triangle is classified by
 //! testing a point near an edge.
 
+use crate::cut::orient;
 use crate::{invalid, Error, Tin, Vector3};
 use std::collections::VecDeque;
 
@@ -643,11 +644,6 @@ const EXTENT: f64 = (1u64 << 40) as f64;
 type P = (i64, i64);
 
 const NONE: u32 = u32::MAX;
-
-/// Twice the signed area of `a, b, c`, exactly: positive counter-clockwise.
-fn orient(a: P, b: P, c: P) -> i128 {
-    (b.0 - a.0) as i128 * (c.1 - a.1) as i128 - (b.1 - a.1) as i128 * (c.0 - a.0) as i128
-}
 
 /// A grid point in metres (local).
 fn metres(p: P) -> (f64, f64) {

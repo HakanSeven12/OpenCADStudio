@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Ripristina barre degli strumenti
     .options = Opzioni…
     .qat-position-label = Barra di accesso rapido:
+    .qat-layer-width = Larghezza dell'elenco layer di accesso rapido:
     .menu-bar-position-label = Posizione della barra dei menu:
     .show-status-bar = Mostra la barra di stato (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Preparazione layout…
 
 plugin-busy =
+    .before-save = Questi plugin non hanno finito con l'ultima modifica: { $plugins }. Il disegno viene salvato così com'è; salvarlo di nuovo quando hanno finito.
     .prompt = { $command } in esecuzione …
     .pill = { $command }
     .pill-tip = È in esecuzione un comando di plugin. Gli altri comandi attendono che finisca.
@@ -1586,6 +1588,8 @@ common =
     .xref-reload-failed = XREF  Ricarica fallita: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Zoom precedente
     .zoom-no-previous-view = ZOOM: nessuna vista precedente.
+    .zoom-next = Zoom successivo
+    .zoom-no-next-view = ZOOM: nessuna vista successiva.
     .zoom-object = Zoom oggetto
     .transaction-rolled-back-time = Transazione annullata allo scadere del limite di tempo.
     .transaction-rolled-back-user = Transazione annullata dopo un'azione dell'utente.
@@ -3357,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Riquadro di delimitazione  X=__ocs_fmt_0__ a __ocs_fmt_1__  Y=__ocs_fmt_2__ a __ocs_fmt_3__
+    .massprop-moments-2d = Momenti d'inerzia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Prodotto d'inerzia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Raggi di girazione  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Momenti principali rispetto al baricentro  I=__ocs_fmt_0__ lungo __ocs_fmt_1__  J=__ocs_fmt_2__ lungo __ocs_fmt_3__
+    .massprop-moments-centroid = Momenti rispetto al baricentro  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Modulo di resistenza  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Scrivere l'analisi in un file o in una tabella? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapporto scritto in "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: scrittura non riuscita: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: non c'è ancora un rapporto. Selezionare prima gli oggetti.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5787,7 +5802,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Immettere il formato del foglio (larghezza,altezza o un nome come A3) o [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Immettere la scala, ad esempio 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Immettere la scala, ad esempio 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Immettere il margine sul foglio <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Immettere il margine sul foglio, o sinistro,destro,superiore,inferiore <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Immettere la sovrapposizione delle viste sul foglio <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Fogli: __ocs_fmt_0__ (__ocs_fmt_1__ in orizzontale, __ocs_fmt_2__ in verticale). Immettere un nome per il gruppo <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: i margini e la sovrapposizione non lasciano spazio per una vista su questo foglio.
@@ -10300,6 +10315,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Spazi vuoti contrassegnati nel disegno: { $count } (il maggiore { $size })
+    .zoom-gap = Zoom sullo spazio vuoto
+    .close-gap = chiudi spazio vuoto
+    .gap-not-closed = Questo spazio vuoto non può essere chiuso qui. Modificare gli oggetti o aumentare la tolleranza.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11732,7 +11751,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Rinumera
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12200,7 +12219,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16008,3 +16027,48 @@ clip-photo =
         sulla foto
     .no-background = Nessuno sfondo bianco o nero trovato intorno alla foto.
     .unreadable = Impossibile leggere il file immagine.
+
+parts-list =
+    .group = Parti
+    .list = Elenco parti
+    .balloon = Numera parti
+    .item = Elemento
+    .part = Parte
+    .quantity = Quantità
+    .select-viewport = Selezionare una finestra:
+    .in-model = __ocs_fmt_0__: passare prima allo spazio carta di un layout.
+    .no-viewport = __ocs_fmt_0__: il layout non ha finestre.
+    .no-part = __ocs_fmt_0__: la finestra non mostra alcuna parte. Una parte è un blocco con un solido, una superficie o una mesh.
+    .listed = PARTSLIST: __ocs_fmt_0__ parti diverse, __ocs_fmt_1__ in totale.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parti numerate, __ocs_fmt_1__ non visibili nella finestra.
+    .edit = Modifica elenco parti
+    .sort-item = Ordina per elemento
+    .sort-name = Ordina per nome
+    .detail-level = Livello di dettaglio:
+    .take-apart = Scomponi assieme
+    .as-one = Elenca assieme come uno
+    .assembly = Assieme
+    .ask-level = Specificare quanti livelli elencare, da 1 a __ocs_fmt_0__, o [All] <__ocs_fmt_1__>:
+    .point-or-level = Specificare il punto di inserimento o [Level] (livello: __ocs_fmt_0__):
+
+sub-objects = Sotto-oggetti (Ctrl+clic)
+    .heading = Sotto-oggetti (Ctrl+clic)
+    .segments-and-edges = Segmenti e spigoli
+    .faces = Facce
+    .closed-areas = Aree chiuse
+    .selected-parts = Parti selezionate
+    .corners-not-moved = Impossibile spostare i vertici: serve un solido con facce piane e spigoli rettilinei, e una forma valida dopo lo spostamento.
+
+view-marks =
+    .title = Titolo vista
+    .bar = Scala grafica
+    .labels = Etichette vista
+    .not-to-scale = Non in scala
+    .left = Titoli di vista o scale grafiche che non seguono più una finestra: __ocs_fmt_0__.
+    .enter-name = Immettere il nome della vista <__ocs_fmt_0__>:
+    .place = Specificare il punto di inserimento <sotto la finestra>:
+    .view-n = Vista __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: una vista prospettica o inclinata non ha una scala unica, quindi nessuna scala grafica è corretta.
+    .no-unit = SCALEBAR: il disegno non ha un'unità (INSUNITS). Un'unità di disegno viene letta come un millimetro, o come un pollice in un disegno imperiale.
+    .sheet-set-view = VIEWTITLE: un gruppo di fogli ha posizionato questa vista e può darle un blocco etichetta. Il nome immesso qui non modifica il gruppo di fogli.
+    .no-attributes = __ocs_fmt_0__: il blocco __ocs_fmt_1__ non ha gli attributi __ocs_fmt_2__. Aggiungerli o rinominare il blocco.

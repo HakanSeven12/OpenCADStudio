@@ -2065,7 +2065,9 @@ impl OpenCADStudio {
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
         let pending_before = self.pending.pending_setvar.clone();
-        let Some(start_task) = self.try_dispatch_command(tokens[0], false) else {
+        let Some(start_task) =
+            self.try_dispatch_command(tokens[0], crate::app::commands::CommandSource::Program)
+        else {
             // The first word is no command; the whole line may still be one.
             return self.dispatch_command(cmd);
         };
@@ -2105,7 +2107,9 @@ impl OpenCADStudio {
             // The bare word only probed it: a step it kept without changing
             // anything is not an undo step of its own.
             self.drop_unchanged_pending_history(i);
-            if let Some(task) = self.try_dispatch_command(cmd, false) {
+            if let Some(task) =
+                self.try_dispatch_command(cmd, crate::app::commands::CommandSource::Program)
+            {
                 self.clear_idle_tool_highlight();
                 return task;
             }
@@ -3078,7 +3082,16 @@ impl OpenCADStudio {
             // point; an object with no sub-objects of its own to pick is
             // passed over: nothing is found.
             if let Some(handle) = found.filter(|_| self.selection_ui.selection_subobject == Some(key)) {
-                if self.tabs[i].scene.toggle_sub_segment(handle, wcs) {
+                // Seen in plan, as the point was typed; a body at the point.
+                let pick = crate::scene::sub_select::SubPick {
+                    to_screen: &|p: glam::DVec3| [p.x, p.y],
+                    at: [wcs.x, wcs.y],
+                    reach: tolerance.unwrap_or(0.0),
+                    modes: self.prefs.sub_modes(),
+                };
+                let scene = &mut self.tabs[i].scene;
+                if let Some(key) = scene.sub_part_at(handle, &pick, Some(wcs)) {
+                    scene.toggle_sub(handle, key, wcs);
                     return Some(self.feed_subobject_pick(Some(handle)));
                 }
             }
@@ -3441,6 +3454,27 @@ impl OpenCADStudio {
             };
         }
 
+        // The multiline editor an earlier row opened for a new note (MTEXT,
+        // MLEADER): each row is a line of it, a blank one ends it.
+        if self
+            .mtext_editor
+            .as_ref()
+            .is_some_and(|editor| editor.editing.is_none() || editor.joins_run.is_some())
+        {
+            if trimmed.is_empty() {
+                return self.end_script_note();
+            }
+            let started = std::mem::replace(&mut self.scripts.note_rows, true);
+            if let Some(editor) = self.mtext_editor.as_mut() {
+                let text = match started {
+                    true => format!("{}\\P{line}", editor.content.text().trim_end_matches('\n')),
+                    false => line.to_string(),
+                };
+                editor.content = iced::widget::text_editor::Content::with_text(&text);
+            }
+            return Task::none();
+        }
+
         // 2. Blank line submits Enter to the active command (or repeats last).
         if trimmed.is_empty() {
             if self.tabs[i].active_cmd.is_some() {
@@ -3488,6 +3522,19 @@ impl OpenCADStudio {
 
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
+    }
+
+    /// Close the text editor script rows wrote a note into, keeping the note.
+    pub(in crate::app) fn end_script_note(&mut self) -> Task<Message> {
+        self.scripts.note_rows = false;
+        if self.mtext_editor.is_none() {
+            return Task::none();
+        }
+        let committed = self.mtext_commit();
+        if self.mtext_editor.is_some() {
+            return Task::none();
+        }
+        self.post_editor_closed(committed)
     }
 }
 

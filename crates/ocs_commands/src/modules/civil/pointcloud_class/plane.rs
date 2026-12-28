@@ -3,6 +3,8 @@
 //! The building search and the slope step of the cloth filter both need a
 //! plane through a group of points.
 
+use ocs_geom::space::cross;
+
 /// A plane in space.
 #[derive(Clone, Copy, Debug)]
 pub struct Plane {
@@ -164,11 +166,3 @@ fn determinant(matrix: &[[f64; 3]; 3]) -> f64 {
         + matrix[0][2] * (matrix[1][0] * matrix[2][1] - matrix[1][1] * matrix[2][0])
 }
 
-/// The cross product of two vectors.
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}

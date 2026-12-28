@@ -9,7 +9,7 @@ use std::ops::Range;
 
 /// The properties `code` gives a character on its own.
 fn template(code: &str) -> SpanProperties {
-    parse_mtext(&format!("{code}x"), true)
+    super::raw_edit::parsed(&format!("{code}x"))
         .paragraphs
         .first()
         .and_then(|p| p.spans.first())

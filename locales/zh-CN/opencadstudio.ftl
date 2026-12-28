@@ -303,6 +303,7 @@ interface-settings =
     .reset-toolbars = 重置工具栏
     .options = 选项…
     .qat-position-label = 快速访问工具栏：
+    .qat-layer-width = 快速访问图层列表宽度：
     .menu-bar-position-label = 菜单栏位置：
     .show-status-bar = 显示状态栏 (STATUSBAR)
 
@@ -514,6 +515,7 @@ viewport =
     .preparing-layout = 正在准备布局…
 
 plugin-busy =
+    .before-save = 以下插件尚未处理完最后一次更改：{ $plugins }。图形已按当前状态保存；待其完成后请再次保存。
     .prompt = 正在运行 { $command }…
     .pill = { $command }
     .pill-tip = 正在运行插件命令。其他命令将等待其完成。
@@ -1564,6 +1566,8 @@ common =
     .xref-reload-failed = XREF  重新加载失败: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = 上一个视图
     .zoom-no-previous-view = ZOOM：没有上一个视图。
+    .zoom-next = 下一个视图
+    .zoom-no-next-view = ZOOM：没有下一个视图。
     .zoom-object = 缩放到对象
     .transaction-rolled-back-time = 事务超过时限，已回滚。
     .transaction-rolled-back-user = 用户操作后，事务已回滚。
@@ -3334,6 +3338,17 @@ inquiry =
     .massprop-total-area-2d = 合计 (__ocs_fmt_0__)  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 合计 (__ocs_fmt_0__)  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 边界框  X=__ocs_fmt_0__ 至 __ocs_fmt_1__  Y=__ocs_fmt_2__ 至 __ocs_fmt_3__
+    .massprop-moments-2d = 惯性矩  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 惯性积  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 回转半径  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 关于质心的主力矩  I=__ocs_fmt_0__ 沿 __ocs_fmt_1__  J=__ocs_fmt_2__ 沿 __ocs_fmt_3__
+    .massprop-moments-centroid = 关于质心的惯性矩  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 截面模量  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 将分析结果写入文件或表格? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: 报告已写入 "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 写入失败: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: 尚无报告。请先选择对象。
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5760,7 +5775,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  输入图纸尺寸（宽度,高度 或名称，如 A3）或 [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  输入比例，如 1:75:
     .plan-sheets-scale-default = PLANSHEETS  输入比例，如 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  输入图纸上的页边距 <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  输入图纸上的页边距，或 左,右,上,下 <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  输入视图在图纸上的重叠量 <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  图纸: __ocs_fmt_0__（横向 __ocs_fmt_1__，纵向 __ocs_fmt_2__）。输入图纸组名称 <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: 页边距和重叠量使此图纸上没有放置视图的空间。
@@ -10264,6 +10279,10 @@ hatch-warning =
     .title = 填充边界
     .heading = 无法确定闭合边界。
     .body = 边界对象之间可能存在空隙，或边界对象可能位于显示区域之外。
+    .gaps-marked = 图形中标记的间隙：{ $count }（最大 { $size }）
+    .zoom-gap = 缩放到间隙
+    .close-gap = 闭合间隙
+    .gap-not-closed = 无法在此处闭合该间隙。请编辑对象或增大间隙容差。
     .show-details = 显示详细信息
     .hide-details = 隐藏详细信息
     .detail-gap = 间隙容差：{ $gap }
@@ -11698,7 +11717,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = 重新编号
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12166,7 +12185,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15974,3 +15993,48 @@ clip-photo =
         裁剪
     .no-background = 未在照片周围找到白色或黑色背景。
     .unreadable = 无法读取图像文件。
+
+parts-list =
+    .group = 零件
+    .list = 零件明细表
+    .balloon = 自动编号
+    .item = 序号
+    .part = 零件
+    .quantity = 数量
+    .select-viewport = 选择视口：
+    .in-model = __ocs_fmt_0__：请先切换到布局的图纸空间。
+    .no-viewport = __ocs_fmt_0__：该布局没有视口。
+    .no-part = __ocs_fmt_0__：视口中没有显示零件。零件是包含实体、曲面或网格的块。
+    .listed = PARTSLIST：__ocs_fmt_0__ 种零件，共 __ocs_fmt_1__ 件。
+    .numbered = AUTOBALLOON：已编号 __ocs_fmt_0__ 种零件，__ocs_fmt_1__ 种在视口中不可见。
+    .edit = 编辑零件明细表
+    .sort-item = 按序号排序
+    .sort-name = 按名称排序
+    .detail-level = 明细级别:
+    .take-apart = 拆分子装配
+    .as-one = 子装配列为一项
+    .assembly = 子装配
+    .ask-level = 指定要列出的级别数,1 到 __ocs_fmt_0__,或 [All] <__ocs_fmt_1__>:
+    .point-or-level = 指定插入点或 [Level] (级别: __ocs_fmt_0__):
+
+sub-objects = 子对象（Ctrl+单击）
+    .heading = 子对象（Ctrl+单击）
+    .segments-and-edges = 线段和边
+    .faces = 面
+    .closed-areas = 封闭区域
+    .selected-parts = 所选部分
+    .corners-not-moved = 无法移动顶点：需要由平面和直边构成的实体，并且移动后形状仍然有效。
+
+view-marks =
+    .title = 视图标题
+    .bar = 比例尺
+    .labels = 视图标签
+    .not-to-scale = 不按比例
+    .left = 不再跟随视口的视图标题或比例尺：__ocs_fmt_0__ 个。
+    .enter-name = 输入视图名称 <__ocs_fmt_0__>：
+    .place = 指定插入点 <视口下方>：
+    .view-n = 视图 __ocs_fmt_0__
+    .no-single-scale = SCALEBAR：透视或倾斜视图没有单一比例，因此任何比例尺对它都不正确。
+    .no-unit = SCALEBAR：图形没有单位 (INSUNITS)。一个图形单位按一毫米读取，在英制图形中按一英寸读取。
+    .sheet-set-view = VIEWTITLE：此视图由图纸集放置，图纸集可以为它提供标签块。此处输入的名称不会更改图纸集。
+    .no-attributes = __ocs_fmt_0__：块 __ocs_fmt_1__ 没有属性 __ocs_fmt_2__。请添加这些属性，或重命名该块。

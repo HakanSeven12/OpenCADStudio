@@ -357,7 +357,7 @@ impl Scene {
         self.viewport_snap_clip(vp)
     }
 
-    fn viewport_snap_clip(
+    pub(super) fn viewport_snap_clip(
         &self,
         vp: &document::entities::Viewport,
     ) -> Option<crate::snap::ViewportSnapClip> {
@@ -786,6 +786,19 @@ impl Scene {
     /// Publish the edit as usual, including updates to associative dimensions.
     /// Only a single, isolated camera edit can leave the world geometry intact.
     fn notify_viewport_camera_changed(&mut self, viewport: Handle) {
+        // A title or a scale bar in the same edit would end what is spared
+        // here and draw the model again at each step of a zoom. They follow in
+        // an edit of their own, of a few lines on the sheet.
+        self.view_marks.wait = true;
+        self.publish_viewport_camera(viewport);
+        self.view_marks.wait = false;
+        let followed = self.refresh_view_marks(&[(viewport, ChangeKind::Modified)]);
+        if !followed.is_empty() {
+            self.bump_entities(&followed);
+        }
+    }
+
+    fn publish_viewport_camera(&mut self, viewport: Handle) {
         let previous = self.epochs.geometry_epoch;
         self.notify_viewport_changed(viewport);
         let epoch = self.epochs.geometry_epoch;
@@ -813,6 +826,13 @@ impl Scene {
                 *stamp = epoch;
             }
         };
+        // An inactive view may miss more camera moves than the journal can
+        // hold. Its current world-space wires are still valid under their
+        // exact view key, just as on a view_masks_only_since hit. Never
+        // advance a set that still has real edits to replay.
+        for set in self.tessellation.resident_wire_sets.get_mut().values_mut() {
+            carry(&mut set.epoch);
+        }
         if let Some((stamp, _)) = self.raster_refresh.raster_sources.get_mut() {
             carry(stamp);
         }

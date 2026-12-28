@@ -102,6 +102,7 @@ pub mod pc_manager;
 pub mod pdf_dialogs;
 pub mod pdf_password_dialog;
 pub mod pdf_shx_dialog;
+pub mod parts_list;
 pub mod plan_sheets;
 pub mod plot;
 pub mod plugin_dialog;

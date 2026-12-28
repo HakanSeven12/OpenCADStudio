@@ -58,5 +58,10 @@
     "repo": "mechpanos/opencad-my-ktima",
     "name": "My Ktima",
     "description": "Greek Cadastre (Ktimatologio) parcels in the drawing, in EGSA87: fetch by KAEK, by a point or a window; forest map, Natura 2000 and archaeological zones cut to the parcel with area and percentage per category; town-planning rules and decrees from the TEE spatial data service; georeferenced plan diagrams and recent or 1945–1960 aerial photographs as backgrounds; a side panel that follows the selected parcel. The user interface is in Greek. — Γεωτεμάχια του Κτηματολογίου μέσα στο σχέδιο, σε ΕΓΣΑ87: αναζήτηση με ΚΑΕΚ, με σημείο ή με παράθυρο· δασικός χάρτης, Natura 2000 και αρχαιολογικές ζώνες μέσα στο γεωτεμάχιο, με εμβαδόν και ποσοστό ανά κατηγορία· πολεοδομικοί όροι και ΦΕΚ από την Υποδομή Γεωχωρικών Δεδομένων του ΤΕΕ· γεωαναφερμένα διαγράμματα και πρόσφατες ή παλιές (1945–1960) αεροφωτογραφίες ως υπόβαθρα· πλευρικό παράθυρο που ακολουθεί το επιλεγμένο γεωτεμάχιο. Το περιβάλλον εργασίας είναι στα ελληνικά."
+  },
+  {
+    "repo": "groetg/Open-NLCS-Studio",
+    "name": "Open NLCS Studio",
+    "description": "Dutch CAD Standard (NLCS 5.2) drafting for the Dutch road and water engineering (GWW) market: choose an object and the plugin sets up the correct layer, colour, linetype and lineweight, with official NLCS symbols, hatches and linetypes. Still in active development."
   }
 ]

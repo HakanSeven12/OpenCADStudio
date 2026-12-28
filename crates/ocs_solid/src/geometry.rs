@@ -3,6 +3,7 @@
 
 use std::f64::consts::TAU;
 
+pub(crate) use ocs_geom::space::cross;
 use solidcore::eval as k;
 use solidcore_ops::pcurve::{pcurves_within, EdgeUse, TrimFace, Trims};
 use solidcore_record::brep as r;
@@ -21,14 +22,6 @@ pub(crate) fn scale(a: [f64; 3], s: f64) -> [f64; 3] {
 
 pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-pub(crate) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 pub(crate) fn length(a: [f64; 3]) -> f64 {

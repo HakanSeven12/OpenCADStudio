@@ -822,15 +822,12 @@ fn font_file_for(font: &str) -> String {
 /// family of exactly `family`, the reference's capital height for text in
 /// it; `None` when no installed family has that name.
 fn capital_a_height(family: &str) -> Option<f64> {
-    use crate::scene::text::sysfont::{face_file, with_face_data};
+    use crate::scene::text::sysfont::{face_file, with_face};
+    use crate::scene::text::ttf_glyph::capital_units;
     face_file(family, false, false)?;
-    with_face_data(family, |data, index| {
-        let face = ttf_parser::Face::parse(data, index).ok()?;
-        let glyph = face.glyph_index('A')?;
-        let bounds = face.glyph_bounding_box(glyph)?;
-        Some(bounds.y_max as f64 / face.units_per_em() as f64)
+    with_face(family, |face, index| {
+        f64::from(capital_units(face, index)) / f64::from(face.units_per_em())
     })
-    .flatten()
 }
 
 fn inside(poly: &[[f64; 2]], p: [f64; 2]) -> bool {

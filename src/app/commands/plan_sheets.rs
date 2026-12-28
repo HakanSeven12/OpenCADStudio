@@ -16,7 +16,8 @@ use ocs_session::view_templates as templates;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, PlanSheetsCommand, Request, Settings, ViewTemplate, LABEL_HEIGHT, NAME,
+    layout_name, Drawing, Margins, Paper, PlanSheetsCommand, Request, Settings, ViewTemplate,
+    LABEL_HEIGHT, NAME,
 };
 use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
 use crate::scene::Scene;
@@ -33,6 +34,7 @@ struct Marked {
 }
 
 fn marks(set: &str, number: usize, s: &Settings) -> Vec<XDataValue> {
+    let [left, right, top, bottom] = s.margins.sides();
     let mut values = vec![
         XDataValue::String(set.to_string()),
         XDataValue::String(s.scale.clone()),
@@ -47,9 +49,12 @@ fn marks(set: &str, number: usize, s: &Settings) -> Vec<XDataValue> {
             s.twist,
             s.paper.x,
             s.paper.y,
-            s.margin,
+            left,
             s.overlap,
             s.factor,
+            right,
+            top,
+            bottom,
         ]
         .map(XDataValue::Real),
     );
@@ -76,8 +81,12 @@ fn marked(entity: &EntityType) -> Option<Marked> {
         }
     }
     let [set, scale] = <[String; 2]>::try_from(strings).ok()?;
-    let [number, cx, cy, w, h, twist, pw, ph, margin, overlap, factor] =
-        <[f64; 11]>::try_from(reals).ok()?;
+    // A set of before had one margin for all sides.
+    if let [_, _, _, _, _, _, _, _, margin, _, _] = reals[..] {
+        reals.extend([margin; 3]);
+    }
+    let [number, cx, cy, w, h, twist, pw, ph, left, overlap, factor, right, top, bottom] =
+        <[f64; 14]>::try_from(reals).ok()?;
     Some(Marked {
         set,
         number: number as usize,
@@ -86,7 +95,7 @@ fn marked(entity: &EntityType) -> Option<Marked> {
             size: DVec2::new(w, h),
             twist,
             paper: DVec2::new(pw, ph),
-            margin,
+            margins: Margins::from([left, right, top, bottom]),
             overlap,
             scale,
             factor,
@@ -310,7 +319,7 @@ impl OpenCADStudio {
             }
             scene.set_sheet_page(name, settings.paper, viewport.is_none());
             let view = SheetView {
-                paper: settings.paper,
+                middle: settings.margins.middle(settings.paper),
                 size: grid.view,
                 target: grid.centres[index],
                 twist: settings.twist,
@@ -453,7 +462,10 @@ pub(super) fn drawing(scene: &Scene) -> Drawing {
             .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
-            .filter_map(|name| scene.layout_page_mm(&name).map(|page| (name, page)))
+            .filter_map(|name| {
+                let page = Paper::new(scene.layout_page_mm(&name)?, scene.layout_page_units(&name));
+                Some((name, page))
+            })
             .collect(),
         scales: scene.mview_scales(),
         sheet_unit: scene.default_scale_unit_factor(),

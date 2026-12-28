@@ -700,7 +700,11 @@ pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
 /// `wipeout` (a polygon that hides what lies under the object), in world units, or
 /// in paper units about `paper_anchor`, drawn at the annotation scale of each
 /// view. The host draws, plots, highlights and picks them as part of the
-/// object; with `"mode": "replace"` (API v100) in place of its own lines.
+/// object; with `"mode": "replace"` (API v100) in place of its own lines. A
+/// part may name a `color` index, and a stroked one from API v107 a
+/// `lineweight` ([`crate::drawing::ObjectLineweight`]). `"scales"` (API v107):
+/// `[{"scale": units, "parts": [...]}]` has parts of their own for views of
+/// those annotation scales; `parts` is for all others.
 /// Nothing is saved, no undo step opens and the drawing stays clean.
 pub const OP_GRAPHICS_SET: &str = "entity.graphics_set@1";
 
@@ -710,6 +714,9 @@ pub const OP_GRAPHICS_CLEAR: &str = "entity.graphics_clear@1";
 
 /// Most parts one object may show for one plugin.
 pub const MAX_GRAPHICS_PARTS: usize = 256;
+
+/// Most annotation scales one object may show parts of their own for.
+pub const MAX_GRAPHICS_SCALES: usize = 32;
 
 /// Most parts one plugin may show in one drawing.
 pub const MAX_GRAPHICS_TOTAL_PARTS: usize = 100_000;

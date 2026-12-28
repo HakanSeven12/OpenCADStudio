@@ -239,6 +239,23 @@ where
     })
 }
 
+/// LINETYPE3DPLINE, or the on/off older settings files hold.
+fn deserialize_linetype_3d_pline<'de, D>(deserializer: D) -> Result<u8, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Mode {
+        Value(u8),
+        On(bool),
+    }
+    Ok(match Mode::deserialize(deserializer)? {
+        Mode::Value(value) => value.min(2),
+        Mode::On(on) => u8::from(on),
+    })
+}
+
 fn deserialize_options_tab<'de, D>(
     deserializer: D,
 ) -> Result<crate::ui::window::options::OptionsTab, D::Error>
@@ -497,9 +514,10 @@ pub struct UserSettings {
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
     pub ole_hide: i16,
-    /// LINETYPE3DPLINE: 3D polylines draw their linetype (on) or stay
-    /// continuous (off, the default).
-    pub linetype_3d_pline: bool,
+    /// LINETYPE3DPLINE: 3D polylines stay continuous (0, the default), draw
+    /// their linetype (1), or draw it running on through every vertex (2).
+    #[serde(deserialize_with = "deserialize_linetype_3d_pline")]
+    pub linetype_3d_pline: u8,
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
@@ -653,6 +671,9 @@ pub struct UserSettings {
     /// Draw the UCS icon at the origin rather than in the corner
     /// (UCSICON ORigin / NOorigin).
     pub ucs_icon_at_origin: bool,
+    /// SELECTIONMODES: the parts of objects a Ctrl+click picks (a sum of 1
+    /// edges, 2 faces, 4 closed areas, 8 vertices).
+    pub selection_modes: u8,
     /// Selection cycling: a click where objects overlap opens a picker.
     pub selection_cycling: bool,
     pub selection_cycling_mode: Option<i16>,
@@ -795,6 +816,9 @@ pub struct UserSettings {
     /// When true, saving over an existing file first copies it to a sibling
     /// `<name>.bak` so a faulty or accidental save can be recovered (#205).
     pub backup_on_save: bool,
+    /// How wide the layer list of the Quick Access Toolbar is, in pixels, where
+    /// the window has the room.
+    pub qat_layer_width: u16,
     /// When true (default), the app (re)registers itself as a .dwg/.dxf/.bak
     /// handler on every launch. Toggle with the FILEASSOC command.
     pub file_assoc_enabled: bool,
@@ -1153,6 +1177,7 @@ impl Default for UserSettings {
             show_ucs_icon: true,
             show_viewport_controls: true,
             ucs_icon_at_origin: true,
+            selection_modes: 11,
             selection_cycling: false,
             selection_cycling_mode: None,
             osnap_z: false,
@@ -1201,7 +1226,7 @@ impl Default for UserSettings {
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,
-            linetype_3d_pline: false,
+            linetype_3d_pline: 0,
             default_lineweight: 25,
             rebuild_2d_cv: 6,
             rebuild_2d_degree: 3,
@@ -1311,6 +1336,7 @@ impl Default for UserSettings {
             delete_objects: 1,
             textfill: true,
             backup_on_save: true,
+            qat_layer_width: crate::ui::prefs::QAT_LAYER_WIDTH_MIN,
             file_assoc_enabled: true,
             show_constraint_values: true,
             auto_constrain: AutoConstrainSettings::default(),
@@ -1738,6 +1764,11 @@ mod tests {
 }
 
 impl UserSettings {
+    /// SELECTIONMODES as the picks take it.
+    pub fn sub_modes(&self) -> crate::scene::SubModes {
+        crate::scene::SubModes(self.selection_modes & crate::scene::SubModes::ALL)
+    }
+
     /// Applies an Options change that only sets a preference. Hands back the
     /// messages that reach further, for the application to handle; after an
     /// applied one the caller saves the settings.
@@ -1765,6 +1796,7 @@ impl UserSettings {
                 self.pick_add_retains = !shift_to_add;
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
+            M::QatLayerWidthChanged(width) => self.qat_layer_width = width,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
             M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,

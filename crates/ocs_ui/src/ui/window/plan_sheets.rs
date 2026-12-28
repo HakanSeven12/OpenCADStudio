@@ -10,14 +10,16 @@ use iced::widget::{column, container, row, scrollable, text, text_input, Space};
 use iced::{Element, Fill, Length, Theme};
 
 use crate::entities::common::format_length;
-use crate::modules::layout::plan_sheets::{Drawing, Grid, Request, Settings};
+use crate::modules::layout::plan_sheets::{
+    gap_in, read_distance, shown, Drawing, Grid, Margins, Request, Settings,
+};
 use crate::t;
 use crate::tf;
 use crate::ui::message::Message;
 use crate::ui::modal::ModalSizing;
 use crate::ui::style::form;
 use crate::ui::style::panel_look as pl;
-use ocs_model::catalog::paper_catalog::{self, Orientation};
+use ocs_model::catalog::paper_catalog::{self, Orientation, PaperUnits};
 
 #[derive(Debug, Clone)]
 pub enum PlanSheetsMsg {
@@ -31,7 +33,8 @@ pub enum PlanSheetsMsg {
     Height(String),
     Turn,
     Scale(String),
-    Margin(String),
+    /// The left, right, top or bottom margin, counted from 0.
+    Margin(usize, String),
     Overlap(String),
     ViewTemplate(Option<i64>),
     Apply,
@@ -45,10 +48,13 @@ pub struct State {
     /// The area, its turn and the view template. The rest is read from the
     /// fields.
     settings: Settings,
+    /// The unit of the chosen paper, and of the plain numbers in the fields.
+    units: PaperUnits,
     width: String,
     height: String,
     scale: String,
-    margin: String,
+    /// Left, right, top and bottom.
+    margins: [String; 4],
     overlap: String,
     /// Why the sheets were not made.
     pub error: Option<String>,
@@ -56,15 +62,17 @@ pub struct State {
 
 impl State {
     pub fn new(drawing: Drawing) -> Self {
+        let settings = drawing.new_settings();
         let mut state = Self {
-            settings: drawing.new_settings(),
+            units: drawing.units_of(&settings),
+            settings,
             drawing,
             changing: None,
             name: String::new(),
             width: String::new(),
             height: String::new(),
             scale: String::new(),
-            margin: String::new(),
+            margins: Default::default(),
             overlap: String::new(),
             error: None,
         };
@@ -92,16 +100,45 @@ impl State {
         }
         self.name = name;
         self.changing = changing;
+        self.units = self.drawing.units_of(&settings);
         self.show_paper(settings.paper);
         self.scale.clone_from(&settings.scale);
-        self.margin = self.drawing.shown(settings.margin);
-        self.overlap = self.drawing.shown(settings.overlap);
+        self.margins = settings.margins.sides().map(|side| shown(self.units, side));
+        self.overlap = shown(self.units, settings.overlap);
         self.settings = settings;
     }
 
     fn show_paper(&mut self, paper: DVec2) {
-        self.width = self.drawing.shown(paper.x);
-        self.height = self.drawing.shown(paper.y);
+        self.width = shown(self.units, paper.x);
+        self.height = shown(self.units, paper.y);
+    }
+
+    /// Goes to a paper in `units`: the fields keep their lengths. In a new set
+    /// the usual margin becomes the usual one of that unit.
+    fn set_units(&mut self, units: PaperUnits) {
+        let from = std::mem::replace(&mut self.units, units);
+        if from == units {
+            return;
+        }
+        let new_set = self.changing.is_none();
+        // What does not read as a distance stays for the user to correct.
+        let change = |field: &mut String, gap: bool| {
+            if let Some(mm) = read_distance(from, field) {
+                *field = shown(units, if gap { gap_in(mm, from, units) } else { mm });
+            }
+        };
+        change(&mut self.width, false);
+        change(&mut self.height, false);
+        for field in self.margins.iter_mut().chain([&mut self.overlap]) {
+            change(field, new_set);
+        }
+    }
+
+    /// Changes the unit when `side` of the paper was typed with another one.
+    fn typed_paper(&mut self, side: &str) {
+        if let Some(units) = PaperUnits::named_in(side) {
+            self.set_units(units);
+        }
     }
 
     /// Takes the area picked in a plan view turned by `twist`.
@@ -133,14 +170,25 @@ impl State {
                     .iter()
                     .find(|paper| paper.display() == name);
                 if let Some(paper) = paper {
+                    self.set_units(paper.units);
                     self.show_paper(paper.sheet_mm(orientation).into());
                 }
             }
-            PlanSheetsMsg::Width(value) => self.width = value,
-            PlanSheetsMsg::Height(value) => self.height = value,
+            PlanSheetsMsg::Width(value) => {
+                self.typed_paper(&value);
+                self.width = value;
+            }
+            PlanSheetsMsg::Height(value) => {
+                self.typed_paper(&value);
+                self.height = value;
+            }
             PlanSheetsMsg::Turn => std::mem::swap(&mut self.width, &mut self.height),
             PlanSheetsMsg::Scale(value) => self.scale = value,
-            PlanSheetsMsg::Margin(value) => self.margin = value,
+            PlanSheetsMsg::Margin(side, value) => {
+                if let Some(margin) = self.margins.get_mut(side) {
+                    *margin = value;
+                }
+            }
             PlanSheetsMsg::Overlap(value) => self.overlap = value,
             PlanSheetsMsg::ViewTemplate(id) => {
                 self.settings.view_template = id;
@@ -160,11 +208,7 @@ impl State {
     }
 
     fn paper(&self) -> Option<DVec2> {
-        let side = |value| {
-            self.drawing
-                .read_distance(value)
-                .filter(|value| *value > 0.0)
-        };
+        let side = |value| read_distance(self.units, value).filter(|value| *value > 0.0);
         Some(DVec2::new(side(&self.width)?, side(&self.height)?))
     }
 
@@ -197,7 +241,7 @@ impl State {
             return Err(tf!("PLANSHEETS: \"{}\" is not a scale.", self.scale.trim()).into_owned());
         };
         let distance = |value: &str| {
-            self.drawing.read_distance(value).ok_or_else(|| {
+            read_distance(self.units, value).ok_or_else(|| {
                 tf!(
                     "PLANSHEETS: \"{}\" is not a distance on the paper.",
                     value.trim()
@@ -205,9 +249,15 @@ impl State {
                 .into_owned()
             })
         };
+        let [left, right, top, bottom] = &self.margins;
         let settings = Settings {
             paper,
-            margin: distance(&self.margin)?,
+            margins: Margins {
+                left: distance(left)?,
+                right: distance(right)?,
+                top: distance(top)?,
+                bottom: distance(bottom)?,
+            },
             overlap: distance(&self.overlap)?,
             scale,
             factor,
@@ -268,7 +318,7 @@ fn list<'a, T: Clone + PartialEq + 'a>(
 }
 
 pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
-    let units = state.drawing.units();
+    let units = state.units;
     let distance = |value: &'a str, send: fn(String) -> PlanSheetsMsg| -> Element<'a, Message> {
         row![
             pl::number_checked(
@@ -339,6 +389,7 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         let (short, long) = (paper.min_element(), paper.max_element());
         paper_catalog::match_dimensions_mm(short, long).map(|paper| paper.display())
     });
+    let [left, right, top, bottom] = &state.margins;
     let sheet = column![
         field(t!("Paper size"), list(papers, paper, PlanSheetsMsg::Paper)),
         field(
@@ -352,7 +403,22 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
             .into(),
         ),
         field(t!("Height"), distance(&state.height, PlanSheetsMsg::Height)),
-        field(t!("Margin"), distance(&state.margin, PlanSheetsMsg::Margin)),
+        field(
+            t!("Left margin"),
+            distance(left, |value| PlanSheetsMsg::Margin(0, value))
+        ),
+        field(
+            t!("Right margin"),
+            distance(right, |value| PlanSheetsMsg::Margin(1, value))
+        ),
+        field(
+            t!("Top margin"),
+            distance(top, |value| PlanSheetsMsg::Margin(2, value))
+        ),
+        field(
+            t!("Bottom margin"),
+            distance(bottom, |value| PlanSheetsMsg::Margin(3, value))
+        ),
         field(
             t!("Overlap of the views"),
             distance(&state.overlap, PlanSheetsMsg::Overlap)

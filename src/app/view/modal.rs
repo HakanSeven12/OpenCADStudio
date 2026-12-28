@@ -81,6 +81,7 @@ impl OpenCADStudio {
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
             Some(K::LayerTranslator) => crate::t!("Layer Translator").into_owned(),
             Some(K::DrawingUnits) => crate::t!("Drawing Units").into_owned(),
+            Some(K::PartsList) => crate::t!("Edit Parts List").into_owned(),
             Some(K::PlanSheets) => crate::t!("Plan Sheets").into_owned(),
             Some(K::RibbonCustomize) => crate::tr!("ribbon-customize", "window-title"),
             Some(K::BlockDefinition) => crate::t!("Block Definition").into_owned(),
@@ -437,6 +438,7 @@ impl OpenCADStudio {
                         crate::ui::window::options::AppPrefs {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
+                            qat_layer_width: self.prefs.qat_layer_width,
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             check_updates_at_startup: self.prefs.check_updates_at_startup,
                             install_updates_automatically: self
@@ -822,9 +824,15 @@ impl OpenCADStudio {
                     )
                 })
             }
+            super::super::ModalKind::PartsList => {
+                let dialog = self.dialogs.parts_list.as_ref()?;
+                sized_flow(ex, 820, 560, |flow| {
+                    crate::ui::window::parts_list::view(&dialog.state, flow)
+                })
+            }
             super::super::ModalKind::PlanSheets => {
                 let dialog = self.dialogs.plan_sheets.as_ref()?;
-                sized_flow(ex, 460, 610, |flow| {
+                sized_flow(ex, 460, 700, |flow| {
                     crate::ui::window::plan_sheets::view(&dialog.state, flow)
                 })
             }
@@ -1314,7 +1322,8 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::HatchBoundaryWarning => {
                 let state = self.hatch_ui.hatch_boundary_warning.as_ref()?;
-                let height = if state.details { 300 } else { 230 };
+                let height = if state.details { 300 } else { 230 }
+                    + if state.gaps_marked.is_some() { 24 } else { 0 };
                 sized_flow(ex, 480, height, |flow| {
                     crate::ui::window::hatch_dialogs::view_warning(state, flow)
                 })

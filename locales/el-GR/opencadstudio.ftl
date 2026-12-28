@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Επαναφορά γραμμών εργαλείων
     .options = Επιλογές…
     .qat-position-label = Γραμμή γρήγορης πρόσβασης:
+    .qat-layer-width = Πλάτος λίστας στρώσεων στη γραμμή γρήγορης πρόσβασης:
     .menu-bar-position-label = Θέση γραμμής μενού:
     .show-status-bar = Εμφάνιση γραμμής κατάστασης (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Κλείσιμο θύρας προβολής
 
 plugin-busy =
+    .before-save = Αυτά τα πρόσθετα δεν έχουν τελειώσει με την τελευταία αλλαγή: { $plugins }. Το σχέδιο αποθηκεύτηκε ως έχει· αποθηκεύστε το ξανά όταν τελειώσουν.
     .prompt = Εκτελείται { $command } …
     .pill = { $command }
     .pill-tip = Εκτελείται εντολή πρόσθετου. Οι άλλες εντολές περιμένουν να ολοκληρωθεί.
@@ -1588,6 +1590,8 @@ common =
     .xref-reload-failed = XREF  Αποτυχία επαναφόρτωσης: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Προηγούμενη προβολή
     .zoom-no-previous-view = ZOOM: δεν υπάρχει προηγούμενη προβολή.
+    .zoom-next = Επόμενη προβολή
+    .zoom-no-next-view = ZOOM: δεν υπάρχει επόμενη προβολή.
     .zoom-object = Εστίαση στο αντικείμενο
     .transaction-rolled-back-time = Η συναλλαγή αναιρέθηκε μετά τη λήξη του χρονικού ορίου της.
     .transaction-rolled-back-user = Η συναλλαγή αναιρέθηκε μετά από ενέργεια του χρήστη.
@@ -2774,8 +2778,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Μετακίνηση κάτω
+    .move-up = Μετακίνηση πάνω
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3357,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Πλαίσιο οριοθέτησης  X=__ocs_fmt_0__ έως __ocs_fmt_1__  Y=__ocs_fmt_2__ έως __ocs_fmt_3__
+    .massprop-moments-2d = Ροπές αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Γινόμενο αδράνειας  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Ακτίνες αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Κύριες ροπές ως προς το κέντρο βάρους  I=__ocs_fmt_0__ κατά __ocs_fmt_1__  J=__ocs_fmt_2__ κατά __ocs_fmt_3__
+    .massprop-moments-centroid = Ροπές ως προς το κέντρο βάρους  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Ροπή αντίστασης  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Εγγραφή της ανάλυσης σε αρχείο ή πίνακα; [File/Table/No] <No>:
+    .massprop-written = MASSPROP: η αναφορά γράφτηκε στο "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: η εγγραφή απέτυχε: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: δεν υπάρχει ακόμη αναφορά. Επιλέξτε πρώτα αντικείμενα.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5788,7 +5803,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Εισαγάγετε μέγεθος χαρτιού (πλάτος,ύψος ή όνομα όπως A3) ή [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Εισαγάγετε κλίμακα, όπως 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Εισαγάγετε κλίμακα, όπως 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Εισαγάγετε περιθώριο στο χαρτί <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Εισαγάγετε περιθώριο στο χαρτί, ή αριστερά,δεξιά,πάνω,κάτω <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Εισαγάγετε επικάλυψη των όψεων στο χαρτί <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Φύλλα: __ocs_fmt_0__ (__ocs_fmt_1__ οριζόντια, __ocs_fmt_2__ κάθετα). Εισαγάγετε όνομα για το σύνολο <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: τα περιθώρια και η επικάλυψη δεν αφήνουν χώρο για όψη σε αυτό το χαρτί.
@@ -10301,6 +10316,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Κενά που επισημάνθηκαν στο σχέδιο: { $count } (μεγαλύτερο { $size })
+    .zoom-gap = Εστίαση στο κενό
+    .close-gap = Κλείσιμο κενού
+    .gap-not-closed = Αυτό το κενό δεν μπορεί να κλείσει εδώ. Επεξεργαστείτε τα αντικείμενα ή αυξήστε την ανοχή κενού.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11733,7 +11752,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Επαναρίθμηση
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12201,7 +12220,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16009,3 +16028,48 @@ clip-photo =
         φωτογραφία
     .no-background = Δεν βρέθηκε λευκό ή μαύρο φόντο γύρω από τη φωτογραφία.
     .unreadable = Δεν ήταν δυνατή η ανάγνωση του αρχείου εικόνας.
+
+parts-list =
+    .group = Εξαρτήματα
+    .list = Λίστα εξαρτημάτων
+    .balloon = Αρίθμηση εξαρτημάτων
+    .item = Θέση
+    .part = Εξάρτημα
+    .quantity = Ποσότητα
+    .select-viewport = Επιλέξτε παράθυρο προβολής:
+    .in-model = __ocs_fmt_0__: μεταβείτε πρώτα στον χώρο χαρτιού μιας διάταξης.
+    .no-viewport = __ocs_fmt_0__: η διάταξη δεν έχει παράθυρο προβολής.
+    .no-part = __ocs_fmt_0__: το παράθυρο προβολής δεν δείχνει κανένα εξάρτημα. Εξάρτημα είναι ένα μπλοκ με στερεό, επιφάνεια ή πλέγμα.
+    .listed = PARTSLIST: __ocs_fmt_0__ διαφορετικά εξαρτήματα, __ocs_fmt_1__ συνολικά.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ εξαρτήματα αριθμήθηκαν, __ocs_fmt_1__ δεν φαίνονται στο παράθυρο προβολής.
+    .edit = Επεξεργασία λίστας εξαρτημάτων
+    .sort-item = Ταξινόμηση κατά θέση
+    .sort-name = Ταξινόμηση κατά όνομα
+    .detail-level = Επίπεδο λεπτομέρειας:
+    .take-apart = Ανάλυση υποσυνόλου
+    .as-one = Υποσύνολο ως ένα στοιχείο
+    .assembly = Υποσύνολο
+    .ask-level = Καθορίστε πόσα επίπεδα θα εμφανιστούν, 1 έως __ocs_fmt_0__, ή [All] <__ocs_fmt_1__>:
+    .point-or-level = Καθορίστε σημείο εισαγωγής ή [Level] (επίπεδο: __ocs_fmt_0__):
+
+sub-objects = Υποαντικείμενα (Ctrl+κλικ)
+    .heading = Υποαντικείμενα (Ctrl+κλικ)
+    .segments-and-edges = Τμήματα και ακμές
+    .faces = Έδρες
+    .closed-areas = Κλειστές περιοχές
+    .selected-parts = Επιλεγμένα μέρη
+    .corners-not-moved = Δεν ήταν δυνατή η μετακίνηση των κορυφών: απαιτείται στερεό με επίπεδες έδρες και ευθείες ακμές, και έγκυρο σχήμα μετά τη μετακίνηση.
+
+view-marks =
+    .title = Τίτλος όψης
+    .bar = Γραφική κλίμακα
+    .labels = Ετικέτες όψεων
+    .not-to-scale = Χωρίς κλίμακα
+    .left = Τίτλοι όψεων ή γραφικές κλίμακες που δεν ακολουθούν πλέον παράθυρο προβολής: __ocs_fmt_0__.
+    .enter-name = Εισαγάγετε το όνομα της όψης <__ocs_fmt_0__>:
+    .place = Καθορίστε σημείο εισαγωγής <κάτω από το παράθυρο προβολής>:
+    .view-n = Όψη __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: μια προοπτική ή κεκλιμένη όψη δεν έχει ενιαία κλίμακα, οπότε καμία γραφική κλίμακα δεν είναι σωστή για αυτήν.
+    .no-unit = SCALEBAR: το σχέδιο δεν έχει μονάδα (INSUNITS). Μία μονάδα σχεδίου διαβάζεται ως χιλιοστό ή ως ίντσα σε αγγλοσαξονικό σχέδιο.
+    .sheet-set-view = VIEWTITLE: αυτή την όψη την τοποθέτησε ένα σύνολο φύλλων, που μπορεί να της δώσει μπλοκ ετικέτας. Το όνομα που δίνετε εδώ δεν αλλάζει το σύνολο φύλλων.
+    .no-attributes = __ocs_fmt_0__: το μπλοκ __ocs_fmt_1__ δεν έχει τα χαρακτηριστικά __ocs_fmt_2__. Προσθέστε τα ή μετονομάστε το μπλοκ.

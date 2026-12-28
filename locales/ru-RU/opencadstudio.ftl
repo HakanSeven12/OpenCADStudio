@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Сбросить панели инструментов
     .options = Параметры…
     .qat-position-label = Панель быстрого доступа:
+    .qat-layer-width = Ширина списка слоёв на панели быстрого доступа:
     .menu-bar-position-label = Положение строки меню:
     .show-status-bar = Показывать строку состояния (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Подготовка листа…
 
 plugin-busy =
+    .before-save = Эти плагины ещё не закончили с последним изменением: { $plugins }. Чертёж сохранён как есть; сохраните его ещё раз, когда они закончат.
     .prompt = { $command } выполняется …
     .pill = { $command }
     .pill-tip = Выполняется команда плагина. Другие команды ждут её завершения.
@@ -1591,6 +1593,8 @@ common =
     .xref-reload-failed = XREF  Ошибка перезагрузки: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Предыдущий вид
     .zoom-no-previous-view = ZOOM: предыдущего вида нет.
+    .zoom-next = Следующий вид
+    .zoom-no-next-view = ZOOM: следующего вида нет.
     .zoom-object = Масштаб по объекту
     .transaction-rolled-back-time = Транзакция отменена: истекло отведённое время.
     .transaction-rolled-back-user = Транзакция отменена после действия пользователя.
@@ -2779,8 +2783,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Переместить вниз
+    .move-up = Переместить вверх
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3362,6 +3366,17 @@ inquiry =
     .massprop-total-area-2d = Итого (__ocs_fmt_0__) Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Итого (__ocs_fmt_0__) Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ограничивающая рамка  X=__ocs_fmt_0__ до __ocs_fmt_1__  Y=__ocs_fmt_2__ до __ocs_fmt_3__
+    .massprop-moments-2d = Моменты инерции  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Центробежный момент инерции  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Радиусы инерции  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Главные моменты относительно центра масс  I=__ocs_fmt_0__ вдоль __ocs_fmt_1__  J=__ocs_fmt_2__ вдоль __ocs_fmt_3__
+    .massprop-moments-centroid = Моменты относительно центра тяжести  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Момент сопротивления  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Записать анализ в файл или таблицу? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: отчёт записан в "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ошибка записи: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: отчёта ещё нет. Сначала выберите объекты.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5790,7 +5805,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Введите размер листа (ширина,высота или имя, например A3) или [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Введите масштаб, например 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Введите масштаб, например 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Введите поле на листе <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Введите поле на листе или левое,правое,верхнее,нижнее <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Введите перекрытие видов на листе <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Листы: __ocs_fmt_0__ (__ocs_fmt_1__ по горизонтали, __ocs_fmt_2__ по вертикали). Введите имя набора <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: поля и перекрытие не оставляют места для вида на этом листе.
@@ -10306,6 +10321,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Зазоры, отмеченные на чертеже: { $count } (наибольший { $size })
+    .zoom-gap = Показать зазор
+    .close-gap = Закрыть зазор
+    .gap-not-closed = Этот зазор нельзя закрыть здесь. Измените объекты или увеличьте допуск зазора.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11738,7 +11757,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Перенумеровать
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12206,7 +12225,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16014,3 +16033,48 @@ clip-photo =
         по снимку
     .no-background = Вокруг снимка не найден белый или чёрный фон.
     .unreadable = Не удалось прочитать файл изображения.
+
+parts-list =
+    .group = Детали
+    .list = Список деталей
+    .balloon = Нумерация деталей
+    .item = Поз.
+    .part = Деталь
+    .quantity = Количество
+    .select-viewport = Выберите видовой экран:
+    .in-model = __ocs_fmt_0__: сначала перейдите в пространство листа.
+    .no-viewport = __ocs_fmt_0__: на листе нет видового экрана.
+    .no-part = __ocs_fmt_0__: на видовом экране нет деталей. Деталь — это блок с телом, поверхностью или сетью.
+    .listed = PARTSLIST: разных деталей: __ocs_fmt_0__, всего: __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: пронумеровано деталей: __ocs_fmt_0__, не видно на видовом экране: __ocs_fmt_1__.
+    .edit = Изменить список деталей
+    .sort-item = Сортировать по позиции
+    .sort-name = Сортировать по имени
+    .detail-level = Уровень детализации:
+    .take-apart = Разобрать узел
+    .as-one = Указать узел одной позицией
+    .assembly = Узел
+    .ask-level = Укажите число уровней в списке, от 1 до __ocs_fmt_0__, или [All] <__ocs_fmt_1__>:
+    .point-or-level = Укажите точку вставки или [Level] (уровень: __ocs_fmt_0__):
+
+sub-objects = Подобъекты (Ctrl+щелчок)
+    .heading = Подобъекты (Ctrl+щелчок)
+    .segments-and-edges = Сегменты и рёбра
+    .faces = Грани
+    .closed-areas = Замкнутые области
+    .selected-parts = Выбранные части
+    .corners-not-moved = Не удалось переместить вершины: нужно тело с плоскими гранями и прямыми рёбрами и корректная форма после перемещения.
+
+view-marks =
+    .title = Заголовок вида
+    .bar = Масштабная линейка
+    .labels = Подписи видов
+    .not-to-scale = Без масштаба
+    .left = Заголовки видов или масштабные линейки, которые больше не следуют за видовым экраном: __ocs_fmt_0__.
+    .enter-name = Введите имя вида <__ocs_fmt_0__>:
+    .place = Укажите точку вставки <под видовым экраном>:
+    .view-n = Вид __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: у перспективного или наклонного вида нет единого масштаба, поэтому никакая масштабная линейка для него не верна.
+    .no-unit = SCALEBAR: у чертежа нет единицы (INSUNITS). Единица чертежа читается как миллиметр, а в британском чертеже как дюйм.
+    .sheet-set-view = VIEWTITLE: этот вид размещён подшивкой, и она может дать ему блок подписи. Введённое здесь имя не меняет подшивку.
+    .no-attributes = __ocs_fmt_0__: в блоке __ocs_fmt_1__ нет атрибутов __ocs_fmt_2__. Добавьте их или переименуйте блок.

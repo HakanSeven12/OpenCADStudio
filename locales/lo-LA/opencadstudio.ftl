@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = ຕັ້ງແຖບເຄື່ອງມືຄືນໃໝ່
     .options = ຕົວເລືອກ…
     .qat-position-label = ແຖບເຄື່ອງມືເຂົ້າເຖິງດ່ວນ:
+    .qat-layer-width = ຄວາມກວ້າງຂອງລາຍການຊັ້ນໃນແຖບເຂົ້າເຖິງດ່ວນ:
     .menu-bar-position-label = ຕຳແໜ່ງແຖບເມນູ:
     .show-status-bar = ສະແດງແຖບສະຖານະ (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = ປິດວິວພອດ
 
 plugin-busy =
+    .before-save = ປລັກອິນເຫຼົ່ານີ້ຍັງບໍ່ສຳເລັດກັບການປ່ຽນແປງຫຼ້າສຸດ: { $plugins }. ແບບແຕ້ມຖືກບັນທຶກຕາມທີ່ເປັນຢູ່; ບັນທຶກອີກຄັ້ງເມື່ອພວກມັນສຳເລັດ.
     .prompt = ກຳລັງແລ່ນ { $command } …
     .pill = { $command }
     .pill-tip = ຄຳສັ່ງປລັກອິນກຳລັງເຮັດວຽກ. ຄຳສັ່ງອື່ນລໍຖ້າຈົນກວ່າມັນຈະແລ້ວ.
@@ -1592,6 +1594,8 @@ common =
     .xref-reload-failed = XREF  ໂຫຼດໃໝ່ຫຼົ້ມເຫຼວ: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = ຊູມມຸມມອງກ່ອນໜ້າ
     .zoom-no-previous-view = ZOOM: ບໍ່ມີມຸມມອງກ່ອນໜ້າ.
+    .zoom-next = ຊູມມຸມມອງຖັດໄປ
+    .zoom-no-next-view = ZOOM: ບໍ່ມີມຸມມອງຖັດໄປ.
     .zoom-object = ຊູມວັດຖຸ
     .transaction-rolled-back-time = ຍົກເລີກທຸລະກຳແລ້ວ ເນື່ອງຈາກໝົດກຳນົດເວລາ.
     .transaction-rolled-back-user = ຍົກເລີກທຸລະກຳແລ້ວ ຫຼັງຈາກຜູ້ໃຊ້ດຳເນີນການ.
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = ກ່ອງຂອບເຂດ  X=__ocs_fmt_0__ ຫາ __ocs_fmt_1__  Y=__ocs_fmt_2__ ຫາ __ocs_fmt_3__
+    .massprop-moments-2d = ໂມເມັນຄວາມເສື່ອຍ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = ຜົນຄູນຄວາມເສື່ອຍ  XY=__ocs_fmt_0__
+    .massprop-radii-2d = ລັດສະໝີການໝູນ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = ໂມເມັນຫຼັກອ້ອມຈຸດສູນກາງມວນ  I=__ocs_fmt_0__ ຕາມທິດ __ocs_fmt_1__  J=__ocs_fmt_2__ ຕາມທິດ __ocs_fmt_3__
+    .massprop-moments-centroid = ໂມເມັນຮອບຈຸດສູນກາງ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = ໂມດູລັດໜ້າຕັດ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = ຂຽນຜົນການວິເຄາະໃສ່ໄຟລ໌ ຫຼື ຕາຕະລາງ? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: ຂຽນລາຍງານໃສ່ "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ຂຽນບໍ່ສຳເລັດ: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: ຍັງບໍ່ມີລາຍງານ. ກະລຸນາເລືອກວັດຖຸກ່ອນ.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5789,7 +5804,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  ໃສ່ຂະໜາດເຈ້ຍ (ກວ້າງ,ສູງ ຫຼື ຊື່ ເຊັ່ນ A3) ຫຼື [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  ໃສ່ມາດຕາສ່ວນ ເຊັ່ນ 1:75:
     .plan-sheets-scale-default = PLANSHEETS  ໃສ່ມາດຕາສ່ວນ ເຊັ່ນ 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  ໃສ່ຂອບເທິງເຈ້ຍ <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  ໃສ່ຂອບເທິງເຈ້ຍ ຫຼື ຊ້າຍ,ຂວາ,ເທິງ,ລຸ່ມ <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  ໃສ່ໄລຍະຊ້ອນກັນຂອງມຸມມອງເທິງເຈ້ຍ <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  ແຜ່ນ: __ocs_fmt_0__ (ລວງນອນ __ocs_fmt_1__, ລວງຕັ້ງ __ocs_fmt_2__). ໃສ່ຊື່ໃຫ້ຊຸດ <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: ຂອບ ແລະ ໄລຍະຊ້ອນກັນ ບໍ່ເຫຼືອບ່ອນໃຫ້ມຸມມອງເທິງເຈ້ຍນີ້.
@@ -10292,6 +10307,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = ຊ່ອງຫວ່າງທີ່ໝາຍໄວ້ໃນແບບແຕ້ມ: { $count } (ໃຫຍ່ສຸດ { $size })
+    .zoom-gap = ຊູມໄປຫາຊ່ອງຫວ່າງ
+    .close-gap = ປິດຊ່ອງຫວ່າງ
+    .gap-not-closed = ບໍ່ສາມາດປິດຊ່ອງຫວ່າງນີ້ຢູ່ບ່ອນນີ້ໄດ້. ແກ້ໄຂວັດຖຸ ຫຼື ເພີ່ມຄ່າຄວາມຄາດເຄື່ອນຂອງຊ່ອງຫວ່າງ.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -12192,7 +12211,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16000,3 +16019,48 @@ clip-photo =
         ຮູບຖ່າຍ
     .no-background = ບໍ່ພົບພື້ນຫຼັງສີຂາວ ຫຼື ສີດຳອ້ອມຮູບຖ່າຍ.
     .unreadable = ບໍ່ສາມາດອ່ານໄຟລ໌ຮູບພາບໄດ້.
+
+parts-list =
+    .group = Parts
+    .list = Parts List
+    .balloon = Auto Balloon
+    .item = Item
+    .part = Part
+    .quantity = Quantity
+    .select-viewport = Select a viewport:
+    .in-model = __ocs_fmt_0__: switch to the paper space of a layout first.
+    .no-viewport = __ocs_fmt_0__: the layout has no viewport.
+    .no-part = __ocs_fmt_0__: the viewport shows no part. A part is a block holding a solid, a surface or a mesh.
+    .listed = PARTSLIST: __ocs_fmt_0__ different parts, __ocs_fmt_1__ in all.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parts numbered, __ocs_fmt_1__ not visible in the viewport.
+    .edit = Edit Parts List
+    .sort-item = Sort by Item
+    .sort-name = Sort by Name
+    .detail-level = ລະດັບລາຍລະອຽດ:
+    .take-apart = ແຍກຊຸດປະກອບ
+    .as-one = ລາຍການຊຸດປະກອບເປັນໜຶ່ງ
+    .assembly = ຊຸດປະກອບ
+    .ask-level = ລະບຸຈຳນວນລະດັບ, 1 ຫາ __ocs_fmt_0__, ຫຼື [All] <__ocs_fmt_1__>:
+    .point-or-level = ລະບຸຈຸດແຊກ ຫຼື [Level] (ລະດັບ: __ocs_fmt_0__):
+
+sub-objects = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .heading = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .segments-and-edges = ທ່ອນ ແລະ ຂອບ
+    .faces = ໜ້າ
+    .closed-areas = ພື້ນທີ່ປິດ
+    .selected-parts = ສ່ວນທີ່ເລືອກ
+    .corners-not-moved = ບໍ່ສາມາດຍ້າຍຈຸດມຸມໄດ້: ຕ້ອງເປັນຮູບຕັນທີ່ມີໜ້າພຽງ ແລະ ຂອບຊື່ ແລະ ມີຮູບຮ່າງທີ່ຖືກຕ້ອງຫຼັງຈາກຍ້າຍ.
+
+view-marks =
+    .title = ຊື່ມຸມມອງ
+    .bar = ແຖບມາດຕາສ່ວນ
+    .labels = ປ້າຍມຸມມອງ
+    .not-to-scale = ບໍ່ຕາມມາດຕາສ່ວນ
+    .left = ຊື່ມຸມມອງ ຫຼື ແຖບມາດຕາສ່ວນທີ່ບໍ່ຕິດຕາມວິວພອດອີກແລ້ວ: __ocs_fmt_0__.
+    .enter-name = ປ້ອນຊື່ມຸມມອງ <__ocs_fmt_0__>:
+    .place = ກຳນົດຈຸດແຊກ <ລຸ່ມວິວພອດ>:
+    .view-n = ມຸມມອງ __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: ມຸມມອງແບບເພີສເປັກທີບ ຫຼື ມຸມມອງອຽງບໍ່ມີມາດຕາສ່ວນດຽວ, ສະນັ້ນບໍ່ມີແຖບມາດຕາສ່ວນໃດຖືກຕ້ອງ.
+    .no-unit = SCALEBAR: ແບບແຕ້ມບໍ່ມີຫົວໜ່ວຍ (INSUNITS). ໜຶ່ງຫົວໜ່ວຍແບບແຕ້ມຖືກອ່ານເປັນໜຶ່ງມິນລີແມັດ ຫຼື ໜຶ່ງນິ້ວໃນແບບແຕ້ມລະບົບອັງກິດ.
+    .sheet-set-view = VIEWTITLE: ຊຸດແຜ່ນງານໄດ້ວາງມຸມມອງນີ້ ແລະ ສາມາດໃຫ້ບລັອກປ້າຍຊື່ໄດ້. ຊື່ທີ່ປ້ອນບ່ອນນີ້ບໍ່ປ່ຽນຊຸດແຜ່ນງານ.
+    .no-attributes = __ocs_fmt_0__: ບລັອກ __ocs_fmt_1__ ບໍ່ມີຄຸນລັກສະນະ __ocs_fmt_2__. ເພີ່ມພວກມັນ ຫຼື ປ່ຽນຊື່ບລັອກ.

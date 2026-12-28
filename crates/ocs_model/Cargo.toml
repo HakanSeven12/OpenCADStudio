@@ -9,22 +9,22 @@ publish = false
 [features]
 # Set by the application's dev-dependency on this crate: the counters and
 # locks its tests read become part of the build.
-test-hooks = []
+test-hooks = ["ocs_text/test-hooks"]
 
 [lints]
 workspace = true
 
 [dependencies]
 ocs_base = { path = "../ocs_base" }
+ocs_text = { path = "../ocs_text" }
 ocs_expr = { path = "../ocs_expr" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-iced_core = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39" }
 bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 inventory = "0.3"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "fb0d3c27a4b06ef279c06899c468238c506a86bc", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "6aa07f2da408beecd65bee75b3e362c8c340727e", features = ["serde", "mline-pilot", "toolsets"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_tin = { path = "../ocs_tin" }
 ocs_corridor = { path = "../ocs_corridor" }
@@ -48,15 +48,10 @@ rustc-hash = "2"
 sha2 = "0.11"
 md-5 = "0.11"
 aes = "0.9"
-fontdb = "0.23"
-ttf-parser = "0.25"
-skrifa = "0.50"
-cosmic-text = "0.19"
-unicode-bidi = "0.3"
-lyon_tessellation = "1.0.20"
 lru = { version = "0.19", default-features = false }
 
 [dev-dependencies]
+ocs_text = { path = "../ocs_text", features = ["test-hooks"] }
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }
 rstest = "0.29"
 

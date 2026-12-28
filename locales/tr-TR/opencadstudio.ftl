@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Araç çubuklarını sıfırla
     .options = Seçenekler…
     .qat-position-label = Hızlı Erişim Araç Çubuğu:
+    .qat-layer-width = Hızlı Erişim katman listesi genişliği:
     .menu-bar-position-label = Menü çubuğunun konumu:
     .show-status-bar = Durum çubuğunu göster (STATUSBAR)
 
@@ -518,6 +519,7 @@ viewport =
     .close = Görünüm Penceresini Kapat
 
 plugin-busy =
+    .before-save = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi kaydedildi; bitirdiklerinde yeniden kaydedin.
     .prompt = { $command } çalışıyor …
     .pill = { $command }
     .pill-tip = Bir eklenti komutu çalışıyor. Diğer komutlar bitmesini bekler.
@@ -1557,6 +1559,8 @@ common =
     .xref-reload-failed = XREF  Yeniden yükleme başarısız: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Önceki görünüme yakınlaştır
     .zoom-no-previous-view = ZOOM: önceki görünüm yok.
+    .zoom-next = Sonraki görünüme yakınlaştır
+    .zoom-no-next-view = ZOOM: sonraki görünüm yok.
     .zoom-object = Nesneye yakınlaştır
     .transaction-rolled-back-time = Süre sınırı dolduğu için işlem geri alındı.
     .transaction-rolled-back-user = Kullanıcı müdahalesinden sonra işlem geri alındı.
@@ -3335,6 +3339,17 @@ inquiry =
     .massprop-total-area-2d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Sınırlayıcı kutu  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Eylemsizlik momentleri  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Atalet çarpımı  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Jirasyon yarıçapları  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Ağırlık merkezine göre asal momentler  I=__ocs_fmt_0__ doğrultu __ocs_fmt_1__  J=__ocs_fmt_2__ doğrultu __ocs_fmt_3__
+    .massprop-moments-centroid = Ağırlık merkezine göre momentler  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Kesit modülü  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analiz dosyaya veya tabloya yazılsın mı? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapor yazıldı: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: yazma başarısız: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: henüz rapor yok. Önce nesneleri seçin.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5744,7 +5759,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Kâğıt boyutunu girin (genişlik,yükseklik veya A3 gibi bir ad) veya [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Ölçeği girin, örneğin 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Ölçeği girin, örneğin 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Kâğıttaki kenar boşluğunu girin <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Kâğıttaki kenar boşluğunu veya sol,sağ,üst,alt değerlerini girin <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Görünümlerin kâğıttaki örtüşmesini girin <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Paftalar: __ocs_fmt_0__ (yatayda __ocs_fmt_1__, düşeyde __ocs_fmt_2__). Takım için bir ad girin <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: kenar boşlukları ve örtüşme bu kâğıtta görünüme yer bırakmıyor.
@@ -10213,6 +10228,10 @@ hatch-warning =
     .title = Tarama Sınırı
     .heading = Kapalı bir sınır belirlenemedi.
     .body = Sınır nesneleri arasında boşluklar olabilir ya da sınır nesneleri görüntü alanının dışında olabilir.
+    .gaps-marked = Çizimde işaretlenen boşluklar: { $count } (en büyüğü { $size })
+    .zoom-gap = Boşluğa yakınlaştır
+    .close-gap = Boşluğu kapat
+    .gap-not-closed = Bu boşluk burada kapatılamaz. Nesneleri düzenleyin veya boşluk toleransını artırın.
     .show-details = Ayrıntıları göster
     .hide-details = Ayrıntıları gizle
     .detail-gap = Boşluk toleransı: { $gap }
@@ -12113,7 +12132,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15921,3 +15940,48 @@ clip-photo =
         göre kırp
     .no-background = Fotoğrafın çevresinde beyaz veya siyah arka plan bulunamadı.
     .unreadable = Görüntü dosyası okunamadı.
+
+parts-list =
+    .group = Parçalar
+    .list = Parça listesi
+    .balloon = Parçaları numarala
+    .item = Sıra
+    .part = Parça
+    .quantity = Miktar
+    .select-viewport = Bir görünüm penceresi seçin:
+    .in-model = __ocs_fmt_0__: önce bir yerleşimin kağıt uzayına geçin.
+    .no-viewport = __ocs_fmt_0__: yerleşimde görünüm penceresi yok.
+    .no-part = __ocs_fmt_0__: görünüm penceresi hiçbir parça göstermiyor. Parça; katı, yüzey veya ağ içeren bir bloktur.
+    .listed = PARTSLIST: __ocs_fmt_0__ farklı parça, toplam __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parça numaralandı, __ocs_fmt_1__ parça görünüm penceresinde görünmüyor.
+    .edit = Parça listesini düzenle
+    .sort-item = Sıraya göre sırala
+    .sort-name = Ada göre sırala
+    .detail-level = Ayrıntı düzeyi:
+    .take-apart = Montajı parçalarına ayır
+    .as-one = Montajı tek kalem listele
+    .assembly = Montaj
+    .ask-level = Listelenecek düzey sayısını belirtin, 1 ile __ocs_fmt_0__ arası, veya [All] <__ocs_fmt_1__>:
+    .point-or-level = Ekleme noktasını belirtin veya [Level] (düzey: __ocs_fmt_0__):
+
+sub-objects = Alt nesneler (Ctrl+tıklama)
+    .heading = Alt nesneler (Ctrl+tıklama)
+    .segments-and-edges = Parçalar ve kenarlar
+    .faces = Yüzler
+    .closed-areas = Kapalı alanlar
+    .selected-parts = Seçili kısımlar
+    .corners-not-moved = Köşeler taşınamadı: bunun için yüzleri düz, kenarları doğru olan bir katı ve taşımadan sonra geçerli bir şekil gerekir.
+
+view-marks =
+    .title = Görünüm başlığı
+    .bar = Ölçek çubuğu
+    .labels = Görünüm etiketleri
+    .not-to-scale = Ölçeksiz
+    .left = Artık bir görünüm penceresini izlemeyen görünüm başlıkları veya ölçek çubukları: __ocs_fmt_0__.
+    .enter-name = Görünüm adını girin <__ocs_fmt_0__>:
+    .place = Ekleme noktasını belirtin <görünüm penceresinin altı>:
+    .view-n = Görünüm __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektif veya eğik bir görünümün tek bir ölçeği yoktur, bu yüzden hiçbir ölçek çubuğu onun için doğru değildir.
+    .no-unit = SCALEBAR: çizimin birimi yok (INSUNITS). Bir çizim birimi milimetre, İngiliz birimli bir çizimde inç olarak okunur.
+    .sheet-set-view = VIEWTITLE: bu görünümü bir sayfa kümesi yerleştirdi ve ona bir etiket bloğu verebilir. Buraya girilen ad sayfa kümesini değiştirmez.
+    .no-attributes = __ocs_fmt_0__: __ocs_fmt_1__ bloğunda __ocs_fmt_2__ öznitelikleri yok. Bunları ekleyin veya bloğu yeniden adlandırın.

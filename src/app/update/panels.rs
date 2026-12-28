@@ -668,6 +668,11 @@ impl OpenCADStudio {
                 self.selection_ui.selection_filter_popup_open = false;
                 Task::none()
             }
+            StatusBarMsg::ToggleSubObjectPicks(bit) => {
+                self.prefs.selection_modes ^= bit;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             StatusBarMsg::ToggleSelectionFilterType(name) => {
                 let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
                 if !f.remove(&name) {
@@ -967,6 +972,22 @@ impl OpenCADStudio {
                 self.light_history_object(None);
                 self.command_line.clear_history();
                 self.command_line_ui.history_content = iced::widget::text_editor::Content::new();
+                Task::none()
+            }
+            CommandHistoryMsg::Recent(run, action) => {
+                use iced::widget::text_editor::{Action, Edit};
+                match action {
+                    // Words of an input method are for the command line.
+                    Action::Edit(Edit::Paste(text)) => {
+                        return self.on_command_append_char(text.to_string());
+                    }
+                    Action::Edit(_) | Action::Scroll { .. } => {}
+                    action => {
+                        if let Some(content) = self.command_line_ui.recent_contents.get_mut(run) {
+                            content.perform(action);
+                        }
+                    }
+                }
                 Task::none()
             }
             CommandHistoryMsg::Edit(action) => {
@@ -1732,6 +1753,31 @@ impl OpenCADStudio {
             RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
             RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            RibbonMsg::PropertyStyleChanged { key, name } => {
+                self.ribbon.close_dropdown();
+                if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+                    self.refresh_properties();
+                }
+                self.sync_ribbon_property_styles();
+                if !self.ribbon.property_selection_active {
+                    return self.on_ribbon_style_changed(key, name);
+                }
+                if !self
+                    .ribbon
+                    .property_style_selection
+                    .as_ref()
+                    .is_some_and(|(selected, _)| *selected == key)
+                {
+                    return Task::none();
+                }
+                let field = match key {
+                    crate::modules::StyleKey::TextStyle => "style",
+                    crate::modules::StyleKey::DimStyle => "style_name",
+                    crate::modules::StyleKey::MLeaderStyle => "mleader_style",
+                    crate::modules::StyleKey::TableStyle => return Task::none(),
+                };
+                self.on_prop_geom_choice_changed(field, name)
+            }
             RibbonMsg::CustomizeOpen => {
                 // Already open (from Options, ALIASEDIT, the ribbon): it
                 // comes forward as it was left.

@@ -645,11 +645,32 @@ pub struct HatchCommand {
     plane: WorkingPlane,
     /// HPGAPTOL: gaps up to this size count as closed for a picked point.
     gap_tolerance: f64,
+    /// The gaps that kept the last pick or selection from a closed boundary,
+    /// in the working plane.
+    gaps: Vec<Line>,
+    /// The gap that Zoom to gap showed last.
+    gap_shown: Option<usize>,
+    /// The last picked point, to search again once a gap is repaired.
+    searched: Option<[f64; 2]>,
+    /// The gaps that Close gap repaired, the last one last.
+    repairs: Vec<GapRepair>,
     /// Properties, User defined: the spacing typed before the crossing.
     user_spacing: f64,
     /// The Hatch panel's Inherit Properties: the next pick is a hatch whose
     /// settings the panel takes (#4982).
     inherit_pick: bool,
+}
+
+/// Nearer than this to an object is on it: the ends of a gap are computed.
+const ON_OBJECT: f64 = 1.0e-6;
+
+/// A gap that Close gap repaired, and what was picked before it: Undo takes
+/// the repair back once nothing newer is left.
+struct GapRepair {
+    gap: Line,
+    changed: Vec<Handle>,
+    regions: usize,
+    selected: Vec<Handle>,
 }
 
 impl HatchCommand {
@@ -713,6 +734,10 @@ impl HatchCommand {
             inherited,
             plane,
             gap_tolerance: 0.0,
+            gaps: Vec::new(),
+            gap_shown: None,
+            searched: None,
+            repairs: Vec::new(),
             inherit_pick: false,
         };
         command.set_object_selection(selected_objects);
@@ -801,8 +826,78 @@ impl HatchCommand {
             .map(|ring| vec![ring])
             .collect();
         let missed = !handles.is_empty() && self.object_regions.is_empty();
+        self.set_gaps(if missed {
+            crate::scene::boundary_gaps_among(&self.boundary_sources, &handles)
+        } else {
+            Vec::new()
+        });
         self.selected_objects = handles;
         missed
+    }
+
+    fn set_gaps(&mut self, gaps: Vec<Line>) {
+        self.gaps = gaps;
+        self.gap_shown = None;
+    }
+
+    /// Zoom to gap: the view goes to the next marked gap, and after the last
+    /// one to the first.
+    fn show_next_gap(&mut self) -> CmdResult {
+        let next = self.gap_shown.map_or(0, |shown| shown + 1) % self.gaps.len();
+        self.gap_shown = Some(next);
+        self.show_gap()
+    }
+
+    fn show_gap(&self) -> CmdResult {
+        let gap = self.gaps[self.gap_shown.unwrap_or(0)];
+        // Enough room around the gap to see the two objects leave it.
+        self.show(&[gap.start, gap.end], 5.0)
+    }
+
+    /// Show the box of `points`, with `margin` times its diagonal around it.
+    fn show(&self, points: &[[f64; 2]], margin: f64) -> CmdResult {
+        let world = |&[x, y]: &[f64; 2]| self.plane.to_world(DVec3::new(x, y, 0.0));
+        let min = points.iter().map(world).reduce(DVec3::min);
+        let max = points.iter().map(world).reduce(DVec3::max);
+        let (Some(min), Some(max)) = (min, max) else {
+            return CmdResult::NeedPoint;
+        };
+        let margin = DVec3::splat(min.distance(max) * margin);
+        CmdResult::Request(HostRequest::Show {
+            p1: min - margin,
+            p2: max + margin,
+        })
+    }
+
+    /// Adds the area around `xy`, or finds the gaps that keep it open.
+    fn pick_area(&mut self, xy: [f64; 2]) -> bool {
+        let faces =
+            crate::scene::boundary_faces_around(&self.boundary_sources, xy, self.gap_tolerance);
+        let rings = picked_hatch_rings(&faces, xy);
+        let gaps = match &rings {
+            Some(_) => Vec::new(),
+            None => {
+                crate::scene::boundary_gaps_around(&self.boundary_sources, xy, self.gap_tolerance)
+            }
+        };
+        self.set_gaps(gaps);
+        let found = rings.is_some();
+        if let Some(rings) = rings {
+            self.add_point_region(rings);
+        }
+        found
+    }
+
+    /// The objects of the repair that Undo takes back now; `None` when an area
+    /// or a selection is newer than the last repair.
+    fn repair_to_undo(&self) -> Option<Vec<Handle>> {
+        self.repairs
+            .last()
+            .filter(|repair| {
+                self.point_regions.len() <= repair.regions
+                    && self.selected_objects == repair.selected
+            })
+            .map(|repair| repair.changed.clone())
     }
 
     fn add_point_region(&mut self, rings: Vec<Vec<[f64; 2]>>) {
@@ -814,6 +909,26 @@ impl HatchCommand {
         if !duplicate {
             self.point_regions.push(rings);
         }
+    }
+
+    /// The object with a segment at `p`: one that ends there before one that
+    /// passes through.
+    fn object_at(&self, p: [f64; 2]) -> Option<Handle> {
+        let p = glam::DVec2::from(p);
+        let mut passes = None;
+        for (&handle, source) in &self.boundary_sources {
+            for line in &source.segments {
+                let (a, b) = (glam::DVec2::from(line.start), glam::DVec2::from(line.end));
+                if p.distance(a).min(p.distance(b)) <= ON_OBJECT {
+                    return Some(handle);
+                }
+                let along = (p - a).dot(b - a) / (b - a).length_squared().max(1e-300);
+                if p.distance(a + (b - a) * along.clamp(0.0, 1.0)) <= ON_OBJECT {
+                    passes = Some(handle);
+                }
+            }
+        }
+        passes
     }
 
     fn region_count(&self) -> usize {
@@ -865,6 +980,8 @@ impl HatchCommand {
     /// Switch to a boundary method typed at a prompt.
     fn choose(&mut self, mode: HatchMode) -> CmdResult {
         self.mode = mode;
+        self.set_gaps(Vec::new());
+        self.searched = None;
         self.prefs.method = method_code(mode);
         self.prefs_changed = true;
         self.step = HatchStep::Main;
@@ -1109,7 +1226,12 @@ impl HatchCommand {
             self.retain_boundaries = settings.keep_boundaries;
             self.separate_hatches &= !settings.keep_boundaries;
         }
-        self.gap_tolerance = settings.gap_tolerance.clamp(0.0, MAX_GAP_TOLERANCE);
+        let gap_tolerance = settings.gap_tolerance.clamp(0.0, MAX_GAP_TOLERANCE);
+        if gap_tolerance != self.gap_tolerance {
+            // It can close some of the marked gaps: the next pick tells.
+            self.gap_tolerance = gap_tolerance;
+            self.set_gaps(Vec::new());
+        }
         self.color = settings.color;
         self.background = settings.background;
         self.layer = settings.layer;
@@ -1743,6 +1865,21 @@ impl CadCommand for HatchCommand {
                 options.push(CmdOption::enter(t!("Accept").as_ref()));
             }
         };
+        let zoom_to_gap = |options: &mut Vec<CmdOption>| {
+            if !self.gaps.is_empty() {
+                options.push(CmdOption::new(
+                    &crate::tr!("hatch-warning", "zoom-gap"),
+                    "Z",
+                ));
+            }
+            // Only for a gap on screen, so that nothing changes out of sight.
+            if self.gap_shown.is_some() {
+                options.push(CmdOption::new(
+                    &crate::tr!("hatch-warning", "close-gap"),
+                    "CL",
+                ));
+            }
+        };
         match self.step {
             HatchStep::DrawMode => vec![CmdOption::new("Area", "A"), CmdOption::new("Path", "P")],
             HatchStep::PropPattern => vec![
@@ -1767,6 +1904,7 @@ impl CadCommand for HatchCommand {
                     }
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
+                    zoom_to_gap(&mut options);
                     accept(&mut options);
                     options
                 }
@@ -1780,6 +1918,7 @@ impl CadCommand for HatchCommand {
                     }
                     options.push(CmdOption::new("Undo", "U"));
                     options.push(CmdOption::new("seTtings", "T"));
+                    zoom_to_gap(&mut options);
                     accept(&mut options);
                     options
                 }
@@ -1874,42 +2013,29 @@ impl CadCommand for HatchCommand {
         match self.mode {
             HatchMode::PickInside => {
                 let xy = [pt.x, pt.y];
-                let faces = crate::scene::boundary_faces_around(
-                    &self.boundary_sources,
-                    xy,
-                    self.gap_tolerance,
-                );
-                match picked_hatch_rings(&faces, xy) {
-                    Some(rings) => {
-                        self.add_point_region(rings);
-                        let islands = crate::tr!("hatch-cmd", "analyzing-islands");
-                        let report = if std::mem::replace(&mut self.analyzed, true) {
-                            islands
-                        } else {
-                            [
-                                crate::tr!("hatch-cmd", "selecting"),
-                                crate::tr!("hatch-cmd", "selecting-visible"),
-                                crate::tr!("hatch-cmd", "analyzing-data"),
-                                islands,
-                            ]
-                            .join("\n")
-                        };
-                        CmdResult::ReportMeasurement(report)
-                    }
-                    // The search still reports its first steps, without islands.
-                    None => CmdResult::Request(HostRequest::HatchBoundaryMissed(if self.analyzed {
-                        String::new()
+                self.searched = Some(xy);
+                let first = !self.analyzed;
+                let steps = [
+                    crate::tr!("hatch-cmd", "selecting"),
+                    crate::tr!("hatch-cmd", "selecting-visible"),
+                    crate::tr!("hatch-cmd", "analyzing-data"),
+                ]
+                .join("\n");
+                if self.pick_area(xy) {
+                    self.analyzed = true;
+                    let islands = crate::tr!("hatch-cmd", "analyzing-islands");
+                    CmdResult::ReportMeasurement(if first {
+                        format!("{steps}\n{islands}")
                     } else {
-                        [
-                            crate::tr!("hatch-cmd", "selecting"),
-                            crate::tr!("hatch-cmd", "selecting-visible"),
-                            crate::tr!("hatch-cmd", "analyzing-data"),
-                        ]
-                        .join(
-                            "
-",
-                        )
-                    })),
+                        islands
+                    })
+                } else {
+                    // The search still reports its first steps, without islands.
+                    CmdResult::Request(HostRequest::HatchBoundaryMissed(if first {
+                        steps
+                    } else {
+                        String::new()
+                    }))
                 }
             }
             HatchMode::SelectObjects => CmdResult::NeedPoint,
@@ -2059,8 +2185,12 @@ impl CadCommand for HatchCommand {
         }
         match self.mode {
             HatchMode::Manual if !self.manual_pts.is_empty() => Some(self.undo_drawn_point()),
-            HatchMode::PickInside if self.point_regions.pop().is_some() => {
-                Some(CmdResult::NeedPoint)
+            HatchMode::PickInside | HatchMode::SelectObjects => {
+                if let Some(changed) = self.repair_to_undo() {
+                    return Some(CmdResult::Request(HostRequest::HatchReopenGap(changed)));
+                }
+                (self.mode == HatchMode::PickInside && self.point_regions.pop().is_some())
+                    .then_some(CmdResult::NeedPoint)
             }
             _ => None,
         }
@@ -2291,9 +2421,12 @@ impl CadCommand for HatchCommand {
                         Some(CmdResult::NeedPoint)
                     }
                     "T" | "SETTINGS" => Some(CmdResult::Request(HostRequest::ShowHatchPanel)),
-                    "U" | "UNDO" if picking => {
-                        self.point_regions.pop();
-                        Some(CmdResult::NeedPoint)
+                    "Z" | "ZOOM" if !self.gaps.is_empty() => Some(self.show_next_gap()),
+                    "CL" | "CLOSE" if self.gap_shown.is_some() => {
+                        Some(CmdResult::Request(HostRequest::HatchCloseGap))
+                    }
+                    "U" | "UNDO" if picking || self.repair_to_undo().is_some() => {
+                        Some(self.on_undo_step().unwrap_or(CmdResult::NeedPoint))
                     }
                     // Select mode's Undo takes back the last selection step.
                     _ => None,
@@ -2461,6 +2594,81 @@ impl crate::command::HatchPanel for HatchCommand {
 
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
+    }
+    fn hatch_gaps(&self) -> Vec<[DVec3; 2]> {
+        let world = |[x, y]: [f64; 2]| self.plane.to_world(DVec3::new(x, y, 0.0));
+        self.gaps
+            .iter()
+            .map(|gap| [world(gap.start), world(gap.end)])
+            .collect()
+    }
+    fn hatch_gap_shown(&self) -> Option<usize> {
+        self.gap_shown
+    }
+    fn hatch_gap_to_close(&self) -> Option<crate::command::HatchGap> {
+        let gap = self.gaps.get(self.gap_shown?)?;
+        let object = self.object_at(gap.start)?;
+        let other = self.object_at(gap.end)?;
+        let world = |[x, y]: [f64; 2]| self.plane.to_world(DVec3::new(x, y, 0.0));
+        Some(crate::command::HatchGap {
+            object,
+            from: world(gap.start),
+            other,
+            to: world(gap.end),
+        })
+    }
+    fn hatch_source_plane(&self) -> Option<WorkingPlane> {
+        Some(self.plane)
+    }
+    fn hatch_gap_repaired(
+        &mut self,
+        handles: Vec<Handle>,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        closed: bool,
+    ) -> CmdResult {
+        for handle in &handles {
+            self.boundary_sources.remove(handle);
+        }
+        self.boundary_sources.extend(sources);
+        let shown = self.gap_shown.unwrap_or(0);
+        let reopened = if closed {
+            if let Some(&gap) = self.gaps.get(shown) {
+                self.repairs.push(GapRepair {
+                    gap,
+                    changed: handles,
+                    regions: self.point_regions.len(),
+                    selected: self.selected_objects.clone(),
+                });
+            }
+            None
+        } else {
+            self.repairs.pop().map(|repair| repair.gap)
+        };
+        let found = if self.mode == HatchMode::SelectObjects {
+            let selected = std::mem::take(&mut self.selected_objects);
+            !self.set_object_selection(selected)
+        } else {
+            self.searched.is_some_and(|xy| self.pick_area(xy))
+        };
+        if !self.gaps.is_empty() {
+            // The repaired gap left the list, so the next one has its place.
+            let at = reopened.and_then(|gap| self.gaps.iter().position(|g| *g == gap));
+            self.gap_shown = Some(at.unwrap_or(shown % self.gaps.len()));
+            return self.show_gap();
+        }
+        if !closed {
+            return CmdResult::NeedPoint;
+        }
+        if !found {
+            return CmdResult::Request(HostRequest::HatchBoundaryMissed(String::new()));
+        }
+        let regions = if self.mode == HatchMode::SelectObjects {
+            &self.object_regions[..]
+        } else {
+            &self.point_regions[self.point_regions.len().saturating_sub(1)..]
+        };
+        let area: Vec<[f64; 2]> = regions.iter().flatten().flatten().copied().collect();
+        self.show(&area, 0.1)
     }
     fn hatch_prefs(&self) -> Option<HatchPrefs> {
         self.prefs_changed.then_some(self.prefs)

@@ -298,7 +298,33 @@ impl OpenCADStudio {
         }
     }
 
+    /// How many lines the command line shows above its input over the band
+    /// `band` of a pallet docked below; `None` for as many as it is set to.
+    pub(in crate::app) fn recent_line_limit(&self, band: f32) -> Option<usize> {
+        // Lines the user keeps for good all stay over a docked pallet too.
+        (band > 0.0 && !self.command_line.keeps_lines()).then_some(1)
+    }
+
+    /// Gives the texts above the input to the buffers they are selected in. One
+    /// that did not change keeps its selection.
+    fn sync_recent_lines(&mut self) {
+        let docked = self.tabs[self.active_tab].dock_inset.is_some_and(|d| d.2 > 0.0);
+        let band = if docked { self.command_line_band() } else { 0.0 };
+        let texts = self.command_line.recent_texts(self.recent_line_limit(band));
+        let contents = &mut self.command_line_ui.recent_contents;
+        contents.truncate(texts.len());
+        for (k, text) in texts.iter().enumerate() {
+            let fresh = || iced::widget::text_editor::Content::with_text(text);
+            match contents.get_mut(k) {
+                Some(content) if content.text() == *text => {}
+                Some(content) => *content = fresh(),
+                None => contents.push(fresh()),
+            }
+        }
+    }
+
     fn sync_open_command_history(&mut self) {
+        self.sync_recent_lines();
         if !self.command_line.history_open && !self.panels_shown.show_command_history {
             return;
         }
@@ -536,6 +562,7 @@ impl OpenCADStudio {
             Some(Purge) => self.dialogs.purge_dialog = None,
             Some(DrawingProperties) => self.dialogs.drawing_properties = None,
             Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(PartsList) => self.dialogs.parts_list = None,
             Some(PlanSheets) => self.dialogs.plan_sheets = None,
             Some(ReviewNote) => self.dialogs.review_note = None,
             Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
@@ -1058,6 +1085,9 @@ impl OpenCADStudio {
             let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
                 self.command_line.push_output(&notice);
+            }
+            for notice in std::mem::take(&mut tab.scene.view_marks.notices) {
+                self.command_line.push_info(&notice);
             }
             tab.scene.watch_civil_followers();
             for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
@@ -2087,12 +2117,17 @@ impl OpenCADStudio {
         name: Option<String>,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let handles = self.property_target_handles(i);
+        let mut handles = self.property_target_handles(i);
         if handles.is_empty() {
             let task = self.on_ribbon_color_changed(color);
             self.ribbon.active_color_book = name.map(|name| (color, name));
             self.refresh_properties();
             return task;
+        }
+        self.color_picked_parts(i, &mut handles, color);
+        if handles.is_empty() {
+            self.tabs[i].properties.color_picker_open = false;
+            return Task::none();
         }
         self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
@@ -2160,12 +2195,10 @@ impl OpenCADStudio {
                     dl.book_name = book_name.map(str::to_string);
                 }
             }
-            for pl in self.tabs[i].layers.layers.iter_mut() {
-                if names.contains(&pl.name) {
-                    pl.color = color;
-                    pl.color_name = color_name.map(str::to_string);
-                    pl.book_name = book_name.map(str::to_string);
-                }
+            for row in self.tabs[i].layers.rows_named_mut(names) {
+                row.color = color;
+                row.color_name = color_name.map(str::to_string);
+                row.book_name = book_name.map(str::to_string);
             }
             self.tabs[i].dirty = true;
             self.commit_layer_undo(i, undo);

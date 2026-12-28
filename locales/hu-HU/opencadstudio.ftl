@@ -303,6 +303,7 @@ interface-settings =
     .reset-toolbars = Eszköztárak visszaállítása
     .options = Beállítások…
     .qat-position-label = Gyorselérési eszköztár:
+    .qat-layer-width = A gyorselérési fólialista szélessége:
     .menu-bar-position-label = Menüsor helye:
     .show-status-bar = Állapotsor megjelenítése (STATUSBAR)
 
@@ -514,6 +515,7 @@ viewport =
     .preparing-layout = Elrendezés előkészítése…
 
 plugin-busy =
+    .before-save = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában mentődik; mentse újra, ha elkészültek.
     .prompt = { $command } fut …
     .pill = { $command }
     .pill-tip = Egy bővítményparancs fut. A többi parancs vár, amíg befejeződik.
@@ -1584,6 +1586,8 @@ common =
     .xref-reload-failed = XREF  Újratöltés sikertelen: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Előző nézet
     .zoom-no-previous-view = ZOOM: nincs előző nézet.
+    .zoom-next = Következő nézet
+    .zoom-no-next-view = ZOOM: nincs következő nézet.
     .zoom-object = Nagyítás objektumra
     .transaction-rolled-back-time = A tranzakció az időkorlát lejárta után visszavonva.
     .transaction-rolled-back-user = A tranzakció felhasználói művelet után visszavonva.
@@ -3351,6 +3355,17 @@ inquiry =
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Befoglaló téglalap  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Tehetetlenségi nyomatékok  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviációs nyomaték  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Tehetetlenségi sugarak  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Fő tehetetlenségi nyomatékok a súlypontra  I=__ocs_fmt_0__ irány __ocs_fmt_1__  J=__ocs_fmt_2__ irány __ocs_fmt_3__
+    .massprop-moments-centroid = Nyomatékok a súlypontra  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Keresztmetszeti tényező  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Az elemzés írása fájlba vagy táblázatba? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: jelentés mentve ide: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: az írás sikertelen: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: még nincs jelentés. Először jelöljön ki objektumokat.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5779,7 +5794,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Adja meg a papírméretet (szélesség,magasság vagy név, pl. A3) vagy [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Adja meg a léptéket, pl. 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Adja meg a léptéket, pl. 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Adja meg a margót a papíron <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Adja meg a margót a papíron, vagy bal,jobb,felső,alsó <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Adja meg a nézetek átfedését a papíron <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Lapok: __ocs_fmt_0__ (__ocs_fmt_1__ vízszintesen, __ocs_fmt_2__ függőlegesen). Adja meg a készlet nevét <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: a margók és az átfedés nem hagynak helyet nézetnek ezen a papíron.
@@ -10279,6 +10294,10 @@ hatch-warning =
     .title = Sraffozási határ
     .heading = Nem határozható meg zárt határ.
     .body = Hézagok lehetnek a határoló objektumok között, vagy a határoló objektumok a megjelenítési területen kívül lehetnek.
+    .gaps-marked = A rajzon megjelölt rések: { $count } (legnagyobb { $size })
+    .zoom-gap = Nagyítás a résre
+    .close-gap = Rés bezárása
+    .gap-not-closed = Ez a rés itt nem zárható be. Szerkessze az objektumokat, vagy növelje a réstűrést.
     .show-details = Részletek megjelenítése
     .hide-details = Részletek elrejtése
     .detail-gap = Réstűrés: { $gap }
@@ -11711,7 +11730,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Újraszámozás
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12179,7 +12198,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15987,3 +16006,48 @@ clip-photo =
         a fotóra
     .no-background = Nem található fehér vagy fekete háttér a fotó körül.
     .unreadable = A képfájl nem olvasható.
+
+parts-list =
+    .group = Alkatrészek
+    .list = Alkatrészlista
+    .balloon = Alkatrészek számozása
+    .item = Tétel
+    .part = Alkatrész
+    .quantity = Mennyiség
+    .select-viewport = Válasszon nézetablakot:
+    .in-model = __ocs_fmt_0__: előbb váltson egy elrendezés papírterére.
+    .no-viewport = __ocs_fmt_0__: az elrendezésnek nincs nézetablaka.
+    .no-part = __ocs_fmt_0__: a nézetablakban nincs alkatrész. Az alkatrész olyan blokk, amely testet, felületet vagy hálót tartalmaz.
+    .listed = PARTSLIST: __ocs_fmt_0__ különböző alkatrész, összesen __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ alkatrész számozva, __ocs_fmt_1__ nem látszik a nézetablakban.
+    .edit = Alkatrészlista szerkesztése
+    .sort-item = Rendezés tétel szerint
+    .sort-name = Rendezés név szerint
+    .detail-level = Részletezési szint:
+    .take-apart = Összeállítás felbontása
+    .as-one = Összeállítás egy tételként
+    .assembly = Összeállítás
+    .ask-level = Adja meg a listázandó szintek számát, 1 és __ocs_fmt_0__ között, vagy [All] <__ocs_fmt_1__>:
+    .point-or-level = Adja meg a beszúrási pontot vagy [Level] (szint: __ocs_fmt_0__):
+
+sub-objects = Alobjektumok (Ctrl+kattintás)
+    .heading = Alobjektumok (Ctrl+kattintás)
+    .segments-and-edges = Szakaszok és élek
+    .faces = Lapok
+    .closed-areas = Zárt területek
+    .selected-parts = Kijelölt részek
+    .corners-not-moved = A csúcsok nem mozgathatók: ehhez sík lapokból és egyenes élekből álló test, és a mozgatás után is érvényes alak kell.
+
+view-marks =
+    .title = Nézetcím
+    .bar = Lépték
+    .labels = Nézetfeliratok
+    .not-to-scale = Nem méretarányos
+    .left = Nézetcímek vagy léptékek, amelyek már nem követnek nézetablakot: __ocs_fmt_0__.
+    .enter-name = Adja meg a nézet nevét <__ocs_fmt_0__>:
+    .place = Adja meg a beszúrási pontot <a nézetablak alatt>:
+    .view-n = __ocs_fmt_0__. nézet
+    .no-single-scale = SCALEBAR: a perspektivikus vagy döntött nézetnek nincs egységes méretaránya, ezért egyetlen lépték sem helyes hozzá.
+    .no-unit = SCALEBAR: a rajznak nincs mértékegysége (INSUNITS). Egy rajzi egység egy milliméternek, angolszász rajzban egy hüvelyknek számít.
+    .sheet-set-view = VIEWTITLE: ezt a nézetet egy tervlapkészlet helyezte el, és címkeblokkot adhat hozzá. Az itt megadott név nem módosítja a tervlapkészletet.
+    .no-attributes = __ocs_fmt_0__: a(z) __ocs_fmt_1__ blokkból hiányoznak a következő attribútumok: __ocs_fmt_2__. Adja hozzá őket, vagy nevezze át a blokkot.

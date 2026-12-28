@@ -140,6 +140,10 @@ pub(crate) mod plugin_run;
 mod plugin_work;
 pub(crate) mod helpers;
 mod history;
+#[cfg(test)]
+mod label_place_tests;
+#[cfg(test)]
+mod dimension_text_place_tests;
 mod layer_filter_store;
 mod layer_filters;
 #[doc(hidden)]
@@ -166,6 +170,7 @@ mod civil_query;
 mod objects_query;
 mod meshing;
 mod surfacing;
+mod system_clipboard;
 mod setting_value;
 mod sysvars;
 pub(crate) mod xref_pick;
@@ -472,6 +477,9 @@ struct CycleVertex {
     grip_id: usize,
     /// Where it is on screen (canvas pixels) while the view stays.
     screen: Point,
+    /// Not a grip but a part a Ctrl+click picks (`grip_id` its key), at this
+    /// point of the drawing.
+    part: Option<glam::DVec3>,
 }
 
 struct SelectionCycle {
@@ -1287,6 +1295,7 @@ pub(crate) struct DialogStates {
     design_center: Option<crate::ui::window::design_center::State>,
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
+    parts_list: Option<commands::PartsListDialog>,
     plan_sheets: Option<commands::PlanSheetsDialog>,
     review_note: Option<crate::ui::window::review_note::State>,
     /// The View Templates window and the drawing state it was read from.
@@ -1612,6 +1621,8 @@ pub(crate) struct ScriptRunner {
     /// The next Escape is the runner's own, which ends TEXT after its row:
     /// the rows that follow stay.
     pub(super) escape_keeps_rows: bool,
+    /// Rows are being written into the text editor a row opened.
+    pub(super) note_rows: bool,
 }
 
 
@@ -1688,6 +1699,8 @@ pub(crate) struct ClipboardState {
     /// there that differs was copied in another program since, so Ctrl+V
     /// pastes that text rather than the drawing's own copy (#4687).
     system_clipboard_hash: Option<u64>,
+    /// What the system clipboard was like right after that copy.
+    own_copy: system_clipboard::OwnCopy,
     /// Table cells copied since: the clipboard then holds their text.
     table_cells: Option<table_cells_clipboard::CopiedTableCells>,
 }
@@ -1743,6 +1756,9 @@ pub(crate) struct PluginUi {
     /// boundaries as well as after plugin-initiated writes.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_document: Option<(u64, u64)>,
+    /// A save is waiting for plugins.
+    #[cfg(not(target_arch = "wasm32"))]
+    settling_before_save: bool,
     /// The tab the plugins were last told is in front (`HostNotification::TabActivated`,
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1871,6 +1887,9 @@ pub(crate) struct StatusUi {
     /// The vertices in reach of the cursor, which the cycle goes on to after
     /// the objects.
     cycle_vertices: Vec<CycleVertex>,
+    /// The parts of the objects under a held Ctrl, which Tab steps through
+    /// instead of the objects.
+    cycle_parts: Vec<CycleVertex>,
     /// The camera generation and geometry epoch those vertices belong to.
     cycle_vertices_at: (u64, u64),
     /// Which status-bar pills the user has chosen to show (persisted).
@@ -1994,6 +2013,8 @@ pub(crate) struct CommandLineUi {
     /// the log can be drag-selected across lines and copied (issue #232).
     /// Rebuilt from the history each time the dropdown is opened.
     history_content: iced::widget::text_editor::Content,
+    /// The texts shown above the input, so that they can be selected.
+    recent_contents: Vec<iced::widget::text_editor::Content>,
     /// The object of a LIST result lit in the drawing from the history.
     lit_history_object: Option<document::Handle>,
 }
@@ -2095,6 +2116,8 @@ pub(crate) struct PendingWork {
     /// `MIRRTEXT`) — the next command-line entry is its new value, empty keeps
     /// the current one.
     pending_setvar: Option<String>,
+    /// The last MASSPROP report, until its question is answered.
+    massprop_report: commands::massprop::MassPropReport,
     /// Grip-declaration re-arms queued by strike tear-downs: the reap tick
     /// re-dispatches `SelectionChanged` (dedup cleared) once the plugin is
     /// visible again, so its declared grips come back without human
@@ -3371,6 +3394,7 @@ impl OpenCADStudio {
                 design_center: None,
                 drawing_properties: None,
                 geographic_location: None,
+                parts_list: None,
                 plan_sheets: None,
                 review_note: None,
                 view_templates: None,
@@ -3537,6 +3561,7 @@ impl OpenCADStudio {
                 script_paused: false,
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
+                note_rows: false,
             },
             server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {
@@ -3576,6 +3601,7 @@ impl OpenCADStudio {
                 clipboard_deps: ClipboardDeps::default(),
                 clipboard_source_tab: None,
                 system_clipboard_hash: None,
+                own_copy: Default::default(),
                 table_cells: None,
             },
             plugin_ui: PluginUi {
@@ -3589,6 +3615,8 @@ impl OpenCADStudio {
                 last_plugin_selection: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_document: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                settling_before_save: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3637,6 +3665,7 @@ impl OpenCADStudio {
                 cycle_point: None,
                 cycle_hits: Vec::new(),
                 cycle_vertices: Vec::new(),
+                cycle_parts: Vec::new(),
                 cycle_vertices_at: (0, 0),
                 perf_hud: false,
                 modemacro: String::new(),
@@ -3686,6 +3715,7 @@ impl OpenCADStudio {
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
                 history_content: iced::widget::text_editor::Content::new(),
+                recent_contents: Vec::new(),
                 lit_history_object: None,
             },
             mtext_ui: MtextUi {
@@ -3735,6 +3765,7 @@ impl OpenCADStudio {
             },
             pending: Box::new(PendingWork {
                 pending_setvar: None,
+                massprop_report: Default::default(),
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_plugin_grips_rearm: Default::default(),
                 pending_click_snap: None,

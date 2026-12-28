@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Werkbalken herstellen
     .options = Opties…
     .qat-position-label = Werkbalk Snelle toegang:
+    .qat-layer-width = Breedte van de lagenlijst in de werkbalk Snelle toegang:
     .menu-bar-position-label = Positie menubalk:
     .show-status-bar = Statusbalk tonen (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Lay-out voorbereiden…
 
 plugin-busy =
+    .before-save = Deze plugins zijn nog niet klaar met de laatste wijziging: { $plugins }. De tekening wordt opgeslagen zoals ze is; sla haar opnieuw op als ze klaar zijn.
     .prompt = { $command } wordt uitgevoerd …
     .pill = { $command }
     .pill-tip = Er loopt een plug-inopdracht. Andere opdrachten wachten tot deze klaar is.
@@ -1585,6 +1587,8 @@ common =
     .xref-reload-failed = XREF  Herladen mislukt: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Vorige weergave
     .zoom-no-previous-view = ZOOM: geen vorige weergave.
+    .zoom-next = Volgende weergave
+    .zoom-no-next-view = ZOOM: geen volgende weergave.
     .zoom-object = Inzoomen op object
     .transaction-rolled-back-time = Transactie teruggedraaid nadat de tijdslimiet was verstreken.
     .transaction-rolled-back-user = Transactie teruggedraaid na een handeling van de gebruiker.
@@ -2775,8 +2779,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Omlaag
+    .move-up = Omhoog
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Omsluitend kader  X=__ocs_fmt_0__ tot __ocs_fmt_1__  Y=__ocs_fmt_2__ tot __ocs_fmt_3__
+    .massprop-moments-2d = Traagheidsmomenten  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Traagheidsproduct  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Gyratiestralen  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hoofdtraagheidsmomenten om het zwaartepunt  I=__ocs_fmt_0__ langs __ocs_fmt_1__  J=__ocs_fmt_2__ langs __ocs_fmt_3__
+    .massprop-moments-centroid = Momenten om het zwaartepunt  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Weerstandsmoment  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analyse naar een bestand of tabel schrijven? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapport geschreven naar "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: schrijven mislukt: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: er is nog geen rapport. Selecteer eerst objecten.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5786,7 +5801,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Geef papierformaat op (breedte,hoogte of een naam zoals A3) of [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Geef schaal op, bijvoorbeeld 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Geef schaal op, bijvoorbeeld 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Geef marge op het papier op <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Geef marge op het papier op, of links,rechts,boven,onder <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Geef overlap van de aanzichten op het papier op <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Bladen: __ocs_fmt_0__ (__ocs_fmt_1__ naast elkaar, __ocs_fmt_2__ onder elkaar). Geef een naam voor de set op <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: de marges en de overlap laten geen ruimte voor een aanzicht op dit papier.
@@ -10299,6 +10314,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Openingen gemarkeerd in de tekening: { $count } (grootste { $size })
+    .zoom-gap = Zoomen naar opening
+    .close-gap = Opening sluiten
+    .gap-not-closed = Deze opening kan hier niet worden gesloten. Bewerk de objecten of verhoog de tolerantie voor openingen.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11731,7 +11750,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Hernummeren
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12199,7 +12218,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16007,3 +16026,48 @@ clip-photo =
         op foto
     .no-background = Er is geen witte of zwarte achtergrond rond de foto gevonden.
     .unreadable = Het afbeeldingsbestand kan niet worden gelezen.
+
+parts-list =
+    .group = Onderdelen
+    .list = Stuklijst
+    .balloon = Onderdelen nummeren
+    .item = Pos.
+    .part = Onderdeel
+    .quantity = Aantal
+    .select-viewport = Selecteer een viewport:
+    .in-model = __ocs_fmt_0__: ga eerst naar de papierruimte van een layout.
+    .no-viewport = __ocs_fmt_0__: de layout heeft geen viewport.
+    .no-part = __ocs_fmt_0__: de viewport toont geen onderdeel. Een onderdeel is een blok met een solid, een oppervlak of een mesh.
+    .listed = PARTSLIST: __ocs_fmt_0__ verschillende onderdelen, __ocs_fmt_1__ in totaal.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ onderdelen genummerd, __ocs_fmt_1__ niet zichtbaar in de viewport.
+    .edit = Stuklijst bewerken
+    .sort-item = Sorteren op positie
+    .sort-name = Sorteren op naam
+    .detail-level = Detailniveau:
+    .take-apart = Samenstelling uitsplitsen
+    .as-one = Samenstelling als één tonen
+    .assembly = Samenstelling
+    .ask-level = Geef op hoeveel niveaus te tonen, 1 tot __ocs_fmt_0__, of [All] <__ocs_fmt_1__>:
+    .point-or-level = Geef het invoegpunt op of [Level] (niveau: __ocs_fmt_0__):
+
+sub-objects = Subobjecten (Ctrl+klik)
+    .heading = Subobjecten (Ctrl+klik)
+    .segments-and-edges = Segmenten en randen
+    .faces = Vlakken
+    .closed-areas = Gesloten gebieden
+    .selected-parts = Geselecteerde delen
+    .corners-not-moved = De hoekpunten konden niet worden verplaatst: dit vereist een solid met platte vlakken en rechte randen, en een geldige vorm na het verplaatsen.
+
+view-marks =
+    .title = Aanzichttitel
+    .bar = Schaalbalk
+    .labels = Aanzichtlabels
+    .not-to-scale = Niet op schaal
+    .left = Aanzichttitels of schaalbalken die geen viewport meer volgen: __ocs_fmt_0__.
+    .enter-name = Voer de naam van het aanzicht in <__ocs_fmt_0__>:
+    .place = Geef het invoegpunt op <onder de viewport>:
+    .view-n = Aanzicht __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: een perspectivisch of gekanteld aanzicht heeft niet één schaal, dus geen enkele schaalbalk klopt ervoor.
+    .no-unit = SCALEBAR: de tekening heeft geen eenheid (INSUNITS). Eén tekeneenheid wordt gelezen als een millimeter, of als een inch in een imperiale tekening.
+    .sheet-set-view = VIEWTITLE: een bladenset heeft dit aanzicht geplaatst en kan het een labelblok geven. De naam die u hier invoert, wijzigt de bladenset niet.
+    .no-attributes = __ocs_fmt_0__: het blok __ocs_fmt_1__ mist de attributen __ocs_fmt_2__. Voeg ze toe of hernoem het blok.

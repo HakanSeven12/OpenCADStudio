@@ -166,6 +166,94 @@ pub fn paint_body(
     }
 }
 
+/// The record that gives a face a material of its own (measured): the face, the handle of the
+/// material and a zero.
+const FACE_MATERIAL: &str = "material-adesk-attrib";
+
+/// Gives the faces of `body`, written into `document` as for [`paint_body`], materials of their
+/// own, by record index.
+pub fn paint_materials(
+    document: &mut document::entities::acis::SatDocument,
+    body: &ocs_solid::model::Brep,
+    faces: &std::collections::HashMap<u32, document::Handle>,
+) {
+    use document::entities::acis::{SatPointer, SatRecord, SatToken};
+    let records: Vec<usize> = (0..document.record_count())
+        .filter(|&at| document.record(at).is_some_and(|r| r.entity_type == "face"))
+        .collect();
+    for (index, owner) in (0..body.faces.len() as u32).zip(records) {
+        let (Some(material), Some(next)) =
+            (faces.get(&index), document.record(owner).map(|record| record.attribute))
+        else {
+            continue;
+        };
+        let at = SatPointer::new(document.record_count() as i32);
+        let mut record = SatRecord::new(-1, FACE_MATERIAL);
+        record.tokens = vec![
+            SatToken::Pointer(next),
+            SatToken::Pointer(SatPointer::NULL),
+            SatToken::Pointer(SatPointer::new(owner as i32)),
+            SatToken::Integer(material.value() as i64),
+            SatToken::Integer(0),
+        ];
+        document.add_record(record);
+        // The attribute that was first now follows this one.
+        let follower = next.index().and_then(|index| document.record_mut(index));
+        if let Some(previous) = follower.and_then(|record| record.tokens.get_mut(1)) {
+            *previous = SatToken::Pointer(at);
+        }
+        if let Some(record) = document.record_mut(owner) {
+            record.attribute = at;
+        }
+    }
+}
+
+/// The materials faces have of their own in `document`, by the SAT record of the face.
+fn face_materials(
+    document: &document::entities::acis::SatDocument,
+) -> impl Iterator<Item = (i32, document::Handle)> + '_ {
+    document
+        .records
+        .iter()
+        .filter(|record| record.entity_type == FACE_MATERIAL)
+        .filter_map(|record| {
+            let owner = record.token_pointer(2)?.0;
+            let handle = record.token(3)?.as_integer()?;
+            (owner >= 0 && handle > 0).then(|| (owner, document::Handle::new(handle as u64)))
+        })
+}
+
+/// The materials a read body's faces have of their own, by record index.
+pub fn body_materials(
+    document: &document::entities::acis::SatDocument,
+    body: &ocs_solid::Lifted,
+) -> std::collections::HashMap<u32, document::Handle> {
+    let owned: std::collections::HashMap<i32, document::Handle> = face_materials(document).collect();
+    body.face_records
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| Some((index as u32, *owned.get(&(*record as i32))?)))
+        .collect()
+}
+
+/// The materials the faces of `entity` name in its ACIS data.
+pub fn materials_named(entity: &EntityType) -> Vec<document::Handle> {
+    let acis = match entity {
+        EntityType::Solid3D(solid) => &solid.acis_data,
+        EntityType::Region(region) => &region.acis_data,
+        EntityType::Surface(surface) => &surface.acis_data,
+        EntityType::Body(body) => &body.acis_data,
+        _ => return Vec::new(),
+    };
+    // Reading a body takes long; most name none. Text may be stored veiled.
+    let name = FACE_MATERIAL.as_bytes();
+    if acis.is_binary && !acis.sab_data.windows(name.len()).any(|part| part == name) {
+        return Vec::new();
+    }
+    crate::entities::solid3d::acis_document(acis)
+        .map_or(Vec::new(), |document| face_materials(&document).map(|(_, handle)| handle).collect())
+}
+
 /// The colours a read body's faces and edges carry of their own, by record index, found
 /// through the SAT records each was read from.
 pub fn body_colors(
@@ -239,4 +327,40 @@ pub fn painted_body_entity(
     };
     entity.common_mut().color = base;
     Some(entity)
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+    use document::Handle;
+    use std::collections::HashMap;
+
+    /// Written as measured, `$-1 -1 $-1 $-1 $face handle 0`, before the colour the face
+    /// has, and read back on the same face.
+    #[test]
+    fn a_face_gets_a_material_of_its_own() {
+        let body = ocs_solid::model::make_box([0.0; 3], [100.0, 60.0, 40.0]).unwrap();
+        let mut sat = crate::entities::acis_export::solid_to_sat(&body).unwrap();
+        let red = document::types::Color::from_index(1);
+        paint_body(&mut sat, &body, &HashMap::from([(2, red), (4, red)]), &HashMap::new());
+        let own = HashMap::from([(2, Handle::new(0x62)), (3, Handle::new(0x63))]);
+        paint_materials(&mut sat, &body, &own);
+        let sat = SatDocument::parse(&sat.to_sat_string()).unwrap();
+        let written: Vec<_> = sat.records.iter().filter(|r| r.entity_type == FACE_MATERIAL).collect();
+        assert_eq!(written.len(), 2);
+        for record in written {
+            assert_eq!(record.tokens.len(), 5, "{record:?}");
+            assert_eq!(record.token(4).and_then(|token| token.as_integer()), Some(0));
+        }
+        let (bodies, loss) = ocs_solid::lift(&sat);
+        assert!(loss.is_empty());
+        let named: Vec<_> = body_materials(&sat, &bodies[0]).into_values().collect();
+        assert_eq!(named.len(), 2);
+        assert_eq!(body_colors(&sat, &bodies[0]).0.len(), 2, "the colours stay");
+        let mut solid = Solid3D::new();
+        solid.set_sat_document(&sat);
+        let mut found = materials_named(&EntityType::Solid3D(solid));
+        found.sort_unstable();
+        assert_eq!(found, [Handle::new(0x62), Handle::new(0x63)]);
+    }
 }

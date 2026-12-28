@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Restablecer barras de herramientas
     .options = Opciones…
     .qat-position-label = Barra de herramientas de acceso rápido:
+    .qat-layer-width = Ancho de la lista de capas de acceso rápido:
     .menu-bar-position-label = Posición de la barra de menús:
     .show-status-bar = Mostrar la barra de estado (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Preparando presentación…
 
 plugin-busy =
+    .before-save = Estos complementos no han terminado con el último cambio: { $plugins }. El dibujo se guarda tal como está; guárdelo de nuevo cuando terminen.
     .prompt = { $command } en ejecución …
     .pill = { $command }
     .pill-tip = Se está ejecutando un comando de complemento. Los demás comandos esperan hasta que termine.
@@ -1587,6 +1589,8 @@ common =
     .xref-reload-failed = XREF  Falló la recarga: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Zoom anterior
     .zoom-no-previous-view = ZOOM: no hay vista anterior.
+    .zoom-next = Zoom siguiente
+    .zoom-no-next-view = ZOOM: no hay vista siguiente.
     .zoom-object = Zoom a objeto
     .transaction-rolled-back-time = Transacción revertida al agotarse su tiempo límite.
     .transaction-rolled-back-user = Transacción revertida tras una acción del usuario.
@@ -2775,8 +2779,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Bajar
+    .move-up = Subir
     .named-parameters = Named Parameters
     .named-range = Rango con nombre
     .nearest-to-face = Nearest to face
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Cuadro delimitador  X=__ocs_fmt_0__ a __ocs_fmt_1__  Y=__ocs_fmt_2__ a __ocs_fmt_3__
+    .massprop-moments-2d = Momentos de inercia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Producto de inercia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Radios de giro  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Momentos principales respecto al centroide  I=__ocs_fmt_0__ a lo largo de __ocs_fmt_1__  J=__ocs_fmt_2__ a lo largo de __ocs_fmt_3__
+    .massprop-moments-centroid = Momentos respecto al centroide  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Módulo resistente  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = ¿Escribir el análisis en un archivo o una tabla? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: informe escrito en "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: error al escribir: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: aún no hay informe. Seleccione objetos primero.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5788,7 +5803,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Indique el tamaño del papel (anchura,altura o un nombre como A3) o [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Indique la escala, por ejemplo 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Indique la escala, por ejemplo 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Indique el margen en el papel <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Indique el margen en el papel, o izquierdo,derecho,superior,inferior <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Indique el solape de las vistas en el papel <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Hojas: __ocs_fmt_0__ (__ocs_fmt_1__ a lo ancho, __ocs_fmt_2__ a lo alto). Indique un nombre para el conjunto <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: los márgenes y el solape no dejan espacio para una vista en este papel.
@@ -10301,6 +10316,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = No se pudo determinar un contorno cerrado.
     .body = Puede haber huecos entre los objetos del contorno, o los objetos del contorno pueden estar fuera del área de visualización.
+    .gaps-marked = Huecos marcados en el dibujo: { $count } (el mayor { $size })
+    .zoom-gap = Zoom al hueco
+    .close-gap = cerrar hueco
+    .gap-not-closed = Este hueco no se puede cerrar aquí. Edite los objetos o aumente la tolerancia de huecos.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11733,7 +11752,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Renumerar
     .points-settings-notify = Notify
     .points-settings-use-name-template = Usar plantilla de nombre
     .points-settings-counter = Counter
@@ -12201,7 +12220,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16009,3 +16028,48 @@ clip-photo =
         la foto
     .no-background = No se encontró un fondo blanco o negro alrededor de la foto.
     .unreadable = No se pudo leer el archivo de imagen.
+
+parts-list =
+    .group = Piezas
+    .list = Lista de piezas
+    .balloon = Numerar piezas
+    .item = Elemento
+    .part = Pieza
+    .quantity = Cantidad
+    .select-viewport = Seleccione una ventana gráfica:
+    .in-model = __ocs_fmt_0__: cambie primero al espacio papel de una presentación.
+    .no-viewport = __ocs_fmt_0__: la presentación no tiene ninguna ventana gráfica.
+    .no-part = __ocs_fmt_0__: la ventana gráfica no muestra ninguna pieza. Una pieza es un bloque con un sólido, una superficie o una malla.
+    .listed = PARTSLIST: __ocs_fmt_0__ piezas distintas, __ocs_fmt_1__ en total.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ piezas numeradas, __ocs_fmt_1__ no visibles en la ventana gráfica.
+    .edit = Editar lista de piezas
+    .sort-item = Ordenar por elemento
+    .sort-name = Ordenar por nombre
+    .detail-level = Nivel de detalle:
+    .take-apart = Desglosar conjunto
+    .as-one = Listar conjunto como uno
+    .assembly = Conjunto
+    .ask-level = Especifique cuántos niveles listar, de 1 a __ocs_fmt_0__, o [All] <__ocs_fmt_1__>:
+    .point-or-level = Especifique el punto de inserción o [Level] (nivel: __ocs_fmt_0__):
+
+sub-objects = Subobjetos (Ctrl+clic)
+    .heading = Subobjetos (Ctrl+clic)
+    .segments-and-edges = Segmentos y aristas
+    .faces = Caras
+    .closed-areas = Áreas cerradas
+    .selected-parts = Partes seleccionadas
+    .corners-not-moved = No se pudieron mover los vértices: se necesita un sólido de caras planas y aristas rectas, y una forma válida después de moverlos.
+
+view-marks =
+    .title = Título de vista
+    .bar = Escala gráfica
+    .labels = Rótulos de vista
+    .not-to-scale = Sin escala
+    .left = Títulos de vista o escalas gráficas que ya no siguen a ninguna ventana gráfica: __ocs_fmt_0__.
+    .enter-name = Indique el nombre de la vista <__ocs_fmt_0__>:
+    .place = Especifique el punto de inserción <debajo de la ventana gráfica>:
+    .view-n = Vista __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: una vista en perspectiva o inclinada no tiene una escala única, por lo que ninguna escala gráfica es correcta para ella.
+    .no-unit = SCALEBAR: el dibujo no tiene unidad (INSUNITS). Una unidad de dibujo se lee como un milímetro, o como una pulgada en un dibujo imperial.
+    .sheet-set-view = VIEWTITLE: un conjunto de planos colocó esta vista y puede darle un bloque de rótulo. El nombre indicado aquí no cambia el conjunto de planos.
+    .no-attributes = __ocs_fmt_0__: el bloque __ocs_fmt_1__ no tiene los atributos __ocs_fmt_2__. Añádalos o cambie el nombre del bloque.

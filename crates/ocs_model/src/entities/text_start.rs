@@ -175,7 +175,8 @@ impl<'a> Line<'a> {
     /// font has one twice as wide as it is high.
     fn starts_out_of_reach(&self) -> bool {
         let [along, over] = self.reach();
-        along.abs() > 2.0 * self.value.chars().count() as f64 || over.abs() > 2.0
+        // A little for the rounding of the turn: an empty line has no length.
+        along.abs() > 2.0 * self.value.chars().count() as f64 + 1e-6 || over.abs() > 2.0
     }
 
     /// Whether something worked its start out. One still at the alignment point
@@ -218,6 +219,11 @@ impl<'a> Line<'a> {
         });
         if let Some(before) = same_font.filter(|before| before.value == self.value) {
             return before.reach();
+        }
+        if self.value.is_empty() && self.has_a_start() {
+            // No letters to measure. As far over its point as letters would
+            // stand, and not beside it, the start is one that was given (#6047).
+            return self.reach();
         }
         if is_vertical(self.style, document) {
             // Letters one under the other, which are not laid out here.
@@ -749,6 +755,51 @@ mod tests {
         style.font_file = font.into();
         style.handle = document.allocate_handle();
         document.text_styles.add(style).unwrap();
+    }
+
+    /// An empty field of a title block has no letters to measure: the start it
+    /// is given stays (#6047).
+    #[test]
+    fn an_empty_attribute_keeps_the_start_it_is_given() {
+        for turn in [0.0, std::f64::consts::FRAC_PI_2] {
+            let mut document = Document::new();
+            let point = Vector3::new(591.292319, 81.0, 0.0);
+            let below = Vector3::new(1.25 * f64::sin(turn), -1.25 * f64::cos(turn), 0.0);
+            let mut definition = AttributeDefinition::new("NOTE".into(), String::new(), String::new());
+            definition.height = 2.5;
+            definition.rotation = turn;
+            definition.horizontal_alignment = HorizontalAlignment::Center;
+            definition.vertical_alignment = VerticalAlignment::Middle;
+            definition.alignment_point = point;
+            definition.insertion_point = point + below;
+            let mut record = document::tables::BlockRecord::new("TITLE");
+            record.handle = document.allocate_handle();
+            definition.common.owner_handle = record.handle;
+            document.block_records.add(record).unwrap();
+            document.add_entity(EntityType::AttributeDefinition(definition.clone())).unwrap();
+
+            let mut attribute = AttributeEntity::new("NOTE".into(), String::new());
+            attribute.height = 2.5;
+            attribute.rotation = turn;
+            attribute.horizontal_alignment = HorizontalAlignment::Center;
+            attribute.vertical_alignment = VerticalAlignment::Middle;
+            attribute.alignment_point = point;
+            attribute.insertion_point = point + below;
+            let mut insert = Insert::new("TITLE", Vector3::ZERO);
+            insert.attributes.push(attribute.clone());
+            let mut entity = EntityType::Insert(insert);
+            follow_edit(&document, None, &mut entity);
+            let EntityType::Insert(insert) = &entity else { unreachable!() };
+            assert!(near(insert.attributes[0].insertion_point, point + below), "turn {turn}");
+
+            // Given again to one that had lost it.
+            let mut lost = attribute.clone();
+            lost.insertion_point = point;
+            let mut again = EntityType::AttributeEntity(attribute);
+            follow_edit(&document, Some(&EntityType::AttributeEntity(lost)), &mut again);
+            let EntityType::AttributeEntity(again) = again else { unreachable!() };
+            assert!(near(again.insertion_point, point + below), "turn {turn}");
+        }
     }
 
     #[test]

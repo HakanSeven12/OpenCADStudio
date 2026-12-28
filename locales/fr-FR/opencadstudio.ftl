@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Réinitialiser les barres d'outils
     .options = Options…
     .qat-position-label = Barre d'outils d'accès rapide :
+    .qat-layer-width = Largeur de la liste des calques de l'accès rapide :
     .menu-bar-position-label = Position de la barre de menus :
     .show-status-bar = Afficher la barre d'état (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Préparation de la présentation…
 
 plugin-busy =
+    .before-save = Ces extensions n'ont pas terminé avec la dernière modification : { $plugins }. Le dessin est enregistré tel quel ; enregistrez-le à nouveau quand elles auront fini.
     .prompt = { $command } en cours …
     .pill = { $command }
     .pill-tip = Une commande de plugin est en cours. Les autres commandes attendent qu’elle soit terminée.
@@ -1587,6 +1589,8 @@ common =
     .xref-reload-failed = XREF  Le rechargement a échoué : "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Vue précédente
     .zoom-no-previous-view = ZOOM : aucune vue précédente.
+    .zoom-next = Vue suivante
+    .zoom-no-next-view = ZOOM : aucune vue suivante.
     .zoom-object = Zoom sur l’objet
     .transaction-rolled-back-time = Transaction annulée après expiration de son délai.
     .transaction-rolled-back-user = Transaction annulée après une action de l’utilisateur.
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Boîte englobante  X=__ocs_fmt_0__ à __ocs_fmt_1__  Y=__ocs_fmt_2__ à __ocs_fmt_3__
+    .massprop-moments-2d = Moments d'inertie  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Produit d'inertie  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Rayons de giration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Moments principaux au centre de gravité  I=__ocs_fmt_0__ suivant __ocs_fmt_1__  J=__ocs_fmt_2__ suivant __ocs_fmt_3__
+    .massprop-moments-centroid = Moments par rapport au centre de gravité  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Module de flexion  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Écrire l'analyse dans un fichier ou un tableau ? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapport écrit dans "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: échec de l'écriture: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: aucun rapport pour l'instant. Sélectionnez d'abord des objets.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5789,7 +5804,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Entrez le format du papier (largeur,hauteur ou un nom tel que A3) ou [Turn] <__ocs_fmt_0__> :
     .plan-sheets-scale = PLANSHEETS  Entrez l'échelle, par exemple 1:75 :
     .plan-sheets-scale-default = PLANSHEETS  Entrez l'échelle, par exemple 1:75 <__ocs_fmt_0__> :
-    .plan-sheets-margin = PLANSHEETS  Entrez la marge sur le papier <__ocs_fmt_0__> :
+    .plan-sheets-margin = PLANSHEETS  Entrez la marge sur le papier, ou gauche,droite,haut,bas <__ocs_fmt_0__> :
     .plan-sheets-overlap = PLANSHEETS  Entrez le recouvrement des vues sur le papier <__ocs_fmt_0__> :
     .plan-sheets-name = PLANSHEETS  Feuilles : __ocs_fmt_0__ (__ocs_fmt_1__ en largeur, __ocs_fmt_2__ en hauteur). Entrez un nom pour le jeu <__ocs_fmt_3__> :
     .plan-sheets-no-room = PLANSHEETS: les marges et le recouvrement ne laissent pas de place pour une vue sur ce papier.
@@ -10301,6 +10316,10 @@ hatch-warning =
     .title = Limite de hachures
     .heading = Impossible de déterminer une limite fermée.
     .body = Il se peut qu'il y ait des espaces entre les objets de la limite, ou que ceux-ci se trouvent en dehors de la zone d'affichage.
+    .gaps-marked = Écarts marqués dans le dessin : { $count } (le plus grand { $size })
+    .zoom-gap = Zoom sur l'écart
+    .close-gap = Fermer l'écart
+    .gap-not-closed = Cet écart ne peut pas être fermé ici. Modifiez les objets ou augmentez la tolérance d'écart.
     .show-details = Afficher les détails
     .hide-details = Masquer les détails
     .detail-gap = Tolérance d'écart : { $gap }
@@ -12201,7 +12220,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16009,3 +16028,48 @@ clip-photo =
         à la photo
     .no-background = Aucun fond blanc ou noir n'a été trouvé autour de la photo.
     .unreadable = Le fichier image n'a pas pu être lu.
+
+parts-list =
+    .group = Pièces
+    .list = Liste des pièces
+    .balloon = Numéroter les pièces
+    .item = Repère
+    .part = Pièce
+    .quantity = Quantité
+    .select-viewport = Sélectionnez une fenêtre :
+    .in-model = __ocs_fmt_0__ : passez d'abord dans l'espace papier d'une présentation.
+    .no-viewport = __ocs_fmt_0__ : la présentation n'a pas de fenêtre.
+    .no-part = __ocs_fmt_0__ : la fenêtre ne montre aucune pièce. Une pièce est un bloc contenant un solide, une surface ou un maillage.
+    .listed = PARTSLIST : __ocs_fmt_0__ pièces différentes, __ocs_fmt_1__ au total.
+    .numbered = AUTOBALLOON : __ocs_fmt_0__ pièces numérotées, __ocs_fmt_1__ non visibles dans la fenêtre.
+    .edit = Modifier la liste des pièces
+    .sort-item = Trier par repère
+    .sort-name = Trier par nom
+    .detail-level = Niveau de détail :
+    .take-apart = Décomposer le sous-ensemble
+    .as-one = Lister le sous-ensemble en un
+    .assembly = Sous-ensemble
+    .ask-level = Spécifiez le nombre de niveaux à lister, de 1 à __ocs_fmt_0__, ou [All] <__ocs_fmt_1__> :
+    .point-or-level = Spécifiez le point d'insertion ou [Level] (niveau : __ocs_fmt_0__) :
+
+sub-objects = Sous-objets (Ctrl+clic)
+    .heading = Sous-objets (Ctrl+clic)
+    .segments-and-edges = Segments et arêtes
+    .faces = Faces
+    .closed-areas = Zones fermées
+    .selected-parts = Parties sélectionnées
+    .corners-not-moved = Les sommets n'ont pas pu être déplacés : il faut un solide à faces planes et à arêtes droites, et une forme valide après le déplacement.
+
+view-marks =
+    .title = Titre de vue
+    .bar = Échelle graphique
+    .labels = Étiquettes de vue
+    .not-to-scale = Sans échelle
+    .left = Titres de vue ou échelles graphiques qui ne suivent plus de fenêtre : __ocs_fmt_0__.
+    .enter-name = Entrez le nom de la vue <__ocs_fmt_0__> :
+    .place = Spécifiez le point d'insertion <sous la fenêtre> :
+    .view-n = Vue __ocs_fmt_0__
+    .no-single-scale = SCALEBAR : une vue en perspective ou inclinée n'a pas d'échelle unique, aucune échelle graphique n'y est donc juste.
+    .no-unit = SCALEBAR : le dessin n'a pas d'unité (INSUNITS). Une unité de dessin est lue comme un millimètre, ou comme un pouce dans un dessin impérial.
+    .sheet-set-view = VIEWTITLE : un jeu de feuilles a placé cette vue et peut lui donner un bloc d'étiquette. Le nom entré ici ne modifie pas le jeu de feuilles.
+    .no-attributes = __ocs_fmt_0__ : le bloc __ocs_fmt_1__ n'a pas les attributs __ocs_fmt_2__. Ajoutez-les ou renommez le bloc.

@@ -351,3 +351,115 @@ fn a_paper_mask_follows_the_annotation_scale() {
     assert_ne!(before, after);
     assert!((width(&app) - 4.0 * after).abs() < 1e-1, "{} at {after}", width(&app));
 }
+
+/// #6046: a part has a lineweight of its own, and one without has the
+/// object's.
+#[test]
+fn a_part_has_a_lineweight_of_its_own() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(owner) {
+        entity.common_mut().line_weight = document::types::LineWeight::Value(35);
+    }
+    let frame = |weights: [Value; 3]| {
+        let parts: Vec<Value> = weights
+            .into_iter()
+            .enumerate()
+            .map(|(k, weight)| {
+                let y = 1000.0 * (k + 1) as f64;
+                let mut part = serde_json::json!({
+                    "kind": "polyline", "points": [[0, y], [500, y], [500, y + 100.0]],
+                });
+                if !weight.is_null() {
+                    part["lineweight"] = weight;
+                }
+                part
+            })
+            .collect();
+        serde_json::json!({"owner": format!("{:X}", owner.value()), "mode": "replace", "parts": parts})
+    };
+    let set = |app: &mut OpenCADStudio, item: Value| invoke(app, OP_GRAPHICS_SET, &[item]).remove(0);
+    set(&mut app, frame([0.15.into(), 0.6.into(), Value::Null])).expect("shown");
+    let common = app.tabs[i].scene.session.document.get_entity(owner).unwrap().common().clone();
+    let shown = app.tabs[i].scene.session.visibility.attached_graphics.entities(&common, 1.0);
+    let weights: Vec<_> = shown.iter().map(|part| part.common().line_weight).collect();
+    use document::types::LineWeight::Value as Hundredths;
+    assert_eq!(weights, [Hundredths(15), Hundredths(60), Hundredths(35)]);
+    // Drawn as wide as lines of those weights are.
+    let mut drawn: Vec<(i64, f32)> = wires(&app)
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .map(|wire| ((wire.points[0][1] / 1000.0).round() as i64, wire.line_weight_px))
+        .collect();
+    drawn.sort_by_key(|(row, _)| *row);
+    let [(1, thin), (2, thick), (3, own)] = drawn[..] else { panic!("{drawn:?}") };
+    assert!(thin < own && own < thick, "{drawn:?}");
+    // Not one a drawing file has, and not for a fill.
+    assert_eq!(set(&mut app, frame([0.61.into(), Value::Null, Value::Null])), Err("InvalidPart".into()));
+    let fill = serde_json::json!({"owner": format!("{:X}", owner.value()), "mode": "append",
+        "parts": [{"kind": "fill", "points": [[0, 0], [1, 0], [1, 1]], "lineweight": 0.15}]});
+    assert_eq!(set(&mut app, fill), Err("InvalidPart".into()));
+}
+
+/// #6054: a sheet shows one object in viewports of several annotation scales,
+/// each at its own whatever the Model tab has, and a scale can have parts of
+/// its own.
+#[test]
+fn every_viewport_shows_the_parts_at_its_own_annotation_scale() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    let stroke = |x: f64| serde_json::json!({"kind":"line","a":[x,0,0],"b":[x,4,0]});
+    let mut item = serde_json::json!({
+        "owner": format!("{:X}", owner.value()),
+        "paper_anchor": [500, 0, 0],
+        "parts": [stroke(0.0)],
+    });
+    // The views already share a set the object is drawn in.
+    assert!(app.tabs[i].scene.model_base_wires(None).is_none());
+    invoke(&mut app, OP_GRAPHICS_SET, std::slice::from_ref(&item)).remove(0).expect("shown");
+    let scales = [50.0, 100.0].map(|units| {
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut scale = document::objects::Scale::new(&format!("Test 1:{units}"), 1.0, units);
+        scale.handle = document.allocate_handle();
+        let handle = scale.handle;
+        document.objects.insert(handle, document::objects::ObjectType::Scale(scale));
+        (units, handle)
+    });
+    // How high the strokes are in a viewport, and how many there are.
+    let shown = |app: &OpenCADStudio, (_, handle): (f64, Handle)| {
+        let scene = &app.tabs[i].scene;
+        let spec = scene.view_spec(scene.model_space_block_handle(), None, Some(handle), None, None);
+        let set = scene.resident_wires_for(&spec);
+        let strokes: Vec<f32> = set
+            .wires
+            .iter()
+            .filter(|wire| !wire.points.is_empty())
+            .map(|wire| (0..wire.points.len()).map(|k| wire.points[k][1]).fold(0.0, f32::max))
+            .filter(|top| *top > 0.0)
+            .collect();
+        (strokes.iter().copied().fold(0.0, f32::max), strokes.len())
+    };
+    for model in [1.0, 50.0, 100.0] {
+        app.tabs[i].scene.display_settings.annotation_scale = model;
+        assert_eq!(scales.map(|scale| shown(&app, scale)), [(200.0, 1), (400.0, 1)], "{model}");
+    }
+    // What every view shares leaves the object to each view.
+    let base = |app: &OpenCADStudio| {
+        let (_, _, reached) = app.tabs[i].scene.model_base_wires(None).expect("a shared set");
+        reached.contains(&owner)
+    };
+    assert!(base(&app));
+    // More strokes at 1:50; every other scale keeps the common ones.
+    item["scales"] = serde_json::json!([{"scale": 50, "parts": [stroke(0.0), stroke(2.0), stroke(4.0)]}]);
+    invoke(&mut app, OP_GRAPHICS_SET, std::slice::from_ref(&item)).remove(0).expect("shown");
+    assert_eq!(scales.map(|scale| shown(&app, scale)), [(200.0, 3), (400.0, 1)]);
+    for wrong in [
+        serde_json::json!([{"scale": 0, "parts": []}]),
+        serde_json::json!([{"scale": 50, "parts": []}, {"scale": 50, "parts": []}]),
+        serde_json::json!([{"parts": []}]),
+    ] {
+        item["scales"] = wrong;
+        let refused = invoke(&mut app, OP_GRAPHICS_SET, std::slice::from_ref(&item)).remove(0);
+        assert_eq!(refused, Err("InvalidRequest".into()));
+    }
+}

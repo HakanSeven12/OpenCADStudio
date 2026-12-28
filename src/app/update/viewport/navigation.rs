@@ -345,6 +345,7 @@ impl OpenCADStudio {
             return;
         }
 
+        self.tabs[i].unname_changed_ucs();
         let persisted = if let Some(handle) = self.tabs[i].scene.session.active_viewport {
             self.tabs[i].ucs_from_viewport(handle)
         } else if self.tabs[i].scene.session.current_layout == "Model" {

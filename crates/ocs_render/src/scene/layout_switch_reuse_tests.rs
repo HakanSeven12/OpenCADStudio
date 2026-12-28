@@ -3,11 +3,148 @@
 //! the sheet it leaves already found.
 
 use document::entities::{BoundaryEdge, BoundaryPath, Hatch, Insert, PolylineEdge, Viewport};
-use document::types::{Vector2, Vector3};
+use document::types::{Color, Vector2, Vector3};
 use document::{EntityType, Handle};
+use std::sync::Arc;
 
 use crate::scene::base_walk_tests::{add_layer, frame};
 use crate::scene::Scene;
+
+fn model_set(scene: &Scene, all_visible: bool) -> crate::scene::WireSet {
+    let mut spec = scene.view_spec(scene.model_space_block_handle(), None, None, None, None);
+    spec.all_visible = all_visible;
+    scene.resident_wires_for(&spec)
+}
+
+fn add_line(scene: &mut Scene) -> Handle {
+    scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+        Vector3::new(1_000_000., 0., 0.),
+        Vector3::new(1_000_010., 0., 0.),
+    )))
+}
+
+#[test]
+fn independently_built_views_share_the_line_geometry_and_charge_it_once() {
+    let mut scene = Scene::new();
+    let layer = scene.session.document.layers.get_mut("0").unwrap();
+    layer.flags.locked = true;
+    layer.color = Color::Index(1);
+    scene.display_settings.display_options.layer_lock = 50;
+    add_line(&mut scene);
+    scene.view_state.bg_color = [0., 0., 0., 1.];
+    let a = model_set(&scene, true);
+    scene.tessellation.resident_tess_memo.borrow_mut().clear();
+    scene.view_state.bg_color = [1.; 4];
+    let b = model_set(&scene, true);
+    assert!(!Arc::ptr_eq(&a.wires, &b.wires));
+    assert_eq!(a.wires.len(), 1);
+    assert_eq!(b.wires.len(), 1);
+    assert_ne!(a.wires[0].color, b.wires[0].color);
+    let geometry = &a.wires[0].geom;
+    assert!(Arc::ptr_eq(geometry, &b.wires[0].geom));
+    let sets = scene.tessellation.resident_wire_sets.borrow();
+    // The local readers of both sets do not count as extra savings.
+    assert_eq!(
+        Scene::shared_wire_bytes(&sets, usize::MAX),
+        geometry.estimated_bytes()
+    );
+}
+
+#[test]
+fn a_frozen_layer_stays_out_of_the_view_that_shares_the_remaining_line() {
+    let mut scene = Scene::new();
+    let hidden = add_layer(&mut scene, "HIDE");
+    let mut line = document::entities::Line::from_points(Vector3::ZERO, Vector3::new(1., 0., 0.));
+    line.common.layer = "HIDE".into();
+    scene.add_entity(EntityType::Line(line));
+    let visible = add_line(&mut scene);
+    let model = model_set(&scene, true);
+    assert_eq!(model.wires.len(), 2);
+    let frozen = [hidden].into_iter().collect();
+    let block = scene.model_space_block_handle();
+    let spec = scene.view_spec(block, None, None, Some(&frozen), None);
+    let filtered = scene.resident_wires_for(&spec);
+    assert_eq!(filtered.wires.len(), 1);
+    let kept = &filtered.wires[0];
+    assert_eq!(Scene::handle_from_wire_name(&kept.name), Some(visible));
+    assert!(model.wires.iter().any(|w| Arc::ptr_eq(&w.geom, &kept.geom)));
+    assert!(Arc::ptr_eq(&model.wires, &model_set(&scene, true).wires));
+}
+
+#[test]
+fn reclaiming_the_pick_index_can_leave_a_filtered_view_in_budget() {
+    use crate::scene::pick::interaction_index::InteractionIndex;
+
+    let mut scene = Scene::new();
+    let frozen = [add_layer(&mut scene, "OTHER")].into_iter().collect();
+    add_line(&mut scene);
+    let model = model_set(&scene, true);
+    let block = scene.model_space_block_handle();
+    let spec = scene.view_spec(block, None, None, Some(&frozen), None);
+    let filtered = scene.resident_wires_for(&spec);
+    let budget = scene.idle_view_bytes_beside_model();
+    assert!(budget > 0);
+    let index = Arc::new(InteractionIndex::build(&model.wires));
+    scene.cache_interaction_index(scene.epochs.geometry_epoch, model.wires, index);
+    let idle = scene.idle_view_bytes_beside_model();
+    assert!(idle > budget);
+    scene.trim_idle_views(idle, budget);
+    assert_eq!(scene.idle_view_bytes_beside_model(), budget);
+    assert!(scene.is_resident_wire_set(&filtered.wires));
+
+    // When the view alone no longer fits, it must still be evicted.
+    scene.trim_idle_views(budget, budget - 1);
+    assert!(!scene.is_resident_wire_set(&filtered.wires));
+}
+
+#[test]
+fn matching_handles_and_high_coordinates_do_not_hide_an_edit() {
+    let mut scene = Scene::new();
+    let line = add_line(&mut scene);
+    let a = model_set(&scene, true);
+    let Some(EntityType::Line(entity)) = scene.session.document.get_entity_mut(line) else {
+        unreachable!()
+    };
+    entity.end.x += 0.001;
+    scene.bump_entities(&[(line, crate::scene::ChangeKind::Modified)]);
+    let b = model_set(&scene, false);
+    assert_eq!(a.wires[0].points[1], b.wires[0].points[1]);
+    assert!(!Arc::ptr_eq(&a.wires[0].geom, &b.wires[0].geom));
+    assert_ne!(a.wires[0].points_low.get(1), b.wires[0].points_low.get(1));
+}
+
+#[test]
+fn a_model_view_survives_more_camera_moves_than_the_journal_can_hold() {
+    let mut scene = Scene::new();
+    add_line(&mut scene);
+    scene.session.document.add_layout("Sheet").unwrap();
+    scene.set_current_layout("Sheet".into());
+    let mut vp = Viewport::new();
+    vp.width = 120.;
+    vp.height = 80.;
+    vp.view_height = 40.;
+    let viewport = scene.add_entity(EntityType::Viewport(Box::new(vp)));
+    scene.set_current_layout("Model".into());
+    let initial = model_set(&scene, true);
+    let start = scene.epochs.geometry_epoch;
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(viewport);
+    let bounds = iced::Rectangle::with_size(iced::Size::new(800., 600.));
+    for _ in 0..=super::GEOMETRY_JOURNAL_CAP {
+        scene.pan_active_viewport(1., -1., bounds);
+    }
+    assert!(scene.replay_since(start).is_none());
+    scene.set_current_layout("Model".into());
+    assert!(Arc::ptr_eq(&initial.wires, &model_set(&scene, true).wires));
+
+    // A real change followed by camera input must still rebuild the model.
+    add_line(&mut scene);
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(viewport);
+    scene.zoom_active_viewport(1., None);
+    scene.set_current_layout("Model".into());
+    assert_eq!(model_set(&scene, true).wires.len(), 2);
+}
 
 fn square(x: f64) -> EntityType {
     let mut hatch = Hatch::new();

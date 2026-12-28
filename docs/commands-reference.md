@@ -59,7 +59,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `VSCURRENT` | — | Visual styles (mapped to the wireframe / shaded view). |
 | `WEDGE` | `WE` | Creates a 3D solid wedge. † |
 
-### Annotation (57)
+### Annotation (60)
 
 | Command | Aliases | Description |
 |---|---|---|
@@ -75,6 +75,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `ANNOSCALE` | — | ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size in model space and is written to the drawing header. |
 | `ANNOUPDATE` | — | Updates annotative objects to the current annotation scale/size. † |
 | `ARCTEXT` | — | ARCTEXT <text> — lay the text out as one Text entity per character along the selected arc, each rotated to follow the tangent. |
+| `AUTOBALLOON` | — | Numbers the parts a layout viewport shows with a balloon each, as PARTSLIST lists them. |
 | `CENTERDISASSOCIATE` | — | Detaches a centre mark or centreline from the objects it was created on. † |
 | `CENTERREASSOCIATE` | — | Re-attaches a centre mark or centreline to chosen objects. † |
 | `CENTERRESET` | — | CENTERRESET / CENTERDISASSOCIATE work on the preselected centre objects, or ask for them. |
@@ -107,6 +108,9 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `MLEADERSTYLE` | `MLS` | Menu: Multileader Style.... |
 | `MTEXT` | `T`, `MT` | Creates a multiline text object with full paragraph formatting, columns, bullets, and fractions (also alias T). *Tip:* Type %%c for diameter symbol (Ø), %%d for degree symbol (°), and %%p for plus/minus (±) in the in-place editor. |
 | `OBJECTSCALE` | — | Ribbon: Add/Delete Scales. |
+| `PARTSLIST` | — | Places a table of the parts a layout viewport shows, with item numbers and quantities. |
+| `PARTSLISTEDIT` | — | Edits a viewport's parts list: the order, numbers and names of the parts, and which ones show. |
+| `SCALEBAR` | — | Places a scale bar for a layout viewport, which is drawn again when the scale of the viewport changes. |
 | `SCALELISTEDIT` | — | Menu: Scale List.... |
 | `SPELL` | `SP` | Checks spelling of text, dimensions, block attributes, and table cells in the drawing. *Tip:* Choose custom engineering/architectural dictionaries to avoid false alarms on industry acronyms. |
 | `STYLE` | `ST`, `TS` | Creates, modifies, or sets named text styles (fonts, height, oblique angle, true-type vs SHX). *Tip:* Leave text height at 0 in the text style dialog to allow custom heights per dimension style or annotation note. |
@@ -120,6 +124,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `TOLERANCE` | `TOL` | Menu: Tolerance.... |
 | `TXT2MTXT` | — | Converts multiple single-line text (TEXT/DTEXT) objects into a single cohesive MTEXT paragraph block. *Tip:* Combines fragmented legacy notes imported from older drawings int an easily editable paragraph. |
 | `UPDATEFIELD` | — | Manually recalculates and updates fields in selected objects to reflect latest drawing values. *Tip:* Run before issuing prints if FIELDEVAL variable is not set to update upon save or plot. |
+| `VIEWTITLE` | — | Places a title under a layout viewport with its name and scale, which follow the viewport. |
 
 ### Block Editor & Blocks (30)
 

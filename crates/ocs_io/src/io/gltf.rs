@@ -9,7 +9,7 @@ use document::types::Vector3;
 use glam::{DMat4, DQuat, DVec3};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Parse a glTF or GLB file into one MESH per placed mesh. `dir` is the
 /// folder external `.bin` buffers are read from (`None`: only embedded
@@ -64,6 +64,9 @@ fn split_glb(bytes: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     Some((json, bin))
 }
 
+/// The most elements an accessor without data of its own can have.
+const MOST_ZEROS: usize = 1 << 24;
+
 /// A buffer's bytes from a `data:` URI or a file next to the glTF.
 fn read_uri(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
     use base64::Engine as _;
@@ -71,12 +74,41 @@ fn read_uri(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
         let (_, encoded) = data.split_once(";base64,")?;
         return base64::engine::general_purpose::STANDARD.decode(encoded).ok();
     }
-    let name = uri.replace("%20", " ");
+    let dir = dir?;
     // Only a file beside the glTF or below it, never a path out of its folder.
-    if name.contains("..") || Path::new(&name).is_absolute() {
-        return None;
+    // Asked before the disk is: on Windows a decoded name can be a server's.
+    let inside = |name: &String| {
+        Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    };
+    // A name's spaces and accented letters are written as %20, %C3%A9. Some
+    // writers leave a % of the name as it is: the name as written then.
+    [percent_decoded(uri), uri.to_string()]
+        .into_iter()
+        .filter(inside)
+        .find_map(|name| std::fs::read(dir.join(name)).ok())
+}
+
+/// `text` with each `%` and two hexadecimal digits as the byte they stand
+/// for; as it is when those bytes are no UTF-8 text.
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let digit = |k: usize| after.get(k).and_then(|b| (*b as char).to_digit(16));
+        match (first, digit(0), digit(1)) {
+            (b'%', Some(high), Some(low)) => {
+                bytes.push((high * 16 + low) as u8);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
     }
-    std::fs::read(dir?.join(name)).ok()
+    String::from_utf8(bytes).unwrap_or_else(|_| text.to_string())
 }
 
 fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
@@ -139,9 +171,10 @@ impl File<'_> {
         let mut mesh = Mesh::new();
         let mut joined: HashMap<[u64; 3], usize> = HashMap::new();
         for primitive in list(value, "primitives") {
-            // ponytail: triangle lists only; strips, fans and Draco-compressed
-            // primitives are skipped until a file needs them.
-            if primitive.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4
+            // ponytail: points, lines and Draco-compressed primitives are
+            // skipped until a file needs them.
+            let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(4);
+            if !matches!(mode, 4..=6)
                 || primitive.pointer("/extensions/KHR_draco_mesh_compression").is_some()
             {
                 continue;
@@ -167,12 +200,23 @@ impl File<'_> {
                     .entry([w.x, w.y, w.z].map(f64::to_bits))
                     .or_insert_with(|| mesh.add_vertex(Vector3::new(w.x, w.y, w.z))))
             };
-            let faces: Vec<Vec<usize>> = corners
-                .chunks_exact(3)
-                .filter_map(|t| Some(vec![vertex(t[0])?, vertex(t[1])?, vertex(t[2])?]))
+            // The places in `corners` of a triangle's three.
+            let (count, places): (usize, fn(usize) -> [usize; 3]) = match mode {
+                // A strip's every second triangle runs the other way.
+                5 => (corners.len().saturating_sub(2), |n| [n, n + 1 + n % 2, n + 2 - n % 2]),
+                6 => (corners.len().saturating_sub(2), |n| [n + 1, n + 2, 0]),
+                _ => (corners.len() / 3, |n| [3 * n, 3 * n + 1, 3 * n + 2]),
+            };
+            let faces: Vec<Vec<usize>> = (0..count)
+                .filter_map(|n| places(n).map(|k| vertex(corners[k])).into_iter().collect::<Option<Vec<_>>>())
                 .filter(|f| f[0] != f[1] && f[1] != f[2] && f[0] != f[2])
                 .collect();
-            for face in faces {
+            for mut face in faces {
+                // A mirroring transform turns a face's corners the other way
+                // round, and glTF asks for its front to stay in front.
+                if world.determinant() < 0.0 {
+                    face.swap(1, 2);
+                }
                 mesh.add_face(MeshFace::new(face));
             }
         }
@@ -196,38 +240,244 @@ impl File<'_> {
             return None;
         }
         let count = accessor.get("count")?.as_u64()? as usize;
-        let view = list(self.root, "bufferViews").get(accessor.get("bufferView")?.as_u64()? as usize)?;
+        let normalized = accessor.get("normalized").and_then(Value::as_bool).unwrap_or(false);
+        let component = accessor.get("componentType")?.as_u64()?;
+        let sparse = accessor.get("sparse");
+        let mut out = match accessor.get("bufferView").and_then(Value::as_u64) {
+            Some(_) => self.elements(accessor, component, count, width, normalized)?,
+            // Without a view the elements are zeros the sparse ones replace.
+            // Nothing in the file bounds their count, so a damaged one is
+            // refused here.
+            None if sparse.is_some() && count <= MOST_ZEROS => vec![[0.0; 3]; count],
+            None => return None,
+        };
+        if let Some(sparse) = sparse {
+            let changed = sparse.get("count")?.as_u64()? as usize;
+            let (at, values) = (sparse.get("indices")?, sparse.get("values")?);
+            let places = self.elements(at, at.get("componentType")?.as_u64()?, changed, 1, false)?;
+            let values = self.elements(values, component, changed, width, normalized)?;
+            for (place, value) in places.into_iter().zip(values) {
+                *out.get_mut(place[0] as usize)? = value;
+            }
+        }
+        Some(out)
+    }
+
+    /// `count` elements of `width` components of type `component`, from the
+    /// buffer view and offset `source` names.
+    fn elements(
+        &self,
+        source: &Value,
+        component: u64,
+        count: usize,
+        width: usize,
+        normalized: bool,
+    ) -> Option<Vec<[f64; 3]>> {
+        let view = list(self.root, "bufferViews").get(source.get("bufferView")?.as_u64()? as usize)?;
         let buffer = self.buffers.get(view.get("buffer")?.as_u64()? as usize)?.as_deref()?;
         let offset = |v: &Value| v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let start = offset(view) + offset(accessor);
-        let normalized = accessor.get("normalized").and_then(Value::as_bool).unwrap_or(false);
-        let (size, read): (usize, fn(&[u8]) -> f64) = match accessor.get("componentType")?.as_u64()? {
-            5120 => (1, |b| b[0] as i8 as f64),
-            5121 => (1, |b| b[0] as f64),
-            5122 => (2, |b| i16::from_le_bytes([b[0], b[1]]) as f64),
-            5123 => (2, |b| u16::from_le_bytes([b[0], b[1]]) as f64),
-            5125 => (4, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64),
-            5126 => (4, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64),
+        let start = offset(view).checked_add(offset(source))?;
+        let (size, read, full): (usize, fn(&[u8]) -> f64, f64) = match component {
+            5120 => (1, |b| b[0] as i8 as f64, 127.0),
+            5121 => (1, |b| b[0] as f64, 255.0),
+            5122 => (2, |b| i16::from_le_bytes([b[0], b[1]]) as f64, 32767.0),
+            5123 => (2, |b| u16::from_le_bytes([b[0], b[1]]) as f64, 65535.0),
+            5125 => (4, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64, 1.0),
+            5126 => (4, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64, 1.0),
             _ => return None,
         };
-        let range = match (normalized, size) {
-            (false, _) | (_, 4) => 1.0,
-            (true, 1) => 255.0,
-            (true, _) => 65535.0,
-        };
+        let range = if normalized { full } else { 1.0 };
         let stride = view
             .get("byteStride")
             .and_then(Value::as_u64)
+            .filter(|s| *s > 0)
             .map_or(size * width, |s| s as usize);
         (0..count)
             .map(|n| {
-                let at = start + n * stride;
+                let at = n.checked_mul(stride)?.checked_add(start)?;
+                let element = buffer.get(at..at.checked_add(size * width)?)?;
                 let mut out = [0.0; 3];
-                for (k, slot) in out.iter_mut().take(width).enumerate() {
-                    *slot = read(buffer.get(at + k * size..at + (k + 1) * size)?) / range;
+                for (slot, bytes) in out.iter_mut().zip(element.chunks_exact(size)) {
+                    *slot = read(bytes) / range;
+                    if normalized {
+                        // The lowest signed value stands for -1 too.
+                        *slot = slot.max(-1.0);
+                    }
                 }
                 Some(out)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+
+    /// A buffer's file is found by the name its URI stands for, never outside
+    /// the drawing's folder.
+    #[test]
+    fn a_buffer_file_is_found_by_its_decoded_name() {
+        let dir = std::env::temp_dir().join(format!("ocs-gltf-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        for name in ["Köprü (1).bin", "50% kat.bin", "100%25.bin"] {
+            std::fs::write(dir.join("in").join(name), name).unwrap();
+        }
+        std::fs::write(dir.join("out.bin"), "out").unwrap();
+        let read = |uri: &str| read_uri(uri, Some(&dir.join("in"))).map(|b| String::from_utf8(b).unwrap());
+        let found = [
+            read("K%C3%B6pr%c3%bc%20%281%29.bin"),
+            read("Köprü (1).bin"),
+            read("50%25%20kat.bin"),
+            read("50% kat.bin"),
+            read("100%25.bin"),
+            read("%2E%2E/out.bin"),
+            read("../out.bin"),
+            read("%2Fetc/hostname"),
+        ];
+        std::fs::remove_dir_all(&dir).unwrap();
+        let bridge = Some("Köprü (1).bin".to_string());
+        let floor = Some("50% kat.bin".to_string());
+        assert_eq!(found, [bridge.clone(), bridge, floor.clone(), floor, Some("100%25.bin".to_string()), None, None, None]);
+    }
+
+    /// A glTF of one triangle on one node: `node` and `accessor` are the
+    /// members the test adds to them, `data` the positions.
+    fn triangle(node: &str, accessor: &str, data: &[u8]) -> Vec<u8> {
+        let len = data.len();
+        let data = base64::engine::general_purpose::STANDARD.encode(data);
+        format!(
+            r#"{{"asset": {{"version": "2.0"}},
+                "nodes": [{{"mesh": 0 {node}}}],
+                "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0}}}}]}}],
+                "accessors": [{{"bufferView": 0, "count": 3, "type": "VEC3" {accessor}}}],
+                "bufferViews": [{{"buffer": 0, "byteLength": {len}}}],
+                "buffers": [{{"byteLength": {len},
+                    "uri": "data:application/octet-stream;base64,{data}"}}]}}"#
+        )
+        .into_bytes()
+    }
+
+    /// A sparse accessor lists only the elements that differ from its view,
+    /// or from zero when it has none (a moved copy of a mesh's points).
+    #[test]
+    fn sparse_positions_are_read() {
+        let floats = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        // Three corners, then the places 1 and 2, then their new values.
+        let mut data = floats(&[5.0, 0.0, 0.0, 6.0, 0.0, 0.0, 7.0, 0.0, 0.0]);
+        data.extend([1, 0, 2, 0]);
+        data.extend(floats(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+        let file = |view: bool, place: &str| {
+            let sparse = format!(
+                r#", "componentType": 5126, "sparse": {{"count": 2,
+                    "indices": {{"bufferView": 0, "byteOffset": {place}, "componentType": 5123}},
+                    "values": {{"bufferView": 0, "byteOffset": 40}}}}"#
+            );
+            let gltf = String::from_utf8(triangle("", &sparse, &data)).unwrap();
+            match view {
+                true => gltf,
+                false => gltf.replace(r#"{"bufferView": 0, "count": 3"#, r#"{"count": 3"#),
+            }
+        };
+        assert_eq!(
+            corners(file(true, "36").as_bytes()),
+            [[5.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        );
+        assert_eq!(
+            corners(file(false, "36").as_bytes()),
+            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        );
+        // Damaged: a place past the end, an offset past every number, more
+        // elements than memory holds.
+        let far = u64::MAX.to_string();
+        assert!(parse_gltf(file(true, "40").as_bytes(), None, 1.0).is_none());
+        assert!(parse_gltf(file(true, &far).as_bytes(), None, 1.0).is_none());
+        let many = file(false, "36").replace(r#""count": 3"#, &format!(r#""count": {far}"#));
+        assert!(parse_gltf(many.as_bytes(), None, 1.0).is_none());
+    }
+
+    /// The corners of the first face, in its order.
+    fn corners(gltf: &[u8]) -> Vec<[f64; 3]> {
+        let mesh = parse_gltf(gltf, None, 1.0).expect("a mesh").remove(0);
+        let face = &mesh.faces[0];
+        face.vertices
+            .iter()
+            .map(|&v| &mesh.vertices[v])
+            .map(|v| [v.x, v.y, v.z])
+            .collect()
+    }
+
+    const CORNERS: [f32; 9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+    fn floats(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// The front of a face stays its front in a mirrored copy, one with an
+    /// odd number of negative scales.
+    #[test]
+    fn a_mirrored_node_keeps_its_faces_turned_outwards() {
+        let front = |node: &str| {
+            let [a, b, c] = corners(&triangle(node, r#", "componentType": 5126"#, &floats(&CORNERS)))[..] else {
+                panic!("a triangle")
+            };
+            let [a, b, c] = [a, b, c].map(DVec3::from_array);
+            (b - a).cross(c - a).normalize().to_array().map(f64::round)
+        };
+        // The file's +z is the drawing's -y.
+        assert_eq!(front(""), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [-1, 1, 1]"#), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [-1, -1, 1]"#), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [1, 1, -1]"#), [0.0, 1.0, 0.0]);
+    }
+
+    /// Quantized files (glTF-Transform, KHR_mesh_quantization) hold signed
+    /// integers that stand for -1 to 1, the lowest one for -1 as well.
+    #[test]
+    fn normalized_signed_positions_come_in_at_their_full_size() {
+        let wide = [-32768i16, -32767, 0, 32767, 0, 0, 0, 32767, 0];
+        let wide: Vec<u8> = wide.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let narrow = [-128i8, -127, 0, 127, 0, 0, 0, 127, 0].map(|v| v as u8);
+        for (kind, data) in [(5122, &wide[..]), (5120, &narrow[..])] {
+            let accessor = format!(r#", "componentType": {kind}, "normalized": true"#);
+            // y up in the file is z up in the drawing.
+            assert_eq!(
+                corners(&triangle("", &accessor, data)),
+                [[-1.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+            );
+        }
+    }
+
+    /// A triangle strip and a triangle fan give the same square as a list
+    /// of its two triangles, both facing the same way.
+    #[test]
+    fn strips_and_fans_come_in_as_their_triangles() {
+        let square = |mode: u32, order: &[[f32; 2]]| {
+            let data: Vec<u8> = order.iter().flat_map(|[x, y]| [*x, *y, 0.0]).flat_map(f32::to_le_bytes).collect();
+            let gltf = String::from_utf8(triangle("", r#", "componentType": 5126"#, &data)).unwrap();
+            let gltf = gltf
+                .replace(r#""count": 3"#, &format!(r#""count": {}"#, order.len()))
+                .replace(r#"{"attributes""#, &format!(r#"{{"mode": {mode}, "attributes""#));
+            let mesh = parse_gltf(gltf.as_bytes(), None, 1.0).expect("a mesh").remove(0);
+            let faces: Vec<([f64; 3], f64)> = mesh
+                .faces
+                .iter()
+                .map(|f| {
+                    let [a, b, c] = [0, 1, 2].map(|k| {
+                        let v = &mesh.vertices[f.vertices[k]];
+                        DVec3::new(v.x, v.y, v.z)
+                    });
+                    let n = (b - a).cross(c - a);
+                    (n.normalize().to_array().map(f64::round), n.length() / 2.0)
+                })
+                .collect();
+            (mesh.vertices.len(), faces)
+        };
+        let (a, b, c, d) = ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]);
+        let two = (4, vec![([0.0, -1.0, 0.0], 0.5); 2]);
+        assert_eq!(square(4, &[a, b, c, a, c, d]), two);
+        assert_eq!(square(5, &[a, b, d, c]), two);
+        assert_eq!(square(6, &[a, b, c, d]), two);
     }
 }

@@ -2581,6 +2581,10 @@ pub trait HostApi {
     fn document_mut(&mut self) -> &mut Document;
 
     /// Add an entity to the active document, returning its handle.
+    ///
+    /// Its `owner_handle` names the space it goes to: the block record of
+    /// model space or of a layout, whichever of them is current. Without an
+    /// owner it goes to the current space.
     fn add_entity(&mut self, entity: EntityType) -> Handle;
     /// Replace the existing entity that carries `entity`'s handle, preserving
     /// its identity (handle and owning block). Returns `false` when no entity

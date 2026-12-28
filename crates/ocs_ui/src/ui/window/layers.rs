@@ -338,6 +338,12 @@ pub enum LayerMenuAction {
     FilterObjects,
     /// Merge the other selected layers into this one (LAYMRG).
     MergeHere,
+    /// Select every row shown, as Ctrl+A does.
+    SelectAll,
+    /// Select the rows shown that are not selected, and no others.
+    InvertSelection,
+    /// Turn off or lock every layer but the selected ones (LAYISO).
+    Isolate,
 }
 
 /// Layers the Layer manager never deletes: "0", Defpoints, the current layer
@@ -458,6 +464,8 @@ pub struct LayerPanel {
     /// `selected`/`selected_multi` below stay index-based and are re-resolved.
     pub editing: Option<String>,
     pub edit_buf: String,
+    /// New layer name and the current layer it stays below while editing.
+    pub pending_new_layer: Option<(String, String)>,
     /// Transparency being typed: (layer name, text). Enter or leaving the
     /// field applies it as one undo step; Esc drops it.
     pub transparency_edit: Option<(String, String)>,
@@ -542,6 +550,7 @@ impl Default for LayerPanel {
             selected_multi: Vec::new(),
             editing: None,
             edit_buf: String::new(),
+            pending_new_layer: None,
             transparency_edit: None,
             description_edit: None,
             counts: Default::default(),
@@ -1136,6 +1145,17 @@ impl LayerPanel {
         )
     }
 
+    /// Visit the affected rows in one pass, even after Select All.
+    pub fn rows_named_mut<'a>(
+        &'a mut self,
+        names: &'a [String],
+    ) -> impl Iterator<Item = &'a mut Layer> {
+        let names: rustc_hash::FxHashSet<_> = names.iter().collect();
+        self.layers
+            .iter_mut()
+            .filter(move |row| names.contains(&row.name))
+    }
+
     /// The selected rows' layer names.
     pub fn selected_names(&self) -> Vec<String> {
         let mut rows = self.selected_multi.clone();
@@ -1327,6 +1347,7 @@ impl LayerPanel {
     /// selection by name. No-op in document order (`sort_col == None`).
     fn apply_sort(&mut self) {
         let Some(col) = self.sort_col else {
+            self.pin_new_layer_below_current();
             return;
         };
         let asc = self.sort_asc;
@@ -1373,6 +1394,28 @@ impl LayerPanel {
         }
 
         self.restore_selected_layers(sel_name, multi_names);
+        self.pin_new_layer_below_current();
+    }
+
+    fn pin_new_layer_below_current(&mut self) {
+        let Some((pending, anchor)) = self.pending_new_layer.as_ref() else {
+            return;
+        };
+        let Some(new_idx) = self.layers.iter().position(|layer| &layer.name == pending) else {
+            self.pending_new_layer = None;
+            return;
+        };
+        if !self.layers.iter().any(|layer| &layer.name == anchor) {
+            return;
+        }
+        let selected = self.selected.and_then(|i| self.layers.get(i)).map(|l| l.name.clone());
+        let selected_multi = self.selected_multi.iter()
+            .filter_map(|&i| self.layers.get(i).map(|l| l.name.clone()))
+            .collect();
+        let layer = self.layers.remove(new_idx);
+        let anchor_idx = self.layers.iter().position(|row| &row.name == anchor).unwrap();
+        self.layers.insert(anchor_idx + 1, layer);
+        self.restore_selected_layers(selected, selected_multi);
     }
 
     fn restore_selected_layers(&mut self, anchor: Option<String>, names: Vec<String>) {
@@ -1408,10 +1451,37 @@ impl LayerPanel {
         self.layers
             .iter()
             .enumerate()
-            .filter(|(_, layer)| matches(layer))
-            .filter(|(_, layer)| filter.is_empty() || layer.name.to_lowercase().contains(&filter))
+            .filter(|(_, layer)| {
+                // A row whose name is being typed stays, whatever is searched.
+                self.editing.as_ref() == Some(&layer.name)
+                    || self.pending_new_layer.as_ref().is_some_and(|(pending, anchor)| {
+                    layer.name == *pending || layer.name == *anchor
+                }) || (matches(layer)
+                    && (filter.is_empty() || layer.name.to_lowercase().contains(&filter)))
+            })
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// Selects every row shown, or with `invert` those of them that are not
+    /// selected yet. A row the search or the tree hides is never taken along.
+    pub fn select_shown(&mut self, invert: bool) {
+        let mut rows = self.visible_indices();
+        if invert {
+            let selected: rustc_hash::FxHashSet<_> = self
+                .selected_multi
+                .iter()
+                .copied()
+                .chain(self.selected)
+                .collect();
+            rows.retain(|row| !selected.contains(row));
+        }
+        if !self.selected.is_some_and(|row| rows.contains(&row)) {
+            self.selected = rows.first().copied();
+        }
+        self.selected_multi = rows;
+        self.tree_focus = false;
+        self.collapse_on_release = None;
     }
 
     /// The Layer Manager as a dock pallet: its title bar, the toolbar across
@@ -2254,12 +2324,14 @@ fn layer_row<'a>(
     let plot_icon: Element<'_, Message> = if layer.plottable {
         crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ)
     } else {
-        row![
+        // The cross lies on the printer's corner: beside it, it pushed the
+        // printer out of the column's middle.
+        iced::widget::stack![
             crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ),
-            crate::ui::icons::themed_danger(crate::ui::icons::CLOSE, ICON_SZ * 0.65),
+            container(crate::ui::icons::themed_danger(crate::ui::icons::CLOSE, ICON_SZ * 0.65))
+                .align_right(ICON_SZ)
+                .align_bottom(ICON_SZ),
         ]
-        .spacing(0)
-        .align_y(iced::Center)
         .into()
     };
 
@@ -2764,6 +2836,16 @@ fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'s
         entry(t!("Select Objects"), LayerMenuAction::SelectObjects),
         entry(t!("Filter objects..."), LayerMenuAction::FilterObjects),
         entry(t!("Merge selected layers here"), LayerMenuAction::MergeHere),
+        entry(t!("Isolate Layer"), LayerMenuAction::Isolate),
+        Item::Separator,
+        entry(t!("Select All"), LayerMenuAction::SelectAll).shortcut(
+            if cfg!(target_os = "macos") {
+                "Cmd+A"
+            } else {
+                "Ctrl+A"
+            },
+        ),
+        entry(t!("Invert Selection"), LayerMenuAction::InvertSelection),
         Item::Separator,
         Item::Heading(crate::tr!("layer-groups", "add-to")),
     ];
@@ -3127,7 +3209,14 @@ mod table_scroll_tests {
             assert!(view.find("row-19000").is_err());
         };
         ui(&panel);
+        panel.select_shown(false);
+        assert_eq!(panel.selected_multi.len(), 21_000);
+        panel.select_shown(true);
+        assert!(panel.selected_multi.is_empty() && panel.selected.is_none());
         panel.filter = "row-00003".into();
+        panel.select_shown(false);
+        assert_eq!(panel.selected_multi, [3]);
+        assert_eq!(panel.selected, Some(3));
         let mut filtered = Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(700.0, 400.0),

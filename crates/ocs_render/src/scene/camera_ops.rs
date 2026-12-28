@@ -3,6 +3,7 @@
 // hit-testing lives in `scene::pick::hit_test`.)
 use super::hidden_clouds::HiddenClouds;
 use super::point_table::PointTable;
+use super::view_history::{Pane, View, ViewportView};
 use super::*;
 
 pub(super) fn rendered_wire_bounds(
@@ -330,7 +331,7 @@ fn is_active_vport_name(name: &str) -> bool {
 /// itself as the centre; that centre (equal to a non-zero target) is taken
 /// as the target, not as an offset from it.
 pub fn named_view_center(view: &document::tables::View) -> glam::DVec3 {
-    use glam::{DQuat, DVec3};
+    use glam::DVec3;
     let target = DVec3::new(view.target.x, view.target.y, view.target.z);
     let (cx, cy) = (view.center.x, view.center.y);
     let tol = 1e-9 * target.length().max(1.0);
@@ -340,14 +341,7 @@ pub fn named_view_center(view: &document::tables::View) -> glam::DVec3 {
     if legacy {
         return target;
     }
-    if view.twist_angle.abs() > 1e-12 {
-        return target
-            + Scene::view_rotation64(view.direction, view.twist_angle) * DVec3::new(cx, cy, 0.0);
-    }
-    let eye = DVec3::new(view.direction.x, view.direction.y, view.direction.z)
-        .try_normalize()
-        .unwrap_or(DVec3::Z);
-    target + DQuat::from_rotation_arc(DVec3::Z, eye) * DVec3::new(cx, cy, 0.0)
+    target + Scene::view_rotation64(view.direction, view.twist_angle) * DVec3::new(cx, cy, 0.0)
 }
 
 impl Scene {
@@ -406,6 +400,21 @@ impl Scene {
         }
     }
 
+    /// The camera a named view plots through, whatever the screen shows.
+    pub fn camera_of_named_view(&self, view: &document::tables::View) -> view::camera::Camera {
+        let center = named_view_center(view);
+        let saved = self.camera_from_view_mode(
+            view.direction,
+            document::types::Vector3::new(center.x, center.y, center.z),
+            document::types::Vector2::ZERO,
+            view.height,
+            view.twist_angle,
+            view.perspective,
+            view.lens_length,
+        );
+        saved.unwrap_or_else(|| self.view_state.camera.borrow().clone())
+    }
+
     fn restore_named_view_camera(&mut self, view: &document::tables::View) {
         named_view_camera(view, &mut self.view_state.camera.borrow_mut());
         self.epochs.camera_generation += 1;
@@ -452,46 +461,15 @@ impl Scene {
 
 /// Points a camera along a named view: direction, target and height.
 fn named_view_camera(view: &document::tables::View, cam: &mut view::camera::Camera) {
-    use glam::Vec3;
-    {
-        // The stored direction points from the target toward the eye.
-        let eye_dir = Vec3::new(
-            view.direction.x as f32,
-            view.direction.y as f32,
-            view.direction.z as f32,
-        );
-        let eye_dir = if eye_dir.length_squared() > 1e-10 {
-            eye_dir.normalize()
-        } else {
-            Vec3::Z
-        };
-        // Build rotation: canonical eye is +Z, rotate to eye_dir.
-        cam.rotation = glam::Quat::from_rotation_arc(Vec3::Z, eye_dir);
-        cam.target = named_view_center(view);
-        // Sync yaw/pitch from new rotation (for ViewCube).
-        let pitch = eye_dir.z.clamp(-1.0, 1.0).asin();
-        let yaw = eye_dir.x.atan2(eye_dir.y);
-        cam.yaw = yaw;
-        cam.pitch = pitch;
-        // A twisted view turns about its axis as the shared view decoder
-        // turns it (`camera_from_view_mode`).
-        if view.twist_angle.abs() > 1e-12 {
-            let yaw = if eye_dir.x.abs() < 1e-6 && eye_dir.y.abs() < 1e-6 {
-                0.0
-            } else {
-                eye_dir.x.atan2(-eye_dir.y)
-            };
-            cam.rotation =
-                view::camera::yaw_pitch_to_quat(yaw, pitch, -view.twist_angle as f32);
-            cam.yaw = yaw;
-        }
-        // Derive distance from view height and fov.
-        let h = view.height as f32;
-        cam.distance = if h > 0.0 {
-            h / (2.0 * (cam.fov_y * 0.5).tan())
-        } else {
-            cam.distance
-        };
+    // It turns about its axis as the shared view decoder turns it
+    // (`camera_from_view_mode`): level across the screen, then by its twist.
+    cam.rotation = Scene::view_rotation64(view.direction, view.twist_angle).as_quat();
+    cam.sync_yaw_pitch();
+    cam.target = named_view_center(view);
+    // Derive distance from view height and fov.
+    let h = view.height as f32;
+    if h > 0.0 {
+        cam.distance = h / (2.0 * (cam.fov_y * 0.5).tan());
     }
 }
 
@@ -616,29 +594,42 @@ impl Scene {
             y: cam.target.y,
             z: cam.target.z,
         };
-        view.direction = Vector3 {
-            x: eye_dir.x as f64,
-            y: eye_dir.y as f64,
-            z: eye_dir.z as f64,
-        };
+        view.direction = stored_view_direction(eye_dir);
         view.height = height as f64;
         view.width = width as f64;
         view.lens_length = 50.0;
         view.front_clip = 0.0;
         view.back_clip = 0.0;
-        // A plan view keeps how far it is turned (a plan view of a rotated
-        // UCS): its rotation is then one about Z alone. The camera holds the
-        // turn in single precision, so a turn below that reads as none.
+        // How far it is turned about its axis from a level one (a plan view of
+        // a rotated UCS). The camera holds the turn in single precision, so a
+        // turn below that reads as none.
+        let level = Self::view_rotation64(view.direction, 0.0);
+        let turn = level.conjugate() * cam.rotation.as_dquat();
         let tau = std::f64::consts::TAU;
-        let twist = (-2.0 * f64::from(cam.rotation.z).atan2(f64::from(cam.rotation.w)))
-            .rem_euclid(tau);
-        view.twist_angle = if eye_dir.z > 1.0 - 1e-6 && twist.min(tau - twist) > 1e-6 {
-            twist
-        } else {
-            0.0
-        };
+        let twist = (-2.0 * turn.z.atan2(turn.w)).rem_euclid(tau);
+        view.twist_angle = if twist.min(tau - twist) > 1e-6 { twist } else { 0.0 };
         // OCS saves an orthographic model view, not a perspective camera.
         view.perspective = false;
+        view
+    }
+
+    /// A plan view of the window between two corners, turned as the plan on the
+    /// screen is.
+    pub fn window_as_named_view(
+        &self,
+        name: &str,
+        a: (f64, f64),
+        b: (f64, f64),
+    ) -> document::tables::View {
+        use document::types::Vector3;
+        let mut view = self.current_as_named_view(name);
+        if view.direction.z < 1.0 - 1e-6 {
+            view.twist_angle = 0.0;
+        }
+        view.target = Vector3::new((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0, 0.0);
+        view.direction = Vector3::new(0.0, 0.0, 1.0);
+        view.width = (b.0 - a.0).abs();
+        view.height = (b.1 - a.1).abs();
         view
     }
 
@@ -656,103 +647,88 @@ impl Scene {
         self.epochs.camera_generation += 1;
     }
 
-    /// Save the active view immediately before a navigation operation. The
-    /// paper-space camera and an entered floating viewport use different state,
-    /// so the snapshot records whichever one currently owns navigation.
-    pub fn remember_current_view(&mut self) {
-        let layout = self.session.current_layout.clone();
-        if let Some(handle) = self.session.active_viewport {
-            if let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) {
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: viewport.clone(),
-                });
-                return;
+    /// The view that navigation moves now, and where it is. In a locked
+    /// viewport that is the sheet.
+    fn navigated_view(&self) -> (Pane, View) {
+        if !self.session.navigation_locked() {
+            if let Some(handle) = self.session.active_viewport {
+                if let Some(EntityType::Viewport(viewport)) =
+                    self.session.document.get_entity(handle)
+                {
+                    return (
+                        Pane::Viewport(handle),
+                        View::Viewport(ViewportView::of(viewport)),
+                    );
+                }
             }
         }
-        self.view_state.previous_view = Some(ViewSnapshot::Main {
-            layout,
-            tile: self.view_state.active_model_tile.get(),
-            camera: self.view_state.camera.borrow().clone(),
-        });
+        let tile = if self.session.current_layout == "Model" {
+            self.view_state.active_model_tile.get()
+        } else {
+            0
+        };
+        (
+            Pane::Tile(tile),
+            View::Camera(self.view_state.camera.borrow().clone()),
+        )
     }
 
-    /// Swap the active view with the most recently remembered one. Keeping the
-    /// displaced current view makes repeated ZOOM Previous calls toggle cleanly
-    /// between the last two views.
+    /// Save the active view immediately before a navigation operation, for
+    /// ZOOM Previous.
+    pub fn remember_current_view(&mut self) {
+        self.remember_view(None);
+    }
+
+    /// The same before one step of the wheel, a scroll or a pinch. Steps in
+    /// quick succession are one move for ZOOM Previous.
+    pub fn remember_view_before_step(&mut self, now: iced::time::Instant) {
+        self.remember_view(Some(now));
+    }
+
+    fn remember_view(&mut self, step: Option<iced::time::Instant>) {
+        let (pane, view) = self.navigated_view();
+        self.view_state
+            .history
+            .remember(&self.session.current_layout, pane, view, step);
+    }
+
+    /// Step back to the view before this one (ZOOM Previous).
     pub fn restore_previous_view(&mut self) -> bool {
-        let Some(snapshot) = self.view_state.previous_view.take() else {
-            return false;
-        };
-        match snapshot {
-            ViewSnapshot::Main {
-                layout,
-                tile,
-                camera,
-            } if self.session.active_viewport.is_none()
-                && self.session.current_layout == layout
-                && (layout != "Model" || self.view_state.active_model_tile.get() == tile) =>
-            {
-                let current = ViewSnapshot::Main {
-                    layout,
-                    tile,
-                    camera: self.view_state.camera.borrow().clone(),
-                };
-                *self.view_state.camera.borrow_mut() = camera;
-                self.view_state.previous_view = Some(current);
-                self.epochs.camera_generation += 1;
-                true
+        let (pane, view) = self.navigated_view();
+        let previous = self
+            .view_state
+            .history
+            .previous(&self.session.current_layout, pane, view);
+        self.show_view(pane, previous)
+    }
+
+    /// Step forward again after a step back (ZOOM Next).
+    pub fn restore_next_view(&mut self) -> bool {
+        let (pane, view) = self.navigated_view();
+        let next = self
+            .view_state
+            .history
+            .next(&self.session.current_layout, pane, view);
+        self.show_view(pane, next)
+    }
+
+    fn show_view(&mut self, pane: Pane, view: Option<View>) -> bool {
+        match (pane, view) {
+            (Pane::Tile(_), Some(View::Camera(view))) => {
+                self.view_state.camera.borrow_mut().restore_view(&view);
             }
-            ViewSnapshot::Floating {
-                layout,
-                handle,
-                viewport,
-            } if self.session.current_layout == layout && self.session.active_viewport == Some(handle) => {
-                let Some(EntityType::Viewport(current)) = self.session.document.get_entity(handle) else {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                };
-                if current.status.locked {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                }
-                let current = current.clone();
-                if let Some(EntityType::Viewport(destination)) =
+            (Pane::Viewport(handle), Some(View::Viewport(view))) => {
+                let Some(EntityType::Viewport(viewport)) =
                     self.session.document.get_entity_mut(handle)
-                {
-                    destination.view_center = viewport.view_center;
-                    destination.view_direction = viewport.view_direction;
-                    destination.view_target = viewport.view_target;
-                    destination.lens_length = viewport.lens_length;
-                    destination.front_clip_z = viewport.front_clip_z;
-                    destination.back_clip_z = viewport.back_clip_z;
-                    destination.view_height = viewport.view_height;
-                    destination.twist_angle = viewport.twist_angle;
-                    destination.custom_scale = viewport.custom_scale;
-                    destination.status.perspective = viewport.status.perspective;
-                }
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: current,
-                });
-                self.epochs.camera_generation += 1;
-                true
+                else {
+                    return false;
+                };
+                view.show_in(viewport);
             }
-            snapshot => {
-                self.view_state.previous_view = Some(snapshot);
-                false
-            }
+            _ => return false,
         }
+        self.epochs.camera_generation += 1;
+        true
     }
 
     /// Refresh model bounds without moving the live camera. Reusing `fit_all`
@@ -2945,6 +2921,10 @@ mod far_view_center_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "named_view_tests.rs"]
+mod named_view_tests;
 
 /// How Find and Replace brings a match into view.
 #[derive(Clone, Copy, Debug, PartialEq)]

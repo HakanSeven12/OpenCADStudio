@@ -9,7 +9,7 @@
 
 use std::f64::consts::TAU;
 
-use ocs_geom::space::{NurbsCurve3, NurbsSurface3};
+use ocs_geom::space::{cross, NurbsCurve3, NurbsSurface3};
 use ocs_solid::model::{r, Brep};
 use solidcore_step::assembly::{Assembly, Bound, Kind};
 
@@ -48,14 +48,6 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 impl Builder {

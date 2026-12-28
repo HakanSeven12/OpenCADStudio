@@ -136,3 +136,49 @@ fn plugin_wait_waits_for_the_plugins_it_names() {
     assert_eq!(app.automation_op(wait)["settled"], false);
     assert_eq!(app.automation_op(r#"{"op":"plugin_wait","plugins":"x"}"#)["ok"], false);
 }
+
+/// #6026: a save waits until the plugins that asked for it are done with the
+/// last change, and says which were not.
+#[test]
+fn a_save_waits_for_the_plugins_that_asked_for_it() {
+    let (mut app, _) = drawing(1);
+    let i = app.active_tab;
+    let warned = |app: &OpenCADStudio| app.command_line.history_plain_text().contains("opencad.example");
+    let folder = std::env::temp_dir().join(format!("ocs-before-save-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let save = |app: &mut OpenCADStudio, name: &str| {
+        let path = folder.join(name);
+        let version = app.tabs[i].scene.session.document.version;
+        let task = app.queue_native_save(
+            i,
+            path.clone(),
+            version,
+            crate::app::SavePurpose::SaveAs,
+            crate::app::SaveContinuation::None,
+            true,
+            false,
+        );
+        app.drive_headless_task(task).unwrap();
+        assert!(path.exists());
+    };
+    save(&mut app, "not asked.dwg");
+    assert!(!warned(&app));
+    let said = ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_save": true}));
+    assert!(said.is_ok(), "{said:?}");
+    assert_eq!(ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_save": 1})), Err("InvalidRequest".into()));
+    // Done with the last change: nothing to wait for.
+    let now = version(&app);
+    ask(&mut app, OP_DRAWING_DRAWN, json!({"version": now})).unwrap();
+    save(&mut app, "done.dwg");
+    assert!(!warned(&app));
+    // Another change it does not answer: saved all the same, and said so.
+    app.tabs[i].scene.add_entity(EntityType::Point(Default::default()));
+    save(&mut app, "late.dwg");
+    assert!(warned(&app));
+    app.command_line.clear_history();
+    ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1, "before_save": false})).unwrap();
+    app.tabs[i].scene.add_entity(EntityType::Point(Default::default()));
+    save(&mut app, "no longer.dwg");
+    assert!(!warned(&app));
+    let _ = std::fs::remove_dir_all(&folder);
+}

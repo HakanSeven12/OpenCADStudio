@@ -313,6 +313,93 @@ pub fn stretched(entity: &EntityType, at_start: bool, to: [f64; 2]) -> Option<En
     Some(result)
 }
 
+/// How much farther than the gap itself a repair may reach: a corner of two
+/// slanted lines is farther from their ends than the ends are from each other.
+const GAP_REACH: f64 = 2.0;
+
+/// The repair of the gap between the loose end of `own` at `from` and the
+/// point `to` of `other`, which can be the same polyline: each object that it
+/// changes, with what it becomes.
+///
+/// Two straight ends go on to their corner, and an end goes on along its own
+/// line or circle to an object ahead. When neither is near, the end moves to
+/// `to`. `None` when `own` has no end there that can move.
+pub fn closed_gap(
+    own: (Handle, &EntityType),
+    from: [f64; 2],
+    other: (Handle, &EntityType),
+    to: [f64; 2],
+) -> Option<Vec<(Handle, EntityType)>> {
+    use ocs_geom::geom2d::cleanup::{end_errors, EndErrorKind, Tolerances};
+    let weld = ocs_geom::geom2d::Tolerance::new(1.0e-6);
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= weld.linear();
+    let end = |entity: &EntityType, at_start: bool| {
+        Some(cleanup_curve(entity)?.point_at(if at_start { 0.0 } else { 1.0 }))
+    };
+    let at_start = [true, false]
+        .into_iter()
+        .find(|&at_start| end(own.1, at_start).is_some_and(|p| near(p, from)))?;
+    // A repair that did not put the end where it belongs is none: an
+    // elliptical arc cannot leave its ellipse.
+    let arrived = |entity: EntityType, at_start: bool, at: [f64; 2]| {
+        end(&entity, at_start)
+            .is_some_and(|p| near(p, at))
+            .then_some(entity)
+    };
+
+    let mut curves = vec![cleanup_curve(own.1)?];
+    if own.0 != other.0 {
+        curves.extend(cleanup_curve(other.1));
+    }
+    let reach = GAP_REACH * (from[0] - to[0]).hypot(from[1] - to[1]);
+    let tolerances = Tolerances {
+        overshoot: None,
+        ..Tolerances::all(reach)
+    };
+    let errors = end_errors(&curves, tolerances, weld);
+    let is_own =
+        |end: ocs_geom::geom2d::cleanup::CurveEnd| end.curve == 0 && end.at_start == at_start;
+    let ahead = errors.iter().find_map(|error| match error.kind {
+        EndErrorKind::Gap => {
+            let corner = error.corner?;
+            let far = error.other?;
+            let far = match (is_own(error.end), is_own(far)) {
+                (true, _) => far,
+                (_, true) => error.end,
+                _ => return None,
+            };
+            let mine = arrived(moved_along(own.1, at_start, corner)?, at_start, corner)?;
+            if far.curve == 0 {
+                let both = arrived(
+                    moved_along(&mine, far.at_start, corner)?,
+                    far.at_start,
+                    corner,
+                )?;
+                return Some(vec![(own.0, both)]);
+            }
+            let theirs = arrived(
+                moved_along(other.1, far.at_start, corner)?,
+                far.at_start,
+                corner,
+            )?;
+            Some(vec![(own.0, mine), (other.0, theirs)])
+        }
+        EndErrorKind::Undershoot if is_own(error.end) => {
+            let mine = arrived(
+                moved_along(own.1, at_start, error.target)?,
+                at_start,
+                error.target,
+            )?;
+            Some(vec![(own.0, mine)])
+        }
+        _ => None,
+    });
+    ahead.or_else(|| {
+        let mine = arrived(stretched(own.1, at_start, to)?, at_start, to)?;
+        Some(vec![(own.0, mine)])
+    })
+}
+
 /// `entity` moved by `by`: the Move repair.
 pub fn moved(entity: &EntityType, by: [f64; 2]) -> EntityType {
     let mut result = entity.clone();
@@ -444,5 +531,147 @@ impl crate::command::SelectionGathering for SelectObjects {
         }
         let list: Vec<String> = handles.iter().map(|h| format!("{:X}", h.value())).collect();
         CmdResult::Dispatch(format!("_GEOMETRYCLEANUPSCAN {}", list.join(",")))
+    }
+}
+
+#[cfg(test)]
+mod closed_gap_tests {
+    use super::closed_gap;
+    use document::entities::{Arc, Circle, EntityType, Line, LwPolyline, LwVertex};
+    use document::types::{Handle, Vector2, Vector3};
+
+    fn line(a: [f64; 2], b: [f64; 2]) -> EntityType {
+        let point = |p: [f64; 2]| Vector3::new(p[0], p[1], 0.0);
+        EntityType::Line(Line::from_points(point(a), point(b)))
+    }
+
+    /// The ends of what each object becomes; the first is object 1.
+    fn repaired(
+        own: &EntityType,
+        from: [f64; 2],
+        other: &EntityType,
+        to: [f64; 2],
+    ) -> Option<Vec<(u64, [[f64; 2]; 2])>> {
+        let round = |p: [f64; 2]| p.map(|v| (v * 1e6).round() / 1e6 + 0.0);
+        let edits = closed_gap((Handle::new(1), own), from, (Handle::new(2), other), to)?;
+        Some(
+            edits
+                .iter()
+                .map(|(handle, entity)| {
+                    let curve = super::cleanup_curve(entity).unwrap();
+                    (
+                        handle.value(),
+                        [round(curve.point_at(0.0)), round(curve.point_at(1.0))],
+                    )
+                })
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn two_straight_ends_go_on_to_their_corner() {
+        let (floor, wall) = (line([0., 0.], [9., 0.]), line([10., 8.], [10., 1.]));
+        let both = vec![(1, [[0., 0.], [10., 0.]]), (2, [[10., 8.], [10., 0.]])];
+        assert_eq!(repaired(&floor, [9., 0.], &wall, [10., 1.]), Some(both));
+        // The other way round, with the loose end at a start.
+        let wall = line([10., 1.], [10., 8.]);
+        let both = vec![(1, [[10., 0.], [10., 8.]]), (2, [[0., 0.], [10., 0.]])];
+        assert_eq!(repaired(&wall, [10., 1.], &floor, [9., 0.]), Some(both));
+    }
+
+    #[test]
+    fn an_end_goes_on_to_the_object_ahead_of_it() {
+        let wall = line([10., -5.], [10., 5.]);
+        let slanted = line([0., 0.], [8., 1.]);
+        // The nearest point of the wall is straight across, at y = 1.
+        assert_eq!(
+            repaired(&slanted, [8., 1.], &wall, [10., 1.]),
+            Some(vec![(1, [[0., 0.], [10., 1.25]])])
+        );
+        let circle = EntityType::Circle(Circle::from_center_radius(Vector3::new(10., 0., 0.), 1.));
+        assert_eq!(
+            repaired(&line([0., 0.], [8.5, 0.]), [8.5, 0.], &circle, [9., 0.]),
+            Some(vec![(1, [[0., 0.], [9., 0.]])]),
+            "a circle has no ends, and is not changed"
+        );
+    }
+
+    #[test]
+    fn an_end_with_nothing_ahead_moves_to_the_target() {
+        // Two parallel lines, the end of one beside the end of the other.
+        let (low, high) = (line([0., 0.], [5., 0.]), line([5., 0.1], [9., 0.1]));
+        assert_eq!(
+            repaired(&low, [5., 0.], &high, [5., 0.1]),
+            Some(vec![(1, [[0., 0.], [5., 0.1]])])
+        );
+        let mut arc = Arc::from_center_radius_angles(
+            Vector3::new(0., 0., 0.),
+            5.,
+            0.,
+            std::f64::consts::FRAC_PI_2,
+        );
+        arc.normal = Vector3::new(0., 0., 1.);
+        let edits = repaired(
+            &EntityType::Arc(arc),
+            [0., 5.],
+            &line([-0.2, 5.1], [-3., 9.]),
+            [-0.2, 5.1],
+        )
+        .unwrap();
+        assert_eq!(edits.len(), 1);
+        assert_eq!(edits[0].1[1], [-0.2, 5.1]);
+        assert_eq!(edits[0].1[0], [5., 0.], "the other end stays");
+    }
+
+    /// An elliptical arc goes on along its ellipse, but cannot leave it.
+    #[test]
+    fn an_elliptical_arc_closes_only_what_its_ellipse_reaches() {
+        let mut arc = document::entities::Ellipse::new();
+        arc.major_axis = Vector3::new(10., 0., 0.);
+        arc.minor_axis_ratio = 0.5;
+        arc.start_parameter = 0.;
+        arc.end_parameter = 1.5;
+        let arc = EntityType::Ellipse(arc);
+        let from = [10. * 1.5f64.cos(), 5. * 1.5f64.sin()];
+        let across = line([0., 0.], [0., 8.]);
+        assert_eq!(
+            repaired(&arc, from, &across, [0., from[1]]),
+            Some(vec![(1, [[10., 0.], [0., 5.]])])
+        );
+        let beside = line([from[0], 6.], [from[0], 9.]);
+        assert_eq!(repaired(&arc, from, &beside, [from[0], 6.]), None);
+    }
+
+    /// One polyline that almost closes is both objects.
+    #[test]
+    fn a_polyline_that_almost_closes_gets_its_corner() {
+        let mut outline = LwPolyline::new();
+        for [x, y] in [[1., 0.], [10., 0.], [10., 8.], [0., 8.], [0., 1.]] {
+            outline.vertices.push(LwVertex::new(Vector2::new(x, y)));
+        }
+        let outline = EntityType::LwPolyline(outline);
+        let one = Handle::new(1);
+        let edits = closed_gap((one, &outline), [0., 1.], (one, &outline), [1., 0.]).unwrap();
+        let [(handle, EntityType::LwPolyline(closed))] = &edits[..] else {
+            panic!("one polyline: {edits:?}");
+        };
+        assert_eq!(*handle, one);
+        let ends = [0, 4].map(|k| closed.vertices[k].location);
+        assert_eq!(ends.map(|p| [p.x, p.y]), [[0., 0.]; 2]);
+        assert_eq!(closed.vertices.len(), 5);
+    }
+
+    #[test]
+    fn what_has_no_end_there_is_not_repaired() {
+        let (a, b) = (line([0., 0.], [5., 0.]), line([6., 0.], [9., 0.]));
+        assert_eq!(repaired(&a, [4., 0.], &b, [6., 0.]), None);
+        let mut raised = Line::from_points(Vector3::new(0., 0., 1.), Vector3::new(5., 0., 1.));
+        raised.common.layer = "0".into();
+        assert_eq!(
+            repaired(&EntityType::Line(raised), [5., 0.], &b, [6., 0.]),
+            None
+        );
+        let circle = EntityType::Circle(Circle::from_center_radius(Vector3::new(0., 0., 0.), 5.));
+        assert_eq!(repaired(&circle, [5., 0.], &b, [6., 0.]), None);
     }
 }

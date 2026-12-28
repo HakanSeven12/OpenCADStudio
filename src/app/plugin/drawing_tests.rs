@@ -531,6 +531,63 @@ fn a_request_is_applied_whole_and_undone_at_once() {
     assert_eq!(drawing.count(), empty);
 }
 
+/// An object goes to the space it names, whichever one is current; without a
+/// name it goes to the current one (#6069).
+#[test]
+fn an_object_is_made_in_the_space_it_names() {
+    for (from, viewport) in [("Model", false), ("Layout1", false), ("Layout1", true)] {
+        let mut drawing = Drawing::new();
+        let tab = drawing.app.active_tab;
+        let switch = |app: &mut OpenCADStudio, to: &str| {
+            let _ = app.update(crate::app::Message::Layout(crate::ui::messages::LayoutMsg::Switch(to.to_owned())));
+        };
+        switch(&mut drawing.app, "Layout1");
+        let _ = drawing.app.run_command_line("MVIEW 10,10 100,100");
+        if viewport {
+            let _ = drawing.app.run_command_line("MSPACE");
+        } else {
+            switch(&mut drawing.app, from);
+        }
+        let session = &drawing.app.tabs[tab].scene.session;
+        assert_eq!((session.current_layout.as_str(), session.active_viewport.is_some()), (from, viewport));
+        let model = drawing.app.tabs[tab].scene.model_space_block_handle();
+
+        let line = |space: Option<&str>| {
+            let mut object = json!({"shape": {"kind": "line", "start": [0, 0, 0], "end": [1, 0, 0]}});
+            if let Some(space) = space {
+                object["space"] = json!(space);
+            }
+            json!({ "create": object })
+        };
+        let current = if viewport { "Model" } else { from };
+        let empty = drawing.count();
+        let made = drawing.write(&[line(Some("Model")), line(Some("Layout1")), line(None)]);
+        let handles: Vec<String> = made.into_iter().map(|m| m.unwrap()["handle"].as_str().unwrap().to_owned()).collect();
+        let spaces = |drawing: &mut Drawing| -> Vec<Option<String>> { handles.iter().map(|h| drawing.object(h).space).collect() };
+        let asked = ["Model", "Layout1", current].map(|space| Some(space.to_owned()));
+        assert_eq!(spaces(&mut drawing), asked, "{from} {viewport}");
+        let _ = drawing.app.run_command_line("U");
+        assert_eq!(drawing.count(), empty);
+        let _ = drawing.app.run_command_line("REDO");
+        assert_eq!(spaces(&mut drawing), asked, "{from} {viewport}: after redo");
+
+        // The same with the owner on the entity itself, one by one and together.
+        let mut host = HostSession::new(&mut drawing.app, tab);
+        let line = || {
+            let mut line = document::entities::Line::default();
+            line.end.x = 1.0;
+            line.common.owner_handle = model;
+            EntityType::Line(line)
+        };
+        let mut made = host.add_entities(vec![line(), line()]);
+        made.push(host.add_entity(line()));
+        for handle in made {
+            assert_eq!(host.document().get_entity(handle).unwrap().common().owner_handle, model, "{from} {viewport}");
+        }
+        assert_eq!(drawing.app.tabs[tab].scene.session.current_layout, from, "the layout stays");
+    }
+}
+
 /// Pages follow each other by handle, a long polyline comes and goes in
 /// parts, and a filter finds what it names.
 #[test]

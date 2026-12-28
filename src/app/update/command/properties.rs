@@ -608,6 +608,15 @@ impl OpenCADStudio {
                         document::objects::ObjectType::Material(m) if m.name == value => Some(*h),
                         _ => None,
                     });
+                // Faces picked with Ctrl+click take it alone; ByLayer and
+                // ByBlock give them back that of the object.
+                let mut handles = handles;
+                let own = mat_handle.filter(|_| !matches!(value.as_str(), "ByLayer" | "ByBlock"));
+                self.give_picked_faces_material(i, &mut handles, own);
+                if handles.is_empty() {
+                    self.tabs[i].properties.edit_choice_open = None;
+                    return Task::none();
+                }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                     if app.tabs[i].scene.is_layer_locked(handle) {
                         return;
@@ -1101,6 +1110,10 @@ impl OpenCADStudio {
                                                 document::entities::MultiLeaderPropertyOverrideFlags::TEXT_STYLE,
                                             );
                                 }
+                                crate::entities::multileader_text::settle_in(
+                                    &mut self.tabs[i].scene.session.document,
+                                    handle,
+                                );
                             }
                             "arrowhead_handle" => {
                                 ml.arrowhead_handle = resolved;
@@ -1134,7 +1147,9 @@ impl OpenCADStudio {
                                 if let Some(block_handle) = resolved {
                                     ml.block_content_handle = Some(block_handle);
                                     ml.context.block_content_handle = Some(block_handle);
-                                    ml.context.has_block_contents = true;
+                                    crate::entities::multileader_plane::change_content(ml, |ml| {
+                                        ml.context.has_block_contents = true;
+                                    });
                                     ml.context.block_content_location =
                                         ml.context.content_base_point;
                                     ml.property_override_flags.insert(
@@ -1486,6 +1501,12 @@ impl OpenCADStudio {
                                 );
                             }
                         }
+                    }
+                    if crate::entities::multileader_text::moves_the_content(field) {
+                        crate::entities::multileader_text::settle_in(
+                            &mut self.tabs[i].scene.session.document,
+                            handle,
+                        );
                     }
                     if let Some(annotative) = dim_style_annotative {
                         let document = &mut self.tabs[i].scene.session.document;
@@ -1997,6 +2018,12 @@ impl OpenCADStudio {
         let typed = crate::ui::properties::FieldKey::Geom(field);
         if handles.is_empty() && self.has_property_selection(i) && self.tabs[i].properties.edit_buf.remove(&typed).is_some() {
             self.say_why_the_selection_kept_its_properties(i);
+            return Task::none();
+        }
+        if field == crate::app::commands::VIEWPORT_NAME_FIELD {
+            if let Some(name) = self.tabs[i].properties.edit_buf.remove(&typed) {
+                self.rename_viewports(i, &handles, &name);
+            }
             return Task::none();
         }
         // A custom scale is for the viewports onto the model: the layout's own
@@ -2646,6 +2673,9 @@ impl OpenCADStudio {
                             }
                         }
                         let doc = &mut self.tabs[i].scene.session.document;
+                        if crate::entities::multileader_text::moves_the_content(field) {
+                            crate::entities::multileader_text::settle_in(doc, handle);
+                        }
                         if let Some(target) = doc
                             .get_entity(handle)
                             .and_then(|e| Target::for_field(e, field))

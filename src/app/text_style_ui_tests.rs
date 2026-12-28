@@ -118,7 +118,7 @@ fn the_font_list_is_coloured_in_both_themes() {
     }
     // The missing font's row is in the list, but on a machine with many
     // system fonts (Windows) it sits below the scrolled part.
-    assert!(ui.find("missing · drawn with Standard".to_string()).is_ok());
+    assert!(ui.find("missing · drawn with Simplex".to_string()).is_ok());
     drop(ui);
     snapshots(&app, "text-style-font-list", 1280.0);
 }
@@ -133,19 +133,19 @@ fn the_missing_font_note_has_room_in_its_row() {
     for width in [1280.0, 780.0] {
         let mut ui = window(&app, width);
         let note = ui
-            .find("missing · drawn with Standard".to_string())
+            .find("missing · drawn with Simplex".to_string())
             .unwrap_or_else(|_| panic!("{width}: the note is not in the list"));
         assert!(note.bounds().width > 50.0, "{width}: {:?}", note.bounds());
     }
 }
 
 /// B5: the stand-in is the font that really draws: the bundled stroke
-/// font a name stands for, else Standard.
+/// font a name stands for, else Simplex.
 #[test]
 fn a_missing_font_names_the_font_drawn_in_its_place() {
     let unknown = drawn_with(&FontChoice::Stroke("lostfont.shx".into()));
     let alias = drawn_with(&FontChoice::Stroke("complex.shx".into()));
-    assert_eq!(unknown, "Standard");
+    assert_eq!(unknown, "Simplex");
     assert_eq!(alias, "Roman Complex");
 }
 

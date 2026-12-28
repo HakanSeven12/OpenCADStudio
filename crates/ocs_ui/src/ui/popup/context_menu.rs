@@ -483,6 +483,9 @@ pub enum MenuContext {
         single_ole: bool,
         /// Exactly one composite surface is selected: its edit row is offered.
         single_composite: bool,
+        /// Exactly one layout viewport is selected, or a table or balloon of
+        /// its parts: the rows listing its parts are offered.
+        single_viewport: bool,
         selected_constraint: Option<ConstraintId>,
         isolation_active: bool,
         /// Recently run commands, newest first.
@@ -514,6 +517,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             single_xref,
             single_ole,
             single_composite,
+            single_viewport,
             selected_constraint,
             isolation_active,
             recent_cmds,
@@ -530,6 +534,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             *single_xref,
             *single_ole,
             *single_composite,
+            *single_viewport,
             *selected_constraint,
             *isolation_active,
             recent_cmds,
@@ -750,6 +755,7 @@ fn idle_rows(
     single_xref: bool,
     single_ole: bool,
     single_composite: bool,
+    single_viewport: bool,
     selected_constraint: Option<ConstraintId>,
     isolation_active: bool,
     recent_cmds: &[String],
@@ -899,6 +905,16 @@ fn idle_rows(
                 t!("Edit Composite Surface...").into_owned(),
                 "CREATECOMPOSITESURFACE",
             )));
+        }
+        if single_viewport {
+            rows.push(MenuRow::Item(cmd(
+                t!("View Title").into_owned(),
+                "VIEWTITLE",
+            )));
+            rows.push(MenuRow::Item(cmd(t!("Scale Bar").into_owned(), "SCALEBAR")));
+            rows.push(MenuRow::Item(cmd(t!("Parts List").into_owned(), "PARTSLIST")));
+            rows.push(MenuRow::Item(cmd(t!("Auto Balloon").into_owned(), "AUTOBALLOON")));
+            rows.push(MenuRow::Item(cmd(t!("Edit Parts List").into_owned(), "PARTSLISTEDIT")));
         }
         rows.push(MenuRow::Item(
             MenuItem::new(t!("Erase").into_owned(), MenuAction::DeleteSelected)
@@ -1267,6 +1283,7 @@ mod tests {
             single_xref: false,
             single_ole: false,
             single_composite: false,
+            single_viewport: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into(), "CIRCLE".into()],
@@ -1780,6 +1797,7 @@ mod customization_tests {
             single_xref: false,
             single_ole: false,
             single_composite: false,
+            single_viewport: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into()],

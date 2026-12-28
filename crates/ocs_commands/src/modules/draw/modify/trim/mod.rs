@@ -87,6 +87,7 @@ mod hatch;
 mod mode;
 mod ops;
 mod preview;
+mod steps;
 #[cfg(test)]
 mod tests;
 mod trim_cmd;

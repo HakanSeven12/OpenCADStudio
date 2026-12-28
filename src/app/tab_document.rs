@@ -298,6 +298,10 @@ pub(super) struct DocumentTab {
     /// (`drawing.drawn@1`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) plugins_drawn: std::collections::BTreeMap<String, u64>,
+    /// The plugins a save of this drawing waits for until they are done with
+    /// its last change (`drawing.drawn@1` with `before_save`, #6026).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) saves_wait_for: std::collections::BTreeSet<String>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -1040,6 +1044,36 @@ impl DocumentTab {
         }
     }
 
+    /// The named UCS `handle` of the drawing, as long as it still is the plane of
+    /// `origin`, `x_axis` and `y_axis`.
+    pub(super) fn named_ucs_at(
+        &self,
+        handle: Handle,
+        origin: document::types::Vector3,
+        x_axis: document::types::Vector3,
+        y_axis: document::types::Vector3,
+    ) -> Option<&Ucs> {
+        self.scene.session.document.ucss.iter().find(|named| {
+            !handle.is_null()
+                && named.handle == handle
+                && (named.origin, named.x_axis, named.y_axis) == (origin, x_axis, y_axis)
+        })
+    }
+
+    /// A named UCS that was moved or turned is current without a name: the name
+    /// stays with the plane it was saved for.
+    pub(super) fn unname_changed_ucs(&mut self) {
+        let changed = self.active_ucs.as_ref().is_some_and(|ucs| {
+            !ucs.handle.is_null()
+                && self.named_ucs_at(ucs.handle, ucs.origin, ucs.x_axis, ucs.y_axis).is_none()
+        });
+        if let Some(ucs) = self.active_ucs.as_mut().filter(|_| changed) {
+            ucs.name = "*ACTIVE*".to_string();
+            ucs.handle = Handle::NULL;
+            ucs.named_ucs_handle = Handle::NULL;
+        }
+    }
+
     /// Adopt the active pane's UCS on load (the file's saved model-space UCS in
     /// the Model tab). Thin wrapper over [`refresh_active_ucs`] kept for the
     /// load call sites.
@@ -1174,6 +1208,8 @@ impl DocumentTab {
             read_grants: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugins_drawn: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            saves_wait_for: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),

@@ -470,6 +470,9 @@ pub fn remap_eed_apps(
             remap(&mut attribute.common.extended_data);
         }
     }
+    for data in crate::entities::doc_edit::subentity_data_mut(entity) {
+        remap(&mut data.extended_data);
+    }
 }
 
 /// Merge the clipboard's block definitions and multileader styles, and point
@@ -862,6 +865,8 @@ pub fn paste_entities_kernel(
     crate::copy_fixups::remap_copied_reactors(doc, &links);
     // A pasted clipped viewport is clipped by the pasted boundary.
     crate::copy_fixups::remap_copied_viewport_clips(doc, &handle_map, true);
+    // A pasted view title or scale bar follows the pasted viewport.
+    crate::entities::view_mark::remap_copies(doc, &handle_map, true);
     // A pasted field naming an object pasted with it reads the pasted one.
     let pasted_fields: Vec<Handle> = doc
         .fields

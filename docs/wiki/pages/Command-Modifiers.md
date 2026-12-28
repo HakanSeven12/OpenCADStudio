@@ -51,6 +51,7 @@ See [Selecting Objects](Selecting-Objects).
 
 ## Repeating and cancelling
 
-- **Enter** or **Space** at an empty prompt repeats the last command.
+- **Enter** or **Space** at an empty prompt repeats the last command. That includes a command that ended at once, when you typed it or clicked it in the ribbon. For example, type `ERASE` with objects selected, select more objects and press Enter to erase them too.
+- Drafting aids such as `ORTHO`, and Undo and Redo from the ribbon or with **Ctrl+Z** and **Ctrl+Y**, do not count as the last command. A typed `U` does.
 - **Esc** cancels the running command.
 - **Up** and **Down** recall earlier input.

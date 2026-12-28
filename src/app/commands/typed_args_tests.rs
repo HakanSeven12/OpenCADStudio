@@ -238,6 +238,23 @@ fn a_note_typed_after_the_points_is_written() {
         assert!(app.mtext_editor.is_none(), "{line}: the editor is closed");
         assert!(app.command_line.unconsumed.is_empty(), "{line}");
     }
+    // In a script the note stands on the rows that follow, to a blank one or
+    // the end of the script.
+    for (rows, expected) in [
+        (&["MLEADER 0,0 20,20", "first line", "0,0 is second", "", "CIRCLE 0,0 5"][..], "first line\\P0,0 is second"),
+        (&["MLEADER", "0,0", "20,20", "a note"][..], "a note"),
+        (&["MTEXT 0,0 20,10", "hello", "world"][..], "hello\\Pworld"),
+        (&["MLEADER 0,0 20,20 a note", "CIRCLE 0,0 5"][..], "a note"),
+    ] {
+        let mut app = millimetre_drawing();
+        app.scripts.script_queue.extend(rows.iter().map(|row| row.to_string()));
+        let task = app.update(crate::app::Message::Script(crate::ui::messages::ScriptMsg::Pump));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(notes(&app), [expected], "{rows:?}");
+        assert!(app.mtext_editor.is_none(), "{rows:?}: the editor is closed");
+        let count = app.tabs[app.active_tab].scene.session.document.entities().count();
+        assert_eq!(count, 1 + usize::from(rows.contains(&"CIRCLE 0,0 5")), "{rows:?}");
+    }
     // Without a note the editor opens for it, as before.
     let mut app = millimetre_drawing();
     let _ = app.run_command_line("MLEADER 0,0 20,20");

@@ -2033,11 +2033,27 @@ struct BlockArenaBuilder {
 #[derive(Default)]
 struct BlockArenaChunk {
     verts: Vec<BlockWireVertex>,
+    /// With levels of detail, the pending batches already own every slice
+    /// needed for the upload. Count those records in place of copying them.
+    deferred: usize,
     /// An isolated storage draw can upload the record slice directly.
     direct: Option<std::ops::Range<usize>>,
     consts: Vec<WireConst>,
     instances: Vec<BlockWireInstance>,
     batches: Vec<PendingBlockBatch>,
+}
+
+impl BlockArenaChunk {
+    fn vertex_len(&self) -> usize {
+        self.verts.len() + self.deferred
+    }
+
+    fn parts(&self) -> impl Iterator<Item = &[BlockWireVertex]> + Clone {
+        self.batches
+            .iter()
+            .flat_map(|batch| batch.parts.iter())
+            .map(|(geometry, range)| &geometry.records[range.clone()])
+    }
 }
 
 enum Packing {
@@ -2118,14 +2134,17 @@ impl BlockArenaBuilder {
             while placed < geometry.records.len() {
                 let index = self.chunk_with_room(run.len());
                 let chunk = &mut self.chunks[index];
-                let room = (self.max_verts - chunk.verts.len()) / self.per_segment;
+                let room = (self.max_verts - chunk.vertex_len()) / self.per_segment;
                 let take = room.min(geometry.records.len() - placed);
                 // Segments already in this arena, times the six vertices the
                 // shader spends on each: storage mode divides `vertex_index` by
                 // six to index the record, packed mode finds the six copies.
-                let first_vertex = (chunk.verts.len() / self.per_segment) as u32 * 6;
+                let first_vertex = (chunk.vertex_len() / self.per_segment) as u32 * 6;
                 let records = &geometry.records[placed..placed + take];
-                if self.per_segment == 1 && matches!(packing, Packing::Separate) {
+                if self.lod {
+                    debug_assert_eq!(self.per_segment, 1);
+                    chunk.deferred += take;
+                } else if self.per_segment == 1 && matches!(packing, Packing::Separate) {
                     debug_assert!(chunk.batches.is_empty());
                     chunk.direct = Some(placed..placed + take);
                 } else if self.per_segment == 1 {
@@ -2178,8 +2197,8 @@ impl BlockArenaBuilder {
     ) -> Option<(usize, u32)> {
         let index = self.chunks.len().checked_sub(1)?;
         let chunk = &mut self.chunks[index];
-        let room = (self.max_verts - chunk.verts.len()) / self.per_segment;
-        let end = (chunk.verts.len() / self.per_segment) as u32 * 6;
+        let room = (self.max_verts - chunk.vertex_len()) / self.per_segment;
+        let end = (chunk.vertex_len() / self.per_segment) as u32 * 6;
         let last = chunk.batches.last_mut()?;
         let fits = room >= geometry.records.len()
             && last.is_3d_mesh_edge == mesh_edge
@@ -2190,7 +2209,9 @@ impl BlockArenaBuilder {
         if !fits {
             return None;
         }
-        if self.per_segment == 1 {
+        if self.lod {
+            chunk.deferred += geometry.records.len();
+        } else if self.per_segment == 1 {
             chunk.verts.extend_from_slice(&geometry.records);
         } else {
             for record in &geometry.records {
@@ -2212,7 +2233,7 @@ impl BlockArenaBuilder {
     fn chunk_with_room(&mut self, instances: usize) -> usize {
         let fits = self.chunks.last().is_some_and(|chunk| {
             chunk.direct.is_none()
-                && self.max_verts - chunk.verts.len() >= self.per_segment
+                && self.max_verts - chunk.vertex_len() >= self.per_segment
                 && chunk.consts.len() < self.max_consts
                 && self.max_instances - chunk.instances.len() >= instances
         });
@@ -2246,25 +2267,25 @@ impl BlockArenaBuilder {
                 std::mem::size_of::<WireConst>(),
                 wgpu::BufferUsages::UNIFORM,
             );
-            let vertices = match &chunk.direct {
-                Some(range) => &chunk.batches[0].geometry.records[range.clone()],
-                None => chunk.verts.as_slice(),
+            let geometry = if self.lod {
+                super::gpu_upload::upload_storage_parts(
+                    device,
+                    queue,
+                    "block_wire.segments",
+                    chunk.parts(),
+                )
+            } else {
+                let vertices = match &chunk.direct {
+                    Some(range) => &chunk.batches[0].geometry.records[range.clone()],
+                    None => chunk.verts.as_slice(),
+                };
+                let (label, usage) = if storage {
+                    ("block_wire.segments", wgpu::BufferUsages::STORAGE)
+                } else {
+                    ("block_wire.vertices", wgpu::BufferUsages::VERTEX)
+                };
+                super::gpu_upload::upload_buffer(device, queue, label, vertices, usage)
             };
-            let geometry = super::gpu_upload::upload_buffer(
-                device,
-                queue,
-                if storage {
-                    "block_wire.segments"
-                } else {
-                    "block_wire.vertices"
-                },
-                vertices,
-                if storage {
-                    wgpu::BufferUsages::STORAGE
-                } else {
-                    wgpu::BufferUsages::VERTEX
-                },
-            );
             let instance_buffer =
                 instance_buffer(device, queue, "block_wire.instances", &chunk.instances);
             let mut entries = vec![wgpu::BindGroupEntry {
@@ -3126,6 +3147,73 @@ mod block_wire_storage_tests {
 #[cfg(test)]
 mod block_draw_tests {
     use super::{BlockDraw, BlockRef, BlockWireInstance, WireConst, WireModel};
+
+    #[test]
+    fn deferred_parts_match_flattened_records_after_joins_and_splits() {
+        use super::{
+            BlockArenaBuilder, BlockGeometryRecords, BlockWireVertex, Packing, WirePipelineMode,
+        };
+        use std::sync::Arc;
+
+        let build = |lod| {
+            let mut arena = BlockArenaBuilder {
+                mode: WirePipelineMode::IndexedStorage,
+                per_segment: 1,
+                max_verts: 5,
+                max_consts: 3,
+                max_instances: 8,
+                const_stride: 256,
+                chunks: Vec::new(),
+                lod,
+                arenas: 0,
+                segments: 0,
+                bytes: 0,
+            };
+            let mut slots = Vec::new();
+            for (range, packing) in [
+                (0..2, Packing::Append),
+                (2..4, Packing::Join),
+                (4..12, Packing::Join),
+                (12..15, Packing::Append),
+                (15..16, Packing::Join),
+            ] {
+                let geometry = Arc::new(BlockGeometryRecords {
+                    constant: constant(1.0),
+                    records: range
+                        .map(|n| BlockWireVertex {
+                            rank: n as f32,
+                            ..bytemuck::Zeroable::zeroed()
+                        })
+                        .collect(),
+                });
+                slots.push(arena.push(&geometry, &[placement(1.0, 0.5)], false, packing));
+            }
+            (arena.chunks, slots)
+        };
+        let (flat, slots) = build(false);
+        let (parts, deferred_slots) = build(true);
+        assert_eq!(slots, deferred_slots);
+        assert_eq!(slots[0], slots[1]);
+        assert_eq!(slots[2], None);
+        assert_eq!(parts.len(), 4);
+        assert_eq!(flat.len(), parts.len());
+        for (old, new) in flat.iter().zip(&parts) {
+            assert!(new.verts.is_empty());
+            assert_eq!(old.vertex_len(), new.vertex_len());
+            let packed: Vec<_> = new.parts().flatten().copied().collect();
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(&packed),
+                bytemuck::cast_slice::<_, u8>(&old.verts)
+            );
+            assert_eq!(old.batches.len(), new.batches.len());
+            for (a, b) in old.batches.iter().zip(&new.batches) {
+                assert_eq!(a.first_vertex, b.first_vertex);
+                assert_eq!(a.vertex_count, b.vertex_count);
+                assert_eq!(a.const_offset, b.const_offset);
+                assert_eq!(a.first_instance, b.first_instance);
+            }
+        }
+    }
 
     fn overlay_line(id: u64, segments: usize) -> WireModel {
         let mut wire = WireModel::solid(

@@ -13,6 +13,7 @@ use glam::{DVec3, Vec3};
 use ocs_geom::geom2d::{closest_point, Curve, Line};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::entities::multileader_plane::{coordinates_of, dvec, leveled, vector};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -85,8 +86,11 @@ impl MLeaderEditCommand {
         self
     }
 
-    /// The leader line nearest `pick`, when the pick lands on it.
+    /// The leader line nearest `pick`, when the pick lands on it as its plane is
+    /// seen from the front.
     fn leader_at(ml: &MultiLeader, pick: Vector3) -> Option<(usize, usize)> {
+        let (level, plane) = leveled(ml);
+        let (ml, pick) = (&*level, vector(plane.to_local(dvec(pick))));
         let tolerance = (ml.context.arrowhead_size.max(ml.arrowhead_size) * 1.5).max(1.0e-6);
         ml.context
             .leader_roots
@@ -103,11 +107,8 @@ impl MLeaderEditCommand {
                             .map(|segment| point_segment_distance_xy(pick, segment[0], segment[1]))
                             .fold(f64::INFINITY, f64::min);
                         if let Some(last) = line.points.last().copied() {
-                            distance = distance.min(point_segment_distance_xy(
-                                pick,
-                                last,
-                                root.connection_point,
-                            ));
+                            distance = distance
+                                .min(point_segment_distance_xy(pick, last, drawn_end(ml, root)));
                         }
                         (root_index, line_index, distance)
                     })
@@ -256,7 +257,7 @@ impl CadCommand for MLeaderEditCommand {
                 .and_then(|line| line.points.first())
                 .is_some_and(|p| (p.x - pt.x).abs() < 1e-9 && (p.y - pt.y).abs() < 1e-9)
         })?;
-        let cp = root.connection_point;
+        let cp = drawn_end(&probe, root);
         Some(preview_wire(&[
             pt.as_vec3(),
             Vec3::new(cp.x as f32, cp.y as f32, cp.z as f32),
@@ -307,13 +308,13 @@ impl crate::command::PreviewExtras for MLeaderEditCommand {
             .leader_roots
             .iter()
             .flat_map(|root| {
+                let cp = drawn_end(&ml, root);
                 root.lines.iter().map(move |line| {
                     let mut pts: Vec<Vec3> = line
                         .points
                         .iter()
                         .map(|p| Vec3::new(p.x as f32, p.y as f32, p.z as f32))
                         .collect();
-                    let cp = root.connection_point;
                     pts.push(Vec3::new(cp.x as f32, cp.y as f32, cp.z as f32));
                     preview_wire(&pts)
                 })
@@ -985,6 +986,11 @@ fn preview_wire(pts: &[Vec3]) -> WireModel {
     }
 }
 
+/// Where the lines of a root end as they are drawn.
+fn drawn_end(ml: &MultiLeader, root: &document::entities::LeaderRoot) -> Vector3 {
+    crate::entities::multileader::leader_end(ml, root, 1.0)
+}
+
 fn point_segment_distance_xy(point: Vector3, start: Vector3, end: Vector3) -> f64 {
     closest_point(
         &Curve::Line(Line {
@@ -997,31 +1003,32 @@ fn point_segment_distance_xy(point: Vector3, start: Vector3, end: Vector3) -> f6
 }
 
 /// How far `point` is from a multileader's leader lines and landings, the
-/// parts a pick box catches.
+/// parts a pick box catches: in plan, or in space when its plane stands or
+/// slopes, as for the other objects.
 pub fn mleader_pick_distance(ml: &MultiLeader, point: Vector3) -> f64 {
+    use crate::entities::multileader::{draws_landing, landing_end, leader_end};
+    let in_plan = coordinates_of(ml).z.cross(DVec3::Z).length_squared() < 1e-12;
+    let to_segment = |start: Vector3, end: Vector3| {
+        let [start, end, point] = [start, end, point].map(|at| {
+            let at = dvec(at);
+            if in_plan { at.with_z(0.0) } else { at }
+        });
+        let along = end - start;
+        let part = (point - start).dot(along) / along.length_squared().max(1e-24);
+        (start + along * part.clamp(0.0, 1.0)).distance(point)
+    };
     let mut distance = f64::INFINITY;
     for root in &ml.context.leader_roots {
-        let d = &root.direction;
-        let len = (d.x * d.x + d.y * d.y).sqrt();
-        if len > 1.0e-12 && ml.enable_landing && ml.enable_dogleg {
-            let reach = root.landing_distance.max(0.0) / len;
-            let end = Vector3::new(
-                root.connection_point.x + d.x * reach,
-                root.connection_point.y + d.y * reach,
-                root.connection_point.z,
-            );
-            distance = distance.min(point_segment_distance_xy(point, root.connection_point, end));
+        if draws_landing(ml, root) {
+            let end = landing_end(ml, root, 1.0);
+            distance = distance.min(to_segment(root.connection_point, end));
         }
         for line in &root.lines {
             for segment in line.points.windows(2) {
-                distance = distance.min(point_segment_distance_xy(point, segment[0], segment[1]));
+                distance = distance.min(to_segment(segment[0], segment[1]));
             }
             if let Some(last) = line.points.last().copied() {
-                distance = distance.min(point_segment_distance_xy(
-                    point,
-                    last,
-                    root.connection_point,
-                ));
+                distance = distance.min(to_segment(last, leader_end(ml, root, 1.0)));
             }
         }
     }
@@ -1071,6 +1078,50 @@ mod typed_unit_tests {
             matches!(command.layout, MLeaderCollectLayout::WrapNumber(6)),
             "not a whole number"
         );
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+
+    /// A leader is picked where it is drawn: along its landing, or on its way
+    /// to the end of a landing that is switched off.
+    #[test]
+    fn a_leader_is_picked_where_it_is_drawn() {
+        let mut ml = MultiLeader::with_text("NOTE", Vector3::ZERO, vec![Vector3::new(-10.0, 10.0, 0.0)]);
+        let root = &mut ml.context.leader_roots[0];
+        root.direction = Vector3::new(1.0, 0.0, 0.0);
+        root.landing_distance = 10.0;
+        let on_the_landing = Vector3::new(4.0, 0.0, 0.0);
+        let on_the_way_to_its_end = Vector3::new(0.0, 5.0, 0.0);
+        assert!(mleader_pick_distance(&ml, on_the_landing) < 1e-9);
+        assert!(mleader_pick_distance(&ml, on_the_way_to_its_end) > 3.0);
+        ml.enable_dogleg = false;
+        assert!(mleader_pick_distance(&ml, on_the_landing) > 2.0);
+        assert!(mleader_pick_distance(&ml, on_the_way_to_its_end) < 1e-9);
+    }
+
+    /// The leaders of a label in an elevation are told apart by how high they
+    /// are, which is not seen from above.
+    #[test]
+    fn a_leader_of_an_elevation_is_picked_in_its_plane() {
+        use crate::entities::transform::WorkingPlane;
+        let arrow = |up: f64| Vector3::new(-30.0, up, 0.0);
+        let mut ml = MultiLeader::with_text("NOTE", Vector3::ZERO, vec![arrow(10.0)]);
+        ml.context.leader_roots[0].create_line(vec![arrow(40.0)]);
+        let elevation = WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z);
+        let placed = elevation.place_entity(EntityType::MultiLeader(Box::new(ml)));
+        let EntityType::MultiLeader(ml) = placed else {
+            panic!("still a label");
+        };
+        let higher = Vector3::new(-30.0, 0.0, 40.0);
+        assert_eq!(MLeaderEditCommand::leader_at(&ml, higher), Some((0, 1)));
+        assert!(mleader_pick_distance(&ml, higher) < 1e-9);
+        let below = Vector3::new(-15.0, 0.0, -20.0);
+        assert!(mleader_pick_distance(&ml, below) > 10.0);
+        let in_front = Vector3::new(-30.0, -500.0, 40.0);
+        assert!((mleader_pick_distance(&ml, in_front) - 500.0).abs() < 1e-9);
     }
 }
 

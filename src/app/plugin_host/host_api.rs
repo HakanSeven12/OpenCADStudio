@@ -1059,6 +1059,16 @@ impl<'a> HostSession<'a> {
         *said
     }
 
+    /// Whether a save of the drawing waits for `plugin` from now on.
+    pub(crate) fn set_save_waits_for(&mut self, plugin: &str, wait: bool) {
+        let waits = &mut self.app.tabs[self.tab].saves_wait_for;
+        if wait {
+            waits.insert(plugin.to_owned());
+        } else {
+            waits.remove(plugin);
+        }
+    }
+
     /// The blocks of model space and the sheets.
     pub(crate) fn layout_blocks(&self) -> rustc_hash::FxHashSet<document::Handle> {
         self.app.tabs[self.tab].scene.session.layout_block_handles()

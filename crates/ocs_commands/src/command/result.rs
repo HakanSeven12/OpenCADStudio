@@ -70,6 +70,14 @@ pub enum HostRequest {
     /// warning window (or, once turned off, the message), then the prompt.
     /// The text is what the search printed first (empty when nothing).
     HatchBoundaryMissed(String),
+    /// Repair the gap of [`HatchPanel::hatch_gap_to_close`] in the drawing;
+    /// the command goes on with the changed objects.
+    ///
+    /// [`HatchPanel::hatch_gap_to_close`]: crate::command::HatchPanel::hatch_gap_to_close
+    HatchCloseGap,
+    /// Take the last such repair, which changed these objects, back again;
+    /// the command goes on.
+    HatchReopenGap(Vec<document::Handle>),
     /// Open the PDF Import Settings dialog; the command keeps its prompt.
     OpenPdfImportSettings,
     /// Ask for the password of an encrypted PDF typed at a file prompt; the

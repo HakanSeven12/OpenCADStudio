@@ -146,6 +146,9 @@ pub struct MTextEditorState {
     /// multileader's label, so the editor shows it as it shows in the
     /// drawing. Zero for a new text.
     pub(super) opened_rotation: f64,
+    /// The directions in the drawing that angle goes by, along the text's X and
+    /// Y: those of its plane, or of the working plane a new text is written in.
+    pub(super) axes: [DVec3; 2],
     /// Fixed MText box width (drawing units). The text wraps within this —
     /// it is NOT derived from the typed content, so adding characters wraps
     /// to the next line instead of stretching the box into one long line.
@@ -279,7 +282,7 @@ impl MTextEditorState {
             opened: OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             pos,
             content: text_editor::Content::with_text(initial),
-            doc: parse_mtext(initial, true),
+            doc: raw_edit::parsed(initial),
             height: format!("{:.4}", height)
                 .trim_end_matches('0')
                 .trim_end_matches('.')
@@ -321,6 +324,7 @@ impl MTextEditorState {
             rotation_dirty: false,
             rotation_plane_supported: true,
             opened_rotation: 0.0,
+            axes: [DVec3::X, DVec3::Y],
             // Default box ~20 characters wide; overwritten with the entity's
             // own width when editing an existing MText.
             rect_width: (height * 20.0).max(1.0),
@@ -480,6 +484,12 @@ impl MTextEditorState {
             if !self.column_auto_height && rectangle_height > 0.0 && !settings_kept {
                 mt.column_data.heights =
                     vec![rectangle_height; mt.column_data.column_count as usize];
+            }
+            // Without a width the text keeps a column only if it was given one.
+            let width = mt.rectangle_width;
+            let column = self.original.as_ref().map(|m| m.column_data.width);
+            if width > 0.0 || column == Some(mt.column_data.width) {
+                crate::entities::mtext::set_width(&mut mt, width);
             }
         }
         mt
@@ -653,9 +663,9 @@ use crate::scene::convert::tessellate;
 use crate::scene::model::wire_model::WireModel;
 use crate::ui::messages::MTextMsg;
 
-/// Where the caret at `caret` stands: its x and the bottom and top of its
-/// line, as the preview draws it (the leading edge of the cell after it, or
-/// the trailing edge of the cell before it).
+/// Where the caret at `caret` stands: its x, as the preview draws it (the
+/// leading edge of the cell after it, or the trailing edge of the cell before
+/// it), the baseline of its line and the height of that cell.
 fn caret_anchor(
     boxes: &[crate::entities::text_support::GlyphBox],
     caret: usize,
@@ -666,8 +676,8 @@ fn caret_anchor(
         .map(|item| {
             (
                 (if item.is_rtl { item.xmax } else { item.xmin }),
-                item.ymin,
-                item.ymax,
+                item.baseline,
+                item.ymax - item.ymin,
             )
         })
         .or_else(|| {
@@ -675,8 +685,8 @@ fn caret_anchor(
                 boxes.iter().find(|item| item.vis == previous).map(|item| {
                     (
                         (if item.is_rtl { item.xmin } else { item.xmax }),
-                        item.ymin,
-                        item.ymax,
+                        item.baseline,
+                        item.ymax - item.ymin,
                     )
                 })
             })
@@ -685,8 +695,8 @@ fn caret_anchor(
             boxes.first().map(|item| {
                 (
                     (if item.is_rtl { item.xmax } else { item.xmin }),
-                    item.ymin,
-                    item.ymax,
+                    item.baseline,
+                    item.ymax - item.ymin,
                 )
             })
         })
@@ -699,13 +709,13 @@ fn line_edge_caret(
     visible_count: usize,
     end: bool,
 ) -> usize {
-    let Some((_, anchor_y, anchor_top)) = caret_anchor(boxes, caret) else {
+    let Some((_, anchor_y, height)) = caret_anchor(boxes, caret) else {
         return caret.min(visible_count);
     };
-    let line_epsilon = ((anchor_top - anchor_y).abs() * 0.15).max(1e-5);
+    let line_epsilon = (height * 0.15).max(1e-5);
     let line = boxes
         .iter()
-        .filter(|item| (item.ymin - anchor_y).abs() <= line_epsilon);
+        .filter(|item| (item.baseline - anchor_y).abs() <= line_epsilon);
     let edge = if end {
         // A zero-width slot (an empty line's start) is the caret place itself.
         line.map(|item| item.vis + usize::from(item.xmax > item.xmin))
@@ -725,16 +735,16 @@ fn vertical_caret_target(
     if boxes.is_empty() || direction == 0 {
         return caret.min(visible_count);
     }
-    let Some((anchor_x, anchor_y, anchor_top)) = caret_anchor(boxes, caret) else {
+    let Some((anchor_x, anchor_y, height)) = caret_anchor(boxes, caret) else {
         return caret.min(visible_count);
     };
 
     let sign = f32::from(direction.signum());
-    let line_epsilon = ((anchor_top - anchor_y).abs() * 0.15).max(1e-5);
+    let line_epsilon = (height * 0.15).max(1e-5);
     let nearest_line = boxes
         .iter()
         .filter_map(|item| {
-            let distance = (item.ymin - anchor_y) * sign;
+            let distance = (item.baseline - anchor_y) * sign;
             (distance > line_epsilon).then_some(distance)
         })
         .fold(f32::INFINITY, f32::min);
@@ -745,7 +755,7 @@ fn vertical_caret_target(
     let line_tolerance = line_epsilon.max(nearest_line * 0.15);
     let mut best = (f32::INFINITY, caret.min(visible_count));
     for item in boxes {
-        let distance = (item.ymin - anchor_y) * sign;
+        let distance = (item.baseline - anchor_y) * sign;
         if (distance - nearest_line).abs() > line_tolerance {
             continue;
         }
@@ -759,44 +769,19 @@ fn vertical_caret_target(
     best.1
 }
 
-/// The angle a multileader's label is drawn at, as the multileader
-/// tessellation resolves it: the context's text direction, else its stored
-/// rotation, turned half a turn when the direction is negative.
-fn multileader_text_angle(ml: &document::entities::MultiLeader) -> f64 {
-    let direction = &ml.context.text_direction;
-    let angle = if direction.x.abs() > 1e-9 || direction.y.abs() > 1e-9 {
-        direction.y.atan2(direction.x)
-    } else {
-        ml.context.text_rotation
-    };
-    if ml.text_direction_negative {
-        angle + std::f64::consts::PI
-    } else {
-        angle
-    }
-}
-
-/// The attachment the editor lays a multileader's label out at: the side of
-/// the label that sits on its text location (the attachment point's column),
-/// on the top line as the editor always lays text out.
-fn multileader_attachment(ml: &document::entities::MultiLeader) -> AttachmentPoint {
-    match crate::entities::multileader::attachment_column(ml.context.text_attachment_point) {
-        0 => AttachmentPoint::TopLeft,
-        1 => AttachmentPoint::TopCenter,
-        _ => AttachmentPoint::TopRight,
-    }
-}
-
 fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
     state.line_spacing_style = m.line_spacing_style;
-    let degrees = format!("{:.6}", m.rotation.to_degrees());
+    state.opened_rotation = crate::entities::mtext_plane::reading_angle(m);
+    let plane = crate::entities::mtext_plane::own_plane(m).unwrap_or_default();
+    state.axes = [plane.x, plane.y];
+    let degrees = format!("{:.6}", state.opened_rotation.to_degrees());
     state.rotation = degrees
         .trim_end_matches('0')
         .trim_end_matches('.')
         .to_string();
-    state.rect_width = m.rectangle_width.max(0.0);
+    state.rect_width = crate::entities::mtext::defined_width(m);
     state.rect_height = m.rectangle_height.unwrap_or(0.0).max(0.0).to_string();
     state.annotative = m.is_annotative;
     state.column_type = m.column_data.column_type;
@@ -871,10 +856,17 @@ impl super::OpenCADStudio {
                     if state.keep_width {
                         state.rect_width = ml.context.text_width;
                     }
-                    state.opened_rotation = multileader_text_angle(ml);
-                    // The box grows from the text location the way the label
-                    // is drawn from it: a right-attached label lies to its left.
-                    state.attachment = multileader_attachment(ml);
+                    state.opened_rotation = crate::entities::multileader_text::reading_angle(ml);
+                    let plane = crate::entities::multileader_plane::coordinates_of(ml);
+                    state.axes = [plane.x, plane.y];
+                    // The box grows from where the label is drawn the way its
+                    // attachment point says: a right-attached one lies to its left.
+                    let doc = &self.tabs[self.active_tab].scene.session.document;
+                    if let Some(text) = crate::entities::multileader_text::LeaderText::stored(ml, doc) {
+                        let placed = text.placed();
+                        state.pos = placed.in_the_drawing([placed.insertion[0], placed.insertion[1]]);
+                    }
+                    state.attachment = AttachmentPoint::from(ml.context.text_attachment_point as i16);
                 }
                 _ => {}
             }
@@ -902,11 +894,9 @@ impl super::OpenCADStudio {
         // A rotation typed for a new text turns about the working plane's Z,
         // supported only where that is the drawing's.
         if handle.is_none() && self.tabs[self.active_tab].editing_model_space() {
-            state.rotation_plane_supported = self.tabs[self.active_tab]
-                .ucs_xform()
-                .working_plane()
-                .z
-                .abs_diff_eq(DVec3::Z, 1e-12);
+            let plane = self.tabs[self.active_tab].ucs_xform().working_plane();
+            state.rotation_plane_supported = plane.z.abs_diff_eq(DVec3::Z, 1e-12);
+            state.axes = [plane.x, plane.y];
         }
         // Render the draft instead of the original MTEXT so the original
         // doesn't show through the translucent editor or duplicate its text.
@@ -1412,7 +1402,8 @@ impl super::OpenCADStudio {
         let slice = cells.get(a..b.min(cells.len()))?;
         let doc = cells_to_doc(&ParagraphProperties::default(), slice);
         let plain = doc.to_plain_text();
-        self.mtext_ui.mtext_clipboard = Some((plain.clone(), doc.to_mtext_string()));
+        let text = crate::entities::mtext_source::font_files_written(doc.to_mtext_string());
+        self.mtext_ui.mtext_clipboard = Some((plain.clone(), text));
         Some(plain)
     }
 

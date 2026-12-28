@@ -409,6 +409,9 @@ pub struct Ribbon {
     /// The command line is hidden (COMMANDLINEHIDE), for the Quick Access
     /// User Interface menu; the app's state, mirrored after each update.
     pub command_line_hidden: bool,
+    /// The width set for the toolbar's layer list, and the one it has: less
+    /// where the title bar is short of room.
+    qat_layer_w: std::cell::Cell<[f32; 2]>,
     /// The status bar is hidden (STATUSBAR 0), mirrored like the above.
     pub status_bar_hidden: bool,
     /// Layout tabs (LAYOUTTAB) visibility — drives the Layout Tabs button highlight.
@@ -457,6 +460,8 @@ pub struct Ribbon {
     pub active_dim_style: String,
     pub mleader_style_names: Vec<String>,
     pub active_mleader_style: String,
+    pub property_style_selection: Option<(crate::modules::StyleKey, String)>,
+    pub property_selection_active: bool,
     pub table_style_names: Vec<String>,
     pub active_table_style: String,
     /// Measured tab-bar height (28 on one row, 56 when tabs wrap). Written by
@@ -676,6 +681,7 @@ impl Ribbon {
             show_parameters_manager: false,
             show_file_tabs: true,
             command_line_hidden: false,
+            qat_layer_w: std::cell::Cell::new([metrics::QAT_COMBO_W; 2]),
             status_bar_hidden: false,
             show_layout_tabs: true,
             show_table_cell_panel: false,
@@ -710,6 +716,8 @@ impl Ribbon {
             active_dim_style: String::new(),
             mleader_style_names: vec![],
             active_mleader_style: String::new(),
+            property_style_selection: None,
+            property_selection_active: false,
             table_style_names: vec![],
             active_table_style: String::new(),
             tab_bar_h: Arc::new(AtomicU32::new(TAB_ROW_H.to_bits())),
@@ -2145,6 +2153,9 @@ impl Ribbon {
             // Not there: unmeasured again for when it comes back.
             self.title_qat_w
                 .store(f32::NAN.to_bits(), Ordering::Relaxed);
+            // Its own row wraps; the list is no wider than the window.
+            let [set, _] = self.qat_layer_w.get();
+            self.qat_layer_w.set([set, set.min(self.win_w - 80.0).max(metrics::QAT_COMBO_W)]);
         }
         // Right-clicked, the logo and the toolbar offer where the toolbar
         // shows, as the tab row does; the menus keep their own presses.
@@ -2229,6 +2240,8 @@ impl Ribbon {
     /// The style lists the style combos show.
     fn style_context(&self) -> StyleContext<'_> {
         StyleContext {
+            property_style_selection: self.property_style_selection.as_ref(),
+            property_selection_active: self.property_selection_active,
             text_style_names: &self.text_style_names,
             active_text_style: &self.active_text_style,
             dim_style_names: &self.dim_style_names,
@@ -2887,7 +2900,7 @@ impl Ribbon {
         Some(dropdown_backdrop(positioned))
     }
 
-    /// Floating popup for an annotate-tab style combo (text / dimension /
+    /// Floating popup for a ribbon style combo (text / dimension /
     /// multileader / table style). Returns `None` when `open_id` is not a
     /// style combo. Built as an overlay — like the layer combo and the
     /// Draw-tab dropdowns — so the list grows to fit its entries instead of
@@ -2918,6 +2931,15 @@ impl Ribbon {
         let mut found: Option<(crate::modules::StyleKey, Option<&'static str>)> = None;
         'outer: for group in groups {
             for item in &group.tools {
+                if matches!(item, RibbonItem::PropertiesGroup { .. }) {
+                    if let Some((_, key, command)) = widgets::PROP_STYLE_COMBOS
+                        .into_iter()
+                        .find(|(id, _, _)| *id == open_id)
+                    {
+                        found = Some((key, Some(command)));
+                        break 'outer;
+                    }
+                }
                 if let RibbonItem::StyleComboGroup {
                     style_key,
                     combo_id,
@@ -2934,23 +2956,13 @@ impl Ribbon {
         }
         let (style_key, manager_cmd) = found?;
 
-        let ctx = StyleContext {
-            text_style_names: &self.text_style_names,
-            active_text_style: &self.active_text_style,
-            dim_style_names: &self.dim_style_names,
-            active_dim_style: &self.active_dim_style,
-            mleader_style_names: &self.mleader_style_names,
-            active_mleader_style: &self.active_mleader_style,
-            table_style_names: &self.table_style_names,
-            active_table_style: &self.active_table_style,
-            text_find: &self.text_find,
-            text_height: &self.text_height,
-            dim_layer: &self.dim_layer,
-            dim_layer_color: self.dim_layer_color(),
-            mleader_layer: &self.mleader_layer,
-            mleader_layer_color: self.layer_color(&self.mleader_layer),
+        let ctx = self.style_context();
+        let properties = widgets::PROP_STYLE_COMBOS.iter().any(|(id, _, _)| *id == open_id);
+        let active = if properties {
+            ctx.property_style(style_key)?
+        } else {
+            ctx.active_for(style_key)
         };
-        let active = ctx.active_for(style_key).to_string();
 
         use crate::ui::dropdown_list::{DropdownList, DropdownRow};
         let mut initial_selected: Option<usize> = None;
@@ -2959,14 +2971,15 @@ impl Ribbon {
             .iter()
             .enumerate()
             .map(|(idx, name)| {
-                let is_sel = name.as_str() == active.as_str();
+                let is_sel = name.eq_ignore_ascii_case(active);
                 if is_sel && initial_selected.is_none() {
                     initial_selected = Some(idx);
                 }
                 let n = name.clone();
-                let msg = Message::Ribbon(RibbonMsg::StyleChanged {
-                    key: style_key,
-                    name: n,
+                let msg = Message::Ribbon(if properties {
+                    RibbonMsg::PropertyStyleChanged { key: style_key, name: n }
+                } else {
+                    RibbonMsg::StyleChanged { key: style_key, name: n }
                 });
                 let checkmark: Element<Message> = crate::ui::icons::themed_check_cell(is_sel);
                 let btn = button(
@@ -3648,6 +3661,10 @@ pub enum RibbonMsg {
         key: crate::modules::StyleKey,
         name: String,
     },
+    PropertyStyleChanged {
+        key: crate::modules::StyleKey,
+        name: String,
+    },
     /// Open Customize User Interface (CUI).
     CustomizeOpen,
     /// Annotate > Text: the find box changed / was submitted.
@@ -3916,6 +3933,8 @@ mod tests {
             })],
         }];
         let style_ctx = StyleContext {
+            property_style_selection: None,
+            property_selection_active: false,
             text_style_names: &[],
             active_text_style: "",
             dim_style_names: &[],

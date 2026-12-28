@@ -61,6 +61,8 @@ pub struct StatusMenuData<'a> {
     /// Entity-type names in the current layout (shared `Arc`, moved in).
     pub selection_types: Arc<Vec<String>>,
     pub selection_filter: &'a rustc_hash::FxHashSet<String>,
+    /// The parts of objects a Ctrl+click picks (SELECTIONMODES).
+    pub sub_object_picks: crate::scene::SubModes,
     pub tooltip_hidden: bool,
     /// The workspace menu: the current workspace, every one offered, and
     /// whether the button names the current one (#4930).
@@ -312,6 +314,7 @@ impl StatusBar {
             has_selection,
             selection_types,
             selection_filter,
+            sub_object_picks,
             tooltip_hidden,
             workspace,
             menu_max_height,
@@ -760,6 +763,7 @@ impl StatusBar {
                 crate::ui::popup::selection_filter_popup::menu_entries(
                     &selection_types,
                     selection_filter,
+                    sub_object_picks,
                 ),
                 180.0,
             ));

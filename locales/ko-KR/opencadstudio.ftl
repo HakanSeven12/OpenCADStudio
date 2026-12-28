@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = 도구막대 재설정
     .options = 옵션…
     .qat-position-label = 빠른 접근 도구막대:
+    .qat-layer-width = 빠른 실행 도면층 목록 너비:
     .menu-bar-position-label = 메뉴 막대 위치:
     .show-status-bar = 상태 막대 표시 (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = 배치 준비 중…
 
 plugin-busy =
+    .before-save = 다음 플러그인이 마지막 변경을 아직 끝내지 않았습니다: { $plugins }. 도면은 현재 상태로 저장됩니다. 끝나면 다시 저장하십시오.
     .prompt = { $command } 실행 중…
     .pill = { $command }
     .pill-tip = 플러그인 명령이 실행 중입니다. 다른 명령은 끝날 때까지 기다립니다.
@@ -1586,6 +1588,8 @@ common =
     .xref-reload-failed = XREF  다시 로드 실패: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = 이전 뷰
     .zoom-no-previous-view = ZOOM: 이전 뷰가 없습니다.
+    .zoom-next = 다음 뷰
+    .zoom-no-next-view = ZOOM: 다음 뷰가 없습니다.
     .zoom-object = 객체로 줌
     .transaction-rolled-back-time = 제한 시간이 지나 트랜잭션을 되돌렸습니다.
     .transaction-rolled-back-user = 사용자 조작으로 트랜잭션을 되돌렸습니다.
@@ -2774,8 +2778,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = 아래로 이동
+    .move-up = 위로 이동
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3357,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = 합계 (__ocs_fmt_0__) 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 합계 (__ocs_fmt_0__) 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 경계 상자  X=__ocs_fmt_0__ ~ __ocs_fmt_1__  Y=__ocs_fmt_2__ ~ __ocs_fmt_3__
+    .massprop-moments-2d = 관성 모멘트  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 관성곱  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 회전 반경  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 도심에 대한 주 모멘트  I=__ocs_fmt_0__ 방향 __ocs_fmt_1__  J=__ocs_fmt_2__ 방향 __ocs_fmt_3__
+    .massprop-moments-centroid = 도심에 대한 관성 모멘트  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 단면 계수  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 분석 결과를 파일 또는 표로 쓰시겠습니까? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: 보고서를 저장했습니다: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 쓰기 실패: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: 아직 보고서가 없습니다. 먼저 객체를 선택하십시오.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5787,7 +5802,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  용지 크기 입력(폭,높이 또는 A3 같은 이름) 또는 [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  축척 입력(예: 1:75):
     .plan-sheets-scale-default = PLANSHEETS  축척 입력(예: 1:75) <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  용지의 여백 입력 <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  용지의 여백 입력 또는 왼쪽,오른쪽,위,아래 <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  용지에서 뷰의 겹침 입력 <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  시트: __ocs_fmt_0__(가로 __ocs_fmt_1__, 세로 __ocs_fmt_2__). 세트의 이름 입력 <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: 여백과 겹침 때문에 이 용지에 뷰를 놓을 공간이 없습니다.
@@ -10290,6 +10305,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = 도면에 표시된 틈: { $count } (최대 { $size })
+    .zoom-gap = 틈으로 줌
+    .close-gap = 틈 닫기
+    .gap-not-closed = 이 틈은 여기에서 닫을 수 없습니다. 객체를 편집하거나 틈 공차를 늘리십시오.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11722,7 +11741,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = 번호 다시 매기기
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12190,7 +12209,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15998,3 +16017,48 @@ clip-photo =
         자르기
     .no-background = 사진 주위에서 흰색 또는 검은색 배경을 찾을 수 없습니다.
     .unreadable = 이미지 파일을 읽을 수 없습니다.
+
+parts-list =
+    .group = 부품
+    .list = 부품 목록
+    .balloon = 부품 번호 자동 배치
+    .item = 항목
+    .part = 부품
+    .quantity = 수량
+    .select-viewport = 뷰포트 선택:
+    .in-model = __ocs_fmt_0__: 먼저 배치의 도면 공간으로 전환하십시오.
+    .no-viewport = __ocs_fmt_0__: 배치에 뷰포트가 없습니다.
+    .no-part = __ocs_fmt_0__: 뷰포트에 표시된 부품이 없습니다. 부품은 솔리드, 표면 또는 메쉬가 들어 있는 블록입니다.
+    .listed = PARTSLIST: 서로 다른 부품 __ocs_fmt_0__개, 전체 __ocs_fmt_1__개.
+    .numbered = AUTOBALLOON: 부품 __ocs_fmt_0__개에 번호를 매겼고, __ocs_fmt_1__개는 뷰포트에서 보이지 않습니다.
+    .edit = 부품 목록 편집
+    .sort-item = 항목순 정렬
+    .sort-name = 이름순 정렬
+    .detail-level = 상세 수준:
+    .take-apart = 하위 조립품 분해
+    .as-one = 하위 조립품을 한 항목으로
+    .assembly = 하위 조립품
+    .ask-level = 나열할 수준 수 지정 (1~__ocs_fmt_0__) 또는 [All] <__ocs_fmt_1__>:
+    .point-or-level = 삽입점 지정 또는 [Level] (수준: __ocs_fmt_0__):
+
+sub-objects = 하위 객체 (Ctrl+클릭)
+    .heading = 하위 객체 (Ctrl+클릭)
+    .segments-and-edges = 세그먼트와 모서리
+    .faces = 면
+    .closed-areas = 닫힌 영역
+    .selected-parts = 선택한 부분
+    .corners-not-moved = 정점을 이동할 수 없습니다. 평평한 면과 직선 모서리로 된 솔리드여야 하고 이동 후에도 유효한 형상이어야 합니다.
+
+view-marks =
+    .title = 뷰 제목
+    .bar = 축척 막대
+    .labels = 뷰 레이블
+    .not-to-scale = 축척 없음
+    .left = 더 이상 뷰포트를 따르지 않는 뷰 제목 또는 축척 막대: __ocs_fmt_0__개.
+    .enter-name = 뷰 이름 입력 <__ocs_fmt_0__>:
+    .place = 삽입점 지정 <뷰포트 아래>:
+    .view-n = 뷰 __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: 원근 뷰나 기울어진 뷰에는 단일 축척이 없으므로 맞는 축척 막대가 없습니다.
+    .no-unit = SCALEBAR: 도면에 단위가 없습니다(INSUNITS). 도면 단위 하나를 1밀리미터로, 야드파운드법 도면에서는 1인치로 읽습니다.
+    .sheet-set-view = VIEWTITLE: 이 뷰는 시트 세트가 배치했으며 시트 세트에서 레이블 블록을 줄 수 있습니다. 여기에 입력한 이름은 시트 세트를 변경하지 않습니다.
+    .no-attributes = __ocs_fmt_0__: 블록 __ocs_fmt_1__에 속성 __ocs_fmt_2__이(가) 없습니다. 속성을 추가하거나 블록 이름을 바꾸십시오.

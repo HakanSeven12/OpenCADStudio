@@ -175,7 +175,8 @@ fn caret_and_underline_boxes_follow_the_inline_heights() {
 #[test]
 fn text_without_an_inline_height_sizes_the_frame_by_the_object_height() {
     let mut app = new_app();
-    app.open_mtext_editor(DVec3::ZERO, None, "ab", 2.5, None);
+    // A capital A is as tall as the text in any font.
+    app.open_mtext_editor(DVec3::ZERO, None, "AA", 2.5, None);
     let ed = ed(&app);
     assert!(
         (ed.text_height() - 2.5).abs() < 1e-3,

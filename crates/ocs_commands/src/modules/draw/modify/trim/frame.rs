@@ -51,6 +51,20 @@ impl ProjectionFrame {
         [local.x, local.y]
     }
 
+    /// A lasso and the corners of a window as [`Self::flat`] gives them.
+    pub fn flat_drag(
+        &self,
+        fence: &[DVec3],
+        window: Option<(DVec3, DVec3)>,
+        plane: &WorkingPlane,
+    ) -> (Vec<[f64; 2]>, Option<([f64; 2], [f64; 2])>) {
+        let flat = |point| self.flat(point, plane);
+        (
+            fence.iter().map(|point| flat(*point)).collect(),
+            window.map(|(a, b)| (flat(a), flat(b))),
+        )
+    }
+
     /// The drawing's entities turned into the frame.
     pub fn entities_in(&self, entities: Vec<EntityType>) -> Vec<EntityType> {
         let Some(frame) = self.0 else {

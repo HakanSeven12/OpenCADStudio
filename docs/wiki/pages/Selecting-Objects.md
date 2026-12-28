@@ -42,15 +42,37 @@ When a command asks you to select objects, you can also type one of these:
 | `M` | Multiple picks before the objects are highlighted |
 | `SI` | Single: the first pick or window ends the selection |
 | `AU` | Auto: a pick on an object selects it, a pick in empty space starts a window |
-| `SU` | Subobject: faces, edges and vertices of solids |
+| `SU` | Subobject: faces, edges and vertices of solids and meshes, segments and vertices of polylines |
 
 ## Overlapping objects
 
 <img src="images/icons/status/selcycle.svg" width="20" alt=""> When objects lie on top of each other, turn on **Selection Cycling** (**Ctrl+W**). A click then lists the objects under the cursor, and you choose the one you want. Or press **Tab** before the click to highlight the next object under the cursor, and **Shift+Tab** to go back; the click picks the highlighted one. After the objects, **Tab** reaches the vertices near the cursor; the click then selects the object and picks up the grip of that vertex.
 
+## Parts of objects
+
+Hold **Ctrl** and click to pick a part instead of the whole object: a segment or vertex of a 2D or 3D polyline, or a face, edge or vertex of a solid, surface, region or mesh. The part under the cursor glows while Ctrl is held.
+
+| Action | Picks |
+|---|---|
+| **Ctrl**+click a part | That part. Click more to add them, on other objects too. |
+| **Ctrl**+click a picked part | Drops it again. |
+| **Ctrl** with a window or crossing | The parts inside the rectangle (crossing: also those it touches). |
+| **Ctrl** over overlapping parts, let go, then **Tab** | Steps through every part under the cursor, hidden ones too. **Shift+Tab** goes back; a click picks the one that glows. |
+| **Ctrl**+click inside a closed area | The area, when closed areas are turned on. |
+
+Choose the kinds to pick in the menu of **Selection Filtering** in the status bar, or with [`SELECTIONMODES`](SELECTIONMODES-System-Variable).
+
+What you can do with picked parts:
+
+- `MOVE` and `ROTATE` change just them, and `SCALE` and `MIRROR` those of polylines and meshes; the neighbours stretch. The edges and vertices of a solid move when it has flat faces and straight edges only; a face that would no longer be flat is split into triangles.
+- `ERASE` deletes the picked faces of a solid or mesh, and the picked segments or vertices of a polyline.
+- `PRESSPULL` starts with the picked faces and closed areas, `FILLETEDGE` and `CHAMFEREDGE` with the picked edges, `HATCH` and `BOUNDARY` with the picked closed areas.
+- The color in **Properties** goes to the picked faces and edges of a solid, and the material to its picked faces (`ByLayer` gives them back the material of the solid).
+- **Properties** lists how many parts of each kind are picked, their total length and area, and the ends, rise and slope of a single segment or edge.
+
 ## Selecting by property
 
-<img src="images/icons/blocks/quick_select.svg" width="20" alt=""> **Quick Select** (`QSELECT`) selects every object that matches a condition: all circles on layer `HOLES`, every text with a height of 2.5, all blocks named `DOOR`. Pick the object type, a property, an operator and a value; the result count updates while you choose. You can add to the current selection or select from inside it.
+<img src="images/icons/blocks/quick_select.svg" width="20" alt=""> **Quick Select** (`QSELECT`) selects every object that matches a condition: all circles on layer `HOLES`, every text with a height of 2.5, all blocks named `DOOR`. Pick the object type, a property, an operator and a value; the result count updates while you choose. You can add to the current selection or select from inside it. **Select** picks the objects found, or all their vertices, edges (segments of polylines too) or faces.
 
 ![Quick Select](images/screens/quick-select.png)
 

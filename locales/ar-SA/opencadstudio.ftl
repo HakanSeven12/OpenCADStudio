@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = إعادة تعيين أشرطة الأدوات
     .options = خيارات…
     .qat-position-label = شريط أدوات الوصول السريع:
+    .qat-layer-width = عرض قائمة الطبقات في شريط الوصول السريع:
     .menu-bar-position-label = موضع شريط القوائم:
     .show-status-bar = إظهار شريط الحالة (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = جارٍ إعداد التخطيط…
 
 plugin-busy =
+    .before-save = لم تنتهِ الإضافات التالية من آخر تغيير: { $plugins }. حُفظ الرسم كما هو؛ احفظه مرة أخرى عندما تنتهي.
     .prompt = { $command } قيد التشغيل …
     .pill = { $command }
     .pill-tip = يتم تشغيل أمر مكوّن إضافي. تنتظر الأوامر الأخرى حتى ينتهي.
@@ -1603,6 +1605,8 @@ common =
     .xref-reload-failed = XREF  فشل إعادة التحميل: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = العرض السابق
     .zoom-no-previous-view = ZOOM: لا يوجد عرض سابق.
+    .zoom-next = العرض التالي
+    .zoom-no-next-view = ZOOM: لا يوجد عرض تالٍ.
     .zoom-object = تكبير العنصر
     .transaction-rolled-back-time = تم التراجع عن العملية بعد انتهاء مهلتها.
     .transaction-rolled-back-user = تم التراجع عن العملية بعد تدخل المستخدم.
@@ -2791,8 +2795,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = نقل لأسفل
+    .move-up = نقل لأعلى
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3374,6 +3378,17 @@ inquiry =
     .massprop-total-area-2d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = المربع المحيط  X=__ocs_fmt_0__ إلى __ocs_fmt_1__  Y=__ocs_fmt_2__ إلى __ocs_fmt_3__
+    .massprop-moments-2d = عزوم القصور الذاتي  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = جداء القصور الذاتي  XY=__ocs_fmt_0__
+    .massprop-radii-2d = أنصاف أقطار الدوران  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = العزوم الرئيسية حول مركز الثقل  I=__ocs_fmt_0__ باتجاه __ocs_fmt_1__  J=__ocs_fmt_2__ باتجاه __ocs_fmt_3__
+    .massprop-moments-centroid = العزوم حول المركز  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = معامل المقطع  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = كتابة التحليل إلى ملف أو جدول؟ [File/Table/No] <No>:
+    .massprop-written = MASSPROP: كُتب التقرير إلى "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: فشلت الكتابة: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: لا يوجد تقرير بعد. حدد الكائنات أولاً.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5804,7 +5819,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  أدخل حجم الورقة (العرض,الارتفاع أو اسم مثل A3) أو [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  أدخل المقياس، مثل 1:75:
     .plan-sheets-scale-default = PLANSHEETS  أدخل المقياس، مثل 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  أدخل الهامش على الورقة <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  أدخل الهامش على الورقة، أو يسار,يمين,أعلى,أسفل <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  أدخل تداخل المناظر على الورقة <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  الأوراق: __ocs_fmt_0__ (__ocs_fmt_1__ أفقيًا، __ocs_fmt_2__ رأسيًا). أدخل اسمًا للمجموعة <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: الهوامش والتداخل لا تترك مكانًا لمنظر على هذه الورقة.
@@ -10308,6 +10323,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = الفجوات المحددة في الرسم: { $count } (الأكبر { $size })
+    .zoom-gap = تكبير إلى الفجوة
+    .close-gap = إغلاق الفجوة
+    .gap-not-closed = لا يمكن إغلاق هذه الفجوة هنا. عدّل الكائنات أو زد تفاوت الفجوة.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11740,7 +11759,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = إعادة الترقيم
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12208,7 +12227,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16016,3 +16035,48 @@ clip-photo =
         الصورة
     .no-background = لم يتم العثور على خلفية بيضاء أو سوداء حول الصورة.
     .unreadable = تعذرت قراءة ملف الصورة.
+
+parts-list =
+    .group = الأجزاء
+    .list = قائمة الأجزاء
+    .balloon = ترقيم الأجزاء
+    .item = البند
+    .part = الجزء
+    .quantity = الكمية
+    .select-viewport = حدد إطار عرض:
+    .in-model = __ocs_fmt_0__: انتقل أولاً إلى حيز الورق في تخطيط.
+    .no-viewport = __ocs_fmt_0__: لا يحتوي التخطيط على إطار عرض.
+    .no-part = __ocs_fmt_0__: لا يعرض إطار العرض أي جزء. الجزء هو كتلة تحتوي على مجسم أو سطح أو شبكة.
+    .listed = PARTSLIST: ‏__ocs_fmt_0__ أجزاء مختلفة، __ocs_fmt_1__ إجمالاً.
+    .numbered = AUTOBALLOON: تم ترقيم __ocs_fmt_0__ من الأجزاء، و__ocs_fmt_1__ غير مرئية في إطار العرض.
+    .edit = تحرير قائمة الأجزاء
+    .sort-item = الفرز حسب البند
+    .sort-name = الفرز حسب الاسم
+    .detail-level = مستوى التفصيل:
+    .take-apart = تفكيك المجمّعة
+    .as-one = إدراج المجمّعة كبند واحد
+    .assembly = مجمّعة
+    .ask-level = حدد عدد المستويات المدرجة، من 1 إلى __ocs_fmt_0__، أو [All] <__ocs_fmt_1__>:
+    .point-or-level = حدد نقطة الإدراج أو [Level] (المستوى: __ocs_fmt_0__):
+
+sub-objects = العناصر الفرعية (Ctrl+نقر)
+    .heading = العناصر الفرعية (Ctrl+نقر)
+    .segments-and-edges = المقاطع والحواف
+    .faces = الأوجه
+    .closed-areas = المناطق المغلقة
+    .selected-parts = الأجزاء المحددة
+    .corners-not-moved = تعذر نقل الرؤوس: يتطلب ذلك مجسمًا بأوجه مستوية وحواف مستقيمة، وشكلًا صالحًا بعد النقل.
+
+view-marks =
+    .title = عنوان المنظر
+    .bar = مقياس رسم خطي
+    .labels = تسميات المناظر
+    .not-to-scale = بدون مقياس
+    .left = عناوين المناظر أو المقاييس الخطية التي لم تعد تتبع إطار عرض: __ocs_fmt_0__.
+    .enter-name = أدخل اسم المنظر <__ocs_fmt_0__>:
+    .place = حدد نقطة الإدراج <أسفل إطار العرض>:
+    .view-n = المنظر __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: ليس للمنظر المنظوري أو المائل مقياس واحد، لذلك لا يوجد مقياس خطي صحيح له.
+    .no-unit = SCALEBAR: ليس للرسم وحدة (INSUNITS). تُقرأ وحدة الرسم الواحدة كمليمتر، أو كبوصة في رسم بالوحدات الإمبراطورية.
+    .sheet-set-view = VIEWTITLE: وُضع هذا المنظر بواسطة مجموعة لوحات ويمكنها أن تعطيه كتلة تسمية. الاسم المُدخل هنا لا يغيّر مجموعة اللوحات.
+    .no-attributes = __ocs_fmt_0__: لا تحتوي الكتلة __ocs_fmt_1__ على السمات __ocs_fmt_2__. أضفها أو أعد تسمية الكتلة.

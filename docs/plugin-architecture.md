@@ -438,6 +438,20 @@ graphics for a document change are published, call `drawing.drawn@1` with
 `{"version": version}` of that change (API v104). Do so for every change, also when
 there was nothing to draw.
 
+### A save waits until your records are right (API v107)
+
+Data you move after the user's edit (the point of a label in a record) can miss a
+save that comes right behind it: the file then has the new geometry and the old
+record. Send `{"version": version, "before_save": true}` once for a drawing, on
+`DocumentOpened` for example, and every save of it waits until you have called
+`drawing.drawn@1` for its last change. Your own writes are a change too, so call it
+for those as well.
+
+The host goes on answering your requests meanwhile. It waits for five seconds at
+most, and no longer when your process ends; then it saves the drawing as it is and
+names your plugin in the command line. `"before_save": false` ends the waiting. An
+automatic save does not wait. An older host answers `InvalidRequest`.
+
 ### Ground: what the drawing lies on
 
 A terrain, an aerial photo or a point cloud lies above most of a flat drawing,
@@ -1328,6 +1342,11 @@ The plugin works them out from the drawing and publishes them with
   `anchor`: `baseline`, `bottom`, `middle` or `top`, then `_left`, `_center` or
   `_right`). A part may name a `color` index; everything else, the layer's
   visibility, lock and freeze included, comes from the object.
+- **Lineweights (API v107):** a `line`, `polyline`, `circle` or `arc` may name a
+  `lineweight` as `drawing.write@1` takes it: millimetres of the list a drawing
+  file stores (`0.15`, `0.6`), `"bylayer"`, `"byblock"` or `"default"`. It shows
+  with `LWDISPLAY` on and plots as that of a line of the drawing; without it the
+  part has the object's. An older host answers `InvalidPart`.
 - **Masks (API v106):** `wipeout` (`points`: a polygon of up to 1,000 points at
   one height that does not cross itself; no `color`) hides what is drawn before
   the object, in the background's colour and without a frame, on screen and on a
@@ -1337,6 +1356,14 @@ The plugin works them out from the drawing and publishes them with
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
+- **Parts for one scale (API v107):** `"scales": [{"scale": 50, "parts": [...]}]`
+  gives views of that annotation scale a list of their own, for graphics whose
+  shape changes with it, such as the strokes of a strip with fixed ends.
+  `scale` is how many drawing units a paper unit is: 50 for 1:50. All other
+  views show `parts`. At most 32 scales, none twice; every list counts for the
+  caps. With a `paper_anchor` these parts are offsets in paper units too.
+  Publish them once: a view takes its list by itself, on screen, for a pick and
+  on a plot.
 - With `append`, the default mode, the object is drawn too. Its parts are
   drawn, plotted, highlighted, picked, window-selected and snapped to with it,
   and count in ZOOM Extents.

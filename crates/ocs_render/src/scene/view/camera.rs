@@ -107,6 +107,29 @@ impl Default for Camera {
 }
 
 impl Camera {
+    /// Whether both cameras show the same view. The depth bounds are left
+    /// out: they belong to the drawing.
+    pub fn same_view(&self, other: &Camera) -> bool {
+        self.target == other.target
+            && self.rotation == other.rotation
+            && self.distance == other.distance
+            && self.fov_y == other.fov_y
+            && self.lens == other.lens
+            && self.projection == other.projection
+            && self.clip_depth == other.clip_depth
+    }
+
+    /// Show an earlier view. The depth bounds stay: the drawing may have
+    /// grown since, and the earlier ones would cut it.
+    pub fn restore_view(&mut self, view: &Camera) {
+        *self = Camera {
+            depth_half_range: self.depth_half_range,
+            model_bounds: self.model_bounds,
+            stale_bounds: self.stale_bounds,
+            ..view.clone()
+        };
+    }
+
     // ── Eye position ───────────────────────────────────────────────────────
 
     /// Eye position in full f64 precision (world space). The whole pipeline is

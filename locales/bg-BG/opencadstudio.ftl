@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Възстановяване на лентите с инструменти
     .options = Опции…
     .qat-position-label = Лента за бърз достъп:
+    .qat-layer-width = Ширина на списъка със слоеве в лентата за бърз достъп:
     .menu-bar-position-label = Позиция на лентата с менюта:
     .show-status-bar = Показване на лентата на състоянието (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Подготовка на оформлението…
 
 plugin-busy =
+    .before-save = Тези добавки не са приключили с последната промяна: { $plugins }. Чертежът е записан, както е; запишете го отново, когато приключат.
     .prompt = { $command } се изпълнява …
     .pill = { $command }
     .pill-tip = Изпълнява се команда на добавка. Другите команди изчакват да приключи.
@@ -1586,6 +1588,8 @@ common =
     .xref-reload-failed = XREF  Презареждането неуспешно: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Предишен изглед
     .zoom-no-previous-view = ZOOM: няма предишен изглед.
+    .zoom-next = Следващ изглед
+    .zoom-no-next-view = ZOOM: няма следващ изглед.
     .zoom-object = Мащабиране към обект
     .transaction-rolled-back-time = Транзакцията е отменена след изтичане на времето ѝ.
     .transaction-rolled-back-user = Транзакцията е отменена след действие на потребителя.
@@ -2774,8 +2778,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = Преместване надолу
+    .move-up = Преместване нагоре
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3357,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ограждаща кутия  X=__ocs_fmt_0__ до __ocs_fmt_1__  Y=__ocs_fmt_2__ до __ocs_fmt_3__
+    .massprop-moments-2d = Инерционни моменти  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Центробежен инерционен момент  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Радиуси на инерция  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Главни моменти спрямо центъра на тежестта  I=__ocs_fmt_0__ по __ocs_fmt_1__  J=__ocs_fmt_2__ по __ocs_fmt_3__
+    .massprop-moments-centroid = Моменти спрямо центроида  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Съпротивителен момент  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Запис на анализа във файл или таблица? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: отчетът е записан в "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: записът е неуспешен: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: все още няма отчет. Първо изберете обекти.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5787,7 +5802,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Въведете размер на листа (ширина,височина или име като A3) или [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Въведете мащаб, например 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Въведете мащаб, например 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Въведете поле върху листа <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Въведете поле върху листа или ляво,дясно,горно,долно <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Въведете припокриване на изгледите върху листа <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Листове: __ocs_fmt_0__ (__ocs_fmt_1__ по ширина, __ocs_fmt_2__ по височина). Въведете име на комплекта <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: полетата и припокриването не оставят място за изглед на този лист.
@@ -10301,6 +10316,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Отбелязани празнини в чертежа: { $count } (най-голяма { $size })
+    .zoom-gap = Мащабиране до празнината
+    .close-gap = Затваряне на празнината
+    .gap-not-closed = Тази празнина не може да се затвори тук. Променете обектите или увеличете допуска за празнини.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11733,7 +11752,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Преномериране
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12201,7 +12220,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16009,3 +16028,48 @@ clip-photo =
         по снимката
     .no-background = Не е намерен бял или черен фон около снимката.
     .unreadable = Файлът с изображението не можа да бъде прочетен.
+
+parts-list =
+    .group = Части
+    .list = Списък на частите
+    .balloon = Номериране на части
+    .item = Поз.
+    .part = Част
+    .quantity = Количество
+    .select-viewport = Изберете видов прозорец:
+    .in-model = __ocs_fmt_0__: първо преминете в пространството на листа на оформление.
+    .no-viewport = __ocs_fmt_0__: оформлението няма видов прозорец.
+    .no-part = __ocs_fmt_0__: видовият прозорец не показва части. Част е блок с тяло, повърхнина или мрежа.
+    .listed = PARTSLIST: различни части: __ocs_fmt_0__, общо: __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: номерирани части: __ocs_fmt_0__, невидими във видовия прозорец: __ocs_fmt_1__.
+    .edit = Редактиране на списъка на частите
+    .sort-item = Сортиране по позиция
+    .sort-name = Сортиране по име
+    .detail-level = Ниво на детайлност:
+    .take-apart = Разглобяване на възела
+    .as-one = Възелът като един елемент
+    .assembly = Възел
+    .ask-level = Задайте колко нива да се покажат, от 1 до __ocs_fmt_0__, или [All] <__ocs_fmt_1__>:
+    .point-or-level = Задайте точка на вмъкване или [Level] (ниво: __ocs_fmt_0__):
+
+sub-objects = Подобекти (Ctrl+щракване)
+    .heading = Подобекти (Ctrl+щракване)
+    .segments-and-edges = Сегменти и ръбове
+    .faces = Стени
+    .closed-areas = Затворени области
+    .selected-parts = Избрани части
+    .corners-not-moved = Върховете не могат да бъдат преместени: нужно е тяло с плоски стени и прави ръбове и валидна форма след преместването.
+
+view-marks =
+    .title = Заглавие на изглед
+    .bar = Мащабна линия
+    .labels = Надписи на изгледи
+    .not-to-scale = Без мащаб
+    .left = Заглавия на изгледи или мащабни линии, които вече не следват видов прозорец: __ocs_fmt_0__.
+    .enter-name = Въведете име на изгледа <__ocs_fmt_0__>:
+    .place = Задайте точка на вмъкване <под видовия прозорец>:
+    .view-n = Изглед __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: перспективен или наклонен изглед няма единен мащаб, затова никоя мащабна линия не е вярна за него.
+    .no-unit = SCALEBAR: чертежът няма единица (INSUNITS). Една чертожна единица се чете като милиметър, а в имперски чертеж като инч.
+    .sheet-set-view = VIEWTITLE: този изглед е поставен от комплект листове, който може да му даде блок с надпис. Въведеното тук име не променя комплекта листове.
+    .no-attributes = __ocs_fmt_0__: в блока __ocs_fmt_1__ липсват атрибутите __ocs_fmt_2__. Добавете ги или преименувайте блока.

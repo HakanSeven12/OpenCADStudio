@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = ツールバーをリセット
     .options = オプション…
     .qat-position-label = クイック アクセス ツールバー:
+    .qat-layer-width = クイックアクセスの画層リストの幅:
     .menu-bar-position-label = メニュー バーの位置:
     .show-status-bar = ステータス バーを表示 (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = レイアウトを準備中…
 
 plugin-busy =
+    .before-save = 次のプラグインは最後の変更の処理を終えていません: { $plugins }。図面は現在の状態で保存されます。終わったらもう一度保存してください。
     .prompt = { $command } を実行中…
     .pill = { $command }
     .pill-tip = プラグインのコマンドを実行中です。ほかのコマンドは終了まで待機します。
@@ -1574,6 +1576,8 @@ common =
     .xref-reload-failed = XREF  再読み込みに失敗しました: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = 前の表示
     .zoom-no-previous-view = ZOOM: 前の表示はありません。
+    .zoom-next = 次の表示
+    .zoom-no-next-view = ZOOM: 次の表示はありません。
     .zoom-object = オブジェクトにズーム
     .transaction-rolled-back-time = 制限時間を過ぎたため、トランザクションを取り消しました。
     .transaction-rolled-back-user = ユーザーの操作があったため、トランザクションを取り消しました。
@@ -2762,8 +2766,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = 下へ移動
+    .move-up = 上へ移動
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3345,6 +3349,17 @@ inquiry =
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 境界ボックス  X=__ocs_fmt_0__ ～ __ocs_fmt_1__  Y=__ocs_fmt_2__ ～ __ocs_fmt_3__
+    .massprop-moments-2d = 慣性モーメント  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 慣性乗積  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 回転半径  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 重心まわりの主慣性モーメント  I=__ocs_fmt_0__ 方向 __ocs_fmt_1__  J=__ocs_fmt_2__ 方向 __ocs_fmt_3__
+    .massprop-moments-centroid = 重心まわりの慣性モーメント  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 断面係数  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 解析結果をファイルまたは表に書き出しますか? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: レポートを書き出しました: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 書き込みに失敗しました: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: レポートがまだありません。先にオブジェクトを選択してください。
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5773,7 +5788,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  用紙サイズを入力 (幅,高さ または A3 などの名前) または [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  尺度を入力 (例 1:75):
     .plan-sheets-scale-default = PLANSHEETS  尺度を入力 (例 1:75) <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  用紙の余白を入力 <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  用紙の余白を入力、または 左,右,上,下 <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  用紙上のビューの重なりを入力 <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  シート: __ocs_fmt_0__ (横 __ocs_fmt_1__、縦 __ocs_fmt_2__)。セットの名前を入力 <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: 余白と重なりのため、この用紙にはビューを置く場所がありません。
@@ -10276,6 +10291,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = 図面にマークした隙間: { $count } (最大 { $size })
+    .zoom-gap = 隙間にズーム
+    .close-gap = 隙間を閉じる
+    .gap-not-closed = この隙間はここでは閉じられません。オブジェクトを編集するか、隙間の許容値を大きくしてください。
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11708,7 +11727,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = 番号を振り直す
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12176,7 +12195,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15984,3 +16003,48 @@ clip-photo =
         クリップ
     .no-background = 写真の周囲に白または黒の背景が見つかりませんでした。
     .unreadable = 画像ファイルを読み取れませんでした。
+
+parts-list =
+    .group = 部品
+    .list = 部品表
+    .balloon = 部品番号の自動配置
+    .item = 番号
+    .part = 部品
+    .quantity = 数量
+    .select-viewport = ビューポートを選択:
+    .in-model = __ocs_fmt_0__: 先にレイアウトのペーパー空間に切り替えてください。
+    .no-viewport = __ocs_fmt_0__: レイアウトにビューポートがありません。
+    .no-part = __ocs_fmt_0__: ビューポートに部品が表示されていません。部品とは、ソリッド、サーフェス、またはメッシュを含むブロックです。
+    .listed = PARTSLIST: __ocs_fmt_0__ 種類の部品、合計 __ocs_fmt_1__ 個。
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ 個の部品に番号を付けました。__ocs_fmt_1__ 個はビューポートに表示されていません。
+    .edit = 部品表を編集
+    .sort-item = 番号順に並べ替え
+    .sort-name = 名前順に並べ替え
+    .detail-level = 詳細レベル:
+    .take-apart = サブアセンブリを展開
+    .as-one = サブアセンブリを1項目にする
+    .assembly = サブアセンブリ
+    .ask-level = 一覧にするレベル数を指定 (1～__ocs_fmt_0__) または [All] <__ocs_fmt_1__>:
+    .point-or-level = 挿入点を指定 または [Level] (レベル: __ocs_fmt_0__):
+
+sub-objects = サブオブジェクト (Ctrl+クリック)
+    .heading = サブオブジェクト (Ctrl+クリック)
+    .segments-and-edges = セグメントとエッジ
+    .faces = 面
+    .closed-areas = 閉じた領域
+    .selected-parts = 選択した部分
+    .corners-not-moved = 頂点を移動できませんでした。平らな面と直線のエッジからなるソリッドで、移動後も有効な形状である必要があります。
+
+view-marks =
+    .title = ビュー タイトル
+    .bar = スケール バー
+    .labels = ビュー ラベル
+    .not-to-scale = 縮尺なし
+    .left = ビューポートに追従しなくなったビュー タイトルまたはスケール バー: __ocs_fmt_0__
+    .enter-name = ビュー名を入力 <__ocs_fmt_0__>:
+    .place = 挿入点を指定 <ビューポートの下>:
+    .view-n = ビュー __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: 透視投影または傾いたビューには単一の縮尺がないため、正しいスケール バーはありません。
+    .no-unit = SCALEBAR: 図面に単位がありません (INSUNITS)。1 図面単位を 1 ミリメートル、ヤード・ポンド法の図面では 1 インチとして読み取ります。
+    .sheet-set-view = VIEWTITLE: このビューはシート セットが配置したもので、シート セットからラベル ブロックを付けられます。ここで入力した名前はシート セットを変更しません。
+    .no-attributes = __ocs_fmt_0__: ブロック __ocs_fmt_1__ に属性 __ocs_fmt_2__ がありません。属性を追加するか、ブロックの名前を変更してください。

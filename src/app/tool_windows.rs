@@ -357,6 +357,7 @@ impl OpenCADStudio {
         // The Quick Access User Interface menu shows these as switches.
         self.ribbon.command_line_hidden = self.prefs.command_line_hidden;
         self.ribbon.status_bar_hidden = self.prefs.status_bar_hidden;
+        self.ribbon.set_qat_layer_width(self.prefs.qat_layer_width);
         let windows_after = (
             self.tool_ui.tool_windows.len(),
             self.os_window_count(),
@@ -1160,8 +1161,8 @@ impl OpenCADStudio {
             // when it is docked.
             Some(Detached::Panel(crate::ui::dock::PanelId::Layers)) => match key.as_str() {
                 "ARROWUP" | "ARROWDOWN" | "SHIFT+ARROWUP" | "SHIFT+ARROWDOWN" => {
-                    self.layer_manager_arrow(key.ends_with("DOWN"), key.starts_with("SHIFT"));
-                    Task::none()
+                    self.layer_manager_arrow(key.ends_with("DOWN"), key.starts_with("SHIFT"))
+                        .unwrap_or_else(Task::none)
                 }
                 _ => {
                     if key == "ESCAPE" && self.cancel_layer_manager_edit() {
@@ -3445,6 +3446,23 @@ pub(in crate::app) mod tests {
             .id;
         focus(&mut app, manager);
         (app, manager)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn layer_select_all_in_a_separate_window_uses_the_filtered_table() {
+        let (mut app, manager) = app_with_layer_manager_window();
+        let _ = app.run_command_line("-LAYER N A1,A2,B ");
+        let _ = app.update_root(Message::Layer(LayerMsg::ManagerFilterChanged("A".into())));
+        let _ = app.update_root(Message::Layer(LayerMsg::Select("A1".into())));
+        let _ = app.update_root(Message::OsWindow(OsWindowMsg::Key(
+            manager,
+            "CTRL+A".into(),
+        )));
+        assert_eq!(
+            app.tabs[app.active_tab].layers.selected_names(),
+            ["A1", "A2"]
+        );
     }
 
     /// Dialog `kind` got its size and with it its window, which has the focus.

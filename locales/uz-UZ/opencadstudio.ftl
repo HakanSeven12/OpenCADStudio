@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Asboblar panellarini tiklaş
     .options = Parametrlar…
     .qat-position-label = Tezkor kiriş paneli:
+    .qat-layer-width = Tezkor kirish qatlamlar ro'yxati kengligi:
     .menu-bar-position-label = Menyu satrining joyi:
     .show-status-bar = Holat satrini körsatiş (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Köriniş oynasini yopiş
 
 plugin-busy =
+    .before-save = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida saqlandi; ular tugatgach, qayta saqlang.
     .prompt = { $command } bajarilmoqda …
     .pill = { $command }
     .pill-tip = Plagin buyrug‘i bajarilmoqda. Boshqa buyruqlar u tugashini kutadi.
@@ -1572,6 +1574,8 @@ common =
     .xref-reload-failed = XREF  Qayta yuklab bölmadi: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Oldingi masştab
     .zoom-no-previous-view = ZOOM: oldingi köriniş yöq.
+    .zoom-next = Keyingi masştab
+    .zoom-no-next-view = ZOOM: keyingi köriniş yöq.
     .zoom-object = Obyekt böyiça yaqinlaştiriş
     .transaction-rolled-back-time = Vaqt çegarasi tugagani uçun amal bekor qilindi.
     .transaction-rolled-back-user = Foydalanuvçi harakatidan keyin amal bekor qilindi.
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Chegaralovchi quti  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Inersiya momentlari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Inersiya koʻpaytmasi  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Aylaniş radiuslari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Massa markazi böyiça asosiy momentlar  I=__ocs_fmt_0__ yoʻnalish __ocs_fmt_1__  J=__ocs_fmt_2__ yoʻnalish __ocs_fmt_3__
+    .massprop-moments-centroid = Markazga nisbatan momentlar  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Kesim moduli  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Tahlil faylga yoki jadvalga yozilsinmi? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: hisobot yozildi: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: yozib boʻlmadi: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: hali hisobot yoʻq. Avval obyektlarni tanlang.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5789,7 +5804,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Qoğoz ölçamini kiriting (kenglik,balandlik yoki A3 kabi nom) yoki [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Masştabni kiriting, masalan 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Masştabni kiriting, masalan 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Qoğozdagi hoşiyani kiriting <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Qoğozdagi hoşiyani kiriting yoki chap,oʻng,yuqori,past <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Qoğozda körinişlar ustma-ust tuşişini kiriting <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Varaqlar: __ocs_fmt_0__ (eniga __ocs_fmt_1__, böyiga __ocs_fmt_2__). Töplam uçun nom kiriting <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: hoşiyalar va ustma-ust tuşiş bu qoğozda köriniş uçun joy qoldirmaydi.
@@ -10300,6 +10315,10 @@ hatch-warning =
     .title = Ştrixovka çegarasi
     .heading = Yopiq çegarani aniqlab bölmadi.
     .body = Çegara obyektlari orasida oraliqlar bölişi yoki çegara obyektlari köriniş maydonidan taşqarida bölişi mumkin.
+    .gaps-marked = Çizmada belgilangan oraliqlar: { $count } (eng kattasi { $size })
+    .zoom-gap = Oraliqqa yaqinlaştiriş
+    .close-gap = Oraliqni yopiş
+    .gap-not-closed = Bu oraliqni bu yerda yopib bo‘lmaydi. Obyektlarni tahrirlang yoki oraliq dopuskini oşiring.
     .show-details = Tafsilotlarni körsatiş
     .hide-details = Tafsilotlarni yaşiriş
     .detail-gap = Oraliq dopuski: { $gap }
@@ -12200,7 +12219,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16008,3 +16027,48 @@ clip-photo =
         bo‘yicha kesish
     .no-background = Fotosurat atrofida oq yoki qora fon topilmadi.
     .unreadable = Rasm faylini o‘qib bo‘lmadi.
+
+parts-list =
+    .group = Detallar
+    .list = Detallar röyxati
+    .balloon = Detallarni raqamlaş
+    .item = Band
+    .part = Detal
+    .quantity = Miqdor
+    .select-viewport = Köriniş oynasini tanlang:
+    .in-model = __ocs_fmt_0__: avval maketning qoğoz fazosiga öting.
+    .no-viewport = __ocs_fmt_0__: maketda köriniş oynasi yöq.
+    .no-part = __ocs_fmt_0__: köriniş oynasida detal yöq. Detal — jism, sirt yoki tör joylaşgan blok.
+    .listed = PARTSLIST: __ocs_fmt_0__ xil detal, jami __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ detal raqamlandi, __ocs_fmt_1__ tasi köriniş oynasida körinmaydi.
+    .edit = Detallar röyxatini tahrirlaş
+    .sort-item = Band böyiça saralaş
+    .sort-name = Nom böyiça saralaş
+    .detail-level = Tafsilot darajasi:
+    .take-apart = Yigʻmani qismlarga ajratish
+    .as-one = Yigʻmani bitta qilib koʻrsatish
+    .assembly = Yigʻma
+    .ask-level = Nechta daraja koʻrsatilishini kiriting, 1 dan __ocs_fmt_0__ gacha, yoki [All] <__ocs_fmt_1__>:
+    .point-or-level = Joylash nuqtasini belgilang yoki [Level] (daraja: __ocs_fmt_0__):
+
+sub-objects = Quyi obyektlar (Ctrl+bosish)
+    .heading = Quyi obyektlar (Ctrl+bosish)
+    .segments-and-edges = Segmentlar va qirralar
+    .faces = Yoqlar
+    .closed-areas = Yopiq sohalar
+    .selected-parts = Tanlangan qismlar
+    .corners-not-moved = Uchlarni ko‘chirib bo‘lmadi: buning uchun tekis yoqli va to‘g‘ri qirrali jism hamda ko‘chirishdan keyin yaroqli shakl kerak.
+
+view-marks =
+    .title = Köriniş sarlavhasi
+    .bar = Masştab çiziği
+    .labels = Köriniş yorliqlari
+    .not-to-scale = Masştabsiz
+    .left = Endi köriniş oynasiga ergaşmaydigan köriniş sarlavhalari yoki masştab çiziqlari: __ocs_fmt_0__.
+    .enter-name = Köriniş nomini kiriting <__ocs_fmt_0__>:
+    .place = Kiritiş nuqtasini belgilang <köriniş oynasi ostida>:
+    .view-n = Köriniş __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektiv yoki qiya körinişda yagona masştab yöq, şuning uçun heç bir masştab çiziği unga töğri kelmaydi.
+    .no-unit = SCALEBAR: çizmada birlik yöq (INSUNITS). Bitta çizma birligi millimetr, imperiya birliklaridagi çizmada esa dyuym deb öqiladi.
+    .sheet-set-view = VIEWTITLE: bu körinişni varaqlar töplami joylaştirgan va unga yorliq bloki berişi mumkin. Bu yerda kiritilgan nom varaqlar töplamini özgartirmaydi.
+    .no-attributes = __ocs_fmt_0__: __ocs_fmt_1__ blokida __ocs_fmt_2__ atributlari yöq. Ularni qöşing yoki blok nomini özgartiring.

@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = टूलबार रीसेट करें
     .options = विकल्प…
     .qat-position-label = त्वरित पहुँच टूलबार:
+    .qat-layer-width = क्विक एक्सेस परत सूची की चौड़ाई:
     .menu-bar-position-label = मेनू बार की स्थिति:
     .show-status-bar = स्टेटस बार दिखाएँ (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = लेआउट तैयार हो रहा है…
 
 plugin-busy =
+    .before-save = इन प्लगइन ने अंतिम बदलाव पूरा नहीं किया है: { $plugins }। ड्रॉइंग जैसी है वैसी सहेजी गई है; उनके पूरा होने पर फिर से सहेजें।
     .prompt = { $command } चल रहा है …
     .pill = { $command }
     .pill-tip = एक प्लगइन कमांड चल रहा है। अन्य कमांड इसके पूरा होने तक प्रतीक्षा करते हैं।
@@ -1571,6 +1573,8 @@ common =
     .xref-reload-failed = XREF  पुनः लोड विफल: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = पिछला दृश्य
     .zoom-no-previous-view = ZOOM: कोई पिछला दृश्य नहीं है।
+    .zoom-next = अगला दृश्य
+    .zoom-no-next-view = ZOOM: कोई अगला दृश्य नहीं है।
     .zoom-object = ऑब्जेक्ट पर ज़ूम करें
     .transaction-rolled-back-time = समय सीमा समाप्त होने पर लेन-देन वापस लिया गया।
     .transaction-rolled-back-user = उपयोगकर्ता की क्रिया के बाद लेन-देन वापस लिया गया।
@@ -2759,8 +2763,8 @@ common =
     .midpoint-on-edge = Midpoint on edge
     .moment-of-inertia = Moment of inertia
     .more-options = More options
-    .move-down = Move Down
-    .move-up = Move Up
+    .move-down = नीचे ले जाएँ
+    .move-up = ऊपर ले जाएँ
     .named-parameters = Named Parameters
     .named-range = Named range
     .nearest-to-face = Nearest to face
@@ -3342,6 +3346,17 @@ inquiry =
     .massprop-total-area-2d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = सीमा बॉक्स  X=__ocs_fmt_0__ से __ocs_fmt_1__  Y=__ocs_fmt_2__ से __ocs_fmt_3__
+    .massprop-moments-2d = जड़त्व आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = जड़त्व गुणनफल  XY=__ocs_fmt_0__
+    .massprop-radii-2d = घूर्णन त्रिज्याएँ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = केन्द्रक के सापेक्ष मुख्य आघूर्ण  I=__ocs_fmt_0__ दिशा __ocs_fmt_1__  J=__ocs_fmt_2__ दिशा __ocs_fmt_3__
+    .massprop-moments-centroid = केन्द्रक के सापेक्ष आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = परिच्छेद मापांक  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = विश्लेषण फ़ाइल या तालिका में लिखें? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: रिपोर्ट लिखी गई: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: लिखना विफल: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: अभी कोई रिपोर्ट नहीं है। पहले ऑब्जेक्ट चुनें।
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5772,7 +5787,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  पेपर का आकार दर्ज करें (चौड़ाई,ऊँचाई या A3 जैसा नाम) या [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  स्केल दर्ज करें, जैसे 1:75:
     .plan-sheets-scale-default = PLANSHEETS  स्केल दर्ज करें, जैसे 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  पेपर पर मार्जिन दर्ज करें <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  पेपर पर मार्जिन दर्ज करें, या बायाँ,दायाँ,ऊपर,नीचे <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  पेपर पर दृश्यों का ओवरलैप दर्ज करें <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  शीट: __ocs_fmt_0__ (आड़ी __ocs_fmt_1__, खड़ी __ocs_fmt_2__)। सेट का नाम दर्ज करें <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: मार्जिन और ओवरलैप के कारण इस पेपर पर दृश्य के लिए जगह नहीं बचती।
@@ -10285,6 +10300,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = ड्रॉइंग में चिह्नित अंतराल: { $count } (सबसे बड़ा { $size })
+    .zoom-gap = अंतराल पर ज़ूम करें
+    .close-gap = अंतराल बंद करें
+    .gap-not-closed = यह अंतराल यहाँ बंद नहीं किया जा सकता। ऑब्जेक्ट संपादित करें या अंतराल सहनशीलता बढ़ाएँ।
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11717,7 +11736,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = पुनः क्रमांकित करें
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12185,7 +12204,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -15993,3 +16012,48 @@ clip-photo =
         क्लिप करें
     .no-background = फ़ोटो के चारों ओर कोई सफ़ेद या काली पृष्ठभूमि नहीं मिली।
     .unreadable = छवि फ़ाइल पढ़ी नहीं जा सकी।
+
+parts-list =
+    .group = पुर्जे
+    .list = पुर्जों की सूची
+    .balloon = पुर्जों को क्रमांक दें
+    .item = क्रमांक
+    .part = पुर्जा
+    .quantity = मात्रा
+    .select-viewport = एक व्यूपोर्ट चुनें:
+    .in-model = __ocs_fmt_0__: पहले किसी लेआउट के पेपर स्पेस में जाएँ।
+    .no-viewport = __ocs_fmt_0__: लेआउट में कोई व्यूपोर्ट नहीं है।
+    .no-part = __ocs_fmt_0__: व्यूपोर्ट में कोई पुर्जा नहीं दिखता। पुर्जा वह ब्लॉक है जिसमें ठोस, सतह या मेश हो।
+    .listed = PARTSLIST: __ocs_fmt_0__ अलग पुर्जे, कुल __ocs_fmt_1__।
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ पुर्जों को क्रमांक दिया गया, __ocs_fmt_1__ व्यूपोर्ट में नहीं दिखते।
+    .edit = पुर्जों की सूची संपादित करें
+    .sort-item = क्रमांक से क्रमबद्ध करें
+    .sort-name = नाम से क्रमबद्ध करें
+    .detail-level = विवरण स्तर:
+    .take-apart = उप-असेंबली खोलें
+    .as-one = उप-असेंबली को एक मानें
+    .assembly = उप-असेंबली
+    .ask-level = कितने स्तर सूचीबद्ध करने हैं बताएँ, 1 से __ocs_fmt_0__, या [All] <__ocs_fmt_1__>:
+    .point-or-level = सम्मिलन बिंदु बताएँ या [Level] (स्तर: __ocs_fmt_0__):
+
+sub-objects = उप-ऑब्जेक्ट (Ctrl+क्लिक)
+    .heading = उप-ऑब्जेक्ट (Ctrl+क्लिक)
+    .segments-and-edges = खंड और किनारे
+    .faces = फलक
+    .closed-areas = बंद क्षेत्र
+    .selected-parts = चयनित भाग
+    .corners-not-moved = शीर्ष नहीं खिसकाए जा सके: इसके लिए समतल फलकों और सीधे किनारों वाला ठोस और खिसकाने के बाद मान्य आकार चाहिए।
+
+view-marks =
+    .title = दृश्य शीर्षक
+    .bar = स्केल बार
+    .labels = दृश्य लेबल
+    .not-to-scale = स्केल के अनुसार नहीं
+    .left = दृश्य शीर्षक या स्केल बार जो अब किसी व्यूपोर्ट का अनुसरण नहीं करते: __ocs_fmt_0__।
+    .enter-name = दृश्य का नाम दर्ज करें <__ocs_fmt_0__>:
+    .place = सम्मिलन बिंदु निर्दिष्ट करें <व्यूपोर्ट के नीचे>:
+    .view-n = दृश्य __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: परिप्रेक्ष्य या झुके हुए दृश्य का कोई एक स्केल नहीं होता, इसलिए उसके लिए कोई स्केल बार सही नहीं है।
+    .no-unit = SCALEBAR: ड्रॉइंग की कोई इकाई नहीं है (INSUNITS)। एक ड्रॉइंग इकाई को मिलीमीटर, या इंपीरियल ड्रॉइंग में इंच माना जाता है।
+    .sheet-set-view = VIEWTITLE: यह दृश्य एक शीट सेट ने रखा है और वह इसे लेबल ब्लॉक दे सकता है। यहाँ दर्ज नाम शीट सेट को नहीं बदलता।
+    .no-attributes = __ocs_fmt_0__: ब्लॉक __ocs_fmt_1__ में विशेषताएँ __ocs_fmt_2__ नहीं हैं। उन्हें जोड़ें, या ब्लॉक का नाम बदलें।

@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Reset toolbars
     .options = Options…
     .qat-position-label = Quick Access Toolbar:
+    .qat-layer-width = Quick Access layer list width:
     .menu-bar-position-label = Menu bar position:
     .show-status-bar = Show the status bar (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Close Viewport
 
 plugin-busy =
+    .before-save = These plugins have not finished with the last change: { $plugins }. The drawing is saved as it is; save it again when they are done.
     .prompt = { $command } is running …
     .pill = { $command }
     .pill-tip = A plugin command is running. Other commands wait until it has finished.
@@ -1572,6 +1574,8 @@ common =
     .xref-reload-failed = XREF  Reload failed: "__ocs_fmt_0__" (__ocs_fmt_1__)
     .zoom-previous = Zoom Previous
     .zoom-no-previous-view = ZOOM: no previous view.
+    .zoom-next = Zoom Next
+    .zoom-no-next-view = ZOOM: no next view.
     .zoom-object = Zoom Object
     .transaction-rolled-back-time = Transaction rolled back after its time limit elapsed.
     .transaction-rolled-back-user = Transaction rolled back after user interaction.
@@ -3358,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Bounding box  X=__ocs_fmt_0__ to __ocs_fmt_1__  Y=__ocs_fmt_2__ to __ocs_fmt_3__
+    .massprop-moments-2d = Moments of inertia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Product of inertia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Radii of gyration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Principal moments about centroid  I=__ocs_fmt_0__ along __ocs_fmt_1__  J=__ocs_fmt_2__ along __ocs_fmt_3__
+    .massprop-moments-centroid = Moments about centroid  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Section modulus  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Write analysis to a file or a table? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: report written to "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: write failed: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: there is no report yet. Select objects first.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5789,7 +5804,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Enter paper size (width,height or a name such as A3) or [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Enter scale, such as 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Enter scale, such as 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Enter margin on the paper <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Enter margin on the paper, or left,right,top,bottom <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Enter overlap of the views on the paper <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Sheets: __ocs_fmt_0__ (__ocs_fmt_1__ across, __ocs_fmt_2__ down). Enter a name for the set <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: the margins and the overlap leave no room for a view on this paper.
@@ -10300,6 +10315,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Gaps marked in the drawing: { $count } (largest { $size })
+    .zoom-gap = Zoom to gap
+    .close-gap = CLose gap
+    .gap-not-closed = This gap cannot be closed here. Edit the objects, or raise the gap tolerance.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -12200,7 +12219,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16008,3 +16027,48 @@ clip-photo =
         Photo
     .no-background = No white or black background was found around the photo.
     .unreadable = The image file could not be read.
+
+parts-list =
+    .group = Parts
+    .list = Parts List
+    .balloon = Auto Balloon
+    .item = Item
+    .part = Part
+    .quantity = Quantity
+    .select-viewport = Select a viewport:
+    .in-model = __ocs_fmt_0__: switch to the paper space of a layout first.
+    .no-viewport = __ocs_fmt_0__: the layout has no viewport.
+    .no-part = __ocs_fmt_0__: the viewport shows no part. A part is a block holding a solid, a surface or a mesh.
+    .listed = PARTSLIST: __ocs_fmt_0__ different parts, __ocs_fmt_1__ in all.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parts numbered, __ocs_fmt_1__ not visible in the viewport.
+    .edit = Edit Parts List
+    .sort-item = Sort by Item
+    .sort-name = Sort by Name
+    .detail-level = Detail level:
+    .take-apart = Take Assembly Apart
+    .as-one = List Assembly as One
+    .assembly = Part assembly
+    .ask-level = Specify how many levels to list, 1 to __ocs_fmt_0__, or [All] <__ocs_fmt_1__>:
+    .point-or-level = Specify insertion point or [Level] (level: __ocs_fmt_0__):
+
+sub-objects = Sub-objects (Ctrl+click)
+    .heading = Sub-objects (Ctrl+click)
+    .segments-and-edges = Segments and edges
+    .faces = Faces
+    .closed-areas = Closed areas
+    .selected-parts = Selected parts
+    .corners-not-moved = The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move.
+
+view-marks =
+    .title = View Title
+    .bar = Scale Bar
+    .labels = View Labels
+    .not-to-scale = Not to scale
+    .left = View titles or scale bars that no longer follow a viewport: __ocs_fmt_0__.
+    .enter-name = Enter view name <__ocs_fmt_0__>:
+    .place = Specify insertion point <below the viewport>:
+    .view-n = View __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: a perspective or tilted view has no single scale, so no scale bar is correct for it.
+    .no-unit = SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing.
+    .sheet-set-view = VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set.
+    .no-attributes = __ocs_fmt_0__: the block __ocs_fmt_1__ has no attributes __ocs_fmt_2__. Add them, or rename the block.

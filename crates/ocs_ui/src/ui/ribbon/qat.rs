@@ -416,7 +416,7 @@ impl Ribbon {
                     &self.layer_infos,
                     &self.active_layer,
                     self.open_dropdown.as_deref() == Some(QAT_LAYER_COMBO_ID),
-                    metrics::QAT_COMBO_W,
+                    self.qat_layer_w.get()[1],
                     false,
                 ))
                 .padding([0.0, metrics::QAT_COMBO_MARGIN]),
@@ -441,12 +441,21 @@ impl Ribbon {
             .collect()
     }
 
+    /// The width set for the toolbar's layer list.
+    pub fn set_qat_layer_width(&self, width: u16) {
+        use crate::ui::prefs::{QAT_LAYER_WIDTH_MAX, QAT_LAYER_WIDTH_MIN};
+        let set = f32::from(width.clamp(QAT_LAYER_WIDTH_MIN, QAT_LAYER_WIDTH_MAX));
+        let [_, shown] = self.qat_layer_w.get();
+        self.qat_layer_w.set([set, shown.min(set)]);
+    }
+
     /// About how wide the toolbar's `item` is, until it is laid out.
-    fn qat_item_estimate(item: &QatItem) -> f32 {
+    fn qat_item_estimate(&self, item: &QatItem) -> f32 {
         let combo = |w: f32| w + 2.0 * metrics::QAT_COMBO_MARGIN;
         match item {
             QatItem::Separator => 2.0 * metrics::QAT_SEPARATOR_MARGIN + 1.0,
-            QatItem::Builtin(QatBuiltin::LayerCombo) => combo(metrics::QAT_COMBO_W),
+            // As wide as is set, not as it was laid out: it gives way below.
+            QatItem::Builtin(QatBuiltin::LayerCombo) => combo(self.qat_layer_w.get()[0]),
             QatItem::Builtin(
                 QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight,
             ) => combo(metrics::QAT_PROP_COMBO_W),
@@ -475,24 +484,39 @@ impl Ribbon {
             .iter()
             .map(|w| f32::from_bits(w.load(std::sync::atomic::Ordering::Relaxed)))
             .collect();
-        let widths: Vec<f32> = measured
+        let layers = |item: &QatItem| matches!(item, QatItem::Builtin(QatBuiltin::LayerCombo));
+        let mut widths: Vec<f32> = measured
             .iter()
             .zip(&self.layout.qat)
-            .map(|(w, item)| if w.is_nan() { Self::qat_item_estimate(item) } else { *w })
+            .map(|(w, item)| if w.is_nan() || layers(item) { self.qat_item_estimate(item) } else { *w })
             .collect();
-        // Each item and the customize button keep a gap before the next.
-        let row = |k: usize| {
-            widths[..k].iter().sum::<f32>() + k as f32 * TOP_HIST_GAP + metrics::QAT_CUSTOMIZE_W
-        };
         let all = widths.len();
+        let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
+            - super::app_menu::COMPACT_W
+            - super::TAB_ROW_GAP;
+        // Each item and the customize button keep a gap before the next.
+        let row = |widths: &[f32]| {
+            widths.iter().sum::<f32>()
+                + widths.len() as f32 * TOP_HIST_GAP
+                + metrics::QAT_CUSTOMIZE_W
+        };
+        // A layer list set wider gives its extra width up first, so that it
+        // pushes no button out of the bar (#6051).
+        let [set, _] = self.qat_layer_w.get();
+        let mut shown_w = set;
+        if room.is_finite() && self.layout.qat.iter().any(layers) {
+            shown_w = (set - (row(&widths) - room).max(0.0)).clamp(metrics::QAT_COMBO_W, set);
+            for (width, _) in widths.iter_mut().zip(&self.layout.qat).filter(|(_, item)| layers(item)) {
+                *width -= set - shown_w;
+            }
+        }
+        self.qat_layer_w.set([set, shown_w]);
+        let row = |k: usize| row(&widths[..k]);
         let natural = if measured.iter().any(|w| w.is_nan()) {
             f32::NAN
         } else {
             row(all)
         };
-        let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
-            - super::app_menu::COMPACT_W
-            - super::TAB_ROW_GAP;
         if !room.is_finite() || row(all) <= room {
             return (Some(all), natural);
         }
@@ -1769,5 +1793,40 @@ mod tests {
         let tips = ribbon.qat_tips();
         assert_eq!(tips.len(), 1);
         assert_eq!(tips[0].target, "LINE");
+    }
+
+    /// #6051: a layer list set wider has that width where there is room, gives
+    /// it up before a button goes behind the overflow, and is never narrower
+    /// than it was.
+    #[test]
+    fn a_wide_layer_list_gives_way_before_the_buttons_do() {
+        let mut ribbon = Ribbon::new();
+        ribbon.layout.qat = vec![
+            QatItem::Builtin(QatBuiltin::LayerCombo),
+            QatItem::Command("SAVE".into()),
+            QatItem::Command("PLOT".into()),
+        ];
+        let width = |ribbon: &Ribbon| ribbon.qat_layer_w.get()[1];
+        ribbon.set_window_size((1920.0, 1000.0));
+        assert_eq!(ribbon.title_qat_fit().0, Some(3));
+        assert_eq!(width(&ribbon), metrics::QAT_COMBO_W);
+        ribbon.set_qat_layer_width(400);
+        assert_eq!(ribbon.title_qat_fit().0, Some(3));
+        assert_eq!(width(&ribbon), 400.0);
+        // Narrower windows: first the list, then the buttons.
+        let mut widths = Vec::new();
+        for win in (100..1920).rev().step_by(20) {
+            ribbon.set_window_size((win as f32, 1000.0));
+            let (shown, _) = ribbon.title_qat_fit();
+            let list = width(&ribbon);
+            assert!((metrics::QAT_COMBO_W..=400.0).contains(&list));
+            assert!(shown == Some(3) || list == metrics::QAT_COMBO_W, "{win}: {shown:?} {list}");
+            widths.push(list);
+        }
+        assert!(widths.iter().any(|w| *w > metrics::QAT_COMBO_W && *w < 400.0));
+        ribbon.set_qat_layer_width(5000);
+        ribbon.set_window_size((3840.0, 1000.0));
+        ribbon.title_qat_fit();
+        assert_eq!(width(&ribbon), 600.0);
     }
 }

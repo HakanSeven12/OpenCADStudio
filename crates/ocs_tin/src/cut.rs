@@ -144,7 +144,8 @@ fn same_on_grid(a: Vector2, b: Vector2) -> Result<bool, Error> {
     Ok(on_grid(a, b.x, b.y)? == (0, 0))
 }
 
-fn orient(a: P, b: P, c: P) -> i128 {
+/// Twice the signed area of `a, b, c`, exactly: positive counter-clockwise.
+pub(crate) fn orient(a: P, b: P, c: P) -> i128 {
     (b.0 - a.0) as i128 * (c.1 - a.1) as i128 - (b.1 - a.1) as i128 * (c.0 - a.0) as i128
 }
 

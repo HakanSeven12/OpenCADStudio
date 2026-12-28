@@ -442,6 +442,9 @@ const CODES: &[(&str, &str, &str)] = &[
     ("draw", "Properties", "PE"),
     ("draw", "PROP_LINETYPE", "PY"),
     ("draw", "PROP_LW", "PW"),
+    ("draw", "PROP_TEXT_STYLE", "TS"),
+    ("draw", "PROP_DIM_STYLE", "DS"),
+    ("draw", "PROP_MLEADER_STYLE", "MS"),
     ("draw", "Groups", "GR"),
     ("draw", "GROUP", "GG"),
     ("draw", "UNGROUP", "GU"),
@@ -625,6 +628,11 @@ const CODES: &[(&str, &str, &str)] = &[
     ("annotate", "DATALINKUPDATE", "UD"),
     ("annotate", "DATALINKUPDATE_WRITE", "WD"),
     ("annotate", TABLE_LAUNCHER, "TT"),
+    ("annotate", "PARTSLIST", "PL"),
+    ("annotate", "AUTOBALLOON", "AB"),
+    ("annotate", "PARTSLISTEDIT", "PE"),
+    ("annotate", "VIEWTITLE", "VT"),
+    ("annotate", "SCALEBAR", "SB"),
     ("annotate", "WIPEOUT", "WI"),
     ("annotate", "REVCLOUD", "AC"),
     // Every Revision Cloud type is RC in the reference; typing it runs
@@ -1070,7 +1078,10 @@ impl Ribbon {
                             super::widgets::PROP_COLOR_ID,
                             super::widgets::PROP_LINETYPE_ID,
                             super::widgets::PROP_LW_ID,
-                        ] {
+                        ]
+                        .into_iter()
+                        .chain(super::widgets::PROP_STYLE_COMBOS.map(|(id, ..)| id))
+                        {
                             tips.push(dropdown_tip(scope, id));
                         }
                     }

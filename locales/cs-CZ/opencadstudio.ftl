@@ -311,6 +311,7 @@ interface-settings =
     .reset-toolbars = Obnovit panely nástrojů
     .options = Možnosti…
     .qat-position-label = Panel nástrojů Rychlý přístup:
+    .qat-layer-width = Šířka seznamu hladin na panelu Rychlý přístup:
     .menu-bar-position-label = Umístění panelu nabídek:
     .show-status-bar = Zobrazit stavový řádek (STATUSBAR)
 
@@ -523,6 +524,7 @@ viewport =
     .preparing-layout = Příprava rozvržení…
 
 plugin-busy =
+    .before-save = Tyto doplňky ještě nedokončily poslední změnu: { $plugins }. Výkres byl uložen tak, jak je; uložte jej znovu, až skončí.
     .prompt = { $command } běží …
     .pill = { $command }
     .pill-tip = Běží příkaz zásuvného modulu. Ostatní příkazy čekají, dokud neskončí.
@@ -1592,6 +1594,8 @@ common =
     .xref-reload-failed = XREF: opětovné načtení selhalo: „__ocs_fmt_0__“ (__ocs_fmt_1__)
     .zoom-previous = Předchozí pohled
     .zoom-no-previous-view = ZOOM: žádný předchozí pohled.
+    .zoom-next = Další pohled
+    .zoom-no-next-view = ZOOM: žádný další pohled.
     .zoom-object = Zoom na objekt
     .transaction-rolled-back-time = Transakce byla vrácena zpět po vypršení časového limitu.
     .transaction-rolled-back-user = Transakce byla vrácena zpět po zásahu uživatele.
@@ -3363,6 +3367,17 @@ inquiry =
     .massprop-total-area-2d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ohraničující rámeček  X=__ocs_fmt_0__ až __ocs_fmt_1__  Y=__ocs_fmt_2__ až __ocs_fmt_3__
+    .massprop-moments-2d = Momenty setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviační moment  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Poloměry setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hlavní momenty k těžišti  I=__ocs_fmt_0__ podél __ocs_fmt_1__  J=__ocs_fmt_2__ podél __ocs_fmt_3__
+    .massprop-moments-centroid = Momenty k těžišti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Průřezový modul  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Zapsat analýzu do souboru nebo tabulky? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: zpráva zapsána do "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: zápis se nezdařil: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: zatím není žádná zpráva. Nejprve vyberte objekty.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -5791,7 +5806,7 @@ layout =
     .plan-sheets-paper = PLANSHEETS  Zadejte velikost papíru (šířka,výška nebo název, např. A3) nebo [Turn] <__ocs_fmt_0__>:
     .plan-sheets-scale = PLANSHEETS  Zadejte měřítko, např. 1:75:
     .plan-sheets-scale-default = PLANSHEETS  Zadejte měřítko, např. 1:75 <__ocs_fmt_0__>:
-    .plan-sheets-margin = PLANSHEETS  Zadejte okraj na papíru <__ocs_fmt_0__>:
+    .plan-sheets-margin = PLANSHEETS  Zadejte okraj na papíru, nebo levý,pravý,horní,dolní <__ocs_fmt_0__>:
     .plan-sheets-overlap = PLANSHEETS  Zadejte překrytí pohledů na papíru <__ocs_fmt_0__>:
     .plan-sheets-name = PLANSHEETS  Listy: __ocs_fmt_0__ (__ocs_fmt_1__ vodorovně, __ocs_fmt_2__ svisle). Zadejte název sady <__ocs_fmt_3__>:
     .plan-sheets-no-room = PLANSHEETS: okraje a překrytí nenechávají na tomto papíru místo pro pohled.
@@ -10308,6 +10323,10 @@ hatch-warning =
     .title = Hatch Boundary
     .heading = A closed boundary could not be determined.
     .body = There might be gaps between the boundary objects, or the boundary objects might be outside of the display area.
+    .gaps-marked = Mezery označené ve výkresu: { $count } (největší { $size })
+    .zoom-gap = Přiblížit na mezeru
+    .close-gap = Uzavřít mezeru
+    .gap-not-closed = Tuto mezeru zde nelze uzavřít. Upravte objekty nebo zvyšte toleranci mezery.
     .show-details = Show details
     .hide-details = Hide details
     .detail-gap = Gap tolerance: { $gap }
@@ -11740,7 +11759,7 @@ civil-cmd =
     .points-settings-latitude-longitude = Latitude - Longitude
     .points-settings-longitude-latitude = Longitude - Latitude
     .points-settings-automatic-object = Automatic - Object
-    .points-settings-renumber = Renumber
+    .points-settings-renumber = Přečíslovat
     .points-settings-notify = Notify
     .points-settings-use-name-template = Use name template
     .points-settings-counter = Counter
@@ -12208,7 +12227,7 @@ civil-cmd =
     .corridor-ui-corridor-rebuilt-with-section-s = Corridor __ocs_fmt_0__ rebuilt with __ocs_fmt_1__ section(s).
     .corridor-ui-corridor-was-not-rebuilt = Corridor __ocs_fmt_0__ was not rebuilt: __ocs_fmt_1__.
     .corridor-ui-corridor = Corridor
-    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its polylines or lines in the drawing before opening this panel: __ocs_fmt_0__ selected.
+    .corridor-ui-for-a-width-target-select-its-polylines = For a width target, select its lines, polylines or alignments in the drawing before opening this panel: __ocs_fmt_0__ selected.
     .corridor-ui-frequency = Frequency
     .corridor-ui-go = Go
     .corridor-ui-its-superelevation-is-not-applied-to-som = Its superelevation is not applied to some subassemblies.
@@ -16016,3 +16035,48 @@ clip-photo =
         podle fotky
     .no-background = Kolem fotky nebylo nalezeno bílé ani černé pozadí.
     .unreadable = Soubor obrázku nelze přečíst.
+
+parts-list =
+    .group = Díly
+    .list = Kusovník
+    .balloon = Číslovat díly
+    .item = Pozice
+    .part = Díl
+    .quantity = Množství
+    .select-viewport = Vyberte výřez:
+    .in-model = __ocs_fmt_0__: nejprve přejděte do výkresového prostoru rozvržení.
+    .no-viewport = __ocs_fmt_0__: rozvržení nemá výřez.
+    .no-part = __ocs_fmt_0__: výřez nezobrazuje žádný díl. Díl je blok s tělesem, plochou nebo sítí.
+    .listed = PARTSLIST: různých dílů: __ocs_fmt_0__, celkem: __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: očíslované díly: __ocs_fmt_0__, neviditelné ve výřezu: __ocs_fmt_1__.
+    .edit = Upravit kusovník
+    .sort-item = Seřadit podle pozice
+    .sort-name = Seřadit podle názvu
+    .detail-level = Úroveň podrobností:
+    .take-apart = Rozložit sestavu
+    .as-one = Uvést sestavu jako jednu
+    .assembly = Sestava
+    .ask-level = Zadejte počet vypisovaných úrovní, 1 až __ocs_fmt_0__, nebo [All] <__ocs_fmt_1__>:
+    .point-or-level = Zadejte bod vložení nebo [Level] (úroveň: __ocs_fmt_0__):
+
+sub-objects = Podobjekty (Ctrl+kliknutí)
+    .heading = Podobjekty (Ctrl+kliknutí)
+    .segments-and-edges = Segmenty a hrany
+    .faces = Plochy
+    .closed-areas = Uzavřené oblasti
+    .selected-parts = Vybrané části
+    .corners-not-moved = Vrcholy nelze přesunout: je potřeba těleso s rovinnými plochami a přímými hranami a platný tvar po přesunu.
+
+view-marks =
+    .title = Název pohledu
+    .bar = Grafické měřítko
+    .labels = Popisky pohledů
+    .not-to-scale = Bez měřítka
+    .left = Názvy pohledů nebo grafická měřítka, která již nesledují žádný výřez: __ocs_fmt_0__.
+    .enter-name = Zadejte název pohledu <__ocs_fmt_0__>:
+    .place = Určete bod vložení <pod výřezem>:
+    .view-n = Pohled __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektivní nebo nakloněný pohled nemá jednotné měřítko, proto pro něj žádné grafické měřítko není správné.
+    .no-unit = SCALEBAR: výkres nemá jednotku (INSUNITS). Jedna výkresová jednotka se čte jako milimetr, v palcovém výkresu jako palec.
+    .sheet-set-view = VIEWTITLE: tento pohled umístila sada listů a může mu dát blok popisku. Zde zadaný název sadu listů nemění.
+    .no-attributes = __ocs_fmt_0__: blok __ocs_fmt_1__ nemá atributy __ocs_fmt_2__. Přidejte je nebo blok přejmenujte.

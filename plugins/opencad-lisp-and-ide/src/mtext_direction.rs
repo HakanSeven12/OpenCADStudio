@@ -1,3 +1,102 @@
+//! The direction of an MTEXT in `entget` / `entmake` / `entmod`: DXF groups 210, the normal of the
+//! plane it stands in, 11, the way its lines run in the drawing, and 50, the angle they have in the
+//! object coordinates of that plane. Groups 11 and 50 say the same thing. Of the two the last one
+//! in a list counts, as in the format.
+
+use super::dxf_to_f64;
+use lisp_cad::bridge::DxfValue;
+use ocs_plugin_api::host::codec::entities::MText;
+use ocs_plugin_api::host::codec::types::{Matrix3, Vector3};
+
+/// The way the lines run. `rotation`, the angle seen from above, counts where the stored direction
+/// has another one. A direction that runs straight up or down has none.
+fn direction(mt: &MText) -> Vector3 {
+    let (sin, cos) = mt.rotation.sin_cos();
+    let agrees = |along: &Vector3| {
+        let length = along.x.hypot(along.y);
+        let (ahead, aside) = (along.x * cos + along.y * sin, along.x * sin - along.y * cos);
+        length <= 1e-12 || (ahead > 0.0 && aside.abs() <= 1e-9 * length)
+    };
+    mt.dwg_x_direction
+        .filter(agrees)
+        .unwrap_or(Vector3::new(cos, sin, 0.0))
+}
+
+fn run_along(mt: &mut MText, along: Vector3) {
+    // What rounding leaves of X and Y in one that runs straight up would be read as an angle.
+    let along = match along.x.hypot(along.y) <= 1e-12 {
+        true => Vector3::new(0.0, 0.0, along.z.signum()),
+        false => along,
+    };
+    mt.rotation = along.y.atan2(along.x);
+    mt.dwg_x_direction = Some(along);
+}
+
+/// Makes the lines run at this angle in the plane the text stands in.
+pub(super) fn turn_to(mt: &mut MText, angle: f64) {
+    if mt.normal == Vector3::UNIT_Z {
+        (mt.rotation, mt.dwg_x_direction) = (angle, None);
+    } else {
+        run_along(
+            mt,
+            Matrix3::arbitrary_axis(mt.normal) * Vector3::new(angle.cos(), angle.sin(), 0.0),
+        );
+    }
+}
+
+/// Takes the groups 210, 11 and 50 of `elist` into `mt`, one after another. A list as `groups`
+/// gives it changes nothing.
+pub(super) fn apply(mt: &mut MText, elist: &[(i16, DxfValue)]) {
+    let (before, was_along) = ((mt.normal, mt.rotation, mt.dwg_x_direction), direction(mt));
+    let unit = |p: &[f64; 3]| {
+        let v = Vector3::new(p[0], p[1], p[2]);
+        let length = v.length();
+        (length > 1e-12 && length.is_finite()).then(|| v * (1.0 / length))
+    };
+    for (code, value) in elist {
+        match (*code, value) {
+            (210, DxfValue::Point(p)) => mt.normal = unit(p).unwrap_or(mt.normal),
+            (11, DxfValue::Point(p)) => {
+                if let Some(along) = unit(p) {
+                    run_along(mt, along);
+                }
+            }
+            (50, value) => {
+                if let Some(angle) = dxf_to_f64(value) {
+                    turn_to(mt, angle);
+                }
+            }
+            _ => {}
+        }
+    }
+    let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-12;
+    if same(mt.normal, before.0) && same(direction(mt), was_along) {
+        (mt.normal, mt.rotation, mt.dwg_x_direction) = before;
+    }
+}
+
+/// The angle of the lines in the plane the text stands in.
+pub(super) fn angle(mt: &MText) -> f64 {
+    if mt.normal == Vector3::UNIT_Z {
+        return mt.rotation;
+    }
+    let inside = Matrix3::arbitrary_axis(mt.normal).transpose() * direction(mt);
+    inside.y.atan2(inside.x)
+}
+
+/// Groups 210, 11 and 50. In this order a list in which only the angle was changed gives that one.
+pub(super) fn groups(mt: &MText) -> [(i16, DxfValue); 3] {
+    let point = |v: Vector3| DxfValue::Point([v.x, v.y, v.z]);
+    [
+        (210, point(mt.normal)),
+        (11, point(direction(mt))),
+        (
+            50,
+            DxfValue::Real(angle(mt).rem_euclid(std::f64::consts::TAU)),
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use ocs_plugin_api::host::codec::entities::{AttributeDefinition, MText};

@@ -309,6 +309,10 @@ const SUGGESTION_ROWS: usize = 6;
 /// Size of the window: the page list, a list column and an editor.
 pub const DIALOG_WIDTH: f32 = 1100.0;
 pub const DIALOG_HEIGHT: f32 = 760.0;
+/// The smallest its own window gets: every page still shows its fields and
+/// buttons whole.
+pub const LEAST_WIDTH: f32 = 880.0;
+pub const LEAST_HEIGHT: f32 = 600.0;
 
 fn on_list_scroll(list: List) -> impl Fn(iced::widget::scrollable::Viewport) -> Message {
     move |viewport| msg(Msg::ListScrolled(list, ListView::from_viewport(viewport)))

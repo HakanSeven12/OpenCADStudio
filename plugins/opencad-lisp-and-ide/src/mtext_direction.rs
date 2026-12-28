@@ -44,18 +44,27 @@ pub(super) fn turn_to(mt: &mut MText, angle: f64) {
     }
 }
 
-/// Takes the groups 210, 11 and 50 of `elist` into `mt`, one after another. A list as `groups`
-/// gives it changes nothing.
+/// Takes the groups 210, 11 and 50 of `elist` into `mt`: the plane first, wherever it stands in the
+/// list, for an angle is one in that plane, then 11 and 50 one after another. A text that is given
+/// a plane alone keeps its angle there. A list as `groups` gives it changes nothing.
 pub(super) fn apply(mt: &mut MText, elist: &[(i16, DxfValue)]) {
     let (before, was_along) = ((mt.normal, mt.rotation, mt.dwg_x_direction), direction(mt));
+    let was_at = angle(mt);
     let unit = |p: &[f64; 3]| {
         let v = Vector3::new(p[0], p[1], p[2]);
         let length = v.length();
         (length > 1e-12 && length.is_finite()).then(|| v * (1.0 / length))
     };
     for (code, value) in elist {
+        if let (210, DxfValue::Point(p)) = (*code, value) {
+            mt.normal = unit(p).unwrap_or(mt.normal);
+        }
+    }
+    if mt.normal != before.0 {
+        turn_to(mt, was_at);
+    }
+    for (code, value) in elist {
         match (*code, value) {
-            (210, DxfValue::Point(p)) => mt.normal = unit(p).unwrap_or(mt.normal),
             (11, DxfValue::Point(p)) => {
                 if let Some(along) = unit(p) {
                     run_along(mt, along);
@@ -194,6 +203,7 @@ mod tests {
             ("(list front up)", [0.0, 0.0, 1.0], 90.0),
             ("(list front (at 90))", [0.0, 0.0, 1.0], 90.0),
             ("(list front (at 30))", [C30, 0.0, S30], 30.0),
+            ("(list (at 30) front)", [C30, 0.0, S30], 30.0),
             ("(list slanted (at 0))", [C30, S30, 0.0], 0.0),
             ("(list slanted up)", [0.0, 0.0, 1.0], 90.0),
         ] {
@@ -227,6 +237,11 @@ mod tests {
             ),
             // Put on a wall, it keeps its angle in the plane.
             ("(swap e front)", [C30, 0.0, S30]),
+            (
+                "(entmod (append (entget e) (list front)))",
+                [C30, 0.0, S30],
+            ),
+            ("(entmod (list (cons -1 e) front))", [C30, 0.0, S30]),
         ] {
             let mut host = DebugHost::new(None);
             run(

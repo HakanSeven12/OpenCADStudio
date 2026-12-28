@@ -60,7 +60,7 @@ A pattern is a comma-separated list of 2 to 12 lengths: a positive number is a d
 
 - A name cannot be one the built-in catalog already uses, such as `DASHED`. Use **Set** to load that linetype instead.
 - `ByLayer`, `ByBlock`, `Continuous` and linetypes from an external reference cannot be renamed or deleted.
-- **Delete** refuses a linetype that is current or still used by an object, layer, block, style or saved layer state. `PURGE` removes the ones nothing uses.
+- **Delete** refuses a linetype that is current or still used by an object, layer, block, style or saved layer state, or by a layer in one viewport only. `PURGE` removes the ones nothing uses.
 - **Export** and **Save** skip a linetype a `.lin` file cannot hold, and say which and why. Text containing a double quote or a square bracket is one example.
 - Text in an exported linetype needs a text style of the same name in the drawing that loads it, or only the dashes load.
 - A definition past the limits some other programs apply (a description over 47 characters, a pattern line over 80 characters, more than 12 elements) is written in full, with a warning.

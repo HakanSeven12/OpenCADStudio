@@ -1013,6 +1013,88 @@ pub fn display_deflection(
     Some((span * DISPLAY_DEFLECTION_COEFFICIENT / resolution.max(1.0).sqrt()).max(1e-9))
 }
 
+/// How much smaller than drawn each block definition appears where it is
+/// placed largest, by block record: a part modelled in millimetres and
+/// inserted at 0.001 into a drawing in metres has 0.001 here. The chord
+/// tolerance of [`display_deflection`] is a distance in the drawing, so in
+/// such a block it is that much coarser ([`placed_deflection`]).
+///
+/// Only blocks placed smaller than drawn are listed. One placed at its size
+/// or larger, or not placed at all, keeps the drawing's tolerance: a later
+/// insert at another scale then needs no new mesh, as the mesher never lets a
+/// chord pass a thousandth of the body whatever it is asked for.
+pub fn reduced_blocks(
+    doc: &document::CadDocument,
+) -> std::collections::HashMap<document::Handle, f64> {
+    use std::collections::HashMap;
+    let by_name: HashMap<String, document::Handle> = doc
+        .block_records
+        .iter()
+        .map(|block| (block.name.to_uppercase(), block.handle))
+        .collect();
+    // What each block places, and at what scale.
+    let mut placed: HashMap<document::Handle, Vec<(document::Handle, f64)>> = HashMap::new();
+    let mut is_child: std::collections::HashSet<document::Handle> = Default::default();
+    for entity in doc.entities() {
+        let EntityType::Insert(insert) = entity else {
+            continue;
+        };
+        let Some(&child) = by_name.get(&insert.block_name.to_uppercase()) else {
+            continue;
+        };
+        let scale = [insert.x_scale(), insert.y_scale(), insert.z_scale()]
+            .into_iter()
+            .map(f64::abs)
+            .fold(0.0, f64::max);
+        if scale.is_finite() && scale > 0.0 {
+            is_child.insert(child);
+            placed.entry(insert.common.owner_handle).or_default().push((child, scale));
+        }
+    }
+    // From the blocks nothing places (the layouts among them) down, each
+    // block at the largest of its placements. A scale only ever grows here,
+    // and a chain has no more links than there are blocks: a drawing whose
+    // blocks place each other in a ring stops there.
+    let mut largest: HashMap<document::Handle, f64> = placed
+        .keys()
+        .filter(|block| !is_child.contains(*block))
+        .map(|block| (*block, 1.0))
+        .collect();
+    let mut wave: Vec<document::Handle> = largest.keys().copied().collect();
+    for _ in 0..=by_name.len() {
+        if wave.is_empty() {
+            break;
+        }
+        let mut next: Vec<document::Handle> = Vec::new();
+        for block in wave {
+            let own = largest[&block];
+            for &(child, scale) in placed.get(&block).into_iter().flatten() {
+                let here = own * scale;
+                if largest.get(&child).is_none_or(|had| here > *had) {
+                    largest.insert(child, here);
+                    next.push(child);
+                }
+            }
+        }
+        next.sort_unstable();
+        next.dedup();
+        wave = next;
+    }
+    largest.retain(|_, scale| *scale < 1.0);
+    largest
+}
+
+/// The chord tolerance `deflection` inside `block`, in the block's own units
+/// (see [`reduced_blocks`]).
+pub fn placed_deflection(
+    deflection: Option<f64>,
+    reduced: &std::collections::HashMap<document::Handle, f64>,
+    block: document::Handle,
+) -> Option<f64> {
+    let scale = reduced.get(&block).copied().unwrap_or(1.0);
+    deflection.map(|chord| chord / scale)
+}
+
 /// Reference point of an ACIS-backed volume entity, if applicable. A DWG read
 /// with a deferred reference point leaves `point_of_reference` at the origin;
 /// `reference_point()` derives it from the body, the same point a move or

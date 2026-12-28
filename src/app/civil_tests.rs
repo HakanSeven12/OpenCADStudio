@@ -910,6 +910,98 @@ fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
     assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
 }
 
+/// Properties and a plugin (API v102) give an alignment and a profile
+/// another style, each in one undo step (#4133).
+#[test]
+fn an_alignment_and_a_profile_take_another_style() {
+    use ocs_plugin_api::host::TableOperation;
+    let (mut app, i) = app();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let al = c3d::add_alignment(doc, "AL", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+    let pr = c3d::add_profile(doc, al, "PF", &[Vector2::new(0.0, 100.0), Vector2::new(400.0, 104.0)], &[], None).unwrap();
+    let styles = |app: &OpenCADStudio| {
+        let doc = &app.tabs[i].scene.session.document;
+        (c3d::alignment_style(doc, al).unwrap(), c3d::profile_style(doc, pr).unwrap())
+    };
+    let old = styles(&app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let red = c3d::duplicate_style(doc, old.0, "Red", "me", 1.8e9).unwrap();
+    let steep = c3d::duplicate_style(doc, old.1, "Steep", "me", 1.8e9).unwrap();
+
+    for (h, field, name, new) in [(al, cv::ALIGNMENT_STYLE, "Red", (red, old.1)), (pr, cv::PROFILE_STYLE, "Steep", (old.0, steep))] {
+        app.tabs[i].scene.session.selection_set.selected = [h].into_iter().collect();
+        app.refresh_properties();
+        let _ = app.on_prop_geom_choice_changed(field, name.into());
+        assert_eq!(styles(&app), new, "{name}");
+        let doc = &app.tabs[i].scene.session.document;
+        let row = cv::properties(doc.get_entity(h).unwrap(), doc).into_iter().flat_map(|s| s.props).find(|r| r.field == field).unwrap();
+        assert!(matches!(row.value, crate::scene::model::object::PropValue::Choice { ref selected, ref options } if selected == name && options.len() == 2));
+        undo(&mut app);
+        assert_eq!(styles(&app), old);
+    }
+
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    assert_eq!(host.table_operation(TableOperation::CivilAlignmentStyleSet { alignment: al, style: red }), Ok(al));
+    assert_eq!(host.table_operation(TableOperation::CivilProfileStyleSet { profile: pr, style: steep }), Ok(pr));
+    assert!(host.table_operation(TableOperation::CivilAlignmentStyleSet { alignment: al, style: steep }).is_err());
+    assert_eq!(styles(&app), (red, steep));
+}
+
+/// A plugin changes what a style draws with: a component's colour, layer and
+/// linetype, a point's marker, a label's text and a profile view's
+/// exaggeration (API v102, #4133).
+#[test]
+fn a_plugin_changes_what_civil_styles_draw_with() {
+    use document::types::Color;
+    use ocs_plugin_api::host::{CivilStyleComponent, TableOperation as Op};
+    let (mut app, i) = app();
+    let (a, _) = styled_surfaces(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let surface = c3d::surface_style(doc, a).unwrap();
+    let al = c3d::add_alignment(doc, "AL", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+    c3d::add_profile(doc, al, "PF", &[Vector2::new(0.0, 100.0), Vector2::new(400.0, 104.0)], &[], None).unwrap();
+    c3d::add_profile_view(doc, al, "PV", Vector2::new(0.0, 0.0), None).unwrap();
+    let view_style = c3d::add_profile_view_style(doc, "Tall", 5.0).unwrap();
+    let label = c3d::add_point_label_style(doc, "Label", |_| {}).unwrap();
+    let before = c3d::style_display(doc, surface).unwrap();
+    let depth = app.tabs[i].history.undo_stack.len();
+
+    let change = |component| Op::CivilStyleDisplaySet { style: surface, components: vec![component], marker_kind: None, marker_size: None };
+    let red = CivilStyleComponent { index: 3, color: Some(Color::Index(1)), layer: Some("0".into()), linetype: Some("continuous".into()), lineweight: Some(50), ..Default::default() };
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    assert_eq!(host.table_operation(change(red.clone())), Ok(surface));
+    for wrong in [
+        change(CivilStyleComponent { layer: Some("nowhere".into()), ..red.clone() }),
+        change(CivilStyleComponent { linetype: Some("nowhere".into()), ..red.clone() }),
+        change(CivilStyleComponent { index: 99, ..red.clone() }),
+        Op::CivilStyleDisplaySet { style: surface, components: vec![], marker_kind: Some(2), marker_size: None },
+        Op::CivilStyleDisplaySet { style: surface, components: vec![], marker_kind: None, marker_size: None },
+        Op::CivilLabelStyleTextSet { style: label, component: Some(99), height: Some(1.0), color: None, orientation: None },
+        Op::CivilLabelStyleTextSet { style: surface, component: None, height: Some(1.0), color: None, orientation: None },
+        Op::CivilProfileViewStyleExaggerationSet { style: view_style, exaggeration: 0.0 },
+    ] {
+        assert!(host.table_operation(wrong.clone()).is_err(), "{wrong:?}");
+    }
+    assert_eq!(host.table_operation(Op::CivilLabelStyleTextSet { style: label, component: None, height: Some(0.005), color: Some(Color::Index(3)), orientation: Some(1) }), Ok(label));
+    assert_eq!(host.table_operation(Op::CivilProfileViewStyleExaggerationSet { style: view_style, exaggeration: 20.0 }), Ok(view_style));
+
+    let doc = &app.tabs[i].scene.session.document;
+    let mut want = before;
+    let line = &mut want.lists[0][3];
+    line.color = Color::Index(1);
+    line.layer = doc.layers.get("0").unwrap().handle;
+    line.linetype = doc.line_types.get("continuous").unwrap().handle;
+    line.lineweight = 50;
+    assert_eq!(c3d::style_display(doc, surface), Some(want));
+    let text = c3d::label_style(doc, label).unwrap();
+    assert!(!text.components.is_empty() && text.components.iter().all(|c| c.height == Some(0.005) && c.text_color == Some(Color::Index(3))));
+    assert_eq!(text.settings.orientation, Some(1));
+    let document::objects::ObjectType::Civil(style) = doc.objects.get(&view_style).unwrap() else { panic!() };
+    assert_eq!(style.profile_view_style_settings().unwrap().vertical_exaggeration, 20.0);
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 3, "one undo step for each change, none for a refusal");
+}
+
 /// A surface and an alignment state no box in their records: a query gives
 /// the box of their triangles and their drawn line, not zeros.
 #[test]
@@ -1223,6 +1315,98 @@ fn the_corridor_panels_change_the_definition_and_build_it_again() {
     assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
 }
 
+/// A width target set in the panel to an alignment: the lane runs to it and
+/// follows its edits, and undo brings both back. The alignment the corridor
+/// runs along is not one to follow.
+#[test]
+fn a_corridor_follows_the_width_to_an_alignment() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [own, _, corridor] = road(&mut app);
+    let ramp = c3d::add_alignment(&mut app.tabs[i].scene.session.document, "Ramp", &[Vector2::new(-10.0, -6.0), Vector2::new(110.0, -6.0)], None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+    let edge = |app: &OpenCADStudio, x: f64| {
+        let points = corridor_points(app, corridor);
+        points.iter().filter(|p| (p[0] - x).abs() < 1e-6).map(|p| -p[1]).fold(0.0, f64::max)
+    };
+    assert!((edge(&app, 100.0) - 3.5).abs() < 1e-6);
+
+    app.tabs[i].scene.select_entity(own, true);
+    app.tabs[i].scene.select_entity(ramp, false);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!((state.lines.len(), state.levels.len()), (2, 0));
+    let slot = state.shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Offset).unwrap();
+    for m in [P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    app.close_active_modal();
+    let targets = edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].targets.clone();
+    assert_eq!(targets.iter().map(|t| t.objects.clone()).collect::<Vec<_>>(), [[ramp.value()]]);
+    assert!((edge(&app, 0.0) - 6.0).abs() < 1e-6 && (edge(&app, 100.0) - 6.0).abs() < 1e-6);
+
+    app.tabs[i].scene.watch_civil_followers();
+    // Its end moves 6 aside: at 100 the ramp is 5.5 farther.
+    run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![ramp], vec![], vec![]], &[[110.0, -6.0, 0.0], [110.0, -12.0, 0.0]], &[], &[]).unwrap();
+    assert!((edge(&app, 0.0) - 6.5).abs() < 1e-6 && (edge(&app, 100.0) - 11.5).abs() < 1e-6, "{} {}", edge(&app, 0.0), edge(&app, 100.0));
+    undo(&mut app);
+    assert!((edge(&app, 100.0) - 6.0).abs() < 1e-6);
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+}
+
+/// A level target set in the panel: the lane's edge takes the level of the
+/// feature line, follows it when it is raised, and undo brings both back.
+#[test]
+fn a_corridor_follows_the_level_of_a_feature_line() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let vertices = |z: f64| [-1.0, 101.0].map(|x| c3d::FeatureLineVertex { point: document::types::Vector3::new(x, -6.0, z), bulge: 0.0, elevation_point: false });
+    let doc = &mut app.tabs[i].scene.session.document;
+    let site = c3d::add_site(doc, "Kerbs", "").unwrap();
+    let kerb = c3d::add_feature_line_vertices(doc, site, "Kerb", &vertices(52.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+
+    app.tabs[i].scene.select_entity(kerb, true);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.levels, [kerb.value()]);
+    let slot = state.shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Elevation).unwrap();
+    for m in [P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    app.close_active_modal();
+    let target = |app: &OpenCADStudio| edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].targets.clone();
+    assert_eq!((target(&app)[0].name.as_str(), target(&app)[0].objects.as_slice()), ("TargetVA", &[kerb.value()][..]));
+    let edge = |app: &OpenCADStudio, z: f64| {
+        let points = corridor_points(app, corridor);
+        let edge: Vec<&[f64; 3]> = points.iter().filter(|p| (p[1] + 3.5).abs() < 1e-6).collect();
+        !edge.is_empty() && edge.iter().all(|p| (p[2] - z).abs() < 1e-6)
+    };
+    assert!(edge(&app, 52.0));
+
+    app.tabs[i].scene.watch_civil_followers();
+    app.push_undo_snapshot(i, "RAISE");
+    c3d::set_feature_line_vertices(&mut app.tabs[i].scene.session.document, kerb, &vertices(53.0)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    assert!(edge(&app, 53.0), "the corridor follows the line");
+    undo(&mut app);
+    assert!(edge(&app, 52.0));
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+}
+
 /// A file opened twice: a rebuild in one is not the other's,
 /// and a panel goes on changing the drawing it was opened on.
 #[test]
@@ -1366,4 +1550,70 @@ fn a_picture_of_a_corridor_panel() {
     let _one = crate::headless_ui_lock();
     let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
     assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
+}
+
+/// A DXF keeps civil records as proxies: opened again, the alignment in it is
+/// an alignment and another one can be made (#6068). A drawing in a format
+/// before 2007 is refused with words that say what to do.
+#[test]
+fn an_alignment_is_made_in_a_drawing_from_a_dxf() {
+    let (mut app, i) = app();
+    let points = [([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([200.0, 50.0], 0.0)];
+    let line = polyline(&mut app, &points, false);
+    create(&mut app, line, 0.0).unwrap();
+    let before = alignments(&app);
+    let dxf = document::DxfWriter::new(&app.tabs[i].scene.session.document).write_to_vec().unwrap();
+    app.tabs[i].scene.session.document = crate::io::load_bytes("road.dxf", dxf).unwrap();
+    assert_eq!(alignments(&app), before);
+    let line = polyline(&mut app, &points, false);
+    create(&mut app, line, 0.0).unwrap();
+    assert_eq!(alignments(&app).len(), 2);
+
+    let (mut app, i) = self::app();
+    app.tabs[i].scene.session.document.version = document::types::DxfVersion::AC1018;
+    let line = polyline(&mut app, &points, false);
+    let told = create(&mut app, line, 0.0).unwrap_err();
+    assert!(told.contains("DWG 2018"), "{told}");
+}
+
+/// An alignment is made again after the first one was undone, and in a
+/// drawing that came back from a DXF or DWG file with one.
+#[test]
+fn an_alignment_is_made_in_a_drawing_that_had_one() {
+    let line = [([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([100.0, 100.0], 0.0)];
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &line, false);
+    create(&mut app, handle, 0.0).expect("the first");
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Undo));
+    assert!(alignments(&app).is_empty(), "undone");
+    create(&mut app, handle, 0.0).expect("after undo");
+
+    let dir = std::env::temp_dir().join(format!("ocs_alignment_again_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut failed = Vec::new();
+    for name in ["2018.dwg", "2013.dwg", "2010.dwg", "2004.dwg", "2000.dwg", "2018.dxf", "2010.dxf"] {
+        let path = dir.join(name);
+        let version = name.split('.').next().unwrap();
+        let _ = app.run_command_line(&format!("SAVEAS {version} \"{}\"", path.display()));
+        let doc = match crate::io::load_file(&path) {
+            Ok(doc) => doc,
+            Err(e) => {
+                failed.push(format!("{name}: load {e}"));
+                continue;
+            }
+        };
+        let (mut again, i) = self::app();
+        again.tabs[i].scene.session.document = doc;
+        let handle = polyline(&mut again, &line, false);
+        // A format without a place for civil texts, and a DXF that holds the
+        // records of a newer one, say what to save the drawing as.
+        let refused = matches!(name, "2004.dwg" | "2000.dwg" | "2010.dxf");
+        match create(&mut again, handle, 0.0) {
+            Err(e) if refused && e.contains("DWG 2018") => {}
+            Ok(_) if !refused => {}
+            other => failed.push(format!("{name}: {other:?}")),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{failed:#?}");
 }

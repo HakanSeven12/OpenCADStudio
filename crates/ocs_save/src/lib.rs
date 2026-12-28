@@ -51,6 +51,26 @@ pub use dxf_reference_integrity::{
 /// v7 includes typed DWG FileDepList records in the serialized Document.
 pub const PROTOCOL_VERSION: u16 = 7;
 
+/// Whether a strict read that ended with `error` is worth a second, lenient one:
+/// the bytes are damaged or unusual, not out of reach.
+pub fn recoverable_reader_error(error: &document::DxfError) -> bool {
+    matches!(
+        error,
+        document::DxfError::Compression(_)
+            | document::DxfError::Parse(_)
+            | document::DxfError::InvalidDxfCode(_)
+            | document::DxfError::InvalidHandle(_)
+            | document::DxfError::ObjectNotFound(_)
+            | document::DxfError::InvalidEntityType(_)
+            | document::DxfError::ChecksumMismatch { .. }
+            | document::DxfError::InvalidHeader(_)
+            | document::DxfError::InvalidFormat(_)
+            | document::DxfError::InvalidSentinel(_)
+            | document::DxfError::Decompression(_)
+            | document::DxfError::Encoding(_)
+    )
+}
+
 /// Serialize a document to an in-memory byte buffer, format chosen by `ext`
 /// (`dxf` → DXF, a listed converter's extension → that converter, anything
 /// else → DWG). The document is expected to be fully prepared for saving
@@ -649,4 +669,6 @@ mod tests {
 }
 
 mod xref_sources;
-pub use xref_sources::{ExternalDrawingSnapshot, ExternalReferenceRow, SourceRegistryCheckpoint};
+pub use xref_sources::{
+    ExternalDrawingSnapshot, ExternalReferenceKind, ExternalReferenceRow, SourceRegistryCheckpoint,
+};

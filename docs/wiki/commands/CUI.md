@@ -76,7 +76,7 @@ A menu label may hold DIESEL too: `$(if,$(getvar,GRIDMODE),!.)&Grid` ticks **Gri
 - A menu item has its own **Label** (empty: the command's name) and the **Shortcut** shown next to it, then its command's properties. An `&` before a letter of a label makes it the letter <kbd>Alt</kbd> opens it with.
 
 ## Quick Access Toolbar
-Add a tool, a control or a separator after the picked item, move or delete it, or **Revert to default**. Tools and controls have the same properties as on a toolbar. The same changes made from the ribbon are kept here too.
+Add a tool, a control or a separator after the picked item, move or delete it, or **Revert to default**. Tools and controls have the same properties as on a toolbar, so a list has a **Width** too. When the title bar is short of room, the lists give up their extra width before a button moves to the overflow list. The slider for the width of the layer list in [`OPTIONS`](OPTIONS-Command) sets the same width. The same changes made from the ribbon are kept here too.
 
 ## Shortcut Menus
 The right-click menus in the drawing, edited like the menus of the menu bar:

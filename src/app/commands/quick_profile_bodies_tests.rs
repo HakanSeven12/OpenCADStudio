@@ -132,6 +132,37 @@ fn an_attached_ifc_is_cut_where_the_drawing_puts_it() {
     }
 }
 
+/// A reference turned about the drawing's origin and moved back so that its
+/// site stays at survey coordinates: its insertion point is then millions of
+/// metres away, and its placing still takes every point of the file to the
+/// tenth of a millimetre, and the pit is cut to the millimetre.
+#[test]
+fn a_turned_ifc_at_survey_coordinates_is_cut_where_it_lies() {
+    let _lock = crate::headless_ui_lock();
+    for degrees in [0., 45., 90., 137., -17.5, 180.] {
+        let there = Put { at: [0., 0., 0.], degrees, times: 1. }.site(0., 0.);
+        let put = Put { at: [500_100. - there[0], 6_900_200. - there[1], 0.], degrees, times: 1. };
+        let (mut app, i, _dir) = app_with_ifc(put);
+        let (ifcs, _) = app.quick_profile_body_sources(i);
+        for (x, y) in [(0., 0.), (12., 0.), (0., 80.)] {
+            let got = ifcs[0].to_drawing.transform_point3(DVec3::new(SITE[0] + x, SITE[1] + y, SITE[2]) * 1000.);
+            let want = put.site(x, y);
+            let off = DVec2::new(got.x - want[0], got.y - want[1]).length();
+            assert!(off < 1e-4, "turned {degrees}: ({x}, {y}) is {off:.4} m off");
+        }
+        open(&mut app, i, put.site(-1., 0.), put.site(15., 0.));
+        send(&mut app, QuickProfileMsg::Bodies);
+        let cut = found(&app, i);
+        let pit = cut.bodies.iter().find(|b| b.label == "Pit 1").expect("the pit");
+        let mut got: Vec<_> = pit.rings.iter().map(corners).collect();
+        got.sort();
+        let mut want = vec![rect(12., 12.2, 18., 18.7), rect(12., 12.2, 19.3, 20.), rect(13.8, 14., 18., 20.)];
+        want.sort();
+        assert_eq!(got, want, "turned {degrees}");
+        bodies::release();
+    }
+}
+
 /// A 3D solid of the drawing is cut with the IFC objects; the line under
 /// the settings says how many, measuring snaps to a corner, the page shows
 /// them, and a missing file is named.

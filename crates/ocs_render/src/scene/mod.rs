@@ -13,8 +13,9 @@ pub mod view_spec;
 pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
-pub use ocs_session::SUB_PART_EDGE;
+pub use ocs_session::{is_face_part, PickedBoundary, SubModes, SUB_PART_EDGE, SUB_PART_VERTEX};
 mod arch_bodies;
+mod off_plan;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
@@ -43,9 +44,14 @@ pub mod compare;
 pub mod convert;
 pub mod creation_style;
 pub mod frame;
+pub mod cloud_look;
+mod views_aside;
+pub mod hidden_clouds;
 pub use crate::entities::hyperlink;
 pub mod linetype_service;
+pub mod live_map;
 pub mod model;
+pub mod parts;
 pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;
@@ -67,6 +73,8 @@ pub mod surface_tie;
 pub mod text;
 pub mod true_curves;
 pub mod view;
+mod view_history;
+pub mod view_marks;
 
 // Topic submodules split out of this root (each contributes `impl Scene`
 // blocks and/or free functions). Pure text-move from the original mod.rs.
@@ -87,6 +95,7 @@ mod sheet_frozen_layer_tests;
 #[cfg(test)]
 mod block_solid_fill_tests;
 mod boundary;
+mod boundary_gaps;
 mod camera_ops;
 #[cfg(test)]
 mod draw_guard_key_tests;
@@ -108,7 +117,10 @@ mod layer_visibility_block_editor_tests;
 #[cfg(test)]
 mod layout_plot_settings_cache_tests;
 #[cfg(test)]
+mod ole_frame_plot_tests;
+#[cfg(test)]
 mod ole_resolution_tests;
+mod open_space;
 #[cfg(test)]
 mod reference_only_tests;
 #[cfg(test)]
@@ -158,7 +170,7 @@ pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
 /// the whole group.
-pub const GROUP_GRIP_ID: usize = usize::MAX - 2;
+pub const GROUP_GRIP_ID: usize = usize::MAX - 3;
 #[cfg(test)]
 mod hatch_boundary;
 pub mod layout;
@@ -178,10 +190,12 @@ pub use modify::inverse_affine;
 pub use modify::remap_copied_reactors;
 pub use modify::remap_copied_viewport_clips;
 mod mspace;
+pub use mspace::ViewportScreenRegion;
 pub mod named_parameters;
 mod outline_detail;
 mod page_setup;
 mod paper;
+pub mod plan_sheets;
 pub mod preview;
 mod project;
 pub mod reference_only;
@@ -195,6 +209,8 @@ pub use viewport_areas::ViewportArea;
 #[cfg(test)]
 mod base_walk_tests;
 #[cfg(test)]
+mod hidden_cloud_tests;
+#[cfg(test)]
 mod shared_overlay_tests;
 #[cfg(test)]
 mod plot_style_base_tests;
@@ -204,6 +220,8 @@ mod frozen_view_text_tests;
 mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
+#[cfg(test)]
+mod model_view_plot_tests;
 #[cfg(test)]
 mod viewport_fill_colour_tests;
 #[cfg(test)]
@@ -230,6 +248,8 @@ mod layout_frame_wires_tests;
 mod layout_saved_without_sheet_tests;
 #[cfg(test)]
 mod paper_sheet_depth_tests;
+#[cfg(test)]
+mod view_nobody_looked_through_tests;
 #[cfg(test)]
 mod hatch_elevation_depth_tests;
 #[cfg(test)]
@@ -260,6 +280,7 @@ pub use boundary::{
     BoundarySource,
 };
 pub use boundary::{drawn_hatch_path, new_hatch_paths, HatchLoopSource};
+pub use boundary_gaps::{boundary_gaps_among, boundary_gaps_around};
 
 // Parallel tessellation free functions live in `convert::tess` (alongside the
 // other tessellation code); re-exported here so this root and sibling topic
@@ -442,7 +463,23 @@ pub fn tessellate_entity_in(
     // What plugins show with the object draws, plots and is picked as part of
     // it: each part takes the object's handle, layer and properties.
     if let Some(attached) = marks.attached.filter(|store| store.has(entity.common().handle)) {
-        for part in attached.entities(entity.common(), f64::from(anno_scale)) {
+        // The scale of the view, by its record as for annotative objects: a
+        // pick or highlight in a viewport is not told the factor. A sheet's own
+        // objects are in paper units already.
+        let in_model = entity.common().owner_handle == document.header.model_space_block_handle;
+        let attached_scale = match annotation_scale_handle
+            .filter(|_| in_model)
+            .and_then(|handle| document.objects.get(&handle))
+        {
+            Some(ObjectType::Scale(scale)) => scale.inverse_factor(),
+            _ => f64::from(anno_scale),
+        };
+        for part in attached.entities(entity.common(), attached_scale) {
+            // A mask has no frame; the fill comes with the other masks
+            // (`Scene::attached_masks`).
+            if matches!(part, EntityType::Wipeout(_)) {
+                continue;
+            }
             wires.extend(convert::tess::tessellate_entity(
                 document,
                 selected,
@@ -766,7 +803,7 @@ impl Scene {
                 .iter()
                 .flat_map(|all| all.iter())
                 .filter(|set| set.instance_transform.is_some())
-                .filter_map(|set| Some((set.instance_handle.or(set.entity_handle())?, set))),
+                .filter_map(|set| Some((set.instance_handle.or(set.entity_handle())?, set.as_ref()))),
         );
         for (handle, set) in sets {
             let xform = set.instance_transform.as_ref();
@@ -999,6 +1036,9 @@ impl Scene {
 pub struct EntityIndex {
     pub tree: pick::quadtree::QuadTree,
     pub unbounded_handles: Vec<Handle>,
+    // Association points can extend beyond the drawn entity (e.g. a
+    // trimmed ellipse's axes). Never enlarge the boxes used for culling.
+    dimension_extras: Vec<Handle>,
 }
 
 impl Scene {
@@ -1369,6 +1409,10 @@ struct SceneDependencyIndex {
     ///
     /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
     annotation_whole_wires: DependencyTargets,
+    /// The part of `annotation_wires` a linetype scale can reach while the
+    /// annotation scale stays: all but what annotative text and references
+    /// alone bring in (#5862).
+    linetype_wires: DependencyTargets,
     signatures: slot_table::SlotTable<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
@@ -1449,6 +1493,10 @@ fn wire_meets_xy_box(wire: &WireModel, query: [f64; 4]) -> bool {
     aabb.iter().all(|value| value.is_finite()) && meets(aabb)
 }
 
+fn mesh_list(models: Vec<MeshLodSet>) -> Arc<MeshList> {
+    Arc::new(models.into_iter().map(Arc::new).collect())
+}
+
 fn mesh_interaction_aabb(set: &model::mesh_model::MeshLodSet) -> Option<[f64; 6]> {
     if let Some(aabb) = set.instance_aabb {
         return Some(aabb);
@@ -1494,7 +1542,7 @@ pub use entity::BlockObjectMode;
 pub use model::hatch_model::HatchModel;
 pub use preview::{AreaPreviewRegion, AreaPreviewSource};
 pub use model::image_model::ImageModel;
-pub use model::mesh_model::MeshLodSet;
+pub use model::mesh_model::{MeshList, MeshLodSet};
 pub use model::object::{GripApply, GripDef};
 pub use model::wire_model::{WireGeom, WireModel};
 use pick::interaction_index::{InteractionCandidates, InteractionIndex, SnapQueryCategory};
@@ -1558,6 +1606,9 @@ pub enum ChangeKind {
     Added,
     Removed,
     Modified,
+    /// Only extended data that nothing in the program reads. Never enters the
+    /// geometry journal; see [`Scene::note_record_changes`].
+    Record,
 }
 
 /// One geometry mutation's delta record. `changes` names the exact handles that
@@ -1575,6 +1626,8 @@ struct GeometryDelta {
     removed_categories: HashMap<Handle, u16>,
     full: bool,
     visibility_only: bool,
+    /// Only the view inside a floating viewport moved. Its paper frame is unchanged.
+    viewport_camera_only: bool,
     /// For a hide-only change, only these block users can need replacement
     /// pick geometry. Direct entities are filtered by visibility on query.
     hide_pick_replacements: Option<Vec<Handle>>,
@@ -1624,6 +1677,8 @@ pub struct ResidentWireSet {
     /// [`Scene::resident_wire_family`]: sets of other annotation scales it
     /// can be derived from.
     family: u64,
+    /// [`Scene::annotation_context`] its annotative content was drawn in.
+    annotation: (u32, Option<Handle>),
 }
 
 impl ResidentWireSet {
@@ -1894,7 +1949,7 @@ pub struct PreparedSheet {
     sets: Vec<(u64, ResidentWireSet)>,
     fills: Vec<((Handle, String, u64), Arc<Vec<HatchModel>>)>,
     wipeouts: Vec<((Handle, String, u64), Arc<Vec<HatchModel>>)>,
-    meshes: Vec<((Handle, String, u64), Arc<Vec<MeshLodSet>>)>,
+    meshes: Vec<((Handle, String, u64), Arc<MeshList>)>,
     block_defns: Vec<(u64, Arc<cache::block_cache::BlockCache>)>,
     /// The worker's resident memo, built under the paper background.
     memo: Option<Box<ParkedMemo>>,
@@ -2135,6 +2190,7 @@ fn compose_wire_gpu_patches(first: &WireGpuPatch, second: WireGpuPatch) -> WireG
                 (ChangeKind::Removed, _) => ChangeKind::Modified,
                 (ChangeKind::Modified, ChangeKind::Removed) => ChangeKind::Removed,
                 (ChangeKind::Modified, _) => ChangeKind::Modified,
+                (ChangeKind::Record, next) => next,
             };
         } else {
             change_slots.insert(handle, changes.len());
@@ -2487,6 +2543,8 @@ struct PaperSheetRenderCache {
 /// mutations behind (or predates the oldest retained delta) can't be replayed
 /// and does a one-time full rebuild — the safe fallback, not a correctness hole.
 const GEOMETRY_JOURNAL_CAP: usize = 256;
+/// How long the record journal grows before it drops what is outdated.
+const RECORD_JOURNAL_ROOM: usize = 1024;
 
 /// Whether the persistent per-entity GPU wire arena (`OCS_WIRE_GPU_PATCH`) is
 /// enabled — patches one entity's instance slab on an edit instead of rebuilding
@@ -2545,6 +2603,8 @@ pub struct DerivedCaches {
     /// Solids the open did not mesh, largest first: built off the UI thread
     /// after the drawing shows ([`build_deferred_mesh`]).
     pub deferred_meshes: Vec<Handle>,
+    /// One block solid already started on the loader, if it is still running.
+    pub early_block_mesh: Option<EarlyBlockMesh>,
     /// Non-graphical DWG object relationships and Drawing-property rows.
     /// Prepared during file open so entity selection/deselection never scans
     /// the complete object store on the UI thread.
@@ -2665,6 +2725,45 @@ pub struct DeferredMeshJob {
     pub entity: EntityType,
     pub color: [f32; 4],
     pub key: u64,
+    /// The scale its block is placed at where that is smaller than drawn,
+    /// else one ([`crate::entities::solid3d::reduced_blocks`]).
+    pub placed: f64,
+    early: Option<EarlyBlockMesh>,
+}
+
+/// A solid in a block also contributes snaps to its references' wires. Give
+/// one such solid a head start while the loader prepares the other geometry.
+/// The first view never waits for it. If it is late, the usual background
+/// job takes over the same work, including its stale-result checks.
+#[derive(Debug, Clone)]
+pub struct EarlyBlockMesh {
+    handle: Handle,
+    color: [f32; 4],
+    receiver: Arc<std::sync::Mutex<std::sync::mpsc::Receiver<DeferredMesh>>>,
+}
+
+impl EarlyBlockMesh {
+    fn start(job: DeferredMeshJob, settings: MeshBuildSettings) -> Option<Self> {
+        let handle = job.handle;
+        let color = job.color;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .name("open-block-mesh".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let _ = sender.send(build_deferred_mesh(&job, settings));
+            })
+            .ok()?;
+        Some(Self {
+            handle,
+            color,
+            receiver: Arc::new(std::sync::Mutex::new(receiver)),
+        })
+    }
+
+    fn ready(&self) -> Option<DeferredMesh> {
+        self.receiver.try_lock().ok()?.try_recv().ok()
+    }
 }
 
 /// The display settings a solid's mesh is built at.
@@ -2681,6 +2780,8 @@ pub struct DeferredMesh {
     pub handle: Handle,
     pub key: u64,
     pub settings: MeshBuildSettings,
+    /// The job's [`DeferredMeshJob::placed`].
+    pub placed: f64,
     pub mesh: Option<MeshLodSet>,
 }
 
@@ -2688,11 +2789,23 @@ pub struct DeferredMesh {
 /// tessellation runs here; materials and the render frame are applied when the
 /// scene installs it ([`Scene::install_deferred_meshes`]).
 pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -> DeferredMesh {
+    if let Some(early) = &job.early {
+        if let Some(built) = early.receiver.lock().ok().and_then(|rx| rx.recv().ok()) {
+            if built.handle == job.handle
+                && built.key == job.key
+                && built.settings == settings
+                && built.placed == job.placed
+                && early.color == job.color
+            {
+                return built;
+            }
+        }
+    }
     let mesh = crate::scene::convert::solid3d_tess::tessellate_volume(
         &job.entity,
         job.color,
         settings.facet_res,
-        settings.chordal_deflection,
+        settings.chordal_deflection.map(|chord| chord / job.placed),
         settings.isolines,
         settings.edge_smooth,
     );
@@ -2700,6 +2813,7 @@ pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -
         handle: job.handle,
         key: job.key,
         settings,
+        placed: job.placed,
         mesh,
     }
 }
@@ -2722,10 +2836,33 @@ impl Scene {
         !self.models.pending_meshes.is_empty()
     }
 
+    /// Whether the background job can mesh this object.
+    pub(in crate::scene) fn solid_can_wait(&self, handle: Handle) -> bool {
+        self.session
+            .document
+            .get_entity(handle)
+            .and_then(deferrable_acis)
+            .is_some()
+    }
+
+    /// Mesh the small ones of the pending solids among `handles` here, as an
+    /// open does, and give back the rest for the background job.
+    pub fn mesh_small_pending_solids(&mut self, handles: &[Handle]) -> Vec<Handle> {
+        let pending = handles
+            .iter()
+            .copied()
+            .filter(|handle| self.models.pending_meshes.contains(handle))
+            .collect();
+        let (now, later) = split_open_meshes(&self.session.document, pending, true);
+        self.refresh_meshes_for_handles(&now);
+        later
+    }
+
     /// Mark the solids the open left unmeshed and read them for the background
     /// job, largest first.
     pub fn take_deferred_mesh_jobs(&mut self, handles: &[Handle]) -> Vec<DeferredMeshJob> {
         let mut jobs = Vec::with_capacity(handles.len());
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         for &handle in handles {
             let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
@@ -2735,11 +2872,14 @@ impl Scene {
             };
             let key = crate::entities::solid3d::acis_data_key(acis);
             let color = self.render_style(entity).0;
+            let early = self.models.early_block_mesh.take_if(|job| job.handle == handle);
             jobs.push(DeferredMeshJob {
                 handle,
                 entity: entity.clone(),
                 color,
                 key,
+                placed: reduced.get(&entity.common().owner_handle).copied().unwrap_or(1.0),
+                early,
             });
             self.models.pending_meshes.insert(handle);
         }
@@ -2800,7 +2940,8 @@ impl Scene {
             .collect();
         let now = self.mesh_build_settings();
         let base_dir = self.models.material_base_dir.clone();
-        let mut installed = 0usize;
+        let mut installed = Vec::new();
+        let mut block_owners = HashSet::default();
         for item in built {
             if !self.models.pending_meshes.remove(&item.handle) {
                 continue;
@@ -2822,7 +2963,7 @@ impl Scene {
                     entity,
                     color,
                     now.facet_res,
-                    now.chordal_deflection,
+                    now.chordal_deflection.map(|chord| chord / item.placed),
                     now.isolines,
                     now.edge_smooth,
                 )
@@ -2851,16 +2992,15 @@ impl Scene {
             } else {
                 mesh.prepare_instance_source(item.handle);
                 self.models.block_meshes.insert(item.handle, mesh);
+                block_owners.insert(entity.common().owner_handle);
             }
-            installed += 1;
+            installed.push((item.handle, ChangeKind::Modified));
         }
-        if installed > 0 {
-            // The boxes moved from the vertices to the meshes: extents and
-            // picking read them again.
-            *self.caches.entity_index_cache.borrow_mut() = None;
-            self.show_arrived(Self::bump_geometry);
+        let count = installed.len();
+        if count > 0 {
+            self.show_arrived(|scene| scene.redraw_arrived_meshes(installed, block_owners));
         }
-        installed
+        count
     }
 
     /// Redraws with what came in from the background (meshes, the points of a
@@ -2871,14 +3011,16 @@ impl Scene {
         self.epochs.shown_of = Some((self.epochs.geometry_epoch, drawing));
     }
 
-    /// The geometry epoch of the last change to the drawing itself, past what
-    /// only came in since ([`Scene::show_arrived`]). A save compares this to
-    /// tell whether it wrote what stands.
+    /// The epoch of the last change to the drawing itself or to a record in it
+    /// ([`Epochs::document_epoch`]), past what only came in since
+    /// ([`Scene::show_arrived`]). A save compares this to tell whether it
+    /// wrote what stands.
     pub fn drawing_epoch(&self) -> u64 {
-        match self.epochs.shown_of {
+        let drawn = match self.epochs.shown_of {
             Some((shown, drawing)) if shown == self.epochs.geometry_epoch => drawing,
             _ => self.epochs.geometry_epoch,
-        }
+        };
+        drawn.max(self.epochs.record_epoch)
     }
 }
 
@@ -3002,7 +3144,7 @@ pub fn build_derived_caches_impl(
         progress(4000);
     }
     let (local_center, local_extent_max) = cluster_extent_from_centers(centers, &doc.header);
-    let (mesh_handles, deferred_meshes) = split_open_meshes(doc, mesh_handles, defer_heavy_solids);
+    let (mesh_handles, mut deferred_meshes) = split_open_meshes(doc, mesh_handles, defer_heavy_solids);
     for &handle in &deferred_meshes {
         if let Some(acis) = doc.get_entity(handle).and_then(deferrable_acis) {
             crate::entities::bounds::defer_acis_box(acis);
@@ -3014,6 +3156,58 @@ pub fn build_derived_caches_impl(
     // `synced_hatch_models` re-runs `render_style` per-frame anyway so
     // the per-layout adaptation kicks in later regardless).
     const LOAD_BG: [f32; 4] = [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0];
+
+    // FACETRES biases one shared chordal tolerance for all solids.
+    // Top-level (layout-owned) solids are offset into the render frame; block
+    // definition solids keep block-local coords for per-INSERT instancing. (#123)
+    let facet_res = doc.header.facet_resolution;
+    let chordal_deflection = crate::entities::solid3d::display_deflection(&doc.header, facet_res);
+    // A solid in a block placed smaller than drawn is meshed that much coarser.
+    let reduced = crate::entities::solid3d::reduced_blocks(doc);
+    let isolines = crate::entities::solid3d::clamp_header_isolines(doc.header.isolines);
+    // Real layout blocks come from the Layout objects' block_record handles —
+    // `BlockRecord::is_layout()` is unreliable here (it flags ordinary blocks).
+    let layout_blocks: std::collections::HashSet<Handle> = doc
+        .objects
+        .values()
+        .filter_map(|o| match o {
+            document::objects::ObjectType::Layout(l) if !l.block_record.is_null() => {
+                Some(l.block_record)
+            }
+            _ => None,
+        })
+        .collect();
+    // Leave the inline byte budget alone. Only a block solid can force a
+    // large reference to expand again for its snap points. Start at most
+    // one per open and let the normal queue handle all of the others.
+    let mut early_block_mesh = if cfg!(target_arch = "wasm32") {
+        None
+    } else {
+        let job = deferred_meshes.iter().find_map(|&handle| {
+            let entity = doc.get_entity(handle)?;
+            let owner = entity.common().owner_handle;
+            if owner.is_null() || layout_blocks.contains(&owner) {
+                return None;
+            }
+            let key = crate::entities::solid3d::acis_data_key(deferrable_acis(entity)?);
+            let (raw, ..) = view::render::render_style_for(doc, entity);
+            Some(DeferredMeshJob {
+                handle,
+                entity: entity.clone(),
+                color: view::render::adapt_to_bg(raw, LOAD_BG),
+                key,
+                placed: reduced.get(&owner).copied().unwrap_or(1.0),
+                early: None,
+            })
+        });
+        let settings = MeshBuildSettings {
+            facet_res,
+            chordal_deflection,
+            isolines,
+            edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
+        };
+        job.and_then(|job| EarlyBlockMesh::start(job, settings))
+    };
 
     let detail_total = hatch_handles
         .len()
@@ -3087,75 +3281,61 @@ pub fn build_derived_caches_impl(
         })
         .collect();
 
-    // FACETRES biases one shared chordal tolerance for all solids.
-    // Top-level (layout-owned) solids are offset into the render frame; block
-    // definition solids keep block-local coords for per-INSERT instancing. (#123)
-    let facet_res = doc.header.facet_resolution;
-    let chordal_deflection = crate::entities::solid3d::display_deflection(&doc.header, facet_res);
-    let isolines = crate::entities::solid3d::clamp_header_isolines(doc.header.isolines);
-    // Real layout blocks come from the Layout objects' block_record handles —
-    // `BlockRecord::is_layout()` is unreliable here (it flags ordinary blocks).
-    let layout_blocks: std::collections::HashSet<Handle> = doc
-        .objects
-        .values()
-        .filter_map(|o| match o {
-            document::objects::ObjectType::Layout(l) if !l.block_record.is_null() => {
-                Some(l.block_record)
-            }
-            _ => None,
-        })
-        .collect();
-    // Largest first, one solid per task: the slowest bodies start at once.
-    let built: Vec<(Handle, MeshLodSet, bool)> = mesh_handles
-        .par_iter()
-        .with_max_len(1)
-        .filter_map(|&handle| {
-            let e = doc.get_entity(handle)?;
-            let (raw, ..) = view::render::render_style_for(doc, e);
-            let color = view::render::adapt_to_bg(raw, LOAD_BG);
-            let material = crate::scene::model::material_model::resolve_material_with_base(
-                doc,
-                e,
-                color,
-                None,
-                material_base_dir,
-            );
-            let top_level = layout_blocks.contains(&e.common().owner_handle);
-            let result = crate::scene::convert::solid3d_tess::tessellate_volume(
+    let build_mesh = |handle: Handle, ready: Option<MeshLodSet>| {
+        let e = doc.get_entity(handle)?;
+        let (raw, ..) = view::render::render_style_for(doc, e);
+        let color = view::render::adapt_to_bg(raw, LOAD_BG);
+        let material = crate::scene::model::material_model::resolve_material_with_base(
+            doc,
+            e,
+            color,
+            None,
+            material_base_dir,
+        );
+        let top_level = layout_blocks.contains(&e.common().owner_handle);
+        let mesh = ready.or_else(|| {
+            crate::scene::convert::solid3d_tess::tessellate_volume(
                 e,
                 color,
                 facet_res,
-                chordal_deflection,
+                crate::entities::solid3d::placed_deflection(
+                    chordal_deflection,
+                    &reduced,
+                    e.common().owner_handle,
+                ),
                 isolines,
                 // The open builds at the default angle; the scene that takes
                 // these meshes rebuilds them at another (`Scene::set_edge_smooth`).
                 crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
             )
-            .map(|mut mesh| {
-                // The mesh's box is the solid's extents: kept, the extents and the
-                // entity index need no B-rep read of their own.
-                let acis = match e {
-                    EntityType::Solid3D(solid) => Some(&solid.acis_data),
-                    EntityType::Surface(surface) => Some(&surface.acis_data),
-                    _ => None,
-                };
-                if let Some(acis) = acis {
-                    let ([x0, y0, x1, y1], [z0, z1]) = (mesh.world_aabb, mesh.z_aabb);
-                    crate::entities::bounds::remember_acis_box(
-                        acis,
-                        [x0 as f64, y0 as f64, z0 as f64],
-                        [x1 as f64, y1 as f64, z1 as f64],
-                    );
-                }
-                material.apply_to_with_face_overrides(&mut mesh, doc, material_base_dir);
-                crate::scene::model::visual_style_model::apply_mesh_visual_style(&mut mesh, doc, e);
-                let mesh = if top_level {
-                    offset_mesh_lod_set(mesh)
-                } else {
-                    mesh
-                };
-                (handle, mesh, top_level)
-            });
+        });
+        mesh.map(|mut mesh| {
+            // The mesh's box is the solid's extents: kept, the extents and the
+            // entity index need no B-rep read of their own.
+            if let Some(acis) = deferrable_acis(e) {
+                let ([x0, y0, x1, y1], [z0, z1]) = (mesh.world_aabb, mesh.z_aabb);
+                crate::entities::bounds::remember_acis_box(
+                    acis,
+                    [x0 as f64, y0 as f64, z0 as f64],
+                    [x1 as f64, y1 as f64, z1 as f64],
+                );
+            }
+            material.apply_to_with_face_overrides(&mut mesh, doc, material_base_dir);
+            crate::scene::model::visual_style_model::apply_mesh_visual_style(&mut mesh, doc, e);
+            let mesh = if top_level {
+                offset_mesh_lod_set(mesh)
+            } else {
+                mesh
+            };
+            (handle, mesh, top_level)
+        })
+    };
+    // Largest first, one solid per task: the slowest bodies start at once.
+    let mut built: Vec<(Handle, MeshLodSet, bool)> = mesh_handles
+        .par_iter()
+        .with_max_len(1)
+        .filter_map(|&handle| {
+            let result = build_mesh(handle, None);
             let done = detail_done.fetch_add(1, Ordering::Relaxed) + 1;
             if done & 0xff == 0 || done == detail_total {
                 report_detail(done);
@@ -3163,6 +3343,16 @@ pub fn build_derived_caches_impl(
             result
         })
         .collect();
+    // Incorporate a ready result before constructing the first block cache.
+    // The document has stayed immutable since this job was created.
+    if let Some(ready) = early_block_mesh.as_ref().and_then(EarlyBlockMesh::ready) {
+        early_block_mesh = None;
+        if let Some(mesh) = ready.mesh.and_then(|m| build_mesh(ready.handle, Some(m))) {
+            deferred_meshes.retain(|&h| h != ready.handle);
+            built.push(mesh);
+            crate::perf_record!("[perf] open-block-mesh ready before first wire build");
+        }
+    }
     let mut meshes: HashMap<Handle, MeshLodSet> = HashMap::default();
     let mut block_meshes: HashMap<Handle, MeshLodSet> = HashMap::default();
     for (handle, mut m, top_level) in built {
@@ -3188,6 +3378,7 @@ pub fn build_derived_caches_impl(
         meshes,
         block_meshes,
         deferred_meshes,
+        early_block_mesh,
         object_data,
         xrefs: Vec::new(),
         prepared_geometry: None,
@@ -3584,6 +3775,13 @@ pub struct ModelTile {
     pub spacing: ViewSpacing,
     /// The 2D lock of this viewport alone. The file does not store it.
     pub plan_lock: PlanLock,
+    /// The point clouds this viewport does not show. The file does not store
+    /// them.
+    pub hidden_clouds: hidden_clouds::HiddenClouds,
+    /// How this viewport shows its point clouds while they are aligned. The
+    /// file does not store it.
+    pub cloud_look: Arc<cloud_look::CloudLook>,
+    pub geo_map: live_map::GeoMapMode,
 }
 
 /// The 2D lock (PLANLOCK) of one Model pane. The app applies it.
@@ -3598,20 +3796,6 @@ pub struct PlanLock {
     pub allowed: bool,
     /// The camera generation the lock last checked.
     pub seen: u64,
-}
-
-#[derive(Clone)]
-enum ViewSnapshot {
-    Main {
-        layout: String,
-        tile: usize,
-        camera: Camera,
-    },
-    Floating {
-        layout: String,
-        handle: Handle,
-        viewport: Box<document::entities::Viewport>,
-    },
 }
 
 /// Gap (pixels) between Model panes — the `pane_grid` spacing and the visible
@@ -3759,8 +3943,10 @@ fn transform_block_mesh_lod_set(
         instance_source: Some(source),
         instance_transform: Some(*xform),
         instance_handle: None,
+        instance_path: Default::default(),
         instance_color: set.display_color(),
         edge_color: set.edge_color,
+        edge_weight_px: set.edge_weight_px,
         instance_aabb: bounds
             .iter()
             .all(|value| value.is_finite())
@@ -3885,6 +4071,8 @@ pub struct Scene {
     pub composite_rebuilds: composite_surface::CompositeRebuilds,
     /// Corridors and profile views, by what they are made from.
     pub civil_follow: civil_follow::CivilFollow,
+    /// The titles and scale bars that follow layout viewports.
+    pub view_marks: view_marks::ViewMarks,
     /// The block editor, BEDIT (`BlockEdit`).
     pub block_edit: BlockEdit,
     /// The tables being edited (`TableEdit`).
@@ -3897,6 +4085,12 @@ pub struct Scene {
     pub tessellation: Box<Tessellation>,
     /// The counters the caches key on (`Epochs`).
     pub epochs: Epochs,
+    /// Which entities got other extended data that nothing in the program
+    /// reads, by [`Epochs::document_epoch`]; see [`Scene::note_record_changes`].
+    /// In order; only the last entry of an entity matters.
+    record_journal: Vec<(u64, Handle)>,
+    /// The length at which `record_journal` drops its outdated entries.
+    record_journal_limit: usize,
     /// What the scene builds for each entity it draws beyond wires (`EntityModels`).
     pub models: Box<EntityModels>,
     /// How the scene draws what it shows (`DisplaySettings`).
@@ -3905,6 +4099,8 @@ pub struct Scene {
     pub parametrics: Box<Parametrics>,
     /// What the view highlights beyond the selection (`Highlights`).
     pub highlights: Box<Highlights>,
+    /// The map behind the drawing: what the plugins offer and what the view lacks (`LiveMap`).
+    pub live_map: live_map::LiveMap,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
     pub view_state: Box<ViewState>,
     /// What commands and tools show before they change the drawing (`Previews`).
@@ -3944,6 +4140,10 @@ pub struct DrawingMemos {
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// The objects of a block that look different off the plan.
+    off_plan_handles: RefCell<Option<((u64, Handle), Arc<HashSet<Handle>>)>>,
+    /// The pictures and masks of views that see some at an angle.
+    facing: RefCell<off_plan::FacingLists>,
     /// The nonprint markers of the model view, by geometry epoch.
     scene_markers: RefCell<Option<(u64, Arc<Vec<WireModel>>)>>,
     /// Whether a block definition holds an annotative member, by block epoch.
@@ -3977,6 +4177,8 @@ impl DrawingMemos {
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
             annotation_affects_wires: std::cell::Cell::new(None),
+            off_plan_handles: RefCell::default(),
+            facing: RefCell::default(),
             scene_markers: RefCell::new(None),
             blocks_hold_annotative: RefCell::new(None),
             fills_follow_scale: std::cell::Cell::new(None),
@@ -4332,6 +4534,10 @@ pub struct Tessellation {
     /// set holds any more is not kept for this.
     walk_plain_geoms: RefCell<HashMap<Handle, Vec<std::sync::Weak<WireGeom>>>>,
     model_view_wires: RefCell<Option<resident_wires::ModelViewWires>>,
+    /// The wires of the views that do not look straight down, newest last.
+    off_plan_wires: RefCell<Vec<off_plan::OffPlanWires>>,
+    /// Set while wires of such a view are made.
+    off_plan: std::cell::Cell<bool>,
     /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
     /// `selection_generation`. Rebuilt only when the selection changes so
     /// `build_primitive` doesn't clone the set every frame.
@@ -4363,6 +4569,9 @@ pub struct Tessellation {
     /// `base_exclude`'s set, by the dependency index it was read from.
     /// Keyed also by [`Scene::base_fade_sources`]' signature.
     base_reached: RefCell<Option<(std::sync::Weak<SceneDependencyIndex>, u64, Arc<HashSet<Handle>>)>>,
+    /// [`Scene::late_scale_objects`], by the geometry epoch and the number of
+    /// objects edited since the dependency index was built.
+    base_late: RefCell<((u64, usize), Arc<Vec<Handle>>, u64)>,
     /// The signature a base set's key mixes for `base_exclude`; its family
     /// key mixes only the annotation part, so a base of another lock set is
     /// derived from this one.
@@ -4475,6 +4684,8 @@ impl Tessellation {
             resident_wire_sets: RefCell::new(HashMap::default()),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
+            off_plan_wires: RefCell::default(),
+            off_plan: std::cell::Cell::new(false),
             tess_memo: RefCell::new(Default::default()),
             tess_memo_guard: std::cell::Cell::new(0),
             resident_tess_memo: RefCell::new(Default::default()),
@@ -4483,6 +4694,7 @@ impl Tessellation {
             viewport_complex_lt: std::cell::Cell::new(None),
             base_exclude: RefCell::new(None),
             base_reached: RefCell::new(None),
+            base_late: RefCell::new(Default::default()),
             base_exclude_sig: std::cell::Cell::new(0),
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
@@ -4527,6 +4739,10 @@ pub struct Epochs {
     /// The geometry epoch [`Scene::show_arrived`] raised, and the epoch of
     /// the drawing it shows.
     shown_of: Option<(u64, u64)>,
+    /// Advanced, from the same counter, by a change to extended data that
+    /// nothing in the program reads. Whoever draws ignores it; whoever asks
+    /// whether the document changed uses [`Epochs::document_epoch`].
+    record_epoch: u64,
     /// Geometry epoch represented by the model bounds cached on the live
     /// camera. Projection and orientation changes refresh those bounds through
     /// the same filtered fit path when this falls behind `geometry_epoch`.
@@ -4574,11 +4790,17 @@ pub struct Epochs {
 }
 
 impl Epochs {
+    /// Advances with every change to the document, drawn or not.
+    pub fn document_epoch(&self) -> u64 {
+        self.geometry_epoch.max(self.record_epoch)
+    }
+
     fn new() -> Self {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             shown_of: None,
+            record_epoch: 0,
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -4623,12 +4845,14 @@ pub struct EntityModels {
     /// skips them, and the job's meshes are installed with
     /// [`Scene::install_deferred_meshes`].
     pub pending_meshes: std::collections::HashSet<Handle>,
+    pub early_block_mesh: Option<EarlyBlockMesh>,
 }
 
 impl EntityModels {
     fn new() -> Self {
         Self {
             pending_meshes: Default::default(),
+            early_block_mesh: None,
             hatches: HashMap::default(),
             meshes: HashMap::default(),
             material_base_dir: None,
@@ -4834,7 +5058,9 @@ pub struct Highlights {
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
     /// The face or edge of a solid a Ctrl+click would pick, and its halo.
-    part_hover: Option<(Handle, u64)>,
+    part_hover: Option<(Handle, u32)>,
+    /// The state of the drawing `part_hover_wires` was made in.
+    part_hover_epoch: u64,
     part_hover_wires: Vec<WireModel>,
     /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
     /// the picks they were built from.
@@ -4863,6 +5089,7 @@ impl Highlights {
             ducs_face: None,
             ducs_face_wires: Vec::new(),
             part_hover: None,
+            part_hover_epoch: 0,
             part_hover_wires: Vec::new(),
             picked_face_key: 0,
             picked_face_wires: Vec::new(),
@@ -4878,10 +5105,9 @@ impl Highlights {
 /// navigation timing and the background colours.
 pub struct ViewState {
     pub camera: Rc<RefCell<Camera>>,
-    /// View saved immediately before the latest navigation operation. ZOOM
-    /// Previous swaps with this snapshot, allowing the user to toggle between
-    /// the two most recent views without touching drawing history.
-    previous_view: Option<ViewSnapshot>,
+    /// The views before and after this one, for ZOOM Previous and ZOOM Next.
+    /// Not part of the drawing history.
+    history: view_history::ViewHistory,
     /// Model-space tiled viewport layout. One full-window tile by default;
     /// the split buttons / VPORTS subdivide the active tile.
     pub model_tiles: RefCell<Vec<ModelTile>>,
@@ -4895,6 +5121,8 @@ pub struct ViewState {
     /// Plain field (not a `RefCell`) so the view can borrow it for the
     /// `PaneGrid` widget's lifetime; mutated through `&mut Scene` in update.
     pub model_panes: iced::widget::pane_grid::State<usize>,
+    /// The drawing's own views while a window shows its views instead.
+    aside: Option<views_aside::ViewsAside>,
     /// Natural width of the Model viewport control bar. `DensitySwap` updates
     /// it during layout; every pane-grid geometry calculation reads it on the
     /// next frame so a pane cannot become narrower than its controls.
@@ -4956,7 +5184,7 @@ impl ViewState {
     fn new() -> Self {
         Self {
             camera: Rc::new(RefCell::new(Camera::default())),
-            previous_view: None,
+            history: Default::default(),
             model_tiles: RefCell::new(vec![ModelTile {
                 rect: iced::Rectangle {
                     x: 0.0,
@@ -4970,10 +5198,14 @@ impl ViewState {
                 snap_on: false,
                 spacing: ViewSpacing::default(),
                 plan_lock: PlanLock::default(),
+                hidden_clouds: Default::default(),
+                cloud_look: Default::default(),
+                geo_map: live_map::GeoMapMode::OFF,
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
             model_panes: iced::widget::pane_grid::State::new(0).0,
+            aside: None,
             model_pane_min_px: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             viewcube_ucs: glam::Mat4::IDENTITY,
             bg_color: [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
@@ -5150,7 +5382,8 @@ pub struct RenderCaches {
     selection_summary: std::cell::Cell<Option<((u64, u64, usize, usize), (u64, bool))>>,
     /// Cached wipeout fill models, keyed by target block and geometry_epoch. Same
     /// reasoning as `hatch_cache`.
-    wipeout_cache: RefCell<HashMap<(Handle, String), (u64, Arc<Vec<HatchModel>>)>>,
+    /// The last part is [`Scene::paper_mask_sig`].
+    wipeout_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<HatchModel>>)>>,
     /// Cached image models, keyed by target block and geometry_epoch. No camera
     /// key needed here.
     image_cache: RefCell<HashMap<Handle, (u64, Arc<Vec<ImageModel>>)>>,
@@ -5159,10 +5392,10 @@ pub struct RenderCaches {
     /// were found at.
     content_walk_targets: RefCell<HashMap<Handle, (u64, usize, WalkTargets)>>,
     /// Cached mesh models, keyed by target block and geometry_epoch.
-    mesh_cache: RefCell<HashMap<(Handle, String), (u64, Arc<Vec<MeshLodSet>>)>>,
+    mesh_cache: RefCell<HashMap<(Handle, String), (u64, Arc<MeshList>)>>,
     /// Picking mesh source for a non-model active space, keyed by geometry epoch
     /// and interaction block. Model/MSPACE reuse `mesh_cache` directly.
-    interaction_mesh_cache: RefCell<Option<(u64, u64, Arc<Vec<MeshLodSet>>)>>,
+    interaction_mesh_cache: RefCell<Option<(u64, u64, Arc<MeshList>)>>,
     /// The bodies of architectural objects, and the mesh lists with them.
     arch_bodies: RefCell<arch_bodies::ArchBodies>,
     /// Direct handle → expanded mesh-set indices for the current renderer mesh
@@ -5172,7 +5405,7 @@ pub struct RenderCaches {
     mesh_pick_lookup_cache: RefCell<
         Option<(
             usize,
-            std::sync::Weak<Vec<MeshLodSet>>,
+            std::sync::Weak<MeshList>,
             Arc<HashMap<Handle, Vec<u32>>>,
         )>,
     >,
@@ -5184,7 +5417,7 @@ pub struct RenderCaches {
     mesh_pick_boxes_cache: RefCell<
         Option<(
             usize,
-            std::sync::Weak<Vec<MeshLodSet>>,
+            std::sync::Weak<MeshList>,
             Arc<rustc_hash::FxHashMap<usize, [glam::DVec3; 2]>>,
         )>,
     >,
@@ -5198,11 +5431,14 @@ pub struct RenderCaches {
     frozen_hatch_cache: RefCell<HashMap<(Handle, String, u64), (u64, u64, Arc<Vec<HatchModel>>)>>,
     frozen_wipeout_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<HatchModel>>)>>,
     frozen_image_cache: RefCell<HashMap<(Handle, u64), (u64, Arc<Vec<ImageModel>>)>>,
+    /// The wires of the views that hide point clouds, by view.
+    hidden_cloud_wires: RefCell<HashMap<usize, hidden_clouds::HiddenCloudWires>>,
     /// Point clouds shown by the model content, keyed by target block,
-    /// frozen-layer signature and view, per geometry epoch and view focus.
+    /// frozen-layer signature, view, the clouds the view hides and its look, per
+    /// geometry epoch and view focus.
     point_cloud_cache: RefCell<
         HashMap<
-            (Handle, u64, u64),
+            (Handle, u64, u64, hidden_clouds::HiddenClouds, u64),
             (
                 u64,
                 Option<crate::scene::model::point_cloud::ViewFocus>,
@@ -5210,7 +5446,7 @@ pub struct RenderCaches {
             ),
         >,
     >,
-    frozen_mesh_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<MeshLodSet>>)>>,
+    frozen_mesh_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<MeshList>)>>,
     /// Viewports that carry layer color/alpha/linetype/lineweight overrides.
     /// Cached per geometry epoch so ordinary viewports can share render data.
     viewport_style_override_cache: RefCell<Option<(u64, HashSet<Handle>)>>,
@@ -5368,10 +5604,12 @@ pub struct RenderCaches {
     /// draws at its own scale: `(base content, faces split off, the cut set)`,
     /// the set `None` when the base walks none.
     base_walk_cut: RefCell<Option<(u64, bool, Option<Arc<Vec<WireModel>>>)>>,
+    /// Only weak references so an idle viewport cannot keep a raster alive.
+    plan_images: RefCell<HashMap<u64, view::render::PlanImages>>,
     /// Each view's overlay over the shared base (`ViewArenaBase`), by
-    /// overlay id: the same Arc frame to frame, so it uploads once.
+    /// source and, for large plans, viewport. A small pan reuses the upload.
     pub(in crate::scene) overlay_cache:
-        RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Arc<Vec<view::render::OverlayPart>>)>>,
+        RefCell<HashMap<(u64, Option<u64>), view::render::CachedOverlay>>,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]
@@ -5469,6 +5707,7 @@ impl RenderCaches {
             frozen_hatch_cache: RefCell::new(HashMap::default()),
             frozen_wipeout_cache: RefCell::new(HashMap::default()),
             frozen_image_cache: RefCell::new(HashMap::default()),
+            hidden_cloud_wires: RefCell::new(HashMap::default()),
             point_cloud_cache: RefCell::new(HashMap::default()),
             frozen_mesh_cache: RefCell::new(HashMap::default()),
             viewport_style_override_cache: RefCell::new(None),
@@ -5511,6 +5750,7 @@ impl RenderCaches {
             entity_index_cache: RefCell::new(None),
             split_cache: RefCell::new(HashMap::default()),
             base_walk_cut: RefCell::new(None),
+            plan_images: RefCell::new(HashMap::default()),
             overlay_cache: RefCell::new(HashMap::default()),
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
@@ -5644,16 +5884,20 @@ impl Scene {
             annotation_edits: AnnotationEdits::new(),
             composite_rebuilds: Default::default(),
             civil_follow: Default::default(),
+            view_marks: Default::default(),
             block_edit: BlockEdit::new(),
             table_edit: TableEdit::new(),
             raster_refresh: RasterRefresh::new(),
             content_hints: ContentHints::new(),
             tessellation: Box::new(Tessellation::new()),
             epochs: Epochs::new(),
+            record_journal: Vec::new(),
+            record_journal_limit: RECORD_JOURNAL_ROOM,
             models: Box::new(EntityModels::new()),
             display_settings: DisplaySettings::new(),
             parametrics: Box::new(Parametrics::new()),
             highlights: Box::new(Highlights::new()),
+            live_map: Default::default(),
             view_state: Box::new(ViewState::new()),
             previews: Box::new(Previews::new()),
             caches: Box::new(RenderCaches::new()),
@@ -6101,6 +6345,20 @@ impl Scene {
         follows
     }
 
+    /// Whether the block caches hold every definition `entity` is drawn with.
+    /// They hold only blocks in use when they were built; the first use of
+    /// another draws it without the draw order of its members, until the next
+    /// rebuild.
+    pub fn block_caches_hold(&self, entity: &EntityType) -> bool {
+        !entity_uses_block_cache(entity)
+            || self
+                .caches
+                .block_defn_cache
+                .borrow()
+                .values()
+                .all(|(_, cache)| cache.holds_blocks_of(&self.session.document, entity))
+    }
+
     pub fn block_cache_arc_for(
         &self,
         annotation_scale_handle: Option<Handle>,
@@ -6137,6 +6395,7 @@ impl Scene {
         // members after BCLOSE, #5167) must not hand back the old ranks.
         self.draw_depth_map();
         key = key.rotate_left(13) ^ self.draw_depth_generation();
+        key ^= u64::from(self.tessellation.off_plan.get()) << 63;
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -6517,6 +6776,7 @@ impl Scene {
                 block,
                 unfiltered: true,
                 family: self.resident_wire_family(&spec),
+                annotation: self.annotation_context(&spec),
             },
         );
         // Adopt the loader thread's tessellation memo so the first edit patches
@@ -7065,14 +7325,8 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
-            // The plain sum first: counting shared geometry once walks every
-            // retained wire, which only a sheet past the budget pays. The
-            // model every view draws is not idle: the next layout shows it.
-            if self.tessellation.transient_prune_floor.get() == 0
-                && self.retained_view_bytes() > resident_wires::IDLE_CPU_VIEW_BUDGET
-                && self.idle_view_bytes_beside_model() > resident_wires::IDLE_CPU_VIEW_BUDGET
-            {
-                self.discard_views_beside_model();
+            if self.tessellation.transient_prune_floor.get() == 0 {
+                self.prune_idle_views();
             }
             self.session.persist_current_layout_state();
             // An entered viewport belongs to the sheet it sits on. Left set,
@@ -7171,6 +7425,7 @@ impl Scene {
 mod review_notes;
 mod scale_list;
 mod view_spacing;
+mod view_templates;
 
 impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
@@ -7719,6 +7974,13 @@ impl Scene {
         self.previews.command_preview_hidden.clear();
         self.session.visibility.mtext_editor_hidden = None;
         self.session.visibility.refedit_hidden = None;
+        // What else names objects by handle: the next drawing can have the
+        // same handles for other objects (#5965).
+        self.session.visibility.visibility_states.clear();
+        self.session.visibility.reference_only = Default::default();
+        self.session.visibility.attached_graphics = Default::default();
+        self.session.erased_dictionaries.clear();
+        self.session.native_edits.forget(self.epochs.document_epoch());
     }
 
     /// First content viewport handle in the current layout, used as fallback target
@@ -7883,21 +8145,17 @@ impl Scene {
     }
 
     pub fn viewport_scale_handle(&self, viewport: Handle) -> Option<Handle> {
-        if let Some(handle) = self
-            .xrecord_cached(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+        self.stored_viewport_scale(viewport)
+            .or_else(|| self.nearest_viewport_scale(self.viewport_effective_scale(viewport)?))
+    }
+
+    fn stored_viewport_scale(&self, viewport: Handle) -> Option<Handle> {
+        self.xrecord_cached(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
             .and_then(|record| record.annotation_scale_handle())
-        {
-            if matches!(
-                self.session.document.objects.get(&handle),
-                Some(ObjectType::Scale(_))
-            ) {
-                return Some(handle);
-            }
-        }
-        let EntityType::Viewport(vp) = self.session.document.get_entity(viewport)? else {
-            return None;
-        };
-        let factor = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
+            .filter(|handle| matches!(self.session.document.objects.get(handle), Some(ObjectType::Scale(_))))
+    }
+
+    fn nearest_viewport_scale(&self, factor: f64) -> Option<Handle> {
         self.scale_objects()
             .filter_map(|(handle, scale)| {
                 (!scale.is_temporary)
@@ -7905,6 +8163,32 @@ impl Scene {
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(handle, _)| handle)
+    }
+
+    /// A viewport without an explicit CANNOSCALE infers it from its saved
+    /// magnification. Free zoom must not switch annotation representations
+    /// or rebuild all references as the camera crosses a named scale.
+    fn keep_annotation_scale_for_zoom(&mut self, viewport: Handle, new_height: f64) {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(viewport) else {
+            return;
+        };
+        if vp.status.locked
+            || !new_height.is_finite()
+            || new_height <= 1e-9
+            || new_height == vp.view_height
+            || self.stored_viewport_scale(viewport).is_some()
+        {
+            return;
+        }
+        let current = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
+        let Some(scale) = self.nearest_viewport_scale(current) else {
+            return;
+        };
+        // Leave the document's representation alone while the inference
+        // still yields the same answer. A named scale command remains explicit.
+        if self.nearest_viewport_scale(vp.height / new_height) != Some(scale) {
+            self.session.document.set_viewport_annotation_scale(viewport, scale);
+        }
     }
 
     /// The name of the annotation scale a viewport shows its annotative
@@ -8048,16 +8332,30 @@ impl Scene {
         if locked || factor <= 1.0e-9 {
             return None;
         }
+        self.scale_viewport(viewport, factor, Some(scale_handle))
+            .then_some(scale_handle)
+    }
 
+    /// Scale `viewport` to `factor` paper units per model unit, locked or not,
+    /// with `annotation` as its annotation scale when there is one.
+    fn scale_viewport(
+        &mut self,
+        viewport: Handle,
+        factor: f64,
+        annotation: Option<Handle>,
+    ) -> bool {
         if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(viewport) {
             vp.custom_scale = factor;
             vp.view_height = vp.height / factor;
         } else {
-            return None;
+            return false;
         }
 
-        self.session.document
-            .set_viewport_annotation_scale(viewport, scale_handle);
+        if let Some(scale_handle) = annotation {
+            self.session
+                .document
+                .set_viewport_annotation_scale(viewport, scale_handle);
+        }
 
         // Viewport scale changed: the dimensions drawn on the sheet
         // through it measure the same model geometry at a new paper
@@ -8068,8 +8366,7 @@ impl Scene {
         // in a uniform): name the viewport alone. Dropping every resident set
         // and every memo re-tessellated the whole model for each viewport.
         self.bump_entities(&[(viewport, ChangeKind::Modified)]);
-
-        Some(scale_handle)
+        true
     }
 
     /// Scale the active viewport to `factor` paper units per model unit
@@ -8614,6 +8911,17 @@ impl Scene {
         render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
+        self.plot_wire_groups_seen(render_mode_override, skip, None)
+    }
+
+    /// [`Self::plot_wire_groups_skipping`], the Model tab laid flat as the camera `tab`
+    /// shows it. Without one it stays in the drawing's coordinates, seen from above.
+    pub fn plot_wire_groups_seen(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        skip: &[Handle],
+        tab: Option<&view::camera::Camera>,
+    ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
         let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
@@ -8630,17 +8938,20 @@ impl Scene {
             }
         };
         if self.session.current_layout == "Model" {
-            let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
-                    .into_owned();
-            // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
-            wires.extend(self.mesh_plot_wires(
-                &self.meshes_arc(),
-                [0.0, 0.0, 1.0],
-                None,
-                Some(mode),
-            ));
+            let mut wires = match tab {
+                Some(camera) => self.tab_view_wires(camera, Some(mode)),
+                // A plan, so solids show their top view.
+                None => {
+                    let wires = self.entity_wires_arc().all();
+                    let mut wires =
+                        crate::scene::model::instance_model::expand_stubs(&wires).into_owned();
+                    let meshes = self.meshes_arc();
+                    wires.extend(self.mesh_plot_wires(&meshes, [0.0, 0.0, 1.0], None, Some(mode)));
+                    project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
+                    wires
+                }
+            };
             apply_mode(&mut wires, mode);
             view::render::resolve_rules_for_bg(&mut wires, self.current_bg());
             // On screen the wire shader multiplies dash patterns by this ratio;
@@ -8813,7 +9124,7 @@ impl Scene {
                 let mut defined: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
                 for &(handle, kind) in &deltas {
                     match kind {
-                        ChangeKind::Modified => {}
+                        ChangeKind::Modified | ChangeKind::Record => {}
                         ChangeKind::Removed => {
                             solids.remove(&handle.value());
                             if let Some(old) = map.remove(&handle.value()) {
@@ -9424,6 +9735,7 @@ impl Scene {
     fn wipeout_cache_current(&self, cached_epoch: u64, cached_empty: bool) -> bool {
         let any_wipeout = std::cell::OnceCell::<bool>::new();
         let mut block_wipeouts = std::collections::HashMap::new();
+        let attached = &self.session.visibility.attached_graphics;
         let dependencies = self.caches.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
@@ -9433,6 +9745,9 @@ impl Scene {
             cached_epoch,
             CACHE_CATEGORY_WIPEOUT | CACHE_CATEGORY_INSERT_HATCH,
             |h, kind| {
+                if attached.masks_with(h) {
+                    return true;
+                }
                 // An INSERT only matters when a block it places holds a mask;
                 // moving plain geometry leaves the set as it was.
                 match self.session.document.get_entity(h) {
@@ -9475,7 +9790,12 @@ impl Scene {
 
     pub fn wipeout_models_arc(&self) -> Arc<Vec<HatchModel>> {
         let target_block = self.content_render_block_handle();
-        let key = (target_block, self.session.current_layout.clone());
+        let scale = if self.session.current_layout == "Model" {
+            self.displayed_annotation_scale_handle()
+        } else {
+            self.session.paper_annotation_scale_handle()
+        };
+        let key = (target_block, self.session.current_layout.clone(), self.paper_mask_sig(target_block, scale));
         {
             let reuse = {
                 let cache = self.caches.wipeout_cache.borrow();
@@ -9495,11 +9815,6 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.session.current_layout == "Model" {
-            self.displayed_annotation_scale_handle()
-        } else {
-            self.session.paper_annotation_scale_handle()
-        };
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
         let arc = Arc::new(self.wipeout_models(
             target_block,
@@ -10124,16 +10439,16 @@ impl Scene {
         ))
     }
 
-    /// Bring a stale mesh list up to date by redoing only the INSERTs that
-    /// changed since it was built. `None` whenever that is not provably the
-    /// same as a full rebuild (no replayable journal, a top-level solid or a
-    /// section changed), and the caller rebuilds.
+    /// Bring a stale mesh list up to date by redoing only the solids and
+    /// INSERTs that changed since it was built. `None` whenever that is not
+    /// provably the same as a full rebuild (no replayable journal, a block's
+    /// own solid or a section changed), and the caller rebuilds.
     fn patch_mesh_models(
         &self,
         key: &(Handle, String),
         target_block: Handle,
         scale: Option<Handle>,
-    ) -> Option<Arc<Vec<MeshLodSet>>> {
+    ) -> Option<Arc<MeshList>> {
         if self.constraint_shading_active() || self.active_live_section(target_block).is_some() {
             return None;
         }
@@ -10147,36 +10462,20 @@ impl Scene {
         let mut redo: HashSet<Handle> = HashSet::default();
         let mut inserts: HashSet<Handle> = HashSet::default();
         for (handle, _) in &changes {
-            if self.models.meshes.contains_key(handle) || self.models.block_meshes.contains_key(handle) {
+            if self.models.block_meshes.contains_key(handle) {
                 return None;
             }
             match self.session.document.get_entity(*handle) {
                 Some(EntityType::Insert(_)) => {
-                    redo.insert(*handle);
                     inserts.insert(*handle);
                 }
                 // Section objects cut the solids they cross.
                 Some(EntityType::Extended(_)) => return None,
-                // Anything else places no block mesh.
-                Some(_) => {}
-                None => {
-                    // Gone: a top-level solid leaves the list through the full
-                    // rebuild; a reference takes its own placements with it.
-                    if cached.iter().any(|set| {
-                        set.instance_handle.is_none() && set.entity_handle() == Some(*handle)
-                    }) {
-                        return None;
-                    }
-                    if cached
-                        .iter()
-                        .any(|set| set.instance_handle == Some(*handle))
-                    {
-                        redo.insert(*handle);
-                    }
-                }
+                _ => {}
             }
+            redo.insert(*handle);
         }
-        let fresh = if inserts.is_empty() {
+        let mut fresh = if inserts.is_empty() {
             Vec::new()
         } else {
             self.instanced_block_meshes(
@@ -10189,14 +10488,24 @@ impl Scene {
                 Some(&inserts),
             )
         };
+        fresh.extend(redo.iter().filter_map(|handle| {
+            let set = self.models.meshes.get(handle)?;
+            self.solid_model(*handle, set, target_block, None, None, None)
+        }));
         let fresh_count = fresh.len();
-        let mut models: Vec<MeshLodSet> = cached
-            .iter()
-            .filter(|set| !set.instance_handle.is_some_and(|host| redo.contains(&host)))
-            .cloned()
-            .collect();
-        models.extend(fresh);
-        let arc = Arc::new(models);
+        let stale = |set: &MeshLodSet| {
+            set.instance_handle
+                .or_else(|| set.entity_handle())
+                .is_some_and(|handle| redo.contains(&handle))
+        };
+        let arc = if fresh.is_empty() && !cached.iter().any(|set| stale(set)) {
+            cached
+        } else {
+            let mut models: MeshList =
+                cached.iter().filter(|set| !stale(set)).cloned().collect();
+            models.extend(fresh.into_iter().map(Arc::new));
+            Arc::new(models)
+        };
         self.caches.mesh_cache
             .borrow_mut()
             .insert(key.clone(), (self.epochs.geometry_epoch, Arc::clone(&arc)));
@@ -10212,7 +10521,7 @@ impl Scene {
         Some(arc)
     }
 
-    pub fn meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
+    pub fn meshes_arc(&self) -> Arc<MeshList> {
         if self.constraint_shading_active() {
             let _ = self.block_constraint_report(self.block_edit.block_edit_block.unwrap());
         }
@@ -10228,6 +10537,7 @@ impl Scene {
         {
             let reuse = {
                 let mesh_memo = RefCell::new(std::collections::HashMap::new());
+                let hosts: std::cell::OnceCell<HashSet<Handle>> = std::cell::OnceCell::new();
                 let cache = self.caches.mesh_cache.borrow();
                 match cache.get(&key) {
                     // Top-level solids seed self.models.meshes; the instanced_block part
@@ -10242,7 +10552,11 @@ impl Scene {
                             self.models.meshes.contains_key(&h)
                                 // An INSERT that placed solids before the
                                 // edit (repointed to a plain block).
-                                || arc.iter().any(|set| set.instance_handle == Some(h))
+                                || hosts
+                                    .get_or_init(|| {
+                                        arc.iter().filter_map(|set| set.instance_handle).collect()
+                                    })
+                                    .contains(&h)
                                 || match self.session.document.get_entity(h) {
                                     Some(entity @ EntityType::Insert(_)) => {
                                         !self.models.block_meshes.is_empty()
@@ -10305,7 +10619,7 @@ impl Scene {
                 models.len(),
             );
         }
-        let arc = Arc::new(models);
+        let arc = mesh_list(models);
         self.caches.mesh_cache
             .borrow_mut()
             .insert(key, (self.epochs.geometry_epoch, Arc::clone(&arc)));
@@ -10516,7 +10830,7 @@ impl Scene {
     }
 
     /// The meshes the pointer meets in the view it is in.
-    fn interaction_meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
+    fn interaction_meshes_arc(&self) -> Arc<MeshList> {
         let solids = self.interaction_solids_arc();
         if self.interaction_block_handle() != self.content_render_block_handle() {
             return solids;
@@ -10526,7 +10840,7 @@ impl Scene {
         self.with_arch_bodies(solids, &self.navigation_camera(), viewport, &frozen)
     }
 
-    fn interaction_solids_arc(&self) -> Arc<Vec<MeshLodSet>> {
+    fn interaction_solids_arc(&self) -> Arc<MeshList> {
         let block = self.interaction_block_handle();
         if self.block_edit.block_edit_block.is_none() && block == self.model_space_block_handle() {
             let Some(frozen) = self.interaction_viewport_frozen_layers() else {
@@ -10557,7 +10871,7 @@ impl Scene {
         }
         // Meshes on the sheet are picked where the sheet places them: at the
         // scale it stores, whatever viewport is picked.
-        let meshes = Arc::new(self.mesh_models(
+        let meshes = mesh_list(self.mesh_models(
             block,
             None,
             self.interaction_annotation_scale_handle(),
@@ -10569,7 +10883,7 @@ impl Scene {
         meshes
     }
 
-    fn mesh_pick_lookup(&self, meshes: &Arc<Vec<MeshLodSet>>) -> Arc<HashMap<Handle, Vec<u32>>> {
+    fn mesh_pick_lookup(&self, meshes: &Arc<MeshList>) -> Arc<HashMap<Handle, Vec<u32>>> {
         let source = Arc::as_ptr(meshes) as usize;
         {
             let cache = self.caches.mesh_pick_lookup_cache.borrow();
@@ -10603,7 +10917,7 @@ impl Scene {
     /// every pointer move.
     fn mesh_pick_boxes(
         &self,
-        meshes: &Arc<Vec<MeshLodSet>>,
+        meshes: &Arc<MeshList>,
     ) -> Arc<rustc_hash::FxHashMap<usize, [glam::DVec3; 2]>> {
         let source = Arc::as_ptr(meshes) as usize;
         {
@@ -10637,6 +10951,93 @@ impl Scene {
         boxes
     }
 
+    /// The mesh a top-level solid is drawn with in `target_block`. `None` when
+    /// its layer is off or frozen, or the solid is flagged invisible or
+    /// isolated-hidden (mirroring the 2D wire path), or when its layer is
+    /// frozen in the requesting viewport.
+    fn solid_model(
+        &self,
+        handle: Handle,
+        set: &MeshLodSet,
+        target_block: Handle,
+        frozen: Option<&HashSet<Handle>>,
+        viewport: Option<Handle>,
+        live_section: Option<&LiveSection>,
+    ) -> Option<MeshLodSet> {
+        if !self.mesh_entity_visible(handle) {
+            return None;
+        }
+        let common = self.session.document.get_entity(handle)?.common();
+        if self.entity_layer_frozen_in(handle, &common.layer, frozen)
+            || !self.belongs_to_visible_block(handle, common.owner_handle, target_block)
+        {
+            return None;
+        }
+        let mut set = if let Some(section) = live_section {
+            match self.sectioned_body(handle, section) {
+                Ok(Some(body)) => self
+                    .prepare_solid_model_display(handle, &body)
+                    .map(|display| display.0)
+                    .unwrap_or_else(|| set.clone()),
+                Ok(None) => return None,
+                Err(()) => set.clone(),
+            }
+        } else {
+            set.clone()
+        };
+        if let Some(entity) = self.session.document.get_entity(handle) {
+            set.backdrop = backdrop::is_backdrop(entity);
+            let style = crate::scene::view::render::render_style_for_viewport(
+                &self.session.document,
+                entity,
+                viewport,
+            );
+            // Colour 7 lines contrast with what the solid is drawn
+            // on; shaded faces keep the colour so they still read as
+            // lit. White edges on a white sheet hid a wireframe solid
+            // in a layout viewport. (#1446)
+            let edge = crate::scene::view::render::adapt_to_bg(style.0, self.current_bg());
+            set.edge_color = Some(edge);
+            let attached_material = set
+                .material
+                .as_ref()
+                .is_some_and(|material| material.handle.is_some());
+            // The object's own transparency, on top of its material's.
+            let alpha = style.0[3] * set.material.as_ref().map_or(1.0, |material| material.opacity);
+            for mesh in &mut set.lods {
+                if !attached_material {
+                    mesh.color[0..3].copy_from_slice(&style.0[0..3]);
+                }
+                mesh.color[3] = alpha;
+            }
+            if let Some(material) = set.material.as_mut() {
+                if !attached_material {
+                    material.diffuse[0..3].copy_from_slice(&style.0[0..3]);
+                }
+                material.diffuse[3] = alpha;
+            }
+        }
+        if self.visibility_revealed(handle) {
+            for mesh in &mut set.lods {
+                mesh.color = crate::scene::cache::block_cache::fade_toward_bg(
+                    mesh.color,
+                    self.current_bg(),
+                );
+            }
+            if let Some(material) = set.material.as_mut() {
+                material.diffuse = crate::scene::cache::block_cache::fade_toward_bg(
+                    material.diffuse,
+                    self.current_bg(),
+                );
+            }
+            // The edges carry their own colour now; fade them too.
+            set.edge_color = set.edge_color.map(|color| {
+                crate::scene::cache::block_cache::fade_toward_bg(color, self.current_bg())
+            });
+        }
+        Some(set)
+    }
+
     /// Solid-mesh set (top-level + block-instanced), optionally dropping those
     /// whose layer is frozen in a content viewport (`frozen`). `None` reproduces
     /// the full set.
@@ -10649,89 +11050,11 @@ impl Scene {
         viewport: Option<Handle>,
     ) -> Vec<MeshLodSet> {
         let live_section = self.active_live_section(target_block);
-        // Top-level solids: drop those whose layer is off/frozen or that are
-        // flagged invisible / isolated-hidden, mirroring the 2D wire path, plus
-        // any whose layer is frozen in the requesting viewport.
         let mut all: Vec<MeshLodSet> = self
             .models.meshes
             .iter()
-            .filter(|(&h, _)| {
-                self.mesh_entity_visible(h)
-                    && self
-                        .session.document
-                        .get_entity(h)
-                        .map(|e| {
-                            !self.entity_layer_frozen_in(h, &e.common().layer, frozen)
-                                && self.belongs_to_visible_block(
-                                    h,
-                                    e.common().owner_handle,
-                                    target_block,
-                                )
-                        })
-                        .unwrap_or(false)
-            })
             .filter_map(|(&handle, set)| {
-                let mut set = if let Some(section) = live_section.as_ref() {
-                    match self.sectioned_body(handle, section) {
-                        Ok(Some(body)) => self
-                            .prepare_solid_model_display(handle, &body)
-                            .map(|display| display.0)
-                            .unwrap_or_else(|| set.clone()),
-                        Ok(None) => return None,
-                        Err(()) => set.clone(),
-                    }
-                } else {
-                    set.clone()
-                };
-                if let Some(entity) = self.session.document.get_entity(handle) {
-                    set.backdrop = backdrop::is_backdrop(entity);
-                    let style = crate::scene::view::render::render_style_for_viewport(
-                        &self.session.document,
-                        entity,
-                        viewport,
-                    );
-                    // Colour 7 lines contrast with what the solid is drawn
-                    // on; shaded faces keep the colour so they still read as
-                    // lit. White edges on a white sheet hid a wireframe solid
-                    // in a layout viewport. (#1446)
-                    let edge = crate::scene::view::render::adapt_to_bg(style.0, self.current_bg());
-                    set.edge_color = Some(edge);
-                    let attached_material = set
-                        .material
-                        .as_ref()
-                        .is_some_and(|material| material.handle.is_some());
-                    for mesh in &mut set.lods {
-                        if !attached_material {
-                            mesh.color[0..3].copy_from_slice(&style.0[0..3]);
-                        }
-                        mesh.color[3] = style.0[3];
-                    }
-                    if let Some(material) = set.material.as_mut() {
-                        if !attached_material {
-                            material.diffuse[0..3].copy_from_slice(&style.0[0..3]);
-                        }
-                        material.diffuse[3] = style.0[3];
-                    }
-                }
-                if self.visibility_revealed(handle) {
-                    for mesh in &mut set.lods {
-                        mesh.color = crate::scene::cache::block_cache::fade_toward_bg(
-                            mesh.color,
-                            self.current_bg(),
-                        );
-                    }
-                    if let Some(material) = set.material.as_mut() {
-                        material.diffuse = crate::scene::cache::block_cache::fade_toward_bg(
-                            material.diffuse,
-                            self.current_bg(),
-                        );
-                    }
-                    // The edges carry their own colour now; fade them too.
-                    set.edge_color = set.edge_color.map(|color| {
-                        crate::scene::cache::block_cache::fade_toward_bg(color, self.current_bg())
-                    });
-                }
-                Some(set)
+                self.solid_model(handle, set, target_block, frozen, viewport, live_section.as_ref())
             })
             .collect();
         // Block-definition solids are instanced per INSERT of the ACTIVE space's
@@ -11269,10 +11592,13 @@ impl Scene {
             return self.wipeout_models_arc();
         }
         let target_block = self.content_render_block_handle();
-        let scale = self.viewport_scale_handle(viewport).filter(|_| self.fills_follow_scale());
+        let scale = self.viewport_scale_handle(viewport);
+        let paper_masks = self.paper_mask_sig(target_block, scale);
+        let scale = scale.filter(|_| paper_masks != 0 || self.fills_follow_scale());
         let all_visible = self.annotation_all_visible();
-        let context_sig =
-            scale.map_or(0, |handle| handle.value()) ^ u64::from(all_visible).rotate_left(61);
+        let context_sig = paper_masks.rotate_left(17)
+            ^ scale.map_or(0, |handle| handle.value())
+            ^ u64::from(all_visible).rotate_left(61);
         let layer_walk =
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
@@ -11400,13 +11726,18 @@ impl Scene {
     /// buffers) by key.
     /// `view` tells the views apart (each has its own focus) and `focus` is
     /// what it shows: while the view moves the last set stays, and once it
-    /// settles the points in view get most of the budget (#4705).
+    /// settles the points in view get most of the budget (#4705). `concealed`
+    /// are the clouds this view alone does not show, and `look` how it shows
+    /// the others.
+    #[allow(clippy::too_many_arguments)]
     pub fn point_clouds_for_viewport(
         &self,
         viewport: Handle,
         frozen: &HashSet<Handle>,
         paper_sheet: bool,
         view: u64,
+        concealed: &hidden_clouds::HiddenClouds,
+        look: &cloud_look::CloudLook,
         focus: Option<crate::scene::model::point_cloud::ViewFocus>,
     ) -> Arc<crate::scene::model::point_cloud::PointCloudSet> {
         use crate::scene::model::point_cloud;
@@ -11425,6 +11756,8 @@ impl Scene {
             target_block,
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
             view,
+            Arc::clone(concealed),
+            look.stamp(),
         );
         let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
         if let Some((epoch, shown, arc)) = &previous {
@@ -11438,14 +11771,11 @@ impl Scene {
             let mut clouds = Vec::new();
             let mut entities = Vec::new();
             self.each_point_cloud(target_block, frozen, layer_walk, |handle, data, object_color, transform| {
-                let placed = point_cloud::placed(
-                    &self.session.document,
-                    data,
-                    object_color,
-                    transform,
-                    &point_cloud::hidden(data),
-                    focus.as_ref(),
-                );
+                if concealed.contains(&handle) && !look.moved.contains_key(&handle) {
+                    return;
+                }
+                let placed =
+                    look.placed(&self.session.document, handle, data, object_color, transform, focus.as_ref());
                 if let Some(cloud) = placed {
                     clouds.push(cloud);
                     entities.push(handle);
@@ -11476,18 +11806,21 @@ impl Scene {
             }
             _ => arc,
         };
-        self.caches.point_cloud_cache
-            .borrow_mut()
-            .insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
+        let mut cache = self.caches.point_cloud_cache.borrow_mut();
+        // A view keeps the points of the clouds it shows now, not those of
+        // every choice made in it.
+        cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || (&kept.3, kept.4) == (&key.3, key.4));
+        cache.insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
         arc
     }
 
     /// Wireframe 2D draws no cloud points: each shown cloud whose file is
     /// found draws its extents box and a message instead, unless
-    /// POINTCLOUD2DVSDISPLAY is 1.
+    /// POINTCLOUD2DVSDISPLAY is 1. The `concealed` clouds are not shown in
+    /// this view.
     // ponytail: model-space clouds only, rebuilt per frame; cache by epoch if
     // drawings with many clouds make it show.
-    pub fn point_cloud_2d_wires(&self) -> Vec<WireModel> {
+    pub fn point_cloud_2d_wires(&self, concealed: &hidden_clouds::HiddenClouds) -> Vec<WireModel> {
         use crate::scene::model::point_cloud::{resolve_source, setting, setting_value};
         if !self.has_point_cloud_definition()
             || setting("POINTCLOUD2DVSDISPLAY")
@@ -11505,6 +11838,7 @@ impl Scene {
             };
             let common = entity.common();
             if self.display_entity_invisible(common)
+                || concealed.contains(&common.handle)
                 || self.entity_temporarily_hidden(common.handle)
                 || self
                     .session.document
@@ -11612,7 +11946,7 @@ impl Scene {
         &self,
         viewport: Handle,
         frozen: &HashSet<Handle>,
-    ) -> Arc<Vec<MeshLodSet>> {
+    ) -> Arc<MeshList> {
         if viewport.is_null() && frozen.is_empty() {
             return self.meshes_arc();
         }
@@ -11674,7 +12008,7 @@ impl Scene {
             }
             return arc;
         }
-        let arc = Arc::new(self.mesh_models(
+        let arc = mesh_list(self.mesh_models(
             target_block,
             Some(frozen),
             scale,
@@ -11891,9 +12225,16 @@ impl Scene {
                 let inherit = self.mesh_inherit_for_path(&context.insert_path);
                 let own_alpha = set.display_color().map_or(1.0, |color| color[3]);
                 let mut transformed = transform_block_mesh_lod_set(set, &context.transform);
-                if let Some(color) =
-                    self.block_mesh_override_color(entity, handle, inherit.as_ref(), own_alpha)
-                {
+                let override_color =
+                    self.block_mesh_override_color(entity, handle, inherit.as_ref(), own_alpha);
+                // As `solid_model` colours the edges of a solid outside a block: in the colour
+                // of the object, not its material's, and colour 7 in contrast with what it is
+                // drawn on. White edges hid a block's bodies on a white sheet.
+                transformed.edge_color = override_color
+                    .or(set.edge_color)
+                    .or(set.display_color())
+                    .map(|color| crate::scene::view::render::adapt_to_bg(color, self.current_bg()));
+                if let Some(color) = override_color {
                     transformed.instance_color = Some(color);
                     if let Some(material) = transformed.material.as_mut() {
                         if material.handle.is_none() {
@@ -11933,7 +12274,10 @@ impl Scene {
                         material.diffuse = color;
                     }
                 }
+                transformed.edge_weight_px =
+                    Some(context.style_for(&self.session.document, entity).3);
                 transformed.instance_handle = Some(context.root_handle);
+                transformed.instance_path = context.insert_handles();
                 transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&entity.common().layer),
@@ -12559,14 +12903,13 @@ impl Scene {
                     return wires.into();
                 }
             }
-            return self.entity_wires_arc();
         }
         self.whole_hit_test_wires()
     }
 
     pub fn whole_hit_test_wires(&self) -> WireSet {
         if self.session.current_layout == "Model" {
-            return self.entity_wires_arc();
+            return self.wires_seen_by(self.entity_wires_arc(), &self.navigation_camera(), None);
         }
         match self.session.active_viewport {
             None => self.paper_sheet_wires_arc(),
@@ -12574,7 +12917,10 @@ impl Scene {
             // interaction source must stay in model coordinates too. The old
             // projected-Paper copy rebuilt a large Vec/Arc and interaction
             // index on entry even though the resident model set already exists.
-            Some(vp_handle) => self.model_wires_for_viewport_arc(vp_handle, 0.0),
+            Some(vp_handle) => {
+                let wires = self.model_wires_for_viewport_arc(vp_handle, 0.0);
+                self.wires_seen_by(wires, &self.navigation_camera(), Some(vp_handle))
+            }
         }
     }
 
@@ -12594,7 +12940,8 @@ impl Scene {
         } else {
             self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
         };
-        candidates.with_points(points.wires_in(&aabb, points.stored_reach()))
+        self.without_hidden_clouds(candidates)
+            .with_points(points.wires_in(&aabb, points.stored_reach()))
     }
 
     /// Small simple sets are cheaper to scan. Either many wires or substantial
@@ -13616,7 +13963,7 @@ impl Scene {
         match self.session.active_viewport {
             Some(viewport) => {
                 let resident = self.model_wires_for_viewport_arc(viewport, screen_height_px);
-                Arc::ptr_eq(&resident.wires, wires)
+                Arc::ptr_eq(&resident.wires, wires) || self.is_off_plan_set(wires)
             }
             None => Arc::ptr_eq(&self.paper_sheet_wires_arc().wires, wires),
         }
@@ -13806,7 +14153,7 @@ impl Scene {
                     | EntityType::Hatch(_)
                     | EntityType::MLine(_)
             ) || crate::scene::annotative::is_annotative(document, entity)
-                || civil_follows_annotation_scale(entity)
+                || self.scale_reaches_plain_object(entity)
             {
                 return false;
             }
@@ -14077,6 +14424,7 @@ impl Scene {
             allow_pending_empty,
             snap,
         );
+        let candidates = self.without_hidden_clouds(candidates);
         if points.is_empty() {
             return candidates;
         }
@@ -14239,7 +14587,8 @@ impl Scene {
                 if scale > 1e-6 {
                     let pad = pad_px as f64 / scale as f64;
                     let padded = [aabb[0] - pad, aabb[1] - pad, aabb[2] + pad, aabb[3] + pad];
-                    return self.materialize_stubs_cached(index.query_xy_box_wires(wires, padded));
+                    let candidates = self.materialize_stubs_cached(index.query_xy_box_wires(wires, padded));
+                    return self.without_hidden_clouds(candidates);
                 }
             }
         }
@@ -14311,7 +14660,7 @@ impl Scene {
                 }
             }
         }
-        (self.materialize_stubs_cached(candidates), caught)
+        (self.without_hidden_clouds(self.materialize_stubs_cached(candidates)), caught)
     }
 
     /// An already prepared resident index is required by incremental box
@@ -14356,12 +14705,12 @@ impl Scene {
         if !self.interaction_source_is_resident(&wires, bounds.height)
             || !self.interaction_index_worthwhile(&wires)
         {
-            return self.materialize_stubs_cached(
+            return self.without_hidden_clouds(self.materialize_stubs_cached(
                 crate::scene::pick::interaction_index::InteractionCandidates::all(wires),
-            );
+            ));
         }
         let pad_px = self.indexed_interaction_pick_radius(&wires, 0.0, bounds.height, true);
-        if flat_ortho {
+        let candidates = if flat_ortho {
             let world_x_px = ((view_rot.x_axis.x * bounds.width * 0.5).powi(2)
                 + (view_rot.x_axis.y * bounds.height * 0.5).powi(2))
             .sqrt();
@@ -14397,7 +14746,8 @@ impl Scene {
                 false,
                 None,
             )
-        }
+        };
+        self.without_hidden_clouds(candidates)
     }
 
     pub fn interaction_candidate_handles(
@@ -14458,7 +14808,7 @@ impl Scene {
     pub fn interaction_handles_in_world_aabb(&self, aabb: [f64; 4]) -> HashSet<Handle> {
         let WireSet { wires, points } = self.whole_hit_test_wires();
         let candidates =
-            self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None);
+            self.without_hidden_clouds(self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None));
         let points = points.wires_in(&aabb, points.stored_reach());
         let mut handles: HashSet<Handle> = candidates
             .iter()
@@ -14553,7 +14903,7 @@ impl Scene {
             };
             let mut sets = indices
                 .iter()
-                .filter_map(|&index| meshes.get(index as usize));
+                .filter_map(|&index| meshes.get(index as usize).map(Arc::as_ref));
             let hit = if crossing {
                 sets.any(test)
             } else {
@@ -14763,7 +15113,7 @@ impl Scene {
             };
             let mut sets = indices
                 .iter()
-                .filter_map(|&index| meshes.get(index as usize));
+                .filter_map(|&index| meshes.get(index as usize).map(Arc::as_ref));
             let hit = if crossing {
                 sets.any(test)
             } else {
@@ -14817,7 +15167,22 @@ impl Scene {
                     return None;
                 }
                 let (edges, edges_low) = set.geometry_edges();
-                (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
+                if edges.is_empty() {
+                    return None;
+                }
+                // An assembly's insert is one candidate with a mesh per part:
+                // only the parts under the cursor are searched edge by edge.
+                let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+                let part = set
+                    .instance_aabb
+                    .unwrap_or([x0, y0, z0, x1, y1, z1].map(f64::from));
+                let (low, high) = ([part[0], part[1], part[2]], [part[3], part[4], part[5]]);
+                if pick::hit_test::box_misses_cursor(
+                    low, high, cursor, view_rot, eye, bounds, tolerance_px,
+                ) {
+                    return None;
+                }
+                Some((handle, edges, edges_low, set.instance_transform))
             }),
             view_rot,
             eye,
@@ -14893,15 +15258,9 @@ impl Scene {
         if faces {
             hits.extend(pick::hit_test::mesh_hits_all(
                 cursor,
-                meshes.iter().filter_map(|set| {
-                    Some((
-                        set.entity_handle()?,
-                        set.geometry_lods().first()?,
-                        set.geometry_triangle_bvh(0),
-                        set.instance_transform,
-                        mesh_interaction_aabb(set)?,
-                    ))
-                }),
+                meshes
+                    .iter()
+                    .filter_map(|set| Some((set.entity_handle()?, set.as_ref(), 0))),
                 view_rot,
                 eye,
                 bounds,
@@ -14921,18 +15280,10 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::mesh_click_point(
             cursor,
-            meshes.iter().filter_map(|set| {
-                (set.entity_handle()? == target).then_some(())?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    target,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter(|set| set.entity_handle() == Some(target))
+                .map(|set| (target, set.as_ref(), 0)),
             view_rot,
             eye,
             bounds,
@@ -14950,18 +15301,9 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::mesh_click_handle_point(
             cursor,
-            meshes.iter().filter_map(|set| {
-                let handle = set.entity_handle()?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter_map(|set| Some((set.entity_handle()?, set.as_ref(), 0))),
             view_rot,
             eye,
             bounds,
@@ -15001,7 +15343,9 @@ impl Scene {
         let eye = camera.eye();
         let gaze = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
         let drawn = self.hit_test_wires();
-        let on_wires = drawn.wires.iter().filter_map(|wire| {
+        let concealed = self.hidden_clouds();
+        let shown = |wire: &&WireModel| !hidden_clouds::hides(&concealed, wire);
+        let on_wires = drawn.wires.iter().filter(shown).filter_map(|wire| {
             let index = wire.points.iter().position(|p| p[0].is_finite())?;
             let [x, y, z] = wire.points[index].map(f64::from);
             let [lx, ly, lz] = wire.points_low.get(index).unwrap_or([0.0; 3]).map(f64::from);
@@ -15104,28 +15448,39 @@ impl Scene {
         &self.highlights.part_hover_wires
     }
 
-    /// Ring the face or edge of the solid at `at` (object, point on it) that
-    /// a Ctrl+click there would pick; `None` clears it.
-    pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
-        let wires = at.map_or(Vec::new(), |(handle, point)| {
-            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::hover())
-        });
-        let key = at.map(|(handle, _)| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for wire in &wires {
-                wire.points.len().hash(&mut hasher);
-                for point in wire.points.iter().take(4) {
-                    point.map(f32::to_bits).hash(&mut hasher);
-                }
-            }
-            (handle, hasher.finish())
-        });
-        if key == self.highlights.part_hover {
+    /// The part [`Self::set_part_hover`] ringed.
+    pub fn part_hover(&self) -> Option<(Handle, u32)> {
+        self.highlights.part_hover
+    }
+
+    /// Ring the part (object, [`Self::sub_part_at`]) a Ctrl+click would pick;
+    /// `None` clears it.
+    pub fn set_part_hover(&mut self, at: Option<(Handle, u32)>) {
+        let epoch = self.epochs.geometry_epoch;
+        if at == self.highlights.part_hover && (at.is_none() || epoch == self.highlights.part_hover_epoch) {
             return;
         }
-        self.highlights.part_hover = key;
+        self.highlights.part_hover_epoch = epoch;
+        let wires = at.map_or(Vec::new(), |(handle, key)| self.sub_halo(handle, key));
+        self.highlights.part_hover = at;
         self.highlights.part_hover_wires = wires;
+        self.bump_hover();
+    }
+
+    /// Ring a closed area (its outline) a Ctrl+click would pick.
+    pub fn set_boundary_hover(&mut self, outline: &[Vec<[f64; 3]>]) {
+        if self.highlights.part_hover.is_some() {
+            return;
+        }
+        let old = &self.highlights.part_hover_wires;
+        if outline.is_empty() && old.is_empty() {
+            return;
+        }
+        self.highlights.part_hover_wires = outline
+            .iter()
+            .filter(|points| points.len() >= 2)
+            .map(|points| WireModel::halo("boundary", points.clone(), WireModel::hover()))
+            .collect();
         self.bump_hover();
     }
 
@@ -15193,18 +15548,9 @@ impl Scene {
         let meshes = self.interaction_meshes_arc();
         pick::hit_test::surface_click_point(
             local,
-            meshes.iter().filter_map(|set| {
-                let handle = set.entity_handle()?;
-                let mesh = set.geometry_lods().first()?;
-                let bvh = set.geometry_triangle_bvh(0);
-                Some((
-                    handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
-            }),
+            meshes
+                .iter()
+                .filter_map(|set| Some((set.entity_handle()?, set.as_ref(), 0))),
             &wires,
             view_rot,
             eye,
@@ -15237,30 +15583,15 @@ impl Scene {
     ) -> Option<Handle> {
         // Reuse the renderer's cached top-level and block-instance mesh set.
         let meshes = self.interaction_meshes_arc();
-        let sets: Vec<(Handle, &MeshLodSet)> = meshes
-            .iter()
-            .filter_map(|set| {
-                let handle = set.entity_handle()?;
-                Some((handle, set))
-            })
-            .collect();
         pick::hit_test::mesh_click_hit(
             cursor,
-            sets.iter().filter_map(|(handle, set)| {
-                let lods = set.geometry_lods();
-                if lods.is_empty() {
-                    return None;
-                }
-                let lod_idx = if coarse_lod { lods.len() - 1 } else { 0 };
-                let mesh = lods.get(lod_idx)?;
-                let bvh = set.geometry_triangle_bvh(lod_idx);
-                Some((
-                    *handle,
-                    mesh,
-                    bvh,
-                    set.instance_transform,
-                    mesh_interaction_aabb(set)?,
-                ))
+            meshes.iter().filter_map(|set| {
+                let lod = if coarse_lod {
+                    set.geometry_lods().len().checked_sub(1)?
+                } else {
+                    0
+                };
+                Some((set.entity_handle()?, set.as_ref(), lod))
             }),
             view_rot,
             eye,
@@ -15337,7 +15668,7 @@ impl Scene {
             };
             let mut sets = indices
                 .iter()
-                .filter_map(|&index| meshes.get(index as usize));
+                .filter_map(|&index| meshes.get(index as usize).map(Arc::as_ref));
             let hit = if crossing {
                 sets.any(test)
             } else {
@@ -15420,7 +15751,7 @@ impl Scene {
             };
             let mut sets = indices
                 .iter()
-                .filter_map(|&index| meshes.get(index as usize));
+                .filter_map(|&index| meshes.get(index as usize).map(Arc::as_ref));
             let hit = if crossing {
                 sets.any(test)
             } else {
@@ -15968,7 +16299,7 @@ impl Scene {
         // than corrupts. Only a NON-empty frozen set (entity subset changes)
         // bypasses the memo.
         let frozen_empty = frozen_layers.map(|f| f.is_empty()).unwrap_or(true);
-        let base_ok = is_model_block && frozen_empty;
+        let base_ok = is_model_block && frozen_empty && !self.tessellation.off_plan.get();
         let resident = base_ok && view_aabb.is_none() && resident_memo_enabled();
         let memo_active = base_ok && (view_aabb.is_some() || resident);
         if memo_active {
@@ -16634,6 +16965,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         })
     }
 
+    /// Whether the annotation scale changes how an object that is not
+    /// annotative is drawn: a civil object, or one shown with graphics of a
+    /// plugin that follow the scale.
+    fn scale_reaches_plain_object(&self, entity: &EntityType) -> bool {
+        civil_follows_annotation_scale(entity)
+            || self
+                .session
+                .visibility
+                .attached_graphics
+                .follows_scale_with(entity.common().handle)
+    }
+
     fn entity_dependency_signature(&self, entity: &EntityType) -> u64 {
         self.entity_dependency_signature_with(
             entity,
@@ -16701,6 +17044,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         };
         category.hash(&mut hasher);
         crate::scene::annotative::is_annotative(&self.session.document, entity).hash(&mut hasher);
+        self.scale_reaches_plain_object(entity).hash(&mut hasher);
 
         for block_use in block_uses {
             block_use.block.hash(&mut hasher);
@@ -17057,13 +17401,32 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
             // A civil object rebuilt from its record sizes its markers and
             // labels by the current annotation scale (#5112).
-            let civil = civil_follows_annotation_scale(entity);
+            // So does an object whose attached graphics follow the scale (#6054).
+            let civil = self.scale_reaches_plain_object(entity);
             let wires_follow_scale = complex_linetype || complex_mline || annotative || civil;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
             if wires_follow_scale {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
+                // What a multileader draws through a block is not indexed by
+                // the block's members, so one with a block may hold a walk.
+                let annotation_only = !complex_linetype
+                    && match entity {
+                        EntityType::Text(_)
+                        | EntityType::MText(_)
+                        | EntityType::AttributeDefinition(_)
+                        | EntityType::AttributeEntity(_)
+                        | EntityType::Insert(_)
+                        | EntityType::Dimension(_)
+                        | EntityType::Leader(_)
+                        | EntityType::Tolerance(_) => true,
+                        EntityType::MultiLeader(leader) => leader.context.block_content_handle.is_none(),
+                        _ => false,
+                    };
+                if !annotation_only {
+                    render_handles.extend_into(&mut index.linetype_wires, common.handle);
+                }
                 // A block member whose complex linetype is walked when its
                 // reference is expanded reaches only the walked wires.
                 let walked_only = complex_linetype
@@ -17504,6 +17867,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             || (targets.own.is_empty() && targets.source_only.is_empty())
             || self.caches.dependency_index_cache.borrow().is_none()
             || self.block_edit.block_edit_block.is_some()
+            // A mask a plugin shows with a line goes with the line's layer.
+            || self.session.visibility.attached_graphics.masked().next().is_some()
         {
             return false;
         }
@@ -17552,6 +17917,21 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     }
 
     fn keep_unchanged_placements(&mut self, previous: u64) {
+        self.keep_unchanged_2d_placements(previous);
+        let caches = &mut self.caches;
+        for (epoch, _) in caches
+            .mesh_cache
+            .get_mut()
+            .values_mut()
+            .chain(caches.frozen_mesh_cache.get_mut().values_mut())
+        {
+            if *epoch == previous {
+                *epoch = self.epochs.geometry_epoch;
+            }
+        }
+    }
+
+    fn keep_unchanged_2d_placements(&mut self, previous: u64) {
         let caches = &mut self.caches;
         // Only advance current entries. Keep the viewport, walk, scale and
         // selection keys intact so their usual checks still apply.
@@ -17567,22 +17947,15 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .values_mut()
             .chain(caches.frozen_wipeout_cache.get_mut().values_mut())
             .map(|entry| &mut entry.0);
-        let meshes = caches
-            .mesh_cache
-            .get_mut()
-            .values_mut()
-            .chain(caches.frozen_mesh_cache.get_mut().values_mut())
-            .map(|entry| &mut entry.0);
-        // A wire can share an INSERT with a raster. The wire-only check
-        // above rules out changes to the raster and its placement, so keep
-        // the image lists that the viewport's detail crops refer to.
+        // A wire or solid can share an INSERT with a raster. Keep the image
+        // lists that the viewport's detail crops refer to.
         let images = caches
             .image_cache
             .get_mut()
             .values_mut()
             .chain(caches.frozen_image_cache.get_mut().values_mut())
             .map(|entry| &mut entry.0);
-        for epoch in hatches.chain(masks).chain(meshes).chain(images) {
+        for epoch in hatches.chain(masks).chain(images) {
             if *epoch == previous {
                 *epoch = self.epochs.geometry_epoch;
             }
@@ -17842,27 +18215,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         self.caches.associative_centermark_source_cache.borrow_mut().take();
     }
 
-    /// Spatial index + always-emit list for top-level entities. Lazily
-    /// rebuilt on `geometry_epoch` change.
-    ///
-    /// `tree` holds entities whose `bounding_box()` is finite and
-    /// non-degenerate. `unbounded_handles` holds entities whose bbox
-    /// is degenerate or non-finite — the legacy `entity_aabb` treated
-    /// those as `UNBOUNDED_AABB` (never culled), so the wire path must
-    /// always emit them regardless of view. Inserts/Viewports/Blocks
-    /// /BlockEnds are filtered out at build time and re-added by the
-    /// wire path via a separate scan (their WCS bbox depends on
-    /// transforms handled elsewhere).
-    pub fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
+    /// Reuse an up-to-date index or catch it up from the journal.
+    /// Callers doing a single lookup can decline a full rebuild.
+    fn cached_entity_index(&self) -> Option<std::cell::Ref<'_, EntityIndex>> {
         let scale = f64::from(self.display_settings.annotation_scale);
         {
             let cache = self.caches.entity_index_cache.borrow();
             if let Some((epoch, _)) = *cache {
                 if epoch == self.epochs.geometry_epoch {
                     drop(cache);
-                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
+                    return Some(std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
-                    });
+                    }));
                 }
             }
         }
@@ -17880,9 +18244,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let cached_epoch = self.caches.entity_index_cache.borrow().as_ref().map(|c| c.0);
         if let Some(ce) = cached_epoch {
             if let Some(deltas) = self.replay_spatial_changes_since(ce) {
+                let mut extras = Vec::new();
                 let mut ops: Vec<IdxOp> = Vec::with_capacity(deltas.len());
                 for (h, kind) in &deltas {
                     match kind {
+                        ChangeKind::Record => {}
                         ChangeKind::Removed => ops.push(IdxOp::Remove(*h)),
                         ChangeKind::Added | ChangeKind::Modified => {
                             match self.session.document.get_entity(*h) {
@@ -17894,7 +18260,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                                     scale,
                                     e,
                                 ) {
-                                    Some(ab) => ops.push(IdxOp::SetBounded(*h, ab)),
+                                    Some(ab) => {
+                                        if dimension_assoc::source_outside_bounds(e) {
+                                            extras.push(*h);
+                                        }
+                                        ops.push(IdxOp::SetBounded(*h, ab));
+                                    }
                                     None => ops.push(IdxOp::SetUnbounded(*h)),
                                 },
                             }
@@ -17928,19 +18299,40 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     }
                     idx.unbounded_handles.retain(|x| !touched.contains(x));
                     idx.unbounded_handles.extend(unbounded_pushes);
+                    idx.dimension_extras.retain(|h| !touched.contains(h));
+                    idx.dimension_extras.extend(extras);
                     *epoch = self.epochs.geometry_epoch;
                     drop(cache);
-                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
+                    return Some(std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
-                    });
+                    }));
                 }
             }
         }
+        None
+    }
 
+    /// Spatial index + always-emit list for top-level entities. Lazily
+    /// rebuilt on `geometry_epoch` change.
+    ///
+    /// `tree` holds entities whose `bounding_box()` is finite and
+    /// non-degenerate. `unbounded_handles` holds entities whose bbox
+    /// is degenerate or non-finite — the legacy `entity_aabb` treated
+    /// those as `UNBOUNDED_AABB` (never culled), so the wire path must
+    /// always emit them regardless of view. Inserts/Viewports/Blocks
+    /// /BlockEnds are filtered out at build time and re-added by the
+    /// wire path via a separate scan (their WCS bbox depends on
+    /// transforms handled elsewhere).
+    pub fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
+        if let Some(index) = self.cached_entity_index() {
+            return index;
+        }
+        let scale = f64::from(self.display_settings.annotation_scale);
         let perf = crate::perf::enabled();
         let t_aabbs_start = perf.then(iced::time::Instant::now);
         let mut items: Vec<(Handle, [f64; 4])> = Vec::new();
         let mut unbounded: Vec<Handle> = Vec::new();
+        let mut dimension_extras = Vec::new();
         let mut union: Option<[f64; 4]> = None;
         // Measured side by side: one serial pass over half a million objects
         // was most of the index build at open.
@@ -17951,6 +18343,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 .document
                 .entities()
                 .filter(|e| !is_unindexable_entity(e))
+                .inspect(|e| {
+                    if dimension_assoc::source_outside_bounds(e) {
+                        dimension_extras.push(e.common().handle);
+                    }
+                })
                 .collect();
             let session = &self.session;
             let document = &session.document;
@@ -18007,6 +18404,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             EntityIndex {
                 tree,
                 unbounded_handles: unbounded,
+                dimension_extras,
             },
         ));
         std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| &c.as_ref().unwrap().1)
@@ -18577,6 +18975,9 @@ mod delta_undo_tests;
 
 #[cfg(test)]
 mod redraw_tests;
+
+#[cfg(test)]
+mod material_opacity_tests;
 
 #[cfg(test)]
 mod layout_cache_tests;

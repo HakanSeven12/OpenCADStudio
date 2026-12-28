@@ -24,6 +24,7 @@ mod app_ids;
 mod groups;
 mod images;
 mod undo_recording;
+pub mod native_edits;
 mod plot_settings;
 pub use plot_settings::{plot_transparency, StoredPageSetup};
 mod limits;
@@ -33,11 +34,13 @@ mod display;
 mod reveal;
 pub mod review_notes;
 pub mod keynotes;
-mod scale_list;
+pub mod scale_list;
 mod layout_state;
 mod selection;
 mod sub_select;
-pub use sub_select::SUB_PART_EDGE;
+pub mod view_template_import;
+pub mod view_templates;
+pub use sub_select::{is_face_part, PickedBoundary, SubModes, SUB_PART_EDGE, SUB_PART_VERTEX};
 
 use ocs_model::entities;
 
@@ -83,6 +86,8 @@ pub struct Session {
     /// the document, so undo and OOPS find them; a save leaves out those that
     /// no object has (`Scene::document_for_save_with`).
     pub erased_dictionaries: rustc_hash::FxHashSet<Handle>,
+    /// The last whole-object edits, for plugins (`NativeEdits`).
+    pub native_edits: native_edits::NativeEdits,
     /// Layout objects found by name lately (`find_layout`). Only a hint,
     /// re-checked on every read.
     layout_hints: std::cell::Cell<[Handle; 4]>,
@@ -131,6 +136,7 @@ impl Session {
             visibility: Visibility::new(),
             rebuilds: Default::default(),
             erased_dictionaries: Default::default(),
+            native_edits: Default::default(),
             layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }
@@ -152,12 +158,16 @@ pub struct SelectionSet {
     /// SELECTPREVIOUS can hand it back. Kept in pick order.
     pub previous_selected: Vec<Handle>,
     /// Polylines only part of which is selected (Ctrl+click): the picked
-    /// segment indices.
+    /// segment indices, and vertices with [`SUB_PART_VERTEX`] set.
     pub sub_segments: HashMap<Handle, std::collections::BTreeSet<usize>>,
-    /// Solids only part of which is selected (Ctrl+click): each picked face
-    /// or edge by its index (an edge's with [`SUB_PART_EDGE`] set) and the
+    /// Solids and meshes only part of which is selected (Ctrl+click): each
+    /// picked face, edge or vertex by its index (an edge's with
+    /// [`SUB_PART_EDGE`] set, a vertex's with [`SUB_PART_VERTEX`]) and the
     /// point it was picked at.
     pub sub_parts: HashMap<Handle, std::collections::BTreeMap<u32, [f64; 3]>>,
+    /// Closed areas picked as sub-objects (SELECTIONMODES 4), for the next
+    /// command that takes one.
+    pub boundaries: Vec<PickedBoundary>,
     pub selected_order: Vec<Handle>,
     /// The parametric-constraint glyph currently selected in the viewport.
     /// Entity selection changes clear it so the two selections stay exclusive.
@@ -185,6 +195,7 @@ impl SelectionSet {
             previous_selected: Vec::new(),
             sub_segments: HashMap::default(),
             sub_parts: HashMap::default(),
+            boundaries: Vec::new(),
             selected_order: Vec::new(),
             selected_constraint: None,
             table_cells: None,

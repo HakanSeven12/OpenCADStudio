@@ -27,6 +27,77 @@ fn rename_layer(app: &mut OpenCADStudio, old_name: &str, new_name: &str) {
 }
 
 #[test]
+fn new_layer_stays_below_current_until_its_name_is_committed() {
+    use document::tables::Layer;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    for name in ["ALPHA", "ZULU", "Layer1"] {
+        let mut layer = Layer::new(name);
+        layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+        app.tabs[i].scene.session.document.layers.add(layer).unwrap();
+    }
+    app.set_current_layer_name(i, "ZULU").unwrap();
+    app.tabs[i].layers.filter = "ALPHA".into();
+
+    let _ = app.on_layer_new();
+    let panel = &app.tabs[i].layers;
+    let names: Vec<_> = panel.layers.iter().map(|layer| layer.name.as_str()).collect();
+    let zulu = names.iter().position(|name| *name == "ZULU").unwrap();
+    assert_eq!(names[zulu + 1], "Layer2");
+    let shown: Vec<_> = panel.visible_indices().iter()
+        .map(|&idx| panel.layers[idx].name.as_str())
+        .collect();
+    assert_eq!(shown, ["ALPHA", "ZULU", "Layer2"]);
+
+    app.tabs[i].layers.refresh_sort();
+    let names: Vec<_> = app.tabs[i].layers.layers.iter().map(|layer| layer.name.as_str()).collect();
+    let zulu = names.iter().position(|name| *name == "ZULU").unwrap();
+    assert_eq!(names[zulu + 1], "Layer2");
+
+    app.tabs[i].layers.edit_buf = "BETA".into();
+    let _ = app.on_layer_rename_commit();
+    let panel = &app.tabs[i].layers;
+    assert!(panel.pending_new_layer.is_none());
+    let names: Vec<_> = panel.layers.iter().map(|layer| layer.name.as_str()).collect();
+    assert!(names.iter().position(|name| *name == "BETA").unwrap() <
+        names.iter().position(|name| *name == "ZULU").unwrap());
+    let shown: Vec<_> = panel.visible_indices().iter()
+        .map(|&idx| panel.layers[idx].name.as_str())
+        .collect();
+    assert_eq!(shown, ["ALPHA"]);
+
+    app.tabs[i].layers.sort_col = None;
+    let _ = app.on_layer_new();
+    assert!(app.tabs[i].layers.pending_new_layer.is_some());
+    let panel = &app.tabs[i].layers;
+    let names: Vec<_> = panel.layers.iter().map(|layer| layer.name.as_str()).collect();
+    let zulu = names.iter().position(|name| *name == "ZULU").unwrap();
+    assert_eq!(names[zulu + 1], "Layer2");
+    assert!(app.cancel_layer_manager_edit());
+    assert!(app.tabs[i].layers.pending_new_layer.is_none());
+    let panel = &app.tabs[i].layers;
+    let shown: Vec<_> = panel.visible_indices().iter()
+        .map(|&idx| panel.layers[idx].name.as_str())
+        .collect();
+    assert_eq!(shown, ["ALPHA"]);
+
+    // The current layer named in another case is still the row above, and a
+    // rename started on it keeps its row although the search leaves it out.
+    app.set_current_layer_name(i, "zulu").unwrap();
+    assert_eq!(app.tabs[i].active_layer, "ZULU");
+    let _ = app.on_layer_new();
+    let _ = app.update(crate::app::Message::Layer(crate::ui::window::layers::LayerMsg::RenameStart("ZULU".into())));
+    let panel = &app.tabs[i].layers;
+    assert!(panel.pending_new_layer.is_none());
+    let shown: Vec<_> = panel.visible_indices().iter()
+        .map(|&idx| panel.layers[idx].name.as_str())
+        .collect();
+    assert_eq!(shown, ["ALPHA", "ZULU"]);
+}
+
+#[test]
 fn layer_rename_allows_ascii_case_only_change() {
     let mut app = app_with_editing_layer();
     let i = app.active_tab;

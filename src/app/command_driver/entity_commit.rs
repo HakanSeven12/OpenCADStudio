@@ -215,10 +215,16 @@ impl OpenCADStudio {
 
     pub(super) fn handle_commit_and_exit(
         &mut self,
-        entity: document::EntityType,
+        mut entity: document::EntityType,
         preserve_commit_layer: bool,
     ) -> Option<Task<Message>> {
         let i = self.active_tab;
+        if let document::EntityType::MultiLeader(leader) = &mut entity {
+            crate::entities::multileader_text::settle(
+                leader,
+                &self.tabs[i].scene.session.document,
+            );
+        }
         // XATTACH: the definition and its INSERT are created together
         // in one undo step.
         let xattach_request = self.tabs[i]
@@ -411,7 +417,7 @@ impl OpenCADStudio {
         let mut committed = None;
         let pending =
             if association_mode == 0 {
-                let layer = self.new_dimension_layer(i);
+                let layer = self.new_variable_layer(i, "DIMLAYER");
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }
@@ -559,7 +565,7 @@ impl OpenCADStudio {
         let pending = if association_mode == 0 {
             let mut pieces = Vec::new();
             for (mut entity, _) in dimensions {
-                let layer = self.new_dimension_layer(i);
+                let layer = self.new_variable_layer(i, "DIMLAYER");
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }

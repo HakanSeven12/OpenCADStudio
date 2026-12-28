@@ -4,12 +4,11 @@ use document::entities::Solid3D;
 use document::objects::SolidHistoryOperation;
 use document::EntityType;
 use glam::DVec3;
-use ocs_geom::geom2d::{
-    fillets_between, Circle as KernelCircle, Curve as KernelCurve, Line as KernelLine, Tolerance,
-};
+use ocs_geom::geom2d::{fillets_between, Tolerance};
 use std::sync::{Mutex, OnceLock};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, TangentObject, WorkingPlane};
+use crate::modules::draw::draw::circle::{tangent_curve, tangent_object_local};
 use crate::scene::model::solid_model;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -267,85 +266,10 @@ fn remember_torus_defaults(major_radius: f64, minor_radius: f64) {
     }
 }
 
-fn sphere_tangent_local(object: TangentObject, plane: WorkingPlane) -> TangentObject {
-    match object {
-        TangentObject::Line { p1, p2 } => TangentObject::Line {
-            p1: plane.to_local(p1),
-            p2: plane.to_local(p2),
-        },
-        TangentObject::Circle { center, radius }
-        | TangentObject::Arc { center, radius, .. } => TangentObject::Circle {
-            center: plane.to_local(center),
-            radius,
-        },
-        TangentObject::Ellipse {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-        }
-        | TangentObject::EllipseArc {
-            center,
-            major_axis,
-            normal,
-            minor_axis_ratio,
-            ..
-        } => TangentObject::Ellipse {
-            center: plane.to_local(center),
-            major_axis: plane.vector_to_local(major_axis),
-            normal: plane.vector_to_local(normal),
-            minor_axis_ratio,
-        },
-    }
-}
-
-fn sphere_tangent_curve(object: TangentObject) -> KernelCurve {
-    match object {
-        TangentObject::Line { p1, p2 } => KernelCurve::Line(KernelLine {
-            start: [p1.x, p1.y],
-            end: [p2.x, p2.y],
-        }),
-        TangentObject::Circle { center, radius }
-        | TangentObject::Arc { center, radius, .. } => KernelCurve::Circle(KernelCircle {
-            centre: [center.x, center.y],
-            radius,
-        }),
-        TangentObject::Ellipse {
-            center,
-            major_axis,
-            minor_axis_ratio,
-            ..
-        }
-        | TangentObject::EllipseArc {
-            center,
-            major_axis,
-            minor_axis_ratio,
-            ..
-        } => {
-            let a = major_axis.length();
-            let major_axis_2d = if a > 1e-9 {
-                [major_axis.x / a, major_axis.y / a]
-            } else {
-                [1.0, 0.0]
-            };
-            KernelCurve::Ellipse(ocs_geom::geom2d::EllipseArc {
-                ellipse: ocs_geom::geom2d::Ellipse {
-                    centre: [center.x, center.y],
-                    major_radius: a,
-                    minor_radius: a * minor_axis_ratio,
-                    major_axis: major_axis_2d,
-                },
-                start_parameter: 0.0,
-                end_parameter: std::f64::consts::TAU,
-            })
-        }
-    }
-}
-
 fn sphere_ttr_centers(first: TangentObject, second: TangentObject, radius: f64) -> Vec<DVec3> {
     fillets_between(
-        &sphere_tangent_curve(first),
-        &sphere_tangent_curve(second),
+        &tangent_curve(first),
+        &tangent_curve(second),
         radius,
         Tolerance::default(),
     )
@@ -685,24 +609,6 @@ impl PrimitiveCommand {
         true
     }
 
-    fn cone_three_point_frame(a: DVec3, b: DVec3, c: DVec3) -> Option<(WorkingPlane, f64)> {
-        let normal = (b - a).cross(c - a).try_normalize()?;
-        let first_axis = (b - a).try_normalize()?;
-        let second_axis = normal.cross(first_axis).try_normalize()?;
-        let plane = WorkingPlane::new(a, first_axis, second_axis);
-        let local_b = plane.to_local(b);
-        let local_c = plane.to_local(c);
-        let circle = ocs_geom::geom2d::arc_through_points(
-            [0.0, 0.0],
-            [local_b.x, local_b.y],
-            [local_c.x, local_c.y],
-        )?;
-        let center = plane.to_world(DVec3::new(circle.centre[0], circle.centre[1], 0.0));
-        let x = (a - center).try_normalize()?;
-        let y = normal.cross(x).try_normalize()?;
-        Some((WorkingPlane::new(center, x, y), circle.radius))
-    }
-
     fn cone_axis_frame(&self, axis: DVec3) -> Option<(WorkingPlane, f64)> {
         let current = self.cone_frame?;
         let height = axis.length();
@@ -717,16 +623,6 @@ impl PrimitiveCommand {
         let x = x.try_normalize()?;
         let y = z.cross(x).try_normalize()?;
         Some((WorkingPlane::new(current.origin, x, y), height))
-    }
-
-    fn cone_history_transform(frame: WorkingPlane) -> [f64; 16] {
-        glam::DMat4::from_cols(
-            frame.x.extend(0.0),
-            frame.y.extend(0.0),
-            frame.z.extend(0.0),
-            frame.origin.extend(1.0),
-        )
-        .to_cols_array()
     }
 
     fn build_cone(&self, axis: DVec3) -> Option<(ocs_solid::model::Brep, SolidHistoryOperation, f64)> {
@@ -748,7 +644,7 @@ impl PrimitiveCommand {
         Some((
             placed,
             crate::scene::model::solid_history::cone_op(
-                Self::cone_history_transform(frame),
+                history_transform(frame),
                 self.cone_base_x_radius,
                 self.cone_base_y_radius,
                 self.cone_top_radius,
@@ -1004,7 +900,7 @@ impl PrimitiveCommand {
                 CmdResult::NeedPoint
             }
             ConeStep::ThreePointThird(first, second) => {
-                if let Some((frame, radius)) = Self::cone_three_point_frame(first, second, point) {
+                if let Some((frame, radius)) = three_point_frame(first, second, point) {
                     self.set_cone_base(frame, radius, radius);
                 }
                 CmdResult::NeedPoint
@@ -1234,7 +1130,7 @@ impl PrimitiveCommand {
                 Some(self.cone_base_preview(self.cone_frame_at(center), radius, radius))
             }
             ConeStep::ThreePointThird(first, second) => {
-                let (frame, radius) = Self::cone_three_point_frame(first, second, point)?;
+                let (frame, radius) = three_point_frame(first, second, point)?;
                 Some(self.cone_base_preview(frame, radius, radius))
             }
             ConeStep::EllipseThird(first, second) => {
@@ -1376,16 +1272,6 @@ impl PrimitiveCommand {
         Some((WorkingPlane::new(current.origin, x, y), height))
     }
 
-    fn pyramid_history_transform(frame: WorkingPlane) -> [f64; 16] {
-        glam::DMat4::from_cols(
-            frame.x.extend(0.0),
-            frame.y.extend(0.0),
-            frame.z.extend(0.0),
-            frame.origin.extend(1.0),
-        )
-        .to_cols_array()
-    }
-
     fn build_pyramid(&self, axis: DVec3) -> Option<(ocs_solid::model::Brep, SolidHistoryOperation, f64)> {
         let (frame, height) = self.pyramid_axis_frame(axis)?;
         let local = solid_model::pyramid_frustum_solid(
@@ -1405,7 +1291,7 @@ impl PrimitiveCommand {
         Some((
             placed,
             crate::scene::model::solid_history::pyramid_op(
-                Self::pyramid_history_transform(frame),
+                history_transform(frame),
                 self.pyramid_base_radius,
                 self.pyramid_top_radius,
                 height,
@@ -3292,7 +3178,7 @@ impl crate::command::TangentInput for PrimitiveCommand {
             return self.on_cone_tangent(object, hit);
         }
         if self.shape == Shape::Torus {
-            let object = sphere_tangent_local(object, self.plane);
+            let object = tangent_object_local(object, self.plane);
             let hit = self.plane.to_local(hit);
             return match self.torus_step {
                 TorusStep::TtrFirst => {
@@ -3317,7 +3203,7 @@ impl crate::command::TangentInput for PrimitiveCommand {
         if self.shape != Shape::Sphere {
             return self.on_point(hit);
         }
-        let object = sphere_tangent_local(object, self.plane);
+        let object = tangent_object_local(object, self.plane);
         let hit = self.plane.to_local(hit);
         match self.sphere_step {
             SphereStep::TtrFirst => {
@@ -3745,7 +3631,36 @@ fn push_circle(points: &mut Vec<[f32; 3]>, center: DVec3, radius: f64) {
     circle_points(points, center, radius);
 }
 
-fn push_ellipse_world(
+/// The plane and radius of the circle through three points, its X axis at `a`.
+pub(crate) fn three_point_frame(a: DVec3, b: DVec3, c: DVec3) -> Option<(WorkingPlane, f64)> {
+    let normal = (b - a).cross(c - a).try_normalize()?;
+    let first_axis = (b - a).try_normalize()?;
+    let second_axis = normal.cross(first_axis).try_normalize()?;
+    let plane = WorkingPlane::new(a, first_axis, second_axis);
+    let local_b = plane.to_local(b);
+    let local_c = plane.to_local(c);
+    let circle = ocs_geom::geom2d::arc_through_points(
+        [0.0, 0.0],
+        [local_b.x, local_b.y],
+        [local_c.x, local_c.y],
+    )?;
+    let center = plane.to_world(DVec3::new(circle.centre[0], circle.centre[1], 0.0));
+    let x = (a - center).try_normalize()?;
+    let y = normal.cross(x).try_normalize()?;
+    Some((WorkingPlane::new(center, x, y), circle.radius))
+}
+
+pub(crate) fn history_transform(frame: WorkingPlane) -> [f64; 16] {
+    glam::DMat4::from_cols(
+        frame.x.extend(0.0),
+        frame.y.extend(0.0),
+        frame.z.extend(0.0),
+        frame.origin.extend(1.0),
+    )
+    .to_cols_array()
+}
+
+pub(crate) fn push_ellipse_world(
     points: &mut Vec<[f32; 3]>,
     center: DVec3,
     x_axis: DVec3,

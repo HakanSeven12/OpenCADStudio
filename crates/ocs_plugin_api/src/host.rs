@@ -576,6 +576,64 @@ pub enum TableOperation {
     /// for a name the drawing already has. One undo step; returns the
     /// record's handle (API v99).
     AppIdCreate { name: String },
+    /// Give the civil alignment `alignment` the alignment style `style` (an
+    /// `AECC_ALIGNMENT_STYLE` of the drawing). Its geometry, stations,
+    /// labels, profiles, name and layer stay. One undo step; returns
+    /// `alignment` (API v102).
+    CivilAlignmentStyleSet { alignment: Handle, style: Handle },
+    /// Give the civil profile `profile` the profile style `style` (an
+    /// `AECC_PROFILE_STYLE` of the drawing). Its geometry, labels, name and
+    /// layer stay. One undo step; returns `profile` (API v102).
+    CivilProfileStyleSet { profile: Handle, style: Handle },
+    /// Change how the civil style `style` draws its object: named values of
+    /// its components (surface, alignment, profile, profile view, point and
+    /// other object styles) and, for a point or marker style, its marker.
+    /// Every object in the style follows, and what is not given stays.
+    /// `marker_kind` is 0 dot, 1 blank, 2 plus, 3 x or 4 vertical line, plus
+    /// 32 for a circle and 64 for a square around it. Refused as a whole for
+    /// a component the style does not have, an unknown layer or linetype and
+    /// a value out of range. One undo step; returns `style` (API v102).
+    CivilStyleDisplaySet {
+        style: Handle,
+        components: Vec<CivilStyleComponent>,
+        marker_kind: Option<u16>,
+        marker_size: Option<f64>,
+    },
+    /// Change the text of the civil label style `style`: the height and
+    /// colour of its text components (all of them, or the one at index
+    /// `component`) and what the label is oriented to (0 the object, 1 the
+    /// view, 2 the world). What is not given stays. One undo step; returns
+    /// `style` (API v102).
+    CivilLabelStyleTextSet {
+        style: Handle,
+        component: Option<u16>,
+        height: Option<f64>,
+        color: Option<document::types::Color>,
+        orientation: Option<u8>,
+    },
+    /// Set the vertical exaggeration of the profile view style `style`; the
+    /// views whose vertical scale follows the style take it. One undo step;
+    /// returns `style` (API v102).
+    CivilProfileViewStyleExaggerationSet { style: Handle, exaggeration: f64 },
+}
+
+/// New values of one component of a civil style, in
+/// [`TableOperation::CivilStyleDisplaySet`]; `None` keeps the value.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CivilStyleComponent {
+    /// 0 plan, 1 model, 2 profile, 3 section.
+    pub view: u8,
+    /// The component's place in that view's list.
+    pub index: u16,
+    pub visible: Option<bool>,
+    pub color: Option<document::types::Color>,
+    /// A layer of the drawing, by name.
+    pub layer: Option<String>,
+    /// A linetype of the drawing, by name.
+    pub linetype: Option<String>,
+    /// Hundredths of a millimetre; -1 ByLayer, -2 ByBlock, -3 default.
+    pub lineweight: Option<i16>,
+    pub linetype_scale: Option<f64>,
 }
 
 /// A station equation of
@@ -977,7 +1035,8 @@ pub enum HostNotification {
     /// The lists are deterministic (ascending handle order) and deduplicated.
     ///
     /// `records` carries the same (entity, app-name) XDATA/XRecord touch pairs
-    /// the v13 Regions notification would have carried.
+    /// the v13 Regions notification would have carried, and `(record, "NOD")`
+    /// for each XRecord that undo or redo added, changed or removed.
     ///
     /// `snapshot` correlates the boundary with the V4 snapshot store:
     /// `Some` when a snapshot was actually published for this boundary (the
@@ -1060,6 +1119,11 @@ pub enum HostNotification {
         targets: Vec<Handle>,
         value: PropertyValue,
     },
+    MapTilesWanted {
+        tab_id: u64,
+        source: String,
+        tiles: Vec<crate::live_map::MapTileId>,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1104,7 +1168,8 @@ impl HostNotification {
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
-            | Self::SelectionPropertyEdited { tab_id, .. } => Some(*tab_id),
+            | Self::SelectionPropertyEdited { tab_id, .. }
+            | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
     }
@@ -1246,6 +1311,10 @@ impl Serialize for HostNotification {
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::MapTilesWanted { tab_id, source, tiles } => {
+                bytes.push(20);
+                bincode::serialize_into(&mut bytes, &(tab_id, source, tiles)).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::EntityActivated { tab_id, handle, kind } => {
                 bytes.push(17);
@@ -1428,6 +1497,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                         value,
                     }
                 })
+                .map_err(serde::de::Error::custom),
+            20 => bincode::deserialize(rest)
+                .map(|(tab_id, source, tiles)| HostNotification::MapTilesWanted { tab_id, source, tiles })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -1765,6 +1837,9 @@ pub trait BuiltinPlugin: Send + Sync {
     ///   record holds as a `key<separator>value` string (separator default
     ///   `=`), in declared order, named by its `label` (default: the key).
     ///   Undeclared strings stay out, as does the record's raw row.
+    /// - `sheet_setup` (API v108): `true` when the plugin offers title blocks
+    ///   for new sheets through [`Self::sheet_setups`] and
+    ///   [`Self::on_sheets_made`].
     fn declarations(&self) -> Option<&'static str> {
         None
     }
@@ -1838,6 +1913,52 @@ pub trait BuiltinPlugin: Send + Sync {
         Err("this plugin decodes no rasters".to_string())
     }
 
+    /// What the plugin offers for new sheets on a paper (API v108), for a
+    /// plugin with the `sheet_setup` key in its declarations.
+    ///
+    /// `request` is `{ "paper": { "width", "height" } }`: millimetres, as the
+    /// sheet lies. The answer is a list of `{ "id", "label", "margins":
+    /// { "left", "right", "top", "bottom" } }`, one entry for each title
+    /// block that fits this paper, with the margins in millimetres that keep
+    /// the views clear of it. The host leaves out an entry whose margins it
+    /// cannot use, and shows the name of the plugin after the label.
+    ///
+    /// The host does not wait for the answer: its window stays usable, and
+    /// shows the choices of a plugin that answers within two seconds. The
+    /// plugin can read the drawing and send messages meanwhile; every other
+    /// request is refused. The runner only calls this for plugins whose
+    /// exported `ocs_plugin_api_version` reports API major 108 or newer.
+    fn sheet_setups(
+        &mut self,
+        _host: &mut dyn HostApi,
+        _request: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        Ok(serde_json::Value::Array(Vec::new()))
+    }
+
+    /// Sheets were made or changed with the sheet setup `id` of this plugin
+    /// (API v108): draw the title block on them.
+    ///
+    /// `request` is `{ "id", "set", "sheets": [{ "number", "layout",
+    /// "viewport" }], "kept": [...] }`. `set` is the name of the set,
+    /// `viewport` the handle in hexadecimal. `sheets` are new; `kept` were
+    /// there before the set was changed, and their viewports have moved to
+    /// the margins of `id`.
+    ///
+    /// The host holds one undo step open around the call: what the plugin
+    /// writes undoes together with the sheets, an undo group of the plugin
+    /// joins that step, and undo is refused. On an error the sheets stay and
+    /// the host shows the text, so remove what is half done first. The runner
+    /// only calls this for plugins whose exported `ocs_plugin_api_version`
+    /// reports API major 108 or newer.
+    fn on_sheets_made(
+        &mut self,
+        _host: &mut dyn HostApi,
+        _request: &serde_json::Value,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Whether the plugin exchanges none of the codec's types with the host
     /// (API v90). Such a plugin is not matched on the wire schema, so a
     /// change of the codec types leaves it working; its `plugin.toml` says
@@ -1907,6 +2028,18 @@ pub enum InteractiveInputKind {
     /// plugin the plain number; text that does not read as one, such as a
     /// keyword, reaches the plugin as typed.
     Number(NumberKind),
+    /// A point step that also takes typed text (API v105). It is a
+    /// [`InteractiveInputKind::Point`] step in every other respect: object
+    /// snaps, tracking and the coordinate boxes work, and a typed coordinate
+    /// (absolute, relative or polar) arrives as the point. Text that is not a
+    /// point, such as a keyword, reaches the plugin through
+    /// [`InteractiveCommand::on_text_input`].
+    ///
+    /// `number` says what a bare number is. `None`: a distance along the
+    /// cursor direction, as at any point prompt. `Some(kind)`: the step's own
+    /// answer (a distance or an angle), handed on as a
+    /// [`InteractiveInputKind::Number`] step's is.
+    PointOrText { number: Option<NumberKind> },
 }
 
 /// What an [`InteractiveInputKind::Number`] step reads.
@@ -2497,6 +2630,10 @@ pub trait HostApi {
     fn document_mut(&mut self) -> &mut Document;
 
     /// Add an entity to the active document, returning its handle.
+    ///
+    /// Its `owner_handle` names the space it goes to: the block record of
+    /// model space or of a layout, whichever of them is current. Without an
+    /// owner it goes to the current space.
     fn add_entity(&mut self, entity: EntityType) -> Handle;
     /// Replace the existing entity that carries `entity`'s handle, preserving
     /// its identity (handle and owning block). Returns `false` when no entity
@@ -3828,6 +3965,28 @@ pub trait HostApi {
         sections: Vec<EditablePropertySection>,
     ) -> bool {
         self.set_editable_selection_properties(tab_id, revision, sections)
+    }
+
+    fn set_map_sources(&mut self, _tab_id: u64, _sources: Vec<crate::live_map::MapSource>) -> bool {
+        false
+    }
+
+    fn set_map_sources_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        sources: Vec<crate::live_map::MapSource>,
+    ) -> bool {
+        self.set_map_sources(tab_id, sources)
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        _source: &str,
+        _tiles: Vec<crate::live_map::MapTile>,
+        _trouble: Option<String>,
+    ) -> bool {
+        false
     }
 }
 

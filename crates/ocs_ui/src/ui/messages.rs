@@ -7,7 +7,7 @@ use crate::filter::Op;
 use crate::filter::QSelectMode;
 use crate::filter::QSelectOp;
 use crate::filter::QSelectPropertyChoice;
-use crate::filter::QSelectResult;
+use crate::filter::{QSelectParts, QSelectResult};
 use crate::filter::QSelectScope;
 use crate::filter::QSelectTarget;
 use crate::filter::dialog_state::FilterBucket;
@@ -75,6 +75,8 @@ pub enum ColorPickTarget {
     LayerViewport(String, document::Handle),
     /// A saved layer-state layer's colour, by editor row index.
     LayerState(usize),
+    /// The colour override of the rule picked in the View Templates window.
+    ViewTemplateRule,
     /// The MText editor's selection (or global) colour.
     MText,
     /// An Options interface colour (true colour only).
@@ -190,8 +192,14 @@ pub enum ModalKind {
     UpdateNotice,
     DonationPrompt,
     LayerStateManager,
+    /// VIEWTEMPLATE: the drawing's view templates and their rules.
+    ViewTemplates,
     LayerTranslator,
     DrawingUnits,
+    /// PARTSLISTEDIT: the rows and columns of a parts list.
+    PartsList,
+    /// PLANSHEETS: the settings of a set of plan sheets.
+    PlanSheets,
     /// The Customize window (CUI): toolbars, menus, the QAT.
     Cui,
     BlockDefinition,
@@ -618,6 +626,8 @@ pub enum QSelectMsg {
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
+    /// Select the objects found, or their parts of one kind.
+    SetParts(QSelectParts),
     /// Where the matches go: the selection or a saved set.
     SetTarget(QSelectTarget),
     /// The name of the set the matches go to.
@@ -1145,6 +1155,13 @@ pub enum ViewportMsg {
     Move(iced::Point),
     /// Position recorded by the pointer event itself, not the last hover.
     LeftPressAt(iced::Point),
+    /// On sheets, compare press times and window coordinates even if the
+    /// first selection causes a redraw or moves the edge of the canvas.
+    LayoutPressAt {
+        position: iced::Point,
+        window_position: iced::Point,
+        time: iced::time::Instant,
+    },
     LeftPress,
     LeftRelease,
     /// A left release that a widget or popup captured before the viewport
@@ -1931,7 +1948,11 @@ pub enum ImageMsg {
     #[cfg(not(target_arch = "wasm32"))]
     PathPicked(Result<std::path::PathBuf, String>),
     /// Worker read/decode result for IMAGE/IMAGEATTACH/ATTACH/drop.
-    AttachRead(u64, u64, Result<(std::path::PathBuf, u32, u32), String>),
+    AttachRead(
+        u64,
+        u64,
+        Result<(std::path::PathBuf, ocs_model::media::image_source::DecodedImage), String>,
+    ),
     /// Result of the image file picker + pixel dimension decode.
     PickResult(Result<(std::path::PathBuf, u32, u32), String>),
     /// Open file-picker dialog for IMAGEEMBED command (async).
@@ -2030,6 +2051,8 @@ pub enum StatusBarMsg {
     CloseSelectionFilterPopup,
     /// Include/exclude an entity type from interactive selection.
     ToggleSelectionFilterType(String),
+    /// Turn one kind of sub-object pick (a SELECTIONMODES bit) on or off.
+    ToggleSubObjectPicks(u8),
     /// Toggle the drawing-units picker open/closed.
     ToggleUnitsPopup,
     /// Close the drawing-units picker.
@@ -2241,6 +2264,8 @@ pub enum ClipboardMsg {
         Option<crate::io::ole_embed::EmbeddedImage>,
         Option<crate::sys::clipboard_link::SourceLink>,
     ),
+    /// The text left on the system clipboard by a copy of objects, hashed.
+    OwnCopyText(Option<u64>),
     /// Completion of the system text clipboard read PASTEASHYPERLINK starts.
     PasteAsHyperlink(Option<String>),
     /// Completion of a system text clipboard read requested by PASTECLIP.
@@ -2446,6 +2471,8 @@ pub enum FileImportMsg {
     ),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
+    /// MASSPROP report and the picked output file.
+    MassPropSave(String, Option<std::path::PathBuf>),
     /// OLEEXPORT bytes (native file bytes, optional CSV export bytes) and the picked output file.
     OleExportSave(Vec<u8>, Option<Vec<u8>>, Option<std::path::PathBuf>),
     /// ATTIN file contents, `None` when the picker was cancelled.
@@ -2493,6 +2520,7 @@ pub enum BackgroundMsg {
     /// A wake-up while background jobs run, so the status bar redraws and
     /// shows (or updates) their pill with nothing else going on.
     JobsPulse,
+    LiveMapLook,
     /// The end of a read of a file that a node graph node reads.
     GraphFileRead(Box<FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it
@@ -2680,8 +2708,8 @@ pub enum BlockWindowsMsg {
 /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum SelectionEditMsg {
-    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
-    /// drawing objects otherwise (#236).
+    /// Ctrl/Cmd+A selects the shown layers while the Layer Manager has the
+    /// keyboard, or the drawing objects once the drawing has it back.
     SelectAllShortcut,
     /// Delete key — erase all currently selected entities.
     DeleteSelected,

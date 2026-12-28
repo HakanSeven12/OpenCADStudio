@@ -163,6 +163,8 @@ pub(in crate::app) struct Worked {
     /// The strings in use, for the section preview.
     pub strings: Vec<String3d>,
     pub alignment: Option<String>,
+    /// What the alignment's parts that are not drawn mean, one line each.
+    pub undrawn: Vec<String>,
     /// The chainage range worked.
     pub from: f64,
     pub to: f64,
@@ -273,7 +275,9 @@ pub(in crate::app) fn work_out(doc: &document::Document, r: &Request) -> Result<
         }
     }
     let decimals = doc.header.linear_unit_precision.clamp(0, 8) as usize;
-    Ok(Worked { request: r.clone(), extended, strips, battered, start, strings, alignment: r.alignment.clone(), from, to, decimals })
+    let places = decimals.max(3);
+    let undrawn = road.as_ref().map(|a| a.notes(&|s| format!("{s:.places$}"))).unwrap_or_default();
+    Ok(Worked { request: r.clone(), extended, strips, battered, start, strings, alignment: r.alignment.clone(), undrawn, from, to, decimals })
 }
 
 fn side_word(side: Side) -> String {
@@ -295,6 +299,8 @@ pub(in crate::app) fn said(w: &Worked) -> Vec<String> {
         None => crate::tf!("along the start string \"{}\" (no alignment)", w.start.name).into_owned(),
     };
     out.push(crate::tf!("{}: chainage {} to {}, {}.", NAME, f(w.from), f(w.to), base).into_owned());
+    // No section stands on a part of the alignment that is not drawn.
+    out.extend(w.undrawn.iter().map(|n| format!("{NAME}: {n}")));
     for (k, line) in w.extended.lines.iter().enumerate() {
         let points: usize = line.pieces.iter().map(|p| p.points.len()).sum();
         let ends = line.pieces.first().and_then(|p| p.points.first()).zip(line.pieces.last().and_then(|p| p.points.last()));

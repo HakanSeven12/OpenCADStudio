@@ -220,3 +220,22 @@ fn a_limits_stack_is_two_halves_tall() {
         );
     assert_eq!(dimension_text_block_height(Some(&s), 2.0), expected);
 }
+
+/// The text stands clear of its line by its real height: one with a stack is
+/// as high as the block it draws (measured).
+#[rstest::rstest]
+#[case("37", 1.0)]
+#[case(r"37\S1/2;", 7.0 / 3.0)]
+#[case(r"37\S1^2;", 7.0 / 3.0)]
+#[case(r"37\S1#2;", 2.0)]
+#[case(r"37\S5^;", 4.0 / 3.0)]
+#[case(r"37\S^5;", 4.0 / 3.0)]
+#[case(r"37{\H0.7x;\S5^;}", 1.0)]
+#[case(r"37{\H0.7x;\S1/2;}", 49.0 / 30.0)]
+#[case(r"37\P38", 8.0 / 3.0)]
+fn a_dimension_text_is_as_high_as_it_draws(#[case] text: &str, #[case] height: f64) {
+    let mut dim = horizontal();
+    dim.base_mut().text = text.to_string();
+    let extent = dimension_text_extent_height(&dim, Some(&style()), 2.0);
+    assert!((extent - 2.0 * height).abs() < 1e-5, "{text}: {extent}");
+}

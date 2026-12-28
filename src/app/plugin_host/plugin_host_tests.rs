@@ -643,6 +643,20 @@ fn selection_query_is_live_and_replacement_is_validated() {
 }
 
 #[test]
+fn properties_follow_a_selection_made_by_a_plugin() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let circle = HostSession::new(&mut app, 0)
+        .add_entity(EntityType::Circle(document::entities::Circle::new()));
+    app.refresh_properties();
+    let none = app.tabs[0].properties.title.clone();
+    HostSession::new(&mut app, 0).set_selection(&[circle]).unwrap();
+    assert_ne!(app.tabs[0].properties.title, none);
+    HostSession::new(&mut app, 0).set_selection(&[]).unwrap();
+    assert_eq!(app.tabs[0].properties.title, none);
+}
+
+#[test]
 fn nested_insert_attribute_crud_uses_parent_storage_and_undo() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
@@ -1824,6 +1838,7 @@ mod audit_entity_lifecycle;
 mod embed_picture;
 
 mod kernel_boolean_audits;
+mod solids_far_from_origin;
 
 #[test]
 fn audit_python_ole2frame_creation_rules_over_real_ipc() {
@@ -3865,6 +3880,8 @@ fn ensure_plugin_state_type_mismatch_does_not_panic() {
 }
 
 mod host_entity_writes;
+mod layout_viewports;
+mod record_writes;
 
 /// A plugin command: second point commits a Point and ends.
 struct PlacePoint {

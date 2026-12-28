@@ -19,7 +19,7 @@ pub const STUDIO_DARK: &str = "Studio Dark";
 /// Model-space canvas for [`STUDIO_DARK`]: a shade darker than the chrome.
 pub const STUDIO_DARK_CANVAS: [u8; 3] = [0x21, 0x28, 0x30];
 
-fn rgb(hex: u32) -> Color {
+pub(crate) fn rgb(hex: u32) -> Color {
     Color::from_rgb8(
         ((hex >> 16) & 0xFF) as u8,
         ((hex >> 8) & 0xFF) as u8,

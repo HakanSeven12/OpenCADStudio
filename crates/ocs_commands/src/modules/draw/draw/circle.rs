@@ -1124,7 +1124,7 @@ fn best_circle_of(candidates: &[(DVec3, f64)], hint: DVec3) -> Option<(DVec3, f6
         })
 }
 
-fn tangent_curve(object: TangentObject) -> KernelCurve {
+pub fn tangent_curve(object: TangentObject) -> KernelCurve {
     match object {
         TangentObject::Line { p1, p2 } => KernelCurve::Line(KernelLine {
             start: [p1.x, p1.y],

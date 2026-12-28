@@ -23,7 +23,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn quick_profile_across(&self, i: usize, alignment: Handle, at: [f64; 2]) -> Result<Section, String> {
         let doc = &self.tabs[i].scene.session.document;
         let (line, _) = road(doc, alignment).ok_or_else(|| crate::tr!("quick-profile", "not-alignment"))?;
-        let picked = doc.get_entity(alignment).and_then(StationReader::of).map(|r| r.at(at[0], at[1]));
+        let picked = doc.get_entity(alignment).and_then(StationReader::of).and_then(|r| r.at(at[0], at[1]));
         let palette = &self.palettes.quick_profile;
         let all = steps(&line, palette.steps.interval().unwrap_or(INTERVAL));
         let chainage = picked.and_then(|c| nearest(&all, c)).unwrap_or(all[0]);

@@ -4,6 +4,7 @@
 //! points (11). Groups 72, 73 and 74 are counted here, never trusted, and the
 //! closed, planar and linear bits of 70 come from the geometry.
 
+use super::dxf_entities::points;
 use super::{dxf_to_f64, dxf_to_i64};
 use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::Spline;
@@ -19,16 +20,6 @@ const FIT_METHOD: i64 = 1024;
 const KNOT_TOLERANCE: f64 = 1e-9;
 const CONTROL_TOLERANCE: f64 = 1e-10;
 const FIT_TOLERANCE: f64 = 2.54e-8;
-
-fn points(elist: &[(i16, DxfValue)], code: i16) -> Vec<Vector3> {
-    elist
-        .iter()
-        .filter_map(|(c, v)| match v {
-            DxfValue::Point(p) if *c == code => Some(Vector3::new(p[0], p[1], p[2])),
-            _ => None,
-        })
-        .collect()
-}
 
 fn reals(elist: &[(i16, DxfValue)], code: i16) -> Vec<f64> {
     elist

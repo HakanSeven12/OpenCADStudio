@@ -18,6 +18,7 @@
 // a style named after the font, a group's lines top down; the geometry of its
 // recognised characters is erased.
 
+use ocs_render::scene::clip_boundary::cross;
 use document::Handle;
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -258,10 +259,6 @@ fn dist_to(p: P, strokes: &[Vec<P>]) -> f64 {
         }
     }
     best
-}
-
-fn cross(o: P, a: P, b: P) -> f64 {
-    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 }
 
 fn segments_cross(a: P, b: P, c: P, d: P) -> bool {

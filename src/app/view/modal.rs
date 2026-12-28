@@ -79,6 +79,8 @@ impl OpenCADStudio {
             Some(K::LayerStateManager) => crate::tr!("modal", "layer-state-manager"),
             Some(K::LayerTranslator) => crate::t!("Layer Translator").into_owned(),
             Some(K::DrawingUnits) => crate::t!("Drawing Units").into_owned(),
+            Some(K::PartsList) => crate::t!("Edit Parts List").into_owned(),
+            Some(K::PlanSheets) => crate::t!("Plan Sheets").into_owned(),
             Some(K::Cui) => crate::tr!("cui", "title"),
             Some(K::BlockDefinition) => crate::t!("Block Definition").into_owned(),
             Some(K::PdfAttach) => match self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind) {
@@ -270,6 +272,7 @@ impl OpenCADStudio {
             Some(K::GeographicLocation) => {
                 crate::tr!("geographic-location-dialog", "title")
             }
+            Some(K::ViewTemplates) => crate::t!("View Templates").into_owned(),
             Some(K::ReviewNote) => crate::tr!("review-note-dialog", "title"),
             Some(K::SelectSimilarSettings) => crate::tr!("select-similar", "title"),
             Some(K::BlockVisibility) => crate::t!("Visibility States").into_owned(),
@@ -480,6 +483,9 @@ impl OpenCADStudio {
                         crate::ui::window::options::AppPrefs {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
+                            qat_layer_width: self
+                                .qat_layer_width()
+                                .map(|_| self.prefs.qat_layer_width),
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             check_updates_at_startup: self.prefs.check_updates_at_startup,
                             install_updates_automatically: self
@@ -844,6 +850,18 @@ impl OpenCADStudio {
                     iced::Size::new(WIDTH, 0.0),
                 )
             }
+            super::super::ModalKind::PartsList => {
+                let dialog = self.dialogs.parts_list.as_ref()?;
+                sized_flow(ex, 820, 560, |flow| {
+                    crate::ui::window::parts_list::view(&dialog.state, flow)
+                })
+            }
+            super::super::ModalKind::PlanSheets => {
+                let dialog = self.dialogs.plan_sheets.as_ref()?;
+                sized_flow(ex, 460, 700, |flow| {
+                    crate::ui::window::plan_sheets::view(&dialog.state, flow)
+                })
+            }
             super::super::ModalKind::DrawingUnits => {
                 let state = self.dialogs.drawing_units.as_ref()?;
                 // The two format groups sit side by side: narrower than that
@@ -884,6 +902,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.geographic_location.as_ref()?;
                 sized_flow(ex, 600, 250, |flow| {
                     crate::ui::window::geographic_location::view(state, flow)
+                })
+            }
+            super::super::ModalKind::ViewTemplates => {
+                let dialog = self.dialogs.view_templates.as_ref()?;
+                sized_flow(ex, 860, 600, |flow| {
+                    crate::ui::window::view_templates::view(&dialog.state, flow)
                 })
             }
             super::super::ModalKind::ReviewNote => {
@@ -936,7 +960,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::PointCloudAttach => {
                 let state = self.point_ui.point_cloud_attach.as_ref()?;
-                sized_flow(ex, 880, 560, |flow| {
+                sized_flow(ex, 880, 700, |flow| {
                     crate::ui::window::pdf_dialogs::view_point_cloud_attach(state, flow)
                 })
             }
@@ -1324,7 +1348,8 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::HatchBoundaryWarning => {
                 let state = self.hatch_ui.hatch_boundary_warning.as_ref()?;
-                let height = if state.details { 300 } else { 230 };
+                let height = if state.details { 300 } else { 230 }
+                    + if state.gaps_marked.is_some() { 24 } else { 0 };
                 sized_flow(ex, 480, height, |flow| {
                     crate::ui::window::hatch_dialogs::view_warning(state, flow)
                 })
@@ -1491,7 +1516,7 @@ impl OpenCADStudio {
                     crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
-            super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {
+            super::super::ModalKind::PrintAll => sized_flow(ex, 840, 480, |flow| {
                 crate::ui::window::print_all::view_window(
                     &self.print_all,
                     self.plot_ui.plot_dialog.printer.as_deref(),

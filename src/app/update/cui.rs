@@ -48,6 +48,7 @@ impl OpenCADStudio {
         self.cui = loaded.cui;
         self.publish_shipped_tabs();
         self.migrate_qat();
+        self.migrate_qat_layer_width();
         let ribbon_gone = self.leave_the_ribbon_workspace(from_older);
         self.move_layout_into_workspace();
         self.migrate_context_menu();
@@ -246,8 +247,66 @@ impl OpenCADStudio {
         }
     }
 
+    /// The widths the customization file gives the lists of the QAT.
+    fn cui_qat_widths(&self) -> Vec<(crate::ui::ribbon::QatBuiltin, Option<u16>)> {
+        let qat = self.cui.resolved().qat.as_ref();
+        qat.map(crate::ui::cui::qat::widths).unwrap_or_default()
+    }
+
+    /// The width of the QAT's layer list; `None` when the QAT has none.
+    pub(in crate::app) fn qat_layer_width(&self) -> Option<u16> {
+        self.cui_qat_widths()
+            .iter()
+            .find(|(control, _)| *control == crate::ui::ribbon::QatBuiltin::LayerCombo)
+            .map(|(_, width)| width.unwrap_or(crate::ui::prefs::QAT_LAYER_WIDTH_MIN))
+    }
+
+    /// The QAT shows its layer list `width` wide, without keeping it.
+    pub(in crate::app) fn show_qat_layer_width(&mut self, width: u16) {
+        let mut widths = self.cui_qat_widths();
+        let list = widths
+            .iter_mut()
+            .find(|(control, _)| *control == crate::ui::ribbon::QatBuiltin::LayerCombo);
+        if let Some((_, set)) = list {
+            *set = Some(width);
+        }
+        self.ribbon.set_qat_widths(widths);
+    }
+
+    /// The width of the QAT's layer list goes into the user's customization
+    /// file, as the Customize window puts it.
+    pub(in crate::app) fn set_qat_layer_width(&mut self, width: u16) {
+        use crate::ui::cui::{ControlKind, ToolbarItem};
+        if self.qat_layer_width().is_none_or(|now| now == width) {
+            return;
+        }
+        let Some(mut qat) = self.cui.resolved().qat.clone() else {
+            return;
+        };
+        for item in &mut qat.items {
+            if let ToolbarItem::Control(ControlKind::Layer, set) = item {
+                *set = Some(width);
+                break;
+            }
+        }
+        let mut user = self.cui.user().clone();
+        user.qat = Some(qat);
+        self.set_user_cui(user);
+    }
+
+    /// Settings from before the customization file kept the width of the
+    /// QAT's layer list: it moves there, once, unless the file has one.
+    fn migrate_qat_layer_width(&mut self) {
+        use crate::ui::prefs::QAT_LAYER_WIDTH_MIN;
+        let saved = std::mem::replace(&mut self.prefs.qat_layer_width, QAT_LAYER_WIDTH_MIN);
+        if saved != QAT_LAYER_WIDTH_MIN && self.qat_layer_width() == Some(QAT_LAYER_WIDTH_MIN) {
+            self.set_qat_layer_width(saved);
+        }
+    }
+
     /// The ribbon draws the customization file's QAT.
     pub(in crate::app) fn apply_cui_qat(&mut self) {
+        self.ribbon.set_qat_widths(self.cui_qat_widths());
         let qat = self.cui_qat();
         if self.ribbon.layout().qat != qat {
             let mut layout = self.ribbon.layout().clone();
@@ -264,10 +323,14 @@ impl OpenCADStudio {
             return;
         }
         let mut user = self.cui.user().clone();
-        user.qat = Some(crate::ui::cui::qat::from_ribbon(&shown));
+        user.qat = Some(crate::ui::cui::qat::from_ribbon(
+            &shown,
+            &self.cui_qat_widths(),
+        ));
         let saved = crate::ui::cui::store::save_user(&user);
         self.note_cui_save(saved);
         self.cui.set_user(user);
+        self.ribbon.set_qat_widths(self.cui_qat_widths());
         let workspace = self.workspace_name();
         self.ribbon.menu_set = self.ribbon.menu_set.next_for(&self.cui, &workspace);
     }
@@ -280,7 +343,7 @@ impl OpenCADStudio {
             return;
         }
         let mut user = self.cui.user().clone();
-        user.qat = Some(crate::ui::cui::qat::from_ribbon(&saved));
+        user.qat = Some(crate::ui::cui::qat::from_ribbon(&saved, &[]));
         if crate::ui::cui::store::save_user(&user).is_ok() {
             self.cui.set_user(user);
         }

@@ -32,6 +32,9 @@ pub(super) struct OptionsSnapshot {
     config: super::config::AppConfig,
     header: Option<HeaderVars>,
     textfill: bool,
+    /// The Quick Access Toolbar of the user's customization file, which
+    /// Restore Defaults puts back as shipped.
+    qat: Option<crate::ui::cui::QatDef>,
 }
 
 impl OpenCADStudio {
@@ -58,6 +61,7 @@ impl OpenCADStudio {
             config,
             header,
             textfill: self.prefs.textfill,
+            qat: self.cui.user().qat.clone(),
         }
     }
 
@@ -89,6 +93,9 @@ impl OpenCADStudio {
     /// The window opens: remember the state to come back to.
     pub(super) fn options_open(&mut self) {
         self.active_modal = Some(super::ModalKind::Options);
+        self.prefs.qat_layer_width = self
+            .qat_layer_width()
+            .unwrap_or(crate::ui::prefs::QAT_LAYER_WIDTH_MIN);
         self.options_dialog.options_saved = Some(self.options_snapshot());
         self.options_dialog.options_restore_confirm = false;
         self.options_dialog.server_input.clear();
@@ -107,6 +114,7 @@ impl OpenCADStudio {
     pub(super) fn options_apply(&mut self) {
         self.options_dialog.options_saved = Some(self.options_snapshot());
         self.options_dialog.options_restore_confirm = false;
+        self.set_qat_layer_width(self.prefs.qat_layer_width);
         self.save_config();
     }
 
@@ -121,6 +129,9 @@ impl OpenCADStudio {
         config.dock.tool_windows = now.dock.tool_windows;
         config.dock.detached = now.dock.detached;
         self.apply_config(config);
+        // The toolbar as shipped at once, so the file and what shows agree.
+        self.sync_qat_into_cui();
+        self.show_qat_layer_width(self.prefs.qat_layer_width);
     }
 
     /// Close: put everything back to the last commit. The caller closes the
@@ -129,6 +140,7 @@ impl OpenCADStudio {
         self.options_dialog.options_restore_confirm = false;
         if let Some(saved) = self.options_dialog.options_saved.take() {
             self.options_revert_to(saved);
+            self.apply_cui_qat();
         }
     }
 
@@ -152,6 +164,11 @@ impl OpenCADStudio {
             config.dock.tool_windows = placed.tool_windows;
             config.dock.detached = placed.detached;
             self.apply_config(config);
+        }
+        if current.qat != saved.qat {
+            let mut user = self.cui.user().clone();
+            user.qat = saved.qat;
+            self.set_user_cui(user);
         }
         if current.textfill != saved.textfill {
             // The glyph atlas was re-baked for the other setting.
@@ -245,6 +262,35 @@ mod tests {
         assert_eq!(app.prefs.zoom_factor, before);
         assert_eq!(app.active_modal, None);
         assert!(!app.options_dirty());
+    }
+
+    /// The width of the toolbar's layer list is in the customization file:
+    /// Close puts it back too, also after Restore Defaults.
+    #[test]
+    fn the_layer_list_width_is_kept_in_the_customization_file() {
+        use crate::ui::cui::{ControlKind, QatDef, ToolbarItem};
+        let _lock = crate::app::update::customization_file_lock();
+        let mut app = app();
+        let before = app.cui.user().clone();
+        let mut user = before.clone();
+        user.qat = Some(QatDef {
+            items: vec![ToolbarItem::Control(ControlKind::Layer, Some(300))],
+            ..Default::default()
+        });
+        app.set_user_cui(user);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::QatLayerWidthChanged(400)));
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        assert_eq!(app.qat_layer_width(), Some(300));
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::RestoreDefaults));
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        assert_eq!(app.qat_layer_width(), Some(300));
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::QatLayerWidthChanged(400)));
+        let _ = app.update(Message::Options(OptionsMsg::Ok));
+        assert_eq!(app.qat_layer_width(), Some(400));
+        app.set_user_cui(before);
     }
 
     #[test]

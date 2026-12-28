@@ -208,6 +208,7 @@ impl OpenCADStudio {
         &mut self,
         message: crate::ui::window::pc_manager::PcManagerMsg,
     ) -> Task<Message> {
+        use crate::modules::insert::pc_hide::HideOption;
         use crate::scene::model::point_cloud::UNASSIGNED_OFF;
         use crate::ui::window::pc_manager::{self, PcManagerMsg, Row};
         let i = self.active_tab;
@@ -278,8 +279,40 @@ impl OpenCADStudio {
                     .extend(pc_manager::folding_keys(&clouds));
             }
             PcManagerMsg::ExpandAll => self.palettes.pc_manager.collapsed.clear(),
+            PcManagerMsg::View(tile) => self.follow_clicked_view(tile),
+            PcManagerMsg::Eye(handle) => {
+                if let Some(views) = self.pc_manager_views(i) {
+                    let option = if views.hidden.contains(&handle) { HideOption::Show } else { HideOption::Hide };
+                    self.hide_clouds_in_view(i, views.chosen, option, &[handle]);
+                }
+            }
+            PcManagerMsg::OnlySelected => {
+                let chosen = pc_manager::chosen_clouds(&self.palettes.pc_manager, &self.tabs[i].scene.session.document);
+                if let Some(views) = self.pc_manager_views(i).filter(|_| !chosen.is_empty()) {
+                    self.hide_clouds_in_view(i, views.chosen, HideOption::Only, &chosen);
+                }
+            }
+            PcManagerMsg::Align(handle) => return self.dispatch_command(&format!("{} {:X}", crate::modules::civil::cloud_align::pick::NAME, handle.value())),
+            PcManagerMsg::ShowAll => {
+                if let Some(views) = self.pc_manager_views(i) {
+                    self.hide_clouds_in_view(i, views.chosen, HideOption::All, &[]);
+                }
+            }
         }
         Task::none()
+    }
+
+    /// The views the manager's eyes can work on; none on a layout.
+    pub(in crate::app) fn pc_manager_views(&self, i: usize) -> Option<crate::ui::window::pc_manager::Views> {
+        crate::ui::window::pc_manager::Views::of(&self.palettes.pc_manager, self.tabs[i].id, &self.tabs[i].scene)
+    }
+
+    /// The manager's eyes work on the view last clicked, not on the one the
+    /// pointer crosses on its way to the manager.
+    pub(in crate::app) fn follow_clicked_view(&mut self, tile: usize) {
+        let tab = &self.tabs[self.active_tab];
+        let count = tab.scene.view_state.model_tiles.borrow().len();
+        self.palettes.pc_manager.view = Some((tab.id, count, tile));
     }
 
     /// One undo step that edits every selected PDF underlay.

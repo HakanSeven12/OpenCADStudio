@@ -6,6 +6,7 @@
 //!   shared `ArrowUp` / `ArrowDown` navigation, `Enter` activation, `Escape` dismissal,
 //!   type-ahead search (when no search box is present), and automatic scroll-into-view.
 
+use crate::ui::virtual_rows::{visible_range, RowKeys};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::text::paragraph;
@@ -37,6 +38,31 @@ pub use iced::widget::pick_list::{default, Catalog, Handle, Icon, Status, Style,
 
 static DROPDOWN_CAPTURED_ARROW: AtomicBool = AtomicBool::new(false);
 static DROPDOWN_CAPTURED_ESCAPE: AtomicBool = AtomicBool::new(false);
+
+/// How far a colour square moves the label beside it.
+fn swatch_offset(shown: bool) -> f32 {
+    if shown { 17.0 } else { 0.0 }
+}
+
+fn draw_swatch<Renderer: iced::advanced::Renderer>(
+    renderer: &mut Renderer,
+    x: f32,
+    center_y: f32,
+    color: Option<iced::Color>,
+) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds: Rectangle::new(Point::new(x, center_y - 6.0), Size::new(12.0, 12.0)),
+            border: iced::Border {
+                color: iced::Color::from_rgb8(120, 120, 120),
+                width: 1.0,
+                ..iced::Border::default()
+            },
+            ..renderer::Quad::default()
+        },
+        iced::Background::Color(color.unwrap_or(iced::Color::TRANSPARENT)),
+    );
+}
 
 /// Record that an open dropdown captured an `ArrowUp` or `ArrowDown` key press,
 /// preventing the global `CommandLineArrowProbe` from stepping command history.
@@ -310,6 +336,7 @@ pub mod menu {
         options: &'a [T],
         hovered_option: &'a mut Option<usize>,
         to_string: &'a dyn Fn(&T) -> String,
+        swatch: Option<&'a dyn Fn(&T) -> Option<iced::Color>>,
         on_selected: Box<dyn FnMut(T) -> Message + 'a>,
         on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
         on_escape: Option<Box<dyn FnMut() -> Option<Message> + 'a>>,
@@ -346,6 +373,7 @@ pub mod menu {
                 options,
                 hovered_option,
                 to_string,
+                swatch: None,
                 on_selected: Box::new(on_selected),
                 on_option_hovered,
                 on_escape: None,
@@ -372,6 +400,11 @@ pub mod menu {
 
         pub fn width(mut self, width: f32) -> Self {
             self.width = width;
+            self
+        }
+
+        pub fn swatch(mut self, swatch: &'a dyn Fn(&T) -> Option<iced::Color>) -> Self {
+            self.swatch = Some(swatch);
             self
         }
 
@@ -464,6 +497,7 @@ pub mod menu {
                 options,
                 hovered_option,
                 to_string,
+                swatch,
                 on_selected,
                 on_option_hovered,
                 on_escape,
@@ -489,6 +523,7 @@ pub mod menu {
                 last_scrolled_cell: Rc::clone(&last_scrolled_cell),
                 type_ahead: &mut state.type_ahead,
                 to_string,
+                swatch,
                 on_selected,
                 on_option_hovered,
                 on_escape,
@@ -654,6 +689,7 @@ pub mod menu {
         last_scrolled_cell: Rc<Cell<Option<usize>>>,
         type_ahead: &'a mut TypeAhead,
         to_string: &'a dyn Fn(&T) -> String,
+        swatch: Option<&'a dyn Fn(&T) -> Option<iced::Color>>,
         on_selected: Box<dyn FnMut(T) -> Message + 'a>,
         on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
         on_escape: Option<Box<dyn FnMut() -> Option<Message> + 'a>>,
@@ -1016,10 +1052,14 @@ pub mod menu {
                     );
                 }
 
+                let swatch_offset = super::swatch_offset(self.swatch.is_some());
                 renderer.fill_text(
                     Text {
                         content: (self.to_string)(option),
-                        bounds: Size::new(bounds.width - self.padding.x(), bounds.height),
+                        bounds: Size::new(
+                            bounds.width - self.padding.x() - swatch_offset,
+                            bounds.height,
+                        ),
                         size: text_size,
                         line_height: self.line_height,
                         font: self.font.unwrap_or_else(|| renderer.default_font()),
@@ -1031,7 +1071,7 @@ pub mod menu {
                         hint_factor: renderer.hint_factor(),
                     },
                     crate::ui::style::text::snap_point(Point::new(
-                        bounds.x + self.padding.left,
+                        bounds.x + self.padding.left + swatch_offset,
                         bounds.center_y(),
                     )),
                     if is_selected {
@@ -1041,6 +1081,14 @@ pub mod menu {
                     },
                     *viewport,
                 );
+                if let Some(swatch) = self.swatch {
+                    draw_swatch(
+                        renderer,
+                        bounds.x + self.padding.left,
+                        bounds.center_y(),
+                        swatch(option),
+                    );
+                }
             }
         }
     }
@@ -1090,6 +1138,7 @@ where
 {
     options: L,
     to_string: Box<dyn Fn(&T) -> String + 'a>,
+    swatch: Option<Box<dyn Fn(&T) -> Option<iced::Color> + 'a>>,
     on_select: Option<Box<dyn Fn(T) -> Message + 'a>>,
     on_open: Option<Message>,
     on_close: Option<Message>,
@@ -1121,6 +1170,7 @@ where
     pub fn new(selected: Option<V>, options: L, to_string: impl Fn(&T) -> String + 'a) -> Self {
         Self {
             to_string: Box::new(to_string),
+            swatch: None,
             on_select: None,
             on_open: None,
             on_close: None,
@@ -1144,6 +1194,12 @@ where
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Draw a small color square before each option and the selected label.
+    pub fn swatch(mut self, swatch: impl Fn(&T) -> Option<iced::Color> + 'a) -> Self {
+        self.swatch = Some(Box::new(swatch));
         self
     }
 
@@ -1447,7 +1503,7 @@ where
 
         let size = {
             let intrinsic = Size::new(
-                max_width + text_size.0 + self.padding.left,
+                max_width + swatch_offset(self.swatch.is_some()) + text_size.0 + self.padding.left,
                 f32::from(self.line_height.to_absolute(text_size)),
             );
 
@@ -1724,6 +1780,16 @@ where
         if let Some(label) = label.or_else(|| self.placeholder.clone()) {
             let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
 
+            let swatch_offset = swatch_offset(selected.is_some() && self.swatch.is_some());
+            if let (Some(option), Some(swatch)) = (selected, self.swatch.as_ref()) {
+                draw_swatch(
+                    renderer,
+                    bounds.x + self.padding.left,
+                    bounds.center_y(),
+                    swatch(option),
+                );
+            }
+
             renderer.fill_text(
                 Text {
                     content: label,
@@ -1731,7 +1797,7 @@ where
                     line_height: self.line_height,
                     font,
                     bounds: Size::new(
-                        bounds.width - self.padding.x(),
+                        bounds.width - self.padding.x() - swatch_offset,
                         f32::from(self.line_height.to_absolute(text_size)),
                     ),
                     align_x: text::Alignment::Default,
@@ -1742,7 +1808,7 @@ where
                     hint_factor: renderer.hint_factor(),
                 },
                 crate::ui::style::text::snap_point(Point::new(
-                    bounds.x + self.padding.left,
+                    bounds.x + self.padding.left + swatch_offset,
                     bounds.center_y(),
                 )),
                 if selected.is_some() {
@@ -1814,6 +1880,10 @@ where
             .font(font)
             .ellipsis(self.ellipsis)
             .shaping(self.shaping);
+
+            if let Some(swatch) = self.swatch.as_ref() {
+                menu = menu.swatch(swatch.as_ref());
+            }
 
             if let Some(text_size) = self.text_size {
                 menu = menu.text_size(text_size);
@@ -2703,11 +2773,18 @@ struct SharedHighlight {
 pub struct DropdownList<'a, Message> {
     scrollable: Element<'a, Message>,
     meta: Vec<Option<(String, Message)>>,
+    window: Option<DropdownWindow<'a, Message>>,
     shared: Rc<SharedHighlight>,
     initial_selected: Option<usize>,
     select_first_on_empty_query: bool,
     query: Option<String>,
     on_escape: Option<Message>,
+}
+
+struct DropdownWindow<'a, Message> {
+    count: usize,
+    row_height: f32,
+    select: Box<dyn Fn(usize) -> Message + 'a>,
 }
 
 impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
@@ -2736,6 +2813,8 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
         let inner = DropdownListInner {
             children: elements,
             selectable: meta.iter().map(Option::is_some).collect(),
+            first: 0,
+            keys: None,
             shared: Rc::clone(&shared),
             spacing: spacing.into().0,
             padding: padding.into(),
@@ -2749,10 +2828,62 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
         Self {
             scrollable,
             meta,
+            window: None,
             shared,
             initial_selected: None,
             select_first_on_empty_query: true,
             query: None,
+            on_escape: None,
+        }
+    }
+
+    /// A searchable list of fixed-height, selectable rows. Keyboard indices refer to
+    /// the complete filtered list, even when the target row has no mounted widget.
+    pub(crate) fn windowed(
+        count: usize,
+        row_height: f32,
+        height: f32,
+        offset: f32,
+        query: &str,
+        row: impl FnMut(usize) -> (&'a str, Element<'a, Message>),
+        select: impl Fn(usize) -> Message + 'a,
+        on_scroll: impl Fn(f32) -> Message + 'a,
+    ) -> Self {
+        let range = visible_range(count, offset, height, row_height);
+        let (keys, children) = range.clone().map(row).unzip();
+        let shared = Rc::new(SharedHighlight::default());
+        let inner = DropdownListInner {
+            children,
+            selectable: vec![true; range.len()],
+            first: range.start,
+            keys: Some(keys),
+            shared: Rc::clone(&shared),
+            spacing: 0.0,
+            padding: Padding {
+                top: range.start as f32 * row_height,
+                bottom: (count - range.end) as f32 * row_height,
+                ..Padding::ZERO
+            },
+            width: Length::Fill,
+        };
+        let mut scrollable = Scrollable::new(Element::new(inner))
+            .height(height)
+            .width(Length::Fill);
+        if count as f32 * row_height > height {
+            scrollable = scrollable.on_scroll(move |vp| on_scroll(vp.absolute_offset().y));
+        }
+        Self {
+            scrollable: scrollable.into(),
+            meta: Vec::new(),
+            window: Some(DropdownWindow {
+                count,
+                row_height,
+                select: Box::new(select),
+            }),
+            shared,
+            initial_selected: None,
+            select_first_on_empty_query: true,
+            query: Some(query.to_owned()),
             on_escape: None,
         }
     }
@@ -2784,16 +2915,22 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
     }
 
     fn is_selectable(&self, idx: usize) -> bool {
+        if let Some(window) = &self.window {
+            return idx < window.count;
+        }
         self.meta.get(idx).is_some_and(Option::is_some)
     }
 
     fn first_selectable(&self) -> Option<usize> {
+        if let Some(window) = &self.window {
+            return (window.count > 0).then_some(0);
+        }
         self.meta.iter().position(Option::is_some)
     }
 
     fn first_matching_selectable(&self, query: &str) -> Option<usize> {
         let q = query.trim().to_lowercase();
-        if q.is_empty() {
+        if self.window.is_some() || q.is_empty() {
             return self.first_selectable();
         }
         self.meta
@@ -2810,11 +2947,14 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
     }
 
     fn last_selectable(&self) -> Option<usize> {
+        if let Some(window) = &self.window {
+            return window.count.checked_sub(1);
+        }
         self.meta.iter().rposition(Option::is_some)
     }
 
     fn next_selectable(&self, current: Option<usize>) -> Option<usize> {
-        let len = self.meta.len();
+        let len = self.window.as_ref().map_or(self.meta.len(), |w| w.count);
         if len == 0 {
             return None;
         }
@@ -2829,7 +2969,7 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
     }
 
     fn prev_selectable(&self, current: Option<usize>) -> Option<usize> {
-        let len = self.meta.len();
+        let len = self.window.as_ref().map_or(self.meta.len(), |w| w.count);
         if len == 0 {
             return None;
         }
@@ -2923,21 +3063,25 @@ impl<'a, Message: Clone + 'a> DropdownList<'a, Message> {
         if state.highlighted != state.last_scrolled {
             state.last_scrolled = state.highlighted;
             if let Some(idx) = state.highlighted {
-                if let Some(content_layout) = layout.children().next() {
-                    if let Some(row_layout) = content_layout.children().nth(idx) {
-                        let content_bounds = content_layout.bounds();
-                        let row_bounds = row_layout.bounds();
-                        let row_top = row_bounds.y - content_bounds.y;
-                        let row_bottom = row_top + row_bounds.height;
-                        ensure_scrollable_row_visible(
-                            self.scrollable.as_widget_mut(),
-                            scrollable_tree,
-                            layout,
-                            renderer,
-                            row_top,
-                            row_bottom,
-                        );
-                    }
+                let bounds = if let Some(window) = &self.window {
+                    let top = idx as f32 * window.row_height;
+                    Some((top, top + window.row_height))
+                } else {
+                    layout.children().next().and_then(|content| {
+                        let row = content.children().nth(idx)?.bounds();
+                        let top = row.y - content.bounds().y;
+                        Some((top, top + row.height))
+                    })
+                };
+                if let Some((top, bottom)) = bounds {
+                    ensure_scrollable_row_visible(
+                        self.scrollable.as_widget_mut(),
+                        scrollable_tree,
+                        layout,
+                        renderer,
+                        top,
+                        bottom,
+                    );
                 }
             }
         }
@@ -3086,8 +3230,16 @@ impl<'a, Message: Clone + 'a> Widget<Message, Theme, iced::Renderer> for Dropdow
                 }
                 keyboard::Key::Named(Named::Enter) => {
                     if let Some(idx) = state.highlighted {
-                        if let Some(Some((_, msg))) = self.meta.get(idx) {
-                            shell.publish(msg.clone());
+                        let message = if let Some(window) = &self.window {
+                            (idx < window.count).then(|| (window.select)(idx))
+                        } else {
+                            self.meta
+                                .get(idx)
+                                .and_then(Option::as_ref)
+                                .map(|(_, msg)| msg.clone())
+                        };
+                        if let Some(message) = message {
+                            shell.publish(message);
                             shell.capture_event();
                             shell.request_redraw();
                             return;
@@ -3276,6 +3428,8 @@ impl<'a, Message: Clone + 'a> From<DropdownList<'a, Message>> for Element<'a, Me
 struct DropdownListInner<'a, Message> {
     children: Vec<Element<'a, Message>>,
     selectable: Vec<bool>,
+    first: usize,
+    keys: Option<Vec<&'a str>>,
     shared: Rc<SharedHighlight>,
     spacing: f32,
     padding: Padding,
@@ -3283,7 +3437,24 @@ struct DropdownListInner<'a, Message> {
 }
 
 impl<'a, Message> Widget<Message, Theme, iced::Renderer> for DropdownListInner<'a, Message> {
+    fn tag(&self) -> tree::Tag {
+        if self.keys.is_some() {
+            tree::Tag::of::<RowKeys>()
+        } else {
+            tree::Tag::stateless()
+        }
+    }
+
+    fn state(&self) -> tree::State {
+        self.keys.as_ref().map_or(tree::State::None, |keys| {
+            RowKeys::state(keys.iter().copied())
+        })
+    }
+
     fn diff(&mut self, tree: &mut Tree) {
+        if let Some(keys) = &self.keys {
+            RowKeys::reconcile(tree, keys.iter().copied());
+        }
         tree.diff_children(&mut self.children);
     }
 
@@ -3351,6 +3522,7 @@ impl<'a, Message> Widget<Message, Theme, iced::Renderer> for DropdownListInner<'
                     if self.selectable.get(idx).copied().unwrap_or(false)
                         && cursor.is_over(row_layout.bounds())
                     {
+                        let idx = self.first + idx;
                         if self.shared.highlighted.get() != Some(idx)
                             || self.shared.keyboard_active.get()
                         {
@@ -3375,7 +3547,7 @@ impl<'a, Message> Widget<Message, Theme, iced::Renderer> for DropdownListInner<'
             .zip(layout.children())
             .enumerate()
         {
-            let row_cursor = if is_redraw && highlighted == Some(idx) {
+            let row_cursor = if is_redraw && highlighted == Some(self.first + idx) {
                 let b = row_layout.bounds();
                 // Place the synthetic hover cursor near the right side of the row so that
                 // multi-button rows (such as the Ribbon layer dropdown where the layer-select

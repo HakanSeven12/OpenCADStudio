@@ -1,6 +1,6 @@
 [package]
 name = "OpenCADStudio"
-version = "2026.52.0"
+version = "2026.53.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 build = "build.rs"
@@ -18,6 +18,8 @@ workspace = true
 members = [
     "android",
     "crates/rfd_android",
+    "crates/ocs_files",
+    "crates/ocs_text",
     "crates/ocs_base",
     "crates/ocs_model",
     "crates/ocs_io",
@@ -41,6 +43,7 @@ members = [
     "crates/ocs_survey",
     "crates/ocs_tin",
     "crates/ocs_corridor",
+    "crates/ocs_cloud_align",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the
@@ -79,7 +82,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "e5cc5bca254d926c6db03cc7609c3a7fe41d1a4c", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5af79f44dfb8b13151b0af7c3eb80465bb499c2c", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -193,14 +196,15 @@ objc2 = "0.5"
 # `src/input/trackpad.rs` — see that file for why the gesture is read there.
 # `NSScreen` (with `NSEvent`) reads the pointer on the screen while a pallet's
 # window is dragged; `NSView`/`NSWindow`/`NSButton`/`NSControl` hide that
-# window's traffic lights (`src/app/tool_windows.rs`).
-objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSResponder", "NSRunningApplication", "NSEvent", "block2", "NSScreen", "NSView", "NSWindow", "NSButton", "NSControl"] }
+# window's traffic lights (`src/app/tool_windows.rs`). `NSPasteboard` counts
+# the changes of the clipboard (`src/app/system_clipboard.rs`).
+objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSResponder", "NSRunningApplication", "NSEvent", "NSPasteboard", "block2", "NSScreen", "NSView", "NSWindow", "NSButton", "NSControl"] }
 block2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSURL", "NSString", "NSObject", "NSNotification", "NSThread", "NSEnumerator"] }
 
 [patch.crates-io]
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
 
 # The pinned iced revision plus upstream 478c363df: a mesh clipped out of its
 # layer did not advance the index offset, so every later mesh in that layer
@@ -228,29 +232,32 @@ iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce
 # with many image viewports no longer runs out and panics.
 # Fork-only: Wayland drag and drop (file drops, `window::start_drag`,
 # xdg-toplevel-drag-v1) and `window::set_parent`.
+# Fork-only (#5946): the gradient shaders unpack their 16-bit floats with plain
+# integer math; OpenGL on older GeForce cards (nvc0) failed to compile
+# `unpackHalf2x16`, and older OpenGL versions do not have it.
 # Drop the upstream picks when iced is bumped past them.
 [patch."https://github.com/iced-rs/iced.git"]
-iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
-iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "f6d43ce88d754ebc9d8c07c5b49a156f14725a58" }
+iced = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_core = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_debug = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_futures = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_graphics = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_program = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_renderer = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_runtime = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_selector = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_test = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_tiny_skia = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_wgpu = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_widget = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
+iced_winit = { git = "https://github.com/HakanSeven12/iced.git", rev = "e307adfb5d29cee660d9af3535a939a72dfe612e" }
 
 # iced's winit plus two fork-only changes: on Android a mouse reports as a
 # mouse (hover, every button, the wheel) instead of as a finger (#4331); on
 # Wayland drag and drop and xdg-toplevel-drag-v1. The iced fork names the
 # same revision, so both resolve to one winit.
 [patch."https://github.com/iced-rs/winit.git"]
-winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "48d1aeecf3676a714404ce52f548bf4be821ddc4" }
+winit = { git = "https://github.com/HakanSeven12/winit.git", rev = "1f77a4b7e54d870417b386a1cad51bef56535c75" }
 
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -368,6 +375,8 @@ opt-level = 0
 # solvers and booleans are what the tests spend their time in.
 [profile.dev.package]
 OpenCADStudio = { opt-level = 0 }
+ocs_files = { opt-level = 0 }
+ocs_text = { opt-level = 0 }
 ocs_base = { opt-level = 0 }
 ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }

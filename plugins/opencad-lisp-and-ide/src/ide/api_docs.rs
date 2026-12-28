@@ -29,7 +29,7 @@ Minimum DXF Codes by Entity:
 • HATCH:       (0 . \"HATCH\") (2 . pattern) (70 . solid) (91 . loops) ...
 • WIPEOUT:     (0 . \"WIPEOUT\") (10 origin) (11 u) (12 v) (71 . 2) (14 x y)...
 • TEXT:        (0 . \"TEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
-• MTEXT:       (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height) [(50 . rot_rad)]
+• MTEXT:       (0 . \"MTEXT\") (1 . \"str\") (10 x y z) (40 . height) [(11 direction) | (50 . rot_rad)]
 • ATTDEF:      (0 . \"ATTDEF\") (1 . \"default\") (2 . \"TAG\") (3 . \"prompt\") (10 x y z) (40 . height) [(70 . flags) (72 . h) (74 . v) (11 x y z) (280 . lock)]
                several lines: then (71 . 4) (101 . \"Embedded Object\") (41 . width) (1 . \"text\")
 • INSERT:      (0 . \"INSERT\") (2 . \"BLOCK\") (10 x y z) [(41 . sx) (42 . sy) (50 . rot_rad)]

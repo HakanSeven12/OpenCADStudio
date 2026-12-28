@@ -13,6 +13,7 @@
 //! ([`rest::api_token`]): loopback is shared by every process and user on
 //! the machine, so reaching the port proves nothing.
 
+use crate::rest::compact;
 use super::{Envelope, Reply};
 use crate::rest::{self, HttpRequest, Plan, RETRYABLE};
 use iced::futures::{channel::mpsc, Stream};
@@ -379,20 +380,6 @@ fn harvest(document_cache: &Mutex<Option<u64>>, response: &Value) {
     if let Some(id) = id {
         *document_cache.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
     }
-}
-
-/// Drop the bulky `state` snapshot from mutation answers, like the headless
-/// server; clients read it explicitly from GET /state.
-fn compact(response: Value) -> Value {
-    if let Some(object) = response.as_object() {
-        let trimmed: serde_json::Map<String, Value> = object
-            .iter()
-            .filter(|(key, _)| key.as_str() != "state")
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        return Value::Object(trimmed);
-    }
-    response
 }
 
 #[cfg(test)]

@@ -146,31 +146,205 @@ fn missing_name_is_asked_once_and_saved() {
     assert_eq!(entries[0].author.as_deref(), Some("Pat"));
 }
 
+/// Shows `size` drawing units, places a note at `x` and gives its marker
+/// size.
+fn place_at_zoom(app: &mut OpenCADStudio, x: f64, size: f64) -> f64 {
+    let i = app.active_tab;
+    app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow_mut()
+        .fit_to_bounds_f64(
+            glam::DVec3::new(0.0, 0.0, 0.0),
+            glam::DVec3::new(size, size, 0.0),
+            800.0 / 600.0,
+        );
+    let handle = place(app, x, "x");
+    notes::note_size(&note_at(app, handle))
+}
+
 #[test]
-fn marker_scale_follows_the_zoom() {
+fn the_first_note_takes_its_size_from_the_zoom() {
+    let near = place_at_zoom(&mut app(), 1.0, 100.0);
+    let far = place_at_zoom(&mut app(), 1.0, 400.0);
+    assert!((far / near - 4.0).abs() < 1e-3, "{near} and {far}");
+}
+
+#[test]
+fn the_next_notes_take_the_size_of_the_first() {
+    let mut app = app();
+    let first = place_at_zoom(&mut app, 1.0, 100.0);
+    let second = place_at_zoom(&mut app, 2.0, 400.0);
+    assert!(notes::same_size(first, second), "{first} and {second}");
+}
+
+/// Types the Size keyword and `answer` at the REVIEWNOTE prompts.
+/// What the command line said to it.
+fn type_size(app: &mut OpenCADStudio, answer: &str) -> String {
+    use crate::app::Message;
+    use crate::ui::command_line::CommandLineMsg;
+    let mut said = 0;
+    for text in ["REVIEWNOTE", "S", answer] {
+        if text == answer {
+            let command = app.tabs[app.active_tab].active_cmd.as_ref();
+            let prompt = command.expect("the command runs").prompt();
+            assert!(prompt.contains("marker size"), "{prompt}");
+            said = app.command_line.history.len();
+        }
+        let _ = app.update(Message::CommandInput(text.to_string()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    }
+    app.finish_all_pending_history();
+    let lines = app.command_line.history[said..].iter();
+    let said: Vec<_> = lines.map(|line| line.text.as_str()).collect();
+    // Without the marks that keep a number apart from right-to-left text.
+    said.join("\n").replace(['\u{2068}', '\u{2069}'], "")
+}
+
+#[test]
+fn the_size_keyword_resizes_every_note_in_one_undo_step() {
+    let mut app = app();
+    let handles = [place(&mut app, 1.0, "a"), place(&mut app, 2.0, "b")];
+    let old = notes::note_size(&note_at(&app, handles[0]));
+    let before = undo_count(&app);
+    let said = type_size(&mut app, "7.5");
+    assert!(said.contains("resized: 2"), "{said}");
+    assert!(!said.contains("locked"), "{said}");
+    for (handle, x) in handles.into_iter().zip([1.0, 2.0]) {
+        let note = note_at(&app, handle);
+        assert!(notes::same_size(notes::note_size(&note), 7.5));
+        assert!((note.insert_point.x - x).abs() < 1e-9, "the marker moved");
+    }
+    assert!(app.tabs[app.active_tab].active_cmd.is_none());
+    assert_eq!(undo_count(&app), before + 1);
+    // The next note takes the new size.
+    let next = place(&mut app, 3.0, "c");
+    assert!(notes::same_size(
+        notes::note_size(&note_at(&app, next)),
+        7.5
+    ));
+
+    app.undo_active_tab();
+    app.undo_active_tab();
+    for handle in handles {
+        assert!(notes::same_size(
+            notes::note_size(&note_at(&app, handle)),
+            old
+        ));
+    }
+}
+
+#[test]
+fn enter_at_the_size_prompt_makes_notes_of_different_sizes_even() {
+    let mut app = app();
+    for x in [1.0, 2.0, 3.0] {
+        place(&mut app, x, "x");
+    }
+    let shared = notes::note_size(&notes_in(&app)[0]);
+    set_note(&mut app, 1, |note| notes::set_note_size(note, shared * 3.0));
+    type_size(&mut app, "");
+    for note in notes_in(&app) {
+        assert!(notes::same_size(notes::note_size(&note), shared));
+    }
+}
+
+#[test]
+fn a_size_that_changes_nothing_is_not_an_undo_step() {
+    let mut app = app();
+    place(&mut app, 1.0, "x");
+    app.tabs[app.active_tab].dirty = false;
+    let before = undo_count(&app);
+    let said = type_size(&mut app, "");
+    assert!(said.contains("resized: 0"), "{said}");
+    assert_eq!(undo_count(&app), before);
+    assert!(!app.tabs[app.active_tab].dirty);
+}
+
+#[test]
+fn a_size_that_is_not_positive_is_refused() {
+    let mut app = app();
+    let handle = place(&mut app, 1.0, "x");
+    let old = notes::note_size(&note_at(&app, handle));
+    for bad in ["0", "-2", "abc"] {
+        let said = type_size(&mut app, bad);
+        let asked = app.tabs[app.active_tab].active_cmd.is_some();
+        assert!(asked, "{bad} ends the command: {said}");
+        assert_eq!(notes::note_size(&note_at(&app, handle)), old, "{bad}");
+        app.tabs[app.active_tab].active_cmd = None;
+    }
+}
+
+/// The line can also come from a script, without the checks of the prompt.
+#[test]
+fn a_size_line_that_is_not_a_size_does_nothing() {
+    let mut app = app();
+    place(&mut app, 1.0, "x");
+    let before = undo_count(&app);
+    for bad in ["0", "-2", "inf", "x"] {
+        let said = app.command_line.history.len();
+        let _ = app.dispatch_command(&format!("REVIEWNOTE_SIZE {bad}"));
+        let lines = &app.command_line.history[said..];
+        assert!(
+            !lines.iter().any(|line| line.text.contains("resized")),
+            "{bad}"
+        );
+    }
+    app.finish_all_pending_history();
+    assert_eq!(undo_count(&app), before);
+}
+
+#[test]
+fn notes_on_a_locked_layer_keep_their_size() {
+    let mut app = app();
+    let handle = place(&mut app, 1.0, "x");
+    let old = notes::note_size(&note_at(&app, handle));
+    let i = app.active_tab;
+    app.tabs[i]
+        .scene
+        .session
+        .document
+        .layers
+        .get_mut(notes::LAYER_NAME)
+        .unwrap()
+        .flags
+        .locked = true;
+    let before = undo_count(&app);
+    let said = type_size(&mut app, "7.5");
+    assert!(said.contains("locked layer, not resized: 1"), "{said}");
+    assert_eq!(notes::note_size(&note_at(&app, handle)), old);
+    assert_eq!(undo_count(&app), before);
+}
+
+/// A layout is in paper units, so its notes do not share the size of the
+/// notes in model space. Inside a viewport, the notes are in model space.
+#[test]
+fn each_space_has_a_marker_size_of_its_own() {
+    use crate::app::Message;
+    use crate::ui::messages::LayoutMsg;
     let mut app = app();
     let i = app.active_tab;
-    let place = |app: &mut OpenCADStudio, size: f64| {
-        app.tabs[i]
-            .scene
-            .view_state
-            .camera
-            .borrow_mut()
-            .fit_to_bounds_f64(
-                glam::DVec3::new(0.0, 0.0, 0.0),
-                glam::DVec3::new(size, size, 0.0),
-                800.0 / 600.0,
-            );
-        start_note(app, 1.0, 1.0);
-        type_text(app, "x");
-        let _ = app.on_review_note(ReviewNoteMsg::Commit);
-    };
-    place(&mut app, 100.0);
-    place(&mut app, 400.0);
-    let placed = notes_in(&app);
-    assert_eq!(placed.len(), 2);
-    let ratio = placed[1].x_scale() / placed[0].x_scale();
-    assert!((ratio - 4.0).abs() < 1e-3, "scale ratio {ratio}");
+    let in_model = place(&mut app, 1.0, "x");
+    type_size(&mut app, "50");
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    assert_eq!(app.review_note_space_size(i), None);
+    let on_sheet = place(&mut app, 2.0, "x");
+    type_size(&mut app, "5");
+    assert!(notes::same_size(
+        notes::note_size(&note_at(&app, on_sheet)),
+        5.0
+    ));
+    assert!(notes::same_size(
+        notes::note_size(&note_at(&app, in_model)),
+        50.0
+    ));
+    let _ = app.run_command_line("MSPACE");
+    assert!(app.tabs[i].scene.session.active_viewport.is_some());
+    let inside = place(&mut app, 3.0, "x");
+    assert!(notes::same_size(
+        notes::note_size(&note_at(&app, inside)),
+        50.0
+    ));
 }
 
 /// The sample drawing for a check in other programs: its four notes are

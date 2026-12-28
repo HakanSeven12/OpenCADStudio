@@ -1,5 +1,6 @@
 //! How the application handles the style windows' messages: text, multiline, multileader, table and point styles, visual styles, renames, imports and the annotation scale list.
 
+pub(super) use ocs_ui::ui::style::linetype::read_scale as scale_number;
 use super::*;
 use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::messages::StyleRenameMsg;
@@ -1012,10 +1013,3 @@ impl OpenCADStudio {
     }
 }
 
-/// A typed side of a scale (paper or drawing units): a factor, so
-/// arithmetic works (`=1/4`) and a unit name does not.
-pub(super) fn scale_number(text: &str) -> Option<f64> {
-    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
-        .ok()
-        .filter(|value| value.is_finite())
-}

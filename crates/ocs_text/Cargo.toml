@@ -1,0 +1,48 @@
+[package]
+name = "ocs_text"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's fonts and TEXT/MTEXT layout as a library, with no window toolkit and no GPU."
+publish = false
+
+[features]
+# Set by the dev-dependencies on this crate: the counters and the made-up
+# fonts other crates' tests read become part of the build.
+test-hooks = []
+
+[lints]
+workspace = true
+
+[dependencies]
+ocs_files = { path = "../ocs_files" }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "5af79f44dfb8b13151b0af7c3eb80465bb499c2c" }
+cosmic-text = "0.19"
+flate2 = "1"
+fontdb = "0.23"
+glam = { version = "0.34", features = ["bytemuck"] }
+log = "0.4"
+lru = { version = "0.19", default-features = false }
+lyon_tessellation = "1.0.20"
+rustc-hash = "2"
+skrifa = "0.50"
+ttf-parser = "0.25"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+
+[dev-dependencies]
+ocs_files = { path = "../ocs_files", features = ["test-isolation"] }
+rstest = "0.29"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Registry"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+serde_json = "1"
+sys-locale = "0.3"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "=0.3.85", features = ["Window", "Response"] }

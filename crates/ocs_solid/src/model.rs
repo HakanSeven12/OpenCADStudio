@@ -94,6 +94,11 @@ pub fn loft_to_point(section: &[solidcore_ops::sweep::Curve], apex: [f64; 3]) ->
 
 /// `a` and `b` combined; `None` where nothing is left.
 pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error> {
+    combined_near_origin(&[a, b], |near| boolean_in_place(&near[0], &near[1], op))
+        .unwrap_or_else(|| boolean_in_place(a, b, op))
+}
+
+fn boolean_in_place(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error> {
     let (a, _) = open(a)?;
     let (b, _) = open(b)?;
     solidcore_ops::boolean::boolean(a, b, op)?
@@ -101,9 +106,60 @@ pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error>
         .transpose()
 }
 
+/// `bodies` moved near the origin together, combined there by `combine` and the result moved
+/// back. Far from the origin Solidcore makes that move itself and proves every edge's tolerance
+/// again after it, which takes seconds for two plain cylinders read from a file. `None`, for
+/// combining them where they are, where the first is near the origin, one does not move here or
+/// they do not combine there.
+fn combined_near_origin(
+    bodies: &[&Brep],
+    combine: impl FnOnce(&[Brep]) -> Result<Option<Brep>, Error>,
+) -> Option<Result<Option<Brep>, Error>> {
+    let shift = shift_from_origin(bodies.first()?)?;
+    let back = translation(shift.map(|v| -v));
+    let near = bodies.iter().map(|body| rebuilt(body, &back)).collect::<Option<Vec<_>>>()?;
+    match combine(&near).ok()? {
+        Some(body) => crate::geometry::rigidly_moved(&body, &translation(shift)).map(|body| Ok(Some(body))),
+        None => Some(Ok(None)),
+    }
+}
+
+/// `brep` moved by the rigid `matrix`, put together again from what its faces and edges are. The
+/// NURBS form of a sphere, cylinder or circle is rounded for where it lies: moved from survey
+/// coordinates to the origin it is one only to a billionth, and Solidcore traces a spline where
+/// it would cut a circle.
+fn rebuilt(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Option<Brep> {
+    let on_forms = brep.faces.iter().any(|face| face.nurbs.is_some()) || brep.edges.iter().any(|edge| edge.nurbs.is_some());
+    let exact = || {
+        let mut exact = brep.clone();
+        for (edge, was) in exact.edges.iter_mut().zip(&brep.edges) {
+            (edge.curve, edge.interval) = crate::geometry::labelled(brep, was)?;
+            edge.nurbs = None;
+        }
+        crate::geometry::reassembled(&exact, matrix)
+    };
+    on_forms.then(exact).flatten().or_else(|| crate::geometry::rigidly_moved(brep, matrix))
+}
+
+/// Whether `matrix` is a proper rigid move to rounding. One a little off would be made square by
+/// [`crate::geometry::rigidly_moved`], which far from the origin moves a body by that little
+/// times its distance.
+fn rigid_to_rounding(matrix: &[[f64; 4]; 4]) -> bool {
+    let rows = [0, 1, 2].map(|i| [matrix[i][0], matrix[i][1], matrix[i][2]]);
+    (0..3).all(|i| (0..=i).all(|j| (dot(rows[i], rows[j]) - f64::from(u8::from(i == j))).abs() < 1e-14))
+        && dot(cross(rows[0], rows[1]), rows[2]) > 0.0
+}
+
 /// `brep` moved by the affine `matrix`: rows the images of x, y and z, then the translation
 /// (`p' = p·A + t`).
 pub fn transform(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Result<Brep, Error> {
+    // Solidcore proves every edge's tolerance again after a rigid move, which at survey
+    // coordinates takes seconds for a plain cylinder read from a file.
+    if rigid_to_rounding(matrix) {
+        if let Some(moved) = crate::geometry::rigidly_moved(brep, matrix) {
+            return Ok(moved);
+        }
+    }
     let (body, _) = open(brep)?;
     body.transform(matrix)?;
     let moved = record(&body)?;
@@ -133,6 +189,11 @@ pub fn affine(x: [f64; 3], y: [f64; 3], z: [f64; 3], origin: [f64; 3]) -> [[f64;
     ]
 }
 
+/// The affine moving by `shift`.
+fn translation(shift: [f64; 3]) -> [[f64; 4]; 4] {
+    affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], shift)
+}
+
 /// The affine of a column-major 4×4.
 pub fn affine_of_columns(m: [f64; 16]) -> [[f64; 4]; 4] {
     affine([m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]], [m[12], m[13], m[14]])
@@ -155,20 +216,22 @@ pub fn size(brep: &Brep) -> f64 {
     }
 }
 
-/// How far from the origin a body is measured where it is, in drawing units.
-const MEASURED_IN_PLACE: f64 = 1000.0;
+/// How far from the origin a body is measured or combined where it is, in drawing units.
+const WORKED_IN_PLACE: f64 = 1000.0;
+
+/// The whole units from the origin to `brep`; `None` for a body near it.
+fn shift_from_origin(brep: &Brep) -> Option<[f64; 3]> {
+    let shift = brep.vertices.first()?.point.map(f64::round);
+    (shift.iter().all(|v| v.is_finite()) && shift.iter().any(|v| v.abs() >= WORKED_IN_PLACE)).then_some(shift)
+}
 
 /// `brep` moved to the origin by whole units, and the move, for a body far from it: Solidcore
 /// integrates about the origin, so at survey coordinates the accuracy asked for is lost to
 /// cancellation and its integrator works some 70 times longer to reach it. `None` for a body
 /// near the origin, or one that does not move.
 fn near_origin(brep: &Brep) -> Option<(Brep, [f64; 3])> {
-    let shift = brep.vertices.first()?.point.map(f64::round);
-    if !shift.iter().all(|v| v.is_finite()) || shift.iter().all(|v| v.abs() < MEASURED_IN_PLACE) {
-        return None;
-    }
-    let back = affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], shift.map(|v| -v));
-    Some((crate::geometry::rigidly_moved(brep, &back)?, shift))
+    let shift = shift_from_origin(brep)?;
+    Some((crate::geometry::rigidly_moved(brep, &translation(shift.map(|v| -v)))?, shift))
 }
 
 /// How much material `brep` encloses.
@@ -467,7 +530,7 @@ pub fn make_frustum(origin: [f64; 3], base_x_radius: f64, base_y_radius: f64, to
     transform(&circular, &squeeze)
 }
 
-fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
+pub fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
     (0..sides)
         .map(|i| {
             let angle = std::f64::consts::TAU * i as f64 / sides as f64;
@@ -492,6 +555,23 @@ pub fn make_pyramid_frustum(origin: [f64; 3], base_radius: f64, top_radius: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_corner_splits_the_faces_it_leaves() {
+        let body = make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        // A corner pulled out: its three faces become two triangles each.
+        let moved = move_vertices(&body, &[([2.0, 2.0, 2.0], [3.0, 3.0, 3.0])]).expect("moved");
+        assert_eq!(moved.faces.len(), 9);
+        assert!(volume(&moved).unwrap() > 8.0);
+        // An edge moved in the plane of one face keeps that face whole.
+        let lifted = [([2.0, 0.0, 2.0], [2.0, 0.0, 3.0]), ([2.0, 2.0, 2.0], [2.0, 2.0, 3.0])];
+        let moved = move_vertices(&body, &lifted).expect("moved");
+        assert_eq!(moved.faces.len(), 6);
+        assert!((volume(&moved).unwrap() - 10.0).abs() < 1e-9);
+        // Neither a curved body nor a place that is no corner.
+        assert!(move_vertices(&make_cylinder([0.0; 3], 1.0, 1.0).unwrap(), &[]).is_none());
+        assert!(move_vertices(&body, &[([1.0, 1.0, 1.0], [3.0, 3.0, 3.0])]).is_none());
+    }
 
     const FAR: [f64; 3] = [500_000.0, 6_900_000.0, 40.0];
 
@@ -554,6 +634,184 @@ mod tests {
         let mass = mass_properties(&bodies[0].brep).unwrap();
         assert!((mass.volume - 0.275_532_071_3).abs() < 1e-8, "{}", mass.volume);
         assert!(near_origin(&bodies[0].brep).is_some());
+    }
+
+    /// `brep` written to ACIS and read back, as the app holds it: its edges take ACIS's tolerance.
+    fn reread(brep: &Brep) -> Brep {
+        let mut sat = document::entities::acis::SatDocument::new();
+        crate::append(brep, &mut sat).unwrap();
+        let (mut bodies, loss) = crate::lift(&sat);
+        assert!(loss.is_empty(), "{loss:?}");
+        bodies.remove(0).brep
+    }
+
+    fn drilled_box() -> Brep {
+        let hole = make_cylinder([3.0, 4.0, 0.0], 1.0, 20.0).unwrap();
+        boolean(&make_box([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]).unwrap(), &hole, BooleanOp::Subtract).unwrap().unwrap()
+    }
+
+    fn sample_bodies() -> Vec<(&'static str, Brep)> {
+        [
+            ("box", make_box([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]).unwrap()),
+            ("cylinder", make_cylinder([1.0, 2.0, 3.0], 0.5, 5.0).unwrap()),
+            ("cone", make_cone([1.0, 2.0, 3.0], 2.0, 1.0, 4.0).unwrap()),
+            ("sphere", make_sphere([1.0, 2.0, 3.0], 2.0).unwrap()),
+            ("torus", make_torus([1.0, 2.0, 3.0], 5.0, 1.0).unwrap()),
+            ("drilled box", drilled_box()),
+        ]
+        .map(|(name, body)| (name, reread(&body)))
+        .into()
+    }
+
+    /// `brep` moved by Solidcore itself.
+    fn moved_by_solidcore(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Brep {
+        let (body, _) = open(brep).unwrap();
+        body.transform(matrix).unwrap();
+        record(&body).unwrap()
+    }
+
+    /// [`assert_same_shape`], the faces and vertices in the same order too.
+    fn assert_same_body(name: &str, a: &Brep, b: &Brep, shift: [f64; 3]) {
+        assert_same_shape(name, a, b, shift);
+        assert!(face_kinds(a) == face_kinds(b), "{name}: the faces changed order");
+        for (p, q) in a.vertices.iter().zip(&b.vertices) {
+            assert!(apart(p.point, q.point, shift) < 1e-6, "{name}: vertex {:?} against {:?}", p.point, q.point);
+        }
+    }
+
+    fn face_kinds(brep: &Brep) -> Vec<std::mem::Discriminant<r::Surface>> {
+        brep.faces.iter().map(|f| std::mem::discriminant(f.parameters())).collect()
+    }
+
+    /// What the faces and edges are, sorted.
+    fn kinds(brep: &Brep) -> Vec<String> {
+        let name = |shape: String| shape.split([' ', '{']).next().unwrap_or_default().to_string();
+        let faces = brep.faces.iter().map(|f| name(format!("{:?}", f.surface)));
+        let mut kinds: Vec<String> = faces.chain(brep.edges.iter().map(|e| name(format!("{:?}", e.curve)))).collect();
+        kinds.sort();
+        kinds
+    }
+
+    /// How far `q` is from `p` moved by `shift`, along the axis where it is farthest.
+    fn apart(p: [f64; 3], q: [f64; 3], shift: [f64; 3]) -> f64 {
+        (0..3).map(|k| (p[k] + shift[k] - q[k]).abs()).fold(0.0, f64::max)
+    }
+
+    /// The same faces, edges and vertices, material and place, `b` lying `shift` from `a`.
+    fn assert_same_shape(name: &str, a: &Brep, b: &Brep, shift: [f64; 3]) {
+        let counts = |x: &Brep| (x.faces.len(), x.edges.len(), x.vertices.len());
+        assert_eq!(counts(a), counts(b), "{name}");
+        // A circle that comes back as a spline is not the same edge.
+        assert_eq!(kinds(a), kinds(b), "{name}: a face or an edge changed kind");
+        let (va, vb) = (volume(a).unwrap(), volume(b).unwrap());
+        assert!((va - vb).abs() < 1e-6 * va.abs(), "{name}: volume {va} against {vb}");
+        for p in &a.vertices {
+            assert!(b.vertices.iter().any(|q| apart(p.point, q.point, shift) < 1e-6), "{name}: no vertex at {:?}", p.point);
+        }
+        let (ca, cb) = (mass_properties(a).unwrap().centroid, mass_properties(b).unwrap().centroid);
+        assert!(apart(ca, cb, shift) < 1e-6, "{name}: centroid {ca:?} against {cb:?}");
+    }
+
+    fn rigid_moves() -> [(&'static str, [[f64; 4]; 4]); 3] {
+        let (s, c) = 0.7_f64.sin_cos();
+        [
+            ("moved", affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.5, 2.25, 0.5])),
+            ("turned", affine([c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0], [1.5, 2.25, 0.5])),
+            ("tilted", affine([1.0, 0.0, 0.0], [0.0, c, s], [0.0, -s, c], [0.0; 3])),
+        ]
+    }
+
+    #[test]
+    fn a_rigid_move_gives_the_body_solidcore_gives() {
+        for (name, body) in sample_bodies() {
+            for (how, matrix) in rigid_moves() {
+                let moved = transform(&body, &matrix).unwrap();
+                assert_same_body(&format!("{name} {how}"), &moved_by_solidcore(&body, &matrix), &moved, [0.0; 3]);
+                assert_same_body(&format!("{name} {how}, read back"), &moved, &reread(&moved), [0.0; 3]);
+            }
+        }
+    }
+
+    /// A cylinder read from a file took 5 s to move at survey coordinates: Solidcore proves its
+    /// edges' tolerances again after every move.
+    #[test]
+    fn a_body_at_survey_coordinates_moves_at_once() {
+        for (name, body) in sample_bodies() {
+            let away = reread(&moved_far(&body));
+            let matrix = rigid_moves()[0].1;
+            let start = std::time::Instant::now();
+            let moved = transform(&away, &matrix).unwrap();
+            assert!(start.elapsed().as_secs_f64() < 1.0, "{name}: {:?}", start.elapsed());
+            assert_same_body(name, &transform(&body, &matrix).unwrap(), &reread(&moved), FAR);
+        }
+    }
+
+    /// Solidcore moves these itself: only a map rigid to rounding is moved here, for one a little
+    /// off made square would move a body at survey coordinates by its distance times that little.
+    #[test]
+    fn a_map_that_is_not_rigid_is_left_to_solidcore() {
+        let boxed = reread(&moved_far(&make_box([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]).unwrap()));
+        let near = |k: f64| 1.0 + k * 1e-7;
+        for (name, matrix) in [
+            ("mirrored", affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [5.0, 0.0, 0.0])),
+            ("doubled", affine([2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0], [0.0; 3])),
+            ("stretched", affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 3.0], [0.0; 3])),
+            ("all but rigid", affine([near(3.0), 0.0, 0.0], [0.0, near(3.0), 0.0], [0.0, 0.0, near(3.0)], [0.0; 3])),
+        ] {
+            assert_same_body(name, &moved_by_solidcore(&boxed, &matrix), &transform(&boxed, &matrix).unwrap(), [0.0; 3]);
+        }
+    }
+
+    fn operand_pairs() -> Vec<(&'static str, Brep, Brep)> {
+        let cylinder = |at, radius, height| make_cylinder(at, radius, height).unwrap();
+        [
+            ("cylinder and one within it", cylinder([0.0; 3], 0.3, 5.0), cylinder([0.1, 0.0, 1.0], 0.1, 6.0)),
+            ("cylinders partly over each other", cylinder([0.05, 0.25, 0.5], 0.3, 5.0), cylinder([0.1, 0.0, 0.0], 0.1, 5.0)),
+            ("boxes", make_box([0.0; 3], [4.0, 5.0, 6.0]).unwrap(), make_box([1.0, 1.0, 1.0], [2.0, 2.0, 9.0]).unwrap()),
+            ("cone and cylinder", make_cone([0.0; 3], 2.0, 1.0, 4.0).unwrap(), cylinder([0.0, 0.0, 1.0], 0.5, 9.0)),
+            ("sphere and box", make_sphere([0.0; 3], 2.0).unwrap(), make_box([0.0, -3.0, -3.0], [6.0, 6.0, 6.0]).unwrap()),
+            ("drilled box and cylinder", drilled_box(), cylinder([3.0, 5.6, 0.0], 0.4, 20.0)),
+        ]
+        .map(|(name, a, b)| (name, reread(&a), reread(&b)))
+        .into()
+    }
+
+    /// Two plain cylinders took 8 s to cut at survey coordinates, and two partly over each other
+    /// were refused there.
+    #[test]
+    fn bodies_at_survey_coordinates_combine_as_they_do_near_the_origin() {
+        for (name, a, b) in operand_pairs() {
+            let (far_a, far_b) = (reread(&moved_far(&a)), reread(&moved_far(&b)));
+            for op in [BooleanOp::Union, BooleanOp::Subtract, BooleanOp::Intersect] {
+                let name = format!("{name}, {op:?}");
+                let near = boolean(&a, &b, op).unwrap_or_else(|e| panic!("{name} near: {e:?}")).unwrap();
+                let far = boolean(&far_a, &far_b, op).unwrap_or_else(|e| panic!("{name} far: {e:?}")).unwrap();
+                assert_same_shape(&name, &near, &far, FAR);
+                assert_same_shape(&format!("{name}, read back"), &reread(&near), &reread(&far), FAR);
+            }
+            let near = union_all(&[a, b]).unwrap();
+            let far = union_all(&[far_a, far_b]).unwrap_or_else(|e| panic!("{name}, all: {e:?}"));
+            assert_same_shape(&format!("{name}, all"), &near, &far, FAR);
+        }
+    }
+
+    #[test]
+    fn bodies_far_from_each_other_combine_where_they_are() {
+        let boxed = make_box([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]).unwrap();
+        let far = reread(&moved_far(&boxed));
+        let near = reread(&boxed);
+        for (first, second) in [(&near, &far), (&far, &near)] {
+            let both = boolean(first, second, BooleanOp::Union).unwrap().unwrap();
+            assert_eq!((both.faces.len(), both.edges.len()), (12, 24));
+            assert!((volume(&both).unwrap() - 240.0).abs() < 1e-3, "{}", volume(&both).unwrap());
+            let (low, high) = bounds(&both).unwrap();
+            for (at, want) in low.iter().zip([1.0, 2.0, 3.0]).chain(high.iter().zip([500_005.0, 6_900_007.0, 49.0])) {
+                assert!((at - want).abs() < 1e-6, "{low:?} {high:?}");
+            }
+            let left = boolean(first, second, BooleanOp::Subtract).unwrap().unwrap();
+            assert_same_body("nothing cut", first, &left, [0.0; 3]);
+            assert!(boolean(first, second, BooleanOp::Intersect).unwrap().is_none());
+        }
     }
 
     #[test]
@@ -1436,6 +1694,14 @@ pub fn intersect_regions(bodies: &[Brep]) -> Result<PlanarIntersection, Error> {
 
 /// Solids united into one.
 pub fn union_all(bodies: &[Brep]) -> Result<Brep, Error> {
+    let near = combined_near_origin(&bodies.iter().collect::<Vec<_>>(), |near| union_in_place(near).map(Some));
+    match near {
+        Some(Ok(Some(body))) => Ok(body),
+        _ => union_in_place(bodies),
+    }
+}
+
+fn union_in_place(bodies: &[Brep]) -> Result<Brep, Error> {
     let opened = bodies.iter().map(|b| open(b).map(|(body, _)| body)).collect::<Result<Vec<_>, _>>()?;
     record(&solidcore_ops::boolean::union_all(opened)?)
 }
@@ -1563,6 +1829,87 @@ pub fn aabb(brep: &Brep) -> Option<crate::geometry::Aabb> {
     bounds(brep).ok().map(|(min, max)| crate::geometry::Aabb { min, max })
 }
 
+/// `brep`, a body of flat faces and straight edges, with vertices moved to new places: `moves`
+/// names each by where it was. A face its corners no longer lie flat in is split into triangles.
+/// `None` when the body has a curved face or edge, or the result is not a valid body.
+pub fn move_vertices(brep: &Brep, moves: &[([f64; 3], [f64; 3])]) -> Option<Brep> {
+    let near = 1e-6 * size(brep).max(1e-6);
+    let distance = |a: [f64; 3], b: [f64; 3]| crate::geometry::length(crate::geometry::sub(a, b));
+    let mut points: Vec<[f64; 3]> = brep.vertices.iter().map(|vertex| vertex.point).collect();
+    for (from, to) in moves {
+        let index = brep.vertices.iter().position(|vertex| distance(vertex.point, *from) <= near)?;
+        points[index] = *to;
+    }
+    if brep.edges.iter().any(|edge| !matches!(edge.curve, r::Curve::Line { .. })) {
+        return None;
+    }
+    let sides = face_sides(brep);
+    let mut faces: Vec<Vec<Vec<usize>>> = Vec::new();
+    for (index, face) in brep.faces.iter().enumerate() {
+        face_plane(brep, index as u32)?;
+        let mut rings = Vec::with_capacity(face.loops.len());
+        for ring in &face.loops {
+            let r::Loop::Edges { edges } = ring else {
+                return None;
+            };
+            let mut ring: Vec<usize> = edges
+                .iter()
+                .map(|used| Some(brep.edges.get(used.edge as usize)?.vertices[usize::from(!used.forward)] as usize))
+                .collect::<Option<_>>()?;
+            if !sides[index] {
+                ring.reverse();
+            }
+            rings.push(ring);
+        }
+        // The outer ring is the largest.
+        let area = |ring: &Vec<usize>| crate::geometry::length(newell(ring.iter().map(|v| points[*v])));
+        let outer = (0..rings.len()).max_by(|a, b| area(&rings[*a]).total_cmp(&area(&rings[*b])))?;
+        rings.swap(0, outer);
+        let normal = unit(newell(rings[0].iter().map(|v| points[*v])))?;
+        let origin = points[rings[0][0]];
+        let flat = rings
+            .iter()
+            .flatten()
+            .all(|v| dot(crate::geometry::sub(points[*v], origin), normal).abs() <= near);
+        if flat {
+            faces.push(rings);
+            continue;
+        }
+        let axis = unit(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }))?;
+        let up = cross(normal, axis);
+        let onto = |v: &usize| [dot(points[*v], axis), dot(points[*v], up)];
+        let flattened: Vec<Vec<[f64; 2]>> = rings.iter().map(|ring| ring.iter().map(onto).collect()).collect();
+        let (corners, triangles) = ocs_geom::geom2d::triangulate(&flattened[0], &flattened[1..]);
+        let vertex_of = |corner: [f64; 2]| {
+            rings.iter().flatten().copied().find(|v| {
+                let p = onto(v);
+                (p[0] - corner[0]).hypot(p[1] - corner[1]) <= 1e-9 * (1.0 + p[0].abs() + p[1].abs())
+            })
+        };
+        for triangle in triangles {
+            let mut ring: Vec<usize> = triangle.iter().map(|c| vertex_of(corners[*c])).collect::<Option<_>>()?;
+            if dot(newell(ring.iter().map(|v| points[*v])), normal) < 0.0 {
+                ring.reverse();
+            }
+            faces.push(vec![ring]);
+        }
+    }
+    let solid = is_solid(brep);
+    let kind = if solid { solidcore_step::assembly::Kind::Solid } else { solidcore_step::assembly::Kind::Model };
+    let moved = faceted_rings(&points, &faces, kind)?;
+    let sound = check(&moved).is_empty() && (!solid || volume(&moved).is_ok_and(|volume| volume > 0.0));
+    sound.then_some(moved)
+}
+
+/// Newell's normal of a polygon, its length twice the area.
+fn newell(points: impl Iterator<Item = [f64; 3]>) -> [f64; 3] {
+    let points: Vec<[f64; 3]> = points.collect();
+    (0..points.len()).fold([0.0; 3], |n, i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]
+    })
+}
+
 /// A closed polyhedron: `faces` polygons (vertex indices running counter-clockwise seen from
 /// outside) on `vertices`, assembled into a solid.
 pub fn faceted_solid(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> Option<Brep> {
@@ -1575,40 +1922,49 @@ pub fn faceted_sheet(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> Option<Brep
 }
 
 fn faceted(vertices: &[[f64; 3]], faces: &[Vec<usize>], kind: solidcore_step::assembly::Kind) -> Option<Brep> {
+    let faces: Vec<Vec<Vec<usize>>> = faces.iter().map(|face| vec![face.clone()]).collect();
+    faceted_rings(vertices, &faces, kind)
+}
+
+/// Planar `faces`, each its outer ring and then its holes.
+fn faceted_rings(vertices: &[[f64; 3]], faces: &[Vec<Vec<usize>>], kind: solidcore_step::assembly::Kind) -> Option<Brep> {
     use solidcore_step::assembly::{Assembly, Bound};
     static TRACED: crate::geometry::Traced = crate::geometry::Traced;
     let mut assembly = Assembly::new(1e-6, Some(&TRACED));
     let ids: Vec<u32> = vertices.iter().map(|p| assembly.add_vertex(*p).ok()).collect::<Option<_>>()?;
     let mut edges: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
     let mut shell = Vec::with_capacity(faces.len());
-    for (index, face) in faces.iter().enumerate() {
-        if face.len() < 3 {
+    for (index, rings) in faces.iter().enumerate() {
+        let outer = rings.first()?;
+        if rings.iter().any(|ring| ring.len() < 3 || ring.iter().any(|v| *v >= vertices.len())) {
             return None;
         }
-        let points: Vec<[f64; 3]> = face.iter().map(|v| vertices.get(*v).copied()).collect::<Option<_>>()?;
         // Newell's normal, the polygon's outward side.
-        let normal = (0..points.len()).fold([0.0; 3], |n, i| {
-            let (a, b) = (points[i], points[(i + 1) % points.len()]);
-            [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]
-        });
-        let f = crate::geometry::frame(points[0], crate::geometry::sub(points[1], points[0]), normal)?;
-        let mut uses = Vec::with_capacity(face.len());
-        for i in 0..face.len() {
-            let (a, b) = (face[i], face[(i + 1) % face.len()]);
-            let key = (a.min(b), a.max(b));
-            let edge = match edges.get(&key) {
-                Some(edge) => *edge,
-                None => {
-                    let curve = r::Curve::Line { start: vertices[key.0], end: vertices[key.1] };
-                    let (edge, _) = assembly.add_edge(index as u64, curve, [0.0, 1.0], [ids[key.0], ids[key.1]]).ok()?;
-                    edges.insert(key, edge);
-                    edge
-                }
-            };
-            uses.push((edge, a == key.0));
+        let normal = newell(outer.iter().map(|v| vertices[*v]));
+        let origin = vertices[outer[0]];
+        let f = crate::geometry::frame(origin, crate::geometry::sub(vertices[outer[1]], origin), normal)?;
+        let mut bounds = Vec::with_capacity(rings.len());
+        for face in rings {
+            let mut uses = Vec::with_capacity(face.len());
+            for i in 0..face.len() {
+                let (a, b) = (face[i], face[(i + 1) % face.len()]);
+                let key = (a.min(b), a.max(b));
+                let edge = match edges.get(&key) {
+                    Some(edge) => *edge,
+                    None => {
+                        let curve = r::Curve::Line { start: vertices[key.0], end: vertices[key.1] };
+                        let (edge, _) =
+                            assembly.add_edge(index as u64, curve, [0.0, 1.0], [ids[key.0], ids[key.1]]).ok()?;
+                        edges.insert(key, edge);
+                        edge
+                    }
+                };
+                uses.push((edge, a == key.0));
+            }
+            bounds.push(Bound::Edges(uses));
         }
         let surface = r::Surface::Plane { origin: f.origin, u_axis: f.x_axis, v_axis: f.y_axis };
-        let added = assembly.add_face(index as u64, surface, vec![Bound::Edges(uses)], Some(0), true).ok()?;
+        let added = assembly.add_face(index as u64, surface, bounds, Some(0), true).ok()?;
         shell.push((added, true));
     }
     assembly.finish(0, String::new(), vec![shell], kind).ok().map(|solid| solid.brep)

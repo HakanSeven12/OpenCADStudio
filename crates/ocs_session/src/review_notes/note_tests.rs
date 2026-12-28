@@ -259,3 +259,68 @@ fn a_reply_to_an_empty_note_has_no_leading_break() {
     append_note_entry(&mut note, "A", "2026-12-17", "x");
     assert_eq!(attribute(&note, TAG_COMMENT).value, "A, 2026-12-17:\\Px");
 }
+
+#[test]
+fn set_note_size_scales_the_note_and_its_attributes_in_place() {
+    let (doc, handle) = with_note("A, 2026-12-17:\nx");
+    let before = note_of(&doc, handle).clone();
+    let mut note = before.clone();
+    set_note_size(&mut note, 6.0);
+    assert!(same_size(note_size(&note), 6.0));
+    assert!((note.insert_point - before.insert_point).length() < 1e-9);
+    for (new, old) in note.attributes.iter().zip(&before.attributes) {
+        assert!((new.height / old.height - 3.0).abs() < 1e-9);
+    }
+    assert_eq!(note_comment(&note), note_comment(&before));
+}
+
+#[test]
+fn a_mirrored_note_keeps_its_mirror_when_resized() {
+    let mut doc = Document::new();
+    ensure_note_block(&mut doc);
+    let mut note = new_note(&doc, Vector3::new(5.0, 5.0, 0.0), 2.0, "x");
+    note.set_x_scale(-2.0);
+    set_note_size(&mut note, 6.0);
+    assert!((note.x_scale() + 6.0).abs() < 1e-9);
+    assert!((note.y_scale() - 6.0).abs() < 1e-9);
+}
+
+#[test]
+fn space_note_size_is_the_most_common_size_then_the_newest() {
+    let (mut doc, first) = with_note("x");
+    let space = note_of(&doc, first).common.owner_handle;
+    assert_eq!(space_note_size(&doc, space), Some(2.0));
+    let mut add = |size: f64| {
+        let note = new_note(&doc, Vector3::new(0.0, 0.0, 0.0), size, "x");
+        doc.add_entity(EntityType::Insert(note)).unwrap();
+        space_note_size(&doc, space)
+    };
+    assert_eq!(add(3.0), Some(3.0), "as many: the newest");
+    assert_eq!(add(2.0), Some(2.0), "the most notes");
+    assert_eq!(add(5.0), Some(2.0), "the most notes, not the newest");
+    assert_eq!(space_note_size(&doc, document::Handle::NULL), None);
+}
+
+#[test]
+fn a_size_that_no_marker_can_have_changes_nothing() {
+    let (mut doc, handle) = with_note("x");
+    let before = note_of(&doc, handle).clone();
+    for bad in [0.0, -1.0] {
+        let mut note = before.clone();
+        set_note_size(&mut note, bad);
+        assert_eq!(note, before, "{bad}");
+    }
+    // A damaged file can hold one. The next note does not take it.
+    if let Some(EntityType::Insert(note)) = doc.get_entity_mut(handle) {
+        note.set_x_scale(f64::INFINITY);
+        assert!(note.x_scale().is_infinite());
+    }
+    assert_eq!(space_note_size(&doc, before.common.owner_handle), None);
+}
+
+#[test]
+fn same_size_allows_only_a_rounding_error_at_any_scale() {
+    assert!(same_size(1e6, 1e6 + 1e-4));
+    assert!(!same_size(1e6, 1e6 + 1.0));
+    assert!(!same_size(1e-6, 2e-6));
+}

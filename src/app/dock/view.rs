@@ -787,6 +787,22 @@ impl OpenCADStudio {
             crate::ui::dock::PanelId::SurfaceExplorer => {
                 crate::ui::window::surface_explorer::view(&self.palettes.surface_explorer, tab.id, width, chrome)
             }
+            crate::ui::dock::PanelId::CloudAlign => {
+                let clouds = crate::ui::window::cloud_align::listed(&tab.scene.session.document);
+                crate::ui::window::cloud_align::view(&self.palettes.cloud_align, tab.id, &clouds, width, chrome)
+            }
+            crate::ui::dock::PanelId::CloudAdjust => {
+                let clouds = crate::ui::window::cloud_adjust::listed(&tab.scene.session.document);
+                crate::ui::window::cloud_adjust::view(&self.palettes.cloud_adjust, tab.id, &clouds, width, chrome)
+            }
+            crate::ui::dock::PanelId::CloudCompare => {
+                let seen = self.cloud_compare_seen(self.active_tab);
+                crate::ui::window::cloud_compare::view(&self.palettes.cloud_compare, tab.id, &seen, width, chrome)
+            }
+            crate::ui::dock::PanelId::CloudWeed => {
+                let seen = self.cloud_weed_seen(self.active_tab);
+                crate::ui::window::cloud_weed::view(&self.palettes.cloud_weed, tab.id, &seen, width, chrome)
+            }
             crate::ui::dock::PanelId::QuickProfile => {
                 crate::ui::window::quick_profile::view(&self.palettes.quick_profile, tab.id, width, chrome)
             }
@@ -800,6 +816,7 @@ impl OpenCADStudio {
                 &self.palettes.pc_manager,
                 &tab.scene.session.document,
                 &tab.scene.selected_handles_in_order(),
+                crate::ui::window::pc_manager::Views::of(&self.palettes.pc_manager, tab.id, &tab.scene),
                 width,
                 chrome,
             ),

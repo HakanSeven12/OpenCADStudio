@@ -82,6 +82,7 @@ impl OpenCADStudio {
             value,
             mode,
             result,
+            parts: remembered.as_ref().map_or_else(Default::default, |settings| settings.parts),
             target: Default::default(),
             set_name: String::new(),
             error: None,

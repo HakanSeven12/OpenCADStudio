@@ -1,3 +1,5 @@
+use ocs_ui::ui::window::import_dialogs::file_name as file_name_of;
+use ocs_survey::conform::csv_field as csv_escape;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -111,13 +113,6 @@ fn take_last_collision() -> std::sync::MutexGuard<'static, Option<String>> {
     last_collision()
         .lock()
         .unwrap_or_else(|error| error.into_inner())
-}
-
-fn file_name_of(path: &str) -> String {
-    std::path::Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
 }
 
 /// Bytes registered for this reference — exact key first, then any entry that
@@ -1380,14 +1375,6 @@ fn extraction_preview(
         }
     }));
     Ok(output)
-}
-
-fn csv_escape(value: &str) -> String {
-    if value.contains([',', '"', '\r', '\n']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
 }
 
 pub(in crate::app) fn rows_to_csv(rows: &[Vec<String>]) -> String {

@@ -129,10 +129,7 @@ impl Reader<'_> {
             .iter()
             .position(|c| *c == 0)
             .map_or(end, |k| at + k);
-        (
-            String::from_utf8_lossy(&self.b[at.min(stop)..stop]).into_owned(),
-            (stop + 1).min(end),
-        )
+        (name_text(&self.b[at.min(stop)..stop]), (stop + 1).min(end))
     }
     /// The chunks between `from` and `to`: id, body start, body end.
     fn chunks(&self, from: usize, to: usize) -> Vec<(u16, usize, usize)> {
@@ -186,6 +183,18 @@ impl Reader<'_> {
             }
         }
         None
+    }
+}
+
+/// A name of the file as text: UTF-8 where it is, otherwise Windows-1252, as
+/// programs older than UTF-8 write it.
+fn name_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned(),
     }
 }
 
@@ -355,7 +364,7 @@ pub enum LayerMode {
 /// What a mesh with several materials becomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MultiMaterial {
-    /// One mesh per material.
+    /// One mesh per material, and one of the faces without any.
     Split,
     /// One mesh with the first material the file defines.
     First,
@@ -542,14 +551,23 @@ pub fn convert(scene: &TdsScene, options: &TdsOptions) -> TdsImport {
                                         .extend_from_slice(faces);
                                 }
                             }
-                            materials
+                            let mut pieces: Vec<_> = materials
                                 .iter()
                                 .map(|m| {
                                     let faces =
                                         by_material.get(m.as_str()).cloned().unwrap_or_default();
                                     (Some(m.clone()), faces)
                                 })
-                                .collect()
+                                .collect();
+                            // The faces no material covers are one more mesh.
+                            let covered: HashSet<usize> =
+                                by_material.into_values().flatten().collect();
+                            let bare: Vec<usize> =
+                                all.into_iter().filter(|f| !covered.contains(f)).collect();
+                            if !bare.is_empty() {
+                                pieces.push((None, bare));
+                            }
+                            pieces
                         }
                         MultiMaterial::First => vec![(materials.first().cloned(), all)],
                         MultiMaterial::Material(m) => vec![(m, all)],
@@ -778,6 +796,22 @@ mod tests {
         assert_eq!(camera.lens, 35.0);
     }
 
+    /// Accented names in the old ANSI code page: they were read as `T?r` with
+    /// a replacement character, so two of them could become one name.
+    #[test]
+    fn names_that_are_not_utf_8_keep_their_letters() {
+        let material = |name: &[u8]| chunk(0xAFFF, &chunk(0xA000, &[name, b"\0"].concat()));
+        let editor = [
+            material(b"T\xFCr"),
+            material(b"T\xF6r"),
+            material("Kapı".as_bytes()),
+        ]
+        .concat();
+        let scene = read(&chunk(0x4D4D, &chunk(0x3D3D, &editor))).expect("a 3D Studio file");
+        let names: Vec<&str> = scene.materials.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["Tür", "Tör", "Kapı"]);
+    }
+
     #[test]
     fn a_texture_map_is_read_and_a_missing_one_reported() {
         let scene = read(TEXTURED).expect("a 3D Studio file");
@@ -868,6 +902,31 @@ mod tests {
             let import = convert(&scene, &one);
             assert_eq!(parts(&import), [(material.map(String::from), 12, 14)]);
         }
+    }
+
+    /// A mesh may leave some of its faces without a material; splitting it
+    /// by material must not lose them.
+    #[test]
+    fn splitting_by_material_keeps_the_faces_without_one() {
+        let mut scene = read(TWO_MATERIALS).expect("a 3D Studio file");
+        let Some((_, TdsObject::Mesh(mesh))) = scene.objects.iter_mut().find(|o| o.0 == "Crate")
+        else {
+            panic!("a mesh");
+        };
+        // Three of the green faces lose their material.
+        let green = mesh
+            .groups
+            .iter_mut()
+            .find(|g| g.0 == "Green")
+            .expect("green faces");
+        green.1.truncate(5);
+        let split = convert(&scene, &options(&["Crate"]));
+        let parts: Vec<(Option<&str>, usize)> = split
+            .parts
+            .iter()
+            .map(|p| (p.material.as_deref(), p.mesh.faces.len()))
+            .collect();
+        assert_eq!(parts, [(Some("Green"), 5), (Some("Blue"), 4), (None, 3)]);
     }
 
     #[test]

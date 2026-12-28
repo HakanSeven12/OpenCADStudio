@@ -3,6 +3,8 @@
 //! fresh profile ships with. The application reads and writes them; nothing
 //! here knows the application itself.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod background_save;
 pub mod config;
 pub mod mtext_editor;
 pub mod settings;

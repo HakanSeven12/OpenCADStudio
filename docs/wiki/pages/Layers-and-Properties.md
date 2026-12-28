@@ -23,7 +23,7 @@ Every object has a set of properties: its layer, colour, linetype, lineweight, t
 | New VP Freeze | Freezes the layer in every new layout viewport. |
 | Description | A note for the layer. |
 
-On a layout, extra columns let you freeze a layer or override its colour, linetype, lineweight and transparency **in the current viewport only** (VP Freeze and the VP overrides).
+On a layout, extra columns let you freeze a layer or override its colour, linetype, lineweight and transparency **in the current viewport only** (VP Freeze and the VP overrides). In a viewport that follows a [view template](VIEWTEMPLATE-Command), a dot marks each setting that differs from the template.
 
 Layer `0` always exists and cannot be deleted or renamed. Objects inside blocks that are drawn on layer 0 take the layer of the block reference.
 
@@ -41,6 +41,8 @@ The tree on the left of the Layer Manager narrows the list:
 ### Layer states
 
 <img src="images/icons/layers/laystate.svg" width="20" alt=""> `LAYERSTATE` saves the on, freeze, lock, plot, colour and other settings of every layer under a name, so you can switch between, say, a "Furniture plan" and an "Electrical plan" of the same drawing. Layer states are saved in the drawing and can be exported to and imported from other drawings.
+
+A layer state is applied once. To make layout viewports *follow* a set of layer settings, also for layers you add later, make a view template from the state with [`VIEWTEMPLATE`](VIEWTEMPLATE-Command).
 
 ### Importing layers
 

@@ -31,6 +31,7 @@ You can also type `PURGE` with a type and an optional name list, for example `PU
 
 ## Notes
 - Only items that are not used anywhere in the drawing are offered. The current layer and styles, the Standard styles, the Global, ByLayer and ByBlock materials and items that belong to an external reference always stay.
+- A linetype that a layer has in one viewport only is in use, and stays.
 - A dimension style with overrides (`NAME$0`) goes after its overrides.
 - Zero-length geometry means lines, arcs, circles and lightweight polylines of no length; empty text means text and multiline text with nothing but spaces. Only objects in model space and on sheets are offered, and objects on locked layers stay.
 - Removing a block can free the layers, linetypes, styles and nested blocks it used. One purge repeats until nothing more can be removed.

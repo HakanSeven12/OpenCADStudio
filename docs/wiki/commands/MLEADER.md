@@ -7,7 +7,7 @@ ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel
 ## Usage
 1. Specify the leader arrowhead location, or type an option.
 2. Specify the next point. Leader points are added until the maximum number of points is reached, or you press Enter.
-3. With text content, type the text in the text editor that opens at the landing.
+3. With text content, type the text in the text editor that opens at the landing. On one line or in a script, the text can follow the points: `MLEADER 0,0 10,10 a note` (see [`SCRIPT`](SCRIPT-Command)).
 
 The command remembers which creation order you used last (arrowhead first, landing first or content first) and starts with it next time.
 

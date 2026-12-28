@@ -29,6 +29,7 @@ ribbon: Annotate tab › Text panel; Home tab › Annotation panel (slide-out)
 The style then becomes the current text style.
 
 ## Notes
+- The text style lists on the ribbon and the Quick Access Toolbar set the current style. With texts selected, they show and set the style of those texts.
 - Styles that come from an attached reference are read only.
 - Before you apply, the manager shows how many properties and styles will change, and blocks Apply while a field has a bad value.
 - In scripts, `STYLE` can also be followed by words: `STYLE LIST` (or `?`) lists the styles; `STYLE NEW <name>` creates one; `STYLE FONT <style> <font file>`, `STYLE WIDTH <style> <factor>` and `STYLE OBLIQUE <style> <degrees>` change one setting. The factor takes arithmetic (`=3/2`); the angle takes any angle unit (`50g`); see [Typing numbers](Precision-Drawing#typing-numbers).

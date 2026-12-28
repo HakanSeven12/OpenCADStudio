@@ -28,6 +28,9 @@ pub(super) const TABLE_GRIP_ID: usize = usize::MAX - 1;
 /// The Lookup parameter's grip on a reference: it opens the list of the
 /// parameter's values.
 pub(super) const LOOKUP_GRIP_ID: usize = usize::MAX - 2;
+// A click on a grip with one of these ids opens a block's list. The centre
+// grip of a group shared one, and a click on it did nothing (#5992).
+const _: () = assert!(crate::scene::GROUP_GRIP_ID < LOOKUP_GRIP_ID);
 
 /// The visibility and lookup grips open a list, so their triangle points down
 /// as a list arrow does; it does not turn with the block.

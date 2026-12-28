@@ -212,6 +212,10 @@ impl OpenCADStudio {
         if drawn.overlapping > 0 {
             said.push(crate::tf!("{} label(s) overlap another: use a smaller text height or a wider spacing.", drawn.overlapping).into_owned());
         }
+        // No label stands on a part of the alignment that is not drawn.
+        if let Ok(Some(line)) = road_line(&self.tabs[i].scene.session.document, &request) {
+            said.extend(line.notes(&|s| format!("{s:.3}")));
+        }
         if let Err(e) = coloured {
             said.push(crate::tf!("The surface could not be coloured: {}.", e).into_owned());
         }

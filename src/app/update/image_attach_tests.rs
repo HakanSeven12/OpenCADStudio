@@ -1,4 +1,5 @@
 use crate::app::{Message, OpenCADStudio};
+use ocs_model::media::image_source::DecodedImage;
 use crate::ui::messages::{AttachFileMsg, TabMsg};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -126,7 +127,7 @@ fn image_attach_and_drop_run_on_worker_thread_not_ui_thread() {
     static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
     static WORKER_THREAD: OnceLock<Mutex<Option<std::thread::ThreadId>>> = OnceLock::new();
 
-    fn test_reader(path: std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String> {
+    fn test_reader(path: std::path::PathBuf) -> Result<(std::path::PathBuf, DecodedImage), String> {
         let cur = std::thread::current().id();
         if UI_THREAD.get().copied() == Some(cur) {
             RAN_SYNC.store(true, Ordering::SeqCst);
@@ -135,7 +136,14 @@ fn image_attach_and_drop_run_on_worker_thread_not_ui_thread() {
             .get_or_init(|| Mutex::new(None))
             .lock()
             .unwrap() = Some(cur);
-        Ok((path, 64, 32))
+        let picture = DecodedImage {
+            pixels: Default::default(),
+            width: 64,
+            height: 32,
+            source_width: 64,
+            source_height: 32,
+        };
+        Ok((path, picture))
     }
 
     let _ = UI_THREAD.set(std::thread::current().id());
@@ -190,9 +198,30 @@ fn multiline_script_pauses_during_imageattach_and_places_image() {
     let _ = std::fs::remove_file(png);
 }
 
+/// The image placed draws the pixels the worker unpacked: a file too large for
+/// the cache is not unpacked a second time while the window waits.
+#[test]
+fn the_placed_image_keeps_the_pixels_the_worker_unpacked() {
+    let png = write_png("held", 4, 2);
+    let mut app = new_drawing_app();
+    let task = app.read_image_for_attach(png.clone());
+    app.drive_headless_task(task).unwrap();
+    // A picture over the budget of the cache is not in it.
+    ocs_model::media::image_source::image_cache()
+        .lock()
+        .unwrap()
+        .pop(&png.to_string_lossy().into_owned());
+    std::fs::remove_file(&png).unwrap();
+
+    let script = app.run_script("inline.scr", "0,0\n5,0\n");
+    app.drive_headless_task(script).unwrap();
+    let images = &app.tabs[0].scene.models.images;
+    assert_eq!(images.len(), 1, "placed without reading the file again");
+}
+
 #[test]
 fn image_attach_worker_panic_is_reported_and_clears_script_busy() {
-    fn panicking_reader(_: std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String> {
+    fn panicking_reader(_: std::path::PathBuf) -> Result<(std::path::PathBuf, DecodedImage), String> {
         panic!("a decoder bug");
     }
 

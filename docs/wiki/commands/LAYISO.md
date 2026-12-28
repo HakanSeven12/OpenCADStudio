@@ -15,7 +15,8 @@ ribbon: Home tab › Layers panel
 | **Settings** (`SE`) | Asks how other layers are treated: **Off** turns them off; **Lock and Fade** locks them, so they stay visible but faded and cannot be edited. Then you select the objects. |
 
 ## Notes
-- The current layer and layer `0` are never turned off or locked by this command.
+- In the [Layer Manager](LAYERS-Command), select the layer rows, right-click one of them and choose **Isolate Layer**. This also works for layers with no objects.
+- If the current layer is outside the selection, one of the isolated layers becomes current. `LAYUNISO` restores the previous current layer.
 - The setting stays for the drawing until you change it. The default is **Off**.
 - To return the layers to how they were, use [`LAYUNISO`](LAYUNISO-Command).
 - The change can be undone.

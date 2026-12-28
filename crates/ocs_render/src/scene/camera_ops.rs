@@ -1,10 +1,12 @@
 // Camera / view operations on `Scene`: zoom, fit-all, named-view restore,
 // camera<->document sync, and per-tile grid/snap. (The actual screen-space
 // hit-testing lives in `scene::pick::hit_test`.)
+use super::hidden_clouds::HiddenClouds;
 use super::point_table::PointTable;
+use super::view_history::{Pane, View, ViewportView};
 use super::*;
 
-fn rendered_wire_bounds(
+pub(super) fn rendered_wire_bounds(
     wires: &[WireModel],
     fallback_z: f64,
 ) -> Option<(glam::DVec3, glam::DVec3)> {
@@ -87,11 +89,14 @@ impl WireExtents {
     }
 
     /// Bounds of everything measured, and the infinite lines' base points.
-    fn total(&self) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
+    /// The `concealed` point clouds are left out.
+    fn total(&self, concealed: &HiddenClouds) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
         let mut bounds = self.loose;
         fold_sane_bounds(&mut bounds, self.points.1);
-        for &pair in self.per_handle.values() {
-            fold_sane_bounds(&mut bounds, Some(pair));
+        for (handle, &pair) in &self.per_handle {
+            if !concealed.contains(handle) {
+                fold_sane_bounds(&mut bounds, Some(pair));
+            }
         }
         (bounds, self.infinite.values().flatten().copied().collect())
     }
@@ -241,7 +246,7 @@ fn rendered_wire_bounds_memo(
 /// rather than geometry: DXF writes ±1e20 as its "no extents" sentinel,
 /// past 1e16 an f32 has no resolution left to place a point with, and a
 /// NaN or infinite corner frames nothing.
-fn fold_sane_bounds(
+pub(super) fn fold_sane_bounds(
     bounds: &mut Option<(glam::DVec3, glam::DVec3)>,
     pair: Option<(glam::DVec3, glam::DVec3)>,
 ) {
@@ -326,7 +331,7 @@ fn is_active_vport_name(name: &str) -> bool {
 /// itself as the centre; that centre (equal to a non-zero target) is taken
 /// as the target, not as an offset from it.
 pub fn named_view_center(view: &document::tables::View) -> glam::DVec3 {
-    use glam::{DQuat, DVec3};
+    use glam::DVec3;
     let target = DVec3::new(view.target.x, view.target.y, view.target.z);
     let (cx, cy) = (view.center.x, view.center.y);
     let tol = 1e-9 * target.length().max(1.0);
@@ -336,14 +341,7 @@ pub fn named_view_center(view: &document::tables::View) -> glam::DVec3 {
     if legacy {
         return target;
     }
-    if view.twist_angle.abs() > 1e-12 {
-        return target
-            + Scene::view_rotation64(view.direction, view.twist_angle) * DVec3::new(cx, cy, 0.0);
-    }
-    let eye = DVec3::new(view.direction.x, view.direction.y, view.direction.z)
-        .try_normalize()
-        .unwrap_or(DVec3::Z);
-    target + DQuat::from_rotation_arc(DVec3::Z, eye) * DVec3::new(cx, cy, 0.0)
+    target + Scene::view_rotation64(view.direction, view.twist_angle) * DVec3::new(cx, cy, 0.0)
 }
 
 impl Scene {
@@ -402,6 +400,21 @@ impl Scene {
         }
     }
 
+    /// The camera a named view plots through, whatever the screen shows.
+    pub fn camera_of_named_view(&self, view: &document::tables::View) -> view::camera::Camera {
+        let center = named_view_center(view);
+        let saved = self.camera_from_view_mode(
+            view.direction,
+            document::types::Vector3::new(center.x, center.y, center.z),
+            document::types::Vector2::ZERO,
+            view.height,
+            view.twist_angle,
+            view.perspective,
+            view.lens_length,
+        );
+        saved.unwrap_or_else(|| self.view_state.camera.borrow().clone())
+    }
+
     fn restore_named_view_camera(&mut self, view: &document::tables::View) {
         named_view_camera(view, &mut self.view_state.camera.borrow_mut());
         self.epochs.camera_generation += 1;
@@ -448,46 +461,15 @@ impl Scene {
 
 /// Points a camera along a named view: direction, target and height.
 fn named_view_camera(view: &document::tables::View, cam: &mut view::camera::Camera) {
-    use glam::Vec3;
-    {
-        // The stored direction points from the target toward the eye.
-        let eye_dir = Vec3::new(
-            view.direction.x as f32,
-            view.direction.y as f32,
-            view.direction.z as f32,
-        );
-        let eye_dir = if eye_dir.length_squared() > 1e-10 {
-            eye_dir.normalize()
-        } else {
-            Vec3::Z
-        };
-        // Build rotation: canonical eye is +Z, rotate to eye_dir.
-        cam.rotation = glam::Quat::from_rotation_arc(Vec3::Z, eye_dir);
-        cam.target = named_view_center(view);
-        // Sync yaw/pitch from new rotation (for ViewCube).
-        let pitch = eye_dir.z.clamp(-1.0, 1.0).asin();
-        let yaw = eye_dir.x.atan2(eye_dir.y);
-        cam.yaw = yaw;
-        cam.pitch = pitch;
-        // A twisted view turns about its axis as the shared view decoder
-        // turns it (`camera_from_view_mode`).
-        if view.twist_angle.abs() > 1e-12 {
-            let yaw = if eye_dir.x.abs() < 1e-6 && eye_dir.y.abs() < 1e-6 {
-                0.0
-            } else {
-                eye_dir.x.atan2(-eye_dir.y)
-            };
-            cam.rotation =
-                view::camera::yaw_pitch_to_quat(yaw, pitch, -view.twist_angle as f32);
-            cam.yaw = yaw;
-        }
-        // Derive distance from view height and fov.
-        let h = view.height as f32;
-        cam.distance = if h > 0.0 {
-            h / (2.0 * (cam.fov_y * 0.5).tan())
-        } else {
-            cam.distance
-        };
+    // It turns about its axis as the shared view decoder turns it
+    // (`camera_from_view_mode`): level across the screen, then by its twist.
+    cam.rotation = Scene::view_rotation64(view.direction, view.twist_angle).as_quat();
+    cam.sync_yaw_pitch();
+    cam.target = named_view_center(view);
+    // Derive distance from view height and fov.
+    let h = view.height as f32;
+    if h > 0.0 {
+        cam.distance = h / (2.0 * (cam.fov_y * 0.5).tan());
     }
 }
 
@@ -612,29 +594,42 @@ impl Scene {
             y: cam.target.y,
             z: cam.target.z,
         };
-        view.direction = Vector3 {
-            x: eye_dir.x as f64,
-            y: eye_dir.y as f64,
-            z: eye_dir.z as f64,
-        };
+        view.direction = stored_view_direction(eye_dir);
         view.height = height as f64;
         view.width = width as f64;
         view.lens_length = 50.0;
         view.front_clip = 0.0;
         view.back_clip = 0.0;
-        // A plan view keeps how far it is turned (a plan view of a rotated
-        // UCS): its rotation is then one about Z alone. The camera holds the
-        // turn in single precision, so a turn below that reads as none.
+        // How far it is turned about its axis from a level one (a plan view of
+        // a rotated UCS). The camera holds the turn in single precision, so a
+        // turn below that reads as none.
+        let level = Self::view_rotation64(view.direction, 0.0);
+        let turn = level.conjugate() * cam.rotation.as_dquat();
         let tau = std::f64::consts::TAU;
-        let twist = (-2.0 * f64::from(cam.rotation.z).atan2(f64::from(cam.rotation.w)))
-            .rem_euclid(tau);
-        view.twist_angle = if eye_dir.z > 1.0 - 1e-6 && twist.min(tau - twist) > 1e-6 {
-            twist
-        } else {
-            0.0
-        };
+        let twist = (-2.0 * turn.z.atan2(turn.w)).rem_euclid(tau);
+        view.twist_angle = if twist.min(tau - twist) > 1e-6 { twist } else { 0.0 };
         // OCS saves an orthographic model view, not a perspective camera.
         view.perspective = false;
+        view
+    }
+
+    /// A plan view of the window between two corners, turned as the plan on the
+    /// screen is.
+    pub fn window_as_named_view(
+        &self,
+        name: &str,
+        a: (f64, f64),
+        b: (f64, f64),
+    ) -> document::tables::View {
+        use document::types::Vector3;
+        let mut view = self.current_as_named_view(name);
+        if view.direction.z < 1.0 - 1e-6 {
+            view.twist_angle = 0.0;
+        }
+        view.target = Vector3::new((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0, 0.0);
+        view.direction = Vector3::new(0.0, 0.0, 1.0);
+        view.width = (b.0 - a.0).abs();
+        view.height = (b.1 - a.1).abs();
         view
     }
 
@@ -652,103 +647,88 @@ impl Scene {
         self.epochs.camera_generation += 1;
     }
 
-    /// Save the active view immediately before a navigation operation. The
-    /// paper-space camera and an entered floating viewport use different state,
-    /// so the snapshot records whichever one currently owns navigation.
-    pub fn remember_current_view(&mut self) {
-        let layout = self.session.current_layout.clone();
-        if let Some(handle) = self.session.active_viewport {
-            if let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) {
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: viewport.clone(),
-                });
-                return;
+    /// The view that navigation moves now, and where it is. In a locked
+    /// viewport that is the sheet.
+    fn navigated_view(&self) -> (Pane, View) {
+        if !self.session.navigation_locked() {
+            if let Some(handle) = self.session.active_viewport {
+                if let Some(EntityType::Viewport(viewport)) =
+                    self.session.document.get_entity(handle)
+                {
+                    return (
+                        Pane::Viewport(handle),
+                        View::Viewport(ViewportView::of(viewport)),
+                    );
+                }
             }
         }
-        self.view_state.previous_view = Some(ViewSnapshot::Main {
-            layout,
-            tile: self.view_state.active_model_tile.get(),
-            camera: self.view_state.camera.borrow().clone(),
-        });
+        let tile = if self.session.current_layout == "Model" {
+            self.view_state.active_model_tile.get()
+        } else {
+            0
+        };
+        (
+            Pane::Tile(tile),
+            View::Camera(self.view_state.camera.borrow().clone()),
+        )
     }
 
-    /// Swap the active view with the most recently remembered one. Keeping the
-    /// displaced current view makes repeated ZOOM Previous calls toggle cleanly
-    /// between the last two views.
+    /// Save the active view immediately before a navigation operation, for
+    /// ZOOM Previous.
+    pub fn remember_current_view(&mut self) {
+        self.remember_view(None);
+    }
+
+    /// The same before one step of the wheel, a scroll or a pinch. Steps in
+    /// quick succession are one move for ZOOM Previous.
+    pub fn remember_view_before_step(&mut self, now: iced::time::Instant) {
+        self.remember_view(Some(now));
+    }
+
+    fn remember_view(&mut self, step: Option<iced::time::Instant>) {
+        let (pane, view) = self.navigated_view();
+        self.view_state
+            .history
+            .remember(&self.session.current_layout, pane, view, step);
+    }
+
+    /// Step back to the view before this one (ZOOM Previous).
     pub fn restore_previous_view(&mut self) -> bool {
-        let Some(snapshot) = self.view_state.previous_view.take() else {
-            return false;
-        };
-        match snapshot {
-            ViewSnapshot::Main {
-                layout,
-                tile,
-                camera,
-            } if self.session.active_viewport.is_none()
-                && self.session.current_layout == layout
-                && (layout != "Model" || self.view_state.active_model_tile.get() == tile) =>
-            {
-                let current = ViewSnapshot::Main {
-                    layout,
-                    tile,
-                    camera: self.view_state.camera.borrow().clone(),
-                };
-                *self.view_state.camera.borrow_mut() = camera;
-                self.view_state.previous_view = Some(current);
-                self.epochs.camera_generation += 1;
-                true
+        let (pane, view) = self.navigated_view();
+        let previous = self
+            .view_state
+            .history
+            .previous(&self.session.current_layout, pane, view);
+        self.show_view(pane, previous)
+    }
+
+    /// Step forward again after a step back (ZOOM Next).
+    pub fn restore_next_view(&mut self) -> bool {
+        let (pane, view) = self.navigated_view();
+        let next = self
+            .view_state
+            .history
+            .next(&self.session.current_layout, pane, view);
+        self.show_view(pane, next)
+    }
+
+    fn show_view(&mut self, pane: Pane, view: Option<View>) -> bool {
+        match (pane, view) {
+            (Pane::Tile(_), Some(View::Camera(view))) => {
+                self.view_state.camera.borrow_mut().restore_view(&view);
             }
-            ViewSnapshot::Floating {
-                layout,
-                handle,
-                viewport,
-            } if self.session.current_layout == layout && self.session.active_viewport == Some(handle) => {
-                let Some(EntityType::Viewport(current)) = self.session.document.get_entity(handle) else {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                };
-                if current.status.locked {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                }
-                let current = current.clone();
-                if let Some(EntityType::Viewport(destination)) =
+            (Pane::Viewport(handle), Some(View::Viewport(view))) => {
+                let Some(EntityType::Viewport(viewport)) =
                     self.session.document.get_entity_mut(handle)
-                {
-                    destination.view_center = viewport.view_center;
-                    destination.view_direction = viewport.view_direction;
-                    destination.view_target = viewport.view_target;
-                    destination.lens_length = viewport.lens_length;
-                    destination.front_clip_z = viewport.front_clip_z;
-                    destination.back_clip_z = viewport.back_clip_z;
-                    destination.view_height = viewport.view_height;
-                    destination.twist_angle = viewport.twist_angle;
-                    destination.custom_scale = viewport.custom_scale;
-                    destination.status.perspective = viewport.status.perspective;
-                }
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: current,
-                });
-                self.epochs.camera_generation += 1;
-                true
+                else {
+                    return false;
+                };
+                view.show_in(viewport);
             }
-            snapshot => {
-                self.view_state.previous_view = Some(snapshot);
-                false
-            }
+            _ => return false,
         }
+        self.epochs.camera_generation += 1;
+        true
     }
 
     /// Refresh model bounds without moving the live camera. Reusing `fit_all`
@@ -1178,6 +1158,7 @@ impl Scene {
             let mode = vp.render_mode;
             let (grid_on, snap_on) = (vp.grid_on, vp.snap_on);
             let spacing = ViewSpacing::of_vport(vp, metric);
+            let geo_map = live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle);
             let mut tiles = self.view_state.model_tiles.borrow_mut();
             let active = self
                 .view_state.active_model_tile
@@ -1188,6 +1169,7 @@ impl Scene {
                 t.grid_on = grid_on;
                 t.snap_on = snap_on;
                 t.spacing = spacing;
+                t.geo_map = geo_map;
             }
         }
         // Restore from the standard *Active VPORT entry. (Earlier builds also
@@ -1443,21 +1425,23 @@ impl Scene {
 
         let metric = self.drawing_is_metric();
         // The entries are in another order than the panes were (the active one
-        // is first), and they do not hold the 2D lock: find it by the rectangle.
+        // is first), and they hold neither the 2D lock nor the hidden point
+        // clouds: find them by the rectangle.
         let old_tiles = self.view_state.model_tiles.borrow().clone();
-        let plan_lock = |vp: &document::tables::VPort| {
+        let of_session = |vp: &document::tables::VPort| {
             old_tiles
                 .iter()
                 .find(|tile| {
                     let (ll, ur) = Self::tile_rect_to_vport(tile.rect);
                     Self::vport_rect_matches(vp, ll, ur)
                 })
-                .map(|tile| tile.plan_lock.clone())
+                .map(|tile| (tile.plan_lock.clone(), Arc::clone(&tile.hidden_clouds), Arc::clone(&tile.cloud_look)))
                 .unwrap_or_default()
         };
         let tiles: Vec<ModelTile> = active_vports
             .iter()
             .filter_map(|vp| {
+                let (plan_lock, hidden_clouds, cloud_look) = of_session(vp);
                 self.camera_from_vport(vp).map(|cam| ModelTile {
                     rect: Self::vport_to_tile_rect(vp.lower_left, vp.upper_right),
                     camera: cam,
@@ -1465,7 +1449,10 @@ impl Scene {
                     grid_on: vp.grid_on,
                     snap_on: vp.snap_on,
                     spacing: ViewSpacing::of_vport(vp, metric),
-                    plan_lock: plan_lock(vp),
+                    plan_lock,
+                    hidden_clouds,
+                    cloud_look,
+                    geo_map: live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle),
                 })
             })
             .collect();
@@ -1678,7 +1665,9 @@ impl Scene {
                     scene_objects_changed = true;
                 }
             }
+            let vport = entry.handle;
             self.session.document.vports.add_allow_duplicate(entry);
+            tile.geo_map.store_in_viewport(&mut self.session.document, vport);
         }
         if scene_objects_changed {
             self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
@@ -1867,7 +1856,7 @@ impl Scene {
         let vd3 = stored_view_direction(view_dir);
 
         if self.session.current_layout == "Model" {
-            self.save_model_tiles_to_vports();
+            self.with_own_views(Self::save_model_tiles_to_vports);
             true
         } else {
             let target_wcs = document::types::Vector3 {
@@ -1908,6 +1897,7 @@ impl Scene {
 
     fn restore_saved_camera_inner(&mut self, initialize_layout: bool) {
         let restored = if self.session.current_layout == "Model" {
+            self.bring_views_back();
             // Tiled-layout restore takes precedence — it sets the camera too.
             // Single-tile files fall through to the *Active branch.
             self.restore_model_tiles_from_vports() || self.apply_active_vport_camera()
@@ -1941,6 +1931,39 @@ impl Scene {
             // is far too narrow and the geometry is silently clipped away.
             self.fit_depth_to_saved_extents();
         } else {
+            self.fit_all();
+        }
+    }
+
+    /// Zoom to the model when the file's view shows nothing of it and the file
+    /// never recorded how far the model reaches: a program wrote that view
+    /// without anybody looking through it. A script's DXF keeps the view at
+    /// the origin with its objects on map coordinates, and opened empty.
+    pub fn fit_a_view_nobody_looked_through(&mut self) {
+        let header = &self.session.document.header;
+        let (low, high) = (header.model_space_extents_min, header.model_space_extents_max);
+        let was_measured = low.x < high.x || low.y < high.y;
+        // A solid still being meshed is not in the measure below, and the view
+        // may be on it.
+        if was_measured
+            || self.has_pending_meshes()
+            || self.session.current_layout != "Model"
+        {
+            return;
+        }
+        let Some((min, max)) = self.model_space_extents_exact() else {
+            return;
+        };
+        let shows_nothing = {
+            /// Half the diagonal of the widest view, in half-heights.
+            const WIDEST: f64 = 4.0;
+            let camera = self.view_state.camera.borrow();
+            let along = (camera.eye() - camera.target).normalize_or_zero();
+            let away = (min + max) * 0.5 - camera.target;
+            let aside = (away - along * away.dot(along)).length();
+            aside > (max - min).length() * 0.5 + camera.ortho_size() as f64 * WIDEST
+        };
+        if shows_nothing {
             self.fit_all();
         }
     }
@@ -2120,7 +2143,18 @@ impl Scene {
         block: Handle,
         allow_build: bool,
     ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
-        self.visible_block_bounds_opts(block, allow_build, allow_build)
+        self.visible_block_bounds_opts(block, allow_build, allow_build, &HiddenClouds::default())
+    }
+
+    /// [`Scene::visible_block_bounds`] as a view that hides the `concealed`
+    /// point clouds shows it: Zoom Extents does not reach for a cloud the
+    /// user cannot see.
+    pub(super) fn block_bounds_in_view(
+        &self,
+        block: Handle,
+        concealed: &HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
+        self.visible_block_bounds_opts(block, true, true, concealed).flatten()
     }
 
     /// The model's extents as a save stamps them: measured from a resident
@@ -2129,7 +2163,7 @@ impl Scene {
     /// (~400 ms on every autosave of a large drawing).
     pub fn model_extents_for_save(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         let model = self.model_space_block_handle();
-        self.visible_block_bounds_opts(model, false, true)
+        self.visible_block_bounds_opts(model, false, true, &HiddenClouds::default())
             .flatten()
             .or_else(|| self.visible_block_bounds(model))
     }
@@ -2139,6 +2173,7 @@ impl Scene {
         block: Handle,
         allow_build: bool,
         measure_nonwire: bool,
+        concealed: &HiddenClouds,
     ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
         if block.is_null() {
             return Some(None);
@@ -2241,13 +2276,13 @@ impl Scene {
         // Infinite display segments do not contribute to drawing extents;
         // their base points are a fallback for otherwise empty drawings.
         let (wire_bounds, infinite_base) = if block == self.model_space_block_handle() {
-            self.model_wire_bounds(block, scale, allow_build)?
+            self.model_wire_bounds(block, scale, allow_build, concealed)?
         } else {
             let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
             extents.add_wires(&self.session.document, None, &wires.wires, &mut StubBounds::new());
             extents.add_points(&wires.points);
-            extents.total()
+            extents.total(concealed)
         };
         fold!(wire_bounds);
 
@@ -2303,7 +2338,7 @@ impl Scene {
             let placed = if block == self.content_render_block_handle() {
                 self.meshes_arc()
             } else {
-                Arc::new(self.instanced_block_meshes(
+                mesh_list(self.instanced_block_meshes(
                     block,
                     None,
                     scale,
@@ -2410,13 +2445,14 @@ impl Scene {
         block: Handle,
         scale: Option<Handle>,
         allow_build: bool,
+        concealed: &HiddenClouds,
     ) -> Option<(Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>)> {
         // An edit naming more entities than this refolds the whole set.
         const PATCH_LIMIT: usize = 16_384;
         let epoch = self.epochs.geometry_epoch;
         if let Some(cached) = self.caches.model_wire_extents.borrow().as_ref() {
             if cached.epoch == epoch {
-                return Some(cached.total());
+                return Some(cached.total(concealed));
             }
         }
         let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
@@ -2510,7 +2546,34 @@ impl Scene {
         if let Some(extents) = cache.as_mut() {
             extents.add_points(points);
         }
-        cache.as_ref().map(WireExtents::total)
+        cache.as_ref().map(|extents| extents.total(concealed))
+    }
+
+    /// [`Self::block_bounds_in_view`], of what the view worked in shows of it
+    /// where that does not look straight down.
+    pub(super) fn bounds_shown(&self, block: Handle, concealed: &HiddenClouds) -> Option<(glam::DVec3, glam::DVec3)> {
+        // First: the other reads what this one measures.
+        let plan = self.block_bounds_in_view(block, concealed);
+        self.off_plan_bounds(block, concealed).or(plan)
+    }
+
+    /// The bounds of model space last measured, without `handles` and the
+    /// `concealed` point clouds.
+    pub(super) fn plan_bounds_without(
+        &self,
+        handles: &HashSet<Handle>,
+        concealed: &HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
+        let mut bounds = self.kept_model_nonwire_bounds().flatten();
+        if let Some(extents) = self.caches.model_wire_extents.borrow().as_ref() {
+            fold_sane_bounds(&mut bounds, extents.loose);
+            fold_sane_bounds(&mut bounds, extents.points.1);
+            let shown = |handle: &Handle| !handles.contains(handle) && !concealed.contains(handle);
+            for (_, &pair) in extents.per_handle.iter().filter(|(handle, _)| shown(handle)) {
+                fold_sane_bounds(&mut bounds, Some(pair));
+            }
+        }
+        bounds
     }
 
     /// Model space's non-wire bounds, while no mesh, raster, fill or block
@@ -2552,8 +2615,7 @@ impl Scene {
             return;
         }
 
-        let Some((min, mut max)) = self.visible_block_bounds(self.current_layout_block_handle())
-        else {
+        let Some((min, mut max)) = self.bounds_of_current_view(self.current_layout_block_handle()) else {
             // Nothing usable to fit: leave the camera where it is.
             return;
         };
@@ -2601,7 +2663,7 @@ impl Scene {
             self.fit_all();
             return;
         }
-        let mut bounds = self.visible_block_bounds(self.current_layout_block_handle());
+        let mut bounds = self.bounds_of_current_view(self.current_layout_block_handle());
         for point in points.iter().copied().filter(|point| point.is_finite()) {
             bounds = Some(match bounds {
                 Some((min, max)) => (min.min(point), max.max(point)),
@@ -2639,6 +2701,17 @@ impl Scene {
         let Some((min, max)) = self.view_state.camera.borrow().fitted_model_bounds() else {
             return;
         };
+        // A view that hides other point clouds than the current one, or shows
+        // one somewhere else, has extents of its own.
+        let current = self.hidden_clouds();
+        let own: Vec<Option<(glam::DVec3, glam::DVec3)>> = (0..self.view_state.model_tiles.borrow().len())
+            .map(|tile| {
+                let hidden = self.hidden_clouds_of(tile);
+                (hidden != current || !self.cloud_look_of(tile).moved.is_empty())
+                    .then(|| self.bounds_of_view(self.current_layout_block_handle(), tile))
+                    .flatten()
+            })
+            .collect();
 
         let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
         let fallback = self.view_state.last_render_aspect.get().max(0.01);
@@ -2669,6 +2742,8 @@ impl Scene {
             } else {
                 let pixels = (tile.rect.width * canvas_w, tile.rect.height * canvas_h);
                 let pixels = (pixels.0 > 0.0 && pixels.1 > 0.0).then_some(pixels);
+                let (min, max) = own.get(index).copied().flatten().unwrap_or((min, max));
+                let max = if min == max { max + glam::DVec3::ONE } else { max };
                 tile.camera.fit_to_bounds_bordered(min, max, aspect, pixels);
             }
         }
@@ -2846,6 +2921,10 @@ mod far_view_center_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "named_view_tests.rs"]
+mod named_view_tests;
 
 /// How Find and Replace brings a match into view.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1070,6 +1070,7 @@ fn nested_scans_evict_only_the_least_recently_used_branch() {
     let scan = || {
         Arc::new(NestedScan {
             stamps: Vec::new(),
+            missing: Vec::new(),
             circular_root: false,
             diagnostic: None,
             rows: Vec::new(),
@@ -1084,6 +1085,71 @@ fn nested_scans_evict_only_the_least_recently_used_branch() {
     assert!(Arc::ptr_eq(&first, &cache.get(&key(1)).unwrap()));
     assert!(cache.get(&key(2)).is_none());
     assert!(cache.get(&key(3)).is_some());
+}
+
+#[test]
+fn the_first_palette_scan_reuses_the_walk_from_open_until_a_nested_file_changes() {
+    use crate::io::xref_model::RefStatus;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    let sub = base.join("parts");
+    std::fs::create_dir(&sub).unwrap();
+    let write = |path: PathBuf, src: &ParsedXrefSource| {
+        let bytes = document::Format::write(&document::Dwg, &src.document)
+            .unwrap()
+            .0;
+        std::fs::write(path, bytes).unwrap();
+    };
+    let mut host = source(&[("site.dwg", false)]).document.clone();
+    host.source_path = Some(base.join("host.dwg").to_string_lossy().into_owned());
+    let mut parent = source(&[("detail.dwg", false)]).as_ref().clone();
+    parent
+        .document
+        .block_records
+        .get_mut("detail.dwg")
+        .unwrap()
+        .xref_path = "parts/detail.dwg".into();
+    write(base.join("site.dwg"), &parent);
+    write(sub.join("detail.dwg"), &source(&[("leaf.dwg", false)]));
+    // A same-named file in the host directory is not the child's source.
+    write(base.join("leaf.dwg"), &source(&[]));
+    let key = NestedScanKey {
+        root_key: host.block_records.get("site.dwg").unwrap().handle.value(),
+        path: resolve_path("site.dwg", base)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        locator: "site.dwg".into(),
+        host: host.source_path.clone(),
+    };
+    let cached = || {
+        nested_scans()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .expect("open cached the walk")
+    };
+    let info = resolve_xrefs_with_progress(&mut host, base, None);
+    assert_eq!(info.len(), 1);
+    let from_open = cached();
+    let status = || {
+        collect_entries(&host, base, &Default::default())
+            .into_iter()
+            .find(|e| e.name == "leaf.dwg")
+            .unwrap()
+            .status
+    };
+    assert_eq!(status(), RefStatus::NotFound);
+    assert!(Arc::ptr_eq(&from_open, &cached()));
+    write(sub.join("leaf.dwg"), &source(&[]));
+    assert_eq!(status(), RefStatus::Loaded);
+    let refreshed = cached();
+    assert!(!Arc::ptr_eq(&from_open, &refreshed));
+    assert_eq!(status(), RefStatus::Loaded);
+    assert!(Arc::ptr_eq(&refreshed, &cached()));
+    std::fs::remove_file(sub.join("leaf.dwg")).unwrap();
+    assert_eq!(status(), RefStatus::NotFound);
+    assert!(!Arc::ptr_eq(&refreshed, &cached()));
 }
 
 #[test]
@@ -1111,4 +1177,126 @@ fn the_reference_list_notices_a_missing_child_appearing_and_disappearing() {
     assert_eq!(status(), RefStatus::Loaded);
     std::fs::remove_file(dir.path().join("cache-child.dwg")).unwrap();
     assert_eq!(status(), RefStatus::NotFound);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn xref_image_keeps_its_source_even_with_a_same_named_host_image() {
+    check_xref_image_path(false);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn xref_image_inside_a_nested_block_keeps_its_source() {
+    check_xref_image_path(true);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_xref_image_path(nested: bool) {
+    use crate::io::xref_model::{RefKind, RefStatus, UnloadKey};
+    use document::entities::RasterImage;
+    use document::objects::{ImageDefinition, ObjectType};
+
+    let dir = tempfile::tempdir().unwrap();
+    let tiles = dir.path().join("tiles");
+    std::fs::create_dir(&tiles).unwrap();
+    let file = "tile.tif";
+    let resolved = tiles.join(file);
+    std::fs::write(&resolved, b"source").unwrap();
+    let mut child = Document::new();
+    let h = child.allocate_handle();
+    let mut def = ImageDefinition::with_dimensions(file, 8, 8);
+    def.handle = h;
+    child.objects.insert(h, ObjectType::ImageDefinition(def));
+    let mut image = RasterImage::new(file, Vector3::ZERO, 8., 8.);
+    image.definition_handle = Some(h);
+    if nested {
+        let mut block = document::tables::BlockRecord::new("TILE");
+        block.handle = child.allocate_handle();
+        image.common.owner_handle = block.handle;
+        child.block_records.add(block).unwrap();
+        child
+            .add_entity(EntityType::Insert(Insert::new("TILE", Vector3::ZERO)))
+            .unwrap();
+    }
+    child.add_entity(EntityType::RasterImage(image)).unwrap();
+    crate::io::resolve_raster_entity_paths(&mut child, Some(&tiles));
+    let mut host = source(&[("tiles.dwg", false)]).document.clone();
+    let br = host.block_records.get("tiles.dwg").unwrap().handle;
+    merge_xref_into_block(&mut host, "tiles.dwg", br, child);
+    let drawn = host.entities().find_map(|e| match e {
+        EntityType::RasterImage(img) => Some(Path::new(&img.file_path)),
+        _ => None,
+    });
+    assert_eq!(drawn, Some(resolved.as_path()));
+    // Simulate older imported copies, before the owning XREF was recorded.
+    // The current, owner-tagged case is covered by nested_media_keep_their_owner.
+    let mut imports = 0;
+    for object in host.objects.values_mut() {
+        if let ObjectType::ImageDefinition(def) = object {
+            assert_eq!(def.owner, br);
+            def.owner = Handle::new(0);
+            imports += 1;
+        }
+    }
+    assert_eq!(imports, 1);
+
+    let image_row = |unloaded: &_| {
+        collect_entries(&host, dir.path(), unloaded)
+            .into_iter()
+            .find(|row| row.kind == RefKind::Image)
+            .unwrap()
+    };
+    let loaded = image_row(&Default::default());
+    assert_eq!(loaded.saved_path, file);
+    assert_eq!(loaded.status, RefStatus::Loaded);
+    assert_eq!(
+        loaded.found_at.as_deref().map(Path::new),
+        Some(resolved.as_path())
+    );
+
+    std::fs::write(dir.path().join(file), b"different host tile").unwrap();
+    let row = image_row(&Default::default());
+    assert_eq!(row.found_at, loaded.found_at);
+    assert_eq!(row.size_bytes, Some(6));
+    let unloaded = image_row(&[UnloadKey::Direct(row.key)].into_iter().collect());
+    assert_eq!(unloaded.status, RefStatus::Unloaded);
+    assert_eq!(unloaded.found_at, loaded.found_at);
+    assert_eq!(unloaded.size_bytes, None);
+    assert_eq!(unloaded.modified, None);
+
+    std::fs::remove_file(resolved).unwrap();
+    let missing = image_row(&Default::default());
+    assert_eq!(missing.status, RefStatus::NotFound);
+    assert_eq!(missing.found_at, None);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn host_image_uses_the_edited_definition_even_with_a_cached_entity_path() {
+    use crate::io::xref_model::{RefKind, RefStatus};
+    use document::entities::RasterImage;
+    use document::objects::{ImageDefinition, ObjectType};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cached = dir.path().join("old.tif");
+    let edited = dir.path().join("new.tif");
+    std::fs::write(&cached, b"old").unwrap();
+    std::fs::write(&edited, b"new").unwrap();
+    let mut host = Document::new();
+    let handle = host.allocate_handle();
+    let mut def = ImageDefinition::with_dimensions("new.tif", 8, 8);
+    def.handle = handle;
+    host.objects
+        .insert(handle, ObjectType::ImageDefinition(def));
+    let mut image = RasterImage::new(cached.to_string_lossy().as_ref(), Vector3::ZERO, 8., 8.);
+    image.definition_handle = Some(handle);
+    host.add_entity(EntityType::RasterImage(image)).unwrap();
+    let rows = collect_entries(&host, dir.path(), &Default::default());
+    let row = rows.iter().find(|row| row.kind == RefKind::Image).unwrap();
+    assert_eq!(row.status, RefStatus::Loaded);
+    assert_eq!(
+        row.found_at.as_deref().map(Path::new),
+        Some(edited.as_path())
+    );
 }

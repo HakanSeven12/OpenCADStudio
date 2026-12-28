@@ -146,11 +146,21 @@ impl PointCloudCropCommand {
 
     /// The view's right and up directions in the cloud's own coordinates.
     fn view_local(&self, data: &PointCloudExData) -> (DVec3, DVec3) {
-        let inverse = Self::axes(data).inverse();
-        (
+        let axes = Self::axes(data);
+        let inverse = axes.inverse();
+        let (right, up) = (
             (inverse * self.view.0).normalize_or(DVec3::X),
             (inverse * self.view.1).normalize_or(DVec3::Y),
-        )
+        );
+        // A plan and heights of two scales: in a slanted view the two are
+        // not square to each other. The crop looks along the view, so its
+        // directions are taken square to that.
+        if right.dot(up).abs() < 1e-12 {
+            return (right, up);
+        }
+        let along = inverse * self.view.0.cross(self.view.1);
+        let right = (axes.transpose() * self.view.0).normalize_or(DVec3::X);
+        (right, along.cross(right).normalize_or(DVec3::Y))
     }
 
     fn option(&mut self, text: &str) -> CmdResult {
@@ -200,11 +210,12 @@ impl PointCloudCropCommand {
             .map(|p| Self::to_local(data, *p))
             .collect();
         let local = match self.shape {
-            // The corners along the view's right and up directions.
+            // The corners along the view's right and up directions, in the
+            // drawing: there they are square whatever the cloud's scales.
             Shape::Rectangle => {
-                let (a, d) = (local[0], local[1] - local[0]);
-                let (dx, dy) = (right * d.dot(right), up * d.dot(up));
-                vec![a, a + dx, a + dx + dy, a + dy]
+                let (a, d) = (self.points[0], self.points[1] - self.points[0]);
+                let (dx, dy) = (self.view.0 * d.dot(self.view.0), self.view.1 * d.dot(self.view.1));
+                [a, a + dx, a + dx + dy, a + dy].map(|p| Self::to_local(data, p)).to_vec()
             }
             _ => local,
         };

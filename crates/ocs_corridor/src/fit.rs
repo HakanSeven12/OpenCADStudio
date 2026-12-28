@@ -12,6 +12,9 @@ use crate::section::{Link, Point, Shape};
 pub trait Site {
     /// Where the target line crosses the section.
     fn offsets(&self, target: u64, at: &Placed) -> Vec<f64>;
+    /// Where the target line crosses the section, and its elevation there:
+    /// (offset, elevation). Nothing for a line without elevations.
+    fn levels(&self, target: u64, at: &Placed) -> Vec<[f64; 2]>;
     /// The surface along the section from offset `from` to `to`: runs of
     /// (offset, elevation) in that order, one for each unbroken stretch.
     fn ground(&self, surface: u64, at: &Placed, from: f64, to: f64) -> Vec<Vec<[f64; 2]>>;
@@ -22,6 +25,9 @@ pub struct Bare;
 
 impl Site for Bare {
     fn offsets(&self, _target: u64, _at: &Placed) -> Vec<f64> {
+        Vec::new()
+    }
+    fn levels(&self, _target: u64, _at: &Placed) -> Vec<[f64; 2]> {
         Vec::new()
     }
     fn ground(&self, _surface: u64, _at: &Placed, _from: f64, _to: f64) -> Vec<Vec<[f64; 2]>> {
@@ -51,7 +57,7 @@ impl Slopes {
     }
 }
 
-/// The lines a width may run to.
+/// The lines a width may run to, or an edge take its level from.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Reach {
     pub lines: Vec<u64>,
@@ -65,7 +71,19 @@ impl Reach {
     fn offset(&self, scene: &Scene<'_>, from: f64) -> Option<f64> {
         let lines = self.lines.iter();
         let found = lines.flat_map(|l| scene.site.offsets(*l, scene.at));
-        let by = |a: &f64, b: &f64| (a - from).abs().total_cmp(&(b - from).abs());
+        self.pick(found.map(|o| [o, 0.0]), from).map(|p| p[0])
+    }
+
+    /// The elevation, from the baseline's, of the line to take the level of
+    /// at offset `from`.
+    fn level(&self, scene: &Scene<'_>, from: f64) -> Option<f64> {
+        let lines = self.lines.iter();
+        let found = lines.flat_map(|l| scene.site.levels(*l, scene.at));
+        self.pick(found, from).map(|p| p[1] - scene.base)
+    }
+
+    fn pick(&self, found: impl Iterator<Item = [f64; 2]>, from: f64) -> Option<[f64; 2]> {
+        let by = |a: &[f64; 2], b: &[f64; 2]| (a[0] - from).abs().total_cmp(&(b[0] - from).abs());
         if self.farthest {
             found.max_by(by)
         } else {
@@ -103,10 +121,13 @@ pub struct Face {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fit {
     /// A strip between an inner and an outer edge: its top takes `slope`,
-    /// its outer edge moves to `reach`.
+    /// its outer edge moves to `reach`. Where a line of `level` crosses the
+    /// section, the top falls or rises to that line's elevation at the outer
+    /// edge instead.
     Strip {
         slope: Option<Slopes>,
         reach: Option<Reach>,
+        level: Option<Reach>,
     },
     /// A link to a surface at an offset from the baseline, or at `slope`
     /// where the surface is not.
@@ -195,7 +216,7 @@ impl Fit {
     /// `from`.
     pub(crate) fn apply(&self, shape: &Shape, from: (f64, f64), scene: &Scene<'_>) -> Shape {
         match self {
-            Fit::Strip { slope, reach } => strip(shape, from, scene, slope, reach),
+            Fit::Strip { slope, reach, level } => strip(shape, from, scene, slope, reach, level),
             Fit::ToSurface {
                 surface,
                 reach,
@@ -239,6 +260,7 @@ fn strip(
     scene: &Scene<'_>,
     slope: &Option<Slopes>,
     reach: &Option<Reach>,
+    level: &Option<Reach>,
 ) -> Shape {
     let mut out = shape.moved(from);
     let Some((width, pairs)) = strip_edges(shape) else {
@@ -251,7 +273,10 @@ fn strip(
         (shape.points[o].elevation - shape.points[i].elevation) / width.abs()
     };
     let top = pairs.first().map_or(0.0, |(o, i)| fall(*o, *i));
-    let tilt = slope.as_ref().and_then(|s| s.at(scene.station));
+    let level = level.as_ref().and_then(|l| l.level(scene, to));
+    let held = level.zip(pairs.first()).filter(|_| wide > NEAR);
+    let held = held.map(|(l, (_, i))| (l - out.points[*i].elevation) / wide);
+    let tilt = held.or_else(|| slope.as_ref().and_then(|s| s.at(scene.station)));
     for (o, i) in pairs {
         let own = fall(o, i);
         // A course with a slope of its own keeps it (measured).
@@ -360,6 +385,11 @@ mod tests {
         fn offsets(&self, target: u64, _at: &Placed) -> Vec<f64> {
             vec![target as f64, -(target as f64)]
         }
+        /// Each line is as high above 100 as it is far from the baseline.
+        fn levels(&self, target: u64, at: &Placed) -> Vec<[f64; 2]> {
+            let found = self.offsets(target, at).into_iter();
+            found.map(|o| [o, 100.0 + o / 10.0]).collect()
+        }
         fn ground(&self, _s: u64, _at: &Placed, from: f64, to: f64) -> Vec<Vec<[f64; 2]>> {
             vec![vec![[from, self.0], [to, self.0]]]
         }
@@ -412,6 +442,7 @@ mod tests {
                 lines: vec![7, 6],
                 farthest: false,
             }),
+            level: None,
         };
         // Hung at offset -1, the line at -6 is 5 away. Only the top tilts.
         let made = fit.apply(&lane(-1.0), (-1.0, 0.1), &scene(&Flat(0.0)));
@@ -429,8 +460,32 @@ mod tests {
                 lines: vec![5],
                 farthest: false,
             }),
+            level: None,
         };
         assert_eq!(fit.apply(&lane(1.0), (0.0, 0.0), &scene(&Bare)), lane(1.0));
+    }
+
+    #[test]
+    fn an_edge_takes_the_level_of_a_line() {
+        let line = |n, farthest| Some(Reach { lines: n, farthest });
+        let made = |reach, level, site: &dyn Site| {
+            let slope = Some(Slopes::new(vec![(0.0, 0.06)]));
+            let fit = Fit::Strip { slope, reach, level };
+            places(&fit.apply(&lane(1.0), (1.0, 0.1), &scene(site)))
+        };
+        let flat = Flat(0.0);
+        // The edge at 4.5 rises to line 5, 0.5 above the baseline, whatever
+        // the superelevation; the course below keeps its own slope.
+        let own = [[1.0, 0.1], [4.5, 0.5], [1.0, -0.4], [4.5, -0.365]];
+        assert_eq!(made(None, line(vec![5], false), &flat), own);
+        // With a width of its own to line 6; of two lines, the nearest to
+        // the edge or the farthest.
+        let edge = |found: Vec<[f64; 2]>| found[1];
+        assert_eq!(edge(made(line(vec![6], false), line(vec![5], false), &flat)), [6.0, 0.5]);
+        assert_eq!(edge(made(None, line(vec![2, 5], false), &flat)), [4.5, 0.5]);
+        assert_eq!(edge(made(None, line(vec![2, 5], true), &flat)), [4.5, -0.5]);
+        // Where no line is, the superelevation.
+        assert_eq!(edge(made(None, line(vec![5], false), &Bare)), [4.5, 0.31]);
     }
 
     fn face(cut: bool) -> Face {

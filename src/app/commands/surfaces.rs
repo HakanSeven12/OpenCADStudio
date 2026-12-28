@@ -2,6 +2,7 @@
 //! (Select Grading Group, then Create Surface) and Create Surface from
 //! Corridor (Create Corridor Surfaces).
 
+pub(super) use ocs_model::entities::civil::civil_data as arch_entity;
 use document::classes::aec::civil as c3d;
 use document::objects::ObjectType;
 use document::Handle;
@@ -120,16 +121,6 @@ fn new_layer_columns() -> [String; 5] {
 
 /// The classes of surface entities.
 const SURFACE_CLASSES: [&str; 4] = ["AECC_TIN_SURFACE", "AECC_GRID_SURFACE", "AECC_TIN_VOLUME_SURFACE", "AECC_GRID_VOLUME_SURFACE"];
-
-pub(super) fn arch_entity(e: &document::EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        document::EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 
 pub(super) fn arch(o: &ObjectType) -> Option<&document::classes::ToolsetObject> {
     match o {
@@ -272,9 +263,10 @@ impl OpenCADStudio {
         // 0.0216 at 2.2), whatever the window's pixels.
         let height = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
         let m = height * 0.0108 / 1.1;
+        let hidden = self.tabs[i].scene.hidden_clouds();
         let clouds: Vec<(Handle, [f64; 4])> = cloud_points(&self.tabs[i].scene.session.document)
             .into_iter()
-            .filter(|c| !c.2.is_empty())
+            .filter(|c| !c.2.is_empty() && !hidden.contains(&c.0))
             .map(|(h, _, p, _, _)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
             .collect();
         let c = match adding {
@@ -323,7 +315,10 @@ impl OpenCADStudio {
         }
         let rest: Vec<&str> = parts.collect();
         let doc = &self.tabs[i].scene.session.document;
-        let clouds = cloud_points(doc);
+        // An area takes the clouds the user sees in it; a cloud picked by
+        // itself or from the list is meant, wherever it shows.
+        let hidden = if kind == "cloud" { Default::default() } else { self.tabs[i].scene.hidden_clouds() };
+        let clouds = cloud_points(doc).into_iter().filter(|cloud| !hidden.contains(&cloud.0));
         // Every point keeps its octree node (numbered across the clouds)
         // and its rank in it.
         let (mut nodes, mut ranked) = (Vec::new(), Vec::new());
@@ -341,9 +336,11 @@ impl OpenCADStudio {
             ranked.push((c.0, c.1, c.2, ranks, c.4));
         }
         let nodes = std::sync::Arc::new(nodes);
+        let mut taken: Vec<Handle> = Vec::new();
         let row = match kind {
             "cloud" => {
                 let h = rest.first().and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0);
+                taken.push(Handle::new(h));
                 ranked.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3, nodes.clone()).with_classes(c.4.map(|c| c.to_vec())))
             }
             _ => {
@@ -360,6 +357,9 @@ impl OpenCADStudio {
                                 points.push(p);
                                 ranks.push(r);
                                 classes.push(c.4.as_ref().map_or(0, |c| c[k]));
+                                if taken.last() != Some(&c.0) {
+                                    taken.push(c.0);
+                                }
                             }
                         }
                     }
@@ -381,6 +381,7 @@ impl OpenCADStudio {
         if !adding {
             self.open_create_surface(Purpose::PointCloud);
         }
+        self.warn_of_floating_clouds(i, &taken);
         if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
             let mut row = row;
             row.set_ground_only(w.filter == CloudFilter::Ground);

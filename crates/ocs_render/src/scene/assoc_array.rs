@@ -376,19 +376,7 @@ fn array_block_from_world(document: &Document, insert: Handle) -> DMat4 {
     let Some(EntityType::Insert(reference)) = document.get_entity(insert) else {
         return DMat4::IDENTITY;
     };
-    let transform = crate::scene::render_graph::insert_transform(document, reference);
-    let at = |x: f64, y: f64, z: f64| {
-        let p = transform.apply(document::types::Vector3::new(x, y, z));
-        DVec3::new(p.x, p.y, p.z)
-    };
-    let origin = at(0.0, 0.0, 0.0);
-    DMat4::from_cols(
-        (at(1.0, 0.0, 0.0) - origin).extend(0.0),
-        (at(0.0, 1.0, 0.0) - origin).extend(0.0),
-        (at(0.0, 0.0, 1.0) - origin).extend(0.0),
-        origin.extend(1.0),
-    )
-    .inverse()
+    crate::scene::render_graph::insert_matrix(document, reference).inverse()
 }
 
 /// Path positions and XY travel directions shared by ARRAYPATH previews,

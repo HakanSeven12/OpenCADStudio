@@ -1943,6 +1943,10 @@ pub enum SolidEditAction {
         to: DVec3,
     },
     ColorEdges(document::types::Color),
+    /// A material of their own, or with none that of the object.
+    MaterialFaces(Option<Handle>),
+    /// Corners of a flat-faced solid moved from one place to another.
+    MoveVertices(Vec<(DVec3, DVec3)>),
     Imprint {
         tool: Handle,
         delete_tool: bool,
@@ -2846,6 +2850,14 @@ pub trait CadCommand: Send {
     /// returns `wants_text_input() == true` for its keywords would suppress the
     /// dynamic-input distance/angle entirely. Default `false`.
     fn point_step_accepts_keywords(&self) -> bool {
+        false
+    }
+
+    /// Returns `true` when a bare number typed at this point step is the
+    /// step's own answer (a distance, an angle), read by `on_text_input`
+    /// before it can become a point: not a distance along a tracking ray, nor
+    /// the first coordinate box on its own. Default `false`.
+    fn point_step_reads_number(&self) -> bool {
         false
     }
 
@@ -3873,6 +3885,18 @@ pub struct MeasurementLabel {
     pub away_from: Option<DVec3>,
 }
 
+/// The angle between two edges that meet, or a right angle between a measuring
+/// line and the edge it reaches (MEASUREGEOM Quick).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasurementAngle {
+    /// The value in the drawing's angle units; `None` for a right angle, which
+    /// shows as a small square.
+    pub text: Option<String>,
+    pub corner: DVec3,
+    /// The far end of each side.
+    pub ends: [DVec3; 2],
+}
+
 /// A live inquiry readout beside the cursor (MEASUREGEOM).
 /// A command without it answers `None` from [`CadCommand::live_readout`].
 pub trait MeasurementReadout {
@@ -3889,6 +3913,16 @@ pub trait MeasurementReadout {
     /// they win a place on the screen.
     fn measurement_labels(&self) -> Vec<MeasurementLabel> {
         Vec::new()
+    }
+    /// Angles that each sit in their own corner. A label wins a place on the
+    /// screen before the value of an angle.
+    fn measurement_angles(&self) -> Vec<MeasurementAngle> {
+        Vec::new()
+    }
+    /// The cursor moved away from the last click: forget the areas picked
+    /// there. Whether there were any.
+    fn drop_shown_areas(&self) -> bool {
+        false
     }
     /// The step shows only its labels in the drawing: its prompt stays on the
     /// command line, where it cannot cover them.
@@ -4092,6 +4126,17 @@ pub trait PluginCommand {
     }
 }
 
+/// A gap that Close gap repairs: the loose end of `object` at `from`, and the
+/// point of `other` at `to` that it almost meets (world). Both can be the same
+/// polyline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HatchGap {
+    pub object: Handle,
+    pub from: DVec3,
+    pub other: Handle,
+    pub to: DVec3,
+}
+
 /// The Hatch panel: the settings and previews a command shows in it while it runs (HATCH, HATCHEDIT).
 /// A command without it answers `None` from [`CadCommand::hatch_panel`].
 pub trait HatchPanel {
@@ -4114,6 +4159,33 @@ pub trait HatchPanel {
     /// at its prompt is kept for later boundary picks. Default `None`.
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         None
+    }
+    /// The gaps, as two world points each, that kept the last pick or
+    /// selection from a closed boundary; the host marks them.
+    fn hatch_gaps(&self) -> Vec<[DVec3; 2]> {
+        Vec::new()
+    }
+    /// The gap of [`Self::hatch_gaps`] that was zoomed to last.
+    fn hatch_gap_shown(&self) -> Option<usize> {
+        None
+    }
+    /// The gap that was zoomed to last, with the objects it is between.
+    fn hatch_gap_to_close(&self) -> Option<HatchGap> {
+        None
+    }
+    /// The plane of the boundary sources, once the command has some.
+    fn hatch_source_plane(&self) -> Option<WorkingPlane> {
+        None
+    }
+    /// The repair of a gap changed `handles` (`closed`), or was taken back:
+    /// `sources` is what they are now. The command searches its area again.
+    fn hatch_gap_repaired(
+        &mut self,
+        _handles: Vec<Handle>,
+        _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        _closed: bool,
+    ) -> CmdResult {
+        CmdResult::NeedPoint
     }
     /// HATCH / GRADIENT's boundary method and draw mode after a change at a
     /// prompt, kept for the next start. Default `None`.

@@ -34,6 +34,7 @@ Moving the cursor over the chart reads the chainage, each shown surface's height
 ## Point clouds
 Tick **Point clouds** to show the points of every attached point cloud within a slice along the line, at their chainage and level, in the colours the drawing shows the cloud in (its own colours, intensity, elevation, classification or object colour).
 
+- A cloud attached as not georeferenced ([`POINTCLOUDATTACH`](POINTCLOUDATTACH-Command)) is named in a warning: its levels and positions are not those of the survey.
 - **Slice thickness** is the whole width of the slice, in drawing units, half of it each side of the line, measured level and square to the line. It starts at 0.2 m.
 - At a bend, a point belongs to the nearest part of the line and is shown once; round the outside of the bend the slice is round and those points take the bend's chainage. At the two ends of the line the slice stops square: points past either end are not shown.
 - The cloud is placed, cropped and coloured as the drawing shows it; scans turned off stay out. The points are read from the cloud's file, all of them, not the thinned set the screen shows.

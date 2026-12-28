@@ -40,6 +40,52 @@ fn last_paper_layout(doc: &Document) -> Option<String> {
     })
 }
 
+/// Puts `CTAB` right in a drawing just read. Another program can leave the one
+/// saved here as it was and still say which space it had open: by TILEMODE,
+/// and by the paper space block of the header, which has the name
+/// `*Paper_Space` and the limits of its sheet (#6048).
+pub fn trust_the_open_space(doc: &mut Document) {
+    let Some(told) = drawing_variable(doc, "CTAB").filter(|name| !name.is_empty()) else {
+        return;
+    };
+    let open = if doc.header.show_model_space {
+        // A DXF without a TILEMODE reads as one in model space.
+        if doc.dwg_source_version.is_none() {
+            return;
+        }
+        "Model".to_string()
+    } else {
+        let named = doc.block_records.get(PAPER_SPACE).map(|record| record.handle);
+        if named != Some(doc.header.paper_space_block_handle) {
+            return;
+        }
+        let Some(open) = last_paper_layout(doc) else {
+            return;
+        };
+        // A drawing of an old version of this program can name another sheet's
+        // block there; its header has the limits of the one that was open.
+        if limits_are_of(doc, &told) && !limits_are_of(doc, &open) {
+            return;
+        }
+        open
+    };
+    if !told.eq_ignore_ascii_case(&open) {
+        set_saved_active_layout(doc, &open);
+    }
+}
+
+/// Whether the header has the paper limits of the layout `name`.
+fn limits_are_of(doc: &Document, name: &str) -> bool {
+    let (min, max) = (doc.header.paper_space_limits_min, doc.header.paper_space_limits_max);
+    let same = |(x, y): (f64, f64), at: document::types::Vector2| {
+        (x - at.x).abs().max((y - at.y).abs()) <= 1e-6
+    };
+    doc.objects.values().any(|object| {
+        matches!(object, ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case(name)
+            && same(layout.min_limits, min) && same(layout.max_limits, max))
+    })
+}
+
 /// Record `name` as the active layout tab (`CTAB`) so the next save round-trips
 /// which space was open. Updates the existing `CTAB` variable in place, or
 /// creates one under the root named-object dictionary when the drawing never
@@ -135,5 +181,58 @@ mod tests {
         doc.header.show_model_space = false;
         set_saved_active_layout(&mut doc, "Layout1");
         assert_eq!(saved_active_layout(&doc).as_deref(), Some("Layout1"), "CTAB says so");
+    }
+
+    /// Another program left the drawing on another sheet and `CTAB` as it was
+    /// saved here (#6048).
+    #[test]
+    fn the_sheet_another_program_left_open_counts_over_an_old_ctab() {
+        let mut doc = Document::new();
+        doc.add_layout("Second").unwrap();
+        let mut blocks = std::collections::HashMap::new();
+        for object in doc.objects.values_mut() {
+            if let ObjectType::Layout(layout) = object {
+                layout.max_limits = if layout.name == "Second" { (420.0, 594.0) } else { (420.0, 297.0) };
+                blocks.insert(layout.name.clone(), layout.block_record);
+            }
+        }
+        // As this program saves it with Layout1 open.
+        let leave_on = |doc: &mut Document, name: &str, height: f64| {
+            doc.header.show_model_space = false;
+            doc.header.paper_space_block_handle = blocks[name];
+            doc.header.paper_space_limits_min = document::types::Vector2::new(0.0, 0.0);
+            doc.header.paper_space_limits_max = document::types::Vector2::new(420.0, height);
+        };
+        leave_on(&mut doc, "Layout1", 297.0);
+        set_saved_active_layout(&mut doc, "Layout1");
+        give_paper_space_to_last_layout(&mut doc);
+        trust_the_open_space(&mut doc);
+        assert_eq!(saved_active_layout(&doc).as_deref(), Some("Layout1"));
+
+        // The other program goes to Second: the header, its limits and the
+        // name of the block, but not CTAB.
+        leave_on(&mut doc, "Second", 594.0);
+        for (from, to) in [("*Paper_Space", "*Aside"), ("*Paper_Space0", "*Paper_Space"), ("*Aside", "*Paper_Space0")] {
+            let _ = doc.block_records.rename(from, to);
+        }
+        let named = doc.block_records.get("*Paper_Space").map(|record| record.handle);
+        assert_eq!(named, Some(blocks["Second"]));
+        trust_the_open_space(&mut doc);
+        assert_eq!(saved_active_layout(&doc).as_deref(), Some("Second"));
+
+        // Then to the Model tab. Only a DWG always says so.
+        doc.header.show_model_space = true;
+        trust_the_open_space(&mut doc);
+        assert_eq!(saved_active_layout(&doc).as_deref(), Some("Second"));
+        doc.dwg_source_version = Some(document::DxfVersion::AC1032);
+        trust_the_open_space(&mut doc);
+        assert_eq!(saved_active_layout(&doc).as_deref(), Some("Model"));
+
+        // An old version of this program named the block of the first sheet
+        // whatever was open; the limits are those of the open one.
+        leave_on(&mut doc, "Second", 297.0);
+        set_saved_active_layout(&mut doc, "Layout1");
+        trust_the_open_space(&mut doc);
+        assert_eq!(saved_active_layout(&doc).as_deref(), Some("Layout1"));
     }
 }

@@ -330,7 +330,7 @@ pub fn station_of(
 /// The decimals of the step are found by trying the places it could be
 /// written to: a tenth of a metre has one, 1.2 metres has one as well, and
 /// a whole metre has none.
-fn clean_factor(step: f64) -> f64 {
+pub(crate) fn clean_factor(step: f64) -> f64 {
     let mut factor = 1.0;
     for _ in 0..=9 {
         if (step * factor).round() / factor == step {

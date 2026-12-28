@@ -374,6 +374,17 @@ impl Scene {
     /// Batch-add several entities, publishing geometry changes once at the end.
     /// This is the fast path used by plugin `add_entities` requests.
     pub fn add_entities(&mut self, entities: Vec<EntityType>) -> Vec<Handle> {
+        self.add_entities_internal(entities, false)
+    }
+
+    /// [`Self::add_entities`] for entities whose owner names the space asked
+    /// for: one owned by model space goes there also while a layout is
+    /// current. One without an owner goes to the current space.
+    pub fn add_entities_where_owned(&mut self, entities: Vec<EntityType>) -> Vec<Handle> {
+        self.add_entities_internal(entities, true)
+    }
+
+    fn add_entities_internal(&mut self, entities: Vec<EntityType>, where_owned: bool) -> Vec<Handle> {
         let mut handles = Vec::with_capacity(entities.len());
         let mut changes = Vec::with_capacity(entities.len());
         let mut block_owners = Vec::new();
@@ -387,7 +398,8 @@ impl Scene {
             } else {
                 None
             };
-            let handle = self.add_entity_internal(entity, false, false);
+            let model_space = where_owned && explicit_owner == self.model_space_block_handle();
+            let handle = self.add_entity_internal(entity, false, model_space);
             handles.push(handle);
             if handle.is_null() {
                 continue;
@@ -718,39 +730,18 @@ impl Scene {
             .session.document
             .block_records
             .get(old)
-            .map(|br| br.is_anonymous() || br.flags.is_xref || br.name.contains('|'))
+            .map(|br| {
+                br.is_anonymous() || br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|')
+            })
             .unwrap_or(true)
         {
             return false;
         }
-        let Some(mut br) = self.session.document.block_records.remove(old) else {
+        let Ok(record) =
+            super::block_authoring::rename_definition(&mut self.session.document, old, new)
+        else {
             return false;
         };
-        let block_marker = br.block_entity_handle;
-        let record = br.handle;
-        br.name = new.to_string();
-        if self.session.document.block_records.add(br).is_err() {
-            return false;
-        }
-        // Every reader resolves the definition's authored name through this
-        // XData first, so its name slot must not keep spelling the old name.
-        if let Some(mut authored) = self
-            .session.document
-            .object_xdata(record)
-            .and_then(|xdata| xdata.get_record(super::block_authoring::TRUE_NAME))
-            .cloned()
-        {
-            if let Some(name) = authored.values.iter_mut().find(|value| {
-                matches!(value, document::xdata::XDataValue::String(text) if !text.trim().is_empty())
-            }) {
-                *name = document::xdata::XDataValue::String(new.to_string());
-            }
-            self.session.document.set_object_xdata_record(record, authored);
-        }
-        // Keep the Block marker entity's name in sync (used on DXF/DWG save).
-        if let Some(EntityType::Block(b)) = self.session.document.get_entity_mut(block_marker) {
-            b.name = new.to_string();
-        }
         // Repoint every INSERT reference so all instances keep resolving.
         let mut repointed = Vec::new();
         for e in self.session.document.entities_mut() {
@@ -893,6 +884,11 @@ impl Scene {
         // The caller edited a snapshot copy; keep the live entity in its block.
         let owner_handle = existing.common().owner_handle;
         entity.common_mut().owner_handle = owner_handle;
+        if let (EntityType::MultiLeader(was), EntityType::MultiLeader(label)) =
+            (existing, &mut entity)
+        {
+            crate::entities::multileader_text::follow_edit(was, label, &self.session.document);
+        }
 
         let affects_blocks = matches!(existing, EntityType::Block(_) | EntityType::BlockEnd(_))
             || matches!(&entity, EntityType::Block(_) | EntityType::BlockEnd(_));
@@ -1227,6 +1223,7 @@ impl Scene {
         let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
@@ -1238,7 +1235,11 @@ impl Scene {
                     entity.as_ref(),
                     color,
                     facet_res,
-                    chordal_deflection,
+                    crate::entities::solid3d::placed_deflection(
+                        chordal_deflection,
+                        &reduced,
+                        entity.common().owner_handle,
+                    ),
                     isolines,
                     edge_smooth,
                 )
@@ -1734,7 +1735,20 @@ impl Scene {
         name: &str,
         base: glam::DVec3,
     ) -> Result<Vec<Handle>, String> {
-        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, base, true)?;
+        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, base, true, false)?;
+        Ok(handles)
+    }
+
+    /// [`Self::define_block_from_owned_entities`] that leaves the solids
+    /// unmeshed: they are marked pending, and the caller has them meshed
+    /// together (`finish_pending_meshes`, or the background job).
+    pub fn define_block_with_pending_solids(
+        &mut self,
+        entities: Vec<EntityType>,
+        name: &str,
+        base: glam::DVec3,
+    ) -> Result<Vec<Handle>, String> {
+        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, base, true, true)?;
         Ok(handles)
     }
 
@@ -1744,7 +1758,7 @@ impl Scene {
         name: &str,
         base: glam::DVec3,
     ) -> Result<(Handle, Vec<Handle>), String> {
-        self.define_block_from_owned_entities_with_bump(entities, name, base, false)
+        self.define_block_from_owned_entities_with_bump(entities, name, base, false, false)
     }
 
     fn define_block_from_owned_entities_with_bump(
@@ -1753,6 +1767,7 @@ impl Scene {
         name: &str,
         base: glam::DVec3,
         bump: bool,
+        defer_solids: bool,
     ) -> Result<(Handle, Vec<Handle>), String> {
         let name = name.trim();
         if name.is_empty() {
@@ -1786,7 +1801,15 @@ impl Scene {
         self.session.close_block_definition(br_handle, name)?;
         // Solids, surfaces and meshes of a definition draw through their
         // instanced block meshes, which only a tessellation pass creates.
-        self.refresh_meshes_for_handles(&entity_handles);
+        if defer_solids {
+            let (pending, now): (Vec<Handle>, Vec<Handle>) = entity_handles
+                .iter()
+                .partition(|&&handle| self.solid_can_wait(handle));
+            self.models.pending_meshes.extend(pending);
+            self.refresh_meshes_for_handles(&now);
+        } else {
+            self.refresh_meshes_for_handles(&entity_handles);
+        }
         if bump {
             let changes: Vec<(Handle, ChangeKind)> = entity_handles
                 .iter()
@@ -2926,6 +2949,15 @@ impl Scene {
         plot_only: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
+        let attached = self.attached_masks(
+            target_block,
+            frozen,
+            annotation_scale_handle,
+            all_visible,
+            bg_color,
+            plot_only,
+            viewport,
+        );
         // Without a single mask in the drawing there is nothing to place;
         // skip the walk of every object in the space.
         if !self
@@ -2933,7 +2965,7 @@ impl Scene {
             .entities()
             .any(|entity| matches!(entity, EntityType::Wipeout(_)))
         {
-            return Vec::new();
+            return attached;
         }
         let depth_map = self.draw_depth_map();
         let visibility_reveal = if plot_only {
@@ -2956,7 +2988,7 @@ impl Scene {
         .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale);
-        let mut models = Vec::new();
+        let mut models = attached;
         let mut wipeout_sources = rustc_hash::FxHashMap::default();
         let mut wipeout_block_memo = std::collections::HashMap::new();
         graph.walk_root(
@@ -3068,8 +3100,6 @@ impl Scene {
                 } else {
                     None
                 };
-                let fill_plane_boundary = Some(Arc::new(fill_plane.1));
-                let fill_plane = Some(fill_plane.0);
                 models.push(HatchModel {
                     // The object a pick or selection names: the reference
                     // drawing it, for a mask inside a block.
@@ -3081,29 +3111,141 @@ impl Scene {
                     effective_layer: Some(std::sync::Arc::from(
                         context.effective_layer(&source.common.layer),
                     )),
-                    pattern_origin: None,
                     render_instance,
-                    boundary: Arc::new(boundary),
-                    boundary_wcs: None,
-                    fill_plane,
-                    fill_plane_boundary,
-                    boundary_exterior: None,
-                    boundary_sources: None,
-                    boundary_paths: None,
-                    style: document::entities::HatchStyleType::Normal,
-                    pattern: model::hatch_model::HatchPattern::Solid,
-                    name: "WIPEOUT_FILL".into(),
-                    color,
-                    aci: 0,
-                    line_weight_px: 1.0,
-                    angle_offset: 0.0,
-                    scale: 1.0,
-                    world_origin,
                     draw_depth: context.draw_depth(source.common.handle, depth_map.as_ref()),
+                    ..Self::mask_model(world_origin, boundary, fill_plane, color)
                 });
             },
         );
         models
+    }
+
+    /// A mask of `color` over `boundary`, of no object yet.
+    fn mask_model(
+        world_origin: [f64; 2],
+        boundary: Vec<[f32; 2]>,
+        (plane, plane_boundary): (model::hatch_model::FillPlane, Vec<[f32; 2]>),
+        color: [f32; 4],
+    ) -> HatchModel {
+        HatchModel {
+            entity: None,
+            effective_layer: None,
+            pattern_origin: None,
+            render_instance: None,
+            boundary: Arc::new(boundary),
+            boundary_wcs: None,
+            fill_plane: Some(plane),
+            fill_plane_boundary: Some(Arc::new(plane_boundary)),
+            boundary_exterior: None,
+            boundary_sources: None,
+            boundary_paths: None,
+            style: document::entities::HatchStyleType::Normal,
+            pattern: model::hatch_model::HatchPattern::Solid,
+            name: "WIPEOUT_FILL".into(),
+            color,
+            aci: 0,
+            line_weight_px: 1.0,
+            angle_offset: 0.0,
+            scale: 1.0,
+            world_origin,
+            draw_depth: 0.0,
+        }
+    }
+
+    /// The masks plugins show with objects of `target_block` (#5990). Each
+    /// lies just under its object: over all that is drawn before the object,
+    /// and under the object's own lines and the parts shown with it.
+    #[allow(clippy::too_many_arguments)]
+    fn attached_masks(
+        &self,
+        target_block: Handle,
+        frozen: Option<&rustc_hash::FxHashSet<Handle>>,
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        bg_color: [f32; 4],
+        plot_only: bool,
+        viewport: Option<Handle>,
+    ) -> Vec<HatchModel> {
+        let store = &self.session.visibility.attached_graphics;
+        let mut owners: Vec<Handle> = store.masked().map(|(owner, _)| owner).collect();
+        if owners.is_empty() {
+            return Vec::new();
+        }
+        // Two plugins can each show one with the same object.
+        owners.sort_unstable();
+        owners.dedup();
+        let document = &self.session.document;
+        let depth_map = self.draw_depth_map();
+        let layer_walk = (!plot_only)
+            .then(|| self.render_space_layer_walk(target_block, viewport))
+            .flatten();
+        let scale = self.mask_scale(target_block, annotation_scale_handle);
+        let mut models = Vec::new();
+        for owner in owners {
+            let Some(entity) = document.get_entity(owner) else { continue };
+            let common = entity.common();
+            let layer = document.layers.get(&common.layer);
+            let plots = !plot_only
+                || layer.is_none_or(|layer| {
+                    layer.is_plottable
+                        && !crate::scene::render_graph::layer_hides_entity(document, entity, layer)
+                });
+            if !plots
+                || !self.resident_entity_visible_for_walk(
+                    entity,
+                    target_block,
+                    frozen,
+                    annotation_scale_handle,
+                    all_visible,
+                    layer_walk,
+                )
+            {
+                continue;
+            }
+            let [depth, half] = depth_map.get(&owner.value()).copied().unwrap_or_default();
+            for part in store.entities(common, scale) {
+                let EntityType::Wipeout(mask) = part else { continue };
+                let Some(fill_plane) = Self::wipeout_fill_plane(&mask) else { continue };
+                let (world_origin, boundary) = Self::wipeout_boundary_2d(&mask);
+                models.push(HatchModel {
+                    entity: Some(owner),
+                    effective_layer: Some(Arc::from(common.layer.as_str())),
+                    draw_depth: depth - half * 0.5,
+                    ..Self::mask_model(world_origin, boundary, fill_plane, bg_color)
+                });
+            }
+        }
+        models
+    }
+
+    /// What a paper unit of a mask measures in a view of `block` at the
+    /// annotation scale `scale`, as the lines beside it are drawn
+    /// ([`Self::effective_anno`]).
+    fn mask_scale(&self, block: Handle, scale: Option<Handle>) -> f64 {
+        if self.session.current_layout != "Model" && block == self.current_layout_block_handle() {
+            return 1.0;
+        }
+        match scale.and_then(|handle| self.session.document.objects.get(&handle)) {
+            Some(ObjectType::Scale(scale)) => scale.inverse_factor(),
+            _ => f64::from(self.display_settings.annotation_scale),
+        }
+    }
+
+    /// [`Self::mask_scale`] as a cache key; 0 while no mask is in paper units.
+    pub(super) fn paper_mask_sig(&self, block: Handle, scale: Option<Handle>) -> u64 {
+        if self.session.visibility.attached_graphics.masked().any(|(_, paper)| paper) {
+            self.mask_scale(block, scale).to_bits() | 1
+        } else {
+            0
+        }
+    }
+
+    /// Has every view work its masks out again: a plugin showed or took away
+    /// one, which no change of the drawing tells.
+    pub fn forget_masks(&mut self) {
+        self.caches.wipeout_cache.get_mut().clear();
+        self.caches.frozen_wipeout_cache.get_mut().clear();
+        self.caches.paper_sheet_render_cache.get_mut().clear();
     }
 
     /// Compute the 2D (XY) boundary polygon for a Wipeout entity.
@@ -4039,7 +4181,7 @@ impl Scene {
         // wires use kicks in (pure black on dark bg → white, pure white
         // on light bg → black). Without this, ACIS meshes ignore
         // `adapt_to_bg` and stay invisible against matching bg colours.
-        let entries: Vec<(Handle, EntityType, [f32; 4], bool)> = self
+        let entries: Vec<(Handle, &EntityType, [f32; 4], bool)> = self
             .session.document
             .entities()
             .filter_map(|e| match e {
@@ -4065,7 +4207,7 @@ impl Scene {
                     }
                     let color = self.render_style(e).0;
                     let top_level = layout_blocks.contains(&e.common().owner_handle);
-                    Some((handle, e.clone(), color, top_level))
+                    Some((handle, e, color, top_level))
                 }
                 _ => None,
             })
@@ -4075,6 +4217,7 @@ impl Scene {
         let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
@@ -4085,17 +4228,21 @@ impl Scene {
             .into_par_iter()
             .filter_map(|(handle, entity, color, top_level)| {
                 crate::scene::convert::solid3d_tess::tessellate_volume(
-                    &entity,
+                    entity,
                     color,
                     facet_res,
-                    chordal_deflection,
+                    crate::entities::solid3d::placed_deflection(
+                        chordal_deflection,
+                        &reduced,
+                        entity.common().owner_handle,
+                    ),
                     isolines,
                     edge_smooth,
                 )
                 .map(|mut mesh| {
                     let material = crate::scene::model::material_model::resolve_material_with_base(
                         &self.session.document,
-                        &entity,
+                        entity,
                         color,
                         None,
                         self.models.material_base_dir.as_deref(),
@@ -4108,7 +4255,7 @@ impl Scene {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
                         &self.session.document,
-                        &entity,
+                        entity,
                     );
                     let mesh = if top_level {
                         offset_mesh_lod_set(mesh)
@@ -4450,6 +4597,7 @@ impl Scene {
         self.session.document.record_all_entities_for_transaction();
         self.session.document = Document::new();
         self.replace_selection(HashSet::default());
+        self.reset_transient_visibility();
         self.previews.preview_wires = vec![];
         self.previews.preview_text = vec![];
         self.session.current_layout = "Model".to_string();

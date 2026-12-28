@@ -3,7 +3,7 @@
 //! it for one surface. A style's change shows on every surface with the style.
 
 use document::classes::aec::civil as c3d;
-use document::{EntityType, Handle};
+use document::Handle;
 use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
@@ -21,13 +21,7 @@ fn refusal(e: document::error::DxfError) -> String {
 }
 
 fn surface_record(doc: &document::Document, h: Handle) -> Option<&document::classes::ToolsetEntity> {
-    match doc.get_entity(h)? {
-        EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
-        _ => None,
-    }
+    ocs_model::entities::civil::civil_data(doc.get_entity(h)?)
 }
 
 fn surface_name(doc: &document::Document, h: Handle) -> String {

@@ -2595,6 +2595,46 @@
           <CLICommand>TABLE</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="partslist">
+        <Macro>
+          <Name>Parts List</Name>
+          <Command>^C^C_PARTSLIST</Command>
+          <Image ID="parts_list"/>
+          <CLICommand>PARTSLIST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="autoballoon">
+        <Macro>
+          <Name>Auto Balloon</Name>
+          <Command>^C^C_AUTOBALLOON</Command>
+          <Image ID="auto_balloon"/>
+          <CLICommand>AUTOBALLOON</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="partslistedit">
+        <Macro>
+          <Name>Edit Parts List</Name>
+          <Command>^C^C_PARTSLISTEDIT</Command>
+          <Image ID="parts_list_edit"/>
+          <CLICommand>PARTSLISTEDIT</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="viewtitle">
+        <Macro>
+          <Name>View Title</Name>
+          <Command>^C^C_VIEWTITLE</Command>
+          <Image ID="view_title"/>
+          <CLICommand>VIEWTITLE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="scalebar">
+        <Macro>
+          <Name>Scale Bar</Name>
+          <Command>^C^C_SCALEBAR</Command>
+          <Image ID="scale_bar"/>
+          <CLICommand>SCALEBAR</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="insert">
         <Macro>
           <Name>Insert Block</Name>
@@ -4374,6 +4414,14 @@
           <CLICommand>PAGESETUP</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="plansheets">
+        <Macro>
+          <Name>Plan Sheets</Name>
+          <Command>^C^C_PLANSHEETS</Command>
+          <Image ID="plan_sheets"/>
+          <CLICommand>PLANSHEETS</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="stylesmanager">
         <Macro>
           <Name>Plotstyle Manager...</Name>
@@ -5277,6 +5325,38 @@
           <Command>^C^C_GEOGRAPHICLOCATION</Command>
           <Image ID="geo_location"/>
           <CLICommand>GEOGRAPHICLOCATION</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="geomap_aerial">
+        <Macro>
+          <Name>Map Aerial</Name>
+          <Command>^C^C_GEOMAP;_AERIAL</Command>
+          <Image ID="online_map"/>
+          <CLICommand>GEOMAP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="geomap_road">
+        <Macro>
+          <Name>Map Road</Name>
+          <Command>^C^C_GEOMAP;_ROAD</Command>
+          <Image ID="online_map"/>
+          <CLICommand>GEOMAP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="geomap_hybrid">
+        <Macro>
+          <Name>Map Hybrid</Name>
+          <Command>^C^C_GEOMAP;_HYBRID</Command>
+          <Image ID="online_map"/>
+          <CLICommand>GEOMAP</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="geomap_off">
+        <Macro>
+          <Name>Map Off</Name>
+          <Command>^C^C_GEOMAP;_OFF</Command>
+          <Image ID="online_map_off"/>
+          <CLICommand>GEOMAP</CLICommand>
         </Macro>
       </MenuMacro>
     </MacroGroup>
@@ -6463,6 +6543,14 @@
           <CLICommand>ZOOM</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="zoom_n">
+        <Macro>
+          <Name>Zoom Next</Name>
+          <Command>^C^C_ZOOM;_N</Command>
+          <Image ID="zoom_next"/>
+          <CLICommand>ZOOM</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="zoom_a">
         <Macro>
           <Name>Zoom All</Name>
@@ -7082,6 +7170,14 @@
           <Command>^C^C_VPSYNC</Command>
           <Image ID="sync"/>
           <CLICommand>VPSYNC</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="viewtemplate">
+        <Macro>
+          <Name>View Templates</Name>
+          <Command>^C^C_VIEWTEMPLATE</Command>
+          <Image ID="view_templates"/>
+          <CLICommand>VIEWTEMPLATE</CLICommand>
         </Macro>
       </MenuMacro>
       <MenuMacro UID="layouttab_polygonal">
@@ -9407,6 +9503,14 @@
           <CLICommand>_IMAGETAB</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="imagetab_outline">
+        <Macro>
+          <Name>Clip to Photo</Name>
+          <Command>_IMAGETAB OUTLINE</Command>
+          <Image ID="clip_photo"/>
+          <CLICommand>_IMAGETAB</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="imagetab_unclip">
         <Macro>
           <Name>Remove Clipping</Name>
@@ -10364,6 +10468,46 @@
           <CLICommand>POINTCLOUDMANAGER</CLICommand>
         </Macro>
       </MenuMacro>
+      <MenuMacro UID="pointcloudalign">
+        <Macro>
+          <Name>Align Point Cloud</Name>
+          <Command>^C^C_POINTCLOUDALIGN</Command>
+          <Image ID="cloud_align"/>
+          <CLICommand>POINTCLOUDALIGN</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="pointcloudadjust">
+        <Macro>
+          <Name>Adjust Point Clouds</Name>
+          <Command>^C^C_POINTCLOUDADJUST</Command>
+          <Image ID="cloud_adjust"/>
+          <CLICommand>POINTCLOUDADJUST</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="pointcloudcompare">
+        <Macro>
+          <Name>Compare Cloud with Surface</Name>
+          <Command>^C^C_POINTCLOUDCOMPARE</Command>
+          <Image ID="cloud_compare"/>
+          <CLICommand>POINTCLOUDCOMPARE</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="pointcloudweed">
+        <Macro>
+          <Name>Weed Point Cloud</Name>
+          <Command>^C^C_POINTCLOUDWEED</Command>
+          <Image ID="cloud_weed"/>
+          <CLICommand>POINTCLOUDWEED</CLICommand>
+        </Macro>
+      </MenuMacro>
+      <MenuMacro UID="pointcloudhide">
+        <Macro>
+          <Name>Hide Point Cloud</Name>
+          <Command>^C^C_POINTCLOUDHIDE</Command>
+          <Image ID="cloud_hide"/>
+          <CLICommand>POINTCLOUDHIDE</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="pointcloudmanagerclose">
         <Macro>
           <Name>Close Point Cloud Manager</Name>
@@ -10841,6 +10985,12 @@
             <NameRef>&amp;Page Setup Manager...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pagesetup"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Plan S&amp;heets...</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="plansheets"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -11352,6 +11502,7 @@
               <MacroRef MenuMacroID="geographiclocation"/>
             </MenuItem>
           </PopMenuItem>
+          <PopMenuRef pUID="mnToolsOnlineMap"/>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
             <NameRef>La&amp;yer Translator...</NameRef>
@@ -12765,6 +12916,35 @@
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
+        <PopMenu UID="cmObjectListedViewport">
+          <Alias>OBJECT_LISTED_VIEWPORT</Alias>
+          <Name>Viewport Labels and Parts</Name>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="viewtitle"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="scalebar"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="partslist"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="autoballoon"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="partslistedit"/>
+            </MenuItem>
+          </PopMenuItem>
+        </PopMenu>
         <PopMenu UID="cmObjectViewport">
           <Alias>OBJECT_VIEWPORT</Alias>
           <Name>Viewport Object</Name>
@@ -12777,6 +12957,11 @@
             <NameRef>Viewport Clip</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="vpclip"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="viewtemplate"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -13027,6 +13212,33 @@
           <PopMenuItem>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloud_crop_remove"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem IsSeparator="true"/>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudalign"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudadjust"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudcompare"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudweed"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem IsSeparator="true"/>
+          <PopMenuItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudhide"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
@@ -14051,6 +14263,34 @@
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
+        <PopMenu UID="mnToolsOnlineMap">
+          <Name>Online &amp;Map</Name>
+          <PopMenuItem>
+            <NameRef>Map &amp;Aerial</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="geomap_aerial"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Map &amp;Road</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="geomap_road"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>Map &amp;Hybrid</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="geomap_hybrid"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem IsSeparator="true"/>
+          <PopMenuItem>
+            <NameRef>Map &amp;Off</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="geomap_off"/>
+            </MenuItem>
+          </PopMenuItem>
+        </PopMenu>
         <PopMenu UID="mnToolsNewUcs">
           <Name>&amp;New UCS</Name>
           <PopMenuItem>
@@ -14272,6 +14512,12 @@
             <NameRef>&amp;Previous</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="zoom_p"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Next</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="zoom_n"/>
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
@@ -15487,6 +15733,37 @@
             <NameRef>Point Cloud Mana&amp;ger...</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="pointcloudmanager"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem IsSeparator="true"/>
+          <PopMenuItem>
+            <NameRef>&amp;Align Point Cloud</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudalign"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>A&amp;djust Point Clouds</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudadjust"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>C&amp;ompare Cloud with Surface</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudcompare"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Weed Point Cloud</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudweed"/>
+            </MenuItem>
+          </PopMenuItem>
+          <PopMenuItem>
+            <NameRef>&amp;Hide Point Cloud</NameRef>
+            <MenuItem>
+              <MacroRef MenuMacroID="pointcloudhide"/>
             </MenuItem>
           </PopMenuItem>
         </PopMenu>
@@ -21535,6 +21812,13 @@
             <Name>Insert Location</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="geographiclocation" Text="Geographic Location" ButtonStyle="LargeWithText" KeyTip="ST"/>
+              <RibbonSplitButton ButtonStyle="LargeWithText" Behavior="SplitFollowStaticText" Text="Online Map" OcsId="ONLINE_MAP_DROPDOWN" OcsImage="online_map" OcsDefault="GEOMAP AERIAL" KeyTip="OM">
+                <RibbonCommandButton MenuMacroID="geomap_aerial" KeyTip="A"/>
+                <RibbonCommandButton MenuMacroID="geomap_road" KeyTip="R"/>
+                <RibbonCommandButton MenuMacroID="geomap_hybrid" KeyTip="H"/>
+                <RibbonSeparator SeparatorStyle="Line"/>
+                <RibbonCommandButton MenuMacroID="geomap_off" KeyTip="O"/>
+              </RibbonSplitButton>
             </RibbonRow>
           </RibbonPanelSource>
           <RibbonPanelSource UID="rpInsertContent" Text="Content" KeyTip="CO">
@@ -21698,6 +21982,33 @@
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="datalinkupdate_w" OcsId="DATALINKUPDATE_WRITE" ButtonStyle="SmallWithoutText" KeyTip="WD"/>
                   <RibbonCommandButton MenuMacroID="datalink" Text="Link Data" ButtonStyle="SmallWithText" KeyTip="DL"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnnotateParts" Text="Parts" KeyTip="PT">
+            <Name>Annotate Parts</Name>
+            <RibbonRow>
+              <RibbonCommandButton MenuMacroID="partslist" ButtonStyle="LargeWithText" KeyTip="PL"/>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="autoballoon" ButtonStyle="SmallWithText" KeyTip="AB"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="partslistedit" ButtonStyle="SmallWithText" KeyTip="PE"/>
+                </RibbonRow>
+              </RibbonRowPanel>
+            </RibbonRow>
+          </RibbonPanelSource>
+          <RibbonPanelSource UID="rpAnnotateViewLabels" Text="View Labels" KeyTip="VL">
+            <Name>Annotate View Labels</Name>
+            <RibbonRow>
+              <RibbonRowPanel>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="viewtitle" ButtonStyle="SmallWithText" KeyTip="VT"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="scalebar" ButtonStyle="SmallWithText" KeyTip="SB"/>
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
@@ -21982,6 +22293,9 @@
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="publish" Text="Publish" ButtonStyle="SmallWithText" KeyTip="PU"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="plansheets" ButtonStyle="SmallWithText" KeyTip="PH"/>
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
@@ -22567,6 +22881,7 @@
             <Name>Image Clipping</Name>
             <RibbonRow>
               <RibbonCommandButton MenuMacroID="imagetab_clip" ButtonStyle="LargeWithText" KeyTip="CB"/>
+              <RibbonCommandButton MenuMacroID="imagetab_outline" ButtonStyle="LargeWithText" KeyTip="CF"/>
               <RibbonCommandButton MenuMacroID="imagetab_unclip" ButtonStyle="LargeWithText" KeyTip="RC"/>
               <RibbonRowPanel>
                 <RibbonRow>
@@ -22637,6 +22952,9 @@
                 </RibbonRow>
                 <RibbonRow>
                   <RibbonCommandButton MenuMacroID="vpsync" ButtonStyle="SmallWithText" KeyTip="SY"/>
+                </RibbonRow>
+                <RibbonRow>
+                  <RibbonCommandButton MenuMacroID="viewtemplate" ButtonStyle="SmallWithText" KeyTip="VT"/>
                 </RibbonRow>
               </RibbonRowPanel>
             </RibbonRow>
@@ -22781,6 +23099,8 @@
             <RibbonPanelSourceReference PanelId="rpAnnotateSymbols"/>
             <RibbonPanelSourceReference PanelId="rpAnnotateLeaders"/>
             <RibbonPanelSourceReference PanelId="rpAnnotateTables"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateParts"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateViewLabels"/>
             <RibbonPanelSourceReference PanelId="rpAnnotateMarkup"/>
             <RibbonPanelSourceReference PanelId="rpAnnotateAnnotationScaling"/>
           </RibbonTabSource>

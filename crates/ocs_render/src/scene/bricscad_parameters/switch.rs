@@ -23,6 +23,7 @@
 //! 4. writes the reference's entry in model space, creating it, and model
 //!    space's own parameter objects when there are none.
 
+use crate::scene::assoc_array::next_anonymous_name;
 use std::collections::{BTreeMap, BTreeSet};
 
 use document::objects::{
@@ -1279,17 +1280,6 @@ fn handle_bytes(handle: Handle) -> Vec<u8> {
         .into_iter()
         .skip_while(|byte| *byte == 0)
         .collect()
-}
-
-/// The next free name of the form `*U<n>`.
-fn next_anonymous_name(document: &Document) -> String {
-    let next = document
-        .block_records
-        .iter()
-        .filter_map(|record| record.name.strip_prefix("*U")?.parse::<u64>().ok())
-        .max()
-        .map_or(1, |n| n + 1);
-    format!("*U{next}")
 }
 
 /// The raw object for `record`.

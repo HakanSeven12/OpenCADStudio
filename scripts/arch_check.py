@@ -108,8 +108,8 @@ CRATES = [
 # user profile, the web worker, the Windows thumbnail handler, the Android
 # app) sit with the root package at 6.
 OTHER_CRATES = {
-    "ocs_plugin_api": 0, "ocs_geom": 0, "ocs_solid": 0, "ocs_constraints": 0, "ocs_expr": 0,
-    "ocs_save": 0, "ocs_survey": 0, "ocs_tin": 0, "ocs_corridor": 0, "step-export": 0, "dwg-thumbnailer": 0, "rfd_android": 0,
+    "ocs_plugin_api": 0, "ocs_geom": 0, "ocs_solid": 0, "ocs_constraints": 0, "ocs_expr": 0, "ocs_files": 0, "ocs_text": 0,
+    "ocs_save": 0, "ocs_survey": 0, "ocs_tin": 0, "ocs_corridor": 0, "ocs_cloud_align": 0, "step-export": 0, "dwg-thumbnailer": 0, "rfd_android": 0,
     "ocs_prefs": 6, "ocs_web_worker": 6, "dwg-thumbnailer-win": 6, "ocs_mcp": 6, "ocs-android": 6,
 }
 
@@ -122,6 +122,8 @@ MAY_USE = {
     ("ocs_render", "ocs_session"),
     ("ocs_io", "ocs_session"),
     ("ocs_io", "ocs_ifc"),
+    ("ocs_base", "ocs_files"),
+    ("ocs_text", "ocs_files"),
     ("ocs_base", "ocs_plugin_api"),
     ("ocs_base", "rfd_android"),
     ("ocs_solid", "ocs_geom"),

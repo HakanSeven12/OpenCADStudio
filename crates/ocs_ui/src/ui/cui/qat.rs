@@ -124,9 +124,22 @@ fn ribbon_item(item: &ToolbarItem, file: &super::CuiFile) -> Option<QatItem> {
     }
 }
 
+/// The widths `def` gives its lists, in its order; `None` for a list's own.
+pub fn widths(def: &QatDef) -> Vec<(QatBuiltin, Option<u16>)> {
+    def.items
+        .iter()
+        .filter_map(|item| match item {
+            ToolbarItem::Control(kind, width) => builtin(*kind).map(|b| (b, *width)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The ribbon's QAT items as the customization file keeps them, each tool
-/// with an id of its own.
-pub fn from_ribbon(items: &[QatItem]) -> QatDef {
+/// with an id of its own and each list with its width in `widths` (those
+/// the file had, in its order).
+pub fn from_ribbon(items: &[QatItem], widths: &[(QatBuiltin, Option<u16>)]) -> QatDef {
+    let mut widths = widths.to_vec();
     let mut ids: Vec<String> = Vec::new();
     let items = items
         .iter()
@@ -147,7 +160,13 @@ pub fn from_ribbon(items: &[QatItem]) -> QatDef {
                     ..Tool::default()
                 })
             }
-            QatItem::Builtin(b) => ToolbarItem::Control(control_of(*b), None),
+            QatItem::Builtin(b) => {
+                let width = widths
+                    .iter()
+                    .position(|(held, _)| held == b)
+                    .and_then(|at| widths.remove(at).1);
+                ToolbarItem::Control(control_of(*b), width)
+            }
             QatItem::Separator => ToolbarItem::Separator,
         })
         .collect();
@@ -179,7 +198,21 @@ mod tests {
                 items.push(QatItem::Builtin(b));
             }
         }
-        let def = from_ribbon(&items);
+        // Each list keeps the width the file gave it, also when others come
+        // or go before it.
+        let set: Vec<_> = items
+            .iter()
+            .filter_map(|item| match item {
+                QatItem::Builtin(b) => Some(*b),
+                _ => None,
+            })
+            .zip(100..)
+            .map(|(b, w)| (b, Some(w)))
+            .collect();
+        let def = from_ribbon(&items, &set);
         assert_eq!(to_ribbon(&def, &super::super::CuiFile::default()), items);
+        assert_eq!(widths(&def), set);
+        items.retain(|item| *item != QatItem::Builtin(set[0].0));
+        assert_eq!(widths(&from_ribbon(&items, &set)), set[1..]);
     }
 }

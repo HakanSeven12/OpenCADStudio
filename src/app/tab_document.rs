@@ -294,6 +294,14 @@ pub(super) struct DocumentTab {
     /// `document_generation`) invalidates it. Never persisted.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) read_grants: crate::plugin::grants::ReadGrants,
+    /// The document change each plugin last said it is done with
+    /// (`drawing.drawn@1`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) plugins_drawn: std::collections::BTreeMap<String, u64>,
+    /// The plugins a save of this drawing waits for until they are done with
+    /// its last change (`drawing.drawn@1` with `before_save`, #6026).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) saves_wait_for: std::collections::BTreeSet<String>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -309,6 +317,8 @@ pub(super) struct DocumentTab {
     pub(super) plugin_dirty_entities: rustc_hash::FxHashSet<document::Handle>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_records: rustc_hash::FxHashSet<(document::Handle, String)>,
+    /// Plugin records that undo or redo changed since the last boundary.
+    pub(super) history_records: Vec<document::Handle>,
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_overflow: bool,
     /// Geometry epoch the last region set was published at; a plugin write
@@ -488,7 +498,41 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
 }
 
+/// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
+#[cfg(not(target_arch = "wasm32"))]
+fn reads_record(
+    classes: &crate::plugin::plugin_classes::PluginClassStore,
+    app: &str,
+) -> bool {
+    crate::entities::host_records::read_by_program(app) || classes.owner_of(app).is_some()
+}
+
 impl DocumentTab {
+    /// Remember the last drawing read independently of file availability.
+    /// A stat can find a restored file before its contents reach the host.
+    pub(super) fn record_xref_reads(&mut self, infos: &[crate::io::xref::XrefInfo]) {
+        use crate::io::xref::{ifc_slice, XrefStatus};
+        use crate::io::xref_model::RefBaseline;
+
+        for info in infos {
+            let Some(block) = self.scene.session.document.block_records.get(&info.name) else {
+                continue;
+            };
+            if ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)) {
+                continue;
+            }
+            let key = block.handle.value();
+            match info.status {
+                XrefStatus::NotFound | XrefStatus::Failed => {
+                    self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
+                }
+                XrefStatus::Loaded | XrefStatus::Recovered => self.xref_stat_cache.remove(&key),
+                // Neither status records a new read of this host definition.
+                XrefStatus::Unloaded | XrefStatus::Deferred => {}
+            }
+        }
+    }
+
     /// Remember `cmd` as the command Enter repeats. The commands a plugin
     /// sends on its own behalf (LISP's `LSPFLUSH` and `LSPRESUME`, Python's `PY_RESUME`) are
     /// not the user's, so the command that sent them stays the one (#4320).
@@ -552,8 +596,31 @@ impl DocumentTab {
         self.current_parametric_scope().owner_handle(&session.document)
     }
 
+    /// Whether the extended data of `app` can show in the drawing or a panel:
+    /// the program reads it itself, or a plugin registered it as the class
+    /// stamp of its objects. Other records are the plugin's own business.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn reads_record(&self, app: &str) -> bool {
+        reads_record(&self.plugin_classes, app)
+    }
+
+    /// The scene to change, with [`Self::reads_record`] to ask on the way. The
+    /// web build has no plugins, so there only the program reads records.
+    pub(super) fn scene_and_reads_record(
+        &mut self,
+    ) -> (&mut crate::scene::Scene, impl Fn(&str) -> bool + '_) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let read = {
+            let classes = &self.plugin_classes;
+            move |app: &str| reads_record(classes, app)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let read = crate::entities::host_records::read_by_program;
+        (&mut self.scene, read)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
-    /// `epoch_before` is the geometry epoch before that write.
+    /// `epoch_before` is the document epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) fn mark_plugin_entity_dirty(&mut self, handle: document::Handle, epoch_before: u64) {
         if !self.plugin_dirty_degraded(epoch_before) {
@@ -599,7 +666,7 @@ impl DocumentTab {
         let entities = std::mem::take(&mut self.plugin_dirty_entities);
         let records = std::mem::take(&mut self.plugin_dirty_records);
         let degraded = std::mem::replace(&mut self.plugin_dirty_overflow, false);
-        self.plugin_dirty_epoch = self.scene.epochs.geometry_epoch;
+        self.plugin_dirty_epoch = self.scene.epochs.document_epoch();
         if degraded {
             (Vec::new(), Vec::new())
         } else {
@@ -630,21 +697,29 @@ impl DocumentTab {
         snapshot: Option<ocs_plugin_api::host::DocumentDeltaSnapshot>,
         snapshot_failed: bool,
     ) -> crate::plugin::v4_support::DocumentBoundary {
-        // Both publishers send the geometry epoch as the boundary's version.
+        // Both publishers send the document epoch as the boundary's version.
         // ponytail: the last 8 boundaries; a later answer stays its own step.
         if self.plugin_undo_marks.len() == 8 {
             self.plugin_undo_marks.pop_front();
         }
         self.plugin_undo_marks.push_back((
-            self.scene.epochs.geometry_epoch,
+            self.scene.epochs.document_epoch(),
             self.history.undo_changes,
             self.history.pending.is_some(),
         ));
         // The journal anchor must be captured BEFORE the drain resets it:
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
-        let replay = self.scene.replay_since(anchor);
-        let (legacy_entities, records) = self.take_plugin_dirty();
+        let replay = self.scene.changes_since(anchor);
+        let (legacy_entities, legacy_records) = self.take_plugin_dirty();
+        let mut records = legacy_records.clone();
+        records.extend(
+            std::mem::take(&mut self.history_records)
+                .into_iter()
+                .map(|handle| (handle, "NOD".to_string())),
+        );
+        records.sort_unstable();
+        records.dedup();
         let (mut added, mut modified, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
         let mut full_refresh_required = snapshot_failed;
         match replay {
@@ -652,7 +727,9 @@ impl DocumentTab {
                 for (handle, kind) in changes {
                     match kind {
                         crate::scene::ChangeKind::Added => added.push(handle),
-                        crate::scene::ChangeKind::Modified => modified.push(handle),
+                        crate::scene::ChangeKind::Modified | crate::scene::ChangeKind::Record => {
+                            modified.push(handle)
+                        }
                         crate::scene::ChangeKind::Removed => deleted.push(handle),
                     }
                 }
@@ -674,6 +751,7 @@ impl DocumentTab {
             deleted,
             records,
             legacy_entities,
+            legacy_records,
             snapshot: if snapshot_failed { None } else { snapshot },
             full_refresh_required,
         }
@@ -966,6 +1044,36 @@ impl DocumentTab {
         }
     }
 
+    /// The named UCS `handle` of the drawing, as long as it still is the plane of
+    /// `origin`, `x_axis` and `y_axis`.
+    pub(super) fn named_ucs_at(
+        &self,
+        handle: Handle,
+        origin: document::types::Vector3,
+        x_axis: document::types::Vector3,
+        y_axis: document::types::Vector3,
+    ) -> Option<&Ucs> {
+        self.scene.session.document.ucss.iter().find(|named| {
+            !handle.is_null()
+                && named.handle == handle
+                && (named.origin, named.x_axis, named.y_axis) == (origin, x_axis, y_axis)
+        })
+    }
+
+    /// A named UCS that was moved or turned is current without a name: the name
+    /// stays with the plane it was saved for.
+    pub(super) fn unname_changed_ucs(&mut self) {
+        let changed = self.active_ucs.as_ref().is_some_and(|ucs| {
+            !ucs.handle.is_null()
+                && self.named_ucs_at(ucs.handle, ucs.origin, ucs.x_axis, ucs.y_axis).is_none()
+        });
+        if let Some(ucs) = self.active_ucs.as_mut().filter(|_| changed) {
+            ucs.name = "*ACTIVE*".to_string();
+            ucs.handle = Handle::NULL;
+            ucs.named_ucs_handle = Handle::NULL;
+        }
+    }
+
     /// Adopt the active pane's UCS on load (the file's saved model-space UCS in
     /// the Model tab). Thin wrapper over [`refresh_active_ucs`] kept for the
     /// load call sites.
@@ -1099,9 +1207,14 @@ impl DocumentTab {
             #[cfg(not(target_arch = "wasm32"))]
             read_grants: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
+            plugins_drawn: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            saves_wait_for: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),
             plugin_dirty_records: Default::default(),
+            history_records: Vec::new(),
             plugin_dirty_overflow: false,
             plugin_dirty_epoch: 0,
             plugin_undo_marks: Default::default(),
@@ -1202,10 +1315,13 @@ impl DocumentTab {
         crate::modules::annotate::text::forget_place_of(self.id);
         // So is the viewport VPMAX maximized in it.
         self.vpmax_state = None;
-        // The 2D locks and the plan views they remember belonged to it too.
+        // The 2D locks and the plan views they remember belonged to it too,
+        // and so did the point clouds hidden in its views.
         self.plan_lock = Default::default();
         for tile in self.scene.view_state.model_tiles.borrow_mut().iter_mut() {
             tile.plan_lock = Default::default();
+            tile.hidden_clouds = Default::default();
+            tile.cloud_look = Default::default();
         }
         self.servers_asked.clear();
         self.saved_review = None;
@@ -1629,8 +1745,19 @@ pub(super) enum StructureSnapshot {
     Combined(Vec<StructureSnapshot>),
     /// Compatibility fallback for genuinely broad structural commands.
     Full(Document),
+    /// The whole structure too, from a plugin's undo step. `written` names
+    /// the records and dictionaries the plugin wrote in it, each with the
+    /// object it belongs to (null for the drawing): undo and redo skip the
+    /// full rebuild when nothing else differs (`history::record_changes`).
+    Plugin {
+        document: Document,
+        written: rustc_hash::FxHashMap<Handle, Handle>,
+    },
     /// Exact layer-table entries touched by one command.
     Layers(Vec<TableEntryDelta<document::tables::Layer>>),
+    /// The applications registered by the first extended data written for
+    /// them. Nothing drawn depends on this table.
+    Applications(Vec<TableEntryDelta<document::tables::AppId>>),
     /// Exact text-style entries touched by one command.
     TextStyles(Vec<TableEntryDelta<document::tables::TextStyle>>),
     /// Exact dimension-style entries touched by one command.
@@ -1653,8 +1780,11 @@ impl StructureSnapshot {
     pub(super) fn estimated_bytes(&self) -> usize {
         match self {
             Self::Combined(parts) => parts.iter().map(Self::estimated_bytes).sum(),
-            Self::Full(doc) => doc.objects.len().saturating_mul(192),
+            Self::Full(doc) | Self::Plugin { document: doc, .. } => {
+                doc.objects.len().saturating_mul(192)
+            }
             Self::Layers(entries) => entries.len().saturating_mul(256),
+            Self::Applications(entries) => entries.len().saturating_mul(192),
             Self::TextStyles(entries) => entries.len().saturating_mul(320),
             Self::DimStyles(entries) => entries.len().saturating_mul(1024),
             Self::Objects(entries) => entries.len().saturating_mul(384),
@@ -1665,7 +1795,7 @@ impl StructureSnapshot {
     }
 
     pub(super) fn is_full(&self) -> bool {
-        matches!(self, Self::Full(_))
+        matches!(self, Self::Full(_) | Self::Plugin { .. })
             || matches!(self,Self::Combined(parts) if parts.iter().any(Self::is_full))
     }
 }
@@ -1805,6 +1935,12 @@ pub(super) struct PendingHistorySnapshot {
     /// (see `note_entities_added`): the recorder sees only edits made
     /// through the document, so the step records these as added.
     pub(super) added_by_replacement: Vec<Handle>,
+    /// The XRecords a plugin wrote in this step, and the dictionaries it
+    /// changed for them, each with the object it belongs to.
+    pub(super) written_records: rustc_hash::FxHashMap<Handle, Handle>,
+    /// A plugin went to another layout in this step. That is no edit, so
+    /// what it writes makes no step (see `history::layout_switch`).
+    pub(super) switched_layout: bool,
 }
 
 #[cfg(test)]

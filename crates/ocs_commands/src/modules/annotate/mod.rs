@@ -15,6 +15,7 @@ pub mod dim_cmd;
 pub mod dim_continue;
 pub mod dim_distribute;
 pub mod dim_inspect;
+mod dim_text;
 pub mod dimbreak;
 pub mod dimedit;
 pub mod dimjogline;
@@ -32,6 +33,7 @@ pub mod mleader_edit;
 pub mod keynote_cmd;
 pub mod mtext;
 pub mod ordinate_dim;
+pub mod parts_cmd;
 pub mod point_table_cmd;
 pub mod powerdim;
 pub mod qdim;
@@ -45,6 +47,7 @@ pub mod text_edit;
 pub mod textedit;
 pub mod tolerance_cmd;
 pub mod txt2mtxt;
+pub mod view_mark_cmd;
 pub mod weld_symbol;
 
 #[cfg(test)]

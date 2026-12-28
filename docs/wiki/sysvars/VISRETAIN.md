@@ -14,4 +14,5 @@ related: XREF, XATTACH
 
 ## Notes
 - Applies to the layers that come from a reference, named `reference|layer`.
+- A freeze or an override of one viewport ([`VPLAYER`](VPLAYER-Command)) belongs to this drawing and is kept with both values.
 - Reloading is done in [`XREF`](XREF-Command).

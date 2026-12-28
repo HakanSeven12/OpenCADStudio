@@ -18,6 +18,27 @@ use crate::constraints::Constraint;
 use crate::geo::{Line, Point};
 use crate::util::{ParamId, ParamStore};
 
+/// The coordinates of the lines' ends, in order.
+fn line_params(lines: &[&Line]) -> Vec<ParamId> {
+    lines.iter().flat_map(|l| [l.p1.x, l.p1.y, l.p2.x, l.p2.y]).collect()
+}
+
+/// The distance of `p` from `l`, positive on its left; 0 for a line without
+/// length.
+fn signed_distance(p: &Point, l: &Line, store: &ParamStore) -> f64 {
+    let (x0, y0) = (store.get(p.x), store.get(p.y));
+    let (x1, y1) = (store.get(l.p1.x), store.get(l.p1.y));
+    let (x2, y2) = (store.get(l.p2.x), store.get(l.p2.y));
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    let d = (dx * dx + dy * dy).sqrt();
+    if !d.is_finite() || d <= f64::EPSILON {
+        return 0.0;
+    }
+    let area = -x0 * dy + y0 * dx + x1 * y2 - x2 * y1;
+    area / d
+}
+
 /// `param1 == ratio * param2`.
 ///
 /// Faithfully ported including an upstream quirk: `grad_value` w.r.t.
@@ -499,17 +520,7 @@ impl P2LDistance {
     }
 
     fn signed_value(&self, store: &ParamStore) -> f64 {
-        let (x0, y0) = (store.get(self.p.x), store.get(self.p.y));
-        let (x1, y1) = (store.get(self.l.p1.x), store.get(self.l.p1.y));
-        let (x2, y2) = (store.get(self.l.p2.x), store.get(self.l.p2.y));
-        let dx = x2 - x1;
-        let dy = y2 - y1;
-        let d = (dx * dx + dy * dy).sqrt();
-        if !d.is_finite() || d <= f64::EPSILON {
-            return 0.0;
-        }
-        let area = -x0 * dy + y0 * dx + x1 * y2 - x2 * y1;
-        area / d
+        signed_distance(&self.p, &self.l, store)
     }
 }
 
@@ -647,17 +658,7 @@ impl Constraint for PointOnLine {
     }
 
     fn error_value(&self, store: &ParamStore) -> f64 {
-        let (x0, y0) = (store.get(self.p.x), store.get(self.p.y));
-        let (x1, y1) = (store.get(self.l.p1.x), store.get(self.l.p1.y));
-        let (x2, y2) = (store.get(self.l.p2.x), store.get(self.l.p2.y));
-        let dx = x2 - x1;
-        let dy = y2 - y1;
-        let d = (dx * dx + dy * dy).sqrt();
-        if !d.is_finite() || d <= f64::EPSILON {
-            return 0.0;
-        }
-        let area = -x0 * dy + y0 * dx + x1 * y2 - x2 * y1;
-        area / d
+        signed_distance(&self.p, &self.l, store)
     }
 
     fn grad_value(&self, store: &ParamStore, param: ParamId) -> f64 {
@@ -784,16 +785,7 @@ impl Parallel {
 
 impl Constraint for Parallel {
     fn params(&self) -> Vec<ParamId> {
-        vec![
-            self.l1.p1.x,
-            self.l1.p1.y,
-            self.l1.p2.x,
-            self.l1.p2.y,
-            self.l2.p1.x,
-            self.l2.p1.y,
-            self.l2.p2.x,
-            self.l2.p2.y,
-        ]
+        line_params(&[&self.l1, &self.l2])
     }
 
     fn scale(&self) -> f64 {
@@ -873,16 +865,7 @@ impl Perpendicular {
 
 impl Constraint for Perpendicular {
     fn params(&self) -> Vec<ParamId> {
-        vec![
-            self.l1.p1.x,
-            self.l1.p1.y,
-            self.l1.p2.x,
-            self.l1.p2.y,
-            self.l2.p1.x,
-            self.l2.p1.y,
-            self.l2.p2.x,
-            self.l2.p2.y,
-        ]
+        line_params(&[&self.l1, &self.l2])
     }
 
     fn error_value(&self, store: &ParamStore) -> f64 {
@@ -1053,16 +1036,7 @@ impl MidpointOnLine {
 
 impl Constraint for MidpointOnLine {
     fn params(&self) -> Vec<ParamId> {
-        vec![
-            self.l1.p1.x,
-            self.l1.p1.y,
-            self.l1.p2.x,
-            self.l1.p2.y,
-            self.l2.p1.x,
-            self.l2.p1.y,
-            self.l2.p2.x,
-            self.l2.p2.y,
-        ]
+        line_params(&[&self.l1, &self.l2])
     }
 
     fn error_value(&self, store: &ParamStore) -> f64 {
@@ -1196,16 +1170,7 @@ impl EqualLineLength {
 
 impl Constraint for EqualLineLength {
     fn params(&self) -> Vec<ParamId> {
-        vec![
-            self.l1.p1.x,
-            self.l1.p1.y,
-            self.l1.p2.x,
-            self.l1.p2.y,
-            self.l2.p1.x,
-            self.l2.p1.y,
-            self.l2.p2.x,
-            self.l2.p2.y,
-        ]
+        line_params(&[&self.l1, &self.l2])
     }
 
     fn error_value(&self, store: &ParamStore) -> f64 {

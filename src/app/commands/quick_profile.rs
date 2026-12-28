@@ -125,6 +125,7 @@ impl OpenCADStudio {
         }
         let plan = matches!(m, QuickProfileMsg::Cursor(_) | QuickProfileMsg::Select(_) | QuickProfileMsg::Close(_));
         let cut = matches!(m, QuickProfileMsg::Clouds | QuickProfileMsg::Thickness(_));
+        let ticked = m == QuickProfileMsg::Clouds;
         let bodies = m == QuickProfileMsg::Bodies;
         let release = matches!(m, QuickProfileMsg::Bodies | QuickProfileMsg::Close(_));
         self.palettes.quick_profile.update(tab, m);
@@ -132,6 +133,9 @@ impl OpenCADStudio {
             self.quick_profile_bodies_release();
         }
         if cut {
+            if ticked && self.palettes.quick_profile.profile(tab).is_some_and(|p| p.clouds.on) {
+                self.warn_of_all_floating_clouds(i);
+            }
             return self.quick_profile_cut(i);
         }
         if bodies {
@@ -169,6 +173,9 @@ impl OpenCADStudio {
     /// IFC objects are ticked and none has started: a section just opened.
     pub(in crate::app) fn quick_profile_cut_pending(&mut self, i: usize) -> Task<Message> {
         let waiting = self.palettes.quick_profile.profile(self.tabs[i].id).is_some_and(|p| p.clouds.on && matches!(p.clouds.state, CloudState::Idle));
+        if waiting {
+            self.warn_of_all_floating_clouds(i);
+        }
         let clouds = if waiting { self.quick_profile_cut(i) } else { Task::none() };
         Task::batch([clouds, self.quick_profile_bodies_pending(i)])
     }

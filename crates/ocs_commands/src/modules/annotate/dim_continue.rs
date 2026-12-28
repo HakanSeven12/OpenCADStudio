@@ -1,3 +1,4 @@
+use crate::modules::annotate::dim_baseline::plane_from_normal;
 use document::entities::{
     Dimension, DimensionAngular2Ln, DimensionAngular3Pt, DimensionBase, DimensionLinear,
     DimensionOrdinate,
@@ -879,15 +880,6 @@ fn project_to_line(point: Vec2, perpendicular: Vec2, coordinate: f64) -> Vec2 {
         direction: perpendicular.perpendicular().into(),
     });
     Vec2::from(closest_point(&line, point.into()).point)
-}
-
-fn plane_from_normal(origin: Vector3, normal: Vector3) -> Plane {
-    let (x_axis, y_axis) = crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
-    Plane::from_axes(
-        point(origin),
-        [x_axis.0, x_axis.1, x_axis.2],
-        [y_axis.0, y_axis.1, y_axis.2],
-    )
 }
 
 fn project(plane: &Plane, value: Vector3) -> Vec2 {

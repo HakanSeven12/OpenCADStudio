@@ -4,6 +4,7 @@
 //! widget trees with rows, columns, inputs, checkboxes, pick lists, and buttons,
 //! matching the OpenCADStudio design system and theme.
 
+pub(crate) use crate::ui::style::linetype::read_scale as plugin_number;
 use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Theme};
 use ocs_plugin_api::dialog::{
@@ -21,6 +22,7 @@ mod form_view;
 mod host_pickers;
 mod list_row;
 mod map;
+mod marks;
 mod popup;
 mod search_choice;
 mod sketch;
@@ -36,6 +38,8 @@ pub use popup::popup_ids;
 pub use controls::*;
 pub use form_view::*;
 pub use map::Maps;
+pub use marks::Marks;
+pub(crate) use marks::{mark_edge, marked_input, marked_pick_list};
 pub(crate) use map::only_in_a_dialog;
 pub use host_pickers::{HostPickers, acad_color, cad_color};
 pub(crate) use host_pickers::{
@@ -86,6 +90,8 @@ pub struct PluginDialogState {
     pub sketches: Sketches,
     /// What the plugin gave the dialog's maps since they opened (api v95).
     pub maps: Maps,
+    /// The fields marked as wrong and the rows brought into view (api v103).
+    pub marks: Marks,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -308,6 +314,7 @@ impl PluginDialogState {
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
             maps: Maps::default(),
+            marks: Marks::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -354,6 +361,7 @@ impl PluginDialogState {
     pub fn update_values(&mut self, mut values: HashMap<String, DialogValue>) {
         self.sketches.take_updates(&mut values);
         self.maps.take_updates(&mut values);
+        self.marks.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -789,6 +797,7 @@ impl PluginDialogState {
             sortable_tables: &self.def.sortable_tables,
             sketches: &self.sketches,
             maps: Some(&self.maps),
+            marks: &self.marks,
             submits: &self.def.submits,
             steps: &self.def.steps,
             svg_handles: &self.svg_handles,
@@ -872,12 +881,6 @@ pub(crate) fn sized_width(width: ocs_plugin_api::dialog::ControlWidth) -> Length
         ocs_plugin_api::dialog::ControlWidth::Fixed(w) => Length::Fixed(w.max(0.0)),
         ocs_plugin_api::dialog::ControlWidth::Fill(share) => Length::FillPortion(share.max(1)),
     }
-}
-
-pub(crate) fn plugin_number(text: &str) -> Option<f64> {
-    crate::entities::entry::parse_entry(text, crate::entities::entry::EntryKind::Scalar)
-        .ok()
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

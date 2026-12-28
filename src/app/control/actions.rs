@@ -1011,9 +1011,7 @@ impl OpenCADStudio {
                     }
                 }
                 app.plot_ui.plot_dialog = page_dialog;
-                if app.plot_ui.plot_dialog.area == "Display" {
-                    app.tabs[i].scene.restore_saved_camera();
-                }
+                app.aim_at_plotted_layout(name, (&original_layout, &original_camera));
                 if app.plot_ui.plot_dialog.style_missing && app.plot_ui.plot_dialog.apply_plot_styles {
                     return Err(format!(
                         "Plot style table '{}' is not loaded.",
@@ -2345,7 +2343,9 @@ impl OpenCADStudio {
                 })
             }
             // Point Cloud Manager tree: "search=<text>", "collapse", "expand",
-            // "toggle_node=<key>" or "select=<key>".
+            // "toggle_node=<key>" or "select=<key>"; for the views of model
+            // space "view=<number from 0>", "eye=<handle>", "align=<handle>", "only" (what is
+            // selected in the tree) and "show_all".
             "pc_manager" => {
                 use crate::ui::window::pc_manager::PcManagerMsg as M;
                 let value = string(req, "value")?;
@@ -2356,6 +2356,15 @@ impl OpenCADStudio {
                     "expand" => M::ExpandAll,
                     "toggle_node" => M::Expand(arg.into()),
                     "select" => M::Select(arg.into()),
+                    "only" => M::OnlySelected,
+                    "show_all" => M::ShowAll,
+                    "view" => M::View(arg.parse().map_err(|_| failure("invalid_value", "Expected view=<number>"))?),
+                    "align" => M::Align(document::Handle::new(
+                        u64::from_str_radix(arg, 16).map_err(|_| failure("invalid_value", "Expected align=<handle>"))?,
+                    )),
+                    "eye" => M::Eye(document::Handle::new(
+                        u64::from_str_radix(arg, 16).map_err(|_| failure("invalid_value", "Expected eye=<handle>"))?,
+                    )),
                     _ => return Err(failure("invalid_value", "Unknown point cloud manager edit")),
                 })
             }
@@ -4017,7 +4026,9 @@ impl OpenCADStudio {
                 // "base=<surface>"), Select Grading Group ("site=",
                 // "group=", "create_group"), Select Surface ("surface="),
                 // Grading layer ("layer=", "layer_open"), Select a Criteria
-                // Set ("set="), Grading Criteria ("name=", "description="),
+                // Set ("set="), the infills' Grading Style ("style=",
+                // "style_menu=on|off", "style_new|copy|edit|pick"),
+                // Grading Criteria ("name=", "description="),
                 // Auto-Balance Volumes ("required="); "ok", "cancel".
                 // The creation pallet's style lists (0: style, 1: cut, 2:
                 // fill): "tool_style_menu=<k>" (empty closes), "tool_style=<k>=<name>",
@@ -6080,6 +6091,8 @@ impl OpenCADStudio {
             // The Print All (PUBLISH) window: "open", "pdf=<path>" (the PDF
             // button with its file already picked), "print" or "close". Both
             // outputs run the DXEVAL publish check first.
+            // "page=<layout>:<paper>[:portrait|landscape]" picks the paper of
+            // one layout, by its label or media name.
             "print_all" => {
                 let spec = string(req, "value")?;
                 let open = self.focus_dialog(crate::app::ModalKind::PrintAll);
@@ -6090,6 +6103,34 @@ impl OpenCADStudio {
                     }
                     Some(("pdf", path)) if !path.is_empty() => {
                         Message::Print(PrintMsg::AllPdfTo(std::path::PathBuf::from(path)))
+                    }
+                    Some(("page", page)) => {
+                        let mut parts = page.split(':');
+                        let name = parts.next().unwrap_or_default();
+                        let layout = sheets::canonical_layout_name(&self.tabs[self.active_tab].scene, name)?;
+                        let wanted = parts.next().unwrap_or_default().trim();
+                        let paper = crate::io::paper_catalog::catalog()
+                            .iter()
+                            .find(|paper| paper.label.eq_ignore_ascii_case(wanted))
+                            .cloned()
+                            .or_else(|| crate::io::paper_catalog::resolve(wanted))
+                            .ok_or_else(|| failure("invalid_value", spec))?;
+                        let landscape = match parts.next().map(str::to_ascii_lowercase).as_deref() {
+                            None => None,
+                            Some("landscape") => Some(true),
+                            Some("portrait") => Some(false),
+                            Some(_) => return Err(failure("invalid_value", spec)),
+                        };
+                        let choice = crate::ui::window::print_all::SetupChoice::Paper(
+                            paper.canonical.into_owned(),
+                        );
+                        let pick = Task::done(Message::Print(PrintMsg::AllSetup(layout.clone(), choice)));
+                        return Ok(match landscape {
+                            Some(on) => pick.chain(Task::done(Message::Print(
+                                PrintMsg::AllOrientation(layout, on),
+                            ))),
+                            None => pick,
+                        });
                     }
                     _ if spec == "print" => Message::Print(PrintMsg::AllPrint),
                     _ if spec == "close" => Message::CloseModal,
@@ -6159,7 +6200,8 @@ impl OpenCADStudio {
                 Message::HatchPanel(message)
             }
             // The boundary warning of an empty-area HATCH pick: "details",
-            // "dont_show" (ticks "Do not show this message again"), "close".
+            // "dont_show" (ticks "Do not show this message again"), "zoom" (Zoom
+            // to gap), "close".
             "hatch_boundary_warning" => {
                 use crate::ui::window::hatch_dialogs::HatchDialogMsg as H;
                 if !self.focus_dialog(crate::app::ModalKind::HatchBoundaryWarning) {
@@ -6172,6 +6214,7 @@ impl OpenCADStudio {
                 match string(req, "value")? {
                     "details" => Message::HatchDialog(H::WarningDetails(!state.details)),
                     "dont_show" => Message::HatchDialog(H::WarningDontShow(true)),
+                    "zoom" if state.gaps_marked.is_some() => Message::HatchDialog(H::WarningZoom),
                     "close" => Message::HatchDialog(H::WarningClose),
                     other => return Err(failure("invalid_value", other)),
                 }
@@ -6435,6 +6478,9 @@ impl OpenCADStudio {
                 Some(crate::app::ModalKind::Unsaved) => Message::UnsavedDialog(UnsavedDialogMsg::Save),
                 Some(crate::app::ModalKind::BlockEditChanges) => Message::BlockEdit(BlockEditMsg::ChangesSave),
                 Some(crate::app::ModalKind::WriteBlock) => Message::Wblock(WblockMsg::Apply),
+                Some(crate::app::ModalKind::PartsList) => {
+                    Message::PartsList(crate::ui::window::parts_list::PartsListMsg::Apply)
+                }
                 Some(crate::app::ModalKind::XrefAttach) => {
                     Message::Xref(XrefMsg::Attach(crate::ui::window::xref_attach::XrefAttachMsg::Apply))
                 }

@@ -201,6 +201,8 @@ pub enum Message {
     ),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
+    /// The View Templates window (VIEWTEMPLATE).
+    ViewTemplates(crate::ui::window::view_templates::ViewTemplatesMsg),
     /// The drawing viewport's pointer events and highlight options.
     Viewport(crate::ui::messages::ViewportMsg),
     /// The split panes' pointer events, resizing and moves.
@@ -233,6 +235,10 @@ pub enum Message {
     SelectionCycle(crate::ui::popup::cycle_popup::SelectionCycleMsg),
     /// The Drawing Units dialog.
     DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg),
+    /// The Edit Parts List window (PARTSLISTEDIT).
+    PartsList(crate::ui::window::parts_list::PartsListMsg),
+    /// The Plan Sheets window (PLANSHEETS).
+    PlanSheets(crate::ui::window::plan_sheets::PlanSheetsMsg),
     /// The Block Definition dialog.
     BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.
@@ -430,6 +436,13 @@ pub enum Message {
     /// The Geometry Cleanup palette.
     GeometryCleanup(crate::ui::window::geometry_cleanup::GeometryCleanupMsg),
     QuickProfile(crate::ui::window::quick_profile::QuickProfileMsg),
+    /// The Align Point Cloud pallet.
+    CloudAlign(crate::ui::window::cloud_align::CloudAlignMsg),
+    CloudAdjust(crate::ui::window::cloud_adjust::CloudAdjustMsg),
+    /// The Compare Cloud with Surface pallet.
+    CloudCompare(crate::ui::window::cloud_compare::CloudCompareMsg),
+    /// The Weed Point Cloud pallet.
+    CloudWeed(crate::ui::window::cloud_weed::CloudWeedMsg),
     SurfaceExplorer(crate::ui::window::surface_explorer::SurfaceExplorerMsg),
     /// The Selection Sets palette (NAMEDSELOPEN).
     NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),

@@ -1,5 +1,6 @@
 // Solidcore records built, moved, measured and meshed for display.
 
+use ocs_solid::model::regular_polygon;
 use glam::DVec3;
 use ocs_solid::model::{self, r, BooleanOp, Brep};
 
@@ -164,15 +165,6 @@ pub fn torus_solid(center: [f64; 3], major: f64, minor: f64) -> Option<Brep> {
     model::make_torus(center, major, minor).ok()
 }
 
-fn regular_polygon(centre: [f64; 3], radius: f64, sides: usize) -> Vec<[f64; 3]> {
-    (0..sides)
-        .map(|i| {
-            let angle = std::f64::consts::TAU * i as f64 / sides as f64;
-            [centre[0] + radius * angle.cos(), centre[1] + radius * angle.sin(), centre[2]]
-        })
-        .collect()
-}
-
 /// Solid pyramid on a regular polygon of `sides` corners.
 pub fn pyramid_solid(center: [f64; 3], radius: f64, height: f64, sides: usize) -> Option<Brep> {
     pyramid_frustum_solid(center, radius, 0.0, height, sides)
@@ -328,6 +320,29 @@ pub fn face_outline(body: &Brep, face: u32) -> Vec<Vec<[f64; 3]>> {
         .into_iter()
         .filter_map(|(edge, _)| model::edge_points(body, edge, 48))
         .collect()
+}
+
+/// The facets `body` is drawn with, each with its face.
+pub fn facets(body: &Brep) -> Vec<(u32, [DVec3; 3])> {
+    let Some(mesh) = tessellate(body, DisplayTolerance::new(DEFAULT_ANGLE)) else {
+        return Vec::new();
+    };
+    (mesh.triangles.iter().zip(&mesh.triangle_faces))
+        .map(|(triangle, face)| (*face, triangle.map(|index| DVec3::from_array(mesh.positions[index]))))
+        .collect()
+}
+
+/// A point inside each face of `body` that no other face passes through: the
+/// middle of its largest facet.
+pub fn face_points(body: &Brep) -> std::collections::HashMap<u32, [f64; 3]> {
+    let mut best: std::collections::HashMap<u32, (f64, [f64; 3])> = std::collections::HashMap::new();
+    for (face, [a, b, c]) in facets(body) {
+        let area = (b - a).cross(c - a).length();
+        if best.get(&face).is_none_or(|(largest, _)| area > *largest) {
+            best.insert(face, (area, ((a + b + c) / 3.0).to_array()));
+        }
+    }
+    best.into_iter().map(|(face, (_, point))| (face, point)).collect()
 }
 
 /// Planar face nearest a world-space surface pick.

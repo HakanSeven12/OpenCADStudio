@@ -1450,22 +1450,6 @@ impl ModelInfo {
     }
 }
 
-/// The world matrix of a block reference: block coordinates to the coordinates it is drawn in.
-fn insert_matrix(doc: &document::Document, insert: &document::entities::Insert) -> glam::DMat4 {
-    let transform = crate::entities::block_ref::insert_transform(doc, insert);
-    let at = |x: f64, y: f64, z: f64| {
-        let p = transform.apply(Vector3::new(x, y, z));
-        DVec3::new(p.x, p.y, p.z)
-    };
-    let origin = at(0.0, 0.0, 0.0);
-    glam::DMat4::from_cols(
-        (at(1.0, 0.0, 0.0) - origin).extend(0.0),
-        (at(0.0, 1.0, 0.0) - origin).extend(0.0),
-        (at(0.0, 0.0, 1.0) - origin).extend(0.0),
-        origin.extend(1.0),
-    )
-}
-
 /// The 3D solids inside the block `insert` refers to, placed by `outer` and the reference,
 /// nested references followed up to 16 deep.
 fn block_solids(
@@ -1478,7 +1462,7 @@ fn block_solids(
     if depth > 16 {
         return;
     }
-    let matrix = outer * insert_matrix(doc, insert);
+    let matrix = outer * crate::entities::block_ref::insert_matrix(doc, insert);
     for member in doc.entities_in_block(&insert.block_name) {
         match member {
             EntityType::Solid3D(solid) => {

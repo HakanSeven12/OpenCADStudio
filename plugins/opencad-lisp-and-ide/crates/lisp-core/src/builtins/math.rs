@@ -551,7 +551,7 @@ fn wrap32(n: i64) -> i64 {
     n as i32 as i64
 }
 
-fn to_float(val: &Value) -> Result<f64, LispError> {
+pub(super) fn to_float(val: &Value) -> Result<f64, LispError> {
     match val {
         Value::Int(n) => Ok(*n as f64),
         Value::Real(r) => Ok(*r),

@@ -5,6 +5,7 @@ use ocs_geom::geom2d::{
     closest_point, line_line, Arc as KernelArc, BulgeArc, Curve as KernelCurve, Line as KernelLine,
 };
 
+use super::dim_text::DimensionText;
 use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionAssociationSource,
     DimensionPreview, InputKind, WorkingPlane,
@@ -15,7 +16,6 @@ use glam::DVec3;
 pub use crate::entities::dimension::build::angular::{
     angular_three_point_entity, angular_two_line_entity, two_line_frame, v3,
 };
-use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
 enum Step {
@@ -102,11 +102,8 @@ pub struct AngularDimensionCommand {
     selecting_object: bool,
     picked_entity: Option<EntityType>,
     source_refs: Vec<Option<DimensionAssociationSource>>,
-    text_override: Option<String>,
-    awaiting_text: bool,
+    text: DimensionText,
     mtext_override: bool,
-    text_angle: Option<f64>,
-    awaiting_angle: bool,
     angle_origin: Option<DVec3>,
     awaiting_quadrant: bool,
     quadrant_lock: Option<(f64, f64)>,
@@ -126,11 +123,8 @@ impl AngularDimensionCommand {
             selecting_object: true,
             picked_entity: None,
             source_refs: Vec::new(),
-            text_override: None,
-            awaiting_text: false,
+            text: DimensionText::default(),
             mtext_override: false,
-            text_angle: None,
-            awaiting_angle: false,
             angle_origin: None,
             awaiting_quadrant: false,
             quadrant_lock: None,
@@ -169,9 +163,9 @@ impl AngularDimensionCommand {
         dim.base.actual_measurement = dim.measurement_radians();
         crate::entities::dimension::set_dimension_text_override(
             &mut dim.base,
-            self.text_override.clone(),
+            self.text.value.clone(),
         );
-        if let Some(angle) = self.text_angle {
+        if let Some(angle) = self.text.angle {
             dim.base.text_rotation = angle;
         }
         self.commit(Dimension::Angular3Pt(dim))
@@ -223,9 +217,9 @@ impl AngularDimensionCommand {
         dim.base.actual_measurement = dim.measurement_radians();
         crate::entities::dimension::set_dimension_text_override(
             &mut dim.base,
-            self.text_override.clone(),
+            self.text.value.clone(),
         );
-        if let Some(angle) = self.text_angle {
+        if let Some(angle) = self.text.angle {
             dim.base.text_rotation = angle;
         }
         self.commit(Dimension::Angular2Ln(dim))
@@ -363,7 +357,7 @@ impl CadCommand for AngularDimensionCommand {
         if self.awaiting_quadrant {
             return t!("DIMANGULAR  Specify quadrant:").into_owned();
         }
-        if self.awaiting_text {
+        if self.text.awaiting_text {
             return if self.mtext_override {
                 t!("DIMANGULAR  Enter formatted dimension text (blank = measured value):")
                     .into_owned()
@@ -371,7 +365,7 @@ impl CadCommand for AngularDimensionCommand {
                 t!("DIMANGULAR  Enter dimension text (blank = measured value):").into_owned()
             };
         }
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             return if self.angle_origin.is_some() {
                 t!("DIMANGULAR  Specify second point for text angle:").into_owned()
             } else {
@@ -406,11 +400,11 @@ impl CadCommand for AngularDimensionCommand {
             }
             return CmdResult::NeedPoint;
         }
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             if let Some(origin) = self.angle_origin {
                 if let Some(angle) = self.plane.angle(origin, point) {
-                    self.text_angle = Some(angle);
-                    self.awaiting_angle = false;
+                    self.text.angle = Some(angle);
+                    self.text.awaiting_angle = false;
                     self.angle_origin = None;
                 }
             } else {
@@ -501,12 +495,7 @@ impl CadCommand for AngularDimensionCommand {
             self.awaiting_quadrant = false;
             return CmdResult::NeedPoint;
         }
-        if self.awaiting_text {
-            self.awaiting_text = false;
-            return CmdResult::NeedPoint;
-        }
-        if self.awaiting_angle {
-            self.awaiting_angle = false;
+        if self.text.stop_awaiting() {
             self.angle_origin = None;
             return CmdResult::NeedPoint;
         }
@@ -522,21 +511,15 @@ impl CadCommand for AngularDimensionCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if self.awaiting_text {
-            InputKind::FreeText
-        } else if self.awaiting_angle || self.awaiting_quadrant {
+        if self.awaiting_quadrant && !self.text.awaiting_text {
             InputKind::SingleToken
         } else {
-            InputKind::Point
+            self.text.input_kind()
         }
     }
 
     fn options(&self) -> Vec<CmdOption> {
-        if self.placement_step()
-            && !self.awaiting_text
-            && !self.awaiting_angle
-            && !self.awaiting_quadrant
-        {
+        if self.placement_step() && !self.text.awaiting() && !self.awaiting_quadrant {
             vec![
                 CmdOption::new("MText", "MTEXT"),
                 CmdOption::new("Text", "TEXT"),
@@ -549,32 +532,15 @@ impl CadCommand for AngularDimensionCommand {
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
-        self.placement_step()
-            && !self.awaiting_text
-            && !self.awaiting_angle
-            && !self.awaiting_quadrant
+        self.placement_step() && !self.text.awaiting() && !self.awaiting_quadrant
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.awaiting_text {
-            let value = text.trim();
-            self.text_override = if value.is_empty() || value == "<>" {
-                None
-            } else {
-                Some(value.to_string())
-            };
-            self.awaiting_text = false;
-            return Some(CmdResult::NeedPoint);
-        }
-        if self.awaiting_angle {
-            self.text_angle = if text.trim().is_empty() {
-                None
-            } else {
-                crate::entities::common::parse_typed_angle(text.trim())
-            };
-            self.awaiting_angle = false;
-            self.angle_origin = None;
-            return Some(CmdResult::NeedPoint);
+        if let Some(result) = self.text.take_typed(text) {
+            if !self.text.awaiting_angle {
+                self.angle_origin = None;
+            }
+            return Some(result);
         }
         if !self.placement_step() {
             return None;
@@ -582,19 +548,15 @@ impl CadCommand for AngularDimensionCommand {
         match text.trim().to_ascii_uppercase().as_str() {
             "T" | "TEXT" => {
                 self.mtext_override = false;
-                self.awaiting_text = true;
+                self.text.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
             "M" | "MTEXT" => {
                 self.mtext_override = true;
-                Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
-                    pos: self.editor_anchor(),
-                    initial: self.text_override.clone().unwrap_or_default(),
-                    height: 2.5,
-                }))
+                Some(self.text.edit(self.editor_anchor()))
             }
             "A" | "ANGLE" => {
-                self.awaiting_angle = true;
+                self.text.awaiting_angle = true;
                 self.angle_origin = None;
                 Some(CmdResult::NeedPoint)
             }
@@ -728,7 +690,7 @@ impl CadCommand for AngularDimensionCommand {
     }
 
     fn on_mouse_move(&mut self, point: DVec3) -> Option<WireModel> {
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             return self
                 .angle_origin
                 .map(|origin| preview_wire(vec![origin, point]));
@@ -862,12 +824,7 @@ inventory::submit!(crate::command::CommandStart::new(&["DIMANGULAR"], || {
 
 impl crate::command::TextEditing for AngularDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
-        let value = value.trim();
-        self.text_override = if value.is_empty() || value == "<>" {
-            None
-        } else {
-            Some(value.to_string())
-        };
+        self.text.set_override(&value);
     }
 }
 

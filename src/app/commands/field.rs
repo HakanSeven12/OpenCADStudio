@@ -939,7 +939,9 @@ fn formula_problem(formula: &str, unresolved: bool) -> String {
 
 /// -FIELD <handle> [FILENAME | DATE <format> | CODE <expression>]
 /// The scriptable face of the Field dialog: attach a field to an
-/// existing text object, or read the expression it already holds.
+/// existing text object, or read the expression it already holds. A field on
+/// an attribute definition goes to the references inserted after that;
+/// ATTSYNC gives it to the placed ones.
 fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd.trim_start_matches("-FIELD").trim();
@@ -961,8 +963,13 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         return Some(Task::none());
     };
     let document = &app.tabs[i].scene.session.document;
+    let is_definition = matches!(
+        document.get_entity(handle),
+        Some(document::EntityType::AttributeDefinition(_))
+    );
     let hosts_text = match document.get_entity(handle) {
         Some(document::EntityType::Text(_) | document::EntityType::MText(_)) => true,
+        Some(_) if is_definition => true,
         Some(_) => false,
         // An attribute lives on its block reference (#4913).
         None => document.entities().any(|e| {
@@ -1001,7 +1008,16 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             format!(r#"\AcVar Date \f "{}""#, tail.trim_matches('"'))
         }
         "DATE" => r#"\AcVar Date \f "yyyy-MM-dd""#.to_string(),
-        "CODE" if !tail.is_empty() => tail.trim_matches('"').to_string(),
+        "CODE" if !tail.is_empty() => {
+            // The dialog and the listing show a code between %< and >%. Stored
+            // with them, the field would show a value and never update it.
+            let code = tail.trim_matches('"').trim();
+            code.strip_prefix("%<")
+                .and_then(|code| code.strip_suffix(">%"))
+                .unwrap_or(code)
+                .trim()
+                .to_string()
+        }
         _ => {
             app.command_line.push_error(
                 crate::t!("-FIELD: use FILENAME, DATE <format> or CODE <expression>.")
@@ -1010,6 +1026,9 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             return Some(Task::none());
         }
     };
+    if is_definition && app.reject_locked_edit(i, handle) {
+        return Some(Task::none());
+    }
     let value = crate::entities::field::evaluate(
         &app.tabs[i].scene.session.document,
         &code,
@@ -1024,6 +1043,20 @@ fn start_field_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         Some((code.clone(), Vec::new())),
         &value,
     );
+    if is_definition {
+        // The field writes the plain value only, and the files store the text
+        // object of a multiline definition as well.
+        if let Some(document::EntityType::AttributeDefinition(definition)) =
+            app.tabs[i].scene.session.document.get_entity_mut(handle)
+        {
+            if let Some(text) = definition.embedded_mtext.as_mut() {
+                text.value = value.clone();
+            }
+        }
+        app.tabs[i]
+            .scene
+            .bump_entities(&[(handle, crate::scene::ChangeKind::Modified)]);
+    }
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(&crate::tf!("Field: %<{code}>% = {value}"));

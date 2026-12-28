@@ -44,6 +44,8 @@ fn quick_profile(app: &mut OpenCADStudio, i: usize, pick: impl FnOnce(&mut dyn c
 
 #[test]
 fn two_clicks_open_the_pallet_with_the_section_and_leave_the_drawing_alone() {
+    // Closing lets go of the IFC files kept for every pallet.
+    let _lock = crate::headless_ui_lock();
     let (mut app, i, _) = app();
     let before = drawing(&app, i);
     quick_profile(&mut app, i, |c| {
@@ -101,6 +103,8 @@ fn a_picked_line_is_the_section_and_is_not_its_own_crossing() {
 /// front, and closing the last tab closes the pallet.
 #[test]
 fn every_section_opens_a_tab_and_the_last_one_closed_closes_the_pallet() {
+    // Closing lets go of the IFC files kept for every pallet.
+    let _lock = crate::headless_ui_lock();
     let (mut app, i, kerb) = app();
     quick_profile(&mut app, i, |c| {
         let _ = c.on_entity_pick(Handle::NULL, glam::DVec3::new(500_010.0, 6_000_030.0, 0.0));

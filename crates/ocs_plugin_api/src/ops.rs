@@ -696,10 +696,15 @@ pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
 /// "replace",
 /// "paper_anchor"?: [x, y, z], "expected_rev"?: u64}` and replaces what the
 /// plugin showed with that object; an empty list takes it away. The parts are
-/// `line`, `polyline`, `circle`, `arc`, `fill` and `text`, in world units, or
+/// `line`, `polyline`, `circle`, `arc`, `fill`, `text` and, from API v106,
+/// `wipeout` (a polygon that hides what lies under the object), in world units, or
 /// in paper units about `paper_anchor`, drawn at the annotation scale of each
 /// view. The host draws, plots, highlights and picks them as part of the
-/// object; with `"mode": "replace"` (API v100) in place of its own lines.
+/// object; with `"mode": "replace"` (API v100) in place of its own lines. A
+/// part may name a `color` index, and a stroked one from API v107 a
+/// `lineweight` ([`crate::drawing::ObjectLineweight`]). `"scales"` (API v107):
+/// `[{"scale": units, "parts": [...]}]` has parts of their own for views of
+/// those annotation scales; `parts` is for all others.
 /// Nothing is saved, no undo step opens and the drawing stays clean.
 pub const OP_GRAPHICS_SET: &str = "entity.graphics_set@1";
 
@@ -710,11 +715,17 @@ pub const OP_GRAPHICS_CLEAR: &str = "entity.graphics_clear@1";
 /// Most parts one object may show for one plugin.
 pub const MAX_GRAPHICS_PARTS: usize = 256;
 
+/// Most annotation scales one object may show parts of their own for.
+pub const MAX_GRAPHICS_SCALES: usize = 32;
+
 /// Most parts one plugin may show in one drawing.
 pub const MAX_GRAPHICS_TOTAL_PARTS: usize = 100_000;
 
 /// Most points one polyline part carries.
 pub const MAX_GRAPHICS_POINTS: usize = 2_000;
+
+/// Most points one wipeout part carries.
+pub const MAX_GRAPHICS_MASK_POINTS: usize = 1_000;
 
 /// Most characters one text part carries.
 pub const MAX_GRAPHICS_TEXT_CHARS: usize = 1_000;
@@ -1441,6 +1452,27 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         OpDescriptor {
             op_id: crate::drawing::OP_DRAWING_RECORDS,
             effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        // API v104: the last whole-object edits, and a plugin's word that it is done.
+        OpDescriptor {
+            op_id: crate::drawing::OP_DRAWING_EDITS,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: crate::drawing::OP_DRAWING_DRAWN,
+            effect: OpEffect::Stage,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
             max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
@@ -3039,7 +3071,9 @@ mod tests {
                 crate::drawing::OP_DRAWING_READ,
                 crate::drawing::OP_DRAWING_LAYERS,
                 crate::drawing::OP_DRAWING_WRITE,
-                crate::drawing::OP_DRAWING_RECORDS
+                crate::drawing::OP_DRAWING_RECORDS,
+                crate::drawing::OP_DRAWING_EDITS,
+                crate::drawing::OP_DRAWING_DRAWN
             ]
         );
     }
@@ -4378,7 +4412,7 @@ mod tests {
         let listed = find_op(OP_STAGE_DISCARD).expect("the discard op is listed");
         assert_eq!(listed.effect, OpEffect::Stage);
         // The registry tail: the display-state ops, then the drawing ops.
-        let tail: Vec<&str> = builtin_ops().iter().rev().skip(4).take(4).map(|op| op.op_id).collect();
+        let tail: Vec<&str> = builtin_ops().iter().rev().skip(6).take(4).map(|op| op.op_id).collect();
         assert_eq!(tail, [OP_GRAPHICS_CLEAR, OP_GRAPHICS_SET, OP_STAGE_DISCARD, OP_STAGE]);
         // The catalog read lists them with their effect.
         let catalog = catalog_json();

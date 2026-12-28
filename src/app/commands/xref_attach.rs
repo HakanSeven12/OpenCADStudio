@@ -128,7 +128,8 @@ impl OpenCADStudio {
             ("POINTCLOUDATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::PointCloudAttachPick))),
             ("POINTCLOUDATTACH" | "-POINTCLOUDATTACH", _) => {
                 use crate::command::CadCommand;
-                let command = crate::modules::insert::pc_attach::PointCloudAttachCommand::new();
+                let command = crate::modules::insert::pc_attach::PointCloudAttachCommand::new()
+                    .with_coordinate_system(self.has_projected_system(i));
                 self.command_line.push_info(&command.prompt());
                 self.tabs[i].active_cmd = Some(Box::new(command));
                 if !rest.is_empty() {

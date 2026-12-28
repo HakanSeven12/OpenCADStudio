@@ -21,6 +21,7 @@ ribbon: Home tab › Utilities panel
 | **Conditions** | The conditions added so far. Each one can be edited or removed; **Clear** removes them all. |
 | **Select the objects that do not match** | Turns the result around. |
 | **Result** | **New selection** replaces the selection, **Add** adds to it, **Remove** takes the matches out of it. |
+| **Select** | **Objects** selects the objects found. **Vertices**, **Edges** (segments of polylines too) and **Faces** pick all their parts of that kind instead, as Ctrl+click does. |
 | **Target** | **Selection** sends the matches to the selection. **Selection set** sends them to a selection set saved in the drawing (see [`NAMEDSEL`](NAMEDSEL-Command)): type the set's name, or click one of the saved names that the panel suggests. With a set, **New selection** saves the matches as the set (it replaces a set of that name), **Add** adds them to the set, and **Remove** takes them out of it. The selection does not change. |
 | **Show** | Highlights the matching objects in the drawing. |
 | **Advanced…** | Opens the conditions in [`FILTER`](FILTER-Command), which has groups and NOT. |
@@ -30,7 +31,7 @@ Type the condition after the command name:
 
 `QSELECT [NOT] <property> [=|!=|<|<=|>|>=] <value>`
 
-For example `QSELECT LAYER Walls`, `QSELECT TYPE Circle` or `QSELECT NOT LINETYPE Hidden`. Without an operator, `=` is used. Properties include `TYPE`, `LAYER`, `COLOR`, `LINETYPE`, `LINEWEIGHT`, `LTSCALE`, `PLOTSTYLE`, `TRANSPARENCY`, `MATERIAL`, `HYPERLINK` and `HANDLE`. The objects found in the current space become the selection. This form suits scripts.
+For example `QSELECT LAYER Walls`, `QSELECT TYPE Circle` or `QSELECT NOT LINETYPE Hidden`. Without an operator, `=` is used. `VERTICES`, `EDGES` (or `SEGMENTS`) and `FACES` before the condition pick those parts of the objects found: `QSELECT EDGES LAYER Walls`. Properties include `TYPE`, `LAYER`, `COLOR`, `LINETYPE`, `LINEWEIGHT`, `LTSCALE`, `PLOTSTYLE`, `TRANSPARENCY`, `MATERIAL`, `HYPERLINK` and `HANDLE`. The objects found in the current space become the selection. This form suits scripts.
 
 ## Notes
 - Values accept wildcards (`*`, `?`, `#`, `~`) and comma-separated lists.

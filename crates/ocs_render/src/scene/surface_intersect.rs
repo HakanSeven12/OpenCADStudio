@@ -9,6 +9,7 @@
 //! both surfaces. Where the surfaces coincide over an area, the edge of that
 //! area is a polyline too, in grey.
 
+use crate::scene::surface_tie::record_of;
 use ocs_model::entities::civil::{drawing_point, engine_source, metres_per_unit};
 use ocs_tin::SurfaceIntersection;
 use document::entities::{Block, BlockEnd, Insert, Polyline3D};
@@ -214,18 +215,6 @@ fn fill(
             .map_err(|e| e.to_string())?;
     }
     Ok(())
-}
-
-/// The block record a reference draws.
-fn record_of(document: &Document, insert: Handle) -> Option<Handle> {
-    let Some(EntityType::Insert(insert)) = document.get_entity(insert) else {
-        return None;
-    };
-    document
-        .block_records
-        .iter()
-        .find(|r| r.name == insert.block_name)
-        .map(|r| r.handle)
 }
 
 /// Works the intersection that reference `insert` keeps out again from its

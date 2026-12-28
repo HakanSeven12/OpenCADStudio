@@ -7,6 +7,7 @@ pub use crate::entities::point_cloud::register_source;
 
 pub mod classes;
 pub mod las;
+pub mod measured;
 mod rcp;
 mod rcs;
 
@@ -14,6 +15,7 @@ use document::entities::{PointCloudExCrop, PointCloudExData};
 use document::objects::{ClassObjectData, ObjectType};
 use document::types::{Transform, Vector3};
 use document::{Document, Handle};
+use crate::par::prelude::*;
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -28,7 +30,8 @@ pub struct CloudPoints {
     pub positions: Vec<[f64; 3]>,
     pub colors: Vec<[u8; 3]>,
     pub intensity: Vec<u8>,
-    /// Unit normals in the file's frame (empty without normals).
+    /// Unit normals in the file's frame (empty without normals, zero for a scan
+    /// without them among scans that have them).
     pub normals: Vec<[f32; 3]>,
     pub has_rgb: bool,
     pub has_intensity: bool,
@@ -81,17 +84,14 @@ fn chunks_of(positions: &[[f64; 3]], nodes: &[OctreeNode]) -> Vec<Chunk> {
     if covered < positions.len() {
         runs.push(covered..positions.len());
     }
-    runs.into_iter()
-        .flat_map(|run| {
-            (run.start..run.end)
-                .step_by(CHUNK_POINTS)
-                .map(move |at| at..(at + CHUNK_POINTS).min(run.end))
-        })
-        .filter_map(|range| {
+    let cut = |run: std::ops::Range<usize>| {
+        (run.start..run.end).step_by(CHUNK_POINTS).filter_map(move |at| {
+            let range = at..(at + CHUNK_POINTS).min(run.end);
             let bounds = bounds_of(positions.get(range.clone())?)?;
             Some(Chunk { range, bounds })
         })
-        .collect()
+    };
+    runs.into_par_iter().flat_map_iter(cut).collect()
 }
 
 /// The corners of the box of some points.
@@ -334,17 +334,86 @@ fn lookup(path: &Path, modified: SystemTime) -> Option<Option<Arc<CloudPoints>>>
 /// thread. The drawing uses [`cached`], which never reads.
 pub fn load(path: &Path) -> Option<Arc<CloudPoints>> {
     let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-    if let Some(hit) = lookup(path, modified) {
-        return hit;
+    match lookup(path, modified) {
+        Some(None) if stopped_reads().contains_key(path) => {}
+        Some(hit) => return hit,
+        None => {}
     }
     decode_and_cache(path, modified)
+}
+
+/// The other end of a [`PendingRead`]: takes what the read gave.
+pub type CloudSender = iced::futures::channel::oneshot::Sender<Option<Arc<CloudPoints>>>;
+
+/// The read of a cloud that a command started before it knows where the cloud
+/// goes, so that the attach does not read the file again. The cloud is let go
+/// with the command.
+#[derive(Clone, Debug)]
+pub struct PendingRead(
+    iced::futures::future::Shared<iced::futures::channel::oneshot::Receiver<Option<Arc<CloudPoints>>>>,
+);
+
+impl PendingRead {
+    pub fn new() -> (CloudSender, Self) {
+        use iced::futures::FutureExt;
+        let (sender, receiver) = iced::futures::channel::oneshot::channel();
+        (sender, Self(receiver.shared()))
+    }
+
+    /// A read that has ended with `cloud`.
+    pub fn ended(cloud: Arc<CloudPoints>) -> Self {
+        let (sender, read) = Self::new();
+        let _ = sender.send(Some(cloud));
+        read
+    }
+
+    /// The cloud when the read has ended; None when it gave none or the file
+    /// in `path` has changed since. It waits as a future, never on a worker: the
+    /// read needs the workers itself.
+    pub async fn cloud(self, path: PathBuf) -> Option<Arc<CloudPoints>> {
+        let cloud = self.0.await.ok()??;
+        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+        (cloud.modified == modified).then_some(cloud)
+    }
+}
+
+/// Why a cloud has no points.
+#[derive(Debug, PartialEq)]
+enum Unread {
+    /// Its file is not found or not one that can be read.
+    Invalid,
+    /// This scan of it stopped halfway, on a disk or network error.
+    Stopped(PathBuf),
+}
+
+/// The clouds whose last read stopped halfway, each with the scan where it
+/// did. The drawing does not ask for them again; [`load`] does.
+fn stopped_reads() -> std::sync::MutexGuard<'static, FxHashMap<PathBuf, PathBuf>> {
+    static STOPPED: OnceLock<Mutex<FxHashMap<PathBuf, PathBuf>>> = OnceLock::new();
+    STOPPED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What to tell the user when the last read of the cloud in `path` stopped
+/// halfway: the scan file that could not be read to its end.
+pub fn stopped_read(path: &Path) -> Option<String> {
+    let scan = stopped_reads().get(path)?.display().to_string();
+    Some(format!("reading {scan} stopped before its end"))
 }
 
 fn decode_and_cache(path: &Path, modified: SystemTime) -> Option<Arc<CloudPoints>> {
     let started = crate::perf::enabled().then(iced::time::Instant::now);
     let modified_then = Some(modified);
-    let cloud = decode(path).map(|cloud| CloudPoints { modified: modified_then, ..cloud });
-    let cloud = cloud.map(Arc::new);
+    // Off the pool of the UI thread, whose drawing would wait for the read.
+    let read = crate::par::background(|| decode(path));
+    if let Err(Unread::Stopped(scan)) = &read {
+        stopped_reads().insert(path.to_path_buf(), scan.clone());
+    } else {
+        stopped_reads().remove(path);
+    }
+    let cloud = read.ok().map(|cloud| Arc::new(CloudPoints { modified: modified_then, ..cloud }));
     crate::perf::record(format_args!(
         "[perf] point-cloud-load {:>7.1}ms points={} {}",
         crate::perf::elapsed_ms(started),
@@ -386,8 +455,8 @@ pub fn cached(path: &Path) -> Option<Arc<CloudPoints>> {
     }
 }
 
-/// The end of a read that [`cached`] started: the file, and the panic
-/// message if the reader panicked.
+/// The end of a read that [`cached`] started: the file, and why it has no
+/// points if the reader panicked or stopped halfway.
 #[derive(Debug, Clone)]
 pub struct ReadDone {
     pub path: PathBuf,
@@ -443,7 +512,8 @@ fn request_with(path: PathBuf, reader: fn(&Path)) {
                 .map(|payload| {
                     remember_failure(&path);
                     panic_text(payload.as_ref())
-                });
+                })
+                .or_else(|| stopped_read(&path));
             reads_running().remove(&path);
             if let Some(listener) = read_listener().as_ref() {
                 let _ = listener.unbounded_send(ReadDone { path, failure });
@@ -519,6 +589,7 @@ pub fn unit(path: &Path) -> i16 {
 /// gives the files that its open drawings refer to.
 pub fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     held_clouds().retain(|path, _| keep(path));
+    measured::release_unreferenced(keep);
 }
 
 /// Whether `path` is a LAS file, which holds its points at the coordinates of
@@ -574,68 +645,64 @@ pub fn test_surveyed(path: &Path, most: usize) -> Option<Arc<CloudPoints>> {
     surveyed(path, most).map(Arc::new)
 }
 
-fn decode(path: &Path) -> Option<CloudPoints> {
+fn decode(path: &Path) -> Result<CloudPoints, Unread> {
     if is_las(path) {
-        return surveyed(path, las::MOST_POINTS);
+        return surveyed(path, las::MOST_POINTS).ok_or(Unread::Invalid);
     }
-    let bytes = std::fs::read(path).ok()?;
-    let is_project = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("rcp"));
+    let (scans, preview) = scans_of(path).ok_or(Unread::Invalid)?;
+    points_of(&scans, preview)
+}
+
+/// A scan of a cloud without its points: its file, its translation, rotation
+/// and scale in the cloud, and its identifier.
+type PlacedScan = (PathBuf, rcs::Scan, [[f64; 3]; 3], String);
+
+/// The scans of a project or a scan file that can be read, and the project's
+/// preview picture.
+fn scans_of(path: &Path) -> Option<(Vec<PlacedScan>, Option<Vec<u8>>)> {
     // A project lists its scans with their own transforms; a scan file
     // carries the same transform in its header.
-    let stem = |p: &Path| {
-        p.file_stem()
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned())
-    };
-    let scans: Vec<(rcs::Scan, [[f64; 3]; 3], String, String)> = if is_project {
-        rcp::scans(&bytes, path)?
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("rcp"))
+    {
+        let bytes = std::fs::read(path).ok()?;
+        let scans = rcp::scans(&bytes, path)?
             .into_iter()
             .filter_map(|entry| {
-                let scan = rcs::decode(&std::fs::read(&entry.path).ok()?)?;
+                let scan = rcs::open(&entry.path)?;
                 // The project's identifier, else the scan file's own.
                 let id = if entry.id.is_empty() {
                     scan.id.clone()
                 } else {
-                    entry.id.clone()
+                    entry.id
                 };
-                Some((
-                    scan,
-                    [entry.translation, entry.rotation, entry.scale],
-                    stem(&entry.path),
-                    id,
-                ))
+                let transform = [entry.translation, entry.rotation, entry.scale];
+                Some((entry.path, scan, transform, id))
             })
-            .collect()
-    } else {
-        let scan = rcs::decode(&bytes)?;
-        let transform = [scan.translation, scan.rotation, scan.scale];
-        let id = scan.id.clone();
-        vec![(scan, transform, stem(path), id)]
-    };
-    let mut cloud = CloudPoints {
-        id: next_id(),
-        positions: Vec::new(),
-        colors: Vec::new(),
-        intensity: Vec::new(),
-        normals: Vec::new(),
-        has_rgb: scans.iter().any(|(scan, ..)| scan.has_rgb),
-        has_intensity: scans.iter().any(|(scan, ..)| scan.has_intensity),
-        has_normals: scans.iter().any(|(scan, ..)| scan.has_normals),
-        scans: scans.len(),
-        scan_ranges: Vec::new(),
-        preview: is_project.then(|| rcp::preview(&bytes)).flatten(),
-        bounds: None,
-        nodes: Vec::new(),
-        chunks: Vec::new(),
-        classes: None,
-        total: 0,
-        step: 1,
-        crs: None,
-        unit: 6,
-        modified: None,
-    };
-    for (scan, [translation, rotation, scale], name, id) in scans {
+            .collect();
+        return Some((scans, rcp::preview(&bytes)));
+    }
+    let scan = rcs::open(path)?;
+    let transform = [scan.translation, scan.rotation, scan.scale];
+    let id = scan.id.clone();
+    Some((vec![(path.to_path_buf(), scan, transform, id)], None))
+}
+
+/// The cloud of `scans`, whole or not at all.
+fn points_of(scans: &[PlacedScan], preview: Option<Vec<u8>>) -> Result<CloudPoints, Unread> {
+    let has_rgb = scans.iter().any(|(_, scan, ..)| scan.has_rgb);
+    let has_normals = scans.iter().any(|(_, scan, ..)| scan.has_normals);
+    let total = scans.iter().map(|(_, scan, ..)| scan.points()).sum();
+    let mut positions = vec![[0.0; 3]; total];
+    let mut colors = vec![[0; 3]; total];
+    let mut intensity = vec![0; total];
+    let mut normals = vec![[0.0; 3]; if has_normals { total } else { 0 }];
+    let mut bounds = None;
+    let mut nodes = Vec::new();
+    let mut scan_ranges = Vec::new();
+    let mut at = 0;
+    for (file, scan, [translation, rotation, scale], id) in scans {
         let rotate = euler(rotation.map(f64::to_radians));
         let place = |p: &[f64; 3]| {
             let s = [p[0] * scale[0], p[1] * scale[1], p[2] * scale[2]];
@@ -646,19 +713,40 @@ fn decode(path: &Path) -> Option<CloudPoints> {
                 r[2] + translation[2],
             ]
         };
-        let mut at = cloud.positions.len();
+        let turn = |n: [f32; 3]| {
+            let r = rotate.map(|row| {
+                row[0] * f64::from(n[0]) + row[1] * f64::from(n[1]) + row[2] * f64::from(n[2])
+            });
+            r.map(|v| v as f32)
+        };
+        let range = at..at + scan.points();
         for node in &scan.nodes {
-            cloud.nodes.push(OctreeNode { range: at..at + node.points, edge: node.edge * scale[0].abs(), levels: node.levels, cells: node.cells });
+            nodes.push(OctreeNode { range: at..at + node.points, edge: node.edge * scale[0].abs(), levels: node.levels, cells: node.cells });
             at += node.points;
         }
-        let first = cloud.positions.len();
-        cloud.positions.extend(scan.local.iter().map(place));
-        let id = if id.is_empty() { name.clone() } else { id };
-        cloud.scan_ranges.push(ScanRange {
-            name,
-            id,
-            range: first..cloud.positions.len(),
-        });
+        let to = rcs::Points {
+            positions: &mut positions[range.clone()],
+            colors: &mut colors[range.clone()],
+            intensity: &mut intensity[range.clone()],
+            normals: if scan.has_normals {
+                &mut normals[range.clone()]
+            } else {
+                &mut []
+            },
+        };
+        scan.read_points(file, to, place, turn)
+            .ok_or_else(|| Unread::Stopped(file.clone()))?;
+        if has_rgb && !scan.has_rgb {
+            // A scan without colours among coloured ones shows its intensity.
+            for i in range.clone() {
+                colors[i] = [intensity[i]; 3];
+            }
+        }
+        let name = file
+            .file_stem()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+        let id = if id.is_empty() { name.clone() } else { id.clone() };
+        scan_ranges.push(ScanRange { name, id, range });
         let [lo, hi] = scan.bounds;
         for corner in 0..8 {
             let p = place(&[
@@ -666,29 +754,35 @@ fn decode(path: &Path) -> Option<CloudPoints> {
                 if corner & 2 == 0 { lo[1] } else { hi[1] },
                 if corner & 4 == 0 { lo[2] } else { hi[2] },
             ]);
-            let [min, max] = cloud.bounds.get_or_insert([p, p]);
+            let [min, max] = bounds.get_or_insert([p, p]);
             for k in 0..3 {
                 min[k] = min[k].min(p[k]);
                 max[k] = max[k].max(p[k]);
             }
         }
-        if scan.has_rgb || !cloud.has_rgb {
-            cloud.colors.extend_from_slice(&scan.colors);
-        } else {
-            // A scan without colours among coloured ones shows its intensity.
-            cloud.colors.extend(scan.intensity.iter().map(|&i| [i; 3]));
-        }
-        cloud.intensity.extend_from_slice(&scan.intensity);
-        cloud.normals.extend(scan.normals.iter().map(|n| {
-            let r = rotate.map(|row| {
-                row[0] * f64::from(n[0]) + row[1] * f64::from(n[1]) + row[2] * f64::from(n[2])
-            });
-            r.map(|v| v as f32)
-        }));
     }
-    cloud.chunks = chunks_of(&cloud.positions, &cloud.nodes);
-    cloud.total = cloud.positions.len() as u64;
-    Some(cloud)
+    Ok(CloudPoints {
+        id: next_id(),
+        chunks: chunks_of(&positions, &nodes),
+        positions,
+        colors,
+        intensity,
+        normals,
+        has_rgb,
+        has_intensity: scans.iter().any(|(_, scan, ..)| scan.has_intensity),
+        has_normals,
+        scans: scans.len(),
+        scan_ranges,
+        preview,
+        bounds,
+        nodes,
+        classes: None,
+        total: total as u64,
+        step: 1,
+        crs: None,
+        unit: 6,
+        modified: None,
+    })
 }
 
 /// Rotation matrix of a scan's rotation angles (radians here; projects and
@@ -846,6 +940,7 @@ struct Painter<'a> {
     cloud: &'a CloudPoints,
     style: &'a Stylization,
     found: Option<&'a classes::Classes>,
+    measured: Option<&'a measured::Colours>,
     object_color: [u8; 3],
     axes: [Vector3; 3],
     /// The elevations an elevation ramp runs over, and whether they are a
@@ -884,10 +979,13 @@ impl Painter<'_> {
     /// its colour scheme hides.
     fn color(&self, i: usize, z: f64) -> Option<[u8; 3]> {
         let cloud = self.cloud;
+        if let Some(by) = self.measured {
+            return Some(by.palette[usize::from(by.values[i])]);
+        }
         Some(match self.style {
             Stylization::Object(c) => *c,
             Stylization::Normal => match cloud.normals.get(i) {
-                Some(n) => {
+                Some(n) if *n != [0.0; 3] => {
                     let axes = &self.axes;
                     let w = axes[0] * f64::from(n[0])
                         + axes[1] * f64::from(n[1])
@@ -895,7 +993,7 @@ impl Painter<'_> {
                     let w = w / w.length().max(1e-12);
                     [w.x, w.y, w.z].map(|v| ((v + 1.0) * 127.5).round().clamp(0.0, 255.0) as u8)
                 }
-                None => self.object_color,
+                _ => self.object_color,
             },
             Stylization::Ramp {
                 colors,
@@ -986,6 +1084,7 @@ pub fn placed(
         .max(1) as usize;
     let style = Stylization::of(document, data, object_color, found.as_ref().map(|f| f.generation));
     let (origin, axes) = frame_of(data, transform);
+    let measured = measured::colours_of(&source, measured::Lie::of(&origin, &axes), cloud.positions.len(), data.stylization_type);
     let crops = crops_of(data);
     let world = |p: &[f64; 3]| origin + axes[0] * p[0] + axes[1] * p[1] + axes[2] * p[2];
     let kept = |i: usize, p: &[f64; 3]| {
@@ -1055,6 +1154,7 @@ pub fn placed(
         in_view.hash(&mut h);
     }
     style.hash(&mut h);
+    measured.as_ref().map(|c| c.generation).hash(&mut h);
     skipped.hash(&mut h);
     let key = h.finish();
 
@@ -1072,6 +1172,7 @@ pub fn placed(
         cloud: &cloud,
         style: &style,
         found: found.as_ref(),
+        measured: measured.as_ref(),
         object_color,
         axes,
         low,
@@ -1147,6 +1248,7 @@ pub struct CloudView {
     crops: Vec<PointCloudExCrop>,
     hidden: Vec<String>,
     style: Stylization,
+    stylization: i16,
     object_color: [u8; 3],
     fixed: Option<(f64, f64)>,
 }
@@ -1174,6 +1276,7 @@ impl CloudView {
             // By class wherever the classes are found when the points are
             // read; scan colours without them, as the drawing does.
             style: Stylization::of(document, data, object_color, Some(0)),
+            stylization: data.stylization_type,
             object_color,
             fixed: data
                 .elevation_apply_to_fixed_range
@@ -1185,15 +1288,22 @@ impl CloudView {
     /// of other modules.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn test_as_is(name: &str, source: &Path) -> Self {
-        let unit = Vector3::new(1.0, 0.0, 0.0);
+        let axes = [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)];
+        Self::test_placed(name, source, Vector3::new(0.0, 0.0, 0.0), axes)
+    }
+
+    /// The same, placed by its origin and its axes.
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn test_placed(name: &str, source: &Path, origin: Vector3, axes: [Vector3; 3]) -> Self {
         Self {
             name: name.into(),
             source: source.to_path_buf(),
-            origin: Vector3::new(0.0, 0.0, 0.0),
-            axes: [unit, Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)],
+            origin,
+            axes,
             crops: Vec::new(),
             hidden: Vec::new(),
             style: Stylization::Scan,
+            stylization: 1,
             object_color: [255; 3],
             fixed: None,
         }
@@ -1202,6 +1312,27 @@ impl CloudView {
     /// `p` of the file, placed in the drawing.
     pub fn world(&self, p: &[f64; 3]) -> [f64; 3] {
         let w = self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
+        [w.x, w.y, w.z]
+    }
+
+    /// Where the cloud lies: what was found for its points holds there.
+    pub fn lie(&self) -> measured::Lie {
+        measured::Lie::of(&self.origin, &self.axes)
+    }
+
+    /// How the drawing colours the cloud.
+    pub fn stylization(&self) -> i16 {
+        self.stylization
+    }
+
+    /// The points of `cloud` one by one, by their place in it.
+    pub fn shown<'a>(&'a self, cloud: &'a CloudPoints) -> Shown<'a> {
+        Shown { view: self, cloud, skipped: skipped_of(cloud, &self.hidden) }
+    }
+
+    /// The way `v` of the file, turned and scaled as the cloud is in the drawing.
+    pub fn turned(&self, v: &[f64; 3]) -> [f64; 3] {
+        let w = self.axes[0] * v[0] + self.axes[1] * v[1] + self.axes[2] * v[2];
         [w.x, w.y, w.z]
     }
 
@@ -1220,6 +1351,7 @@ impl CloudView {
         use crate::par::prelude::*;
         use std::sync::atomic::Ordering;
         let found = classes::of(&self.source, cloud);
+        let measured = measured::colours_of(&self.source, self.lie(), cloud.positions.len(), self.stylization);
         let skipped = skipped_of(cloud, &self.hidden);
         let world = |p: &[f64; 3]| self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
         let ramp_by_elevation = matches!(self.style, Stylization::Ramp { intensity: false, .. });
@@ -1238,6 +1370,7 @@ impl CloudView {
             cloud,
             style: &self.style,
             found: found.as_ref(),
+            measured: measured.as_ref(),
             object_color: self.object_color,
             axes: self.axes,
             low,
@@ -1290,6 +1423,23 @@ impl CloudView {
             return None;
         }
         Some(runs?.into_iter().flatten().collect())
+    }
+}
+
+/// The points of a cloud where they are placed, by their place in the file.
+pub struct Shown<'a> {
+    view: &'a CloudView,
+    cloud: &'a CloudPoints,
+    skipped: Vec<std::ops::Range<usize>>,
+}
+
+impl Shown<'_> {
+    /// Point `i` in the drawing; none for one that a crop or a hidden scan
+    /// leaves out.
+    pub fn at(&self, i: usize) -> Option<[f64; 3]> {
+        let p = &self.cloud.positions[i];
+        let kept = !self.skipped.iter().any(|r| r.contains(&i)) && self.view.crops.iter().all(|crop| keeps(crop, p));
+        kept.then(|| self.view.world(p))
     }
 }
 
@@ -1821,7 +1971,7 @@ pub fn test_held_lock() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(any(test, feature = "test-hooks"))]
 /// A minimal single-node indexed scan ("ADOCT") with `points` deterministic
-/// points, laid out exactly as `rcs::decode` reads it: header transforms and
+/// points, laid out exactly as `rcs` reads it: header transforms and
 /// flags, a two-entry section directory, one 368-byte node record with every
 /// octree level empty, then 16-byte records of three 18-bit millimetre
 /// offsets. Each decoded cloud is a pure function of (seed, index).
@@ -1846,6 +1996,7 @@ fn scan_bytes(seed: u32, points: u32) -> Vec<u8> {
     put_f64(&mut b, 0xC0, 256.0);
     put_f64(&mut b, 0xC8, 256.0);
     b[0xE0] = 1; // RGB
+    b[0xE1] = 1; // normals
     b[0xE2] = 1; // intensity
     b[0xE3..0xE3 + 6].copy_from_slice(b"{test}");
     put_u32(&mut b, 0x129, 2);
@@ -1944,6 +2095,128 @@ mod tests {
         }
     }
 
+    /// A scan file with `flags` (colours, normals, intensity) whose nodes hold
+    /// `counts` points, record `i` of the file at `i` mm from its node's corner
+    /// (node `n` at x = n), with intensity, blue, green and red `i` to `i + 3`
+    /// and a normal along +x or -x in turn.
+    fn scan_of_nodes(flags: [u8; 3], counts: &[u32]) -> Vec<u8> {
+        const DATA: usize = 0x200;
+        let points: u32 = counts.iter().sum();
+        let directory = DATA + points as usize * 20;
+        let mut b = vec![0; DATA];
+        b[..5].copy_from_slice(b"ADOCT");
+        for k in 0..3 {
+            b[0x40 + k * 8..][..8].copy_from_slice(&1f64.to_le_bytes());
+            b[0xB8 + k * 8..][..8].copy_from_slice(&10f64.to_le_bytes());
+        }
+        b[0xE0..0xE3].copy_from_slice(&flags);
+        b[0x129] = 2;
+        for (at, (kind, offset)) in [(0x12D, (1, DATA)), (0x145, (2, directory))] {
+            b[at..][..8].copy_from_slice(&u64::to_le_bytes(kind));
+            b[at + 8..][..8].copy_from_slice(&(offset as u64).to_le_bytes());
+        }
+        let mut i = 0u32;
+        for &count in counts {
+            b.resize(b.len() + count as usize * 4, 0xFF);
+            for _ in 0..count {
+                b.extend(u64::from(i).to_le_bytes());
+                b.extend([0, 1, 2, 3].map(|k| (i + k) as u8));
+                b.extend((26 * 52 + 26 + 2704 * (i % 2)).to_le_bytes());
+                i += 1;
+            }
+        }
+        b.extend((counts.len() as u64).to_le_bytes());
+        for (n, &count) in counts.iter().enumerate() {
+            let mut record = [0; 368];
+            record[..8].copy_from_slice(&(n as f64).to_le_bytes());
+            record[24..32].copy_from_slice(&(n as f64 + 262.144).to_le_bytes());
+            record[100..104].copy_from_slice(&count.to_le_bytes());
+            record[104..108].copy_from_slice(&(count * 20).to_le_bytes());
+            b.extend(record);
+        }
+        b
+    }
+
+    /// The points of a project keep the order of its files, however many are
+    /// unpacked at once, each with its own scan's place, colour and normal.
+    #[test]
+    fn a_project_keeps_every_point_of_its_scans_in_order() {
+        use std::io::Write;
+        let folder = tempfile::tempdir().unwrap();
+        let mut counts = vec![7; 70];
+        counts.extend([0, 70_000, 5]);
+        let first: usize = 70_495;
+        std::fs::write(folder.path().join("a.rcs"), scan_of_nodes([1, 1, 1], &counts)).unwrap();
+        std::fs::write(folder.path().join("b.rcs"), scan_of_nodes([0, 0, 1], &[3])).unwrap();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("p.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(
+            br#"<P><VoxelTreeRunTime Id="{a}"><RelativePath Value="a.rcs"/><Translation x="1000" y="0" z="5"/><Rotation x="0" y="0" z="180"/></VoxelTreeRunTime>
+            <VoxelTreeRunTime Id="{b}"><RelativePath Value="b.rcs"/><Translation x="-20" y="0" z="0"/></VoxelTreeRunTime>
+            <VoxelTreeRunTime Id="{c}"><RelativePath Value="gone.rcs"/></VoxelTreeRunTime></P>"#,
+        )
+        .unwrap();
+        let path = folder.path().join("p.rcp");
+        std::fs::write(&path, zip.finish().unwrap().into_inner()).unwrap();
+
+        let cloud = decode(&path).unwrap();
+        assert_eq!(cloud.positions.len(), first + 3);
+        let ranges: Vec<_> = cloud.scan_ranges.iter().map(|s| (&s.id[..], s.range.clone())).collect();
+        assert_eq!(ranges, [("{a}", 0..first), ("{b}", first..first + 3)]);
+        let node_of = |i| cloud.nodes.iter().position(|n| n.range.contains(&i)).unwrap();
+        for i in 0..first {
+            let along = node_of(i) as f64 + i as f64 / 1000.0;
+            let [x, y, z] = cloud.positions[i];
+            assert!((x - (1000.0 - along)).abs() < 1e-9 && y.abs() < 1e-9 && z == 5.0, "point {i}");
+            assert_eq!(cloud.colors[i], [3, 2, 1].map(|k| (i + k) as u8), "point {i}");
+            assert_eq!(cloud.intensity[i], i as u8, "point {i}");
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            assert!((cloud.normals[i][0] - side).abs() < 0.01, "point {i}");
+        }
+        assert_eq!(cloud.positions[first..], [[-20.0, 0.0, 0.0], [-19.999, 0.0, 0.0], [-19.998, 0.0, 0.0]]);
+        assert_eq!(cloud.colors[first..], [[0; 3], [1; 3], [2; 3]]);
+        assert_eq!(cloud.normals[first..], [[0.0; 3]; 3]);
+
+        let (scans, preview) = scans_of(&path).unwrap();
+        let last = folder.path().join("b.rcs");
+        std::fs::write(&last, b"ADOCT").unwrap();
+        assert_eq!(points_of(&scans, preview).err(), Some(Unread::Stopped(last)));
+    }
+
+    /// A read that stopped halfway names its scan, the drawing does not ask
+    /// for it on each frame, and the user can try again.
+    #[test]
+    fn a_read_that_stopped_halfway_can_be_tried_again() {
+        let path = budget_scan("stopped", 10);
+        remember_failure(&path);
+        assert!(load(&path).is_none() && stopped_read(&path).is_none());
+        stopped_reads().insert(path.clone(), PathBuf::from("scan-7.rcs"));
+        assert!(stopped_read(&path).unwrap().contains("scan-7.rcs"));
+        assert!(cached(&path).is_none() && !reads_running().contains(&path));
+        assert!(load(&path).is_some() && stopped_read(&path).is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A scan is whole or refused, wherever its file ends.
+    #[test]
+    fn a_scan_file_that_ends_early_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("cut.rcs");
+        let whole = scan_of_nodes([1, 0, 1], &[40_000, 9]);
+        std::fs::write(&path, &whole).unwrap();
+        let cloud = decode(&path).unwrap();
+        assert_eq!((cloud.positions.len(), cloud.normals.len()), (40_009, 0));
+        for left in [0, 0x100, 0x150, 0x200 + 40_009 * 20 - 1, whole.len() - 368, whole.len() - 300] {
+            std::fs::write(&path, &whole[..left]).unwrap();
+            assert_eq!(decode(&path).err(), Some(Unread::Invalid), "{left} bytes");
+        }
+        let mut swapped = whole;
+        let end = swapped.len() as u64;
+        swapped[0x135..0x13D].copy_from_slice(&(end - 40_009 * 20 + 1).to_le_bytes());
+        std::fs::write(&path, &swapped).unwrap();
+        assert_eq!(decode(&path).err(), Some(Unread::Invalid), "the last point ends past the file");
+    }
+
     /// A LAS file is one scan with what the file has, at its own coordinates,
     /// in capitals or not.
     #[test]
@@ -2004,6 +2277,46 @@ mod tests {
             cost
         };
         assert_eq!(cost(2), cost(1) + 1000);
+    }
+
+    #[test]
+    fn what_was_measured_colours_a_cloud_only_where_it_lies() {
+        let points: Vec<[f64; 3]> = (0..4).map(|k| [f64::from(k), 0.0, 0.0]).collect();
+        let path = test_scan_file_of("measured", &points);
+        let cloud = load(&path).expect("read");
+        let axes = [Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.0, 1.0, 0.0), Vector3::new(0.0, 0.0, 1.0)];
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let of = |view: &CloudView, cloud: &CloudPoints| -> Vec<[u8; 3]> {
+            view.points(cloud, |_, _| true, Some, &stop).expect("points").into_iter().map(|(_, c)| c).collect()
+        };
+        let colours = |view: &CloudView| of(view, &cloud);
+        let mut view = CloudView::test_placed("a", &path, Vector3::new(500_000.0, 6_900_000.0, 0.0), axes);
+        let own = colours(&view);
+        let (red, blue) = ([200, 0, 0], [0, 0, 200]);
+        assert!(measured::set_colours(&path, view.lie(), vec![0, 1, 1, 0], vec![red, blue], 1));
+        assert_eq!(colours(&view), [red, blue, blue, red]);
+        // moved, or coloured another way in the drawing: not these
+        let moved = CloudView::test_placed("a", &path, Vector3::new(500_000.0, 6_900_000.0, 0.001), axes);
+        assert_eq!(colours(&moved), own);
+        view.stylization = 2;
+        assert_eq!(colours(&view), own);
+        // a file with other points
+        assert!(measured::colours_of(&path, view.lie(), 5, 1).is_none());
+        assert!(measured::colours_of(&path, view.lie(), 4, 1).is_none());
+        // points one by one, by their place, and one the crop leaves out
+        view.crops = vec![PointCloudExCrop {
+            crop_type: 1,
+            inside: true,
+            inverted: false,
+            plane: Vector3::new(0.0, 0.0, 0.0),
+            x_direction: axes[0],
+            y_direction: axes[1],
+            points: vec![Vector3::new(0.5, -1.0, 0.0), Vector3::new(9.0, -1.0, 0.0), Vector3::new(9.0, 1.0, 0.0), Vector3::new(0.5, 1.0, 0.0)],
+        }];
+        let shown = view.shown(&cloud);
+        assert!(shown.at(0).is_none());
+        assert!((shown.at(1).expect("shown")[0] - 500_001.0).abs() < 1e-6);
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]

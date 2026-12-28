@@ -462,22 +462,7 @@ fn every_transition_shape_drawn_reads_back_as_itself() {
             let parts = crate::modules::civil::point_alignment::alignment_parts(doc.get_entity(h).unwrap()).unwrap();
             let drawn_radius = parts.pieces.iter().find(|p| p.0 == document::classes::aec::civil::AlignmentPiece::Curve).map(|p| 1.0 / p.1.abs()).unwrap();
             near(drawn_radius, 60.0, 1e-3);
-            // The library draws three of the shapes as 1 m chords: the
-            // report says how far their corners stand off the true curve,
-            // and the straight after such a transition starts at the last
-            // corner, which the joins show.
-            let chorded = matches!(shape, Shape::Bloss | Shape::Sinusoidal | Shape::Biquadratic);
-            let chords_off = if chorded {
-                assert_eq!(read.notes.len(), 2, "{shape:?}: {:?}", read.notes);
-                let note = read.notes.iter().find(|n| n.contains("chords")).expect("the chords are named");
-                let off: f64 = note.split_whitespace().filter_map(|w| w.parse().ok()).nth(1).expect("how far");
-                assert!(off > 1e-4 && off < 1e-3, "{note}");
-                only_the_precision(&read.notes.iter().filter(|n| !n.contains("chords")).cloned().collect::<Vec<_>>());
-                off
-            } else {
-                only_the_precision(&read.notes);
-                0.0
-            };
+            only_the_precision(&read.notes);
             worst = worst.max(read.largest_difference);
             let transitions: Vec<_> = read
                 .horizontal
@@ -505,7 +490,7 @@ fn every_transition_shape_drawn_reads_back_as_itself() {
             });
             near(arc.expect("the arc between"), drawn_radius, 1e-6);
             let gap = read.horizontal.joins.iter().map(|j| j.position).fold(0.0, f64::max);
-            assert!(gap < 1e-4 + chords_off, "{shape:?} left {left}: joins {gap}");
+            assert!(gap < 1e-4, "{shape:?} left {left}: joins {gap}");
         }
     }
     eprintln!("every shape drawn: worst {worst:.2e} m from the solved points");

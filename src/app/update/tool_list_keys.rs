@@ -1,7 +1,7 @@
 //! Up and Down in the lists of Find and Replace, the Plugin Manager, Point
-//! Group Properties, Check Spelling, the surface list and Customize User
-//! Interface, after a click in the list. A step sends what a click on the
-//! row sends.
+//! Group Properties, Check Spelling, View Templates, the surface list and
+//! Customize User Interface, after a click in the list. A step sends what a
+//! click on the row sends.
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::ui::list_keys::step;
@@ -24,6 +24,7 @@ impl OpenCADStudio {
             ModalKind::PointGroup => self.point_group_list_step(direction),
             ModalKind::Spell => self.spell_list_step(direction),
             ModalKind::SurfaceList => self.surface_list_step(direction),
+            ModalKind::ViewTemplates => self.view_templates_list_step(direction),
             _ => None,
         };
         stepped.unwrap_or_else(Task::none)

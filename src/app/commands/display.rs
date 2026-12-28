@@ -940,6 +940,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_regen(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
     // A regen is a field evaluation event (FIELDEVAL bit 16).
     app.tabs[i].scene.update_fields(16, None);
+    app.tabs[i].scene.refresh_all_view_marks();
     app.tabs[i].scene.populate_hatches_from_document();
     app.tabs[i].scene.populate_meshes_from_document();
     // Temporary graphics do not survive it; an open Traverse Editor draws
@@ -1061,12 +1062,15 @@ fn start_drafting_aid_args(app: &mut OpenCADStudio, command_text: &str, i: usize
 /// CELTYPE <name> — the current linetype, as LINETYPE SET.
 fn start_celtype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let (_, name) = command_text.split_once(' ')?;
-    app.try_dispatch_command(&format!("LINETYPE SET {}", name.trim()), false)
+    app.try_dispatch_command(
+        &format!("LINETYPE SET {}", name.trim()),
+        super::CommandSource::Program,
+    )
 }
 
 /// CELTYPE on its own reports it, as SETVAR does.
 fn start_celtype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.try_dispatch_command("SETVAR CELTYPE", false)
+    app.try_dispatch_command("SETVAR CELTYPE", super::CommandSource::Program)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -4691,15 +4695,15 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createptgeodeticdir
 ));
 
-/// PREVIEW [path] — render the plot page to SVG through the plot
-/// pipeline, including the plot style, and report its paper size and
-/// scale before committing to paper.
-fn start_preview_args(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    _i: usize,
-) -> Option<Task<Message>> {
+/// PREVIEW opens the Plot Preview of the current layout or model view.
+/// `PREVIEW path` and `-PREVIEW [path]` render the plot page to SVG through
+/// the plot pipeline instead, including the plot style, and report its paper
+/// size and scale before committing to paper.
+fn start_preview_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
+    if cmd.trim() == "PREVIEW" {
+        return Some(app.open_plot_preview());
+    }
     let rest = cmd
         .trim_start_matches('-')
         .trim_start_matches("PREVIEW")
@@ -5274,8 +5278,10 @@ mod tests {
             instance_source: None,
             instance_transform: None,
             instance_handle: None,
+            instance_path: Default::default(),
             instance_color: None,
             edge_color: None,
+            edge_weight_px: None,
             instance_aabb: None,
             cached_interaction_aabb: Default::default(),
             display_lods: Default::default(),

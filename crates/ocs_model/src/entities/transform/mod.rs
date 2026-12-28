@@ -7,6 +7,8 @@ use glam::DVec3;
 
 mod apply;
 pub use apply::*;
+mod orient;
+pub use orient::*;
 mod place;
 pub use place::*;
 pub mod stretch_area;
@@ -59,6 +61,22 @@ impl WorkingPlane {
         let z = x.cross(raw_y).normalize_or(x.cross(fallback).normalize());
         let y = z.cross(x).normalize();
         Self { origin, x, y, z }
+    }
+
+    /// The object coordinates the format derives from a normal: those of the
+    /// drawing for one that points up.
+    pub fn of_normal(normal: DVec3) -> Self {
+        let z = normal.normalize_or(DVec3::Z);
+        if z.abs_diff_eq(DVec3::Z, 1e-10) {
+            return Self::default();
+        }
+        let (x, y) = ocs_axes(z.into());
+        Self {
+            origin: DVec3::ZERO,
+            x: x.into(),
+            y: y.into(),
+            z,
+        }
     }
 
     pub fn to_world(self, point: DVec3) -> DVec3 {

@@ -12,7 +12,7 @@ A hatch fills a closed area with a pattern, a solid colour or a gradient. Sectio
 | <img src="images/icons/blocks/select_objects.svg" width="20" alt=""> | **Select objects** | Pick closed objects (polylines, circles, regions) to use as the boundary. |
 | <img src="images/icons/hatch/hatch_boundary.svg" width="20" alt=""> | **Draw boundary** | Click the corners of a boundary that does not exist yet. |
 
-**Gap tolerance** lets Pick internal points close small gaps in the boundary (`HPGAPTOL`). If no area is found, zoom in on the gap or raise the tolerance.
+**Gap tolerance** lets Pick internal points close small gaps in the boundary (`HPGAPTOL`). If no area is found, the gaps that keep it open are marked with a red X in the drawing, and **Zoom to gap** goes to them. **CLose gap** repairs the one on screen and goes to the next; or raise the tolerance.
 
 **Islands** are closed areas inside the boundary:
 

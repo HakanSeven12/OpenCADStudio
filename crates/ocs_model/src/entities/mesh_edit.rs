@@ -177,6 +177,32 @@ pub fn pick_edge(mesh: &Mesh, p: DVec3) -> Option<Key> {
     Some(key(face[k], face[(k + 1) % face.len()]))
 }
 
+/// Every edge of `mesh` once, in the order its faces run along them.
+pub fn face_edges(mesh: &Mesh) -> Vec<(usize, usize)> {
+    let mut seen = HashSet::new();
+    mesh.faces
+        .iter()
+        .flat_map(|face| {
+            let v = &face.vertices;
+            (0..v.len()).map(move |k| key(v[k], v[(k + 1) % v.len()]))
+        })
+        .filter(|edge| edge.0 != edge.1 && edge.1 < mesh.vertices.len() && seen.insert(*edge))
+        .collect()
+}
+
+/// `mesh` without the faces `drop` names; `None` when none is left.
+pub fn without_faces(mesh: &Mesh, drop: impl Fn(usize, &[usize]) -> bool) -> Option<Mesh> {
+    let mut out = mesh.clone();
+    let mut index = 0;
+    out.faces.retain(|face| {
+        index += 1;
+        !drop(index - 1, &face.vertices)
+    });
+    let kept = creases(mesh);
+    tidy(&mut out, kept);
+    (!out.faces.is_empty()).then_some(out)
+}
+
 /// What a pick on a mesh names: an edge where it lies near one, else the face under it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Part {

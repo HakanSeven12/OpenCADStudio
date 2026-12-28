@@ -4,6 +4,7 @@ use document::EntityType;
 use glam::DVec3;
 use ocs_geom::geom2d::tessellate::{arc, DEFAULT_SEGMENTS_PER_RADIAN};
 
+use super::dim_text::DimensionText;
 use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionAssociationSource,
     DimensionPreview, InputKind, WorkingPlane,
@@ -13,7 +14,6 @@ use crate::scene::dimension_assoc::{
     POLYLINE_ARC_CENTER_MARKER,
 };
 use crate::scene::model::wire_model::WireModel;
-use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
 #[derive(Clone, Copy)]
@@ -163,10 +163,7 @@ pub struct ArcLengthDimensionCommand {
     step: Step,
     picked_entity: Option<EntityType>,
     source_handle: Option<Handle>,
-    text_override: Option<String>,
-    awaiting_text: bool,
-    text_angle: Option<f64>,
-    awaiting_angle: bool,
+    text: DimensionText,
     leader_enabled: bool,
 }
 
@@ -182,10 +179,7 @@ impl ArcLengthDimensionCommand {
             step: Step::SelectObject,
             picked_entity: None,
             source_handle: None,
-            text_override: None,
-            awaiting_text: false,
-            text_angle: None,
-            awaiting_angle: false,
+            text: DimensionText::default(),
             leader_enabled: false,
         }
     }
@@ -244,9 +238,9 @@ impl ArcLengthDimensionCommand {
         dimension.base.actual_measurement = dimension.measurement();
         crate::entities::dimension::set_dimension_text_override(
             &mut dimension.base,
-            self.text_override.clone(),
+            self.text.value.clone(),
         );
-        if let Some(angle) = self.text_angle {
+        if let Some(angle) = self.text.angle {
             dimension.base.text_rotation = angle;
         }
 
@@ -271,11 +265,11 @@ impl CadCommand for ArcLengthDimensionCommand {
     }
 
     fn prompt(&self) -> String {
-        if self.awaiting_text {
+        if self.text.awaiting_text {
             return crate::t!("DIMARC  Enter dimension text (blank = measured value):")
                 .into_owned();
         }
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             return crate::t!("DIMARC  Specify text angle:").into_owned();
         }
         match self.step {
@@ -332,12 +326,7 @@ impl CadCommand for ArcLengthDimensionCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        if self.awaiting_text {
-            self.awaiting_text = false;
-            return CmdResult::NeedPoint;
-        }
-        if self.awaiting_angle {
-            self.awaiting_angle = false;
+        if self.text.stop_awaiting() {
             return CmdResult::NeedPoint;
         }
         CmdResult::Cancel
@@ -348,24 +337,18 @@ impl CadCommand for ArcLengthDimensionCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if self.awaiting_text {
-            InputKind::FreeText
-        } else if self.awaiting_angle {
-            InputKind::SingleToken
-        } else {
-            InputKind::Point
-        }
+        self.text.input_kind()
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
-        !self.awaiting_text && !self.awaiting_angle
+        !self.text.awaiting()
     }
 
     fn options(&self) -> Vec<CmdOption> {
         let Step::DimLine(selection) = self.step else {
             return Vec::new();
         };
-        if self.awaiting_text || self.awaiting_angle {
+        if self.text.awaiting() {
             return Vec::new();
         }
         let mut options = vec![
@@ -385,41 +368,20 @@ impl CadCommand for ArcLengthDimensionCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.awaiting_text {
-            let value = text.trim();
-            self.text_override = if value.is_empty() || value == "<>" {
-                None
-            } else {
-                Some(value.to_string())
-            };
-            self.awaiting_text = false;
-            return Some(CmdResult::NeedPoint);
-        }
-        if self.awaiting_angle {
-            let value = text.trim();
-            self.text_angle = if value.is_empty() {
-                None
-            } else {
-                crate::entities::common::parse_typed_angle(value)
-            };
-            self.awaiting_angle = false;
-            return Some(CmdResult::NeedPoint);
+        if let Some(result) = self.text.take_typed(text) {
+            return Some(result);
         }
         let Step::DimLine(selection) = self.step else {
             return None;
         };
         match text.trim().to_ascii_uppercase().as_str() {
-            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
-                pos: self.editor_anchor(),
-                initial: self.text_override.clone().unwrap_or_default(),
-                height: 2.5,
-            })),
+            "M" | "MTEXT" => Some(self.text.edit(self.editor_anchor())),
             "T" | "TEXT" => {
-                self.awaiting_text = true;
+                self.text.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
             "A" | "ANGLE" => {
-                self.awaiting_angle = true;
+                self.text.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)
             }
             "P" | "PARTIAL" => {
@@ -556,12 +518,7 @@ inventory::submit!(crate::command::CommandStart::new(&["DIMARC"], || Box::new(
 
 impl crate::command::TextEditing for ArcLengthDimensionCommand {
     fn on_editor_text(&mut self, value: String) {
-        let value = value.trim();
-        self.text_override = if value.is_empty() || value == "<>" {
-            None
-        } else {
-            Some(value.to_string())
-        };
+        self.text.set_override(&value);
     }
 }
 

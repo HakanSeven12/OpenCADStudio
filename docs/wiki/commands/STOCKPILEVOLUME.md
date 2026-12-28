@@ -47,6 +47,7 @@ Lengths are in drawing units. Volumes, areas and tonnes are given in metres, by 
 - The volume is measured with the program's own surface engine (the same as the cut and fill of [`CUTFILLMAP`](CUTFILLMAP-Command)). The report says which method was used.
 
 ## Notes
+- A cloud attached as not georeferenced ([`POINTCLOUDATTACH`](POINTCLOUDATTACH-Command)) is named in a warning: its levels and positions are not those of the survey.
 - The attached file is never changed.
 - `POINTS=GROUND` needs a cloud with classes: its LAS file has them, or it is classified first in the same session.
 - The report's own text is in English.

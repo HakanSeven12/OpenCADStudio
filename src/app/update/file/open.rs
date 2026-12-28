@@ -374,15 +374,27 @@ impl OpenCADStudio {
             if infos.is_empty() {
                 continue;
             }
-            // The stat cache reports the saved file as current again.
+            self.tabs[j].record_xref_reads(&infos);
+            // The stat cache reports what was read again as current: each
+            // reloaded reference and everything under it. Rows come after
+            // their parents.
             let fresh = crate::io::xref::collect_entries_with_prev(
                 &self.tabs[j].scene.session.document,
                 &base_dir,
                 self.tabs[j].xref_unloaded.as_set(),
-                &self.tabs[j].xref_stat_cache.0,
+                &Default::default(),
             );
+            let failed = crate::io::xref_model::RefBaseline::NeedsReload;
+            let mut current: rustc_hash::FxHashSet<u64> = keys
+                .iter()
+                .map(|key| key.value())
+                .filter(|key| self.tabs[j].xref_stat_cache.0.get(key) != Some(&failed))
+                .collect();
             for entry in &fresh {
-                if let Some(modified) = entry.modified {
+                if entry.parent_key.is_some_and(|parent| current.contains(&parent)) {
+                    current.insert(entry.key);
+                }
+                if let Some(modified) = entry.modified.filter(|_| current.contains(&entry.key)) {
                     self.tabs[j].xref_stat_cache.insert(entry.key, modified);
                 }
             }
@@ -392,6 +404,7 @@ impl OpenCADStudio {
             self.command_line.push_info(
                 crate::tf!("XREF: references to the saved source were reloaded.").as_ref(),
             );
+            self.note_waiting_layers(j);
         }
     }
 
@@ -418,7 +431,20 @@ impl OpenCADStudio {
     ) -> Result<(), crate::io::SaveFailure> {
         let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
         let name = path.display().to_string();
+        // Before the save, which uses up the options that ask for R12.
+        let templates_lost = is_dxf
+            .then(|| {
+                crate::io::view_templates_lost_in_r12_dxf(
+                    &self.tabs[i].scene.session.document,
+                    &path,
+                )
+            })
+            .flatten();
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
+        if let Some(loss) = templates_lost {
+            self.command_line
+                .push_error(&format!("{name} would lose {loss}"));
+        }
         let document = &self.tabs[i].scene.session.document;
         let dropped = crate::io::dropped_on_save(document, version, is_dxf);
         if !dropped.is_empty() {
@@ -674,6 +700,7 @@ impl OpenCADStudio {
         // left are not meshed on this thread.
         let deferred = std::mem::take(&mut caches.deferred_meshes);
         self.tabs[i].scene.models.pending_meshes = deferred.iter().copied().collect();
+        self.tabs[i].scene.models.early_block_mesh = caches.early_block_mesh.take();
         // The caches hold the meshes at the default VSEDGESMOOTH.
         self.tabs[i].scene.display_settings.edge_smooth = crate::entities::mesh::DEFAULT_EDGE_SMOOTH;
         self.tabs[i].scene.set_edge_smooth(self.theme.model_space.edge_smooth);
@@ -916,6 +943,8 @@ impl OpenCADStudio {
         self.install_native_edit_guard(i, &path, opened_fingerprint);
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
+        self.tabs[i].xref_stat_cache = Default::default();
+        self.tabs[i].record_xref_reads(&caches.xrefs);
         // The tab may be the starting drawing's, whose layouts were never
         // opened. The opened file's layouts show as it saved them: one with
         // the same name is not fitted to its page on its first showing.
@@ -1074,6 +1103,7 @@ impl OpenCADStudio {
         // selected — see #21.
         self.sync_ribbon_from_selection();
         self.tabs[i].scene.restore_saved_camera();
+        self.tabs[i].scene.fit_a_view_nobody_looked_through();
         // Grid/snap are per-drawing view settings - adopt the opened
         // file's active viewport state rather than a global preference.
         self.adopt_view_display(i);
@@ -1087,6 +1117,7 @@ impl OpenCADStudio {
         });
         self.tabs[i].recovery_save_as_required = document_repaired || recovery_copy;
         self.tabs[i].history = crate::app::tab_document::HistoryState::default();
+        self.note_waiting_layers(i);
         self.refresh_properties();
         if let Some(opening) = &self.file_jobs.opening {
             opening

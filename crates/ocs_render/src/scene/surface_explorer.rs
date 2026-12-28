@@ -5,12 +5,12 @@
 //! lowest and highest level) and, for a composite, how it stands to its
 //! sources. Worked out from the drawing; nothing is written to it.
 
+use ocs_model::entities::civil::civil_data as arch;
 use std::hash::{Hash, Hasher};
 
 use document::classes::ToolsetEntity;
 use document::classes::aec::civil::TinOperation;
-use document::entities::ExtendedEntityData;
-use document::{Document, EntityType, Handle};
+use document::{Document, Handle};
 
 use super::composite_surface::{composite_of, Method, Standing};
 
@@ -75,16 +75,6 @@ pub struct Row {
     pub facts: Option<Facts>,
     /// How a composite stands to its sources.
     pub standing: Option<Standing>,
-}
-
-fn arch(entity: &EntityType) -> Option<&ToolsetEntity> {
-    let EntityType::Extended(x) = entity else {
-        return None;
-    };
-    let ExtendedEntityData::Civil(a) = &x.data else {
-        return None;
-    };
-    Some(a)
 }
 
 fn surface_record(document: &Document, handle: Handle) -> Option<&ToolsetEntity> {

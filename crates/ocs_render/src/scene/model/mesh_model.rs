@@ -162,6 +162,10 @@ impl BrepSnaps {
     }
 }
 
+/// The 3D objects a view draws. A list that changes shares the objects that
+/// stay with the one before it.
+pub type MeshList = Vec<std::sync::Arc<MeshLodSet>>;
+
 #[derive(Clone, Debug)]
 pub struct MeshLodSet {
     pub lods: MeshArray<MeshModel>,
@@ -226,11 +230,17 @@ pub struct MeshLodSet {
     pub instance_transform: Option<document::types::Transform>,
     /// Parent INSERT selected for this rendered block instance.
     pub instance_handle: Option<document::Handle>,
+    /// The INSERTs this rendered block instance is placed through, from the
+    /// one in the drawing down to the one whose block holds the object.
+    pub instance_path: std::sync::Arc<[document::Handle]>,
     /// Effective colour after INSERT inheritance, without copying the mesh.
     pub instance_color: Option<[f32; 4]>,
     /// Colour of the edge and silhouette lines when it differs from the
     /// faces': colour 7 drawn against the background it sits on.
     pub edge_color: Option<[f32; 4]>,
+    /// Lineweight of the edges in display pixels after INSERT inheritance, for
+    /// a mesh placed by a block. Other meshes take their entity's.
+    pub edge_weight_px: Option<f32>,
     /// Precise world bounds used by the interaction index.
     pub instance_aabb: Option<[f64; 6]>,
     /// Lazily cached exact f64 world bounds for top-level meshes so repeated
@@ -412,8 +422,10 @@ impl MeshLodSet {
             instance_source: None,
             instance_transform: None,
             instance_handle: None,
+            instance_path: Default::default(),
             instance_color: None,
             edge_color: None,
+            edge_weight_px: None,
             instance_aabb: None,
             cached_interaction_aabb: Default::default(),
             display_lods: Default::default(),

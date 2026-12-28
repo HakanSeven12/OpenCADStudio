@@ -307,3 +307,21 @@ fn undoing_a_copied_table_leaves_the_first_one_whole() {
     assert_eq!(entities(&app), one);
     assert_eq!(lost_entities(&app), 0);
 }
+
+/// #5934: `U` ends at once, and Enter after it takes back another step.
+#[test]
+fn enter_after_u_repeats_u() {
+    let mut app = new_app();
+    for y in ["0", "5", "9"] {
+        type_line(&mut app, "LINE");
+        type_line(&mut app, &format!("0,{y}"));
+        type_line(&mut app, &format!("10,{y}"));
+        type_line(&mut app, "");
+    }
+    assert_eq!(lines(&app), 3);
+    type_line(&mut app, "U");
+    assert_eq!(lines(&app), 2);
+    type_line(&mut app, "");
+    assert!(!running(&app), "Enter does not start LINE again");
+    assert_eq!(lines(&app), 1);
+}

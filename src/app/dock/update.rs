@@ -756,6 +756,10 @@ impl OpenCADStudio {
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                     PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                    PanelId::CloudAlign => task = self.dispatch_command("POINTCLOUDALIGN"),
+                    PanelId::CloudAdjust => task = self.dispatch_command("POINTCLOUDADJUST"),
+                    PanelId::CloudCompare => task = self.dispatch_command("POINTCLOUDCOMPARE"),
+                    PanelId::CloudWeed => task = self.dispatch_command("POINTCLOUDWEED"),
                     PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
@@ -876,8 +880,14 @@ impl OpenCADStudio {
                 self.palettes.count_palette.show = false;
                 self.ribbon.set_count_palette(false);
             }
-            PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
+            // As GEOMETRYCLEANUPCLOSE: a scan that runs stops, and review mode
+            // ends.
+            PanelId::GeometryCleanup => self.set_geometry_cleanup(false),
             PanelId::QuickProfile => self.quick_profile_closed(),
+            PanelId::CloudAlign => self.cloud_align_closed(),
+            PanelId::CloudAdjust => self.cloud_adjust_closed(),
+            PanelId::CloudCompare => self.cloud_compare_closed(),
+            PanelId::CloudWeed => self.cloud_weed_closed(),
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
@@ -1132,6 +1142,10 @@ impl OpenCADStudio {
             PanelId::Count => self.palettes.count_palette.show,
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
             PanelId::QuickProfile => self.palettes.quick_profile.show,
+            PanelId::CloudAlign => self.palettes.cloud_align.show,
+            PanelId::CloudAdjust => self.palettes.cloud_adjust.show,
+            PanelId::CloudCompare => self.palettes.cloud_compare.show,
+            PanelId::CloudWeed => self.palettes.cloud_weed.show,
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::Keynotes => self.palettes.keynotes.show,

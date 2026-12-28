@@ -86,6 +86,7 @@
 //! - **Per-item scans.** The checks decode what they read once per item:
 //!   the point database, the point group records.
 
+use crate::app::plugin::reads::unknown_key_errors;
 use document::entities::ExtendedEntityData;
 use document::{EntityType, Handle};
 use ocs_plugin_api::ops::{
@@ -2087,22 +2088,6 @@ fn field_error(path: &str, code: &str, message: &str) -> OpFieldError {
         code: ops::clip_text(code),
         message: ops::clip_text(message),
     }
-}
-
-/// Field errors for every argument key the op does not take (at most
-/// [`MAX_OP_FIELD_ERRORS`] of them), the way the reads refuse unknown keys.
-fn unknown_key_errors(map: &serde_json::Map<String, Value>, allowed: &[&str]) -> Vec<OpFieldError> {
-    map.keys()
-        .filter(|key| !allowed.contains(&key.as_str()))
-        .take(MAX_OP_FIELD_ERRORS)
-        .map(|key| {
-            field_error(
-                &format!("/{key}"),
-                "UnknownKey",
-                "the op takes no such argument",
-            )
-        })
-        .collect()
 }
 
 // ----------------------------------------------------------------- tests

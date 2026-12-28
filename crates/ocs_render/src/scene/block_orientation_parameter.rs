@@ -1,4 +1,5 @@
 //! Native Rotation, Alignment and Flip parameter placement.
+use crate::scene::block_point_parameter::graph_handle;
 use super::block_authoring::{self as authoring, *};
 use super::block_distance_parameter::Graphic;
 use document::objects::{
@@ -64,17 +65,6 @@ pub struct Parameter<'a> {
     pub reference: Vector3,
     pub label: String,
     pub offset: f64,
-}
-
-fn graph_handle(document: &Document, definition: Handle) -> Option<Handle> {
-    match document
-        .objects
-        .get(&super::block_authoring::definition_dictionary(
-            document, definition,
-        )?)? {
-        ObjectType::Dictionary(dictionary) => dictionary.get("ACAD_ENHANCEDBLOCK"),
-        _ => None,
-    }
 }
 
 pub fn parameters(document: &Document, definition: Handle) -> Vec<Parameter<'_>> {

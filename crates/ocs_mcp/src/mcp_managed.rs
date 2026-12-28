@@ -275,6 +275,7 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "grip_drag"
         | "entities_set"
         | "entities_delete"
+        | "clip"
         | "entities_transform"
         | "text_replace"
         | "block_define"

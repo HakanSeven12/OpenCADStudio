@@ -512,6 +512,7 @@ pub(super) const PROP_LW_ICON: &[u8] =
 
 #[derive(Clone, Copy)]
 pub(super) struct StyleContext<'a> {
+    pub property_style_selection: Option<&'a (StyleKey, String)>,
     pub text_style_names: &'a [String],
     pub active_text_style: &'a str,
     pub dim_style_names: &'a [String],
@@ -533,6 +534,14 @@ pub(super) struct StyleContext<'a> {
 }
 
 impl<'a> StyleContext<'a> {
+    /// The style the list of `key` shows: that of the selected objects it
+    /// is for, else the current one.
+    pub(super) fn shown_for(&self, key: StyleKey) -> &str {
+        self.property_style_selection
+            .filter(|(selected, _)| *selected == key)
+            .map_or_else(|| self.active_for(key), |(_, name)| name.as_str())
+    }
+
     pub(super) fn names_for(&self, key: StyleKey) -> &[String] {
         match key {
             StyleKey::TextStyle => self.text_style_names,
@@ -2099,7 +2108,7 @@ fn large_item<'a>(
             ..
         } => {
             const STYLE_COMBO_W: f32 = LARGE_W * 2.3;
-            let active: String = style_ctx.active_for(*style_key).to_string();
+            let active: String = style_ctx.shown_for(*style_key).to_string();
             let is_open = open_dd.as_deref() == Some(*combo_id);
 
             // ── combo button ──

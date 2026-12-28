@@ -97,9 +97,6 @@ pub struct PluginHostApi {
     /// Shared-memory document view information, lazily fetched on first
     /// `document_reader()` access.
     doc_view: RefCell<Option<DocumentViewInfo>>,
-    /// A failed document fetch left the cache degraded (P2-7): document
-    /// access keeps retrying instead of pinning an empty drawing.
-    document_fetch_failed: Cell<bool>,
 }
 
 impl PluginHostApi {
@@ -112,27 +109,15 @@ impl PluginHostApi {
             next_command_id: Cell::new(1),
             record_cache: RefCell::new(HashMap::new()),
             doc_view: RefCell::new(None),
-            document_fetch_failed: Cell::new(false),
         }
     }
 
-    /// Fetch the host document snapshot. `Err` NO LONGER caches an empty
-    /// document: a transport failure would have pinned an empty cached
-    /// drawing for the plugin's whole session (P2-7) — the honest answer is
-    /// the retry-friendly degraded default below.
+    /// Ask the host for the drawing. The cache does not keep a failure.
     fn fetch_document(&self) -> Result<Document, String> {
         match self.client.request(PluginRequest::DocumentSnapshot) {
             Ok(PluginResponse::Document(doc)) => Ok(*doc),
-            Ok(other) => {
-                let error = format!("unexpected DocumentSnapshot response: {other:?}");
-                eprintln!("[plugin] {error}");
-                Err(error)
-            }
-            Err(e) => {
-                let error = format!("failed to fetch document snapshot: {e}");
-                eprintln!("[plugin] {error}");
-                Err(error)
-            }
+            Ok(other) => Err(format!("unexpected DocumentSnapshot response: {other:?}")),
+            Err(e) => Err(format!("failed to fetch document snapshot: {e}")),
         }
     }
 
@@ -165,9 +150,6 @@ impl PluginHostApi {
     }
 
     fn flush_dirty_cache(&self) {
-        if self.document_fetch_failed.get() {
-            return;
-        }
         self.document_cache
             .flush_dirty_with(|handles| self.fetch_entities_batch(handles));
     }
@@ -177,10 +159,6 @@ impl PluginHostApi {
     /// handles immediately in-place and defer `refreshed` handles until the
     /// next snapshot read so burst writes coalesce into one `GetEntitiesBatch`.
     fn patch_cache(&mut self, refreshed: &[Handle], removed: &[Handle]) {
-        if self.document_fetch_failed.get() {
-            self.document_cache.clear();
-            return;
-        }
         self.document_cache.apply_removed(removed);
         self.document_cache.queue_refresh(refreshed);
     }
@@ -192,10 +170,6 @@ impl PluginHostApi {
         app_name: &str,
         record: Option<ExtendedDataRecord>,
     ) {
-        if self.document_fetch_failed.get() {
-            self.document_cache.clear();
-            return;
-        }
         self.document_cache.mirror_record(handle, app_name, record);
     }
 }
@@ -207,81 +181,14 @@ impl HostApi for PluginHostApi {
 
     fn document(&self) -> &Document {
         self.flush_dirty_cache();
-        if let (false, Some(doc)) = (
-            self.document_fetch_failed.get(),
-            self.document_cache.ready_get(),
-        ) {
-            return doc;
-        }
-        // Cache empty, or degraded: attempt one re-fetch; upgrade on success
-        // so a transient transport failure cannot strand the plugin on an
-        // empty drawing (P2-7).
-        match self.fetch_document() {
-            Ok(doc) => {
-                // Soundness: `document()` runs through `&self`, so an OCCUPIED
-                // cache (the degraded default) cannot be replaced here —
-                // `set` would silently no-op (review finding 2). Keep the
-                // degraded flag SET and keep retrying; the upgrade happens
-                // through `document_mut()` (or any mutating HostApi call,
-                // which resets the cell) as soon as the plugin mutates.
-                if self.document_cache.set_ready(doc).is_ok() {
-                    self.document_fetch_failed.set(false);
-                } else {
-                    eprintln!(
-                        "[plugin] host document fetch succeeded but the degraded cached \
-                         snapshot is pinned; it upgrades on the next document_mut()/mutation"
-                    );
-                }
-                self.document_cache.ready_get().expect("just initialized")
-            }
-            Err(e) => {
-                eprintln!(
-                    "[plugin] serving the previous document snapshot (degraded); the next \
-                     document() call retries: {e}"
-                );
-                if let Some(doc) = self.document_cache.ready_get() {
-                    return doc;
-                }
-                static DEGRADED: std::sync::OnceLock<Document> = std::sync::OnceLock::new();
-                DEGRADED.get_or_init(Document::default)
-            }
-        }
+        self.document_cache.read(|| self.fetch_document())
     }
 
     fn document_mut(&mut self) -> &mut Document {
         self.flush_dirty_cache();
-        if self.document_cache.ready_get().is_some() && !self.document_fetch_failed.get() {
-            return self
-                .document_cache
-                .ready_get_mut()
-                .expect("document initialized");
-        }
-        // First fetch, or a retry after a degraded one. The &mut answer shape
-        // demands a document; a failed fetch caches the default and keeps the
-        // degraded flag so retries continue.
-        match self.fetch_document() {
-            Ok(doc) => {
-                // `self` is mutable here: a take-then-set actually REPLACES
-                // the degraded cached snapshot (the upgrade document() cannot
-                // perform). Locally made edits to the degraded doc are
-                // dropped and the replacement is loud.
-                let replaced = self.document_cache.replace_ready(doc);
-                self.document_fetch_failed.set(false);
-                if replaced {
-                    eprintln!(
-                        "[plugin] document snapshot upgraded after a degraded fetch (local \
-                         edits to the degraded snapshot were discarded)"
-                    );
-                }
-            }
-            Err(e) => {
-                eprintln!(
-                    "[plugin] document_mut on an unreachable host serves the degraded cached \
-                     default; the next document()/document_mut() call retries: {e}"
-                );
-                self.document_fetch_failed.set(true);
-                self.document_cache.get_or_init_ready(Document::default);
-            }
+        if self.document_cache.ready_get().is_none() {
+            let fetched = self.fetch_document();
+            self.document_cache.store(fetched);
         }
         self.document_cache
             .ready_get_mut()
@@ -398,15 +305,13 @@ impl HostApi for PluginHostApi {
         // cached snapshot carries (kept current after this plugin's edits):
         // answer from it when the entity is there. A scan over a large drawing
         // otherwise costs one round trip per entity.
-        if !self.document_fetch_failed.get() {
-            self.flush_dirty_cache();
-            if let Some(entity) = self
-                .document_cache
-                .ready_get()
-                .and_then(|doc| doc.get_entity(handle))
-            {
-                return entity.common().extended_data.get_record(app_name);
-            }
+        self.flush_dirty_cache();
+        if let Some(entity) = self
+            .document_cache
+            .ready_get()
+            .and_then(|doc| doc.get_entity(handle))
+        {
+            return entity.common().extended_data.get_record(app_name);
         }
         let key = (handle, app_name.to_string());
         {
@@ -1267,6 +1172,25 @@ impl HostApi for PluginHostApi {
                 false
             }
         }
+    }
+
+    fn set_map_sources(&mut self, tab_id: u64, sources: Vec<crate::live_map::MapSource>) -> bool {
+        matches!(
+            self.client.request(PluginRequest::SetMapSources { tab_id, sources }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        source: &str,
+        tiles: Vec<crate::live_map::MapTile>,
+        trouble: Option<String>,
+    ) -> bool {
+        matches!(
+            self.client.request(PluginRequest::AddMapTiles { source: source.to_owned(), tiles, trouble }),
+            Ok(PluginResponse::Bool(true))
+        )
     }
 
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {

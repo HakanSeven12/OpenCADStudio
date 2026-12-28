@@ -200,6 +200,7 @@ impl OpenCADStudio {
                             handle,
                             grip_id: grip.id,
                             screen: at + pane,
+                            part: None,
                         },
                     ))
                 });
@@ -215,6 +216,39 @@ impl OpenCADStudio {
         found.into_iter().map(|(_, vertex)| vertex).collect()
     }
 
+    /// The parts under a held Ctrl at the pane point `p`: the one a click
+    /// takes first, then the others it could be, of every object there.
+    pub(in crate::app) fn parts_in_reach(&mut self, i: usize, p: Point, bounds: iced::Rectangle) -> Vec<CycleVertex> {
+        let first = self.path_part_under(i, p, bounds).0.or_else(|| self.body_part_under(i, p, bounds));
+        let Some((handle, key, at)) = first else {
+            return Vec::new();
+        };
+        let mut found = vec![(handle, key, at)];
+        let near = self.cursor_model_point(i, &None, p, bounds);
+        for (handle, key, at) in self.all_parts_under(i, p, bounds, near) {
+            if !found.iter().any(|(other, part, _)| (*other, *part) == (handle, key)) {
+                found.push((handle, key, at));
+            }
+        }
+        found
+            .into_iter()
+            .map(|(handle, key, at)| CycleVertex { handle, grip_id: key as usize, screen: p, part: Some(at) })
+            .collect()
+    }
+
+    /// Whether the parts found under Ctrl are still those at `cursor`.
+    pub(in crate::app) fn cycle_parts_hold(&self, i: usize, cursor: Point) -> bool {
+        let tab = &self.tabs[i];
+        let epochs = &tab.scene.epochs;
+        !self.status_ui.cycle_parts.is_empty()
+            && tab.active_cmd.is_none()
+            && self.status_ui.cycle_vertices_at == (epochs.camera_generation, epochs.geometry_epoch)
+            && self.status_ui.cycle_point.is_some_and(|(id, point)| {
+                id == tab.id
+                    && point.distance(cursor) <= crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)
+            })
+    }
+
     /// What the cycle steps through: the objects under the cursor, then the
     /// vertices in reach of it. The vertices are left out while a command
     /// runs, and once the view or the drawing they were found in has changed.
@@ -227,6 +261,9 @@ impl OpenCADStudio {
         let vertices = tab.active_cmd.is_none()
             && self.status_ui.cycle_vertices_at
                 == (epochs.camera_generation, epochs.geometry_epoch);
+        if vertices && !self.status_ui.cycle_parts.is_empty() {
+            return self.status_ui.cycle_parts.iter().map(|&part| (part.handle, Some(part))).collect();
+        }
         let objects = self.status_ui.cycle_hits.iter().map(|&hit| (hit, None));
         let vertices = (self.status_ui.cycle_vertices.iter())
             .filter(|_| vertices)
@@ -259,6 +296,13 @@ impl OpenCADStudio {
             handle, grip_id, ..
         } = vertex;
         self.selection_ui.lit_cycle = None;
+        if let Some(at) = vertex.part {
+            self.status_ui.cycle_point = None;
+            self.status_ui.cycle_parts.clear();
+            // Picking a part hands nothing on.
+            let _ = self.take_sub_part(i, handle, grip_id as u32, at, false);
+            return;
+        }
         self.tabs[i].scene.set_hover_highlight(None);
         self.tabs[i]
             .scene

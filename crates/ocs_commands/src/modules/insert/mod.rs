@@ -15,6 +15,7 @@ pub mod minsert;
 pub mod pc_attach;
 pub mod pc_crop;
 pub mod pc_extract;
+pub mod pc_hide;
 pub mod pc_stylize;
 pub mod pdf_attach;
 pub mod pdf_clip;

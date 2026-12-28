@@ -13,10 +13,9 @@ use crate::command::{
 use crate::modules::annotate::aligned_dim::AlignedDimensionCommand;
 use crate::modules::annotate::angular_dim::AngularDimensionCommand;
 use crate::modules::annotate::arc_length_dim::ArcLengthDimensionCommand;
-use crate::modules::annotate::diameter_dim::DiameterDimensionCommand;
 use crate::modules::annotate::linear_dim::{dimension_source_points, LinearDimensionCommand};
 use crate::modules::annotate::ordinate_dim::OrdinateDimCommand;
-use crate::modules::annotate::radius_dim::RadiusDimensionCommand;
+use crate::modules::annotate::radius_dim::RadialDimensionCommand;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
@@ -142,8 +141,8 @@ impl DimCommand {
         let mut command: Box<dyn CadCommand> = match kind {
             Kind::Linear => Box::new(LinearDimensionCommand::new()),
             Kind::Aligned => Box::new(AlignedDimensionCommand::new()),
-            Kind::Radius => Box::new(RadiusDimensionCommand::new()),
-            Kind::Diameter => Box::new(DiameterDimensionCommand::new()),
+            Kind::Radius => Box::new(RadialDimensionCommand::radius()),
+            Kind::Diameter => Box::new(RadialDimensionCommand::diameter()),
             Kind::ArcLength => Box::new(ArcLengthDimensionCommand::new()),
             Kind::Angular => Box::new(AngularDimensionCommand::new()),
             Kind::Ordinate => Box::new(OrdinateDimCommand::new()),

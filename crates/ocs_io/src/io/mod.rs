@@ -274,6 +274,20 @@ pub async fn pick_layer_standard_path() -> Option<PathBuf> {
     Some(crate::sys::handle_path(&handle))
 }
 
+/// Pick the drawing that view templates are imported from.
+pub async fn pick_view_templates_path() -> Option<PathBuf> {
+    let handle = crate::sys::file_dialog()
+        .set_title(crate::t!("Import view templates").as_ref())
+        .add_filter(
+            crate::t!("Drawings and standards").as_ref(),
+            &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+        )
+        .add_filter(crate::t!("All Files").as_ref(), &["*"])
+        .pick_file()
+        .await?;
+    Some(crate::sys::handle_path(&handle))
+}
+
 /// Pick where saved selection filters are written, or read back from.
 pub async fn pick_selection_filters_path(save: bool) -> Option<PathBuf> {
     let dialog = crate::sys::file_dialog()
@@ -408,6 +422,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
         .map_err(|error| error.message)?;
     let mut doc = outcome.document;
     normalize_block_origins(&mut doc);
+    crate::entities::drawing_vars::trust_the_open_space(&mut doc);
     ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     if name.to_ascii_lowercase().ends_with(".dxf") {
@@ -418,6 +433,8 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
+    crate::entities::mtext::settle_linked_columns(&mut doc);
+    take_back_civil_proxies(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -518,6 +535,8 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
+            take_back_civil_proxies(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -532,6 +551,8 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
+            take_back_civil_proxies(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -548,6 +569,7 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
         .unwrap_or_else(|| path.to_string_lossy().into_owned());
     let mut doc = load_bytes(&name, bytes)?;
     normalize_block_origins(&mut doc);
+    crate::entities::drawing_vars::trust_the_open_space(&mut doc);
     ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     resolve_raster_image_paths(&mut doc, path.parent());
@@ -754,7 +776,7 @@ impl ReaderFailure {
     fn from_reader(error: document::DxfError) -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            recoverable: recoverable_reader_error(&error),
+            recoverable: ocs_save::recoverable_reader_error(&error),
             message: error.to_string(),
         }
     }
@@ -777,25 +799,6 @@ impl ReaderFailure {
             recoverable: false,
         }
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn recoverable_reader_error(error: &document::DxfError) -> bool {
-    matches!(
-        error,
-        document::DxfError::Compression(_)
-            | document::DxfError::Parse(_)
-            | document::DxfError::InvalidDxfCode(_)
-            | document::DxfError::InvalidHandle(_)
-            | document::DxfError::ObjectNotFound(_)
-            | document::DxfError::InvalidEntityType(_)
-            | document::DxfError::ChecksumMismatch { .. }
-            | document::DxfError::InvalidHeader(_)
-            | document::DxfError::InvalidFormat(_)
-            | document::DxfError::InvalidSentinel(_)
-            | document::DxfError::Decompression(_)
-            | document::DxfError::Encoding(_)
-    )
 }
 
 pub fn merge_read_diagnostics(target: &mut document::ReadStats, source: document::ReadStats) {
@@ -888,6 +891,7 @@ pub fn finalize_loaded_outcome(
 ) -> Result<document::ReadOutcome, String> {
     let doc = &mut outcome.document;
     normalize_block_origins(doc);
+    crate::entities::drawing_vars::trust_the_open_space(doc);
     ocs_session::annotative::sync_hatch_scales_to_default_context(doc);
     crate::entities::center_native::import(doc);
     materialize_missing_block_markers(doc);
@@ -899,6 +903,8 @@ pub fn finalize_loaded_outcome(
     fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
     crate::entities::table::restore_table_text_heights(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
+    take_back_civil_proxies(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
@@ -1180,7 +1186,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
             match entity {
                 EntityType::Block(block) => block.base_point = Vector3::ZERO,
                 EntityType::BlockEnd(_) => {}
-                _ => entity.translate(offset),
+                _ => crate::entities::insert::translate_member(entity, offset),
             }
         }
         if let Some(EntityType::Block(block)) = doc.get_entity_mut(marker_handle) {
@@ -1328,7 +1334,8 @@ pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
 /// through the name-keyed byte registry instead.
 /// An image embedded by the raster toolset keeps its picture in the drawing
 /// as CCITT Group 4 rows. Each picture found is registered as an in-memory
-/// TIFF under the embedded copy's own name, and the image draws from it.
+/// TIFF under the embedded copy's own name, and the image draws from it. An
+/// online map captured as a picture goes the same way, as a PNG.
 fn link_embedded_raster_pictures(doc: &mut Document) {
     use document::objects::ObjectType;
     use document::EntityType;
@@ -1350,6 +1357,31 @@ fn link_embedded_raster_pictures(doc: &mut Document) {
             Some((img.common.handle, key))
         })
         .collect();
+    // An online map's pixels are in its own record: a picture without a file.
+    let maps = doc.entities().filter_map(|e| {
+        let EntityType::RasterImage(img) = e else { return None };
+        let map = img.stored_class.as_ref()?.online_map.as_ref()?;
+        let mut png = Vec::new();
+        image::write_buffer_with_format(
+            &mut std::io::Cursor::new(&mut png),
+            &map.pixels,
+            img.size.x as u32,
+            img.size.y as u32,
+            image::ExtendedColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .ok()?;
+        let content = {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hasher = DefaultHasher::new();
+            map.pixels.hash(&mut hasher);
+            hasher.finish()
+        };
+        let key = format!("online-map-{content:016x}.png");
+        ocs_model::media::image_source::register_source(&key, Arc::new(png));
+        Some((img.common.handle, key))
+    });
+    let links: Vec<_> = links.into_iter().chain(maps).collect();
     // Mutable access drops the verbatim record; the image re-encodes to the
     // same bytes.
     for (handle, key) in links {
@@ -1748,7 +1780,8 @@ pub fn drawing_properties_lost_on_save(
 /// DXF). Returns 0 for a same-version DWG save, where they round-trip verbatim.
 /// Used to warn the user before a lossy Save-As.
 ///
-/// Also counts OLE2FRAMEs read from a file whose embedded compound file was
+/// Also counts binary proxies losing text in pre-2007 DXF output and
+/// OLE2FRAMEs read from a file whose embedded compound file was
 /// changed: the writer then rebuilds it, and other DWG readers can reject the
 /// rebuilt object and drop the frame (#2862), whatever the target.
 pub fn dropped_on_save_count(
@@ -1804,7 +1837,39 @@ pub fn dropped_on_save(
         }
         dropped
     };
+    // A proxy can survive a pre-2007 DXF conversion but lose its separate
+    // text stream. Include the affected handles in all save and export checks.
+    if is_dxf && writable_version(target_version) < document::DxfVersion::AC1021 {
+        use document::entities::ExtendedEntityData;
+        use document::objects::ObjectType;
+        let mut seen: std::collections::HashSet<_> = dropped.iter().map(|r| r.handle).collect();
+        let entities = doc.entities().filter_map(|entity| match entity {
+            document::EntityType::Extended(ext)
+                if matches!(&ext.data, ExtendedEntityData::Proxy(p)
+                    if !p.from_dxf && p.text_payload.bit_count > 0) => Some(ext.common.handle),
+            _ => None,
+        });
+        let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
+            ObjectType::ProxyObject(p) if !p.from_dxf && p.text_payload.bit_count > 0 => Some(*handle),
+            _ => None,
+        });
+        for handle in entities.chain(objects) {
+            if seen.insert(handle) {
+                dropped.push(DroppedRecord { kind: "proxy text".to_owned(), handle });
+            }
+        }
+    }
     dropped.extend(named(rebuilt_ole));
+    // An R12 DWG has no object dictionary. The check is outside the
+    // same-version case above: templates made in an R12 drawing are lost too.
+    if !is_dxf && target_version == document::DxfVersion::AC1009 {
+        if let Some(handle) = ocs_session::view_templates::templates_record(doc) {
+            dropped.push(DroppedRecord {
+                kind: VIEW_TEMPLATES.to_owned(),
+                handle,
+            });
+        }
+    }
     dropped.sort_by_key(|record| record.handle.value());
     dropped
 }
@@ -1828,6 +1893,24 @@ pub fn dropped_on_dxf_save(
     dropped_by_type(&dropped_on_save(doc, version, true))
 }
 
+/// The kind of the [`DroppedRecord`] of the view templates.
+const VIEW_TEMPLATES: &str = "view templates";
+
+fn view_templates_loss() -> String {
+    crate::t!("view templates (R12 files cannot store them)").into_owned()
+}
+
+/// The warning for view templates when the next DXF save to `path` writes R12.
+/// Only the version option does that ([`set_dxf_save_options`]): without it, a
+/// drawing read from R12 is written as R13, which keeps them.
+pub fn view_templates_lost_in_r12_dxf(doc: &document::Document, path: &Path) -> Option<String> {
+    let pending = DXF_SAVE_OPTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let r12 = pending
+        .iter()
+        .any(|(p, options)| p == path && options.version == Some(document::DxfVersion::AC1009));
+    (r12 && ocs_session::view_templates::has_templates(doc)).then(view_templates_loss)
+}
+
 /// One line per type of the records a save leaves out.
 pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     let mut types = std::collections::BTreeMap::<&str, usize>::new();
@@ -1836,7 +1919,15 @@ pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     }
     types
         .into_iter()
-        .map(|(name, count)| crate::tf!("{count} {name} object(s)").into_owned())
+        .map(|(name, count)| {
+            if name == "proxy text" {
+                crate::tf!("text in {count} proxy record(s)").into_owned()
+            } else if name == VIEW_TEMPLATES {
+                view_templates_loss()
+            } else {
+                crate::tf!("{count} {name} object(s)").into_owned()
+            }
+        })
         .collect()
 }
 
@@ -2000,12 +2091,16 @@ impl From<String> for OpenAttemptFailure {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dxf_xref_layer_tests;
 #[cfg(test)]
 mod last_used_sheet_tests;
 #[cfg(test)]
 mod mtext_save_loss_tests;
 #[cfg(test)]
 mod review_note_save_loss_tests;
+#[cfg(test)]
+mod view_template_save_loss_tests;
 
 mod backup;
 pub use backup::{backup_folder, set_backup_folder, write_backup};
@@ -2718,9 +2813,20 @@ pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     image_file_size(path)
 }
 
-/// An image file to attach and its size in pixels, as IMAGEATTACH places
-/// it: from its picker, or a file dropped on the drawing.
+/// An image file and its size in pixels.
 pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
+    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
+    // display-capped buffer's, so a downsampled aerial still places at its
+    // true aspect and default size (the cap is a rendering detail).
+    read_image_file(path)
+        .map(|(path, picture)| (path, picture.source_width, picture.source_height))
+}
+
+/// An image file to attach, unpacked, as IMAGEATTACH places it: from its
+/// picker, or a file dropped on the drawing.
+pub fn read_image_file(
+    path: PathBuf,
+) -> Result<(PathBuf, crate::media::image_source::DecodedImage), String> {
     let reference = path.to_string_lossy().into_owned();
     let short = std::path::Path::new(&reference)
         .file_name()
@@ -2744,10 +2850,7 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
                 false => format!("\"{short}\" not found."),
             })
     })?;
-    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
-    // display-capped buffer's, so a downsampled aerial still places at its
-    // true aspect and default size (the cap is a rendering detail).
-    Ok((path, decoded.source_width, decoded.source_height))
+    Ok((path, decoded))
 }
 
 /// INSERTOBJ: the system Insert Object window, then the file it names is
@@ -2950,6 +3053,7 @@ where
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
     place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
     let ext = temp_path
@@ -3581,6 +3685,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         }
     }
     let attributes_ms = crate::perf::elapsed_ms(attributes_started);
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     if perf {
         crate::perf_record!(
@@ -3598,9 +3703,22 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
 /// A layout lists its viewports, and a viewport missing from that list opens
 /// switched off in other programs (#3514). Viewports a copy, a paste or an
 /// undo put on a sheet went past the list, so every viewport the layout's
-/// block holds is added to it, behind the ones listed.
+/// block holds is added to it, behind the ones listed. What is listed and no
+/// longer there goes: files written before #5991 can hold such entries.
 fn list_layout_viewports(doc: &mut Document) {
     use document::objects::ObjectType;
+    let lost: Vec<document::Handle> = doc
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::Layout(layout) => Some(&layout.viewports),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .filter(|handle| doc.get_entity(*handle).is_none())
+        .collect();
+    ocs_model::entities::layout_sheet::sync_layout_viewports(doc, lost);
     let missing: Vec<(document::Handle, Vec<document::Handle>)> = doc
         .objects
         .iter()
@@ -3631,6 +3749,70 @@ fn list_layout_viewports(doc: &mut Document) {
             layout.viewports.extend(unlisted);
         }
     }
+}
+
+/// The columns of a text changed here are written the way it is drawn. A text
+/// in one column, which is how an ordinary one may be stored, is wrapped at
+/// that column by other readers: one whose box alone was changed (by a script,
+/// say) takes its column along, and so does that of an attribute of several
+/// lines. Columns of their own heights are counted by those heights, so that
+/// none goes out without one; 0 sets no limit. A text left as a DWG file had it
+/// goes out as it came.
+fn sync_text_columns(doc: &mut Document) {
+    use crate::entities::mtext::{drop_stale_columns, is_column_left_behind, take_column_along};
+    use crate::entities::text_support::clamp_mtext_column_count;
+    let lacks_heights = |t: &document::MText| {
+        let columns = &t.column_data;
+        columns.column_type == 2 && !columns.auto_height && columns.heights.is_empty()
+    };
+    // An annotative attribute may have another box in each of its scales.
+    let in_an_attribute = |text: &Option<Box<document::MText>>, annotative: bool| {
+        !annotative && text.as_deref().is_some_and(is_column_left_behind)
+    };
+    let stale: Vec<document::Handle> = doc
+        .entities()
+        .filter(|entity| entity.common().raw_record.is_none())
+        .filter(|entity| match entity {
+            EntityType::MText(t) => is_column_left_behind(t) || lacks_heights(t),
+            EntityType::AttributeDefinition(a) => {
+                in_an_attribute(&a.embedded_mtext, a.flags.annotative)
+            }
+            EntityType::Insert(insert) => insert
+                .attributes
+                .iter()
+                .any(|a| in_an_attribute(&a.embedded_mtext, a.flags.annotative)),
+            _ => false,
+        })
+        .map(|entity| entity.common().handle)
+        .collect();
+    for handle in stale {
+        match doc.get_entity_mut(handle) {
+            Some(EntityType::MText(t)) => {
+                if is_column_left_behind(t) {
+                    take_column_along(t);
+                }
+                if lacks_heights(t) {
+                    let columns = &mut t.column_data;
+                    let count = clamp_mtext_column_count(columns.column_count);
+                    columns.heights = vec![0.0; count as usize];
+                }
+            }
+            Some(EntityType::AttributeDefinition(a)) => {
+                if let Some(text) = &mut a.embedded_mtext {
+                    take_column_along(text);
+                }
+            }
+            Some(EntityType::Insert(insert)) => {
+                for a in &mut insert.attributes {
+                    if in_an_attribute(&a.embedded_mtext, a.flags.annotative) {
+                        a.embedded_mtext.iter_mut().for_each(|text| take_column_along(text));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    drop_stale_columns(doc);
 }
 
 /// The insertion point of every justified TEXT, ATTDEF and ATTRIB that still
@@ -3688,34 +3870,38 @@ fn sync_justified_text_insertion(doc: &mut Document) {
     crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
-/// The font each text style of `doc` resolves to, read from the document
-/// itself. The per-thread style fonts the editor seeds are not there on a
-/// loader or save worker thread, where every style would measure with the
-/// fallback font.
-struct StyleFonts(rustc_hash::FxHashMap<String, String>);
+/// The text styles of `doc` as it resolves them, read from the document
+/// itself. The per-thread styles the editor seeds are not there on a loader or
+/// save worker thread, where every style would measure with the fallback font.
+struct ResolvedStyles {
+    named: rustc_hash::FxHashMap<String, crate::entities::text_support::ResolvedTextStyle>,
+    /// What a style that is not there measures as.
+    missing: crate::entities::text_support::ResolvedTextStyle,
+}
 
-impl StyleFonts {
+impl ResolvedStyles {
     fn of(doc: &Document) -> Self {
-        Self(
-            doc.text_styles
+        Self {
+            named: doc
+                .text_styles
                 .iter()
                 .map(|style| {
                     (
                         style.name.to_ascii_lowercase(),
-                        crate::entities::text_support::resolve_text_style(&style.name, doc)
-                            .font_name,
+                        crate::entities::text_support::resolve_text_style(&style.name, doc),
                     )
                 })
                 .collect(),
-        )
+            missing: Default::default(),
+        }
     }
 
-    fn font(&self, style: &str) -> &str {
+    fn get(&self, style: &str) -> &crate::entities::text_support::ResolvedTextStyle {
         let key = match style.trim() {
             "" => "standard".to_string(),
             name => name.to_ascii_lowercase(),
         };
-        self.0.get(&key).map_or("", String::as_str)
+        self.named.get(&key).unwrap_or(&self.missing)
     }
 }
 
@@ -3725,17 +3911,15 @@ impl StyleFonts {
 /// centred attribute shows shifted right of its place. Only that stale case
 /// is filled in; a computed insertion point is kept.
 ///
-/// The text is measured with the font its style resolves to in `doc`: the
-/// desktop save runs on a worker thread, which never saw the style fonts the
-/// editor seeds for its own thread, and would measure every style with the
-/// fallback font.
+/// The text is measured in its style as `doc` resolves it: the desktop save
+/// runs on a worker thread, which never saw the styles the editor seeds for its
+/// own thread, and would measure every style with the fallback font.
 fn sync_justified_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
+        attribute_text_start_in, definition_text_start_in, insertion_is_derived,
     };
     use document::types::Vector3;
-    let fonts = StyleFonts::of(doc);
-    let font = |style: &str| fonts.font(style);
+    let styles = ResolvedStyles::of(doc);
     let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-9 * (1.0 + b.length());
     // The text is laid out only when the insertion point is still the
     // alignment point; a drawing from another program skips it.
@@ -3750,7 +3934,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
             .then(|| {
                 fill(a.insertion_point, a.alignment_point, &|| {
-                    attribute_text_start_in_font(a, font(&a.text_style))
+                    attribute_text_start_in(a, styles.get(&a.text_style))
                 })
             })
             .flatten()
@@ -3759,7 +3943,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
             .then(|| {
                 fill(a.insertion_point, a.alignment_point, &|| {
-                    definition_text_start_in_font(a, font(&a.text_style))
+                    definition_text_start_in(a, styles.get(&a.text_style))
                 })
             })
             .flatten()
@@ -3882,6 +4066,15 @@ pub async fn serialize_prepared_document(
 }
 
 // ── Post-load fixups ──────────────────────────────────────────────────────
+
+/// Civil records kept as proxies become the records they stand for: a DXF has
+/// no other form for them, and a program without the civil classes saves a
+/// DWG so. As proxies they could not be read or added to (#6068).
+pub fn take_back_civil_proxies(doc: &mut Document) {
+    if let Err(error) = document::classes::aec::civil::adopt_proxies(doc) {
+        log::warn!("civil proxies stay as they are: {error}");
+    }
+}
 
 // Resolve the current text / dimension / multiline style from the handle the
 // DWG header stores into the *name* the app reads. DXF stores these as names
@@ -4368,12 +4561,12 @@ pub fn fix_empty_layout_viewport_lists(doc: &mut Document) {
 /// (#2728).
 pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
+        attribute_text_start_in, definition_text_start_in, insertion_is_derived,
     };
     // Measured with the fonts the drawing's styles name: the loader runs on
     // a thread the editor never seeded, and the fallback font moved every
     // justified attribute of a drawing (#5267).
-    let fonts = StyleFonts::of(doc);
+    let styles = ResolvedStyles::of(doc);
     // A point within a thousandth of the text height is the same point,
     // measured in another program's arithmetic: it stays as stored.
     let stale = |stored: document::types::Vector3,
@@ -4383,11 +4576,11 @@ pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
     };
     let attribute_start = |a: &document::entities::AttributeEntity| {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-            .then(|| attribute_text_start_in_font(a, fonts.font(&a.text_style)))
+            .then(|| attribute_text_start_in(a, styles.get(&a.text_style)))
             .filter(|start| stale(a.insertion_point, *start, a.height))
     };
     let definition_text_start = |a: &document::entities::AttributeDefinition| {
-        definition_text_start_in_font(a, fonts.font(&a.text_style))
+        definition_text_start_in(a, styles.get(&a.text_style))
     };
     // Only what changes is written back: an entity taken mutably loses the
     // record it was read from.
@@ -5284,7 +5477,7 @@ mod justified_attribute_save_tests {
         style.font_file = "arial.ttf".to_owned();
         style.handle = doc.allocate_handle();
         doc.text_styles.add(style).unwrap();
-        let font = crate::entities::text_support::resolve_text_style("Labels", &doc).font_name;
+        let style = crate::entities::text_support::resolve_text_style("Labels", &doc);
 
         let mut record = document::tables::BlockRecord::new("CABINET");
         record.handle = doc.allocate_handle();
@@ -5304,7 +5497,7 @@ mod justified_attribute_save_tests {
         def.alignment_point = centre;
         def.common.handle = doc.allocate_handle();
         def.common.owner_handle = owner;
-        let expected_def = crate::entities::attribute::definition_text_start_in_font(&def, &font);
+        let expected_def = crate::entities::attribute::definition_text_start_in(&def, &style);
         doc.add_entity(EntityType::AttributeDefinition(def))
             .unwrap();
 
@@ -5314,8 +5507,7 @@ mod justified_attribute_save_tests {
         centred(&mut value, at);
         value.height = 60.0;
         value.text_style = "Labels".into();
-        let expected_value =
-            crate::entities::attribute::attribute_text_start_in_font(&value, &font);
+        let expected_value = crate::entities::attribute::attribute_text_start_in(&value, &style);
         insert.attributes.push(value);
         doc.add_entity(EntityType::Insert(insert)).unwrap();
 

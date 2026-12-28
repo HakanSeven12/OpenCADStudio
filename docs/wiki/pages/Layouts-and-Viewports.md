@@ -19,6 +19,8 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 You can also start in model space: run `MVIEW`, pick two corners around an area, and place it on a layout at a scale. See [`MVIEW`](MVIEW-Command#from-model-space).
 
+For a plan too large for one sheet, run [`PLANSHEETS`](PLANSHEETS-Command) in model space, or click **Plan Sheets** on the **View** tab. You give the paper size and the scale in a window, and it makes as many layouts as the plan needs, with match lines where a sheet goes on and a key plan on each sheet. Each side of the paper has its own margin, so you can leave room for a title block.
+
 To set what a viewport shows:
 
 1. Double-click inside the viewport to work in model space through it (`MSPACE`). Its border becomes thick.
@@ -34,11 +36,16 @@ Other viewport tools:
 |---|---|
 | `VPCLIP` | Gives a viewport a polygonal or object outline, or removes it. |
 | `VPLAYER` | Freezes layers in chosen viewports only. The Layer Manager has VP Freeze and VP override columns for the same purpose; see [Layers and Object Properties](Layers-and-Properties). |
+| `VIEWTEMPLATE` | Keeps the layers and the scale of several viewports the same, from one named template. Alone it opens the View Templates window. |
 | `CHSPACE` | Moves objects between paper space and the model space of a viewport, keeping their printed size. |
 | `ALIGNSPACE` | Pans, zooms and rotates a viewport so model points line up with points on the sheet. |
 | `VPSYNC` / `SYNCPVIEWPORTS` | Lines up the views of several viewports with a master viewport. |
 | `VPAREAS` | In the Model tab, outlines the area of each layout viewport with its layout name and scale. Double-click an outline to open its layout. |
+| [`VIEWTITLE`](VIEWTITLE-Command) | Places a title under a viewport with its name and scale. Both follow the viewport. |
+| [`SCALEBAR`](SCALEBAR-Command) | Places a scale bar for a viewport. It is drawn again when the scale of the viewport changes. |
 | **Ctrl+R** | Moves to the next viewport. |
+
+A viewport can have a name: type it in the **Name** row of Properties. Its view titles show it.
 
 Viewports are objects on the layout: copy, move, stretch and erase them, and put them on a layer that does not plot to hide their borders.
 

@@ -10,6 +10,7 @@
 //   POLY_C — Circumscribed about circle (edges tangent to circle)
 //   POLY_E — Edge (pick two endpoints of one edge)
 
+use crate::modules::draw::draw::arc::line_wire as wire_seg;
 use crate::t;
 use document::entities::LwVertex;
 use document::types::Vector2;
@@ -302,15 +303,6 @@ fn wire_loop(pts: Vec<[f64; 3]>) -> WireModel {
         p.push(first);
     }
     WireModel::solid_f64("rubber_band".into(), p, WireModel::CYAN, false)
-}
-
-fn wire_seg(a: DVec3, b: DVec3) -> WireModel {
-    WireModel::solid_f64(
-        "rubber_band".into(),
-        vec![[a.x, a.y, a.z], [b.x, b.y, b.z]],
-        WireModel::CYAN,
-        false,
-    )
 }
 
 // ── Polygon geometry ───────────────────────────────────────────────────────

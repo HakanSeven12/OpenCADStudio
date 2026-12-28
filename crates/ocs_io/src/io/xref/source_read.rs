@@ -63,6 +63,7 @@ pub(super) fn read(
         Ok(outcome)
     });
     XrefRead {
+        root_stamp: None,
         resolved: Some(PathBuf::from(name)),
         outcome: Some(outcome),
         source_sha256: None,

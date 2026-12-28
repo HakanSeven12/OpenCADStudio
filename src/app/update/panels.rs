@@ -166,14 +166,11 @@ impl OpenCADStudio {
                     // The per-viewport freeze column follows the active viewport.
                     if crate::ui::ribbon::qat_list_source(&id).unwrap_or(&id)
                         == crate::ui::ribbon::widgets::LAYER_COMBO_ID
+                        && self.ribbon.open_dropdown.as_deref() != Some(id.as_str())
                     {
-                        self.refresh_layer_panel();
-                        // Refreshing the table restores creation defaults;
-                        // the combo must still show the selected object's layer.
+                        self.prepare_layer_dropdown();
+                        // The displayed layer follows the selection even when CLAYER differs.
                         self.sync_ribbon_from_selection();
-                        if self.ribbon.open_dropdown.as_deref() != Some(id.as_str()) {
-                            self.ribbon.layer_filter.clear();
-                        }
                     }
                     self.ribbon.toggle_dropdown(&id);
                     // Typing goes straight to the layer list's search box.
@@ -262,12 +259,16 @@ impl OpenCADStudio {
             StatusBarMsg::ToggleSnapEnabled => {
                 self.snapper.toggle_global();
                 self.sync_vport_display(self.active_tab);
+                let osnap_on = self.snapper.snap_enabled;
+                self.show_toggle_in_drafting_settings(|state| state.osnap_on = osnap_on);
                 self.persist_settings_if_changed();
                 Task::none()
             }
             StatusBarMsg::ToggleSnap3dEnabled => {
                 self.snapper.toggle_snap3d();
                 self.sync_vport_display(self.active_tab);
+                let osnap3d_on = self.snapper.snap3d();
+                self.show_toggle_in_drafting_settings(|state| state.osnap3d_on = osnap3d_on);
                 Task::none()
             }
             StatusBarMsg::ToggleGridSnap => {
@@ -322,6 +323,15 @@ impl OpenCADStudio {
                 // suppressed it (e.g. RECTANG), the toggle is permanent —
                 // don't restore the pre-command state when the command ends.
                 self.drafting_settings.rect_suppressed_ortho = false;
+                let ortho_on = self.drafting_settings.ortho_mode;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.ortho_on = ortho_on;
+                    // Only Ortho on clears Polar: Ortho off keeps a tick not
+                    // applied yet.
+                    if ortho_on {
+                        state.polar_on = false;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleLineweightDisplay => {
@@ -359,10 +369,30 @@ impl OpenCADStudio {
                 if self.prefs.polar {
                     self.drafting_settings.ortho_mode = false;
                 }
+                let polar_on = self.prefs.polar;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.polar_on = polar_on;
+                    if polar_on {
+                        state.ortho_on = false;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleDynInput => {
+                let had_input_type = self.prefs.dyn_mode != 0;
                 self.set_dyn_input(!self.prefs.dyn_input);
+                let dyn_input_on = self.prefs.dyn_input;
+                let (pointer, dimension) = (self.dyn_pointer_input(), self.dyn_dimension_input());
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.dyn_input_on = dyn_input_on;
+                    // From DYNMODE 0 the toggle turns on both input types.
+                    // Unticked in the dialog, they would make OK turn Dynamic
+                    // Input off again.
+                    if !had_input_type {
+                        state.dyn_prefs.pointer = pointer;
+                        state.dyn_prefs.dimension = dimension;
+                    }
+                });
                 Task::none()
             }
             StatusBarMsg::ToggleOTrack => {
@@ -373,12 +403,19 @@ impl OpenCADStudio {
                     self.otrack.otrack_cross = None;
                     self.otrack.otrack_kind = None;
                 }
+                let otrack_on = self.snapper.otrack_enabled;
+                self.show_toggle_in_drafting_settings(|state| state.otrack_on = otrack_on);
                 Task::none()
             }
             StatusBarMsg::SetPolarAngle(deg) => {
                 self.prefs.polar_increment_deg = deg;
                 self.prefs.polar = true;
                 self.drafting_settings.ortho_mode = false;
+                self.show_toggle_in_drafting_settings(|state| {
+                    state.polar_increment_deg = deg;
+                    state.polar_on = true;
+                    state.ortho_on = false;
+                });
                 self.status_ui.polar_popup_open = false;
                 Task::none()
             }
@@ -558,6 +595,11 @@ impl OpenCADStudio {
             }
             StatusBarMsg::CloseSelectionFilterPopup => {
                 self.selection_ui.selection_filter_popup_open = false;
+                Task::none()
+            }
+            StatusBarMsg::ToggleSubObjectPicks(bit) => {
+                self.prefs.selection_modes ^= bit;
+                self.persist_settings_if_changed();
                 Task::none()
             }
             StatusBarMsg::ToggleSelectionFilterType(name) => {
@@ -881,6 +923,22 @@ impl OpenCADStudio {
                 self.light_history_object(None);
                 self.command_line.clear_history();
                 self.command_line_ui.history_content = iced::widget::text_editor::Content::new();
+                Task::none()
+            }
+            CommandHistoryMsg::Recent(run, action) => {
+                use iced::widget::text_editor::{Action, Edit};
+                match action {
+                    // Words of an input method are for the command line.
+                    Action::Edit(Edit::Paste(text)) => {
+                        return self.on_command_append_char(text.to_string());
+                    }
+                    Action::Edit(_) | Action::Scroll { .. } => {}
+                    action => {
+                        if let Some(content) = self.command_line_ui.recent_contents.get_mut(run) {
+                            content.perform(action);
+                        }
+                    }
+                }
                 Task::none()
             }
             CommandHistoryMsg::Edit(action) => {
@@ -1653,7 +1711,25 @@ impl OpenCADStudio {
             }
             RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
-            RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
+            RibbonMsg::StyleChanged { key, name } => {
+                self.ribbon.close_dropdown();
+                if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
+                    self.refresh_properties();
+                }
+                self.sync_ribbon_property_styles();
+                let selected = self.ribbon.property_style_selection.as_ref();
+                if !selected.is_some_and(|(selected, _)| *selected == key) {
+                    return self.on_ribbon_style_changed(key, name);
+                }
+                let field = match key {
+                    crate::modules::StyleKey::TextStyle => "style",
+                    crate::modules::StyleKey::DimStyle => "style_name",
+                    crate::modules::StyleKey::MLeaderStyle => "mleader_style",
+                    // No selection sets the table style list.
+                    crate::modules::StyleKey::TableStyle => return Task::none(),
+                };
+                self.on_prop_geom_choice_changed(field, name)
+            }
             // The Customize window on the ribbon's panels, the user's panel
             // on show picked.
             RibbonMsg::CustomizeOpen => {

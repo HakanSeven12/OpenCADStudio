@@ -1909,6 +1909,17 @@ pub enum DialogValue {
     MapTiles(#[serde(deserialize_with = "budgeted_map_tiles")] Vec<MapTileId>),
     /// Points of a [`DialogControl::Map`] (API v95, wire tag 18).
     MapPoints(#[serde(deserialize_with = "budgeted_map_points")] Vec<LonLat>),
+    /// Marks a text, number, date, path or choice field with a red border, or
+    /// takes the mark off (API v103, wire tag 19). Its key is the field's id,
+    /// also with `:invalid` after it, so one update can carry the field's
+    /// value too. A display update only: the field and OK work as before.
+    Invalid(bool),
+    /// Scrolls a [`DialogControl::ListBox`] as little as possible to show
+    /// this row of it, counted from 0 (API v103, wire tag 20). Its key is the
+    /// list's id, also with `:scroll` after it, so one update can carry the
+    /// list's new options too. A row in view, or one the list does not have,
+    /// moves nothing.
+    ScrollToRow(usize),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2680,6 +2691,8 @@ mod tests {
             ),
             (9, DialogValue::Enabled(false)),
             (10, DialogValue::Visible(true)),
+            (19, DialogValue::Invalid(true)),
+            (20, DialogValue::ScrollToRow(3)),
         ];
 
         for (expected_discriminant, val) in cases {

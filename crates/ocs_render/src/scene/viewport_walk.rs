@@ -88,10 +88,13 @@ pub(crate) struct ViewportSet {
     wires: Weak<Vec<WireModel>>,
     annotation: (Option<u32>, Option<Handle>),
     lt: Option<ViewportLt>,
+    /// Geometry epoch and threshold already checked against this set.
+    equivalent_detail: Option<(u64, f64)>,
 }
 
-/// A viewport whose references' walks have fewer points than this makes them
-/// at once: the worker would only delay them. About 0.1 s of walking.
+/// A viewport whose references with walks have fewer points than this, the rest
+/// of each reference counted in, expands them at once: the worker would only
+/// delay them. About 0.1 s of work.
 pub(crate) const WALKS_AHEAD_POINTS: usize = 200_000;
 
 /// Makes `jobs` on a thread of their own, those of one viewport at a time.
@@ -126,6 +129,21 @@ fn make_walks(
     let _ = std::thread::Builder::new().name("linetype-walks".into()).spawn(work);
 }
 
+/// A reference's run without its walks, and without the empty wires that fill
+/// the slots of a longer run it had: taken along, they grew it at every zoom.
+fn without_walks(run: &[WireModel]) -> Vec<WireModel> {
+    let empty = WireModel::solid(String::new(), Vec::new(), [0.0; 4], false);
+    run.iter()
+        .filter(|wire| {
+            !wire.follows_scale()
+                && (wire.render_instance.is_some()
+                    || wire.point_marker.is_some()
+                    || !wire.geom.same_geometry(&empty.geom))
+        })
+        .cloned()
+        .collect()
+}
+
 impl Scene {
     /// One sheet pixel in sheet units, rounded down to a power of two; `None`
     /// off a sheet or before a frame of it.
@@ -137,9 +155,91 @@ impl Scene {
         (pixel.is_finite() && pixel > 0.0).then(|| pixel.log2().floor().exp2())
     }
 
+    /// Only a top-level entity's own complex linetype uses the sheet pixel
+    /// in tessellate_entity. The walks inside a reference depend on the
+    /// viewport factor, which zooming the sheet does not change.
+    fn sheet_zoom_keeps_walks(
+        &self,
+        viewport: Handle,
+        old: ViewportLtBake,
+        pixel: f64,
+    ) -> bool {
+        // Bound both the walk of direct members and the number of lookups
+        // in the linetype table. Never descend into a block or an XREF.
+        const MAX_HOSTS: usize = 8192;
+        const MAX_TYPES: usize = 256;
+        let model = self.model_space_block_handle();
+        if model.is_null() || self.block_edit.block_edit_block.is_some() {
+            return false;
+        }
+        let members = self.caches.block_members_cache.borrow();
+        let Some((epoch, by_block)) = members.as_ref() else {
+            return false;
+        };
+        let Some(hosts) = by_block.get(&model).filter(|v| v.len() <= MAX_HOSTS) else {
+            return false;
+        };
+        if *epoch != self.epochs.geometry_epoch || self.entity_block_map().is_empty() {
+            return false;
+        }
+        let mut sets = self.tessellation.viewport_sets.borrow_mut();
+        let Some(set) = sets.get_mut(&viewport) else {
+            return false;
+        };
+        let factor = old.factor;
+        let from = old.pixel * f64::from(factor);
+        let to = pixel * f64::from(factor);
+        if set.lt != Some(ViewportLt { factor, min_period: from }) {
+            return false;
+        }
+        let document = &self.session.document;
+        let attached = self.session.visibility.marks().attached;
+        if attached.is_none() && set.equivalent_detail == Some((*epoch, to)) {
+            return true;
+        }
+        let mut patterns = FxHashMap::default();
+        for &handle in hosts {
+            let Some(entity) = document.get_entity(handle) else {
+                return false;
+            };
+            // Construction history and attached graphics may pass additional
+            // entities to tessellation with the viewport's threshold.
+            if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_))
+                || attached.is_some_and(|store| store.has(handle))
+            {
+                return false;
+            }
+            let name = crate::scene::view::render::linetype_name_for_viewport(
+                document, entity, Some(viewport),
+            );
+            if patterns.len() >= MAX_TYPES && !patterns.contains_key(name) {
+                return false;
+            }
+            let pattern = patterns
+                .entry(name)
+                .or_insert_with(|| crate::catalog::linetypes::resolve_complex_lt(document, name));
+            if let Some(pattern) = pattern {
+                // A shared linetype can cross a pixel on just one entity:
+                // the entity scale is independent of the pattern definition.
+                let scale = document.header.linetype_scale as f32
+                    * entity.common().linetype_scale as f32
+                    * factor;
+                let period = crate::scene::convert::tess::complex_lt_period(pattern, scale.max(1e-4));
+                if !period.is_finite() || (period >= from) != (period >= to) {
+                    return false;
+                }
+            }
+        }
+        if attached.is_none() {
+            set.equivalent_detail = Some((*epoch, to));
+        }
+        true
+    }
+
     /// How `viewport`'s complex linetypes are walked. What it baked stays
-    /// while the view moves; once it settles, a new factor or a new pixel
-    /// bakes again. A drawing with no complex linetype gets `None`, which
+    /// while the view moves. Once it settles a change of factor or of a
+    /// pixel that affects the walks bakes them again. A drawing with no
+    /// complex linetype gets `None`, which
     /// leaves its resident set alone. `plot` takes the current factor and
     /// walks every pattern.
     pub(super) fn viewport_complex_lt(&self, viewport: Handle, plot: bool) -> Option<ViewportLt> {
@@ -164,6 +264,10 @@ impl Scene {
         let holds = baked.get(&viewport).is_some_and(|old| {
             moving
                 || *old == bake
+                || (!plot
+                    && !perspective
+                    && old.factor == factor
+                    && self.sheet_zoom_keeps_walks(viewport, *old, pixel))
                 || (!plot
                     && !baked.values().any(|other| *other == bake)
                     && self.waits_for_walks(viewport, bake))
@@ -201,11 +305,18 @@ impl Scene {
             .borrow()
             .get(&viewport)
             .and_then(|set| set.wires.upgrade());
-        let points: usize = shown.iter().flat_map(|wires| wires.iter())
-            .filter(|wire| wire.follows_scale())
+        // Expanding a reference here costs all of it, few as its walks may be.
+        let points: usize = shown
+            .iter()
+            .flat_map(|wires| wires.chunk_by(|a, b| a.name == b.name))
+            .filter(|run| run.iter().any(WireModel::follows_scale))
+            .flatten()
             .map(|wire| wire.points.len())
             .sum();
         let waits = points >= self.tessellation.walks_ahead_points.get();
+        if crate::perf::enabled() {
+            crate::perf_record!("[perf] walks-ahead points={points} waits={waits}");
+        }
         if waits {
             self.tessellation.walks_wanted.set(Some((viewport, bake)));
         }
@@ -274,7 +385,7 @@ impl Scene {
                     )
                 });
                 if let Some(walks) = walks {
-                    kept.insert(handle, run.iter().filter(|wire| !wire.follows_scale()).cloned().collect());
+                    kept.insert(handle, without_walks(run));
                     jobs.push((handle, walks));
                 }
             }
@@ -306,7 +417,17 @@ impl Scene {
     ) {
         let mut shown = self.tessellation.viewport_sets.borrow_mut();
         let annotation = (spec.anno_override.map(f32::to_bits), spec.annotation_scale);
-        let now = ViewportSet { wires: Arc::downgrade(wires), annotation, lt };
+        if shown.get(&viewport).is_some_and(|set| {
+            set.wires.as_ptr() == Arc::as_ptr(wires) && set.annotation == annotation && set.lt == lt
+        }) {
+            return;
+        }
+        let now = ViewportSet {
+            wires: Arc::downgrade(wires),
+            annotation,
+            lt,
+            equivalent_detail: None,
+        };
         let Some(left) = shown.insert(viewport, now) else {
             return;
         };
@@ -371,4 +492,12 @@ impl Scene {
                 && ahead.made.get().is_none_or(|(_, at)| at.elapsed().as_millis() < 1000)
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn what_is_kept_of_a_run_has_neither_walks_nor_empty_slots() {
+    let line = WireModel::solid("1".into(), vec![[0.0; 3], [1.0, 0.0, 0.0]], [1.0; 4], false);
+    let blank = WireModel::solid("1".into(), Vec::new(), [0.0; 4], false);
+    assert_eq!(without_walks(&[line, blank.clone(), blank]).len(), 1);
 }

@@ -10,6 +10,22 @@ use document::entities::Table;
 use document::objects::{Field, ObjectType};
 use document::{Document, EntityType, Handle};
 
+/// Register fields copied from another drawing, with the class records a DWG
+/// needs to hold them: a drawing without them loses its fields when saved.
+pub(crate) fn register_copied_fields(doc: &mut Document, fields: Vec<Field>) {
+    if fields.is_empty() {
+        return;
+    }
+    for (dxf_name, cpp_name) in [("FIELD", "AcDbField"), ("FIELDLIST", "AcDbFieldList")] {
+        if !doc.classes.contains(dxf_name) {
+            let mut class = document::classes::DxfClass::new(dxf_name, cpp_name);
+            class.proxy_flags = document::classes::ProxyFlags(1152);
+            doc.classes.add_or_update(class);
+        }
+    }
+    doc.register_fields(fields);
+}
+
 /// The fields a table's cells and field list name.
 fn field_roots(table: &Table) -> impl Iterator<Item = Handle> + '_ {
     table
@@ -99,7 +115,7 @@ pub fn adopt_table_fields(
     }
     // Registered, not just stored: a cell formula is evaluated through the
     // drawing's field index, and the drawing's field list names every field.
-    doc.register_fields(clones);
+    register_copied_fields(doc, clones);
     if let Some(EntityType::Table(table)) = doc.get_entity_mut(copy) {
         for content in table
             .rows

@@ -857,3 +857,60 @@ fn escape_empties_a_search_field() {
         assert_eq!(emptied, empties, "{label:?} {text:?}");
     }
 }
+
+/// API v103: a row asked for with `ScrollToRow` is found in its list, also in
+/// one that fills the panel, and the list is scrolled once for each request.
+#[test]
+fn a_row_asked_for_is_brought_into_view_once() {
+    let options: Vec<String> = (0..200).map(|n| format!("Object {n}")).collect();
+    let list = DialogControl::ListBox {
+        id: "tree".into(),
+        label: String::new(),
+        options: vec!["Object".into()],
+        default_selected: vec![0],
+        multi_select: false,
+        height: None,
+    };
+    let panel = PanelDef::new("objects", "Objects").with_control(list);
+    for def in [panel.clone(), panel.with_fill_height("tree", 120.0)] {
+        let mut state = PluginPanelState::from_def(def);
+        state.update_values(HashMap::from([
+            (
+                "tree".to_string(),
+                DialogValue::ChoiceOptions { options: options.clone(), selected_index: 150 },
+            ),
+            ("tree:scroll".to_string(), DialogValue::ScrollToRow(150)),
+        ]));
+        assert_eq!(state.choice_values["tree"], 150);
+        assert_eq!(state.marks.scroll_lists::<()>("objects").units(), 1);
+        assert_eq!(state.marks.scroll_lists::<()>("objects").units(), 0);
+
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(300.0, 400.0),
+            state.view(0, 300.0, Chrome::default()),
+        );
+        let mut bounds = |id: &str| {
+            ui.find(iced::widget::Id::from(id.to_string())).expect("drawn").bounds()
+        };
+        let list = bounds("plugin-list-objects-tree");
+        let row = bounds("plugin-list-row-objects-tree");
+        assert!(row.y - list.y > list.height, "{row:?} is below the view of {list:?}");
+    }
+}
+
+/// API v103: the mark of a field comes and goes and leaves its value alone.
+#[test]
+fn a_field_is_marked_invalid_until_the_plugin_takes_it_off() {
+    let mut state =
+        PluginPanelState::from_def(PanelDef::new("p", "P").with_control(text_control("size", "")));
+    state.update_values(HashMap::from([
+        ("size".to_string(), DialogValue::Text("x".into())),
+        ("size:invalid".to_string(), DialogValue::Invalid(true)),
+    ]));
+    assert!(state.marks.is_invalid("size"));
+    assert_eq!(state.text_values["size"], "x");
+    state.update_values(HashMap::from([("size".to_string(), DialogValue::Invalid(false))]));
+    assert!(!state.marks.is_invalid("size"));
+    assert_eq!(state.text_values["size"], "x");
+}

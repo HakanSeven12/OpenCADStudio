@@ -925,10 +925,12 @@ pub fn apply(
                 }
             }
             let kept = host::snapshot_dependent_layers(candidate, name);
+            let kept_handles = host::DependentHandles::of(candidate, name);
             host::unload_reference(candidate, block.value())?;
             host::remove_pipe_symbols(candidate, name);
             host::ensure_block_entities(candidate, name);
             host::merge_xref_display_block(candidate, name, block, source);
+            kept_handles.put_back(candidate);
             let copies: HashMap<_, _> = super::super::source_keys(candidate, block)
                 .ok_or("IFC block missing after merge")?
                 .into_iter()

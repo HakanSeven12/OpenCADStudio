@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::*;
-use crate::io::model_import::ModelFormat;
+use crate::io::model_import::{ModelFormat, UpAxis};
 use crate::modules::insert::dgn_import::{self, DgnImportCommand, DgnImportRequest, ReferenceMode};
 use crate::ui::window::import_dialogs::{
     unsupported_reason, DgnImportState, DgnReadFrom, DgnWindowRead, ImportDialogMsg,
@@ -167,6 +167,20 @@ fn route(path: &str, format: Option<usize>) -> Result<Route, String> {
     Err(not_dgn)
 }
 
+/// The up axis typed before a file name after IMPORT (`/YUP` or `/ZUP`), and
+/// the file name.
+fn split_up_axis(rest: &str) -> (Option<UpAxis>, &str) {
+    let Some((first, path)) = rest.split_once(char::is_whitespace) else {
+        return (None, rest);
+    };
+    let up = match first.to_ascii_uppercase().as_str() {
+        "/YUP" => UpAxis::Y,
+        "/ZUP" => UpAxis::Z,
+        _ => return (None, rest),
+    };
+    (Some(up), path.trim().trim_matches('"'))
+}
+
 impl OpenCADStudio {
     /// IMPORT, DGNIMPORT and -DGNIMPORT; `None` defers to the other
     /// families.
@@ -190,7 +204,10 @@ impl OpenCADStudio {
                 Some(Task::none())
             }
             // A file named after IMPORT (or typed at its prompt).
-            ("IMPORT" | "_IMPORTFILE", false) => Some(self.import_routed(rest, None)),
+            ("IMPORT" | "_IMPORTFILE", false) => {
+                let (up, path) = split_up_axis(rest);
+                Some(self.import_routed(path, None, up))
+            }
             ("_IMPORTFILE", true) => Some(Task::none()),
             ("IFC2PLAN", true) => Some(self.begin_ifc_plan()),
             ("IFC2PLAN", false) => Some(self.read_ifc_plan(rest)),
@@ -230,6 +247,7 @@ impl OpenCADStudio {
             format: 0,
             search: String::new(),
             only_supported: false,
+            y_up: false,
             error: None,
         });
         self.active_modal = Some(crate::app::ModalKind::ImportFile);
@@ -520,13 +538,26 @@ impl OpenCADStudio {
     }
 
     /// IMPORT on the command line: the file to its importer.
-    fn import_routed(&mut self, path: &str, format: Option<usize>) -> Task<Message> {
+    /// `up` is the axis the file has pointing up, where one was given.
+    fn import_routed(
+        &mut self,
+        path: &str,
+        format: Option<usize>,
+        up: Option<UpAxis>,
+    ) -> Task<Message> {
         if !exists(path) {
             self.command_line
                 .push_error(&format!("File {path} does not exist."));
             return Task::none();
         }
-        match route(path, format) {
+        let routed = route(path, format);
+        if up.is_some()
+            && !matches!(routed, Ok(Route::Model(ModelFormat::Step | ModelFormat::Iges)) | Err(_))
+        {
+            self.command_line
+                .push_info("The up axis applies to STEP and IGES files only; it is not used here.");
+        }
+        match routed {
             Ok(Route::IfcPlan) => self.read_ifc_plan(path),
             Ok(Route::Pdf) => {
                 self.remember_import(path);
@@ -541,7 +572,11 @@ impl OpenCADStudio {
             Ok(Route::Model(format)) => {
                 self.remember_import(path);
                 let i = self.active_tab;
-                self.import_model(i, path, format)
+                let up = match format {
+                    ModelFormat::Step | ModelFormat::Iges => up.unwrap_or_default(),
+                    ModelFormat::Sat => UpAxis::Z,
+                };
+                self.import_model_up(i, path, format, up)
             }
             Ok(Route::Wmf) => {
                 self.remember_import(path);
@@ -615,6 +650,11 @@ impl OpenCADStudio {
                     s.search = text;
                 }
             }
+            ImportDialogMsg::YUp(on) => {
+                if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
+                    s.y_up = on;
+                }
+            }
             ImportDialogMsg::OnlySupported(on) => {
                 if let Some(s) = self.dialogs.import_dialogs.file.as_mut() {
                     s.only_supported = on;
@@ -679,9 +719,14 @@ impl OpenCADStudio {
                             .read_dgn_for_dialog(&path, DgnReadFrom::ImportFileWindow(not_dgn));
                     }
                     Ok(Route::Model(kind)) => {
+                        // Asked in the window for these two formats only.
+                        let up = match kind {
+                            ModelFormat::Step | ModelFormat::Iges if s.y_up => UpAxis::Y,
+                            _ => UpAxis::Z,
+                        };
                         self.remember_import(&path);
                         self.close_active_modal();
-                        return self.import_model(i, &path, kind);
+                        return self.import_model_up(i, &path, kind, up);
                     }
                     Ok(Route::Wmf) => {
                         self.remember_import(&path);

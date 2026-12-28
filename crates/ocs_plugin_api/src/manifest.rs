@@ -596,8 +596,54 @@
 /// another open drawing, which is only read. An older host refuses a query
 /// that names one.
 ///
+/// v102 appends `TableOperation::CivilAlignmentStyleSet` and
+/// `TableOperation::CivilProfileStyleSet` (an alignment's and a profile's
+/// style), `TableOperation::CivilStyleDisplaySet` (the components and marker
+/// of a civil style), `TableOperation::CivilLabelStyleTextSet` and
+/// `TableOperation::CivilProfileViewStyleExaggerationSet`. A v101 host cannot
+/// decode them, so a plugin that sends them declares v102.
+///
+/// v103 appends `DialogValue::Invalid` and `DialogValue::ScrollToRow` (wire
+/// tags 19 and 20): a field of a dialog or panel marked as wrong or missing,
+/// and a row of a list brought into view. A v102 host cannot decode them, so a
+/// plugin that sends them declares v103.
+///
+/// v104 adds the operations `drawing.edits@1` (the matrices and handles of the
+/// last moved, turned and copied objects) and `drawing.drawn@1` (a plugin is
+/// done with a document change). Nothing is appended to the wire; an older
+/// host answers `UnknownOp`.
+///
+/// v105 appends `PluginRequest::SetMapSources` and `AddMapTiles` (request tags
+/// 84 and 85) with the `HostApi` defaults `set_map_sources` and
+/// `add_map_tiles`, `HostNotification::MapTilesWanted` (wire tag 20) and the
+/// `live_map` types: a plugin brings the pictures of the map GEOMAP shows
+/// behind a drawing. A v104 host cannot decode them, so a plugin that sends
+/// them declares v105.
+///
+/// v105 also appends `InteractiveInputKind::PointOrText`: a point step that also
+/// takes typed text, a keyword or a number. A v104 host cannot decode it, so a
+/// plugin that sends it declares v105.
+///
+/// v106 lets `entity.graphics_set@1` take a part of the kind `"wipeout"`
+/// (#5990): a polygon in the background's colour, without a frame, that hides
+/// what is drawn before the object. Nothing is appended to the wire; an older
+/// host answers `InvalidPart`.
+///
+/// v107 lets the stroked parts of `entity.graphics_set@1` take a
+/// `"lineweight"` of their own (#6046), an item of it `"scales"` with parts for
+/// single annotation scales (#6054), and `drawing.drawn@1` a
+/// `"before_save"` that makes saves wait for the plugin (#6026). Nothing is
+/// appended to the wire; an older host answers `InvalidPart` and
+/// `InvalidRequest`.
+///
+/// v108 appends `HostRequest::SheetSetups` and `SheetsMade` (request tags 28
+/// and 29) with the `BuiltinPlugin` defaults `sheet_setups` and
+/// `on_sheets_made`, and the `sheet_setup` key of the declarations (#6071): a
+/// plugin offers title blocks for plan sheets and draws the chosen one on
+/// them.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 101;
+pub const API_VERSION: u32 = 108;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

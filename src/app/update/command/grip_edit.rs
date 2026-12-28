@@ -298,7 +298,8 @@ impl OpenCADStudio {
     }
 
     /// Space with nothing typed, at a hot grip or at the command a grip
-    /// mode started: the next grip mode.
+    /// mode started: the next grip mode. A circle's quadrant and a rectangle's
+    /// grips, which start in a mode of their own, take that as Stretch.
     pub(in crate::app) fn grip_mode_space(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
         if !self.command_line.input.trim().is_empty()
@@ -312,7 +313,7 @@ impl OpenCADStudio {
             && self.tabs[i]
                 .active_grip
                 .as_ref()
-                .is_some_and(|grip| grip.mode == GripEditMode::Stretch && !grip.gizmo);
+                .is_some_and(|grip| !grip.gizmo);
         let running = self.grip_edit.grip_mode_cycle.as_ref().is_some_and(|cycle| {
             self.tabs[i]
                 .active_cmd
@@ -612,6 +613,7 @@ impl OpenCADStudio {
                 grip_id: popup.grip_id,
                 action: item.action,
                 label,
+                diameter: false,
             });
             if matches!(
                 item.action,
@@ -669,8 +671,9 @@ impl OpenCADStudio {
                 // move (and so keyboard input has a field to target).
                 self.sync_dyn_fields();
                 if matches!(item.action, GripMenuAction::Radius) {
-                    self.command_line
-                        .push_info(crate::t!("Specify point or enter radius:").as_ref());
+                    self.command_line.push_info(
+                        crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
+                    );
                 } else if matches!(item.action, GripMenuAction::ArcLength) {
                     self.command_line
                         .push_info(crate::t!("Specify point or enter arc length:").as_ref());

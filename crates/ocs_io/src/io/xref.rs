@@ -11,6 +11,9 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 pub mod graph;
+mod hierarchy;
+mod rename;
+pub use rename::rename_reference;
 #[cfg(test)]
 pub mod graph_tests;
 mod source_read;
@@ -257,14 +260,13 @@ mod native_attachment_tests {
         assert_eq!(line.end, Vector3::new(2., 0., 0.));
     }
     fn fixture(guid: &str) -> (Document, PathBuf, ocs_save::IfccadSession) {
-        let root = std::env::temp_dir().join(format!(
-            "ocs-native-xref-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        // Not a name from the clock: two tests that start together read the
+        // same time, and one then reads and removes the files of the other.
+        let root = tempfile::Builder::new()
+            .prefix("ocs-native-xref-")
+            .tempdir()
+            .unwrap()
+            .keep();
         std::fs::create_dir_all(root.join("Tekeningen")).unwrap();
         std::fs::create_dir_all(root.join("Referenties")).unwrap();
         let mut source = Document::new();
@@ -1064,6 +1066,8 @@ fn finalize_xref_outcome(outcome: &mut document::ReadOutcome) {
         super::fix_dxf_layout_plot_settings(doc);
     }
     super::fix_viewport_status_flags(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
+    super::take_back_civil_proxies(doc);
     super::fix_current_style_names(doc);
 }
 
@@ -1554,6 +1558,7 @@ fn resolve_xrefs_with_ifc_batch(
                 && session.and_then(|s| s.external_source(br_handle)).is_some()
             {
                 XrefRead {
+                    root_stamp: None,
                     resolved: None,
                     outcome: None,
                     source_sha256: None,
@@ -1598,7 +1603,7 @@ fn resolve_xrefs_with_ifc_batch(
             store_references_by_source(doc, *handle);
         }
     }
-    let mut children = HashSet::default();
+    let mut children = HashMap::default();
     merge_xref_reads_with_ifc_upgrades(
         doc,
         parsed,
@@ -1612,9 +1617,23 @@ fn resolve_xrefs_with_ifc_batch(
     if !pending.is_empty() {
         let mut remaining = HashSet::default();
         for record in doc.block_records.iter().filter(|r| pending.contains(&r.handle)) {
-            let matched = resolve_path(&record.xref_path, base_dir)
-                .filter(|path| children.contains(&graph::desktop_identity(path)));
-            if let Some(path) = matched {
+            let matched = resolve_path(&record.xref_path, base_dir).and_then(|path| {
+                let stamp = children.get(&graph::desktop_identity(&path))?;
+                Some((path, *stamp))
+            });
+            if let Some((path, leaf_stamp)) = matched {
+                // CAD files may repeat a nested drawing in the host table.
+                // A successfully traversed leaf has no rows to re-key. Reuse
+                // only that fact, never a partial or parent-specific tree.
+                if let Some(stamp) = leaf_stamp {
+                    let key = NestedScanKey {
+                        path: path.to_string_lossy().into_owned(),
+                        root_key: record.handle.value(),
+                        locator: record.xref_path.clone(),
+                        host: doc.source_path.clone(),
+                    };
+                    remember_nested_scan(key, Some(stamp), NestedScan::default());
+                }
                 result.push(XrefInfo {
                     name: record.name.clone(),
                     path: path.to_string_lossy().into_owned(),
@@ -1646,6 +1665,7 @@ pub mod ifc_slice;
 /// and the source hash of a damaged read.
 #[derive(Clone, Debug)]
 pub struct XrefRead {
+    root_stamp: Option<(u64, std::time::SystemTime)>,
     resolved: Option<PathBuf>,
     pub outcome: Option<Result<document::ReadOutcome, String>>,
     source_sha256: Option<String>,
@@ -1729,6 +1749,7 @@ fn read_xref_file_for_format(
         .and_then(|location| document::external_source_location_to_cad_path(&location))
     {
         return XrefRead {
+            root_stamp: None,
             resolved: None,
             outcome: Some(Err(format!(
                 "Unsupported source location {raw_path}: {error}"
@@ -1746,6 +1767,14 @@ fn read_xref_file_for_format(
         };
     }
     let resolved = resolve_path(raw_path, base_dir);
+    // Stamp the input before parsing. A replacement during the read must invalidate the walk.
+    let root_stamp = resolved
+        .as_deref()
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+        })
+        .and_then(|path| file_stamp(path.to_str()?));
     #[cfg(not(target_arch = "wasm32"))]
     let initial_fingerprint = resolved
         .as_ref()
@@ -1836,6 +1865,7 @@ fn read_xref_file_for_format(
         }
     });
     XrefRead {
+        root_stamp,
         resolved,
         outcome,
         source_sha256,
@@ -1872,6 +1902,25 @@ pub fn merge_xref_reads_in_session(
 ) {
     merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None, None)
 }
+
+/// A block's membership list can omit copies still in the flat entity store.
+/// Check ownership once, before the first merge starts growing that store.
+fn empty_xref_blocks(doc: &Document) -> HashSet<Handle> {
+    let mut empty: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|br| (br.flags.is_xref || br.flags.is_xref_overlay) && br.entity_handles.is_empty())
+        .map(|br| br.handle)
+        .collect();
+    for entity in doc.entities() {
+        if empty.is_empty() {
+            break;
+        }
+        empty.remove(&entity.common().owner_handle);
+    }
+    empty
+}
+
 fn merge_xref_reads_with_ifc_upgrades(
     doc: &mut Document,
     parsed: Vec<(String, String, Handle, XrefRead)>,
@@ -1879,11 +1928,19 @@ fn merge_xref_reads_with_ifc_upgrades(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
     mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
-    mut loaded_children: Option<&mut HashSet<graph::XrefResourceId>>,
+    mut loaded_children: Option<&mut HashMap<graph::XrefResourceId, Option<FileStamp>>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
     result.reserve(parsed.len());
+    // Ordinary merges populate only the target and freshly allocated nested
+    // blocks. An IFC continuity update can replace the host, so don't carry
+    // any knowledge of empty blocks across such an update.
+    let mut empty = if xref_count > 1 && parsed.iter().all(|(_, _, _, r)| r.ifc_reload.is_none()) {
+        empty_xref_blocks(doc)
+    } else {
+        HashSet::default()
+    };
     for (merge_index, (block_name, raw_path, br_handle, mut read)) in parsed.into_iter().enumerate()
     {
         if read
@@ -1996,6 +2053,18 @@ fn merge_xref_reads_with_ifc_upgrades(
             read.outcome = Some(Err(error));
         }
         let source_content = read.source_content();
+        // Only a complete ordinary DWG walk can stand in for the palette's own scan.
+        // Never publish session-specific choices or a tree with hidden descendants.
+        let cache_walk = session.is_none()
+            && read.session_hidden.is_empty()
+            && read.resource_id.is_none()
+            && read
+                .guard
+                .as_ref()
+                .is_some_and(|(_, unloaded, _)| !*unloaded)
+            && read.root_stamp.is_some();
+        let root_stamp = read.root_stamp;
+        let first_diagnostic = read.graph_diagnostics.first().cloned();
         let XrefRead {
             resolved,
             outcome: xref_outcome,
@@ -2099,13 +2168,16 @@ fn merge_xref_reads_with_ifc_upgrades(
                     } else {
                         HashMap::default()
                     };
+                    let kept_handles = DependentHandles::of(doc, &block_name);
                     let is_ifc = ifc_slice::is_ifc(Path::new(&raw_path));
                     let previous = if is_ifc { None } else {
                         merged_copies().lock().ok()
                             .and_then(|mut map| map.remove(&br_handle))
                             .filter(|copies| matches_block(doc, br_handle, copies))
                     };
-                    let _ = unload_reference(doc, br_handle.value());
+                    // A second read of this handle must unload the first one's copies.
+                    let _ =
+                        unload_reference_inner(doc, br_handle.value(), empty.remove(&br_handle));
                     remove_pipe_symbols(doc, &block_name);
                     ensure_block_entities(doc, &block_name);
                     if is_ifc {
@@ -2116,6 +2188,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     } else {
                         merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
                     }
+                    kept_handles.put_back(doc);
                     // Frozen IFC relinking is host-local; never read/write another
                     // drawing's numeric-keyed DWG copy map.
                     if let Some(previous) = previous.filter(|_| !is_ifc) {
@@ -2132,19 +2205,50 @@ fn merge_xref_reads_with_ifc_upgrades(
                     // deliberately unloaded edges must not suppress a host DWG.
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(children) = loaded_children.as_deref_mut() {
+                        let parents: HashSet<_> =
+                            nested_rows.iter().map(|r| r.parent_key).collect();
                         for row in &nested_rows {
                             if row.status != "Loaded" {
                                 continue;
                             }
                             if let Some(path) = row.found_at.as_deref().map(Path::new) {
                                 if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
-                                    children.insert(graph::desktop_identity(path));
+                                    let stamp = if parents.contains(&row.key) {
+                                        None
+                                    } else {
+                                        path.to_str().and_then(file_stamp)
+                                    };
+                                    children
+                                        .entry(graph::desktop_identity(path))
+                                        .and_modify(|previous| {
+                                            if *previous != stamp {
+                                                *previous = None;
+                                            }
+                                        })
+                                        .or_insert(stamp);
                                 }
                             }
                         }
                     }
                     if let Some(session) = session {
                         session.set_nested_source_rows(br_handle, nested_rows);
+                    } else if cache_walk {
+                        if let Some(path) = resolved.as_deref().and_then(Path::to_str) {
+                            let key = NestedScanKey {
+                                path: path.to_owned(),
+                                root_key: br_handle.value(),
+                                locator: raw_path.clone(),
+                                host: doc.source_path.clone(),
+                            };
+                            let scan = NestedScan {
+                                stamps: Vec::new(),
+                                missing: Vec::new(),
+                                circular_root,
+                                diagnostic: first_diagnostic,
+                                rows: nested_rows,
+                            };
+                            remember_nested_scan(key, root_stamp, scan);
+                        }
                     }
                     (XrefStatus::Loaded, diagnostics, Some(outcome.stats))
                 }
@@ -2897,24 +3001,81 @@ fn null_handle(handle: &mut Option<Handle>) -> usize {
     }
 }
 
+/// Symbol names shared by load, bind and rename. Only import crosses
+/// drawings and therefore has to replace or drop foreign handles.
+fn remap_xref_names(entity: &mut EntityType, rename: impl Fn(SymbolKind, &mut String)) {
+    let c = entity.common_mut();
+    rename(SymbolKind::Layer, &mut c.layer);
+    if !is_sentinel_linetype(&c.linetype) {
+        rename(SymbolKind::Linetype, &mut c.linetype);
+    }
+    let remap_mtext_style = |mtext: &mut document::entities::MText| {
+        rename(SymbolKind::TextStyle, &mut mtext.style);
+    };
+    match entity {
+        EntityType::Text(t) => rename(SymbolKind::TextStyle, &mut t.style),
+        EntityType::MText(m) => remap_mtext_style(m),
+        EntityType::AttributeDefinition(a) => {
+            rename(SymbolKind::TextStyle, &mut a.text_style);
+            if let Some(m) = a.embedded_mtext.as_mut() {
+                remap_mtext_style(m);
+            }
+        }
+        EntityType::AttributeEntity(a) => {
+            rename(SymbolKind::TextStyle, &mut a.text_style);
+            if let Some(m) = a.embedded_mtext.as_mut() {
+                remap_mtext_style(m);
+            }
+        }
+        // ── Dim-style names + the dimension's picture block ──
+        EntityType::Dimension(d) => {
+            rename(SymbolKind::DimStyle, &mut d.base_mut().style_name);
+            rename(SymbolKind::Block, &mut d.base_mut().block_name);
+        }
+        EntityType::Leader(l) => rename(SymbolKind::DimStyle, &mut l.dimension_style),
+        EntityType::Tolerance(t) => {
+            rename(SymbolKind::DimStyle, &mut t.dimension_style_name);
+        }
+        // ── Block refs by name ──
+        EntityType::Insert(ins) => {
+            rename(SymbolKind::Block, &mut ins.block_name);
+            // The reference's own attributes take the prefixed symbols as
+            // the block's members do (#5338).
+            for a in &mut ins.attributes {
+                rename(SymbolKind::TextStyle, &mut a.text_style);
+                if let Some(m) = a.embedded_mtext.as_mut() {
+                    remap_mtext_style(m);
+                }
+                rename(SymbolKind::Layer, &mut a.common.layer);
+                if !is_sentinel_linetype(&a.common.linetype) {
+                    rename(SymbolKind::Linetype, &mut a.common.linetype);
+                }
+            }
+        }
+        EntityType::Table(t) => rename(SymbolKind::Block, &mut t.block_name),
+        _ => {}
+    }
+}
+
 /// Rewrite one entity's symbol references to the imported copies in place.
 /// Returns the count of unremappable foreign handles (see
 /// `bind_limitations` above) — ignored on the load path, reported per BIND.
 fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbolMaps) -> usize {
     let mut unremapped = 0usize;
-    let rename = |map: &HashMap<String, String>, name: &mut String| {
+    remap_xref_names(entity, |kind, name| {
+        let map = match kind {
+            SymbolKind::Layer => &maps.layers,
+            SymbolKind::Linetype => &maps.linetypes,
+            SymbolKind::TextStyle => &maps.text_styles,
+            SymbolKind::DimStyle => &maps.dim_styles,
+            SymbolKind::Block => &maps.blocks,
+        };
         if let Some(new) = map.get(&name.to_uppercase()) {
             *name = new.clone();
         }
-    };
-
-    // ── Common layer / linetype + material-style handles ──
+    });
     {
         let c = entity.common_mut();
-        rename(&maps.layers, &mut c.layer);
-        if !is_sentinel_linetype(&c.linetype) {
-            rename(&maps.linetypes, &mut c.linetype);
-        }
         unremapped += null_handle(&mut c.material_handle);
         unremapped += null_handle(&mut c.plotstyle_handle);
         unremapped += null_handle(&mut c.full_visual_style_handle);
@@ -2922,53 +3083,13 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
         unremapped += null_handle(&mut c.edge_visual_style_handle);
         unremapped += null_handle(&mut c.color_book_handle);
     }
+    // Materials stay behind, so those of single faces go like the object's.
+    crate::entities::acis_import::repoint_materials(entity, |_| None);
 
-    // ── Text-style names (incl. embedded MText in attributes) ──
-    let remap_mtext_style = |mtext: &mut document::entities::MText, maps: &XrefSymbolMaps| {
-        rename(&maps.text_styles, &mut mtext.style);
-    };
     match entity {
-        EntityType::Text(t) => rename(&maps.text_styles, &mut t.style),
-        EntityType::MText(m) => remap_mtext_style(m, maps),
-        EntityType::AttributeDefinition(a) => {
-            rename(&maps.text_styles, &mut a.text_style);
-            if let Some(m) = a.embedded_mtext.as_mut() {
-                remap_mtext_style(m, maps);
-            }
-        }
-        EntityType::AttributeEntity(a) => {
-            rename(&maps.text_styles, &mut a.text_style);
-            if let Some(m) = a.embedded_mtext.as_mut() {
-                remap_mtext_style(m, maps);
-            }
-        }
-        // ── Dim-style names + the dimension's picture block ──
-        EntityType::Dimension(d) => {
-            rename(&maps.dim_styles, &mut d.base_mut().style_name);
-            rename(&maps.blocks, &mut d.base_mut().block_name);
-        }
-        EntityType::Leader(l) => rename(&maps.dim_styles, &mut l.dimension_style),
         EntityType::Tolerance(t) => {
-            rename(&maps.dim_styles, &mut t.dimension_style_name);
             unremapped += null_handle(&mut t.dimension_style_handle);
         }
-        // ── Block refs by name ──
-        EntityType::Insert(ins) => {
-            rename(&maps.blocks, &mut ins.block_name);
-            // The reference's own attributes take the prefixed symbols as
-            // the block's members do (#5338).
-            for a in &mut ins.attributes {
-                rename(&maps.text_styles, &mut a.text_style);
-                if let Some(m) = a.embedded_mtext.as_mut() {
-                    remap_mtext_style(m, maps);
-                }
-                rename(&maps.layers, &mut a.common.layer);
-                if !is_sentinel_linetype(&a.common.linetype) {
-                    rename(&maps.linetypes, &mut a.common.linetype);
-                }
-            }
-        }
-        // ── Table: style handles nulled, legacy block refs remapped ──
         EntityType::Table(t) => {
             unremapped += null_handle(&mut t.table_style_handle);
             if let Some(br) = t.block_record_handle {
@@ -2980,7 +3101,6 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
                     }
                 }
             }
-            rename(&maps.blocks, &mut t.block_name);
         }
         // ── MultiLeader / MLine / Shape style handles (names verbatim) ──
         EntityType::MultiLeader(m) => {
@@ -3126,6 +3246,24 @@ fn merge_xref_block_content(
         prefix: prefix.to_string(),
     };
     let maps = import_xref_symbols(doc, &xref_doc, &mut naming);
+    // Display definitions are temporary. Tag only imported copies, never the
+    // definitions the host owns or the permanent copies made by BIND.
+    for handle in maps.image_defs.values() {
+        if let Some(document::objects::ObjectType::ImageDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            def.owner = br_handle;
+        }
+    }
+    for handle in maps.underlay_defs.values() {
+        if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            if def.underlay_type == document::entities::UnderlayType::Pdf {
+                def.owner_handle = br_handle;
+            }
+        }
+    }
     // Dependent layers and linetypes carry the xref flag and their owning
     // reference, the way the file stores them; without it the host writes
     // plain records with a "|" in the name, which other readers reject.
@@ -3177,8 +3315,9 @@ fn merge_xref_block_content(
 /// stream order — merging in stream order scrambles the source's own stacking
 /// (fills over outlines etc.), since the host ranks draw order by the
 /// freshly-allocated handles. Entities missing from every chain keep their
-/// stream order at the end. BLOCK/BlockEnd markers are excluded.
-fn ordered_source_entities(xref_doc: &Document) -> Vec<(Handle, EntityType)> {
+/// stream order at the end. BLOCK/BlockEnd markers are excluded. Buffer only
+/// the order so the merge needs just one cloned entity at a time.
+fn ordered_source_entities(xref_doc: &Document) -> impl Iterator<Item = (Handle, EntityType)> + '_ {
     let mut ordered: Vec<Handle> = Vec::new();
     let mut seen: HashSet<Handle> = HashSet::default();
     for br in xref_doc.block_records.iter() {
@@ -3196,8 +3335,40 @@ fn ordered_source_entities(xref_doc: &Document) -> Vec<(Handle, EntityType)> {
     }
     ordered
         .into_iter()
-        .filter_map(|h| xref_doc.get_entity(h).map(|e| (h, e.clone())))
+        .filter_map(|h| xref_doc.get_entity(h).map(|e| (h, e)))
         .filter(|(_, e)| !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)))
+        .map(|(h, e)| (h, e.clone()))
+}
+
+fn xref_clips(source: &Document) -> Vec<ocs_session::clipboard::ClipExtObjects> {
+    // Extension dictionaries can be large even on drawings without XCLIP.
+    // Every captured clip must include a spatial filter from this object store.
+    if !source
+        .objects
+        .values()
+        .any(|o| matches!(o, document::objects::ObjectType::SpatialFilter(_)))
+    {
+        return Vec::new();
+    }
+
+    // Clip objects are owned by occurrences, not by their block definition.
+    // Reuse the clipboard's object graph capture/remapping, retaining raw
+    // matrices and inversion records rather than recreating a planar boundary.
+    let clip_owners: Vec<_> = source
+        .entities()
+        .filter(|entity| {
+            matches!(entity, EntityType::Insert(_)) && entity.common().xdictionary_handle.is_some()
+        })
+        .cloned()
+        .collect();
+    ocs_session::clipboard::ClipboardDeps::capture_extension_objects(source, &clip_owners)
+        .into_iter()
+        .filter(|capture| {
+            capture.attribute_index.is_none()
+                && capture.objects.iter().any(|(_, object)| {
+                    matches!(object, document::objects::ObjectType::SpatialFilter(_))
+                })
+        })
         .collect()
 }
 
@@ -3212,26 +3383,7 @@ fn merge_source_entities(
     maps: &XrefSymbolMaps,
 ) -> (usize, HashMap<Handle, Handle>) {
     let source_ms_handle = source.header.model_space_block_handle;
-    // Clip objects are owned by occurrences, not by their block definition.
-    // Reuse the clipboard's object graph capture/remapping, retaining raw
-    // matrices and inversion records rather than recreating a planar boundary.
-    let clip_owners: Vec<_> = source
-        .entities()
-        .filter(|entity| {
-            matches!(entity, EntityType::Insert(_)) && entity.common().xdictionary_handle.is_some()
-        })
-        .cloned()
-        .collect();
-    let clips: Vec<_> =
-        ocs_session::clipboard::ClipboardDeps::capture_extension_objects(source, &clip_owners)
-            .into_iter()
-            .filter(|capture| {
-                capture.attribute_index.is_none()
-                    && capture.objects.iter().any(|(_, object)| {
-                        matches!(object, document::objects::ObjectType::SpatialFilter(_))
-                    })
-            })
-            .collect();
+    let clips = xref_clips(source);
     let clip_handles: HashSet<_> = clips
         .iter()
         .map(|capture| capture.src_entity_handle)
@@ -3256,7 +3408,7 @@ fn merge_source_entities(
             // (measured at ~1.9 s across the five-file Clinic XREF set), so
             // skip it outright when there is nothing to apply.
             if base != Vector3::ZERO {
-                entity.translate(Vector3::new(-base.x, -base.y, -base.z));
+                crate::entities::insert::translate_member(&mut entity, base * -1.0);
             }
             target_br
         } else if maps.kept_blocks.contains(&old_owner) {
@@ -3276,6 +3428,9 @@ fn merge_source_entities(
         if let Ok(new_h) = target.add_entity(entity) {
             entity_handle_map.insert(old_h, new_h);
         }
+    }
+    if clips.is_empty() {
+        return (unremapped, entity_handle_map);
     }
     let mut records: std::collections::HashMap<_, _> = maps
         .br_handles
@@ -3324,11 +3479,11 @@ pub use crate::io::xref_model::child_key;
 /// [`resolve_path`] against `base_dir`. Keys in `unloaded` come back as
 /// `Unloaded` (loaded=false) without touching the filesystem.
 ///
-/// `prev` holds cached load-time mtimes per key (see
-/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). Empty on first
-/// call → no `Stale` on bootstrap. When both the live mtime and the cached
-/// baseline exist and live > cached + 1s slack, a `Loaded` entry reports
-/// `Stale`. Nested children whose host entry is `NotFound`/`Failed` report
+/// `prev` holds per-key load baselines, including unresolved drawings (see
+/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). A newly accessible
+/// drawing awaits reload if the last read failed. Otherwise a timestamp
+/// change of more than one second in either direction makes a row `Stale`.
+/// Nested children whose host entry is `NotFound`/`Failed` report
 /// `Orphaned` (overriding `Loaded`).
 ///
 /// Key namespacing: top-level keys are host handle values (unchanged).
@@ -3358,7 +3513,7 @@ pub fn collect_entries_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, true)
 }
@@ -3471,9 +3626,13 @@ struct NestedScanKey {
     host: Option<String>,
 }
 
+type FileStamp = (u64, std::time::SystemTime);
+
 /// What walking a referenced drawing found, with the files it read.
+#[derive(Default)]
 struct NestedScan {
-    stamps: Vec<(String, (u64, std::time::SystemTime))>,
+    stamps: Vec<(String, FileStamp)>,
+    missing: Vec<(PathBuf, String)>,
     circular_root: bool,
     diagnostic: Option<String>,
     rows: Vec<ocs_save::ExternalReferenceRow>,
@@ -3494,6 +3653,10 @@ impl NestedScan {
         self.stamps
             .iter()
             .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
+            && self
+                .missing
+                .iter()
+                .all(|(dir, locator)| resolve_path(locator, dir).is_none())
     }
 }
 
@@ -3558,8 +3721,7 @@ fn nested_scans() -> &'static Mutex<NestedScanCache> {
     SCANS.get_or_init(|| Mutex::new(NestedScanCache::new(SCAN_BUDGET)))
 }
 
-/// Keep a walk only if its root and all loaded children could be stamped.
-/// In particular, a missing child can appear without changing the parent.
+/// Recheck missing DWGs relative to their owner even if the parent is unchanged.
 fn remember_nested_scan(
     key: NestedScanKey,
     root_stamp: Option<(u64, std::time::SystemTime)>,
@@ -3569,13 +3731,36 @@ fn remember_nested_scan(
         return Arc::new(scan);
     };
     scan.stamps.push((key.path.clone(), stamp));
+    let mut owners = HashMap::default();
+    owners.insert(key.root_key, key.path.as_str());
     for row in &scan.rows {
+        // Media have their paths rechecked on every report, independently of this walk.
+        if !matches!(row.kind, ocs_save::ExternalReferenceKind::Drawing) {
+            continue;
+        }
         if row.status == "Unloaded" {
             continue;
         }
         let Some(found) = &row.found_at else {
-            return Arc::new(scan);
+            if row.status != "NotFound" {
+                return Arc::new(scan);
+            }
+            let Some(dir) = owners
+                .get(&row.parent_key)
+                .and_then(|p| Path::new(p).parent())
+            else {
+                return Arc::new(scan);
+            };
+            // Use the same locator conversion and search policy as the graph resolver.
+            let Ok(locator) = document::external_source_location_from_cad_path(&row.locator)
+                .and_then(|l| document::external_source_location_to_cad_path(&l))
+            else {
+                return Arc::new(scan);
+            };
+            scan.missing.push((dir.to_owned(), locator));
+            continue;
         };
+        owners.insert(row.key, found.as_str());
         let Some(stamp) = file_stamp(found) else {
             return Arc::new(scan);
         };
@@ -3590,15 +3775,21 @@ fn remember_nested_scan(
 }
 
 fn reference_entry_from_row(
-    row: ocs_save::ExternalReferenceRow,
+    mut row: ocs_save::ExternalReferenceRow,
 ) -> crate::io::xref_model::ReferenceEntry {
     use crate::io::xref_model::{RefKind, RefStatus};
-    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, RefKind::DwgXref);
+    graph::refresh_media(&mut row);
+    let kind = match row.kind {
+        ocs_save::ExternalReferenceKind::Drawing => RefKind::DwgXref,
+        ocs_save::ExternalReferenceKind::Image(_) => RefKind::Image,
+        ocs_save::ExternalReferenceKind::Pdf(_) => RefKind::Underlay,
+    };
+    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, kind);
     entry.parent_key = Some(row.parent_key);
     entry.saved_path = row.locator;
     entry.found_at = row.found_at;
     entry.owner_resource = row.owner_resource;
-    entry.source_id = Some(row.source_id);
+    entry.source_id = (kind == RefKind::DwgXref).then_some(row.source_id);
     entry.diagnostic = row.diagnostic;
     entry.status = match row.status.as_str() {
         "Loaded" => RefStatus::Loaded,
@@ -3629,7 +3820,7 @@ pub fn collect_direct_entry_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     key: u64,
 ) -> Option<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, false)
@@ -3641,7 +3832,7 @@ fn collect_entries_impl(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     deduplicate_nested: bool,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     use crate::io::xref_model::{
@@ -3677,10 +3868,14 @@ fn collect_entries_impl(
         let Some(found) = resolve_path(raw, base_dir) else {
             return;
         };
+        record_file(entry, &found);
+    }
+
+    fn record_file(entry: &mut ReferenceEntry, found: &Path) {
         entry.found_at = Some(found.to_string_lossy().into_owned());
         entry.status = RefStatus::Loaded;
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(meta) = std::fs::metadata(&found) {
+        if let Ok(meta) = std::fs::metadata(found) {
             entry.size_bytes = Some(meta.len());
             entry.modified = meta.modified().ok();
         }
@@ -3705,8 +3900,14 @@ fn collect_entries_impl(
     let mut entries: Vec<ReferenceEntry> = Vec::new();
 
     // ── DWG xrefs ──
+    let mut xref_owners: HashSet<Handle> = HashSet::default();
     for br in doc.block_records.iter() {
-        if !(br.flags.is_xref || br.flags.is_xref_overlay) {
+        let is_xref = br.flags.is_xref || br.flags.is_xref_overlay;
+        // A picture can also belong to a nested block copied by import_xref_symbols.
+        if is_xref || br.flags.is_external {
+            xref_owners.insert(br.handle);
+        }
+        if !is_xref {
             continue;
         }
         let key = br.handle.value();
@@ -3732,30 +3933,60 @@ fn collect_entries_impl(
     // Include unreferenced definitions too. They are actionable file
     // references (and standard reference managers expose them) rather than
     // silently disappearing from the palette.
-    let mut referenced_images: HashSet<Handle> = HashSet::default();
+    // The entity retains the path resolved beside its source drawing. IMAGEDEF
+    // retains the saved spelling, which can mean a different file beside the host.
+    let mut referenced_images: HashMap<Handle, Option<&str>> = HashMap::default();
     for e in doc.entities() {
         if let EntityType::RasterImage(img) = e {
             if let Some(h) = img.definition_handle {
-                referenced_images.insert(h);
+                let source = (!cfg!(target_arch = "wasm32")
+                    && xref_owners.contains(&img.common.owner_handle)
+                    && Path::new(&img.file_path).is_absolute())
+                .then_some(img.file_path.as_str());
+                referenced_images.entry(h).or_insert(source);
             }
         }
     }
+    let image_names = rename::image_names(doc);
     for (handle, obj) in doc.objects.iter() {
         let ObjectType::ImageDefinition(def) = obj else {
             continue;
         };
-        let is_unreferenced = !referenced_images.contains(handle);
+        // The current reader reports imported media with the owning DWG.
+        // Older imported images without that tag still need their entity path.
+        if xref_owners.contains(&def.owner) {
+            continue;
+        }
+        let source = referenced_images.get(handle);
         let key = handle.value();
-        let mut entry = ReferenceEntry::new(key, file_name_only(&def.file_name), RefKind::Image);
+        let name = image_names
+            .get(handle)
+            .copied()
+            .unwrap_or_else(|| file_name_only(&def.file_name));
+        let mut entry = ReferenceEntry::new(key, name, RefKind::Image);
         entry.saved_path = def.file_name.clone();
-        if unloaded.contains(&UnloadKey::Direct(key)) {
-            entry.status = RefStatus::Unloaded;
+        let is_unloaded = unloaded.contains(&UnloadKey::Direct(key));
+        if let Some(Some(path)) = source {
+            // Never substitute a same-named host file if this source disappears.
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::servers::allowed(path) && Path::new(path).is_file() {
+                if is_unloaded {
+                    entry.found_at = Some((*path).to_owned());
+                } else {
+                    record_file(&mut entry, Path::new(path));
+                }
+            }
+        } else if is_unloaded {
             resolve_only(&mut entry, &def.file_name, base_dir);
         } else {
             stat_into(&mut entry, &def.file_name, base_dir);
+        }
+        if is_unloaded {
+            entry.status = RefStatus::Unloaded;
+        } else {
             entry.status =
                 decide_status(entry.status, entry.modified, prev.get(&key).copied(), false);
-            if is_unreferenced {
+            if source.is_none() {
                 entry.status = RefStatus::Unreferenced;
             }
         }
@@ -3778,6 +4009,9 @@ fn collect_entries_impl(
         let ObjectType::UnderlayDefinition(def) = obj else {
             continue;
         };
+        if xref_owners.contains(&def.owner_handle) {
+            continue;
+        }
         let key = handle.value();
         let name = if def.name.trim().is_empty() {
             file_name_only(&def.file_path).to_owned()
@@ -3898,6 +4132,7 @@ fn collect_entries_impl(
                 }
                 let scan = NestedScan {
                     stamps: Vec::new(),
+                    missing: Vec::new(),
                     circular_root: read.circular_root,
                     diagnostic: read.graph_diagnostics.first().cloned(),
                     rows: std::mem::take(&mut read.nested_rows),
@@ -3928,56 +4163,8 @@ fn collect_entries_impl(
         }
     }
 
-    // A drawing saved by AutoCAD also keeps its nested xrefs' block records,
-    // so a nested reference showed up twice: once at the top, once under its
-    // parent (#2838). A top-level row the host never inserts itself, whose
-    // file the walk found under a parent, is that nested row.
     if deduplicate_nested {
-        let nested_files: HashSet<graph::XrefResourceId> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .filter_map(|e| {
-                e.found_at
-                    .as_deref()
-                    .map(|path| graph::desktop_identity(Path::new(path)))
-            })
-            .collect();
-        // The host's copy of a nested record keeps the path it had where the
-        // parent was last saved (another machine's folder), so it may resolve
-        // to another file than the walk did; its name is the nested row's.
-        let nested_names: HashSet<String> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .map(|e| e.name.to_uppercase())
-            .collect();
-        // An insert inside a loaded xref's definition is the parent's own
-        // placement of its nested reference, not the host's (#2838).
-        let xref_records: HashSet<Handle> = doc
-            .block_records
-            .iter()
-            .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
-            .map(|br| br.handle)
-            .collect();
-        let inserted: HashSet<String> = doc
-            .entities()
-            .filter_map(|e| match e {
-                document::EntityType::Insert(insert)
-                    if !xref_records.contains(&insert.common.owner_handle) =>
-                {
-                    Some(insert.block_name.to_uppercase())
-                }
-                _ => None,
-            })
-            .collect();
-        entries.retain(|e| {
-            e.parent_key.is_some()
-                || e.kind != RefKind::DwgXref
-                || inserted.contains(&e.name.to_uppercase())
-                || !(nested_names.contains(&e.name.to_uppercase())
-                    || e.found_at.as_deref().is_some_and(|found| {
-                        nested_files.contains(&graph::desktop_identity(Path::new(found)))
-                    }))
-        });
+        hierarchy::prune(doc, &mut entries);
     }
 
     // Stale propagation (plan §3.1): a Loaded parent with a Stale descendant
@@ -4034,7 +4221,11 @@ fn find_target(doc: &Document, key: u64) -> Option<RefTarget> {
             ObjectType::ImageDefinition(def) if handle.value() == key => {
                 return Some(RefTarget::Image {
                     handle: *handle,
-                    name: def.file_name.clone(),
+                    name: rename::image_names(doc)
+                        .get(handle)
+                        .copied()
+                        .unwrap_or(&def.file_name)
+                        .to_owned(),
                 });
             }
             ObjectType::ClassObject(object) if handle.value() == key => {
@@ -4071,6 +4262,10 @@ fn find_target(doc: &Document, key: u64) -> Option<RefTarget> {
 /// return `Ok`. Unknown (nested-hash) keys error — nested rows are never
 /// directly unloadable.
 pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> {
+    unload_reference_inner(doc, key, false)
+}
+
+fn unload_reference_inner(doc: &mut Document, key: u64, empty: bool) -> Result<String, String> {
     let Some(target) = find_target(doc, key) else {
         return Err(crate::t!("XREF: no loaded reference with that key.").to_string());
     };
@@ -4079,11 +4274,14 @@ pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> 
             if ifc_slice::source_keys(doc, handle).is_some() {
                 store_references_by_source(doc, handle);
             }
-            let owned: Vec<Handle> = doc
-                .entities()
-                .filter(|e| e.common().owner_handle == handle)
-                .map(|e| e.common().handle)
-                .collect();
+            let owned = if empty {
+                Vec::new()
+            } else {
+                doc.entities()
+                    .filter(|e| e.common().owner_handle == handle)
+                    .map(|e| e.common().handle)
+                    .collect()
+            };
             let owned_set: HashSet<Handle> = owned.iter().copied().collect();
             remove_entities(doc, owned);
             // Prune the membership chain so the block reads back empty.
@@ -4215,6 +4413,7 @@ pub fn detach_reference(doc: &mut Document, key: u64) -> Result<String, String> 
             for h in refs {
                 doc.remove_entity(h);
             }
+            rename::remove_image_name(doc, handle);
             doc.objects.remove(&handle);
             Ok(name)
         }
@@ -5015,6 +5214,11 @@ fn carry_host_overrides(
         let Some(layer) = doc.layers.get_mut(new) else {
             continue;
         };
+        // Viewports name the layer by its handle, in their frozen layers and
+        // their overrides.
+        if !old.handle.is_null() {
+            layer.handle = old.handle;
+        }
         layer.flags.off = old.flags.off;
         layer.flags.frozen = old.flags.frozen;
         layer.flags.locked = old.flags.locked;
@@ -5224,6 +5428,9 @@ pub fn strip_resolved_xref_content(doc: &mut Document) {
 /// when acadrust changes them. An xref made mostly of extended entities still
 /// pays one object sweep for each of them.
 fn remove_entities(doc: &mut Document, handles: Vec<Handle>) {
+    if handles.is_empty() {
+        return;
+    }
     let doomed: HashSet<Handle> = handles.iter().copied().collect();
     let mut owners: HashSet<Handle> = HashSet::default();
     for &object in doc.objects.keys() {
@@ -5276,6 +5483,11 @@ fn remove_pipe_symbols(doc: &mut Document, name: &str) {
 }
 
 fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
+    let owner = doc
+        .block_records
+        .get(name)
+        .map(|br| br.handle)
+        .filter(|h| !h.is_null());
     let prefix = format!("{}|", name.to_uppercase());
     let is_dep = |n: &str| n.to_uppercase().starts_with(&prefix);
     // Dependent blocks first — their handles route the owned-entity cleanup.
@@ -5285,12 +5497,14 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .filter(|b| is_dep(&b.name))
         .map(|b| b.handle)
         .collect();
-    let owned: Vec<Handle> = doc
-        .entities()
-        .filter(|e| dep_brs.contains(&e.common().owner_handle))
-        .map(|e| e.common().handle)
-        .collect();
-    remove_entities(doc, owned);
+    if !dep_brs.is_empty() {
+        let owned = doc
+            .entities()
+            .filter(|e| dep_brs.contains(&e.common().owner_handle))
+            .map(|e| e.common().handle)
+            .collect();
+        remove_entities(doc, owned);
+    }
     {
         use document::objects::ObjectType;
         let dead: Vec<Handle> = doc
@@ -5300,6 +5514,8 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
                 ObjectType::SortEntitiesTable(t) if dep_brs.contains(&t.block_owner_handle) => {
                     Some(*h)
                 }
+                ObjectType::ImageDefinition(def) if Some(def.owner) == owner => Some(*h),
+                ObjectType::UnderlayDefinition(def) if Some(def.owner_handle) == owner => Some(*h),
                 _ => None,
             })
             .collect();
@@ -5307,14 +5523,8 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
             doc.objects.remove(&h);
         }
     }
-    let layers: Vec<String> = doc
-        .layers
-        .names()
-        .filter(|n| layers_too && is_dep(n))
-        .map(|s| s.to_string())
-        .collect();
-    for n in layers {
-        doc.layers.remove(&n);
+    if layers_too {
+        remove_xref_layers(doc, is_dep);
     }
     let lts: Vec<String> = doc
         .line_types
@@ -5368,6 +5578,88 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .collect();
     for n in brs {
         doc.block_records.remove(&n);
+    }
+}
+
+fn remove_xref_layers(doc: &mut Document, is_dep: impl Fn(&str) -> bool) {
+    let mut layers = Vec::new();
+    let mut shifts = 0usize;
+    for (index, name) in doc.layers.names().enumerate() {
+        if is_dep(name) {
+            layers.push(name.to_owned());
+            shifts = shifts.saturating_add(doc.layers.len() - index - 1);
+        }
+    }
+    // Each ordered removal shifts the following records. Rebuilding paid off
+    // around 100 table lengths of shifts on large plans. Keep cheap removals
+    // near the tail and preserve name lookup for stale or duplicate keys.
+    if shifts > doc.layers.len().saturating_mul(100)
+        && doc.layers.iter().all(|layer| {
+            doc.layers
+                .get(&layer.name)
+                .is_some_and(|entry| std::ptr::eq(entry, layer))
+        })
+    {
+        let kept: Vec<_> = doc
+            .layers
+            .iter()
+            .filter(|l| !is_dep(&l.name))
+            .cloned()
+            .collect();
+        doc.layers.clear();
+        for layer in kept {
+            doc.layers.add_or_replace(layer);
+        }
+    } else {
+        for n in layers {
+            doc.layers.remove(&n);
+        }
+    }
+}
+
+/// The handles of one xref's `name|*` layers and linetypes, by name. A reload
+/// (every open is one) removes these records and merges new ones, but the host
+/// names them by handle: a viewport's frozen layers, a layer's extension
+/// dictionary with its viewport overrides, a viewport linetype override.
+/// Whatever VISRETAIN says, those are the host's own data.
+struct DependentHandles {
+    layers: Vec<(String, Handle)>,
+    linetypes: Vec<(String, Handle)>,
+}
+
+impl DependentHandles {
+    fn of(doc: &Document, name: &str) -> Self {
+        let prefix = format!("{}|", name.to_uppercase());
+        let kept = |name: &str, handle: Handle| {
+            (!handle.is_null() && name.to_uppercase().starts_with(&prefix))
+                .then(|| (name.to_string(), handle))
+        };
+        Self {
+            layers: doc
+                .layers
+                .iter()
+                .filter_map(|l| kept(&l.name, l.handle))
+                .collect(),
+            linetypes: doc
+                .line_types
+                .iter()
+                .filter_map(|l| kept(&l.name, l.handle))
+                .collect(),
+        }
+    }
+
+    /// Give the merged records of the same names their handles back.
+    fn put_back(self, doc: &mut Document) {
+        for (name, handle) in self.layers {
+            if let Some(layer) = doc.layers.get_mut(&name) {
+                layer.handle = handle;
+            }
+        }
+        for (name, handle) in self.linetypes {
+            if let Some(linetype) = doc.line_types.get_mut(&name) {
+                linetype.handle = handle;
+            }
+        }
     }
 }
 
@@ -5801,6 +6093,97 @@ mod tests {
         unload_reference, XrefStatus,
     };
     use crate::io::xref_model::{Pathtype, RefKind, RefStatus, RefType};
+    #[test]
+    fn nested_media_keep_their_owner_and_never_replace_a_host_definition() {
+        use crate::io::xref_model::{RefKind, RefStatus};
+        use document::entities::RasterImage;
+        use document::objects::{ImageDefinition, ObjectType, UnderlayDefinition};
+        use document::Document;
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let sub = base.join("parts");
+        std::fs::create_dir(&sub).unwrap();
+        let mut media = Document::new();
+        let image = media.allocate_handle();
+        let mut def = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        def.handle = image;
+        media
+            .objects
+            .insert(image, ObjectType::ImageDefinition(def));
+        let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 2., 2.);
+        raster.definition_handle = Some(image);
+        media.add_entity(EntityType::RasterImage(raster)).unwrap();
+        let pdf = media.allocate_handle();
+        let mut def = UnderlayDefinition::pdf("notes.pdf", "1");
+        def.handle = pdf;
+        media
+            .objects
+            .insert(pdf, ObjectType::UnderlayDefinition(def));
+        let drawing = sub.join("sheet.dwg");
+        std::fs::write(
+            &drawing,
+            crate::io::save_to_bytes(&media, "dwg", media.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, first) = xref_doc_with("WEST", &drawing.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = drawing.to_string_lossy().into_owned();
+        let second = east.handle.value();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let direct = host.allocate_handle();
+        let mut local = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        local.handle = direct;
+        host.objects
+            .insert(direct, ObjectType::ImageDefinition(local));
+        let verify = |doc: &Document, status| {
+            let entries = collect_entries(doc, base, &Default::default());
+            assert_eq!(entries.len(), 7);
+            assert!(entries
+                .iter()
+                .any(|e| e.key == direct.value() && e.parent_key.is_none()));
+            let mut keys = std::collections::HashSet::new();
+            for parent in [first, second] {
+                let child = |kind| {
+                    entries
+                        .iter()
+                        .find(|e| e.parent_key == Some(parent) && e.kind == kind)
+                        .unwrap()
+                };
+                assert_eq!(child(RefKind::Image).status, status);
+                if status == RefStatus::Loaded {
+                    assert_eq!(
+                        child(RefKind::Image).found_at.as_deref().map(std::path::Path::new),
+                        Some(sub.join("tile.tif").as_path())
+                    );
+                }
+                assert_eq!(child(RefKind::Underlay).status, RefStatus::Unreferenced);
+                assert!(keys.insert(child(RefKind::Image).key));
+            }
+        };
+        // A same-named host image must not satisfy a nested reference.
+        std::fs::write(base.join("tile.tif"), b"unrelated").unwrap();
+        verify(&host, RefStatus::NotFound);
+        std::fs::write(sub.join("tile.tif"), b"path lookup only").unwrap();
+        for _ in 0..2 {
+            super::resolve_xrefs(&mut host, base);
+            verify(&host, RefStatus::Loaded);
+        }
+        super::strip_resolved_xref_content(&mut host);
+        assert!(host.objects.contains_key(&direct));
+        assert_eq!(host.objects.values().filter(|o| matches!(o,
+            ObjectType::ImageDefinition(_) | ObjectType::UnderlayDefinition(_))).count(), 1);
+    }
+
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
@@ -5936,6 +6319,277 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    fn xref_unloading_hides_saved_mirrors_but_keeps_real_host_placements() {
+        use crate::io::xref_model::{RefStatus, UnloadKey};
+        let dir = xref_tmpdir("hierarchy");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        let other = dir.join("other.dwg");
+        std::fs::copy(&inner, &other).unwrap();
+        for (name, path) in [
+            ("SAVED_COPY", &inner),
+            ("DIRECT", &inner),
+            ("INNER", &other),
+        ] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        for name in ["MID", "DIRECT"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let unloaded = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Open with the parent already unloaded, then reload, unload and reload again.
+        for off in [true, false, true, false] {
+            let loaded = Default::default();
+            let rows = collect_entries(&host, &dir, if off { &unloaded } else { &loaded });
+            assert!(!rows.iter().any(|e| e.name == "SAVED_COPY"));
+            for name in ["DIRECT", "INNER"] {
+                assert!(
+                    rows.iter()
+                        .any(|e| e.name == name && e.parent_key.is_none()),
+                    "{name}"
+                );
+            }
+            assert_eq!(
+                rows.iter()
+                    .any(|e| e.name == "INNER" && e.parent_key == Some(parent)),
+                !off
+            );
+            assert_eq!(
+                rows.iter().find(|e| e.key == parent).unwrap().status == RefStatus::Unloaded,
+                off
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Saved on another machine, the host's copy can resolve to another file
+    /// of the same name than the parent's walk does (#2838).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_saved_copy_that_resolves_to_another_folder_is_listed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = dir.path().join("parts");
+        std::fs::create_dir(&parts).unwrap();
+        let (mid, inner) = write_nested_fixture(&parts);
+        std::fs::copy(&inner, dir.path().join("inner.dwg")).unwrap();
+        let (mut host, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        let mut copy = document::tables::BlockRecord::new("INNER");
+        copy.flags.is_xref = true;
+        copy.handle = host.allocate_handle();
+        copy.xref_path = "C:/Users/other/Desktop/inner.dwg".into();
+        host.block_records.add(copy).unwrap();
+        host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "MID",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let rows = collect_entries(&host, dir.path(), &Default::default());
+        assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xref_missing_rows_do_not_trigger_a_scan_of_unloaded_drawings() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, inner) = write_nested_fixture(base);
+        let other = base.join("direct.dwg");
+        std::fs::rename(&inner, &other).unwrap();
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        for (name, path) in [("INNER", &inner), ("DIRECT", &other)] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        let mut line = document::entities::Line::new();
+        line.common.owner_handle = host.block_records.get("DIRECT").unwrap().handle;
+        host.add_entity(EntityType::Line(line)).unwrap();
+        let off = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Reading MID just to match an unresolved name would hide INNER.
+        // DIRECT has real content, so it must not trigger that read either.
+        let entries = collect_entries(&host, base, &off);
+        assert!(entries.iter().any(|e| {
+            e.name == "INNER" && e.parent_key.is_none() && e.status == RefStatus::NotFound
+        }));
+        assert!(entries.iter().any(|e| e.name == "DIRECT"));
+    }
+
+    #[test]
+    fn unloading_one_occurrence_hides_only_its_descendants() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, _) = write_nested_fixture(base);
+        let (mut outer, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        outer
+            .add_entity(EntityType::Insert(document::entities::Insert::new(
+                "MID",
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        let path = base.join("outer.dwg");
+        std::fs::write(
+            &path,
+            crate::io::save_to_bytes(&outer, "dwg", outer.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, west) = xref_doc_with("WEST", &path.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = path.to_string_lossy().into_owned();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let all = collect_entries(&host, base, &Default::default());
+        let id = all.iter().find(|r| r.parent_key == Some(west)).unwrap().key;
+        let off = [UnloadKey::Nested(id)].into_iter().collect();
+        let shown = collect_entries(&host, base, &off);
+        assert_eq!(all.len(), 6);
+        assert_eq!(shown.len(), 5);
+        assert!(!shown.iter().any(|e| e.parent_key == Some(id)));
+        assert_eq!(shown.iter().filter(|e| e.name == "INNER").count(), 1);
+        assert_eq!(
+            shown.iter().find(|e| e.key == id).unwrap().status,
+            crate::io::xref_model::RefStatus::Unloaded
+        );
+        let ids = |rows: Vec<crate::io::xref_model::ReferenceEntry>| {
+            rows.into_iter()
+                .map(|e| (e.key, e.parent_key))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(collect_entries(&host, base, &Default::default())),
+            ids(all)
+        );
+    }
+
+    fn read_line_xref(key: u64, length: f64) -> (String, String, Handle, super::XrefRead) {
+        let mut source = document::Document::new();
+        source
+            .add_entity(EntityType::Line(document::entities::Line::from_coords(
+                0., 0., 0., length, 0., 0.,
+            )))
+            .unwrap();
+        let bytes = crate::io::save_to_bytes(&source, "dwg", source.version).unwrap();
+        (
+            "ROAD".into(),
+            "road.dwg".into(),
+            Handle::new(key),
+            super::read_source_bytes("road.dwg", &bytes),
+        )
+    }
+
+    #[test]
+    fn batch_replaces_a_block_populated_earlier_in_the_same_batch() {
+        let (mut host, key) = xref_doc_with("ROAD", "road.dwg");
+        let reads = vec![read_line_xref(key, 1.), read_line_xref(key, 2.)];
+        let mut results = Vec::new();
+        super::merge_xref_reads(&mut host, reads, &mut results, None);
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r.status == XrefStatus::Loaded));
+        let record = host.block_records.get("ROAD").unwrap();
+        assert_eq!(record.entity_handles.len(), 1);
+        let line = record.entity_handles[0];
+        assert!(matches!(host.get_entity(line), Some(EntityType::Line(l)) if l.end.x == 2.));
+        assert!(record.block_end_handle.value() > line.value());
+        assert_eq!(
+            host.entities()
+                .filter(|e| e.common().owner_handle == record.handle)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn batch_finds_old_copies_missing_from_root_and_dependent_membership_lists() {
+        let (mut host, key) = xref_doc_with("ROAD", "road.dwg");
+        let mut nested = document::tables::BlockRecord::new("road|detail");
+        nested.handle = host.allocate_handle();
+        host.block_records.add(nested).unwrap();
+        let mut old = Vec::new();
+        for name in ["ROAD", "road|detail"] {
+            let mut line = document::entities::Line::new();
+            line.common.owner_handle = host.block_records.get(name).unwrap().handle;
+            old.push(host.add_entity(EntityType::Line(line)).unwrap());
+            host.block_records
+                .get_mut(name)
+                .unwrap()
+                .entity_handles
+                .clear();
+        }
+        let mut results = Vec::new();
+        let reads = vec![read_line_xref(key, 3.), read_line_xref(key, 4.)];
+        super::merge_xref_reads(&mut host, reads, &mut results, None);
+        assert!(results.iter().all(|r| r.status == XrefStatus::Loaded));
+        assert!(old.iter().all(|h| host.get_entity(*h).is_none()));
+        assert!(host.block_records.get("road|detail").is_none());
+    }
+
+    #[test]
+    fn bulk_layer_cleanup_matches_individual_removal_including_duplicate_keys() {
+        use document::tables::Layer;
+        for duplicate in [false, true] {
+            let mut host = document::Document::new();
+            for index in 0..256 {
+                for prefix in ["SiTe", "SITE2"] {
+                    let mut layer = Layer::new(format!("{prefix}|{index}"));
+                    layer.handle = host.allocate_handle();
+                    layer.description = format!("Layer {index}");
+                    host.layers.add(layer).unwrap();
+                }
+            }
+            if duplicate {
+                let mut extra = Layer::new("SITE|2");
+                extra.handle = host.allocate_handle();
+                host.layers.add_allow_duplicate(extra);
+            }
+            let mut expected = host.layers.clone();
+            for index in 0..256 {
+                expected.remove(&format!("SITE|{index}"));
+            }
+            super::remove_pipe_symbols(&mut host, "site");
+            assert_eq!(host.layers.handle(), expected.handle());
+            assert!(host.layers.iter().eq(expected.iter()));
+            assert_eq!(host.layers.get("SITE|2"), expected.get("SITE|2"));
+        }
+    }
+
+    #[test]
+    fn source_copy_uses_chain_order_once_then_unlisted_entities_in_stream_order() {
+        let mut source = document::Document::new();
+        let mut add = || {
+            source
+                .add_entity(EntityType::Line(document::entities::Line::new()))
+                .unwrap()
+        };
+        let [a, b, c, d] = [add(), add(), add(), add()];
+        let model = source.block_records.get_mut("*Model_Space").unwrap();
+        model.entity_handles = vec![c, a, c, Handle::NULL];
+        let handles: Vec<_> = super::ordered_source_entities(&source)
+            .map(|(h, _)| h)
+            .collect();
+        assert_eq!(handles, [c, a, b, d]);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
     fn opening_defers_only_an_unplaced_copy_of_a_loaded_nested_dwg() {
         use super::resolve_xrefs_with_progress;
         let dir = xref_tmpdir("deferred-nested");
@@ -5968,6 +6622,32 @@ mod tests {
         let copy = doc.block_records.get("HOST_COPY").unwrap();
         assert!(!copy.flags.is_xref_unloaded && copy.entity_handles.is_empty());
 
+        let scan_key = super::NestedScanKey {
+            root_key: key.value(),
+            path: super::resolve_path(&copy.xref_path, &dir)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            locator: copy.xref_path.clone(),
+            host: doc.source_path.clone(),
+        };
+        let cached = super::nested_scans()
+            .lock()
+            .unwrap()
+            .get(&scan_key)
+            .unwrap();
+        assert!(cached.rows.is_empty() && cached.is_current());
+        let rows = collect_entries(&doc, &dir, &Default::default());
+        assert!(!rows.iter().any(|e| e.name == "HOST_COPY"));
+        assert!(rows.iter().any(|e| e.name == "STANDALONE"));
+        assert!(std::sync::Arc::ptr_eq(
+            &cached,
+            &super::nested_scans()
+                .lock()
+                .unwrap()
+                .get(&scan_key)
+                .unwrap()
+        ));
         doc.add_entity(EntityType::Insert(document::entities::Insert::new(
             "HOST_COPY",
             Vector3::ZERO,
@@ -6036,7 +6716,10 @@ mod tests {
         let (doc, mid_key) = xref_doc_with("MID", &mid_path.to_string_lossy());
         let inner_key = child_key(mid_key, "INNER", &inner_path.to_string_lossy());
         let mut prev = std::collections::HashMap::new();
-        prev.insert(inner_key, UNIX_EPOCH);
+        prev.insert(
+            inner_key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH),
+        );
         let entries =
             collect_entries_with_prev(&doc, &dir, &std::collections::HashSet::new(), &prev);
         let inner = entries
@@ -6740,6 +7423,157 @@ mod tests {
         )));
     }
 
+    /// A drawing with PLAN attached, and a viewport that freezes the layer
+    /// `PLAN|E-LITE` and gives it a colour and the linetype `PLAN|DASHED`.
+    fn viewport_on_xref_layer(
+        tag: &str,
+    ) -> (
+        std::path::PathBuf,
+        document::Document,
+        u64,
+        document::Handle,
+    ) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let dir = xref_tmpdir(tag);
+        let mut source = document::Document::new();
+        let mut dashed = document::tables::LineType::new("DASHED");
+        dashed.handle = source.allocate_handle();
+        source.line_types.add(dashed).unwrap();
+        for name in ["A-WALL", "E-LITE"] {
+            let mut layer = document::tables::Layer::new(name);
+            layer.handle = source.allocate_handle();
+            source.layers.add(layer).unwrap();
+            let mut line = document::entities::Line::new();
+            line.common.layer = name.into();
+            source.add_entity(document::EntityType::Line(line)).unwrap();
+        }
+        let path = dir.join("plan.dwg");
+        std::fs::write(&path, document::DwgWriter::write_to_vec(&source).unwrap()).unwrap();
+        let (mut doc, key) = xref_doc_with("PLAN", &path.to_string_lossy());
+        reload_plan(&mut doc, key, &dir);
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        let mut viewport = document::entities::Viewport::new();
+        viewport.frozen_layers.push(layer);
+        let viewport = doc
+            .add_entity(document::EntityType::Viewport(Box::new(viewport)))
+            .unwrap();
+        for (kind, value) in [
+            (Kind::LayerViewportColorOverride, Value::Int32(8)),
+            (Kind::LayerViewportLinetypeOverride, Value::Handle(linetype)),
+        ] {
+            assert!(doc.set_layer_viewport_override(layer, kind, viewport, value));
+        }
+        (dir, doc, key, viewport)
+    }
+
+    fn reload_plan(doc: &mut document::Document, key: u64, dir: &std::path::Path) {
+        let keys = [document::types::Handle::new(key)].into_iter().collect();
+        let infos = resolve_xrefs_for_keys(doc, dir, &keys);
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+    }
+
+    /// `viewport` freezes the layer `name` and no other, and still has its
+    /// colour on it.
+    fn assert_viewport_layer(doc: &document::Document, viewport: document::Handle, name: &str) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let layer = doc.layers.get(name).unwrap().handle;
+        let Some(document::EntityType::Viewport(entity)) = doc.get_entity(viewport) else {
+            panic!("the viewport is gone");
+        };
+        assert_eq!(entity.frozen_layers, [layer]);
+        assert_eq!(
+            doc.layer_viewport_overrides(layer, Kind::LayerViewportColorOverride),
+            [(viewport, Value::Int32(8))]
+        );
+    }
+
+    fn assert_viewport_linetype(doc: &document::Document, viewport: document::Handle) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        assert_eq!(
+            doc.layer_viewport_overrides(layer, Kind::LayerViewportLinetypeOverride),
+            [(viewport, Value::Handle(linetype))]
+        );
+    }
+
+    #[test]
+    fn xref_rename_keeps_viewport_overrides_through_reload() {
+        let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_rename");
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        super::rename_reference(&mut doc, key, "Site").unwrap();
+        assert_viewport_layer(&doc, viewport, "Site|E-LITE");
+        reload_plan(&mut doc, key, &dir);
+        assert_eq!(doc.layers.get("Site|E-LITE").unwrap().handle, layer);
+        assert_eq!(doc.line_types.get("Site|DASHED").unwrap().handle, linetype);
+        assert_viewport_layer(&doc, viewport, "Site|E-LITE");
+        assert!(!doc.layers.contains("PLAN|E-LITE"));
+        for ext in ["dwg", "dxf"] {
+            let bytes = crate::io::save_to_bytes(&doc, ext, doc.version).unwrap();
+            let mut opened = crate::io::load_bytes(&format!("host.{ext}"), bytes).unwrap();
+            let owner = opened.block_records.get("Site").unwrap().handle;
+            let layer = opened.layers.get("Site|E-LITE").unwrap();
+            let dashed = opened.line_types.get("Site|DASHED").unwrap();
+            assert_eq!(layer.xref_block_record_handle, owner, "{ext}");
+            assert_eq!(dashed.xref_block_record_handle, owner, "{ext}");
+            reload_plan(&mut opened, owner.value(), &dir);
+            assert_viewport_layer(&opened, viewport, "Site|E-LITE");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_reload_keeps_viewport_freezes_and_overrides_on_xref_layers() {
+        for visretain in [true, false] {
+            let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_reload");
+            doc.header.retain_xref_visibility = visretain;
+            reload_plan(&mut doc, key, &dir);
+            assert_viewport_layer(&doc, viewport, "PLAN|E-LITE");
+            assert_viewport_linetype(&doc, viewport);
+            let handles: HashSet<_> = doc.layers.iter().map(|layer| layer.handle).collect();
+            assert_eq!(
+                handles.len(),
+                doc.layers.iter().count(),
+                "each layer has a handle of its own"
+            );
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn a_reload_gives_a_handle_to_an_xref_layer_that_had_none() {
+        let (dir, mut doc, key, _) = viewport_on_xref_layer("vp_null");
+        doc.layers.get_mut("PLAN|A-WALL").unwrap().handle = document::Handle::NULL;
+        reload_plan(&mut doc, key, &dir);
+        assert!(!doc.layers.get("PLAN|A-WALL").unwrap().handle.is_null());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_saved_drawing_opens_with_its_viewport_freezes_on_xref_layers() {
+        let (dir, mut doc, _, viewport) = viewport_on_xref_layer("vp_open");
+        super::strip_resolved_xref_content(&mut doc);
+        let bytes = document::DwgWriter::write_to_vec(&doc).unwrap();
+        let mut opened = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
+            .read()
+            .unwrap();
+        let infos = super::resolve_xrefs(&mut opened, &dir);
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+        assert_viewport_layer(&opened, viewport, "PLAN|E-LITE");
+        assert_viewport_linetype(&opened, viewport);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_bind_keeps_viewport_freezes_and_overrides_on_the_bound_layers() {
+        let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_bind");
+        super::bind_reference(&mut doc, key, &dir, &dir).expect("bind");
+        assert_viewport_layer(&doc, viewport, "PLAN$0$E-LITE");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn visretain_snapshot_restore_roundtrip() {
         // VISRETAIN=1 reload path: host-side overrides on `name|*` layers
@@ -6844,8 +7678,11 @@ mod tests {
         // through without touching the filesystem (missing file → NotFound,
         // never Stale even with a prev entry).
         let (doc, key) = xref_doc_with("PLAN", "definitely-missing-xyz.dwg");
-        let mut prev: HashMap<u64, SystemTimeAlias> = HashMap::new();
-        prev.insert(key, UNIX_EPOCH + Duration::from_secs(1));
+        let mut prev = HashMap::new();
+        prev.insert(
+            key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH + Duration::from_secs(1)),
+        );
         let entries = super::collect_entries_with_prev(
             &doc,
             std::path::Path::new("."),
@@ -6854,9 +7691,6 @@ mod tests {
         );
         assert_eq!(entries[0].status, RefStatus::NotFound);
     }
-
-    #[allow(dead_code)]
-    type SystemTimeAlias = std::time::SystemTime;
 
     // ── BIND (Task 9) ────────────────────────────────────────────────────
     mod bind_tests {

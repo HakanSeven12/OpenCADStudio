@@ -621,6 +621,7 @@ impl OpenCADStudio {
                 self.tabs[i].xref_stat_cache.remove(key);
             }
         }
+        self.tabs[i].record_xref_reads(infos);
     }
 }
 

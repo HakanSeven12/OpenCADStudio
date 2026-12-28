@@ -443,6 +443,34 @@ pub struct MeshBatchChunk {
     /// instance, and all the instances draw the level that box needs where
     /// these bounds come closest to the eye ([`instance_lod_boxes`]).
     pub instance_lod_bounds: Option<[f32; 6]>,
+    /// The world box of all a chunk of instances draws, where it is known.
+    pub bounds: Option<[f32; 6]>,
+    /// The upload this chunk came with.
+    pub upload: MeshUpload,
+}
+
+/// One packing of objects into chunks, and how many objects it packed. Chunks
+/// of one upload lie next to each other in the resident batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeshUpload {
+    pub id: u64,
+    pub objects: usize,
+}
+
+impl MeshUpload {
+    /// Mark `chunks` as one upload of their own.
+    pub fn stamp(chunks: &mut [MeshBatchChunk]) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let handles: rustc_hash::FxHashSet<_> =
+            chunks.iter().flat_map(|chunk| chunk.handles.iter()).collect();
+        let upload = Self {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            objects: handles.len(),
+        };
+        for chunk in chunks {
+            chunk.upload = upload;
+        }
+    }
 }
 
 /// One opaque part of a chunk at each display LOD: `ranges[level]` is
@@ -503,7 +531,7 @@ fn make_chunk(
     highlight_ranges: &[MeshBatchRange],
     instances: &[MeshInstanceGpu],
     handles: &rustc_hash::FxHashSet<document::Handle>,
-    _bounds_override: Option<[f32; 6]>,
+    bounds: Option<[f32; 6]>,
     material: Option<&crate::scene::model::material_model::MeshMaterial>,
     face_color: [f32; 4],
     vertex_buffer_override: Option<wgpu::Buffer>,
@@ -614,6 +642,7 @@ fn make_chunk(
         lod_entries: Vec::new(),
         lod_index_buffers: Vec::new(),
         instance_lod_bounds: None,
+        bounds: bounds.filter(|bounds| bounds.iter().all(|v| v.is_finite())),
         instance_buffer: {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("mesh.batch.instances"),
@@ -631,6 +660,7 @@ fn make_chunk(
         face_color,
         material_bind_group: None,
         material_memory: None,
+        upload: MeshUpload::default(),
     }
 }
 
@@ -1372,6 +1402,7 @@ struct InstanceGroupKey {
     index_hash: u64,
     include_faces: bool,
     include_edges: bool,
+    edge_color: Option<[u32; 4]>,
 }
 
 fn index_hash(indices: &[u32]) -> u64 {
@@ -1564,6 +1595,34 @@ pub fn drawn_level(entry: &MeshLodEntry, level: u8) -> usize {
         .rev()
         .find(|&level| entry.ranges[level].1 != 0)
         .unwrap_or(0)
+}
+
+/// Whether nothing in a world box can show under the eye-relative view-projection `view_rot`: it
+/// lies past one side of the screen, with a little to spare for the width of its edges.
+pub fn off_screen(aabb: [f32; 6], view_rot: &glam::Mat4, eye: glam::DVec3) -> bool {
+    const REACH: f32 = 1.05;
+    // The box was rounded to `f32`: by half a unit at ten million.
+    let aabb: [f64; 6] = std::array::from_fn(|side| {
+        let (at, spare) = (aabb[side] as f64, aabb[side].abs() as f64 * f32::EPSILON as f64);
+        if side < 3 { at - spare } else { at + spare }
+    });
+    let mut past = [true; 4];
+    for corner in 0..8 {
+        let world = glam::DVec3::new(
+            aabb[if corner & 1 == 0 { 0 } else { 3 }],
+            aabb[if corner & 2 == 0 { 1 } else { 4 }],
+            aabb[if corner & 4 == 0 { 2 } else { 5 }],
+        );
+        let clip = *view_rot * (world - eye).as_vec3().extend(1.0);
+        if !clip.is_finite() {
+            return false;
+        }
+        let edge = clip.w * REACH;
+        for (side, at) in past.iter_mut().zip([-clip.x, clip.x, -clip.y, clip.y]) {
+            *side &= at > edge;
+        }
+    }
+    past.contains(&true)
 }
 
 /// Projected diagonal, in pixels, of a world box under the eye-relative
@@ -1891,6 +1950,8 @@ fn build_instanced_chunks(
         f32::NEG_INFINITY,
         f32::NEG_INFINITY,
     ];
+    // Whether every instance has a box.
+    let mut placed = true;
     // The box of the largest instance, with its squared diagonal.
     let mut largest = ([0.0f32; 6], f32::NEG_INFINITY);
     for part in parts {
@@ -1915,6 +1976,7 @@ fn build_instanced_chunks(
             bounds[axis] = bounds[axis].min(own[axis]);
             bounds[axis + 3] = bounds[axis + 3].max(own[axis + 3]);
         }
+        placed &= own.iter().all(|v| v.is_finite());
         if let Some(handle) = part.entity_handle {
             handles.insert(handle);
             if first.include_faces {
@@ -1983,7 +2045,7 @@ fn build_instanced_chunks(
                     &[],
                     &[],
                     &handles,
-                    Some(bounds),
+                    placed.then_some(bounds),
                     material,
                     color,
                     None,
@@ -2006,7 +2068,7 @@ fn build_instanced_chunks(
                 &[],
                 &[],
                 &handles,
-                Some(bounds),
+                placed.then_some(bounds),
                 material,
                 color,
                 None,
@@ -2026,7 +2088,7 @@ fn build_instanced_chunks(
             &[],
             &[],
             &handles,
-            Some(bounds),
+            placed.then_some(bounds),
             material,
             color,
             shared_vertex_buffer,
@@ -2337,10 +2399,61 @@ fn material_vertex_params(
 /// wire-index buffer (6 u32 = 24 B/triangle — the fattest index buffer) are
 /// bounded; a single mesh too large for one chunk is split into triangle-soup
 /// sub-chunks so an XREF-heavy model can never overflow a single buffer (#203).
+/// Added objects packed on their own from this many on; fewer go to the small
+/// working set, so drawing one at a time does not cost a draw call each.
+const APPEND_FROM: usize = 256;
+/// Uploads of about one size kept beside each other before they are packed
+/// into one, each step of [`APPEND_FANOUT`] times as many objects being a size.
+const APPEND_FANOUT: usize = 8;
+/// Chunks of uploads of about one size that may lie beside each other: each
+/// is a draw call, which costs far less than packing its objects again.
+const APPEND_CHUNKS: usize = 256;
+
+/// How many of `chunks` stay as they are when `added` objects join them; the
+/// ones after are packed again together with the new. Uploads of one size are
+/// packed into one of the next once they take many draw calls, so an object is
+/// packed again a few times at most, however many batches come in. 0 packs
+/// everything again. `None` when the new objects are too few for chunks
+/// of their own. `drawn` tells whether a chunk still draws.
+pub fn chunks_kept_by_append(
+    uploads: &[MeshUpload],
+    added: usize,
+    drawn: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if added < APPEND_FROM {
+        return None;
+    }
+    let mut kept = uploads.len();
+    let mut objects = added;
+    loop {
+        let size = objects.ilog(APPEND_FANOUT);
+        let (mut start, mut peers, mut joined) = (kept, 0, 0);
+        while start > 0 {
+            let upload = uploads[start - 1];
+            let first = uploads[..start]
+                .iter()
+                .rposition(|other| other.id != upload.id)
+                .map_or(0, |index| index + 1);
+            if upload.objects.max(1).ilog(APPEND_FANOUT) > size || !(first..start).all(&drawn) {
+                break;
+            }
+            peers += 1;
+            joined += upload.objects;
+            start = first;
+        }
+        if peers < APPEND_FANOUT - 1 || kept - start < APPEND_CHUNKS {
+            break;
+        }
+        kept = start;
+        objects += joined;
+    }
+    Some(kept)
+}
+
 pub fn build_mesh_batch(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    sets: &[MeshLodSet],
+    sets: &[impl std::borrow::Borrow<MeshLodSet>],
     orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
     build_mesh_batch_filtered(device, queue, sets, None, orders)
@@ -2349,7 +2462,7 @@ pub fn build_mesh_batch(
 pub fn build_mesh_batch_filtered(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    sets: &[MeshLodSet],
+    sets: &[impl std::borrow::Borrow<MeshLodSet>],
     handles: Option<&rustc_hash::FxHashSet<document::Handle>>,
     orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
@@ -2385,6 +2498,7 @@ pub fn build_mesh_batch_filtered(
     let mut face_partitions: rustc_hash::FxHashMap<FacePartitionKey, Vec<CachedFacePart<'_>>> =
         rustc_hash::FxHashMap::default();
     for set in sets {
+        let set: &MeshLodSet = set.borrow();
         let Some(mesh) = set
             .geometry_lods()
             .iter()
@@ -2597,6 +2711,7 @@ pub fn build_mesh_batch_filtered(
             f32::NEG_INFINITY,
         ],
         |mut bounds, set| {
+            let set: &MeshLodSet = set.borrow();
             bounds[0] = bounds[0].min(set.world_aabb[0]);
             bounds[1] = bounds[1].min(set.world_aabb[1]);
             bounds[2] = bounds[2].min(set.z_aabb[0]);
@@ -2639,6 +2754,7 @@ pub fn build_mesh_batch_filtered(
                     index_hash: part.index_hash,
                     include_faces: part.include_faces,
                     include_edges: part.include_edges,
+                    edge_color: part.set.edge_color.map(|color| color.map(f32::to_bits)),
                 })
                 .or_default()
                 .push(part);
@@ -3165,7 +3281,36 @@ pub fn build_mesh_batch_filtered(
 
 #[cfg(test)]
 mod lod_selection_tests {
-    use super::{drawn_level, instance_lod_boxes, lod_level, projected_diagonal, MeshLodEntry};
+    use super::{drawn_level, instance_lod_boxes, lod_level, off_screen, projected_diagonal, MeshLodEntry};
+
+    #[test]
+    fn only_a_box_past_a_side_of_the_screen_is_off_it() {
+        let eye = glam::DVec3::new(1000.0, 0.0, 0.0);
+        let views = [
+            glam::camera::rh::proj::directx::orthographic(-10.0, 10.0, -10.0, 10.0, -100.0, 100.0),
+            // 10 to each side at 10 ahead.
+            glam::camera::rh::proj::directx::perspective(std::f32::consts::FRAC_PI_2, 1.0, 0.1, 100.0),
+        ];
+        let at = |x: f32, y: f32, half: f32| {
+            [1000.0 + x - half, y - half, -10.5, 1000.0 + x + half, y + half, -9.5]
+        };
+        for view in &views {
+            for inside in [at(0.0, 0.0, 1.0), at(10.5, 0.0, 1.0), at(0.0, -10.5, 1.0), at(0.0, 0.0, 500.0)] {
+                assert!(!off_screen(inside, view, eye), "{inside:?}");
+            }
+            for outside in [at(13.0, 0.0, 1.0), at(-13.0, 0.0, 1.0), at(0.0, 13.0, 1.0), at(0.0, -13.0, 1.0)] {
+                assert!(off_screen(outside, view, eye), "{outside:?}");
+            }
+            assert!(!off_screen([f32::NAN; 6], view, eye));
+        }
+        // Far from the origin the box is rounded away from where the part is.
+        let far = glam::DVec3::new(10_000_000.5, 0.0, 0.0);
+        let close = glam::camera::rh::proj::directx::orthographic(-0.05, 0.05, -0.05, 0.05, -100.0, 100.0);
+        let part = [far.x - 0.01, -0.01, -10.5, far.x + 0.01, 0.01, -9.5].map(|side| side as f32);
+        assert!(!off_screen(part, &close, far));
+        // Round the eye of a perspective view, part of it behind.
+        assert!(!off_screen([990.0, -10.0, -10.0, 1010.0, 10.0, 10.0], &views[1], eye));
+    }
 
     #[test]
     fn a_part_without_a_level_draws_the_next_finer_one() {

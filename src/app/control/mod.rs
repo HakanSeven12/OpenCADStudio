@@ -231,7 +231,7 @@ struct Operation {
     error_revision: u64,
     document_id: Option<u64>,
     origin_document: u64,
-    geometry_revision: u64,
+    document_epoch: u64,
     /// Undo depth when the request came in: the entries above it are the
     /// request's own.
     undo_depth: usize,
@@ -873,6 +873,7 @@ impl OpenCADStudio {
                 | "plugin_panels"
                 | "plugin_ops"
                 | "plugin_commands"
+                | "plugin_wait"
         );
         #[cfg(target_arch = "wasm32")]
         let query_blocked = crate::io::host_bridge::is_embed_mode() && !self.control.enabled;
@@ -1366,7 +1367,7 @@ impl OpenCADStudio {
             error_revision: self.command_line.error_revision,
             document_id: doc,
             origin_document: tab.id,
-            geometry_revision: tab.scene.epochs.geometry_epoch,
+            document_epoch: tab.scene.epochs.document_epoch(),
             undo_depth: tab.history.undo_stack.len(),
             result: json!({}),
             cancelled: false,
@@ -2558,7 +2559,7 @@ impl OpenCADStudio {
         // rather than claiming nothing can be said.
         let changes = match self.tabs[self.active_tab]
             .scene
-            .replay_since(p.geometry_revision)
+            .changes_since(p.document_epoch)
         {
             Some(values) => Some(values),
             None => self
@@ -6618,7 +6619,7 @@ mod tests {
             error_revision: app.command_line.error_revision,
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
-            geometry_revision: 0,
+            document_epoch: 0,
             undo_depth: 0,
             result: json!({}),
             cancelled: false,
@@ -6644,7 +6645,7 @@ mod tests {
             error_revision: errors,
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
-            geometry_revision: 0,
+            document_epoch: 0,
             undo_depth: 0,
             result: json!({}),
             cancelled: false,
@@ -8376,6 +8377,56 @@ mod tests {
             }),
         );
         assert_eq!(moved["ok"], true, "{moved}");
+    }
+
+    /// `clip` answers with the lists of what it did, on the default whole space.
+    #[test]
+    fn clip_cuts_a_line_and_lists_it() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE -50,50 150,50 "}));
+        let clipped = request(
+            &mut app,
+            json!({"op":"clip","boundary":{"rectangle":[0,0,100,100]},"keep":"inside"}),
+        );
+        assert_eq!(clipped["ok"], true, "{clipped}");
+        assert_eq!(clipped["result"]["applied"], true, "{clipped}");
+        assert_eq!(clipped["result"]["cut"].as_array().unwrap().len(), 1, "{clipped}");
+    }
+
+    /// An object without a closed boundary is refused in the reply, with no
+    /// window behind which the client's next step would wait (#5917).
+    #[test]
+    fn hatch_on_an_open_object_fails_in_the_reply() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE -50,50 150,50 "}));
+        let lines = app.control_request(json!({"op":"query","type":"Line"})).0;
+        let line = lines["entities"][0]["handle"].as_str().unwrap().to_string();
+        let message = crate::tr!("hatch-cmd", "no-valid-boundary").to_string();
+
+        // As the prompt stands (pick a point), and in its Select objects.
+        for option in [None, Some("S")] {
+            request(&mut app, json!({"op":"start","cmd":"HATCH"}));
+            if let Some(option) = option {
+                request(&mut app, json!({"op":"input","kind":"token","text":option}));
+            }
+            let picked = request(
+                &mut app,
+                json!({"op":"input","kind":"selection","handles":[line]}),
+            );
+            assert_eq!(picked["status"], "failed", "{picked}");
+            assert_eq!(picked["error"], json!(message), "{picked}");
+            assert!(picked["state"]["modal"].is_null(), "{picked}");
+            assert_eq!(picked["state"]["command"]["name"], "HATCH", "{picked}");
+            request(&mut app, json!({"op":"cancel"}));
+        }
+
+        let once = request(&mut app, json!({"op":"command","name":"HATCH","handles":[line]}));
+        assert_eq!(once["code"], "command_error", "{once}");
+        assert_eq!(once["error"], json!(message), "{once}");
+        assert!(app.active_modal.is_none());
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
     }
 
     fn panel_row_text(app: &OpenCADStudio, label: &str) -> String {

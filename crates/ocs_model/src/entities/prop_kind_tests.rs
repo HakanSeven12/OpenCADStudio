@@ -449,6 +449,8 @@ fn more_factor_rows_take_back_the_values_they_show() {
             ..Default::default()
         };
         m.context.line_spacing_factor = spacing;
+        // The context keeps the scale the block is drawn at.
+        m.context.block_content_scale = m.block_scale;
         EntityType::MultiLeader(Box::new(m))
     };
     let (text, block) = (LeaderContentType::MText, LeaderContentType::Block);

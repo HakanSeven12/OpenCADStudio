@@ -82,6 +82,44 @@ fn highlighted(app: &OpenCADStudio) -> Vec<Handle> {
 }
 
 #[test]
+fn xref_rename_image_escape_undo_and_redo_preserve_the_selection_and_file() {
+    use crate::ui::messages::HistoryMsg;
+    use crate::ui::window::shortcuts::ShortcutMsg;
+    let (mut app, images) = app_with_images();
+    let id = row(&app, "a.png");
+    let send = |app: &mut OpenCADStudio, msg| {
+        let _ = app.update(Message::Xref(msg));
+    };
+    let check = |app: &OpenCADStudio, expected: &str| {
+        let panel = &app.xref_ui.xref_manager;
+        assert_eq!(panel.entries[panel.row_index(&id).unwrap()].name, expected);
+        assert_eq!(selected(app), ["a.png"]);
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert!(matches!(doc.get_entity(images[0]), Some(document::EntityType::RasterImage(img))
+            if img.file_path == "a.png" && img.definition_handle == Some(Handle::new(id.key))));
+    };
+    send(&mut app, XrefMsg::RenameStart(id.clone()));
+    send(&mut app, XrefMsg::RenameInput("discard".into()));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("ESCAPE".into())));
+    assert!(app.xref_ui.xref_manager.rename.is_none());
+    check(&app, "a.png");
+
+    send(&mut app, XrefMsg::RenameStart(id.clone()));
+    send(&mut app, XrefMsg::RenameInput("Ortho".into()));
+    let other = row(&app, "b.png");
+    send(&mut app, XrefMsg::RenameApply(other));
+    check(&app, "a.png");
+    send(&mut app, XrefMsg::RenameApply(id.clone()));
+    check(&app, "Ortho");
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    app.refresh_xref_manager();
+    check(&app, "a.png");
+    let _ = app.update(Message::History(HistoryMsg::Redo));
+    app.refresh_xref_manager();
+    check(&app, "Ortho");
+}
+
+#[test]
 fn after_a_click_up_and_down_select_the_next_reference_as_a_click_does() {
     let (mut app, images) = app_with_images();
     click(&mut app, "a.png");

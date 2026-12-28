@@ -70,6 +70,14 @@ pub enum HostRequest {
     /// warning window (or, once turned off, the message), then the prompt.
     /// The text is what the search printed first (empty when nothing).
     HatchBoundaryMissed(String),
+    /// Repair the gap of [`HatchPanel::hatch_gap_to_close`] in the drawing;
+    /// the command goes on with the changed objects.
+    ///
+    /// [`HatchPanel::hatch_gap_to_close`]: crate::command::HatchPanel::hatch_gap_to_close
+    HatchCloseGap,
+    /// Take the last such repair, which changed these objects, back again;
+    /// the command goes on.
+    HatchReopenGap(Vec<document::Handle>),
     /// Open the PDF Import Settings dialog; the command keeps its prompt.
     OpenPdfImportSettings,
     /// Ask for the password of an encrypted PDF typed at a file prompt; the
@@ -89,8 +97,9 @@ pub enum HostRequest {
     },
     /// Read a point cloud file off the UI thread and ask for the next
     /// point: the command continues. If no scan can be read, the host ends
-    /// the command with the reference's two lines when the read ends.
-    ReadPointCloud(std::path::PathBuf),
+    /// the command with the reference's two lines when the read ends. The
+    /// command gets the cloud through the sender.
+    ReadPointCloud(std::path::PathBuf, crate::scene::model::point_cloud::CloudSender),
     /// Read the PDF file named at the -PDFIMPORT file name prompt off the
     /// UI thread; the command waits, and the host gives it the read with
     /// `on_pdf_import_read` when it ends.
@@ -155,6 +164,8 @@ pub enum HostRequest {
     /// End that placement and return to model space. `first_open`: the layout
     /// opened for the first time and still lacks the viewport it gets then.
     MviewBackToModel { first_open: bool },
+    /// Split a plan over the layouts of a set (PLANSHEETS).
+    PlanSheets(Box<super::requests::PlanSheetsRequest>),
     /// Quick-print the bounding box of the given selected entities to a PDF.
     QuickPrint(Vec<document::Handle>),
     /// Open the in-place editor (plain box or rich MText editor, per type) for
@@ -185,6 +196,9 @@ pub enum HostRequest {
         initial: String,
         height: f64,
     },
+    /// Collect a new dimension's text the same way, at the height the current
+    /// dimension style draws it.
+    SuspendForDimensionText { pos: glam::DVec3, initial: String },
     /// Open the in-place single-line TEXT editor (a plain text-entry box, no
     /// formatting toolbar). `handle` is `Some` when editing an existing Text,
     /// `None` when creating a new one at `pos`.

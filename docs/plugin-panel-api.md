@@ -177,6 +177,35 @@ opens it disabled: a message or a list that shows only when there is something
 in it. A `DialogValue::Visible(true)` update shows it. An older host ignores
 `hidden` and shows the control.
 
+## A field marked as wrong or missing (API v103)
+
+`DialogValue::Invalid(true)` draws a red border around a text, number, date,
+path or choice field of a dialog or panel, and `Invalid(false)` takes it off:
+
+```rust
+let mark = ("size:invalid".to_string(), DialogValue::Invalid(size.is_none()));
+```
+
+The key is the field's id, also with `:invalid` after it, so one update can
+carry the field's value too. The mark is only shown: it does not block OK, and
+the plugin still decides what to accept. Declare API v103 when sending it.
+
+## A list row brought into view (API v103)
+
+`DialogValue::ScrollToRow(index)` scrolls a `ListBox` of a panel or dialog as
+little as possible to show that row. A row already in view moves nothing.
+
+```rust
+let options = ("objects".to_string(), DialogValue::ChoiceOptions { options, selected_index: row });
+let scroll = ("objects:scroll".to_string(), DialogValue::ScrollToRow(row));
+```
+
+The key is the list's id, also with `:scroll` after it, so one update can carry
+the list's new options and tree rows too. It works for a tree and for a list
+that fills the panel. Each update scrolls once; a list that is not on screen
+at that moment does not move, so send it again when the panel reports `shown`.
+Declare API v103 when sending it.
+
 ## Numbers the wheel changes (API v97)
 
 `PanelDef::with_wheel_steps` and `DialogDef::wheel_steps` give a `Text` or

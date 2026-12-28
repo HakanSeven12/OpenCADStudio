@@ -1,5 +1,6 @@
 //! The places where the labels go: on a grid over the ground, or along a road.
 
+use crate::modules::civil::grade::stations::clean_factor;
 use ocs_tin::Vector2;
 
 use crate::modules::civil::cutfill::alignment::{heading_of, right_of, Alignment};
@@ -275,24 +276,6 @@ pub(crate) fn offsets(settings: &Offsets) -> Result<Vec<f64>, Error> {
 /// a billionth of a step. It is enough to put back what the rounding of the
 /// machine takes off, and small enough not to reach the next step.
 const STEP_SLACK: f64 = 1e-9;
-
-/// The factor that turns a whole number of steps into a whole number: ten
-/// to the power of the decimals of the step, and four more so that the
-/// rounding of the machine is well inside the last digit.
-///
-/// The decimals of the step are found by trying the places it could be
-/// written to: a tenth of a metre has one, 1.2 metres has one as well, and
-/// a whole metre has none.
-fn clean_factor(step: f64) -> f64 {
-    let mut factor = 1.0;
-    for _ in 0..=9 {
-        if (step * factor).round() / factor == step {
-            break;
-        }
-        factor *= 10.0;
-    }
-    factor * 10_000.0
-}
 
 /// A whole number of steps with the rounding of the machine taken off: six
 /// steps of 1.2 metres come out as 7.2 and not as 7.199999999999999.

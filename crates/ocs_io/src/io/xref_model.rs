@@ -309,9 +309,7 @@ pub enum RefKind {
 
 /// Lifecycle state of a [`ReferenceEntry`].
 ///
-/// `Stale` (file changed since load) and `Orphaned` (definition with no
-/// referencing entity) are detected in Task 8 — [`collect_entries`] never
-/// produces them yet.
+/// `Stale` means the file changed or became available after a failed read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefStatus {
     Circular,
@@ -451,8 +449,9 @@ pub fn child_key(parent_key: u64, name: &str, saved_path: &str) -> u64 {
 ///
 /// - `resolved` is the stat outcome (`Loaded`/`NotFound`/`Failed`; `Unloaded`
 ///   never reaches here — it is decided before stat).
-/// - `live` is the current mtime, `cached` the load-time mtime from the
-///   previous refresh (`None` on first call → no `Stale` on bootstrap).
+/// - `live` is the current mtime. A missing baseline means first scan.
+///   A drawing that could not be loaded needs a successful reload even
+///   when the file is now accessible and there is no mtime to compare.
 ///   The comparison is absolute in both directions: a file restored from
 ///   backup (live < cached) changed content just as much as an edited one.
 /// - `parent_failed` is true for nested children whose host entry is
@@ -465,14 +464,17 @@ pub fn child_key(parent_key: u64, name: &str, saved_path: &str) -> u64 {
 pub fn decide_status(
     resolved: RefStatus,
     live: Option<std::time::SystemTime>,
-    cached: Option<std::time::SystemTime>,
+    cached: Option<RefBaseline>,
     parent_failed: bool,
 ) -> RefStatus {
     if parent_failed && resolved == RefStatus::Loaded {
         return RefStatus::Orphaned;
     }
     if resolved == RefStatus::Loaded {
-        if let (Some(l), Some(c)) = (live, cached) {
+        if cached == Some(RefBaseline::NeedsReload) {
+            return RefStatus::Stale;
+        }
+        if let (Some(l), Some(RefBaseline::Modified(c))) = (live, cached) {
             let delta = l
                 .duration_since(c)
                 .ok()
@@ -561,11 +563,15 @@ impl UnloadSet {
     }
 }
 
-/// Load-time mtimes per reference key, populated on first refresh.
-///
-/// `Stale` is detectable only thereafter: an empty cache means bootstrap, so
-/// `decide_status` never reports `Stale` without a cached baseline. Reload
-/// clears the key (fresh baseline on next refresh).
+/// A failed read and an unobserved file both lack a timestamp. Only the
+/// former must stay stale when the path resolves on a later scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefBaseline {
+    Modified(std::time::SystemTime),
+    NeedsReload,
+}
+
+/// Session baselines keyed by reference. An absent key permits bootstrap.
 ///
 /// KEY NAMESPACE: keys are host-handle values for direct entries and
 /// high-bit-tagged [`child_key`] hashes for nested children (see
@@ -574,14 +580,31 @@ impl UnloadSet {
 /// key itself because every call site here already threads bare `u64`s).
 /// Never insert a foreign handle that is neither.
 #[derive(Debug, Clone, Default)]
-pub struct RefStatCache(pub std::collections::HashMap<u64, std::time::SystemTime>);
+pub struct RefStatCache(pub std::collections::HashMap<u64, RefBaseline>);
 
 impl RefStatCache {
+    /// Lightweight opens (including `--serve`) have no loader report. Keep
+    /// the first failed lookup until a reload supplies a new baseline.
+    pub fn remember_missing_drawings(&mut self, entries: &[ReferenceEntry]) {
+        for entry in entries {
+            if entry.status == RefStatus::NotFound
+                && entry.kind == RefKind::DwgXref
+                && entry.parent_key.is_none()
+                && !crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&entry.saved_path))
+            {
+                self.0.entry(entry.key).or_insert(RefBaseline::NeedsReload);
+            }
+        }
+    }
+
     pub fn insert(&mut self, key: u64, mtime: std::time::SystemTime) {
-        self.0.insert(key, mtime);
+        self.0.insert(key, RefBaseline::Modified(mtime));
     }
     pub fn get(&self, key: &u64) -> Option<std::time::SystemTime> {
-        self.0.get(key).copied()
+        match self.0.get(key) {
+            Some(RefBaseline::Modified(mtime)) => Some(*mtime),
+            _ => None,
+        }
     }
     pub fn remove(&mut self, key: &u64) {
         self.0.remove(key);
@@ -592,7 +615,7 @@ impl RefStatCache {
 mod tests {
     use super::wildcard_match_with_digits;
     use super::{bind_symbol, bind_symbol_taken};
-    use super::{child_key, decide_status, RefStatus, UnloadSet};
+    use super::{child_key, decide_status, RefBaseline, RefStatus, UnloadSet};
     use super::{
         normalize_display, normalize_lexical, to_pathtype, to_pathtype_result, wildcard_match,
         Pathtype, PathtypeError,
@@ -659,6 +682,18 @@ mod tests {
     }
 
     #[test]
+    fn restored_source_needs_reload_even_without_a_timestamp() {
+        let pending = Some(RefBaseline::NeedsReload);
+        assert_eq!(
+            decide_status(RefStatus::Loaded, None, pending, false),
+            RefStatus::Stale
+        );
+        for status in [RefStatus::NotFound, RefStatus::Failed, RefStatus::Unloaded] {
+            assert_eq!(decide_status(status, None, pending, false), status);
+        }
+    }
+
+    #[test]
     fn decide_status_backwards_mtime_is_stale() {
         // A file restored from backup (live < cached) changed content just
         // as much as an edited one: absolute difference, both directions.
@@ -666,7 +701,12 @@ mod tests {
         let cached = UNIX_EPOCH + Duration::from_secs(1_000);
         let older = cached - Duration::from_secs(30);
         assert_eq!(
-            decide_status(RefStatus::Loaded, Some(older), Some(cached), false),
+            decide_status(
+                RefStatus::Loaded,
+                Some(older),
+                Some(RefBaseline::Modified(cached)),
+                false
+            ),
             RefStatus::Stale
         );
     }
@@ -678,13 +718,23 @@ mod tests {
         // +0.5s: within 1s slack → stays Loaded.
         let live = cached + Duration::from_millis(500);
         assert_eq!(
-            decide_status(RefStatus::Loaded, Some(live), Some(cached), false),
+            decide_status(
+                RefStatus::Loaded,
+                Some(live),
+                Some(RefBaseline::Modified(cached)),
+                false
+            ),
             RefStatus::Loaded
         );
         // +2s: beyond slack → Stale.
         let live2 = cached + Duration::from_secs(2);
         assert_eq!(
-            decide_status(RefStatus::Loaded, Some(live2), Some(cached), false),
+            decide_status(
+                RefStatus::Loaded,
+                Some(live2),
+                Some(RefBaseline::Modified(cached)),
+                false
+            ),
             RefStatus::Stale
         );
         // No cached baseline (first refresh) → never Stale on bootstrap.
@@ -699,16 +749,16 @@ mod tests {
         use std::time::{Duration, UNIX_EPOCH};
         let t = Some(UNIX_EPOCH + Duration::from_secs(1_000));
         assert_eq!(
-            decide_status(RefStatus::Loaded, t, t, true),
+            decide_status(RefStatus::Loaded, t, t.map(RefBaseline::Modified), true),
             RefStatus::Orphaned
         );
         // Non-Loaded nested states survive the parent override.
         assert_eq!(
-            decide_status(RefStatus::NotFound, t, t, true),
+            decide_status(RefStatus::NotFound, t, t.map(RefBaseline::Modified), true),
             RefStatus::NotFound
         );
         assert_eq!(
-            decide_status(RefStatus::Failed, t, t, true),
+            decide_status(RefStatus::Failed, t, t.map(RefBaseline::Modified), true),
             RefStatus::Failed
         );
     }

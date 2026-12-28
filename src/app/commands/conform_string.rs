@@ -213,6 +213,9 @@ impl OpenCADStudio {
 
         let (mm_per_unit, unit) = units(doc.header.insertion_units);
         let decimals = doc.header.linear_unit_precision.clamp(0, 8) as usize;
+        // Points across from a part of the alignment that is not drawn have
+        // no chainage: the report says which part.
+        let undrawn = super::conform_surface::undrawn(doc, alignment.as_ref().map(|(n, _)| n.as_str()), decimals);
         let prefs = &self.prefs;
         let settings = string::Settings {
             depth: request.depth.unwrap_or(prefs.conform_string_depth),
@@ -256,7 +259,8 @@ impl OpenCADStudio {
             unit: unit.to_string(),
             reported_by: request.reported_by.clone(),
         };
-        let report = string::report(&checked, design.length(), &header, &settings, decimals);
+        let mut report = string::report(&checked, design.length(), &header, &settings, decimals);
+        report.notes.extend(undrawn.iter().cloned());
         let text_path = std::path::PathBuf::from(&file);
         let csv_path = text_path.with_extension("csv");
         let written = std::fs::write(&text_path, conform::text(&report)).and_then(|()| std::fs::write(&csv_path, conform::csv(&report)));
@@ -286,6 +290,9 @@ impl OpenCADStudio {
             left_out
         ));
         self.command_line.push_info(&crate::tf!("{}: report saved: {} (and {})", NAME, text_path.display(), csv_path.display()));
+        for note in &undrawn {
+            self.command_line.push_info(&format!("{NAME}: {note}"));
+        }
     }
 }
 

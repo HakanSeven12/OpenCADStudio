@@ -247,6 +247,9 @@ impl Scene {
                         models.push(model);
                     }
                 }
+                AreaPreviewSource::Measured { rings, plane } => {
+                    models.extend(Self::measured_area_hatch(rings, *plane));
+                }
             }
         }
         self.previews.preview_hatches = std::sync::Arc::new(models);
@@ -380,6 +383,45 @@ impl Scene {
         Some(model)
     }
 
+    /// The green fill of a measured area. `rings` are in `plane`: the outline,
+    /// then the islands.
+    fn measured_area_hatch(
+        rings: &[Vec<[f64; 2]>],
+        plane: crate::entities::transform::WorkingPlane,
+    ) -> Option<HatchModel> {
+        let world = |&[x, y]: &[f64; 2]| plane.to_world(glam::DVec3::new(x, y, 0.0));
+        let flat: Vec<Vec<[f64; 2]>> = rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|p| world(p).truncate().to_array())
+                    .collect()
+            })
+            .collect();
+        let mut model = Self::area_preview_hatch(&flat, false)?;
+        // From its first point, so that a place far from the origin costs no
+        // precision.
+        let anchor = *rings.first()?.first()?;
+        let mut outline = Vec::new();
+        for ring in rings {
+            if !outline.is_empty() {
+                outline.push([f32::NAN, f32::NAN]);
+            }
+            outline.extend(
+                ring.iter()
+                    .map(|p| [(p[0] - anchor[0]) as f32, (p[1] - anchor[1]) as f32]),
+            );
+        }
+        model.fill_plane = Some(crate::scene::model::hatch_model::FillPlane {
+            origin: world(&anchor).to_array(),
+            x_axis: plane.x.to_array(),
+            y_axis: plane.y.to_array(),
+        });
+        model.fill_plane_boundary = Some(std::sync::Arc::new(outline));
+        model.color = [0.15, 0.80, 0.30, 0.30];
+        Some(model)
+    }
+
     fn style_area_preview_hatch(model: &mut HatchModel, subtract: bool) {
         model.pattern = HatchPattern::Solid;
         model.name = "AREA_PREVIEW".into();
@@ -506,7 +548,7 @@ impl Scene {
         match self.session.document.get_entity(handle) {
             // An edit preview follows the live hatch boundary updated by grip edits.
             Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
-            Some(entity) => self.tessellate_one_in(context, entity),
+            Some(entity) => self.off_plan_outline(entity).unwrap_or_else(|| self.tessellate_one_in(context, entity)),
             None => Vec::new(),
         }
     }
@@ -700,6 +742,13 @@ impl Scene {
         ) {
             target_entity = matched;
         }
+        if let (true, EntityType::MultiLeader(_), EntityType::MultiLeader(target)) = (
+            opts.has(crate::entities::match_props::MatchOpts::MLEADER),
+            &source_entity,
+            &mut target_entity,
+        ) {
+            crate::entities::multileader_text::settle(target, &self.session.document);
+        }
 
         // The interactive handler also transfers this hatch-specific xdata
         // outside the shared entity kernel. Mirror it on the preview clone so
@@ -812,6 +861,11 @@ pub struct AreaPreviewRegion {
 pub enum AreaPreviewSource {
     Handles(Vec<Handle>),
     Boundary(Vec<[f64; 2]>),
+    /// An area measured in `plane`: its outline, then its islands.
+    Measured {
+        rings: Vec<Vec<[f64; 2]>>,
+        plane: crate::entities::transform::WorkingPlane,
+    },
 }
 
 #[cfg(test)]
@@ -820,6 +874,50 @@ mod tests {
     use document::entities::Line;
     use document::types::Vector3;
     use document::EntityType;
+
+    #[test]
+    fn a_measured_area_is_filled_around_its_islands_on_its_own_plane() {
+        use glam::DVec3;
+        let square = |x: f64, y: f64, size: f64| {
+            vec![[x, y], [x + size, y], [x + size, y + size], [x, y + size]]
+        };
+        // Upright, far from the origin.
+        let plane = crate::entities::transform::WorkingPlane {
+            origin: DVec3::new(500_000.0, 20.0, 0.0),
+            x: DVec3::X,
+            y: DVec3::Z,
+            z: DVec3::NEG_Y,
+        };
+        let far = 4_000_000.0;
+        let mut scene = Scene::new();
+        scene.set_area_preview_regions(&[AreaPreviewRegion {
+            source: AreaPreviewSource::Measured {
+                rings: vec![square(far, 1.0, 10.0), square(far + 2.0, 3.0, 0.25)],
+                plane,
+            },
+            subtract: false,
+        }]);
+        let [fill] = &scene.previews.preview_hatches[..] else {
+            panic!("one fill");
+        };
+        let placed = fill.fill_plane.expect("a plane");
+        assert_eq!(placed.origin, [4_500_000.0, 20.0, 1.0]);
+        assert_eq!(
+            (placed.x_axis, placed.y_axis),
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        );
+        let outline = fill.fill_plane_boundary.as_deref().expect("an outline");
+        let rings: Vec<_> = outline.split(|point| point[0].is_nan()).collect();
+        assert_eq!(
+            rings[0],
+            [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+        );
+        assert_eq!(
+            rings[1],
+            [[2.0, 2.0], [2.25, 2.0], [2.25, 2.25], [2.0, 2.25]]
+        );
+        assert_eq!(rings.len(), 2);
+    }
 
     #[test]
     fn block_preview_wires_tessellates_block_entities() {
@@ -1298,7 +1396,7 @@ impl Scene {
                 break_long_words: false,
             });
             for stroke in &layout.strokes {
-                let Some(run) = &stroke.run else { continue };
+                let Some(run) = stroke.run() else { continue };
                 let (quads, _) = crate::scene::text::glyph_quads::layout_glyph_quads(
                     &mut atlas,
                     run.height,

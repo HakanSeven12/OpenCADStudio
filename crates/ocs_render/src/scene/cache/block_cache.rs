@@ -886,6 +886,20 @@ impl BlockCache {
             .or_else(|| lookup_ascii_upper(&self.defns_upper, block_name))
     }
 
+    /// Whether every block `entity` is drawn with has its definition here.
+    pub fn holds_blocks_of(&self, doc: &Document, entity: &EntityType) -> bool {
+        match entity {
+            EntityType::Insert(insert) => self.defn(&insert.block_name).is_some(),
+            EntityType::Dimension(dimension) => {
+                let name = dimension.base().block_name.trim();
+                name.is_empty() || self.defn(name).is_some()
+            }
+            _ => block_object_names(doc, entity, 1.0)
+                .iter()
+                .all(|name| self.defn(name).is_some()),
+        }
+    }
+
     /// Build definitions referenced by block-backed entities. Space records stay
     /// roots so their direct entities preserve individual selection handles.
     pub fn build(
@@ -1934,13 +1948,14 @@ fn append_defn_entity(
         }
         _ => {
             // A standalone definition draws its tag; as block content a
-            // constant one draws its value.
+            // constant one draws its value, over several lines if it has them,
+            // like the attribute of a placed one.
             let shown;
             let entity = match entity {
                 EntityType::AttributeDefinition(ad) => {
-                    let mut value = ad.clone();
-                    value.tag = ad.default_value.clone();
-                    shown = EntityType::AttributeDefinition(value);
+                    let mut value = document::entities::AttributeEntity::from_definition(ad, None);
+                    value.common = ad.common.clone();
+                    shown = EntityType::AttributeEntity(value);
                     &shown
                 }
                 other => other,
@@ -2154,6 +2169,7 @@ fn tessellate_sub_local(
         },
         viewport,
         false,
+        display_options.off_plan,
         &|color| color,
     );
     let is_proxy = proxy_wires.is_some();
@@ -2224,6 +2240,11 @@ fn tessellate_sub_local(
     let frame_mode =
         crate::scene::frame::entity_kind(sub)
             .map(|kind| crate::scene::frame::mode(doc, kind, display_options.image_frame));
+    // OLEFRAME 2 shows an OLE object's frame without plotting it, in a block
+    // as outside one. It is no `frame_mode`: at 0 the object has no frame to
+    // hide, and its picture still selects it.
+    let frame_plots = !matches!(sub, EntityType::Ole2Frame(_))
+        || crate::entities::ole2frame::frame_mode(doc) == 1;
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
@@ -2468,6 +2489,7 @@ fn tessellate_sub_local(
             plot_visible: wire.plot_visible
                 && !wire.snap_only
                 && frame_mode.is_none_or(|mode| mode == 1)
+                && frame_plots
                 && (on_l0 || layer_plottable),
             plot_l0: on_l0,
             source_layer: Arc::clone(&source_layer),
@@ -3260,15 +3282,18 @@ pub struct DisplayOptions {
     pub image_frame: i16,
     /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
     /// continuous.
-    pub linetype_3d_pline: bool,
+    pub linetype_3d_pline: u8,
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
+    /// The view does not look straight down: objects with a plan and a
+    /// model display draw the model's.
+    pub off_plan: bool,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: 0, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
     }
 }
 
@@ -7027,5 +7052,69 @@ mod inherited_text_color_tests {
         assert_eq!(glyph_colors(mtext("a{\\C1;b}", AcadColor::ByBlock), PAPER), [GREEN, red]);
         assert_eq!(glyph_colors(mtext("a", AcadColor::Index(7)), PAPER), [[0.0; 3]]);
         assert_eq!(glyph_colors(mtext("a", AcadColor::Index(7)), SCREEN), [[1.0; 3]]);
+    }
+}
+
+/// A constant attribute has no instance on the block references: the block
+/// draws the value of its definition.
+#[cfg(test)]
+mod constant_attribute_tests {
+    use super::*;
+    use document::entities::attribute_definition::MTextFlag;
+    use document::entities::{AttributeDefinition, Insert, MText};
+    use document::tables::BlockRecord;
+
+    /// Lowest and highest point of the letters block `B` draws for `definition`.
+    fn drawn(mut definition: AttributeDefinition) -> [f32; 2] {
+        let mut document = Document::new();
+        let mut block = BlockRecord::new("B");
+        block.handle = document.allocate_handle();
+        definition.common.owner_handle = block.handle;
+        document.block_records.add(block).unwrap();
+        document.add_entity(EntityType::AttributeDefinition(definition)).unwrap();
+        let insert = Insert::new("B", Vector3::ZERO);
+        document.add_entity(EntityType::Insert(insert)).unwrap();
+        let cache = BlockCache::build(
+            &document,
+            1.0,
+            None,
+            true,
+            [0.0, 0.0, 0.0, 1.0],
+            None,
+            &crate::scene::slot_table::DrawDepthMap::default(),
+            Default::default(),
+        );
+        let members = &cache.defn("B").expect("the block").subs;
+        let wires = members.iter().filter_map(|member| match member {
+            LocalSub::Wire(wire) => Some(wire),
+            _ => None,
+        });
+        let letters = wires.flat_map(|wire| &wire.details().text_verts);
+        letters.fold([f32::INFINITY, f32::NEG_INFINITY], |[low, high], vertex| {
+            [low.min(vertex.pos[1]), high.max(vertex.pos[1])]
+        })
+    }
+
+    fn constant(value: &str) -> AttributeDefinition {
+        let mut definition = AttributeDefinition::new("NOTE".into(), String::new(), value.into());
+        definition.height = 2.5;
+        definition.flags.constant = true;
+        definition
+    }
+
+    #[test]
+    fn a_constant_attribute_draws_the_lines_of_its_value() {
+        let [low, high] = drawn(constant("ONE"));
+        assert!((2.0..4.0).contains(&(high - low)), "one line: {low} to {high}");
+
+        let mut definition = constant("ONE\\PTWO");
+        definition.is_multiline = true;
+        definition.mtext_flag = MTextFlag::ConstantMultiLine;
+        let mut text = MText::with_value("ONE\\PTWO", Vector3::ZERO);
+        text.height = 2.5;
+        definition.embedded_mtext = Some(Box::new(text));
+        // Hung from its top corner, the second line 25/6 under the first.
+        let [low, high] = drawn(definition);
+        assert!(high < 1.0 && (-8.5..-6.0).contains(&low), "two lines: {low} to {high}");
     }
 }

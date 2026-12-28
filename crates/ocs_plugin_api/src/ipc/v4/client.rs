@@ -389,17 +389,12 @@ impl V4PluginHostApi {
         self.document_cache.mirror_record(handle, app_name, record);
     }
 
-    fn fetch_document(&self) -> Document {
+    /// Ask the host for the drawing. The cache does not keep a failure.
+    fn fetch_document(&self) -> Result<Document, String> {
         match self.request(PluginRequest::DocumentSnapshot) {
-            Ok(PluginResponse::Document(doc)) => *doc,
-            Ok(other) => {
-                eprintln!("[plugin] unexpected DocumentSnapshot response: {other:?}");
-                Document::default()
-            }
-            Err(e) => {
-                eprintln!("[plugin] failed to fetch document snapshot: {e}");
-                Document::default()
-            }
+            Ok(PluginResponse::Document(doc)) => Ok(*doc),
+            Ok(other) => Err(format!("unexpected DocumentSnapshot response: {other:?}")),
+            Err(e) => Err(format!("failed to fetch document snapshot: {e}")),
         }
     }
 }
@@ -546,15 +541,14 @@ impl HostApi for V4PluginHostApi {
 
     fn document(&self) -> &Document {
         self.flush_dirty_cache();
-        self.document_cache
-            .get_or_init_ready(|| self.fetch_document())
+        self.document_cache.read(|| self.fetch_document())
     }
 
     fn document_mut(&mut self) -> &mut Document {
         self.flush_dirty_cache();
         if self.document_cache.ready_get().is_none() {
-            let doc = self.fetch_document();
-            let _ = self.document_cache.set_ready(doc);
+            let fetched = self.fetch_document();
+            self.document_cache.store(fetched);
         }
         self.document_cache
             .ready_get_mut()
@@ -1807,6 +1801,25 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn set_map_sources(&mut self, tab_id: u64, sources: Vec<crate::live_map::MapSource>) -> bool {
+        matches!(
+            self.request(PluginRequest::SetMapSources { tab_id, sources }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        source: &str,
+        tiles: Vec<crate::live_map::MapTile>,
+        trouble: Option<String>,
+    ) -> bool {
+        matches!(
+            self.request(PluginRequest::AddMapTiles { source: source.to_owned(), tiles, trouble }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,
@@ -2399,6 +2412,50 @@ mod tests {
         assert!(api.update_entities(Vec::new()).is_empty());
         assert!(api.remove_entities(Vec::new()).is_empty());
         runner.join().unwrap();
+    }
+
+    /// One request the host cannot answer left the plugin with an empty
+    /// drawing for the rest of its command.
+    #[test]
+    fn a_drawing_the_host_did_not_send_is_asked_for_again() {
+        let mut drawing = Document::new();
+        let handle = drawing
+            .add_entity(EntityType::Point(Point::from_coords(1.0, 2.0, 3.0)))
+            .unwrap();
+        for change in [false, true] {
+            let (host_stream, mut runner_stream) = connect_pair();
+            let client = V4Client::from_stream_for_test(host_stream);
+            let drawing = drawing.clone();
+            let runner = thread::spawn(move || {
+                let mut answers = vec![
+                    PluginResponse::Document(Box::new(drawing)),
+                    PluginResponse::Error("busy".into()),
+                ];
+                // The connection ends when the client is dropped below.
+                while let Ok(PluginToHostV4::Request { id, payload, .. }) =
+                    recv::<PluginToHostV4>(&mut runner_stream)
+                {
+                    assert!(matches!(payload, PluginRequest::DocumentSnapshot));
+                    let payload = answers.pop().expect("a third request");
+                    send(&mut runner_stream, &HostToPluginV4::Response { id, payload }).unwrap();
+                    if answers.is_empty() {
+                        break;
+                    }
+                }
+                answers.len()
+            });
+
+            let mut api = client.plugin_host_api(0, Rc::new(RefCell::new(HashMap::new())));
+            let mut has_point = || {
+                let doc = if change { &*api.document_mut() } else { api.document() };
+                doc.get_entity(handle).is_some()
+            };
+            assert!(!has_point());
+            assert!(has_point(), "change: {change}");
+            // Answered from the cache from here on.
+            assert!(has_point());
+            assert_eq!(runner.join().unwrap(), 0);
+        }
     }
 
     #[test]

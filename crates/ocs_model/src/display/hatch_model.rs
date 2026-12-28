@@ -373,6 +373,28 @@ impl HatchModel {
             .collect()
     }
 
+    /// The strokes of [`Self::pattern_segments_for_plot`] where the screen shows
+    /// them in the drawing: a level fill at its height, any other in its plane.
+    pub fn pattern_strokes_in_space(&self) -> Vec<[[f64; 3]; 2]> {
+        let Some((plane, _, anchor)) = self.plane_frame() else {
+            let [base, per_x, per_y] = self.plane_height_terms();
+            let [ox, oy] = self.world_origin;
+            let place = |[x, y]: [f64; 2]| [x, y, base + per_x * (x - ox) + per_y * (y - oy)];
+            let strokes = self.pattern_segments_for_plot().into_iter();
+            return strokes.map(|ends| ends.map(place)).collect();
+        };
+        let flat = HatchModel {
+            boundary: Arc::new(self.drawn_outline().into_owned()),
+            world_origin: anchor,
+            fill_plane: None,
+            fill_plane_boundary: None,
+            ..self.clone()
+        };
+        let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
+        let strokes = flat.pattern_segments_for_plot().into_iter();
+        strokes.map(|ends| ends.map(|at| plane.point_at(at))).collect()
+    }
+
     /// `[height at the anchor, slope along X, slope along Y]` of the plane.
     fn plane_height_terms(&self) -> [f64; 3] {
         let Some(plane) = self.fill_plane else {

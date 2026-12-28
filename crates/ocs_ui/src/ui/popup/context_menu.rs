@@ -482,8 +482,6 @@ pub enum MenuContext {
         single_xref: bool,
         /// Exactly one OLE object carrying an extractable document or table is selected.
         single_ole: bool,
-        /// Exactly one composite surface is selected: its edit row is offered.
-        single_composite: bool,
         selected_constraint: Option<ConstraintId>,
         isolation_active: bool,
         /// Recently run commands, newest first.
@@ -789,7 +787,6 @@ mod tests {
             single_block: None,
             single_xref: false,
             single_ole: false,
-            single_composite: false,
             selected_constraint: None,
             isolation_active: false,
             recent_cmds: vec!["LINE".into(), "CIRCLE".into()],

@@ -139,7 +139,7 @@ fn invalid() -> CmdResult {
     CmdResult::CancelWithMessage("*Invalid*".into())
 }
 
-fn line_wire(a: DVec3, b: DVec3) -> WireModel {
+pub(crate) fn line_wire(a: DVec3, b: DVec3) -> WireModel {
     WireModel::solid_f64(
         "rubber_band".into(),
         vec![[a.x, a.y, a.z], [b.x, b.y, b.z]],
@@ -1701,10 +1701,21 @@ fn solve_arc_3_inputs_with_end(
     }
 }
 
-// ── Command 1: Center, Start, End ─────────────────────────────────────────
+// ── ARC by its centre: the state of commands 1, 3–5, 9 and 10 ────────────
 
-pub struct ArcCSECommand {
+/// What the last point of an arc with a known centre and start gives.
+#[derive(Clone, Copy)]
+enum Drag {
+    /// The direction of the end from the centre.
+    Direction,
+    /// The chord length, as the distance from the start.
+    Chord,
+}
+
+#[derive(Default)]
+struct CentreArc {
     step: u8,
+    s: DVec3,
     c: DVec3,
     r: f64,
     sa: f64,
@@ -1712,41 +1723,176 @@ pub struct ArcCSECommand {
     plane: WorkingPlane,
 }
 
-impl Default for ArcCSECommand {
-    fn default() -> Self {
-        Self::new()
+impl CentreArc {
+    /// Start and centre are known.
+    fn known(&mut self) -> CmdResult {
+        self.r = self.c.distance(self.s);
+        self.sa = angle_xy(self.c, self.s, self.plane);
+        self.step = 2;
+        CmdResult::NeedPoint
+    }
+
+    fn point_start_first(&mut self, pt: DVec3, drag: Drag) -> CmdResult {
+        match self.step {
+            0 => {
+                self.s = pt;
+                self.step = 1;
+                CmdResult::NeedPoint
+            }
+            1 => {
+                self.c = pt;
+                self.known()
+            }
+            _ => self.finish(pt, drag),
+        }
+    }
+
+    fn point_centre_first(&mut self, pt: DVec3, drag: Drag) -> CmdResult {
+        match self.step {
+            0 => {
+                self.c = pt;
+                self.step = 1;
+                CmdResult::NeedPoint
+            }
+            1 => {
+                self.s = pt;
+                self.known()
+            }
+            _ => self.finish(pt, drag),
+        }
+    }
+
+    fn end_angle(&self, pt: DVec3, drag: Drag) -> Option<f64> {
+        match drag {
+            Drag::Direction => Some(angle_xy(self.c, pt, self.plane)),
+            Drag::Chord => end_angle_from_chord_len(self.sa, self.s.distance(pt), self.r),
+        }
+    }
+
+    fn finish(&self, pt: DVec3, drag: Drag) -> CmdResult {
+        match self.end_angle(pt, drag) {
+            Some(ea) => self.arc_to(ea),
+            None => CmdResult::NeedPoint,
+        }
+    }
+
+    fn arc_to(&self, ea: f64) -> CmdResult {
+        if self.cw {
+            arc_result(self.c, self.r, ea, self.sa, self.plane)
+        } else {
+            arc_result(self.c, self.r, self.sa, ea, self.plane)
+        }
+    }
+
+    /// The rubber band from the first point, then the arc.
+    fn preview(&self, pt: DVec3, first: DVec3, drag: Drag) -> Option<WireModel> {
+        match self.step {
+            1 => Some(line_wire(first, pt)),
+            2 => {
+                let ea = self.end_angle(pt, drag)?;
+                if self.cw {
+                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
+                } else {
+                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn typed_span(&self, text: &str) -> Option<CmdResult> {
+        if self.step == 2 {
+            let mut span = crate::entities::common::parse_typed_angle(text)?;
+            if self.cw {
+                span = -span;
+            }
+            let ea = self.sa + span;
+            return Some(if span < 0.0 {
+                arc_result(self.c, self.r, ea, self.sa, self.plane)
+            } else {
+                arc_result(self.c, self.r, self.sa, ea, self.plane)
+            });
+        }
+        None
+    }
+
+    fn typed_chord(&self, text: &str) -> Option<CmdResult> {
+        if self.step != 2 {
+            return None;
+        }
+        let chord = crate::entities::common::parse_typed_length(text)?;
+        if chord == 0.0 {
+            return crate::command::refuse_value("Value must be nonzero.");
+        }
+        Some(match end_angle_from_chord_len(self.sa, chord, self.r) {
+            Some(ea) => self.arc_to(ea),
+            None => invalid(),
+        })
+    }
+
+    fn span_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        // Included angle (span) at the centre. Typed value is the span, handled
+        // by typed_span; the box previews the live span via live_span.
+        (self.step == 2).then(|| DynSpec {
+            anchor: DynAnchor::Point(self.c),
+            fields: vec![DynFieldSpec::new(DynRole::Angle)],
+            guide: DynGuide::Polar,
+            ref_point: Some(self.c + self.plane.x * self.sa.cos() + self.plane.y * self.sa.sin()),
+        })
+    }
+
+    fn live_span(&self, cursor: DVec3) -> Option<f64> {
+        (self.step == 2).then(|| {
+            crate::command::dyn_display_angle_deg(
+                (angle_xy(self.c, cursor, self.plane) - self.sa) as f32,
+            ) as f64
+        })
+    }
+
+    fn chord_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        // Chord length from the start point (typed → typed_chord).
+        (self.step == 2).then(|| DynSpec {
+            anchor: DynAnchor::Point(self.s),
+            fields: vec![DynFieldSpec::new(DynRole::Distance)],
+            guide: DynGuide::Radius,
+            ref_point: None,
+        })
+    }
+
+    fn live_chord(&self, cursor: DVec3) -> Option<f64> {
+        (self.step == 2).then(|| self.s.distance(cursor))
     }
 }
 
+// ── Command 1: Center, Start, End ─────────────────────────────────────────
+
+#[derive(Default)]
+pub struct ArcCSECommand(CentreArc);
+
 impl ArcCSECommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            c: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcCSECommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_CSE"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC  Specify center:").into_owned(),
             1 => t!("ARC  Specify start point:").into_owned(),
             _ => {
-                let cx = crate::entities::prompt_values::length(self.c.x);
-                let cy = crate::entities::prompt_values::length(self.c.y);
-                let r = crate::entities::prompt_values::length(self.r);
+                let cx = crate::entities::prompt_values::length(self.0.c.x);
+                let cy = crate::entities::prompt_values::length(self.0.c.y);
+                let r = crate::entities::prompt_values::length(self.0.r);
                 t!(
                     "ARC  Specify end point  [c=(%{cx},%{cy}) r=%{r}]:",
                     cx = cx,
@@ -1762,7 +1908,7 @@ impl CadCommand for ArcCSECommand {
         use crate::command::CmdOption;
         // Alternate construction methods, offered only at the first (center)
         // step. Each keyword hands off to the dedicated variant command.
-        if self.step == 0 {
+        if self.0.step == 0 {
             vec![
                 CmdOption::new("SCE", "SCE"),
                 CmdOption::new("SCA", "SCA"),
@@ -1777,30 +1923,10 @@ impl CadCommand for ArcCSECommand {
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
-        self.step == 0
+        self.0.step == 0
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.c = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.r = self.c.distance(pt);
-                self.sa = angle_xy(self.c, pt, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_centre_first(pt, Drag::Direction)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -1814,7 +1940,7 @@ impl CadCommand for ArcCSECommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         // At the center step, keyword options switch construction method by
         // handing off to the dedicated variant command.
-        if self.step == 0 {
+        if self.0.step == 0 {
             return match text.trim().to_uppercase().as_str() {
                 "SCE" => Some(CmdResult::Dispatch("ARC_SCE".into())),
                 "SCA" => Some(CmdResult::Dispatch("ARC_SCA".into())),
@@ -1828,18 +1954,7 @@ impl CadCommand for ArcCSECommand {
         None
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.c, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.c, Drag::Direction)
     }
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
@@ -1849,7 +1964,7 @@ impl CadCommand for ArcCSECommand {
 
 impl crate::command::ModifierKeys for ArcCSECommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
@@ -2689,77 +2804,35 @@ impl crate::command::TangentInput for Arc3PCommand {
 
 // ── Command 3: Start, Center, End  (ARC_SCE) ──────────────────────────────
 
-pub struct ArcSCECommand {
-    step: u8,
-    s: DVec3,
-    c: DVec3,
-    r: f64,
-    sa: f64,
-    cw: bool,
-    plane: WorkingPlane,
-}
-
-impl Default for ArcSCECommand {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+#[derive(Default)]
+pub struct ArcSCECommand(CentreArc);
 
 impl ArcSCECommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            s: DVec3::ZERO,
-            c: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcSCECommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_SCE"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC SCE  Specify start point:").into_owned(),
             1 => t!("ARC SCE  Specify center:").into_owned(),
             _ => {
-                let r = crate::entities::prompt_values::length(self.r);
+                let r = crate::entities::prompt_values::length(self.0.r);
                 t!("ARC SCE  Specify end point  [r=%{r}]:", r = r).into_owned()
             }
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.s = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.c = pt;
-                self.r = pt.distance(self.s);
-                self.sa = angle_xy(pt, self.s, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_start_first(pt, Drag::Direction)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -2771,18 +2844,7 @@ impl CadCommand for ArcSCECommand {
         CmdResult::Cancel
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.s, Drag::Direction)
     }
 
     fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
@@ -2792,57 +2854,36 @@ impl CadCommand for ArcSCECommand {
 
 impl crate::command::ModifierKeys for ArcSCECommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
 // ── Command 4: Start, Center, Angle  (ARC_SCA) ────────────────────────────
 // Interactive: cursor direction from center defines span.  Typing: degrees of span.
 
-pub struct ArcSCACommand {
-    step: u8,
-    s: DVec3,
-    c: DVec3,
-    r: f64,
-    sa: f64,
-    cw: bool,
-    plane: WorkingPlane,
-}
-
-impl Default for ArcSCACommand {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+#[derive(Default)]
+pub struct ArcSCACommand(CentreArc);
 
 impl ArcSCACommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            s: DVec3::ZERO,
-            c: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcSCACommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_SCA"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC SCA  Specify start point:").into_owned(),
             1 => t!("ARC SCA  Specify center:").into_owned(),
             _ => {
-                let sa = crate::entities::prompt_values::direction(self.sa);
+                let sa = crate::entities::prompt_values::direction(self.0.sa);
                 t!(
                     "ARC SCA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
@@ -2852,28 +2893,7 @@ impl CadCommand for ArcSCACommand {
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.s = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.c = pt;
-                self.r = pt.distance(self.s);
-                self.sa = angle_xy(pt, self.s, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_start_first(pt, Drag::Direction)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -2885,33 +2905,10 @@ impl CadCommand for ArcSCACommand {
         CmdResult::Cancel
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.step == 2 {
-            let mut span = crate::entities::common::parse_typed_angle(text)?;
-            if self.cw {
-                span = -span;
-            }
-            let ea = self.sa + span;
-            return Some(if span < 0.0 {
-                arc_result(self.c, self.r, ea, self.sa, self.plane)
-            } else {
-                arc_result(self.c, self.r, self.sa, ea, self.plane)
-            });
-        }
-        None
+        self.0.typed_span(text)
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.s, Drag::Direction)
     }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
@@ -2925,31 +2922,19 @@ impl CadCommand for ArcSCACommand {
 
 impl crate::command::ModifierKeys for ArcSCACommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
 impl crate::command::DynamicInput for ArcSCACommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Included angle (span) at the centre. Typed value is the span, handled
-        // by on_text_input; the box previews the live span via dyn_live_value.
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.c),
-            fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::Polar,
-            ref_point: Some(self.c + self.plane.x * self.sa.cos() + self.plane.y * self.sa.sin()),
-        })
+        self.0.span_spec()
     }
     fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
+        self.0.step == 2
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        (self.step == 2).then(|| {
-            crate::command::dyn_display_angle_deg(
-                (angle_xy(self.c, cursor, self.plane) - self.sa) as f32,
-            ) as f64
-        })
+        self.0.live_span(cursor)
     }
 }
 
@@ -2957,50 +2942,29 @@ impl crate::command::DynamicInput for ArcSCACommand {
 // "Length" = chord length from start to end of arc.
 // Interactive: cursor distance from start_pt drives the chord length.
 
-pub struct ArcSCLCommand {
-    step: u8,
-    s: DVec3,
-    c: DVec3,
-    r: f64,
-    sa: f64,
-    cw: bool,
-    plane: WorkingPlane,
-}
-
-impl Default for ArcSCLCommand {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+#[derive(Default)]
+pub struct ArcSCLCommand(CentreArc);
 
 impl ArcSCLCommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            s: DVec3::ZERO,
-            c: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcSCLCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_SCL"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC SCL  Specify start point:").into_owned(),
             1 => t!("ARC SCL  Specify center:").into_owned(),
             _ => {
-                let r = crate::entities::prompt_values::length(self.r);
+                let r = crate::entities::prompt_values::length(self.0.r);
                 t!(
                     "ARC SCL  Click chord end or type chord length  [r=%{r}]:",
                     r = r
@@ -3010,31 +2974,7 @@ impl CadCommand for ArcSCLCommand {
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.s = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.c = pt;
-                self.r = pt.distance(self.s);
-                self.sa = angle_xy(pt, self.s, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let chord = self.s.distance(pt);
-                let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) else {
-                    return CmdResult::NeedPoint;
-                };
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_start_first(pt, Drag::Chord)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -3046,36 +2986,10 @@ impl CadCommand for ArcSCLCommand {
         CmdResult::Cancel
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.step == 2 {
-            let chord = crate::entities::common::parse_typed_length(text)?;
-            if chord == 0.0 {
-                return crate::command::refuse_value("Value must be nonzero.");
-            }
-            if let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) {
-                return Some(if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                });
-            }
-            return Some(invalid());
-        }
-        None
+        self.0.typed_chord(text)
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.s, pt)),
-            2 => {
-                let chord = self.s.distance(pt);
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.s, Drag::Chord)
     }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
@@ -3089,26 +3003,19 @@ impl CadCommand for ArcSCLCommand {
 
 impl crate::command::ModifierKeys for ArcSCLCommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
 impl crate::command::DynamicInput for ArcSCLCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Chord length from the start point (typed → on_text_input).
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.s),
-            fields: vec![DynFieldSpec::new(DynRole::Distance)],
-            guide: DynGuide::Radius,
-            ref_point: None,
-        })
+        self.0.chord_spec()
     }
     fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
+        self.0.step == 2
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        (self.step == 2).then(|| self.s.distance(cursor))
+        self.0.live_chord(cursor)
     }
 }
 
@@ -3513,48 +3420,29 @@ impl crate::command::DynamicInput for ArcSEDCommand {
 // ── Command 9: Center, Start, Angle  (ARC_CSA) ────────────────────────────
 // Interactive: angle direction indicated by cursor position relative to center.
 
-pub struct ArcCSACommand {
-    step: u8,
-    c: DVec3,
-    r: f64,
-    sa: f64,
-    cw: bool,
-    plane: WorkingPlane,
-}
-
-impl Default for ArcCSACommand {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+#[derive(Default)]
+pub struct ArcCSACommand(CentreArc);
 
 impl ArcCSACommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            c: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcCSACommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_CSA"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC CSA  Specify center:").into_owned(),
             1 => t!("ARC CSA  Specify start point:").into_owned(),
             _ => {
-                let sa = crate::entities::prompt_values::direction(self.sa);
+                let sa = crate::entities::prompt_values::direction(self.0.sa);
                 t!(
                     "ARC CSA  Click end direction or type arc span  [start=%{sa}]:",
                     sa = sa
@@ -3564,27 +3452,7 @@ impl CadCommand for ArcCSACommand {
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.c = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.r = self.c.distance(pt);
-                self.sa = angle_xy(self.c, pt, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_centre_first(pt, Drag::Direction)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -3596,33 +3464,10 @@ impl CadCommand for ArcCSACommand {
         CmdResult::Cancel
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.step == 2 {
-            let mut span = crate::entities::common::parse_typed_angle(text)?;
-            if self.cw {
-                span = -span;
-            }
-            let ea = self.sa + span;
-            return Some(if span < 0.0 {
-                arc_result(self.c, self.r, ea, self.sa, self.plane)
-            } else {
-                arc_result(self.c, self.r, self.sa, ea, self.plane)
-            });
-        }
-        None
+        self.0.typed_span(text)
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.c, pt)),
-            2 => {
-                let ea = angle_xy(self.c, pt, self.plane);
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.c, Drag::Direction)
     }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
@@ -3636,79 +3481,48 @@ impl CadCommand for ArcCSACommand {
 
 impl crate::command::ModifierKeys for ArcCSACommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
 impl crate::command::DynamicInput for ArcCSACommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.c),
-            fields: vec![DynFieldSpec::new(DynRole::Angle)],
-            guide: DynGuide::Polar,
-            ref_point: Some(self.c + self.plane.x * self.sa.cos() + self.plane.y * self.sa.sin()),
-        })
+        self.0.span_spec()
     }
     fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
+        self.0.step == 2
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        (self.step == 2).then(|| {
-            crate::command::dyn_display_angle_deg(
-                (angle_xy(self.c, cursor, self.plane) - self.sa) as f32,
-            ) as f64
-        })
+        self.0.live_span(cursor)
     }
 }
 
 // ── Command 10: Center, Start, Length  (ARC_CSL) ──────────────────────────
 // "Length" = chord from start to end.  Interactive: dist(cursor, start_pt) = chord.
 
-pub struct ArcCSLCommand {
-    step: u8,
-    c: DVec3,
-    s: DVec3,
-    r: f64,
-    sa: f64,
-    cw: bool,
-    plane: WorkingPlane,
-}
-
-impl Default for ArcCSLCommand {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+#[derive(Default)]
+pub struct ArcCSLCommand(CentreArc);
 
 impl ArcCSLCommand {
     pub fn new() -> Self {
-        Self {
-            step: 0,
-            c: DVec3::ZERO,
-            s: DVec3::ZERO,
-            r: 0.0,
-            sa: 0.0,
-            cw: false,
-            plane: WorkingPlane::default(),
-        }
+        Self::default()
     }
 }
 
 impl CadCommand for ArcCSLCommand {
     fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
+        self.0.plane = plane;
     }
 
     fn name(&self) -> &'static str {
         "ARC_CSL"
     }
     fn prompt(&self) -> String {
-        match self.step {
+        match self.0.step {
             0 => t!("ARC CSL  Specify center:").into_owned(),
             1 => t!("ARC CSL  Specify start point:").into_owned(),
             _ => {
-                let r = crate::entities::prompt_values::length(self.r);
+                let r = crate::entities::prompt_values::length(self.0.r);
                 t!(
                     "ARC CSL  Click chord end or type chord length  [r=%{r}]:",
                     r = r
@@ -3718,31 +3532,7 @@ impl CadCommand for ArcCSLCommand {
         }
     }
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
-        match self.step {
-            0 => {
-                self.c = pt;
-                self.step = 1;
-                CmdResult::NeedPoint
-            }
-            1 => {
-                self.s = pt;
-                self.r = self.c.distance(pt);
-                self.sa = angle_xy(self.c, pt, self.plane);
-                self.step = 2;
-                CmdResult::NeedPoint
-            }
-            _ => {
-                let chord = self.s.distance(pt);
-                let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) else {
-                    return CmdResult::NeedPoint;
-                };
-                if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-        }
+        self.0.point_centre_first(pt, Drag::Chord)
     }
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
@@ -3754,36 +3544,10 @@ impl CadCommand for ArcCSLCommand {
         CmdResult::Cancel
     }
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.step == 2 {
-            let chord = crate::entities::common::parse_typed_length(text)?;
-            if chord == 0.0 {
-                return crate::command::refuse_value("Value must be nonzero.");
-            }
-            if let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) {
-                return Some(if self.cw {
-                    arc_result(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_result(self.c, self.r, self.sa, ea, self.plane)
-                });
-            }
-            return Some(invalid());
-        }
-        None
+        self.0.typed_chord(text)
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
-        match self.step {
-            1 => Some(line_wire(self.c, pt)),
-            2 => {
-                let chord = self.s.distance(pt);
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
-                if self.cw {
-                    arc_preview(self.c, self.r, ea, self.sa, self.plane)
-                } else {
-                    arc_preview(self.c, self.r, self.sa, ea, self.plane)
-                }
-            }
-            _ => None,
-        }
+        self.0.preview(pt, self.0.c, Drag::Chord)
     }
 
     fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
@@ -3797,26 +3561,19 @@ impl CadCommand for ArcCSLCommand {
 
 impl crate::command::ModifierKeys for ArcCSLCommand {
     fn set_ctrl(&mut self, ctrl: bool) {
-        self.cw = ctrl;
+        self.0.cw = ctrl;
     }
 }
 
 impl crate::command::DynamicInput for ArcCSLCommand {
     fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
-        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
-        // Chord length from the start point (typed → on_text_input).
-        (self.step == 2).then(|| DynSpec {
-            anchor: DynAnchor::Point(self.s),
-            fields: vec![DynFieldSpec::new(DynRole::Distance)],
-            guide: DynGuide::Radius,
-            ref_point: None,
-        })
+        self.0.chord_spec()
     }
     fn dyn_commit_as_text(&self) -> bool {
-        self.step == 2
+        self.0.step == 2
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
-        (self.step == 2).then(|| self.s.distance(cursor))
+        self.0.live_chord(cursor)
     }
 }
 

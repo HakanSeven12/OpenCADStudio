@@ -6,7 +6,7 @@
 //! attribute, 0 for one line). Position, height, rotation, style and justification belong to
 //! the attribute and the MTEXT follows them; the text, the width and the mask are its own.
 
-use super::{dxf_to_f64, dxf_to_i64, mtext_mask};
+use super::{dxf_to_f64, dxf_to_i64, mtext_direction, mtext_mask};
 use lisp_cad::bridge::DxfValue;
 use ocs_plugin_api::host::codec::entities::{
     AttributeDefinition, AttributeEntity, HorizontalAlignment, MText, MTextFlag, VerticalAlignment,
@@ -212,17 +212,14 @@ pub(super) fn finish<'a>(a: impl Into<Fields<'a>>, parts: &Parts) {
         text.height = now.height;
         resized = true;
     }
-    if before.map(|b| b.rotation) != Some(now.rotation) {
-        text.rotation = now.rotation;
-        text.dwg_x_direction = None;
+    // Both stand in the same plane, and its lines run there at the angle of the attribute.
+    if before.map(|b| (b.rotation, b.normal)) != Some((now.rotation, now.normal)) {
+        text.normal = now.normal;
+        mtext_direction::turn_to(text, now.rotation);
     }
     if before.map(|b| &b.style) != Some(&now.style) {
         text.style = now.style;
         resized = true;
-    }
-    if before.map(|b| b.normal) != Some(now.normal) {
-        text.normal = now.normal;
-        text.dwg_x_direction = None;
     }
 
     let groups = parts.text.as_deref();
@@ -299,7 +296,7 @@ pub(super) fn push_groups(
 ) {
     let Some(text) = text else { return };
     let point = |p: Vector3| DxfValue::Point([p.x, p.y, p.z]);
-    let (sin, cos) = text.rotation.sin_cos();
+    let [normal, direction, angle] = mtext_direction::groups(text);
     list.extend([
         (71, DxfValue::Int(on as i64)),
         (72, DxfValue::Int(horizontal.to_value() as i64)),
@@ -312,14 +309,11 @@ pub(super) fn push_groups(
         (72, DxfValue::Int(text.drawing_direction as i64)),
         (1, DxfValue::Str(text.value.clone())),
         (7, DxfValue::Str(text.style.clone())),
-        (210, point(text.normal)),
-        (11, DxfValue::Point([cos, sin, 0.0])),
+        normal,
+        direction,
         (42, DxfValue::Real(text.extents_width)),
         (43, DxfValue::Real(text.extents_height)),
-        (
-            50,
-            DxfValue::Real(text.rotation.rem_euclid(std::f64::consts::TAU)),
-        ),
+        angle,
         (73, DxfValue::Int(text.line_spacing_style as i64)),
         (44, DxfValue::Real(text.line_spacing_factor)),
     ]);

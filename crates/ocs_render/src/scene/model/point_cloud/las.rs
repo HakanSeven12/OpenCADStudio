@@ -28,6 +28,8 @@ use crate::entities::units::insunits_to_mm;
 
 use super::{bounds_of, OctreeNode};
 
+pub mod copy;
+
 /// The most points read from one file: about 1.5 GB as they are kept. A larger
 /// file is thinned evenly.
 // ponytail: the whole file is read; reading what a view asks for is the next
@@ -50,6 +52,8 @@ pub struct Cloud {
     pub total: u64,
     pub step: u64,
     pub crs: Option<Crs>,
+    /// Which point of the file each one is, when that was asked for.
+    pub order: Vec<u32>,
 }
 
 /// The coordinate system a file says it is in.
@@ -339,12 +343,21 @@ fn put<T: Copy>(items: &mut [T], order: &[u32]) {
 /// place come together, whatever the order of the file, so that a view on part
 /// of the cloud can give them its budget.
 pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
+    read_with(file, most, false)
+}
+
+/// [`read`], and with `order` which point of the file each one is: none for a
+/// file with more points than 32 bits can number.
+fn read_with(file: &mut (impl Read + Seek), most: usize, order: bool) -> Option<Cloud> {
     let head = head(file)?;
+    if order && head.total > u32::MAX.into() {
+        return None;
+    }
     let (fields, size, total) = (&head.fields, head.size, head.total);
     let step = total.div_ceil(most.max(1) as u64);
 
     let mut block = vec![0u8; (BLOCK / size).max(1) * size];
-    let mut each = |visit: &mut dyn FnMut(&[u8])| {
+    let mut each = |visit: &mut dyn FnMut(u64, &[u8])| {
         let mut next = 0u64;
         while next < total {
             // A block starts at a point to keep, so none is carried to the
@@ -354,10 +367,11 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
             file.seek(SeekFrom::Start(head.start + next * size as u64))
                 .ok()?;
             file.read_exact(read).ok()?;
-            read.chunks_exact(size)
+            (next..)
+                .zip(read.chunks_exact(size))
                 .step_by(usize::try_from(step).ok()?)
-                .filter(|p| p[fields.withheld.0] & fields.withheld.1 == 0)
-                .for_each(&mut *visit);
+                .filter(|(_, p)| p[fields.withheld.0] & fields.withheld.1 == 0)
+                .for_each(|(i, p)| visit(i, p));
             next += here.div_ceil(step) * step;
         }
         Some(())
@@ -378,7 +392,7 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
     let tiles = Tiles::new(&head, total / step);
     let mut next = vec![0usize; tiles.columns * tiles.rows + 1];
     let mut wide = false;
-    each(&mut |p| {
+    each(&mut |_, p| {
         let [x, y, _] = position(p);
         next[tiles.of(x, y)] += 1;
         wide |= rgb(p).is_some_and(|rgb| rgb.iter().any(|v| *v > 255));
@@ -393,7 +407,8 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
     let mut intensity = vec![0u16; kept];
     let mut classes = vec![0u8; kept];
     let mut colors = vec![[0u8; 3]; if fields.rgb.is_some() { kept } else { 0 }];
-    each(&mut |p| {
+    let mut from = vec![0u32; if order { kept } else { 0 }];
+    each(&mut |i, p| {
         let at = position(p);
         let next = &mut next[tiles.of(at[0], at[1])];
         // Past the end only if the file changed between the two.
@@ -403,6 +418,9 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
         *place = at;
         intensity[*next] = u16::from_le_bytes([p[12], p[13]]);
         classes[*next] = p[fields.class.0] & fields.class.1;
+        if order {
+            from[*next] = i as u32;
+        }
         if let Some(rgb) = rgb(p) {
             // Many programs write colours of 8 bits in the fields of 16.
             colors[*next] = rgb.map(|v| if wide { (v >> 8) as u8 } else { v as u8 });
@@ -419,12 +437,15 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
             self::nodes(&positions[range.clone()], tiles.side(), range.start)
         };
         let found: Vec<_> = ranges.par_iter().map(of).collect();
-        for (range, (order, found)) in ranges.iter().zip(found) {
-            put(&mut positions[range.clone()], &order);
-            put(&mut intensity[range.clone()], &order);
-            put(&mut classes[range.clone()], &order);
+        for (range, (places, found)) in ranges.iter().zip(found) {
+            put(&mut positions[range.clone()], &places);
+            put(&mut intensity[range.clone()], &places);
+            put(&mut classes[range.clone()], &places);
             if fields.rgb.is_some() {
-                put(&mut colors[range.clone()], &order);
+                put(&mut colors[range.clone()], &places);
+            }
+            if order {
+                put(&mut from[range.clone()], &places);
             }
             nodes.extend(found);
         }
@@ -448,6 +469,7 @@ pub fn read(file: &mut (impl Read + Seek), most: usize) -> Option<Cloud> {
         total,
         step,
         crs: coordinate_system(file, &head.records),
+        order: from,
     })
 }
 

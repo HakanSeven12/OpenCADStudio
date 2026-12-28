@@ -20,4 +20,5 @@ When [`FILEDIA`](FILEDIA-System-Variable) is 0, `IMPORT` asks `Enter import file
 
 ## Notes
 - The window lists more formats than can be read. Choosing one without an importer shows a message.
+- STEP and IGES files do not say which axis points up. OCS has Z up; many programs write Y up, and such a model comes in lying down. For these formats the window asks for the **Vertical axis in the file**: with **Y up** the model is turned a quarter turn about X, so that it stands. On the command line, put `/YUP` before the file name, for example `IMPORT /YUP pole.stp`; without it the file keeps its axes.
 - A file that does not exist, or a `.dgn` file that cannot be read, is reported on the command line.

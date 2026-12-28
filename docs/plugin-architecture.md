@@ -412,6 +412,100 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+A record the program does not read itself changes the document, not the
+drawing: writing or removing one, or undoing that, redraws nothing, and plugins
+are told which entity changed (`modified`, and the pair in `records`). A record
+the program does read (`ACAD`, a class stamp, …) redraws as an edit does.
+
+### Coordinates of your own on an object
+
+A record can hold points in world coordinates, such as the place of a label. When
+the user moves the object, the record goes along unchanged, and by the time the
+plugin hears of it the object already stands at its new place. Ask how it got there
+(API v104, #5967):
+
+- After a `DocumentChangedDelta`, call `drawing.edits@1` with `{"after": version}`,
+  the version of the change you dealt with before. Each edit has a `matrix` and the
+  `handles` it moved, or `copies`: pairs of an object and the copy made of it.
+- Apply the edits in order to the points you keep on those objects. For a copy, use
+  the points of the source.
+- After `"operation": "history"` (an undo or redo) forget the edits before it: the
+  records came back with their objects.
+- With `"complete": false` some edits are no longer kept; work the points out again.
+- Write the records in a group opened with `begin_undo_group_joining`, so one undo
+  takes back the move and the records.
+
+Grip edits, STRETCH and edits of a part of an object have no matrix for the whole
+object and are not in the list. The next version comes with the answer.
+
+### Saying that the graphics are there
+
+A program that drives the host waits before it plots (`plugin_wait`). When your
+graphics for a document change are published, call `drawing.drawn@1` with
+`{"version": version}` of that change (API v104). Do so for every change, also when
+there was nothing to draw.
+
+### A save waits until your records are right (API v107)
+
+Data you move after the user's edit (the point of a label in a record) can miss a
+save that comes right behind it: the file then has the new geometry and the old
+record. Send `{"version": version, "before_save": true}` once for a drawing, on
+`DocumentOpened` for example, and every save of it waits until you have called
+`drawing.drawn@1` for its last change. Your own writes are a change too, so call it
+for those as well.
+
+The host goes on answering your requests meanwhile. It waits for five seconds at
+most, and no longer when your process ends; then it saves the drawing as it is and
+names your plugin in the command line. `"before_save": false` ends the waiting. An
+automatic save does not wait. An older host answers `InvalidRequest`.
+
+### Title blocks for new sheets (API v108)
+
+A plugin can offer title blocks where the user makes plan sheets. Add
+`"sheet_setup": true` to your declarations and answer two calls.
+
+`sheet_setups` says what you have for a paper. The request gives its width and
+height in millimetres, as the sheet lies:
+
+```json
+{"paper": {"width": 420.0, "height": 297.0}}
+```
+
+Answer with one entry for each title block that fits. The margins, in
+millimetres, keep the views clear of it:
+
+```json
+[{"id": "office-a3", "label": "Office A3",
+  "margins": {"left": 25.0, "right": 15.0, "top": 15.0, "bottom": 60.0}}]
+```
+
+The `id` is yours: up to 255 bytes, without control characters, and different
+for each entry. The user sees the label with the name of your plugin after it. An
+entry is left out when a margin is negative or missing, or when the margins leave
+no room for a view.
+
+The window does not wait for you. It shows the choices of a plugin that answers
+within two seconds, and asks again when the paper changes. Until you answer you can
+read the drawing and send messages; every other request is refused, for the user
+has not decided anything yet.
+
+`on_sheets_made` comes when the sheets are there, with the `id` the user chose:
+
+```json
+{"id": "office-a3", "set": "SITE",
+ "sheets": [{"number": 3, "layout": "SITE-3", "viewport": "2F1"}],
+ "kept": [{"number": 1, "layout": "SITE-1", "viewport": "2A0"}]}
+```
+
+`sheets` are new. `kept` were in the set before the user changed it, and their
+viewports have moved to the margins of this `id`: move or replace the title block
+you put there. `viewport` is a handle in hexadecimal.
+
+The host holds one undo step open around this call, so the sheets and what you draw
+undo together. An undo group of yours joins that step, and undo is refused: do not
+use `U` to take back failed work, but remove what you added and return an error. The
+sheets then stay, and the command line shows your text.
+
 ### Ground: what the drawing lies on
 
 A terrain, an aerial photo or a point cloud lies above most of a flat drawing,
@@ -1091,6 +1185,8 @@ the host answers each request under the caps the entry declares.
 | `drawing.read@1` | Read | The drawing's objects in the contract's own types, in pages, under a read grant (API v90) | `plugin_command` |
 | `drawing.layers@1` | Read | The layers, in pages, under a read grant (API v90) | `plugin_command` |
 | `drawing.records@1` | Read | The drawing's XRecords in the contract's own types, in pages, under a read grant (API v91) | `plugin_command` |
+| `drawing.edits@1` | Read | How whole objects were moved, turned, scaled, mirrored or copied since a document change (API v104) | `plugin_command` |
+| `drawing.drawn@1` | Stage | The plugin is done with a document change (API v104) | `plugin_command` |
 | `drawing.write@1` | Mutate | Make, change and erase objects, layers and records in the contract's own types; all-or-nothing (API v90, records v91) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,
@@ -1300,9 +1396,28 @@ The plugin works them out from the drawing and publishes them with
   `anchor`: `baseline`, `bottom`, `middle` or `top`, then `_left`, `_center` or
   `_right`). A part may name a `color` index; everything else, the layer's
   visibility, lock and freeze included, comes from the object.
+- **Lineweights (API v107):** a `line`, `polyline`, `circle` or `arc` may name a
+  `lineweight` as `drawing.write@1` takes it: millimetres of the list a drawing
+  file stores (`0.15`, `0.6`), `"bylayer"`, `"byblock"` or `"default"`. It shows
+  with `LWDISPLAY` on and plots as that of a line of the drawing; without it the
+  part has the object's. An older host answers `InvalidPart`.
+- **Masks (API v106):** `wipeout` (`points`: a polygon of up to 1,000 points at
+  one height that does not cross itself; no `color`) hides what is drawn before
+  the object, in the background's colour and without a frame, on screen and on a
+  plot. The object's own lines, the other parts and what is drawn after the
+  object stay in view. A mask alone is not picked, snapped to or counted in ZOOM
+  Extents. An older host answers `InvalidPart`.
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
+- **Parts for one scale (API v107):** `"scales": [{"scale": 50, "parts": [...]}]`
+  gives views of that annotation scale a list of their own, for graphics whose
+  shape changes with it, such as the strokes of a strip with fixed ends.
+  `scale` is how many drawing units a paper unit is: 50 for 1:50. All other
+  views show `parts`. At most 32 scales, none twice; every list counts for the
+  caps. With a `paper_anchor` these parts are offsets in paper units too.
+  Publish them once: a view takes its list by itself, on screen, for a pick and
+  on a plot.
 - With `append`, the default mode, the object is drawn too. Its parts are
   drawn, plotted, highlighted, picked, window-selected and snapped to with it,
   and count in ZOOM Extents.

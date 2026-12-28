@@ -3,6 +3,7 @@
 //! SETVAR reads and writes them through this table; each row names the
 //! variables and the function that answers for them.
 
+use ocs_model::entities::header_vars::parse_bool;
 use super::*;
 use crate::entities::prompt_values;
 use crate::ui::messages::StatusBarMsg;
@@ -41,6 +42,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_planlock,
     },
     AppVar {
+        names: &["SELECTIONMODES"],
+        run: setvar_selectionmodes,
+    },
+    AppVar {
         names: &["LINETYPE3DPLINE"],
         run: setvar_linetype_3d_pline,
     },
@@ -51,6 +56,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
     AppVar {
         names: &["REBUILD2DCV", "REBUILD2DDEGREE", "REBUILD2DOPTION"],
         run: setvar_rebuild_2d,
+    },
+    AppVar {
+        names: &["GEOMAPMODE"],
+        run: setvar_geomapmode,
     },
     AppVar {
         names: &["MBUTTONPAN"],
@@ -351,15 +360,6 @@ pub(crate) fn find(name: &str) -> Option<&'static AppVar> {
     APP_VARS.iter().find(|var| var.names.contains(&name))
 }
 
-/// A boolean given as 0/1 or ON/OFF.
-fn parse_bool(s: &str) -> Option<bool> {
-    match s.to_uppercase().as_str() {
-        "1" | "ON" | "TRUE" => Some(true),
-        "0" | "OFF" | "FALSE" => Some(false),
-        _ => None,
-    }
-}
-
 /// DYNMODE.
 fn setvar_dynmode(
     app: &mut OpenCADStudio,
@@ -517,19 +517,16 @@ fn setvar_linetype_3d_pline(
     _name: &String,
     value: &Option<String>,
 ) -> Outcome {
-    match &value {
-        Some(v) => match parse_bool(v) {
-            Some(on) => {
-                app.set_linetype_3d_pline(on);
-                Ok((format!("LINETYPE3DPLINE = {}", on as i32), true))
-            }
-            None => Err("SETVAR: 0 or 1 required.".into()),
-        },
-        None => Ok((
-            format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline as i32),
-            false,
-        )),
-    }
+    let Some(value) = value else {
+        return Ok((format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline), false));
+    };
+    let mode = match parse_bool(value) {
+        Some(on) => u8::from(on),
+        None if value.trim() == "2" => 2,
+        None => return Err("SETVAR: 0, 1 or 2 required.".into()),
+    };
+    app.set_linetype_3d_pline(mode);
+    Ok((format!("LINETYPE3DPLINE = {mode}"), true))
 }
 
 /// The widths a lineweight can have, in hundredths of a millimetre.
@@ -579,13 +576,13 @@ impl OpenCADStudio {
         self.save_config();
     }
 
-    /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
-    /// or stay continuous. Every drawing is drawn again.
-    pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {
-        if self.prefs.linetype_3d_pline == on {
+    /// LINETYPE3DPLINE, a profile setting: 3D polylines stay continuous
+    /// (0), draw their linetype (1), or draw it through the vertices (2). Every drawing is drawn again.
+    pub(crate) fn set_linetype_3d_pline(&mut self, mode: u8) {
+        if self.prefs.linetype_3d_pline == mode {
             return;
         }
-        self.prefs.linetype_3d_pline = on;
+        self.prefs.linetype_3d_pline = mode;
         self.sync_display_options();
         for tab in &mut self.tabs {
             tab.scene.bump_geometry();
@@ -600,14 +597,15 @@ fn start_linetype_3d_pline(
     command_text: &str,
     _i: usize,
 ) -> Option<Task<Message>> {
-    let on = !command_text
+    let off = command_text
         .trim()
         .trim_start_matches(['_', '.'])
         .to_ascii_uppercase()
         .starts_with("LINETYPE3DPLINEOFF");
-    app.set_linetype_3d_pline(on);
-    app.command_line
-        .push_output(&format!("LINETYPE3DPLINE = {}", on as i32));
+    // ON keeps a pattern that already runs through the vertices.
+    let mode = if off { 0 } else { app.prefs.linetype_3d_pline.max(1) };
+    app.set_linetype_3d_pline(mode);
+    app.command_line.push_output(&format!("LINETYPE3DPLINE = {mode}"));
     Some(app.finish_dispatch(command_text))
 }
 
@@ -615,6 +613,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["LINETYPE3DPLINEON", "LINETYPE3DPLINEOFF"],
     start_linetype_3d_pline
 ));
+
+fn setvar_geomapmode(app: &mut OpenCADStudio, i: usize, _name: &String, value: &Option<String>) -> Outcome {
+    match value {
+        Some(_) => Err("SETVAR: GEOMAPMODE is read-only here — use the GEOMAP command.".into()),
+        None => Ok((format!("GEOMAPMODE = {}", app.tabs[i].scene.geo_map_mode().number()), false)),
+    }
+}
 
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,
@@ -1851,6 +1856,25 @@ fn setvar_gripsize(
             format!("GRIPSIZE = {}", app.theme.model_space.grip_size),
             false,
         )),
+    }
+}
+
+/// SELECTIONMODES: the parts of objects a Ctrl+click picks.
+fn setvar_selectionmodes(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let Some(value) = value else {
+        return Ok((format!("SELECTIONMODES = {}", app.prefs.sub_modes().0), false));
+    };
+    match value.trim().parse::<u8>() {
+        Ok(modes @ 0..=crate::scene::SubModes::ALL) => {
+            app.prefs.selection_modes = modes;
+            Ok((format!("SELECTIONMODES = {modes}"), true))
+        }
+        _ => Err("SETVAR: SELECTIONMODES requires an integer from 0 to 15.".into()),
     }
 }
 
@@ -4620,7 +4644,12 @@ fn setvar_of_command(
     };
     let tasks: Vec<_> = steps
         .iter()
-        .filter_map(|step| app.try_dispatch_command(&format!("{name} {step}"), false))
+        .filter_map(|step| {
+            app.try_dispatch_command(
+                &format!("{name} {step}"),
+                crate::app::commands::CommandSource::Program,
+            )
+        })
         .collect();
     Some(Task::batch(tasks))
 }

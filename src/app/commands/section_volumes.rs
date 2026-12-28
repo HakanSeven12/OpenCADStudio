@@ -114,6 +114,15 @@ impl OpenCADStudio {
                 (stations(&line, &spec)?, request.left.or(Some(left)), request.right.or(Some(right)))
             }
         };
+        // A section on a part of the alignment that is not drawn cannot be
+        // cut, and the volume across that part is not known: the stations
+        // must keep to one side of it.
+        let spans = line.undrawn_spans();
+        let across = |a: f64, b: f64| spans.iter().any(|(from, to)| *from < b - 1e-9 && *to > a + 1e-9);
+        if found.iter().any(|s| line.undrawn_at(s.chainage)) || found.windows(2).any(|w| across(w[0].chainage, w[1].chainage)) {
+            let unit = units(doc.header.insertion_units).1;
+            return Err(line.notes(&|s| format!("{s:.3}{unit}")).join(" "));
+        }
         let (Some(left), Some(right)) = (left, right) else {
             return Err(crate::t!("Type the section widths left and right.").into_owned());
         };
@@ -222,7 +231,7 @@ impl OpenCADStudio {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let total = prepared.work.stations.len();
         let done = Arc::new(AtomicUsize::new(0));
-        let job = Job { id, tab: self.tabs[i].id, epoch: self.tabs[i].scene.epochs.geometry_epoch, key: State::key(request), stop: Arc::default(), percent: Arc::default(), result: Arc::default(), finished: None };
+        let job = Job { id, tab: self.tabs[i].id, epoch: self.tabs[i].scene.epochs.document_epoch(), key: State::key(request), stop: Arc::default(), percent: Arc::default(), result: Arc::default(), finished: None };
         let (stop, result, percent, counted) = (job.stop.clone(), job.result.clone(), job.percent.clone(), done.clone());
         self.dialogs.section_volumes_job = Some(job);
         if let Some(state) = &mut self.dialogs.section_volumes_dialog {
@@ -296,7 +305,7 @@ impl OpenCADStudio {
         };
         // Worked out on the drawing and the panel as they were: not written
         // over a change since.
-        if job.tab != self.tabs[i].id || job.epoch != self.tabs[i].scene.epochs.geometry_epoch || job.key != State::key(&request) {
+        if job.tab != self.tabs[i].id || job.epoch != self.tabs[i].scene.epochs.document_epoch() || job.key != State::key(&request) {
             return Err(crate::t!("the drawing or the panel changed since it was worked out; work it out again.").into_owned());
         }
         self.section_volumes_finish(i, &request, &prepared, &results, true)?;

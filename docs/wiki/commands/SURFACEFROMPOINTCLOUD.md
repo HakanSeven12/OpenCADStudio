@@ -15,6 +15,7 @@ related: CREATESURFACE, POINTCLOUDATTACH, CREATESURFACEGRIDFROMDEM, POINTCLOUDCL
 3. Press **OK**.
 
 ## Notes
+- A cloud attached as not georeferenced ([`POINTCLOUDATTACH`](POINTCLOUDATTACH-Command)) is named in a warning: its levels and positions are not those of the survey.
 - The surface is built from every point the selections keep after thinning; the total is shown under the list.
 - A selection starts at the finest point spacing of its cloud, so all its points are kept.
 - `CREATESURFACEFROMPOINTCLOUD` runs the same command.

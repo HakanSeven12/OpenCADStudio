@@ -435,6 +435,39 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     if poly.len() < 3 {
         return;
     }
+    // A large clipped reference may stand for millions of wires, most of
+    // which disappear at the boundary. Expand and clip one batch at a time
+    // instead of keeping every translated copy alive until the final retain.
+    #[cfg(not(target_arch = "wasm32"))]
+    if wires.len() >= 8192 && !crate::scene::Scene::low_memory_viewing() {
+        use crate::par::prelude::*;
+
+        const BATCH: usize = 512;
+        if wires.iter().any(|wire| wire.stub().is_some()) {
+            // Ordered chunks preserve draw order, including all the children
+            // of a nested copy at its original position. No estimated box can
+            // discard a curved stroke, a glyph or a snap at the boundary.
+            *wires = std::mem::take(wires)
+                .into_par_iter()
+                .chunks(BATCH)
+                .flat_map_iter(|mut batch| {
+                    clip_serial(&mut batch, poly);
+                    batch
+                })
+                .collect();
+        } else {
+            // Without copies, clip in place and compact the input once.
+            wires
+                .par_chunks_mut(BATCH)
+                .for_each(|batch| clip_materialized(batch, poly));
+            wires.retain(has_clipped_geometry);
+        }
+        return;
+    }
+    clip_serial(wires, poly);
+}
+
+fn clip_serial(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     // A repeated block copy arrives as a stub over the shared prototype with no
     // points of its own; it has to become real geometry before it can be cut,
     // or the clipped copy shows nothing at all.
@@ -443,6 +476,15 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     {
         *wires = expanded;
     }
+    clip_materialized(wires, poly);
+    wires.retain(has_clipped_geometry);
+}
+
+fn has_clipped_geometry(wire: &WireModel) -> bool {
+    !wire.points.is_empty() || !wire.fill_tris.is_empty() || !wire.text_verts.is_empty()
+}
+
+fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
     // Clip in a frame relative to the boundary's first vertex: the wire points
     // arrive as absolute coordinates (double-single high+low), which at UTM
     // scale are ~5.7e6 and lose ~0.5 m in f32. Subtracting the f64 reference
@@ -639,7 +681,6 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
         }
         w.aabb = bb;
     }
-    wires.retain(|w| !w.points.is_empty() || !w.fill_tris.is_empty() || !w.text_verts.is_empty());
 }
 
 /// Whether everything `wire` draws lies inside the closed ring `poly`, clear of
@@ -945,7 +986,7 @@ fn line_cross_2d(p0: [f32; 2], p1: [f32; 2], a: [f32; 2], b: [f32; 2]) -> [f32; 
 }
 
 /// Ray-cast point-in-polygon test for a closed ring.
-fn point_in_poly(x: f32, y: f32, poly: &[[f32; 2]]) -> bool {
+pub(in crate::scene) fn point_in_poly(x: f32, y: f32, poly: &[[f32; 2]]) -> bool {
     let mut inside = false;
     let n = poly.len();
     let mut j = n - 1;
@@ -1074,7 +1115,7 @@ fn clip_segment(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<([f32; 3],
         .collect()
 }
 
-fn clip_segment_params(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<(f32, f32)> {
+pub(in crate::scene) fn clip_segment_params(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<(f32, f32)> {
     let mut ts: Vec<f32> = vec![0.0, 1.0];
     let n = poly.len();
     let mut j = n - 1;
@@ -1478,6 +1519,73 @@ mod tests {
             radius: radius as f32,
         }]);
         wire
+    }
+
+    #[test]
+    fn large_clips_match_serial_order_points_and_snaps_across_batches() {
+        use crate::scene::model::instance_model::{prototype_aabb, stub_wire};
+        use std::sync::Arc;
+
+        let x = 6_000_000.125;
+        let poly = [[x, 0.], [x + 10., 0.], [x + 10., 10.], [x, 10.]];
+        let mut line = WireModel::solid_f64(
+            "1".into(),
+            vec![[-2., 4., 0.], [12., 4., 0.]],
+            [1.; 4],
+            false,
+        );
+        line.key_vertices = vec![[-2., 4., 0.], [3., 4., 0.]];
+        let prototype = Arc::new(vec![line, circle_wire([5., 5.], 2.)]);
+        let nested = Arc::new(vec![stub_wire(
+            Arc::clone(&prototype),
+            prototype_aabb(&prototype),
+            [0.; 3],
+            0.1,
+        )]);
+        let outside = WireModel::solid("0".into(), vec![[0.; 3], [1.; 3]], [1.; 4], false);
+        for copies in [false, true] {
+            let mut input = vec![outside.clone(); 8195];
+            for i in [0, 511, 512, 1024, 8194] {
+                let mut wire = if copies {
+                    stub_wire(
+                        Arc::clone(&nested),
+                        prototype_aabb(&nested),
+                        [x, 0., 0.],
+                        0.2,
+                    )
+                } else {
+                    WireModel::solid_f64(
+                        i.to_string(),
+                        vec![[x - 1., 4., 0.], [x + 11., 4., 0.]],
+                        [1.; 4],
+                        false,
+                    )
+                };
+                wire.name = i.to_string().into();
+                wire.selected = i == 512;
+                input[i] = wire;
+            }
+            let mut expected = input.clone();
+            clip_serial(&mut expected, &poly);
+            clip_wires(&mut input, &poly);
+            assert_eq!(input.len(), if copies { 10 } else { 5 });
+            assert_eq!(input.len(), expected.len());
+            for (actual, reference) in input.iter().zip(&expected) {
+                assert!(actual.stub().is_none());
+                assert_eq!(actual.name, reference.name);
+                assert_eq!(actual.selected, reference.selected);
+                assert_eq!(actual.key_vertices, reference.key_vertices);
+                assert_eq!(actual.aabb, reference.aabb);
+                assert_eq!(actual.points.len(), reference.points.len());
+                for (i, point) in actual.points.iter().enumerate() {
+                    assert_eq!(
+                        point.map(f32::to_bits),
+                        reference.points[i].map(f32::to_bits)
+                    );
+                    assert_eq!(actual.points_low.get(i), reference.points_low.get(i));
+                }
+            }
+        }
     }
 
     #[test]

@@ -1785,6 +1785,11 @@ pub fn build_entity(
             );
             ml.context.text_location = text_location;
             ml.context.content_base_point = base;
+            ml.context.word_break = false;
+            crate::entities::multileader::end_leaders_at_connection(&mut ml);
+            if let Some(doc) = document {
+                crate::entities::multileader_text::settle(&mut ml, doc);
+            }
             EntityType::MultiLeader(Box::new(ml))
         }
         other => {

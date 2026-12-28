@@ -4,7 +4,7 @@
 
 use super::{Message, OpenCADStudio};
 use crate::ui::list_keys::ListKeys;
-use crate::ui::window::design_center::{DesignCenterMsg, Source, State, KINDS};
+use crate::ui::window::design_center::{DesignCenterMsg, Move, Source, State, KINDS};
 use document::TableEntry;
 use iced::Task;
 
@@ -101,6 +101,39 @@ fn probe(doc: &document::Document, kind: &str, name: &str) -> Option<document::E
     Some(entity)
 }
 
+/// Give the drawing read from `path` another place among those read from disk,
+/// which stand below the open drawings. The drawing shown stays shown.
+fn design_center_move(state: &mut State, path: &std::path::Path, to: Move) {
+    let is_file = |(_, s): &(String, Source)| matches!(s, Source::File(..));
+    let is_it = |(_, s): &(String, Source)| matches!(s, Source::File(own, _) if own == path);
+    let Some(first) = state.sources.iter().position(is_file) else {
+        return;
+    };
+    let Some(from) = state.sources.iter().position(is_it) else {
+        return;
+    };
+    let last = state.sources.len() - 1;
+    let to = match to {
+        Move::Top => first,
+        Move::Up => (from - 1).max(first),
+        Move::Down => (from + 1).min(last),
+        Move::Bottom => last,
+    };
+    let moved = state.sources.remove(from);
+    state.sources.insert(to, moved);
+    let shown = state.source;
+    state.source = if shown == from {
+        to
+    } else if from < shown && shown <= to {
+        shown - 1
+    } else if to <= shown && shown < from {
+        shown + 1
+    } else {
+        shown
+    };
+    state.release_keys();
+}
+
 impl OpenCADStudio {
     pub(in crate::app) fn open_design_center(&mut self) {
         let mut sources: Vec<(String, Source)> = self
@@ -126,7 +159,7 @@ impl OpenCADStudio {
                 previous
                     .sources
                     .into_iter()
-                    .filter(|(_, s)| matches!(s, Source::File(_))),
+                    .filter(|(_, s)| matches!(s, Source::File(..))),
             );
         }
         let mut state = State {
@@ -165,7 +198,7 @@ impl OpenCADStudio {
             .iter()
             .filter_map(|(name, s)| match s {
                 Source::Tab(id) => Some((name.as_str(), *id)),
-                Source::File(_) => None,
+                Source::File(..) => None,
             })
             .collect();
         let same = listed.len() == tabs.len()
@@ -186,7 +219,7 @@ impl OpenCADStudio {
         let shown_file = state.source.checked_sub(listed);
         let files: Vec<(String, Source)> = std::mem::take(&mut state.sources)
             .into_iter()
-            .filter(|(_, s)| matches!(s, Source::File(_)))
+            .filter(|(_, s)| matches!(s, Source::File(..)))
             .collect();
         let active = self.tabs[self.active_tab].id;
         let tab_count = tabs.len();
@@ -222,7 +255,7 @@ impl OpenCADStudio {
                 .iter()
                 .find(|t| t.id == *id)
                 .map(|t| &t.scene.session.document),
-            Source::File(doc) => Some(doc),
+            Source::File(_, doc) => Some(doc),
         }
     }
 
@@ -303,8 +336,22 @@ impl OpenCADStudio {
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_else(|| path.display().to_string());
-                            state.sources.push((label, Source::File(doc)));
-                            state.source = state.sources.len() - 1;
+                            // A file read again takes the place of what it held before.
+                            let listed = state
+                                .sources
+                                .iter()
+                                .position(|(_, s)| matches!(s, Source::File(p, _) if *p == path));
+                            let entry = (label, Source::File(path, doc));
+                            state.source = match listed {
+                                Some(index) => {
+                                    state.sources[index] = entry;
+                                    index
+                                }
+                                None => {
+                                    state.sources.push(entry);
+                                    state.sources.len() - 1
+                                }
+                            };
                             state.picked.clear();
                             state.items = self.design_center_items(&state);
                         }
@@ -312,10 +359,39 @@ impl OpenCADStudio {
                     }
                 }
             }
+            DesignCenterMsg::Remove(path) => self.design_center_remove(&mut state, Some(&path)),
+            DesignCenterMsg::RemoveAll => self.design_center_remove(&mut state, None),
+            DesignCenterMsg::Move(path, to) => design_center_move(&mut state, &path, to),
             DesignCenterMsg::Add => task = self.design_center_add(&state),
         }
         self.dialogs.design_center = Some(state);
         task
+    }
+
+    /// Take the drawing read from `path` off the list, or every one read from
+    /// disk. When the drawing shown goes, the active one is shown.
+    fn design_center_remove(&self, state: &mut State, path: Option<&std::path::Path>) {
+        let goes = |source: &Source| match source {
+            Source::Tab(_) => false,
+            Source::File(own, _) => path.is_none_or(|path| path == own),
+        };
+        let shown = state.source;
+        let shown_goes = state.sources.get(shown).is_some_and(|(_, s)| goes(s));
+        let before = state.sources.iter().take(shown).filter(|(_, s)| goes(s)).count();
+        state.sources.retain(|(_, s)| !goes(s));
+        state.release_keys();
+        if !shown_goes {
+            state.source = shown - before;
+            return;
+        }
+        let active = self.tabs[self.active_tab].id;
+        state.source = state
+            .sources
+            .iter()
+            .position(|(_, s)| matches!(s, Source::Tab(id) if *id == active))
+            .unwrap_or(0);
+        state.picked.clear();
+        state.items = self.design_center_items(state);
     }
 
     /// Add the picked items to the active drawing; names it already has

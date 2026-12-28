@@ -476,6 +476,24 @@ Plots the active document without any dialog. The `path` extension selects PDF o
 
 Explicitly supplied fields override a layout's stored page setup; unspecified fields keep it. When `plot_style` is supplied, styling defaults to enabled; an explicit `apply_plot_styles:false` disables that table as well. The result reports `{"path":…, "pages":<n>, "page_sizes":[[w,h],…]}` in millimetres.
 
+### `plugin_wait` — wait until plugins have drawn
+
+A plugin may draw from a thread of its own, some time after a drawing is opened or changed. Send this before `plot` to have its graphics in the file:
+
+```json
+{"op":"plugin_wait","quiet_ms":250,"timeout_ms":5000}
+```
+
+It serves the plugins until none has asked anything for `quiet_ms` (default 250, at most 5000), or until `timeout_ms` (default 5000, at most 60000) is over. The answer is `{"ok":true,"settled":true,"waited_ms":…}`; `settled` is `false` when a plugin was still asking at the end. A plugin that works longer than `quiet_ms` without asking anything counts as done, so give slow plugins a longer `quiet_ms`.
+
+A plugin can also say itself when it is done (`drawing.drawn@1`, plugin API v104). Name the plugins to wait for exactly that, however busy the computer is:
+
+```json
+{"op":"plugin_wait","plugins":["opencad.example"],"timeout_ms":20000}
+```
+
+It ends when each of them has dealt with the last change of the drawing they were told of; `quiet_ms` does not count then. The answer also has `version`, that change, and `waiting`, the plugins that have not said it when the time is over (`settled` is `false`). A plugin made for an older API never says it.
+
 ### `embed_image` — attach a picture
 
 Places the picture at `at:[x,y]` with `width` in drawing units (default ≈ pixels/100). The default embeds the raster into the drawing as a self-contained OLE2FRAME (`"kind":"Ole2Frame"`). `"linked":true` stores a `RasterImage` + `ImageDefinition` referencing the file path instead (`"kind":"RasterImage"`) — the image file must then travel with the drawing.
@@ -895,6 +913,20 @@ single undo group. Use generic REST `POST /api/v1/entities_set` or MCP
 step; `result.erased` counts the objects that are gone, and
 `result.skipped` lists the ones that stay with a `reason` (`locked`,
 `not_editable`, `sheet_viewport`). A repeated handle counts once.
+
+### `clip` — cut to a boundary
+
+`{"op":"clip","boundary":{"rectangle":[0,0,100,100]},"keep":"inside"}` cuts in
+plan, as the `CLIPBOUNDARY` command does. `boundary` is one of `rectangle`
+`[x1,y1,x2,y2]`, `polygon` `[[x,y],…]` or `handle` (a closed object); `keep` is
+`inside` (default), `outside` or `both`; `handles` defaults to the selection,
+or to the whole current space without one. `strict` changes nothing when any
+object fails; `keep_type` (default true) keeps a cut polyface mesh a
+polyface mesh; `include_invisible` (default false) clips invisible objects too.
+
+`result.applied` says whether the drawing changed; `result.cut` lists each cut
+object with its `pieces`, and `erased`, `unchanged` and `failed` (with a
+`reason`; also in `unchanged`) the others. The whole clip is one undo step.
 
 ### `entities_transform` — move, rotate, scale, mirror
 

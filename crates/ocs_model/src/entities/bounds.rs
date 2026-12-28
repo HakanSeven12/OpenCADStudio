@@ -638,7 +638,8 @@ fn drawn_text_bounds(
     // Runs in the drawing's XY plane are drawn at the insertion's height.
     let z = drawn.snap_pts.first().map_or(0.0, |(at, _)| at.z);
     for run in runs {
-        for &[x, y] in run.strokes.iter().flatten().chain(&run.fill_tris) {
+        let (strokes, fill_tris) = run.outlines();
+        for &[x, y] in strokes.iter().flatten().chain(&fill_tris) {
             let (x, y) = (x as f64, y as f64);
             let [x, y, z] = match &run.plane {
                 Some(plane) => [0, 1, 2]
@@ -809,7 +810,7 @@ fn drawn_object_bounds(
     } else {
         let cache = e.common().graphic_data.as_deref();
         let drawn = match (civil, cache) {
-            (_, Some(cache)) if civil.is_none() || civil_drawn_cache(cache) => {
+            (_, Some(cache)) if civil.is_none_or(|data| civil_drawn_cache(cache) && !crate::entities::civil::drawn_over_picture(data)) => {
                 crate::entities::proxy_graphics::decode(cache)
             }
             (Some(data), _) => {

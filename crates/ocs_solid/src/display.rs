@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use solidcore_record::brep as r;
 use solidcore_tess as tess;
+use crate::geometry::cross;
 
 /// What a display mesh is asked for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,14 +50,6 @@ fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 
 fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 fn unit(a: [f64; 3]) -> Option<[f64; 3]> {

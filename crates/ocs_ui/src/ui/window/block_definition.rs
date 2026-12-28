@@ -153,10 +153,7 @@ impl BlockDefinitionState {
     }
 
     pub fn parse_base_point(&self) -> glam::DVec3 {
-        let x = crate::entities::common::parse_typed_length(&self.base_point_x).unwrap_or(0.0);
-        let y = crate::entities::common::parse_typed_length(&self.base_point_y).unwrap_or(0.0);
-        let z = crate::entities::common::parse_typed_length(&self.base_point_z).unwrap_or(0.0);
-        glam::DVec3::new(x, y, z)
+        typed_point(&self.base_point_x, &self.base_point_y, &self.base_point_z)
     }
 
     /// Show a base point in the fields — a definition's existing base when
@@ -180,6 +177,12 @@ impl BlockDefinitionState {
     pub fn invalid_name_char(&self) -> Option<char> {
         invalid_block_name_char(&self.name)
     }
+}
+
+/// The point three coordinate fields name; one that cannot be read counts as 0.
+pub fn typed_point(x: &str, y: &str, z: &str) -> glam::DVec3 {
+    let read = |text| crate::entities::common::parse_typed_length(text).unwrap_or(0.0);
+    glam::DVec3::new(read(x), read(y), read(z))
 }
 
 pub fn group<'a>(

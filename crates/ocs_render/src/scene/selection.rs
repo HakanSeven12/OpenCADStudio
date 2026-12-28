@@ -247,6 +247,7 @@ impl Scene {
             .map(|layers| layers.iter().copied().collect());
         let annotation_scale = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
+        let concealed = self.hidden_clouds();
         let handles = self
             .session.document
             .block_records
@@ -258,7 +259,7 @@ impl Scene {
             .without_sheet_viewports(&handles)
             .into_iter()
             .filter(|handle| self.passes_selection_filter(*handle))
-            .filter(|handle| !self.session.is_reference_only(*handle))
+            .filter(|handle| !self.session.is_reference_only(*handle) && !concealed.contains(handle))
             .filter(|handle| {
                 self.session.document.get_entity(*handle).is_some_and(|entity| {
                     self.resident_entity_visible(
@@ -613,7 +614,9 @@ impl Scene {
         let prev: rustc_hash::FxHashSet<Handle> = self.session.selection_set.selected.iter().copied().collect();
         // Handles only: a block copy drawn as a stub names its reference, so
         // the stubs need not be expanded into a copy of every wire.
-        let all: Vec<Handle> = self.whole_hit_test_wires().handles().collect();
+        let concealed = self.hidden_clouds();
+        let all: Vec<Handle> =
+            self.whole_hit_test_wires().handles().filter(|handle| !concealed.contains(handle)).collect();
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
         for h in all {
@@ -1523,6 +1526,10 @@ impl Scene {
             handle_set.insert(h);
             erased.push((h, ChangeKind::Removed));
         }
+        crate::entities::layout_sheet::sync_layout_viewports(
+            &mut self.session.document,
+            erased.iter().map(|(handle, _)| *handle),
+        );
         // Erased dimensions take their DIMASSOC along.
         self.detach_erased_dimension_associations(&handle_set);
         // The walls an erased wall or opening joined or cut close again.
@@ -1648,6 +1655,10 @@ impl Scene {
             }
         }
         if !changes.is_empty() {
+            crate::entities::layout_sheet::sync_layout_viewports(
+                &mut self.session.document,
+                restored.iter().copied(),
+            );
             self.note_dependency_changes(&changes);
             self.invalidate_association_hints();
             self.bump_entities(&changes);
@@ -1747,6 +1758,60 @@ mod tests {
         let taker = scene.session.document.get_entity_mut(kept).unwrap();
         taker.common_mut().xdictionary_handle = Some(owned[0][0]);
         assert_eq!(saved(&scene, owned[0]), [true; 2], "another object has it");
+    }
+
+    /// #5965: the handle of an erased object's dictionary can name something
+    /// else, in the next drawing or after an undo gave it back.
+    #[test]
+    fn a_save_keeps_what_took_the_handle_of_an_erased_dictionary() {
+        use document::entities::Line;
+        use document::objects::{Dictionary, ObjectType, XRecord};
+        for (replaced, record_at_it) in [(true, true), (false, true), (false, false)] {
+            let mut scene = crate::scene::Scene::new();
+            let add = |scene: &mut crate::scene::Scene| {
+                scene.add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 1.0, 0.0, 0.0)))
+            };
+            let erased = add(&mut scene);
+            let taken = Handle::new(0x5000);
+            let line = scene.session.document.get_entity_mut(erased).unwrap();
+            line.common_mut().xdictionary_handle = Some(taken);
+            scene.erase_entities(&[erased]);
+            assert!(scene.session.erased_dictionaries.contains(&taken));
+            if replaced {
+                scene.clear();
+                assert!(scene.session.erased_dictionaries.is_empty());
+            }
+            // The handle of an XRECORD in a line's dictionary, or of the
+            // dictionary of a layer.
+            let owner = if record_at_it {
+                let line = add(&mut scene);
+                let root = Handle::new(0x4fff);
+                let mut dictionary = Dictionary::new();
+                dictionary.handle = root;
+                dictionary.owner = line;
+                dictionary.entries.push(("TEST".into(), taken));
+                let document = &mut scene.session.document;
+                document.objects.insert(root, ObjectType::Dictionary(dictionary));
+                document.get_entity_mut(line).unwrap().common_mut().xdictionary_handle = Some(root);
+                root
+            } else {
+                scene.session.document.layers.get("0").unwrap().handle
+            };
+            let object = if record_at_it {
+                let mut record = XRecord::new();
+                record.handle = taken;
+                record.owner = owner;
+                ObjectType::XRecord(record)
+            } else {
+                let mut dictionary = Dictionary::new();
+                dictionary.handle = taken;
+                dictionary.owner = owner;
+                ObjectType::Dictionary(dictionary)
+            };
+            scene.session.document.objects.insert(taken, object);
+            let saved = scene.document_for_save_with(|_| ());
+            assert!(saved.objects.contains_key(&taken), "{replaced} {record_at_it}");
+        }
     }
 
     #[test]

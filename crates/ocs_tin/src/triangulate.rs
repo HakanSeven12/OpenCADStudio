@@ -136,7 +136,7 @@ pub fn triangulate_with_corners(corners: [Vector3; 4], points: &[Vector3]) -> Tr
 }
 
 /// Twice the signed area of `a, b, c` in plan (positive counter-clockwise).
-fn orient(a: Vector3, b: Vector3, c: Vector3) -> f64 {
+pub(crate) fn orient(a: Vector3, b: Vector3, c: Vector3) -> f64 {
     (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
 }
 

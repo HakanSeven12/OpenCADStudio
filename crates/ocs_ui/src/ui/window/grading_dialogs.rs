@@ -3,6 +3,7 @@
 //! Grading Criteria and Auto-Balance Volumes, the Grading Creation Tools
 //! pallet and the Grading Volume Tools pallet.
 
+use crate::ui::window::point_tools::labelled;
 use iced::widget::{Space, button, column, container, pick_list, row, scrollable, text, text_input, tooltip};
 use iced::{Background, Border, Element, Fill, Length, Theme};
 
@@ -237,6 +238,8 @@ pub struct GradingDoc {
     /// The styles chosen for the next gradings (the style, cut, fill);
     /// `None`: the drawing's defaults.
     pub styles: [Option<String>; 3],
+    /// The infills' style (measured: asked on the drawing's first infill).
+    pub infill_style: Option<String>,
     /// Values typed in the grid that do not read yet.
     pub edits: Vec<(ParamKey, String)>,
     /// The drawing's linear precision and unit mark.
@@ -336,6 +339,16 @@ pub struct SelectSurfaceWindow {
 pub struct LayerWindow {
     pub layer: String,
     pub step: Option<ObjectLayerStep>,
+}
+
+/// The infills' style: the drawing's grading styles and the one picked.
+#[derive(Debug, Clone)]
+pub struct InfillStyleWindow {
+    pub styles: Vec<String>,
+    pub style: usize,
+    /// Whether the style's edit menu is open, and its last action.
+    pub menu: bool,
+    pub last: StyleAct,
 }
 
 /// Select a Criteria Set.
@@ -589,6 +602,7 @@ pub enum GradingWindow {
     SelectSurface(SelectSurfaceWindow),
     Layer(LayerWindow),
     CriteriaSet(CriteriaSetWindow),
+    InfillStyle(InfillStyleWindow),
     EndCriteria(EndCriteriaWindow),
     Criteria(CriteriaWindow),
     AutoBalance(AutoBalanceWindow),
@@ -638,6 +652,7 @@ impl GradingWindow {
             GradingWindow::Layer(w) if w.step.is_some() => t!("Object Layer").into_owned(),
             GradingWindow::Layer(_) => t!("Grading layer").into_owned(),
             GradingWindow::CriteriaSet(_) => t!("Select a Criteria Set").into_owned(),
+            GradingWindow::InfillStyle(_) => t!("Grading Style").into_owned(),
             GradingWindow::EndCriteria(_) => t!("Select a Grading Criteria").into_owned(),
             GradingWindow::Criteria(w) => crate::tf!("Grading Criteria - {}", w.criteria.name).into_owned(),
             GradingWindow::AutoBalance(_) => t!("Auto-Balance Volumes").into_owned(),
@@ -666,6 +681,7 @@ impl GradingWindow {
             GradingWindow::SelectGroup(_) => (420, 400),
             GradingWindow::SelectSurface(_) => (400, 330),
             GradingWindow::CriteriaSet(_) => (380, 260),
+            GradingWindow::InfillStyle(_) => (400, 380),
             GradingWindow::EndCriteria(_) => (380, 320),
             GradingWindow::Criteria(_) => (560, 640),
             GradingWindow::AutoBalance(_) => (380, 230),
@@ -717,6 +733,8 @@ pub enum GradingDialogMsg {
     OpenLayer,
     // Select a Criteria Set
     Set(String),
+    /// The infills' style picked.
+    InfillStyle(String),
     // Select a Grading Criteria (the set is `Set`)
     EndCriteria(String),
     // Grading Criteria
@@ -832,10 +850,6 @@ fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Me
     .into()
 }
 
-fn labelled<'a>(label: String, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![small(label).style(muted_style).width(Length::Fixed(130.0)), content.into()].spacing(8).align_y(iced::Center).into()
-}
-
 fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
     let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
     if let Some(on) = on {
@@ -900,7 +914,7 @@ fn footer<'a>(help: &'static str, ok: Option<Message>) -> Element<'a, Message> {
 }
 
 /// A heading with a round badge.
-fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
+pub(crate) fn heading<'a>(icon: &'static [u8], title: String, line: String) -> Element<'a, Message> {
     let badge = container(crate::ui::icons::themed(icon, 18.0))
         .width(34)
         .height(34)
@@ -945,6 +959,7 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
             view_layer(w, sizing.height)
         }
         GradingWindow::CriteriaSet(w) => view_set(w, sizing.height),
+        GradingWindow::InfillStyle(w) => view_infill_style(w, sizing.height),
         GradingWindow::EndCriteria(w) => view_end_criteria(w, sizing.height),
         GradingWindow::Criteria(w) => view_criteria(w, sizing.height),
         GradingWindow::AutoBalance(w) => view_balance(w, sizing.height),
@@ -1518,6 +1533,24 @@ fn view_set(w: &CriteriaSetWindow, h: Length) -> Element<'_, Message> {
     column![body, Space::new().height(h), footer("set", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
 }
 
+fn view_infill_style(w: &InfillStyleWindow, h: Length) -> Element<'_, Message> {
+    let body = column![
+        heading(INFILL_ICON, t!("Grading Style").into_owned(), t!("Infills in this drawing take the style picked.").into_owned()),
+        card(
+            t!("Style").into_owned(),
+            row![
+                choice(w.styles.get(w.style).cloned().unwrap_or_default(), w.styles.clone(), Some(GradingDialogMsg::InfillStyle)),
+                style_split(w.last, &StyleAct::ALL, |a| GradingDialogMsg::StyleAct(false, a), Some(GradingDialogMsg::StyleMenu((!w.menu).then_some(false))), w.menu),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        ),
+    ]
+    .spacing(10);
+    let body = if w.menu { body.push(style_menu(&StyleAct::ALL, w.last, |a| GradingDialogMsg::StyleAct(false, a))) } else { body };
+    column![body, Space::new().height(h), footer("infill_style", (!w.styles.is_empty()).then(|| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
 fn view_end_criteria(w: &EndCriteriaWindow, h: Length) -> Element<'_, Message> {
     let sets: Vec<String> = w.sets.iter().map(|s| s.0.clone()).collect();
     let names = w.sets.get(w.set).map(|s| s.1.clone()).unwrap_or_default();
@@ -1761,7 +1794,7 @@ fn split<'a>(open: Option<GradingMenu>, menu: GradingMenu, current: usize, icon:
     .into()
 }
 
-fn bar<'a>() -> Element<'a, Message> {
+pub(crate) fn bar<'a>() -> Element<'a, Message> {
     container(Space::new().width(1).height(20))
         .style(|th: &Theme| container::Style {
             background: Some(Background::Color(th.palette().background.strong.color)),

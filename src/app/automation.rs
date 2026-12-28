@@ -13,6 +13,9 @@
 //! - `{"op":"entities"}`                     — summary count by entity type
 //! - `{"op":"save","path":"out.dwg"}`        — write the document (path optional
 //!                                             once opened/saved)
+//! - `{"op":"plugin_wait"}`                  — serve the plugins until they
+//!   have asked nothing for `quiet_ms`, or until each of `plugins` said it
+//!   is done; send it before `plot`.
 //! - `{"op":"civil_station_offset",...}`     — the point at an alignment's
 //!                                             station, offset_distance across
 //!                                             it (read)
@@ -173,15 +176,33 @@ fn ready() -> Value {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn serve_stdio(app: &mut OpenCADStudio) {
-    let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     {
         let mut o = stdout.lock();
         let _ = writeln!(o, "{}", ready());
         let _ = o.flush();
     }
-    for line in lines_capped(stdin.lock(), MAX_LINE_BYTES) {
-        let Ok(line) = line else { break };
+    // The lines are read on a thread of their own, so that what plugins ask
+    // is served while the next request has not come yet, as in
+    // `serve_socket`. One line waits at most.
+    let (lines, incoming) = std::sync::mpsc::sync_channel::<String>(1);
+    std::thread::spawn(move || {
+        for line in lines_capped(std::io::stdin().lock(), MAX_LINE_BYTES) {
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        let line = match incoming.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                app.pump_plugin_requests();
+                continue;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -1125,6 +1146,84 @@ impl OpenCADStudio {
         }
     }
 
+    /// `{"op":"plugin_wait","quiet_ms":250,"timeout_ms":5000}`: serve the
+    /// plugins until none has asked anything for `quiet_ms`, so what they
+    /// draw for the drawing as it is now is there for a `plot` that follows.
+    /// `settled` is false when they were still asking at the end.
+    ///
+    /// A plugin that works longer than `quiet_ms` without a request counts as
+    /// done. With `"plugins":[id,…]` it waits for the word of each of them
+    /// (`drawing.drawn@1`) on the last change they were told of instead, and
+    /// `waiting` names those that have not given it (#5940).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plugin_wait(&mut self, req: &Value) -> Value {
+        use ocs_plugin_api::process::{background_work_count, wait_background_work};
+        use std::time::{Duration, Instant};
+        let millis = |name: &str, default: u64, most: u64| match &req[name] {
+            Value::Null => Ok(Duration::from_millis(default)),
+            value => value
+                .as_u64()
+                .filter(|ms| *ms <= most)
+                .map(Duration::from_millis)
+                .ok_or_else(|| err(format!("plugin_wait: \"{name}\" is a whole number from 0 to {most}"))),
+        };
+        let (quiet, timeout) = match (millis("quiet_ms", 250, 5_000), millis("timeout_ms", 5_000, 60_000)) {
+            (Ok(quiet), Ok(timeout)) => (quiet, timeout),
+            (Err(error), _) | (_, Err(error)) => return error,
+        };
+        let named: Option<Vec<String>> = match &req["plugins"] {
+            Value::Null => None,
+            value => match serde_json::from_value(value.clone()) {
+                Ok(named) => Some(named),
+                Err(_) => return err("plugin_wait: \"plugins\" is a list of plugin ids".to_owned()),
+            },
+        };
+        if named.is_some() {
+            self.notify_plugins_document_changed();
+        }
+        let tab = &self.tabs[self.active_tab];
+        let version = self
+            .plugin_ui
+            .last_plugin_document
+            .filter(|(id, _)| *id == tab.id)
+            .map_or_else(|| tab.scene.epochs.document_epoch(), |(_, version)| version);
+        let waiting = |app: &Self| -> Vec<String> {
+            let drawn = &app.tabs[app.active_tab].plugins_drawn;
+            let done = |id: &String| drawn.get(id).is_some_and(|said| *said >= version);
+            named.iter().flatten().filter(|id| !done(id)).cloned().collect()
+        };
+        let start = Instant::now();
+        let (mut seen, mut last) = (background_work_count(), start);
+        let settled = loop {
+            self.pump_plugin_requests();
+            let left = if named.is_none() {
+                quiet.saturating_sub(last.elapsed())
+            } else if waiting(self).is_empty() {
+                Duration::ZERO
+            } else {
+                timeout
+            };
+            if left.is_zero() {
+                break true;
+            }
+            let Some(rest) = timeout.checked_sub(start.elapsed()).filter(|t| !t.is_zero()) else {
+                break false;
+            };
+            wait_background_work(seen, left.min(rest));
+            let count = background_work_count();
+            if count != seen {
+                (seen, last) = (count, Instant::now());
+            }
+        };
+        let mut answer =
+            json!({"ok": true, "settled": settled, "waited_ms": start.elapsed().as_millis() as u64});
+        if named.is_some() {
+            answer["version"] = json!(version);
+            answer["waiting"] = json!(waiting(self));
+        }
+        answer
+    }
+
     /// Handle one JSON request line and return the JSON response.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub(crate) fn automation_op(&mut self, line: &str) -> Value {
@@ -1230,6 +1329,7 @@ impl OpenCADStudio {
                 | "plugin_panels"
                 | "plugin_ops"
                 | "plugin_commands"
+                | "plugin_wait"
         );
         if !is_query && !self.control.enabled {
             return json!({
@@ -1718,6 +1818,8 @@ impl OpenCADStudio {
             // process surface, which the web build has none of.
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_commands" => self.plugin_commands_read(),
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_wait" => self.plugin_wait(&req),
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_command" => self.plugin_command_run(&req),
             "plugin_panel_action" => self.plugin_panel_action(&req),
@@ -3522,6 +3624,16 @@ mod tests {
         assert_eq!(result["kind"], "node_activated");
     }
 
+    /// #5940: a client can wait until the plugins have drawn.
+    #[test]
+    fn plugin_wait_ends_when_no_plugin_asks_anything() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        let waited = app.automation_op(r#"{"op":"plugin_wait","quiet_ms":0}"#);
+        assert_eq!((&waited["ok"], &waited["settled"]), (&true.into(), &true.into()), "{waited}");
+        let refused = app.automation_op(r#"{"op":"plugin_wait","timeout_ms":-1}"#);
+        assert_eq!(refused["ok"], false, "{refused}");
+    }
+
     /// API v47: the bridge lists the host's operation registry, the catalog a
     /// plugin reads with the op `ops.catalog@1` through the same registry,
     /// with the kind-catalog fingerprint (S03a).
@@ -3568,23 +3680,27 @@ mod tests {
                 ocs_plugin_api::drawing::OP_DRAWING_WRITE,
                 // v91: its records.
                 ocs_plugin_api::drawing::OP_DRAWING_RECORDS,
+                // v104: the last whole-object edits, and a plugin's word that
+                // it is done.
+                ocs_plugin_api::drawing::OP_DRAWING_EDITS,
+                ocs_plugin_api::drawing::OP_DRAWING_DRAWN,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 11];
+        let delete = &ops[ops.len() - 13];
         assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 10];
+        let commands = &ops[ops.len() - 12];
         assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 9];
+        let grant = &ops[ops.len() - 11];
         assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 7];
+        let stage = &ops[ops.len() - 9];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 8];
+        let stage = &ops[ops.len() - 10];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);

@@ -288,38 +288,8 @@ impl OpenCADStudio {
         // options (ByLayer / ByBlock) plus every named material the
         // drawing defines. A custom flag (3) shows the stored handle's
         // material name as the selection.
-        {
-            let doc = &self.tabs[i].scene.session.document;
-            let common = entity.common();
-            let selected = match common.material_flags {
-                0 => "ByLayer".to_string(),
-                1 => "ByBlock".to_string(),
-                2 => "Global".to_string(),
-                _ => common
-                    .material_handle
-                    .and_then(|mh| {
-                        doc.objects.iter().find_map(|(h, o)| match o {
-                            document::objects::ObjectType::Material(m) if *h == mh => {
-                                Some(m.name.clone())
-                            }
-                            _ => None,
-                        })
-                    })
-                    .unwrap_or_else(|| "Global".to_string()),
-            };
-            let mut options = crate::scene::creation_style::material_options(doc);
-            if !options.contains(&selected) && !selected.is_empty() {
-                options.push(selected.clone());
-            }
-            for section in sections.iter_mut() {
-                if let Some(row) = section.props.iter_mut().find(|p| p.field == "material") {
-                    row.value = crate::scene::model::object::PropValue::Choice {
-                        selected: selected.clone(),
-                        options: options.clone(),
-                    };
-                }
-            }
-        }
+        let doc = &self.tabs[i].scene.session.document;
+        fill_material_row(&mut sections, doc, crate::scene::creation_style::material_label(doc, entity.common()));
 
         {
             let doc = &self.tabs[i].scene.session.document;
@@ -969,6 +939,9 @@ impl OpenCADStudio {
                     });
                 }
             }
+
+            self.add_viewport_name_row(i, &[handle], &mut sections);
+            self.add_view_template_rows(i, &[handle], &mut sections);
 
             // The annotation scale is the drawing's own scale object, named
             // in the drawing's units.
@@ -2632,7 +2605,7 @@ impl OpenCADStudio {
     /// it — where the build can cost ~100 ms on a 186 k-entity selection — the
     /// rebuild is deferred to the next frame so the committing click or box
     /// release is not blocked behind it.
-    pub(super) fn queue_properties_refresh(&mut self, i: usize) {
+    pub(in crate::app) fn queue_properties_refresh(&mut self, i: usize) {
         if self.tabs[i].scene.session.selection_set.selected.len() > MAX_PROP_AGGREGATE {
             self.pointer_pulses.properties_refresh_pending = Some(i);
             return;
@@ -3310,10 +3283,27 @@ impl OpenCADStudio {
                             })
                             .unwrap_or_default();
                     }
+                    let doc = &self.tabs[i].scene.session.document;
+                    // The document-free rows above know no material by name.
+                    let mut materials = filtered
+                        .iter()
+                        .map(|(_, entity)| crate::scene::creation_style::material_label(doc, entity.common()));
+                    if let Some(first) = materials.next() {
+                        let shown = if materials.all(|other| other == first) { first } else { VARIES_LABEL.to_string() };
+                        fill_material_row(&mut sections, doc, shown);
+                    }
+                    if filtered
+                        .iter()
+                        .all(|(_, entity)| matches!(entity, EntityType::Viewport(_)))
+                    {
+                        let viewports: Vec<Handle> =
+                            filtered.iter().map(|(handle, _)| *handle).collect();
+                        self.add_viewport_name_row(i, &viewports, &mut sections);
+                        self.add_view_template_rows(i, &viewports, &mut sections);
+                    }
                     // Mixed annotative objects lose the row the per-type
                     // builders place in different sections; keep it so the
                     // scale list can be edited on all of them at once.
-                    let doc = &self.tabs[i].scene.session.document;
                     if filtered.len() > 1
                         && !sections
                             .iter()
@@ -3397,6 +3387,9 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                     }
                 }
             };
+            if let Some(section) = self.picked_parts_section(i, &selected) {
+                panel.sections.insert(0, section);
+            }
             if selected.is_empty() {
                 if let Some(item) = self.tabs[i].selected_authoring.and_then(|handle| {
                     let session = self.tabs[i].active_block_edit_session()?;
@@ -4160,15 +4153,65 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         }
     }
 
+    /// The style pickers read the same editable targets as the Properties panel.
+    pub(super) fn sync_ribbon_property_styles(&mut self) {
+        use crate::modules::StyleKey;
+        use document::EntityType;
+
+        let i = self.active_tab;
+        self.ribbon.property_style_selection = None;
+        if self.tabs[i].is_start {
+            return;
+        }
+        let handles = self.property_target_handles(i);
+        let doc = &self.tabs[i].scene.session.document;
+        let mut styles = handles.into_iter().map(|handle| {
+            let entity = doc.get_entity(handle)?;
+            let (key, name) = match entity {
+                EntityType::Text(text) => (StyleKey::TextStyle, text.style.as_str()),
+                EntityType::MText(text) => (StyleKey::TextStyle, text.style.as_str()),
+                EntityType::Dimension(dim) => (StyleKey::DimStyle, dim.base().style_name.as_str()),
+                EntityType::MultiLeader(leader) => (
+                    StyleKey::MLeaderStyle,
+                    leader
+                        .style_handle
+                        .and_then(|handle| match doc.objects.get(&handle) {
+                            Some(document::objects::ObjectType::MultiLeaderStyle(style)) => {
+                                Some(style.name.as_str())
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or("Standard"),
+                ),
+                _ => return None,
+            };
+            let name = if name.trim().is_empty() { "Standard" } else { name };
+            Some((key, name))
+        });
+        if let Some(Some((key, name))) = styles.next() {
+            let mut mixed = false;
+            let same_kind = styles.all(|style| {
+                style.is_some_and(|(other_key, other_name)| {
+                    mixed |= !other_name.eq_ignore_ascii_case(name);
+                    other_key == key
+                })
+            });
+            if same_kind {
+                let label = if mixed { VARIES_LABEL } else { name };
+                self.ribbon.property_style_selection = Some((key, label.to_owned()));
+            }
+        }
+    }
+
     /// Drive the Home-ribbon Layer / Color / Linetype / Lineweight dropdowns
     /// from the current entity selection. With no selection the ribbon falls
     /// back to the active creation defaults (per-tab active_layer + ByLayer).
     /// A selection on several layers shows *VARIES* in the layer combo; mixed colors,
     /// linetypes and lineweights keep the prior value.
     pub(super) fn sync_ribbon_from_selection(&mut self) {
+        self.sync_ribbon_property_styles();
         let i = self.active_tab;
-        // The Start (welcome) tab has no document — keep the ribbon's
-        // current-layer chip empty rather than re-seeding it with a default.
+        // The Start (welcome) tab has no document or current layer.
         if self.tabs[i].is_start {
             self.ribbon.active_layer = String::new();
             return;
@@ -4326,6 +4369,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             if let Some(editing) = self.tabs[i].scene.session.mtext_editor_hidden() {
                 selected.retain(|entry| entry.0 != editing);
             }
+            // Nor does a point cloud in a view that hides it.
+            let concealed = self.tabs[i].scene.hidden_clouds();
+            selected.retain(|entry| !concealed.contains(&entry.0));
             let single_handle = (selected.len() == 1
                 && !self.tabs[i].scene.is_layer_locked(selected[0].0)
                 && !self.tabs[i].scene.session.is_reference_only(selected[0].0)
@@ -4400,6 +4446,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 // A polyline picked by segment shows only those segments'
                 // vertex and mid grips (vertex `k` is grip `k`, the mid grip
                 // of segment `k` is `n + k`; a heavy polyline has no mid grips).
+                const VERTEX: usize = crate::scene::SUB_PART_VERTEX as usize;
                 let segment_grips: Option<rustc_hash::FxHashSet<usize>> =
                     match (entity, self.tabs[i].scene.session.picked_segments(handle)) {
                         // A spline-fit polyline's segments run between generated
@@ -4421,6 +4468,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                                 segments
                                     .iter()
                                     .flat_map(|&k| {
+                                        if k & VERTEX != 0 {
+                                            return [k & !VERTEX; 2];
+                                        }
                                         let before =
                                             (0..=k).rev().find(|&i| original(i)).unwrap_or(k);
                                         let after = (k + 1..k + 1 + n)
@@ -4434,7 +4484,8 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                         }
                         (
                             document::EntityType::LwPolyline(_)
-                            | document::EntityType::Polyline2D(_),
+                            | document::EntityType::Polyline2D(_)
+                            | document::EntityType::Polyline3D(_),
                             Some(segments),
                         ) => {
                             let n = match entity {
@@ -4444,13 +4495,19 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                                 document::EntityType::Polyline2D(polyline) => {
                                     polyline.vertices.len()
                                 }
+                                document::EntityType::Polyline3D(polyline) => {
+                                    polyline.vertices.len()
+                                }
                                 _ => 0,
                             }
                             .max(1);
                             Some(
                                 segments
                                     .iter()
-                                    .flat_map(|&k| [k, (k + 1) % n, n + k])
+                                    .flat_map(|&k| match k & VERTEX {
+                                        0 => [k, (k + 1) % n, n + k],
+                                        _ => [k & !VERTEX; 3],
+                                    })
                                     .collect(),
                             )
                         }
@@ -4516,6 +4573,65 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         self.refresh_test_action_grips(wo);
         self.refresh_authoring_grips(wo);
         self.refresh_array_grips(wo);
+    }
+
+    /// The parts picked with Ctrl+click on the selected objects: how many of
+    /// each kind, and what they measure.
+    fn picked_parts_section(
+        &self,
+        i: usize,
+        selected: &[(Handle, &EntityType)],
+    ) -> Option<crate::scene::model::object::PropSection> {
+        use crate::entities::common::{format_length, ro_prop};
+        let handles: Vec<Handle> = selected.iter().map(|(handle, _)| *handle).collect();
+        let found = self.tabs[i].scene.sub_measure(&handles);
+        let mut props = Vec::new();
+        for (label, count) in [
+            (t!("Vertices"), found.vertices),
+            (t!("Segments"), found.segments),
+            (t!("Edges"), found.edges),
+            (t!("Faces"), found.faces),
+        ] {
+            if count > 0 {
+                props.push(ro_prop(label.as_ref(), "picked_parts", count.to_string()));
+            }
+        }
+        if props.is_empty() {
+            return None;
+        }
+        let plane = if self.tabs[i].editing_model_space() {
+            self.tabs[i].ucs_xform().working_plane()
+        } else {
+            crate::command::WorkingPlane::default()
+        };
+        let shown = |at: glam::DVec3| {
+            let at = plane.to_local(at);
+            format!("{}, {}, {}", format_length(at.x), format_length(at.y), format_length(at.z))
+        };
+        if let Some(at) = found.vertex {
+            props.push(ro_prop(t!("Position").as_ref(), "picked_position", shown(at)));
+        }
+        if found.segments + found.edges > 0 {
+            props.push(ro_prop(t!("Length").as_ref(), "picked_length", format_length(found.length)));
+        }
+        if let Some((from, to)) = found.ends {
+            let rise = plane.to_local(to).z - plane.to_local(from).z;
+            let run = (plane.to_local(to) - plane.to_local(from)).truncate().length();
+            props.push(ro_prop(t!("Start point").as_ref(), "picked_start", shown(from)));
+            props.push(ro_prop(t!("End point").as_ref(), "picked_end", shown(to)));
+            props.push(ro_prop(t!("Delta Z").as_ref(), "picked_rise", format_length(rise)));
+            if run > 1e-9 {
+                props.push(ro_prop(t!("Slope").as_ref(), "picked_slope", format!("{:.2} %", rise / run * 100.0)));
+            }
+        }
+        if found.faces > 0 {
+            props.push(ro_prop(
+                t!("Area").as_ref(),
+                "picked_area",
+                crate::entities::common::format_area(found.area),
+            ));
+        }
+        Some(crate::scene::model::object::PropSection { title: t!("Selected parts").into_owned(), props })
     }
 
     /// Enumerate one entity's built-in grips exactly as the selection cache
@@ -5123,9 +5239,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 _ => false,
             };
             let layer = if matches!(entity, document::EntityType::Dimension(_)) {
-                self.new_dimension_layer(i)
+                self.new_variable_layer(i, "DIMLAYER")
             } else if matches!(entity, document::EntityType::MultiLeader(_)) {
-                self.new_mleader_layer(i)
+                self.new_variable_layer(i, "MLEADERLAYER")
             } else if matches!(entity, document::EntityType::Hatch(_)) {
                 let layer = self.hatch_layer(i);
                 self.tabs[i].scene.ensure_layer(&layer);
@@ -5551,7 +5667,7 @@ pub fn aggregate_selection(
 
 /// Entity builders that read document-seeded per-thread state with no
 /// transplantable getter: the text-style height/font caches
-/// (`entities::common::FIXED_TEXT_HEIGHTS` / `STYLE_FONTS`, written by
+/// (`entities::common::FIXED_TEXT_HEIGHTS` / `STYLES`, written by
 /// `set_fixed_text_heights(&document)` — setter-only from here) and, for
 /// tables, the table-cell stepper (`entities::table`, getter private to that
 /// module). Selections containing any of these aggregate on the calling
@@ -5589,6 +5705,19 @@ fn build_section_wave(
             dispatch::properties_sectioned(handle, entity, text_style_names)
         })
         .collect()
+}
+
+/// The Material row of `sections`, when it has one, as a pick of the sources and
+/// the materials of `doc`, with `selected` shown.
+fn fill_material_row(sections: &mut [crate::scene::model::object::PropSection], doc: &document::Document, selected: String) {
+    let Some(row) = sections.iter_mut().flat_map(|section| &mut section.props).find(|row| row.field == "material") else {
+        return;
+    };
+    let mut options = crate::scene::creation_style::material_options(doc);
+    if selected != VARIES_LABEL && !selected.is_empty() && !options.contains(&selected) {
+        options.push(selected.clone());
+    }
+    row.value = crate::scene::model::object::PropValue::Choice { selected, options };
 }
 
 pub(super) fn aggregate_sections(
@@ -7268,6 +7397,8 @@ mod chprop_integration_tests {
 #[cfg(test)]
 mod new_object_appearance_tests {
     use super::*;
+    use crate::app::{Message, StyleKind};
+    use crate::ui::ribbon::RibbonMsg;
     use document::types::{Color, LineWeight};
 
     /// The colour, linetype and lineweight of the newest object.
@@ -7335,6 +7466,61 @@ mod new_object_appearance_tests {
                 "{command}"
             );
         }
+    }
+
+    /// The style lists of the Properties group: with nothing selected a pick
+    /// is the drawing's current style, with texts selected it is theirs.
+    #[test]
+    fn a_picked_style_goes_to_the_selection_or_to_new_objects() {
+        use crate::modules::StyleKey;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for (name, handle) in [("Notes", 0x9001), ("Titles", 0x9002)] {
+            app.insert_default_style(StyleKind::Text, name, Handle::new(handle));
+        }
+        let mut handles = Vec::new();
+        for style in ["Notes", "Titles"] {
+            let mut text = document::entities::Text::new();
+            text.value = style.to_string();
+            text.style = style.to_string();
+            handles.push(app.tabs[i].scene.add_entity(EntityType::Text(text)));
+        }
+        let pick = |app: &mut OpenCADStudio, key, name: &str| {
+            let name = name.to_string();
+            let _ = app.update(Message::Ribbon(RibbonMsg::StyleChanged { key, name }));
+        };
+        let current = |app: &OpenCADStudio| {
+            app.tabs[i].scene.session.document.header.current_text_style_name.clone()
+        };
+        let styles = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            handles
+                .iter()
+                .map(|handle| match document.get_entity(*handle) {
+                    Some(EntityType::Text(text)) => text.style.clone(),
+                    _ => panic!("a text"),
+                })
+                .collect::<Vec<_>>()
+        };
+
+        app.refresh_properties();
+        pick(&mut app, StyleKey::TextStyle, "Titles");
+        assert_eq!(current(&app), "Titles");
+        assert_eq!(styles(&app), ["Notes", "Titles"]);
+
+        for handle in &handles {
+            app.tabs[i].scene.select_entity(*handle, false);
+        }
+        app.refresh_properties();
+        let shown = |app: &OpenCADStudio| app.ribbon.property_style_selection.clone();
+        assert_eq!(shown(&app), Some((StyleKey::TextStyle, VARIES_LABEL.to_string())));
+        // A list for another kind of object leaves the selected ones alone.
+        pick(&mut app, StyleKey::DimStyle, "Standard");
+        pick(&mut app, StyleKey::TextStyle, "Notes");
+        assert_eq!(styles(&app), ["Notes", "Notes"]);
+        assert_eq!(current(&app), "Titles");
+        assert_eq!(shown(&app), Some((StyleKey::TextStyle, "Notes".to_string())));
     }
 }
 

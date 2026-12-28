@@ -248,6 +248,179 @@ fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
     assert!(exported.exists());
 }
 
+/// A DXF can carry a record of another program as a binary proxy. A second
+/// save to a pre-2007 DXF keeps the record but loses its separate string
+/// stream. The proxies here are those of an alignment, as the file holds
+/// them: opening the drawing takes them back.
+#[test]
+fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
+    use document::DxfVersion;
+
+    let scratch = Scratch::new("dxf-proxy-text");
+    let (mut original, drawing) = app_with_saved_drawing(&scratch);
+    add_alignment(&mut original);
+    let doc = &original.tabs[original.active_tab].scene.session.document;
+    crate::io::save_as_version(doc, &drawing, DxfVersion::AC1032).unwrap();
+    drop(original);
+
+    let mut app = OpenCADStudio::new_for_test();
+    let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(drawing.clone())));
+    app.drive_headless_task(task).unwrap();
+    let i = app.active_tab;
+    assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
+    let older = DxfVersion::AC1018;
+    assert_eq!(alignments(&app), 1, "opened as an alignment");
+    let lost = ocs_save::records_lost_in_dxf(&app.tabs[i].scene.session.document, older);
+    assert!(lost.iter().any(|(name, _)| *name == "AECC_ALIGNMENT"), "{lost:?}");
+    let as_filed = document::DxfReader::from_file(&drawing).unwrap().read().unwrap();
+    app.tabs[i].scene.session.document = as_filed.into();
+    let doc = &app.tabs[i].scene.session.document;
+    assert!(ocs_save::records_lost_in_dxf(doc, older).is_empty());
+    assert_eq!(app.conversion_losses_to_confirm(i, "dxf", DxfVersion::AC1021), None);
+    assert_eq!(crate::io::dropped_on_save_count(doc, DxfVersion::AC1032, true), 0);
+    let count = crate::io::dropped_on_save_count(doc, older, true);
+    assert!(count > 0, "the reopened proxies contain text");
+
+    let target = scratch.0.join("older.dxf");
+    let task = app.queue_native_save(
+        i, target.clone(), older, SavePurpose::SaveAs, SaveContinuation::None, true, false,
+    );
+    app.drive_headless_task(task).unwrap();
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+    let losses = &app.save_warnings.conversion_losses;
+    assert!(losses.iter().any(|line| line.contains("proxy")), "{losses:?}");
+    assert!(!target.exists());
+
+    let request = serde_json::json!({ "path": target.to_string_lossy(), "target_version": "2004" });
+    let refused = app.save_verified_request(&request).unwrap_err();
+    assert_eq!(refused["code"], "lossy_conversion_not_acknowledged", "{refused}");
+    assert_eq!(refused["dropped_on_save"], count);
+    assert!(!target.exists());
+
+    let export = |allow| {
+        crate::app::automation::export_headless(&drawing, &target, Some("2004"), allow)
+    };
+    assert_eq!(export(false), 3);
+    assert!(!target.exists());
+    assert_eq!(export(true), 0);
+    let saved = crate::io::load_file(&target).unwrap();
+    assert_eq!(saved.version, older);
+    assert_eq!(crate::io::dropped_on_save_count(&saved, older, true), 0);
+}
+
+/// The R12 file `plan.<ext>`, opened and given a view template.
+fn app_with_template_in_r12(scratch: &Scratch, ext: &str) -> (OpenCADStudio, PathBuf) {
+    use document::types::Vector3;
+    let r12 = document::DxfVersion::AC1009;
+    let drawing = scratch.0.join("plan").with_extension(ext);
+    let mut source = document::Document::new();
+    let line = document::entities::Line::from_points(Vector3::ZERO, Vector3::new(5.0, 0.0, 0.0));
+    source.add_entity(document::EntityType::Line(line)).unwrap();
+    if ext == "dxf" {
+        crate::io::set_dxf_save_options(&drawing, r12_options());
+    }
+    crate::io::save_as_version(&source, &drawing, r12).unwrap();
+
+    let mut app = OpenCADStudio::new_for_test();
+    let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(drawing.clone())));
+    app.drive_headless_task(task).unwrap();
+    let i = app.active_tab;
+    assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
+    let document = &mut app.tabs[i].scene.session.document;
+    assert_eq!(document.version, r12);
+    let template = ocs_session::view_templates::ViewTemplate {
+        id: 7,
+        name: "Plan".into(),
+        ..Default::default()
+    };
+    ocs_session::view_templates::store(document, &[template]);
+    app.tabs[i].dirty = true;
+    (app, drawing)
+}
+
+fn r12_options() -> crate::io::DxfSaveOptions {
+    crate::io::DxfSaveOptions {
+        version: Some(document::DxfVersion::AC1009),
+        ..Default::default()
+    }
+}
+
+const TEMPLATES_LOST: &str = "view templates (R12 files cannot store them)";
+
+#[test]
+fn a_save_of_an_r12_dwg_asks_before_it_drops_the_view_templates() {
+    let scratch = Scratch::new("r12-templates");
+    let (mut app, drawing) = app_with_template_in_r12(&scratch, "dwg");
+    let before = std::fs::read(&drawing).unwrap();
+
+    let _ = app.on_save_file();
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+    assert_eq!(app.save_warnings.conversion_losses, [TEMPLATES_LOST]);
+    assert_eq!(std::fs::read(&drawing).unwrap(), before);
+
+    let copy = scratch.0.join("copy.dwg");
+    let request = serde_json::json!({ "path": copy.to_string_lossy() });
+    let refused = app.save_verified_request(&request).unwrap_err();
+    assert_eq!(
+        refused["code"], "lossy_conversion_not_acknowledged",
+        "{refused}"
+    );
+    assert_eq!(
+        refused["dropped_records"][0]["type"], "view templates",
+        "{refused}"
+    );
+    assert!(!copy.exists());
+
+    let task = app.on_conversion_loss_proceed();
+    app.drive_headless_task(task).unwrap();
+    let saved = std::fs::read(&drawing).unwrap();
+    assert!(
+        saved.starts_with(b"AC1009"),
+        "{}",
+        app.command_line.history_plain_text()
+    );
+}
+
+/// Without the version option the DXF is written as R13, which keeps them.
+#[test]
+fn a_dxf_asks_about_the_view_templates_only_when_it_is_written_as_r12() {
+    let scratch = Scratch::new("r12-templates-dxf");
+    let (mut app, drawing) = app_with_template_in_r12(&scratch, "dxf");
+    let task = app.on_save_file();
+    assert_eq!(app.active_modal, None);
+    app.drive_headless_task(task).unwrap();
+    let kept = crate::io::load_file(&drawing).unwrap();
+    assert!(ocs_session::view_templates::has_templates(&kept));
+
+    let r12 = document::DxfVersion::AC1009;
+    let i = app.active_tab;
+    let asked = scratch.0.join("asked.dxf");
+    crate::io::set_dxf_save_options(&asked, r12_options());
+    let none = SaveContinuation::None;
+    let _ = app.queue_native_save(
+        i,
+        asked.clone(),
+        r12,
+        SavePurpose::SaveAs,
+        none,
+        true,
+        false,
+    );
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+    assert_eq!(app.save_warnings.conversion_losses, [TEMPLATES_LOST]);
+    assert!(!asked.exists());
+
+    let scripted = scratch.0.join("scripted.dxf");
+    crate::io::set_dxf_save_options(&scripted, r12_options());
+    app.save_tab_unattended(i, scripted.clone(), r12, false)
+        .unwrap();
+    let said = app.command_line.history_plain_text();
+    assert!(
+        said.contains(&format!("scripted.dxf would lose {TEMPLATES_LOST}")),
+        "{said}"
+    );
+}
+
 /// An alignment is a DWG object: IFCCAD cannot store it, and a DXF carries it
 /// as a proxy that a DWG turns back into it.
 #[test]

@@ -14,7 +14,8 @@ ribbon: View tab › Navigate panel
 |---|---|
 | **Window** (`W`) | Zooms to a rectangle you pick by two corners (the default). |
 | **Extents** (`E`) | Fits everything in the drawing into the view. |
-| **Previous** (`P`) | Goes back to the previous view. |
+| **Previous** (`P`) | Goes back to the view before this one. Use it again to go back further. |
+| **Next** (`N`) | Goes forward again after **Previous**. |
 | **Object** (`O`) | Zooms to the selected objects; with nothing selected it asks you to select them. |
 | **All** (`A`) | In a plan view, shows the drawing limits or the extents, whichever is larger. In a 3D view it works like **Extents**. |
 | **Dynamic** (`D`) | Drag horizontally to pan and vertically to zoom. Press Esc to stop. |
@@ -24,5 +25,9 @@ ribbon: View tab › Navigate panel
 
 ## Notes
 - You can type a scale factor (`2`, `0.5X`, `1/50XP`) straight at the first prompt.
+- **Previous** and **Next** step through your last 100 views: zooms, pans, orbits and turns. Wheel steps, trackpad movements and pinches less than one second apart count as one step.
+- A zoom or pan after **Previous** starts from the view you went back to. **Next** then has no view to go to.
+- Each layout has its own list of views, and so has each viewport and each tile of model space. In a locked viewport, **Previous** and **Next** move the sheet, as the wheel does. The lists are not saved with the drawing.
+- `ZP` and `ZN` run **Previous** and **Next** directly.
 - `ZOOM` runs transparently inside another command when you type `'ZOOM`.
 - The ribbon offers Zoom Extents as a button and the other options in a list below Pan and Orbit.

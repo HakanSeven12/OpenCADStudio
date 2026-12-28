@@ -24,6 +24,7 @@ impl OpenCADStudio {
             // A multi-finger gesture owns the pointer while it runs.
             Message::Viewport(ViewportMsg::Move(_))
             | Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Viewport(ViewportMsg::LeftRelease)
             | Message::Pane(PaneMsg::Move(..))
@@ -39,6 +40,7 @@ impl OpenCADStudio {
             // drawing closes the list and picks nothing. Its release finds no
             // press to end.
             Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Pane(PaneMsg::Press(_))
             | Message::Pane(PaneMsg::PressAt(..))
@@ -51,6 +53,7 @@ impl OpenCADStudio {
             // The navigation style may take a left or right press (and its
             // release) for a view drag; otherwise it runs its normal path.
             message @ (Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Pane(PaneMsg::Press(_))
             | Message::Pane(PaneMsg::PressAt(..)))
@@ -134,6 +137,7 @@ impl OpenCADStudio {
             Message::Pane(PaneMsg::PressAt(idx, local)) => {
                 self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
+                self.follow_clicked_view(idx);
                 let position = self.pane_canvas_point(idx, local);
                 self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
             }
@@ -147,6 +151,7 @@ impl OpenCADStudio {
                 // A fresh press ends any stale (un-dropped) pane move.
                 self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
+                self.follow_clicked_view(idx);
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }
             Message::Pane(PaneMsg::Release(idx)) => {
@@ -182,7 +187,15 @@ impl OpenCADStudio {
                 self.update(Message::Viewport(ViewportMsg::Scroll(d)))
             }
 
-            Message::Viewport(ViewportMsg::LeftPressAt(position)) => {
+            Message::Viewport(
+                ViewportMsg::LeftPressAt(position) | ViewportMsg::LayoutPressAt { position, .. },
+            ) => {
+                let layout_press = match msg {
+                    Message::Viewport(ViewportMsg::LayoutPressAt { window_position, time, .. }) => {
+                        Some((window_position, time))
+                    }
+                    _ => None,
+                };
                 // Use the pointer location captured by the actual button
                 // event. The last hover can lag behind fast cursor motion,
                 // particularly while expensive OSNAP/OTRACK previews run.
@@ -233,7 +246,7 @@ impl OpenCADStudio {
                 // there is applied before the pick can change the selection.
                 let applied = self.commit_active_prop_field();
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
-                Task::batch(vec![moved, sweep, self.on_viewport_left_press()])
+                Task::batch(vec![moved, sweep, self.on_viewport_left_press_at(layout_press)])
             }
 
             Message::Viewport(ViewportMsg::LeftPress) => {
@@ -1140,20 +1153,14 @@ impl OpenCADStudio {
                 Task::none()
             }
             SelectionEditMsg::SelectAllShortcut => {
-                let i = self.active_tab;
                 if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
                     // Ctrl+A in the MText editor selects all of its text.
                     self.mtext_select_all();
                     Task::none()
-                } else if self.dock_panel_visible(crate::ui::dock::PanelId::Layers)
-                    && self.tabs[i].layers.selected.is_some()
-                {
-                    // Select every row in the Layer Manager (#236) while the
-                    // user is working in it (a layer row is selected).
-                    let n = self.tabs[i].layers.layers.len();
-                    self.tabs[i].layers.selected_multi = (0..n).collect();
-                    self.tabs[i].layers.selected = (n > 0).then_some(0);
-                    Task::none()
+                } else if let Some(task) = self.layer_manager_key("CTRL+A") {
+                    // Cmd+A and remapped shortcuts use the same focus and filter
+                    // checks as Ctrl+A in the docked or detached layer table.
+                    task
                 } else {
                     self.dispatch_command("SELECTALL")
                 }

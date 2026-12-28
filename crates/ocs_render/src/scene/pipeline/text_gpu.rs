@@ -96,8 +96,55 @@ impl BlockTextInstance {
 
 #[derive(Clone)]
 pub struct TextGpu {
+    /// Four corners a glyph.
     pub vertex_buffer: wgpu::Buffer,
-    pub vertex_count: u32,
+    pub triangles: QuadTriangles,
+    pub quads: u32,
+}
+
+impl TextGpu {
+    pub fn draw<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
+        pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+        self.triangles.bind(pass);
+        pass.draw_indexed(QuadTriangles::of(0..self.quads), 0, 0..1);
+    }
+}
+
+/// The two triangles of every glyph as indices of its four corners. They are
+/// the same for all glyph buffers, which share them, so a glyph takes four
+/// corners on the GPU and not six.
+#[derive(Clone)]
+pub struct QuadTriangles {
+    pub index_buffer: wgpu::Buffer,
+    quads: u32,
+}
+
+impl QuadTriangles {
+    fn upload(device: &wgpu::Device, queue: &wgpu::Queue, quads: u32) -> Self {
+        let indices: Vec<[u32; 6]> = (0..quads).map(quad_indices).collect();
+        Self {
+            index_buffer: super::gpu_upload::upload_buffer(
+                device,
+                queue,
+                "text.quad_triangles",
+                &indices,
+                wgpu::BufferUsages::INDEX,
+            ),
+            quads,
+        }
+    }
+
+    fn of(quads: std::ops::Range<u32>) -> std::ops::Range<u32> {
+        quads.start * 6..quads.end * 6
+    }
+
+    fn bind<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
+        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+    }
+}
+
+fn quad_indices(quad: u32) -> [u32; 6] {
+    [0, 1, 2, 0, 2, 3].map(|corner| quad * 4 + corner)
 }
 
 /// One chunk of a [`TextSet`] on the GPU, with the glyphs its buffers hold.
@@ -114,13 +161,14 @@ impl TextChunkGpu {
 }
 
 /// Block text for many block sources in one pair of GPU buffers. Each draw is
-/// one source: the range of its glyph vertices and the range of instances that
+/// one source: the range of its glyphs and the range of instances that
 /// place it. A drawing with thousands of text-bearing blocks otherwise paid
 /// two buffer allocations per source on every upload.
 #[derive(Clone)]
 pub struct BlockTextGpu {
     pub vertex_buffer: wgpu::Buffer,
     pub instance_buffer: wgpu::Buffer,
+    pub triangles: QuadTriangles,
     pub draws: Vec<(std::ops::Range<u32>, std::ops::Range<u32>)>,
 }
 
@@ -129,8 +177,9 @@ impl BlockTextGpu {
     pub fn draw<'pass>(&'pass self, pass: &mut wgpu::RenderPass<'pass>) {
         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        for (vertices, instances) in &self.draws {
-            pass.draw(vertices.clone(), instances.clone());
+        self.triangles.bind(pass);
+        for (quads, instances) in &self.draws {
+            pass.draw_indexed(QuadTriangles::of(quads.clone()), 0, instances.clone());
         }
     }
 }
@@ -164,6 +213,7 @@ impl BlockTextBatch {
                 &batch.instances,
                 wgpu::BufferUsages::VERTEX,
             ),
+            triangles: QuadTriangles::upload(device, queue, (batch.vertices.len() / 4) as u32),
             draws: batch.draws,
         });
     }
@@ -802,7 +852,7 @@ pub fn upload_block_vertex_refs(
         });
         groups[slot].push(leaf);
     }
-    let max_vertices = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 6);
+    let max_vertices = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 4);
     let max_instances = super::gpu_budget::max_elements::<BlockTextInstance>(device);
     let mut out = Vec::new();
     let mut batch = BlockTextBatch::default();
@@ -835,7 +885,7 @@ pub fn upload_block_vertex_refs(
                 })
                 .collect()
         };
-        let vertices = vertices.as_slice();
+        let vertices = vertices.as_chunks::<4>().0.as_flattened();
         let instances: Vec<BlockTextInstance> = group
             .iter()
             .filter_map(|leaf| text_placement(*leaf, base.translation, depth_map))
@@ -845,8 +895,7 @@ pub fn upload_block_vertex_refs(
         }
         // A source too large to share a buffer keeps buffers of its own,
         // split to the budget as before.
-        let triangle_vertex_count = vertices.len() / 4 * 6;
-        if triangle_vertex_count > max_vertices || instances.len() > max_instances {
+        if vertices.len() > max_vertices || instances.len() > max_instances {
             batch.flush(device, queue, &mut out);
             let vertex_chunks = upload_vertices(device, queue, vertices);
             for chunk in instances.chunks(max_instances) {
@@ -861,23 +910,24 @@ pub fn upload_block_vertex_refs(
                     out.push(BlockTextGpu {
                         vertex_buffer: text.vertex_buffer.clone(),
                         instance_buffer: instance_buffer.clone(),
-                        draws: vec![(0..text.vertex_count, 0..chunk.len() as u32)],
+                        triangles: text.triangles.clone(),
+                        draws: vec![(0..text.quads, 0..chunk.len() as u32)],
                     });
                 }
             }
             continue;
         }
-        if batch.vertices.len() + triangle_vertex_count > max_vertices
+        if batch.vertices.len() + vertices.len() > max_vertices
             || batch.instances.len() + instances.len() > max_instances
         {
             batch.flush(device, queue, &mut out);
         }
-        let first_vertex = batch.vertices.len() as u32;
+        let first_quad = (batch.vertices.len() / 4) as u32;
         let first_instance = batch.instances.len() as u32;
-        batch.vertices.extend(triangle_vertices(vertices));
+        batch.vertices.extend_from_slice(vertices);
         batch.instances.extend(instances);
         batch.draws.push((
-            first_vertex..batch.vertices.len() as u32,
+            first_quad..(batch.vertices.len() / 4) as u32,
             first_instance..batch.instances.len() as u32,
         ));
     }
@@ -901,34 +951,45 @@ fn text_placement(
     })
 }
 
-fn triangle_vertices(corners: &[TextVertex]) -> impl Iterator<Item = TextVertex> + '_ {
-    corners.as_chunks::<4>().0.iter().flat_map(|&[bl, br, tr, tl]| {
-        [bl, br, tr, bl, tr, tl]
-    })
+/// Glyphs whose corners fit one buffer.
+fn quads_per_buffer(device: &wgpu::Device) -> usize {
+    super::gpu_budget::max_elements_grouped::<TextVertex>(device, 4) / 4
 }
 
-/// Expand and upload whole glyph quads within the per-buffer budget.
+/// Upload whole glyph quads within the per-buffer budget.
 pub fn upload_vertices(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     verts: &[TextVertex],
 ) -> Vec<TextGpu> {
-    let quads_per_buffer = super::gpu_budget::max_elements_grouped::<TextVertex>(device, 6) / 6;
+    let most = (verts.len() / 4).min(quads_per_buffer(device));
+    if most == 0 {
+        return Vec::new();
+    }
+    let triangles = QuadTriangles::upload(device, queue, most as u32);
+    upload_corners(device, queue, verts, &triangles)
+}
+
+fn upload_corners(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    verts: &[TextVertex],
+    triangles: &QuadTriangles,
+) -> Vec<TextGpu> {
     verts
-        .chunks(quads_per_buffer * 4)
-        .filter(|chunk| chunk.len() >= 4)
-        .map(|corners| {
-            let chunk: Vec<_> = triangle_vertices(corners).collect();
-            TextGpu {
-                vertex_buffer: super::gpu_upload::upload_buffer(
-                    device,
-                    queue,
-                    "text.vbuf",
-                    &chunk,
-                    wgpu::BufferUsages::VERTEX,
-                ),
-                vertex_count: chunk.len() as u32,
-            }
+        .as_chunks::<4>()
+        .0
+        .chunks(triangles.quads as usize)
+        .map(|quads| TextGpu {
+            vertex_buffer: super::gpu_upload::upload_buffer(
+                device,
+                queue,
+                "text.vbuf",
+                quads.as_flattened(),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            triangles: triangles.clone(),
+            quads: quads.len() as u32,
         })
         .collect()
 }
@@ -940,14 +1001,37 @@ pub fn upload_set(
     set: &TextSet,
     held: &[TextChunkGpu],
 ) -> Vec<TextChunkGpu> {
+    let kept = |index: usize, chunk| {
+        held.get(index)
+            .filter(|held| std::sync::Arc::ptr_eq(&held.source, chunk))
+    };
+    let most = set
+        .chunks
+        .iter()
+        .enumerate()
+        .filter(|&(index, chunk)| kept(index, chunk).is_none())
+        .map(|(_, chunk)| chunk.vertices.len() / 4)
+        .max()
+        .unwrap_or(0)
+        .min(quads_per_buffer(device)) as u32;
+    let triangles = held
+        .iter()
+        .flat_map(|chunk| &chunk.buffers)
+        .map(|text| &text.triangles)
+        .find(|triangles| triangles.quads >= most)
+        .cloned()
+        .or_else(|| (most > 0).then(|| QuadTriangles::upload(device, queue, most)));
     set.chunks
         .iter()
         .enumerate()
-        .map(|(index, chunk)| match held.get(index) {
-            Some(held) if std::sync::Arc::ptr_eq(&held.source, chunk) => held.clone(),
-            _ => TextChunkGpu {
+        .map(|(index, chunk)| match kept(index, chunk) {
+            Some(held) => held.clone(),
+            None => TextChunkGpu {
                 source: std::sync::Arc::clone(chunk),
-                buffers: upload_vertices(device, queue, &chunk.vertices),
+                buffers: triangles
+                    .as_ref()
+                    .map(|triangles| upload_corners(device, queue, &chunk.vertices, triangles))
+                    .unwrap_or_default(),
             },
         })
         .collect()
@@ -1012,11 +1096,8 @@ mod tests {
             0.0,
         );
         assert_eq!(out.len(), 4, "four stored corners per glyph");
-        let expanded: Vec<_> = triangle_vertices(&out).collect();
-        for (v, index) in expanded.iter().zip([0, 1, 2, 0, 2, 3]) {
-            assert_eq!(bytemuck::bytes_of(v), bytemuck::bytes_of(&out[index]));
-        }
-        assert_eq!(expanded.len(), 6);
+        assert_eq!(quad_indices(0), [0, 1, 2, 0, 2, 3]);
+        assert_eq!(quad_indices(3), [12, 13, 14, 12, 14, 15]);
 
         // Vertex 0 = BL corner (0,0) -> world origin, uv = (u_min, v_max).
         let bl = recon(&out[0]);

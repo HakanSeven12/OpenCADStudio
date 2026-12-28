@@ -1087,8 +1087,9 @@ fn straight_span(p: glam::DVec2, q: glam::DVec2) -> [glam::DVec2; 4] {
 /// points (#3526). A vertex turning more than 8° is a corner and stays one;
 /// a chord leaving a run of smooth vertices curves only when it is at most
 /// twice as long as its neighbour in the run, so a line meeting a curve stays
-/// straight. Straight chords come back as straight spans. `None` when nothing
-/// curves.
+/// straight. So does a line between two curves: a chord over four times as long
+/// as both its neighbours. Straight chords come back as straight spans. `None`
+/// when nothing curves.
 fn smooth_spans(points: &[glam::DVec2]) -> Option<Vec<[glam::DVec2; 4]>> {
     use glam::DVec2;
     const MAX_TURN: f64 = 8.0 * std::f64::consts::PI / 180.0;
@@ -1116,6 +1117,11 @@ fn smooth_spans(points: &[glam::DVec2]) -> Option<Vec<[glam::DVec2; 4]>> {
         .map(|i| {
             let (p, q, len, d) = (points[i], points[i + 1], length(i), dir(i));
             let ends = match (tangent[i], tangent[i + 1]) {
+                (Some(_), Some(_))
+                    if len > 4.0 * length(i - 1) && len > 4.0 * length(i + 1) =>
+                {
+                    None
+                }
                 (Some(a), Some(b)) => Some((a, b)),
                 (Some(a), None) if len <= 2.0 * length(i - 1) => Some((a, mirror(a, d))),
                 (None, Some(b)) if len <= 2.0 * length(i + 1) => Some((mirror(b, d), b)),
@@ -1652,5 +1658,41 @@ mod tests {
         assert!(super::curved_ring(&rounded)
             .iter()
             .all(|(p, _)| (-0.01..=30.01).contains(&p.x) && (-0.01..=25.01).contains(&p.y)));
+    }
+
+    /// A steel section filled up to its fillets: the 204 long web between two
+    /// of them, each corner under 8°, bowed out by over 2 units.
+    #[test]
+    fn a_long_edge_between_two_fillets_stays_straight() {
+        use glam::DVec2;
+        // Unevenly sampled fillets, so no arc run takes them.
+        let fillet = [[0.0, 14.0], [7.0, 14.0], [10.2, 13.6], [13.3, 12.4], [16.9, 9.9], [18.9, 7.3]]
+            .into_iter()
+            .chain([[20.3, 4.4], [20.6, 3.2], [21.0, 0.0]]);
+        let mirrored = fillet.clone().rev().map(|[x, y]| [x, -204.0 - y]);
+        let ring: Vec<DVec2> = fillet
+            .chain(mirrored)
+            .chain([[31.0, -218.0], [31.0, 28.0], [0.0, 28.0], [0.0, 14.0]])
+            .map(DVec2::from)
+            .collect();
+        let path = super::curved_ring(&ring);
+        assert!(path.iter().any(|(_, control)| *control), "the fillets stay curves");
+        let web = path.iter().position(|(p, _)| *p == DVec2::new(21.0, -204.0)).unwrap();
+        for (p, _) in &path[web - 3..=web] {
+            assert!((p.x - 21.0).abs() < 1.0e-9, "{p} is off the web");
+        }
+    }
+
+    /// Chords of uneven length off one curve, the longest at the inflection of
+    /// an S, are still drawn as the curve.
+    #[test]
+    fn the_long_chord_of_an_s_curve_stays_curved() {
+        use glam::DVec2;
+        let s: Vec<DVec2> = [-3.0_f64, -2.65, -2.24, -1.73, -1.0, 1.0, 1.73, 2.24, 2.65, 3.0]
+            .map(|x| DVec2::new(x, 0.02 * x * x * x))
+            .to_vec();
+        let spans = super::smooth_spans(&s).expect("the S is a curve");
+        let [p, c, _, q] = spans[4];
+        assert!((c - p).normalize().perp_dot((q - p).normalize()).abs() > 1.0e-3);
     }
 }

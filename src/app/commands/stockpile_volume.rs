@@ -200,6 +200,7 @@ impl OpenCADStudio {
         if picked.other > 0 {
             self.command_line.push_info(&crate::tf!("{}: {} selected objects are neither a closed outline nor a line, and are left out.", NAME, picked.other));
         }
+        self.warn_of_floating_clouds(i, &[picked.cloud]);
         self.command_line.push_info(&crate::tf!("{}: measuring the piles of point cloud \"{}\" ({} points) in the background. STOCKPILEVOLUME CANCEL stops it.", NAME, picked.name, points.len()));
         let input = Input { points, choices, base_surface, toes: picked.toes, lines: picked.lines, unit };
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);

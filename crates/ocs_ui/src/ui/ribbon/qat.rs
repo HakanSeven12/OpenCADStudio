@@ -195,6 +195,27 @@ pub fn toolbar_list_id(qat_id: &str, toolbar: &str) -> String {
     format!("{qat_id}#{toolbar}")
 }
 
+use crate::ui::prefs::QAT_LAYER_WIDTH_MAX;
+
+/// The narrowest a list on the toolbar can be set.
+const QAT_LIST_MIN_W: u16 = 40;
+
+/// The own width of a control on the toolbar; `None` for a button.
+fn list_width(control: QatBuiltin) -> Option<f32> {
+    match control {
+        QatBuiltin::Undo
+        | QatBuiltin::Redo
+        | QatBuiltin::SwitchWindows
+        | QatBuiltin::UserInterface => None,
+        QatBuiltin::LayerCombo => Some(metrics::QAT_COMBO_W),
+        QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight => {
+            Some(metrics::QAT_PROP_COMBO_W)
+        }
+        QatBuiltin::Workspace => Some(metrics::QAT_WORKSPACE_W),
+        _ => Some(metrics::QAT_STYLE_COMBO_W),
+    }
+}
+
 /// The picture of a list shown as a button (a toolbar docked at a side):
 /// the icon of the command that manages what it lists.
 fn list_icon(control: QatBuiltin) -> Option<&'static [u8]> {
@@ -486,7 +507,7 @@ impl Ribbon {
                                 &self.layer_infos,
                                 &self.active_layer,
                                 self.dropdown_open(&id),
-                                metrics::QAT_COMBO_W,
+                                self.qat_list_w(at, metrics::QAT_COMBO_W),
                                 false,
                             ))
                             .padding([0.0, metrics::QAT_COMBO_MARGIN]),
@@ -502,7 +523,9 @@ impl Ribbon {
                         USER_INTERFACE_ICON,
                         crate::tr!("ribbon-menu", "user-interface"),
                     ),
-                    QatItem::Builtin(QatBuiltin::Workspace) => self.qat_workspace_button(),
+                    QatItem::Builtin(QatBuiltin::Workspace) => {
+                        self.qat_workspace_button(self.qat_list_w(at, metrics::QAT_WORKSPACE_W))
+                    }
                     QatItem::Builtin(
                         control @ (QatBuiltin::TextLayer
                         | QatBuiltin::TextFind
@@ -511,7 +534,7 @@ impl Ribbon {
                     ) => {
                         let kind = crate::ui::cui::qat::control_of(*control);
                         let element = self
-                            .control_widget(kind, metrics::QAT_STYLE_COMBO_W)
+                            .control_widget(kind, self.qat_list_w(at, metrics::QAT_STYLE_COMBO_W))
                             .unwrap_or_else(|| Space::new().into());
                         container(element)
                             .padding([0.0, metrics::QAT_COMBO_MARGIN])
@@ -523,10 +546,14 @@ impl Ribbon {
                         | QatBuiltin::NamedView
                         | QatBuiltin::Ucs
                         | QatBuiltin::ViewportScale),
-                    ) => self.qat_app_list(&copy(&qat_app_list_id(
-                        crate::ui::cui::qat::control_of(*control),
-                    ))),
-                    QatItem::Builtin(control) => self.qat_list(*control, &copy),
+                    ) => self.qat_app_list(
+                        &copy(&qat_app_list_id(crate::ui::cui::qat::control_of(*control))),
+                        self.qat_list_w(at, metrics::QAT_STYLE_COMBO_W),
+                    ),
+                    QatItem::Builtin(control) => {
+                        let width = list_width(*control).unwrap_or(metrics::QAT_STYLE_COMBO_W);
+                        self.qat_list(*control, &copy, self.qat_list_w(at, width))
+                    }
                     QatItem::Separator => separator(),
                 }
             })
@@ -558,7 +585,7 @@ impl Ribbon {
 
     /// A list the app filled from the drawing (`set_qat_lists`), drawn as
     /// on a toolbar.
-    fn qat_app_list(&self, id: &str) -> Element<'_, Message> {
+    fn qat_app_list(&self, id: &str, width: f32) -> Element<'_, Message> {
         let list = self
             .qat_lists
             .borrow()
@@ -571,7 +598,7 @@ impl Ribbon {
         container(crate::ui::toolbars::controls::list_control(
             list,
             open,
-            metrics::QAT_STYLE_COMBO_W,
+            width,
             false,
             crate::ui::cui::ButtonSize::Small,
         ))
@@ -579,23 +606,60 @@ impl Ribbon {
         .into()
     }
 
+    /// The widths the customization file gives the toolbar's lists: each
+    /// control's, in the toolbar's order; `None` for its own width.
+    pub fn set_qat_widths(&mut self, widths: Vec<(QatBuiltin, Option<u16>)>) {
+        self.qat_widths = widths;
+    }
+
+    /// The width set for the toolbar's item at `at`, if it is a list with one.
+    fn qat_set_width(&self, at: usize) -> Option<f32> {
+        let QatItem::Builtin(control) = self.layout.qat.get(at)? else {
+            return None;
+        };
+        list_width(*control)?;
+        let copy = self.layout.qat[..at]
+            .iter()
+            .filter(|item| **item == QatItem::Builtin(*control))
+            .count();
+        self.qat_widths
+            .iter()
+            .filter(|(held, _)| held == control)
+            .nth(copy)
+            .and_then(|(_, width)| *width)
+            .map(|width| f32::from(width.clamp(QAT_LIST_MIN_W, QAT_LAYER_WIDTH_MAX)))
+    }
+
+    /// How much of their extra width the lists give up on a row of their
+    /// own, for the widest to fit in `room`.
+    pub(super) fn qat_row_give(&self, room: f32) -> f32 {
+        let sets = self.layout.qat.iter().enumerate().filter_map(|(at, item)| {
+            let QatItem::Builtin(control) = item else {
+                return None;
+            };
+            Some((self.qat_set_width(at)?, list_width(*control)?))
+        });
+        sets.filter(|(set, own)| set > own)
+            .map(|(set, own)| ((set - room) / (set - own)).clamp(0.0, 1.0))
+            .fold(0.0, f32::max)
+    }
+
+    /// The width the toolbar's list at `at` is drawn with: the one set, less
+    /// what it gives up where the title bar is short of room; `own` when
+    /// none is set.
+    fn qat_list_w(&self, at: usize, own: f32) -> f32 {
+        self.qat_set_width(at)
+            .map_or(own, |set| set - (set - own).max(0.0) * self.qat_give.get())
+    }
+
     /// About how wide the toolbar's `item` is, until it is laid out.
     fn qat_item_estimate(item: &QatItem) -> f32 {
-        let combo = |w: f32| w + 2.0 * metrics::QAT_COMBO_MARGIN;
         match item {
             QatItem::Separator => 2.0 * metrics::QAT_SEPARATOR_MARGIN + 1.0,
-            QatItem::Builtin(QatBuiltin::LayerCombo) => combo(metrics::QAT_COMBO_W),
-            QatItem::Builtin(QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight) => {
-                combo(metrics::QAT_PROP_COMBO_W)
-            }
-            QatItem::Builtin(
-                QatBuiltin::SwitchWindows
-                | QatBuiltin::UserInterface
-                | QatBuiltin::Undo
-                | QatBuiltin::Redo,
-            ) => metrics::QAT_MENU_BUTTON_W,
-            QatItem::Builtin(QatBuiltin::Workspace) => combo(metrics::QAT_WORKSPACE_W),
-            QatItem::Builtin(_) => combo(metrics::QAT_STYLE_COMBO_W),
+            QatItem::Builtin(control) => list_width(*control)
+                .map_or(metrics::QAT_MENU_BUTTON_W, |w| {
+                    w + 2.0 * metrics::QAT_COMBO_MARGIN
+                }),
             QatItem::Command(_) => metrics::QAT_BUTTON,
         }
     }
@@ -614,30 +678,54 @@ impl Ribbon {
             .iter()
             .map(|w| f32::from_bits(w.load(std::sync::atomic::Ordering::Relaxed)))
             .collect();
-        let widths: Vec<f32> = measured
+        // A list with a width set is as wide as is set, not as it was laid
+        // out: it gives way below.
+        let mut extra = vec![0.0f32; measured.len()];
+        let mut widths: Vec<f32> = measured
             .iter()
             .zip(&self.layout.qat)
-            .map(|(w, item)| {
-                if w.is_nan() {
+            .enumerate()
+            .map(|(at, (w, item))| {
+                if let Some(set) = self.qat_set_width(at) {
+                    let own = Self::qat_item_estimate(item);
+                    let set = set + 2.0 * metrics::QAT_COMBO_MARGIN;
+                    extra[at] = (set - own).max(0.0);
+                    set
+                } else if w.is_nan() {
                     Self::qat_item_estimate(item)
                 } else {
                     *w
                 }
             })
             .collect();
-        // Each item and the customize button keep a gap before the next.
-        let row = |k: usize| {
-            widths[..k].iter().sum::<f32>() + k as f32 * TOP_HIST_GAP + metrics::QAT_CUSTOMIZE_W
-        };
         let all = widths.len();
+        let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
+            - super::app_menu::COMPACT_W
+            - super::TAB_ROW_GAP;
+        // Each item and the customize button keep a gap before the next.
+        let row = |widths: &[f32]| {
+            widths.iter().sum::<f32>()
+                + widths.len() as f32 * TOP_HIST_GAP
+                + metrics::QAT_CUSTOMIZE_W
+        };
+        // Lists set wider give their extra width up first, so that they push
+        // no button out of the bar (#6051).
+        let spare: f32 = extra.iter().sum();
+        let give = if room.is_finite() && spare > 0.0 {
+            ((row(&widths) - room) / spare).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        for (width, extra) in widths.iter_mut().zip(&extra) {
+            *width -= extra * give;
+        }
+        self.qat_give.set(give);
+        let row = |k: usize| row(&widths[..k]);
         let natural = if measured.iter().any(|w| w.is_nan()) {
             f32::NAN
         } else {
             row(all)
         };
-        let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
-            - super::app_menu::COMPACT_W
-            - super::TAB_ROW_GAP;
         if !room.is_finite() || row(all) <= room {
             return (Some(all), natural);
         }
@@ -964,17 +1052,16 @@ impl Ribbon {
 
     /// A ribbon list on the toolbar (`control`): its current value, with
     /// the colour of a colour or layer, opening the ribbon list's dropdown.
-    fn qat_list(&self, control: QatBuiltin, copy: &dyn Fn(&str) -> String) -> Element<'_, Message> {
+    fn qat_list(
+        &self,
+        control: QatBuiltin,
+        copy: &dyn Fn(&str) -> String,
+        width: f32,
+    ) -> Element<'_, Message> {
         let Some((id, _)) = list_ids(control) else {
             return Space::new().into();
         };
         let id = copy(id);
-        let width = match control {
-            QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight => {
-                metrics::QAT_PROP_COMBO_W
-            }
-            _ => metrics::QAT_STYLE_COMBO_W,
-        };
         let anchor = super::keytips::quick_access_anchor(&id);
         super::keytips::anchor_with(
             move || anchor,
@@ -994,6 +1081,8 @@ impl Ribbon {
             };
             (label, Some(self.layer_color(name)))
         };
+        use crate::modules::StyleKey;
+        let style = |key| self.style_context().shown_for(key).to_string();
         let (label, swatch) = match control {
             QatBuiltin::Color => {
                 // ByLayer shows the current layer's colour, as on the ribbon.
@@ -1015,9 +1104,9 @@ impl Ribbon {
                 crate::ui::properties::LwItem(self.active_lineweight).to_string(),
                 None,
             ),
-            QatBuiltin::TextStyle => (self.active_text_style.clone(), None),
-            QatBuiltin::DimStyle => (self.active_dim_style.clone(), None),
-            QatBuiltin::MleaderStyle => (self.active_mleader_style.clone(), None),
+            QatBuiltin::TextStyle => (style(StyleKey::TextStyle), None),
+            QatBuiltin::DimStyle => (style(StyleKey::DimStyle), None),
+            QatBuiltin::MleaderStyle => (style(StyleKey::MLeaderStyle), None),
             QatBuiltin::TableStyle => (self.active_table_style.clone(), None),
             QatBuiltin::DimLayer => layer(&self.dim_layer),
             QatBuiltin::MleaderLayer => layer(&self.mleader_layer),
@@ -1301,7 +1390,7 @@ impl Ribbon {
     }
 
     /// The workspace list's button: the workspace in use, and ▾.
-    fn qat_workspace_button(&self) -> Element<'_, Message> {
+    fn qat_workspace_button(&self, width: f32) -> Element<'_, Message> {
         let id = QAT_WORKSPACE_ID;
         let open = self.dropdown_open(id);
         let title = self
@@ -1314,7 +1403,7 @@ impl Ribbon {
             Vec::new(),
             super::widgets::list_label(title, false),
             open,
-            metrics::QAT_WORKSPACE_W,
+            width,
         )
         .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
             id.to_string(),
@@ -1848,20 +1937,19 @@ mod tests {
     #[test]
     fn a_command_ocs_lacks_is_greyed_out_and_has_no_key_tip() {
         let mut ribbon = Ribbon::default();
-        let preview = QatItem::Command("PREVIEW".into());
-        assert!(!ribbon.item_runs(&preview));
+        let missing = QatItem::Command("NOSUCHCOMMAND".into());
+        assert!(!ribbon.item_runs(&missing));
         assert!(ribbon.item_runs(&QatItem::Command("LINE".into())));
         assert!(ribbon.item_runs(&QatItem::Command("MEASURE_MENU".into())));
         assert!(ribbon.item_runs(&QatItem::Builtin(QatBuiltin::UserInterface)));
         assert!(matches!(
-            ribbon.qat_look("PREVIEW"),
+            ribbon.qat_look("NOSUCHCOMMAND"),
             QatLook::Plain { runs: false, .. }
         ));
 
         // A ribbon button's command runs although it is not registered.
         assert!(!crate::ui::runnable::runs("_SSMTOGGLE"));
         assert!(ribbon.item_runs(&QatItem::Command("_SSMTOGGLE".into())));
-        assert!(!ribbon.item_runs(&QatItem::Command("NOSUCHCOMMAND".into())));
         // Nor a LISP file's command, until the file is loaded.
         let mine = QatItem::Command("QATLISP".into());
         assert!(!ribbon.item_runs(&mine));
@@ -1871,11 +1959,49 @@ mod tests {
         assert!(!ribbon.item_runs(&mine));
 
         // The customize menu cannot add it, but can take it off again.
-        assert!(!ribbon.can_toggle(&preview));
-        ribbon.layout.qat = vec![QatItem::Command("LINE".into()), preview.clone()];
-        assert!(ribbon.can_toggle(&preview));
+        assert!(!ribbon.can_toggle(&missing));
+        ribbon.layout.qat = vec![QatItem::Command("LINE".into()), missing.clone()];
+        assert!(ribbon.can_toggle(&missing));
         let tips = ribbon.qat_tips();
         assert_eq!(tips.len(), 1);
         assert_eq!(tips[0].target, "LINE");
+    }
+
+    /// #6051: a layer list set wider has that width where there is room, gives
+    /// it up before a button goes behind the overflow, and is never narrower
+    /// than it was.
+    #[test]
+    fn a_wide_layer_list_gives_way_before_the_buttons_do() {
+        let mut ribbon = Ribbon::new();
+        ribbon.layout.qat = vec![
+            QatItem::Builtin(QatBuiltin::LayerCombo),
+            QatItem::Command("SAVE".into()),
+            QatItem::Command("PLOT".into()),
+        ];
+        let width = |ribbon: &Ribbon| ribbon.qat_list_w(0, metrics::QAT_COMBO_W);
+        let set = |ribbon: &mut Ribbon, w| {
+            ribbon.set_qat_widths(vec![(QatBuiltin::LayerCombo, Some(w))]);
+        };
+        ribbon.set_window_size((1920.0, 1000.0));
+        assert_eq!(ribbon.title_qat_fit().0, Some(3));
+        assert_eq!(width(&ribbon), metrics::QAT_COMBO_W);
+        set(&mut ribbon, 400);
+        assert_eq!(ribbon.title_qat_fit().0, Some(3));
+        assert_eq!(width(&ribbon), 400.0);
+        // Narrower windows: first the list, then the buttons.
+        let mut widths = Vec::new();
+        for win in (100..1920).rev().step_by(20) {
+            ribbon.set_window_size((win as f32, 1000.0));
+            let (shown, _) = ribbon.title_qat_fit();
+            let list = width(&ribbon);
+            assert!((metrics::QAT_COMBO_W..=400.0).contains(&list));
+            assert!(shown == Some(3) || list == metrics::QAT_COMBO_W, "{win}: {shown:?} {list}");
+            widths.push(list);
+        }
+        assert!(widths.iter().any(|w| *w > metrics::QAT_COMBO_W && *w < 400.0));
+        set(&mut ribbon, 5000);
+        ribbon.set_window_size((3840.0, 1000.0));
+        ribbon.title_qat_fit();
+        assert_eq!(width(&ribbon), 600.0);
     }
 }

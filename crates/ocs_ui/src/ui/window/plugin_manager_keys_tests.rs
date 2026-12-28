@@ -175,11 +175,9 @@ fn the_catalog_gives_the_cards_in_the_order_they_are_drawn() {
 /// The offset the operation for `card` asks for in a catalog scrolled to
 /// `offset`.
 fn asked(list: Rectangle, offset: f32, card: Rectangle) -> Option<f32> {
-    let show = ShowCard {
-        card_id: card_id("owner/card"),
-        list: Some((list, offset)),
-        card: Some(card),
-    };
+    let mut show = crate::ui::list_keys::ShowItem::new(catalog_id(), card_id("owner/card"));
+    show.list = Some((list, offset));
+    show.item = Some(card);
     let chained = matches!(Operation::<()>::finish(&show), Outcome::Chain(_));
     assert_eq!(chained, show.offset().is_some());
     show.offset()

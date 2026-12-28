@@ -146,6 +146,10 @@ impl OpenCADStudio {
             }
         }
         self.scripts.script_queue.clear();
+        if self.scripts.note_rows {
+            let task = self.end_script_note();
+            let _ = self.drive_headless_task(task);
+        }
     }
 
     /// Run the next script row once the previous one has finished,
@@ -178,6 +182,10 @@ impl OpenCADStudio {
         }
         let Some(line) = self.scripts.script_queue.pop_front() else {
             self.scripts.script_running = false;
+            // A script that ends in a note has no blank row to end it.
+            if self.scripts.note_rows {
+                return self.end_script_note();
+            }
             return Task::none();
         };
         self.scripts.script_running = true;
@@ -185,8 +193,8 @@ impl OpenCADStudio {
             .chain(Task::done(Message::Script(ScriptMsg::Pump)))
     }
 
-    /// An open, a save or a plugin command running beside the window is not
-    /// done yet.
+    /// An open, a save, a plugin command or a typed comparison of a point cloud
+    /// running beside the window is not done yet.
     pub(in crate::app) fn script_busy(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         let saving =
@@ -197,6 +205,7 @@ impl OpenCADStudio {
             || !self.pending.pending_opens.is_empty()
             || self.file_jobs.pending_image_reads > 0
             || saving
+            || self.cloud_compare_busy()
             || self.plugin_running()
     }
 

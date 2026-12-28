@@ -105,8 +105,7 @@ fn field_run_corner_groups(
     ref_origin: [f64; 2],
 ) -> Option<Vec<[[f64; 2]; 4]>> {
     use crate::entities::text_support::{
-        mtext_visible_count, resolve_dxf_special_chars, text_char_cells,
-        GlyphBox,
+        mtext_visible_count, resolve_dxf_special_chars, text_char_cells, GlyphBox,
     };
     let handle = entity.common().handle;
     // Field lines as (origin, rotation, [left, baseline, right, height]) in
@@ -179,13 +178,18 @@ fn field_run_corner_groups(
                 _ => return None,
             };
             let spans = document::fields::field_spans(document, handle, text)?;
-            // One laid-out line per `\P`-separated line, in order.
+            // One laid-out line per line of the value that shows anything, in
+            // order; the groups with no run are the lines along the letters.
+            let mut runs = stroke_groups.iter().filter_map(|g| Some((g, g.run()?)));
             let mut start = 0;
-            for (line_text, group) in text.split("\\P").zip(stroke_groups) {
+            for line_text in text.split('\n') {
                 let range = start..start + line_text.len();
-                start = range.end + 2;
-                let run = group.run.as_ref()?;
-                let resolved = resolve_dxf_special_chars(line_text);
+                start = range.end + 1;
+                let resolved = resolve_dxf_special_chars(line_text.trim_end_matches('\r'));
+                if resolved.is_empty() {
+                    continue;
+                }
+                let (group, run) = runs.next()?;
                 let cells = text_char_cells(&run.font, &resolved, run.height, run.width_factor);
                 let char_at = |byte: usize| {
                     line_text
@@ -263,7 +267,7 @@ fn oriented_mtext_corner_groups(
     }
 
     let width = columns.width * annotation_scale;
-    let gutter = columns.gutter.max(0.0) * annotation_scale;
+    let gutter = columns.gutter * annotation_scale;
     let total_width = width * count as f64 + gutter * count.saturating_sub(1) as f64;
     let anchor = match text.attachment_point {
         document::entities::mtext::AttachmentPoint::TopCenter
@@ -313,6 +317,40 @@ fn oriented_mtext_corner_groups(
                 to_world(right, bottom),
                 to_world(right, top),
                 to_world(left, top),
+            ]
+        })
+        .collect()
+}
+
+/// How far around its text a frame without a fill stands, as the scale of a
+/// background; a fill takes its frame along at its own (measured).
+const FRAME_SCALE: f64 = 1.5;
+
+/// The corners of the boxes behind an MTEXT, `covered` by its background, `pad`
+/// larger all around.
+fn mtext_background_corners(
+    text: &document::MText,
+    covered: &[[f32; 4]],
+    rotation: f64,
+    pad: f64,
+    annotation_scale: f64,
+) -> Vec<[[f64; 2]; 4]> {
+    let (sin_r, cos_r) = rotation.sin_cos();
+    let corner = |x: f64, y: f64| {
+        [
+            text.insertion_point.x + x * cos_r - y * sin_r,
+            text.insertion_point.y + x * sin_r + y * cos_r,
+        ]
+    };
+    covered
+        .iter()
+        .map(|covered| covered.map(|side| f64::from(side) * annotation_scale))
+        .map(|[left, bottom, right, top]| {
+            [
+                corner(left - pad, bottom - pad),
+                corner(right + pad, bottom - pad),
+                corner(right + pad, top + pad),
+                corner(left - pad, top + pad),
             ]
         })
         .collect()
@@ -453,9 +491,10 @@ fn polyline_walks_one_dash_path(
 }
 
 /// A 3D polyline's wire `points` as its linetype runs along them
-/// (LINETYPE3DPLINE on): without linetype generation the pattern starts
+/// (LINETYPE3DPLINE 1): without linetype generation the pattern starts
 /// again at each vertex, so each segment is a run of its own. A fit
-/// polyline, and one with linetype generation, runs on as one. The flag
+/// polyline, one with linetype generation, and every one with
+/// LINETYPE3DPLINE 2 runs on as one. The flag
 /// says the runs restart (the wire's `plinegen` off).
 fn polyline3d_dash_runs(
     entity: &EntityType,
@@ -468,7 +507,7 @@ fn polyline3d_dash_runs(
     };
     let fitted = polyline.flags.spline_fit
         || polyline.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None;
-    if !display_options.linetype_3d_pline
+    if display_options.linetype_3d_pline != 1
         || pattern_length <= 1e-6
         || polyline.flags.linetype_continuous
         || fitted
@@ -1178,6 +1217,36 @@ pub fn tessellate(
     force_text_strokes: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
+    // A paragraph in a plane of its own is laid out in its object coordinates,
+    // where it lies level, about its insertion point, and is stood up there.
+    if let EntityType::MText(text) = entity {
+        if let Some((mut level, plane)) = crate::entities::mtext_plane::leveled(text) {
+            let turn = text.rotation - level.rotation;
+            level.insertion_point = document::types::Vector3::ZERO;
+            let mut wires = tessellate(
+                document,
+                handle,
+                &EntityType::MText(Box::new(level)),
+                selected,
+                entity_color,
+                pattern_length,
+                pattern,
+                line_weight_px,
+                anno_scale,
+                annotation_scale_handle,
+                world_per_pixel,
+                bg_color,
+                force_text_strokes,
+                display_options,
+            );
+            let at = text.insertion_point;
+            for wire in &mut wires {
+                super::multileader_tess::stand_wire_up(wire, plane, turn as f32);
+                super::multileader_tess::lift_wire_to_world(wire, [at.x, at.y, at.z]);
+            }
+            return wires;
+        }
+    }
     let mut wires = tessellate_wires(
         document,
         handle,
@@ -1364,11 +1433,7 @@ fn tessellate_wires(
             m.rectangle_height = m.rectangle_height.map(|h| h * k);
             m.extents_width *= k;
             m.extents_height *= k;
-            m.column_data.width *= k;
-            m.column_data.gutter *= k;
-            for h in &mut m.column_data.heights {
-                *h *= k;
-            }
+            crate::entities::mtext_columns::scale_columns(&mut m.column_data, k);
             rescaled = EntityType::MText(m);
             &rescaled
         }
@@ -1544,7 +1609,8 @@ fn tessellate_wires(
     // Zoom-adaptive circles scale their segment count from the current zoom level and radius.
     // Relative-PDSIZE points size their glyph from the current zoom so they
     // stay a roughly constant on-screen size; otherwise the header-driven path.
-    let convert_entity = || {
+    let mut covered = Vec::new();
+    let mut convert_entity = || {
         crate::entities::circle::relative_render(entity, document, world_per_pixel)
             .or_else(|| crate::entities::point::relative_render(entity, document, world_per_pixel))
             .or_else(|| crate::entities::light::relative_render(entity, document, world_per_pixel))
@@ -1552,6 +1618,12 @@ fn tessellate_wires(
                 EntityType::Text(text) => Some(crate::entities::text::to_render_at_scale(
                     text, document, anno_scale,
                 )),
+                EntityType::MText(text) => {
+                    let (drawn, background) =
+                        crate::entities::mtext::to_render_with_background(text, document);
+                    covered = background;
+                    Some(drawn)
+                }
                 _ => convert(entity, document),
             })
     };
@@ -1650,8 +1722,8 @@ fn tessellate_wires(
                 // cluster-position data.
                 for group in stroke_groups.iter().filter(|group| {
                     force_text_strokes
-                        || group.run.is_none()
-                        || group.run.as_ref().is_some_and(|run| {
+                        || group.run().is_none()
+                        || group.run().is_some_and(|run| {
                             crate::text::web_font::requires_shaping(&run.text)
                         })
                 }) {
@@ -1659,20 +1731,21 @@ fn tessellate_wires(
                     let ly_v = group.origin[1];
                     let slx_v = (lx_v - ref_lx_v) * anno + ref_lx_v;
                     let sly_v = (ly_v - ref_ly_v) * anno + ref_ly_v;
+                    let (strokes, fill_tris) = group.outlines();
                     let bin_key = if split_by_color { group.color } else { None };
                     let bin_by_layer = split_by_color && group.by_layer;
-                    let group_bold = group.run.as_ref().is_some_and(|r| r.bold);
+                    let group_bold = group.run().is_some_and(|r| r.bold);
                     let bi = find_or_make(
                         bin_key,
                         bin_by_layer,
                         group_bold,
-                        !group.fill_tris.is_empty(),
+                        !fill_tris.is_empty(),
                         &mut bins,
                         &mut bin_first,
                     );
 
                     // 1. Process outline strokes
-                    for stroke in &group.strokes {
+                    for stroke in strokes.iter() {
                         if stroke.len() < 2 {
                             continue;
                         }
@@ -1708,7 +1781,7 @@ fn tessellate_wires(
                     }
 
                     // 2. Process fill triangles
-                    for &[x, y] in &group.fill_tris {
+                    for &[x, y] in fill_tris.iter() {
                         let world = if let Some(plane) = group.plane {
                             let scaled_origin = [
                                 plane.scale_origin[0]
@@ -1740,13 +1813,6 @@ fn tessellate_wires(
                 // materialisation and (for block content) the block-expand
                 // transform — no separate document-wide collector.
                 let mut sdf_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
-                // The ink of the glyphs, for the mask and the frame of an MTEXT:
-                // the quads above carry the margin of their atlas tiles (#5847).
-                let has_text_box = matches!(
-                    entity,
-                    EntityType::MText(m) if m.background_fill_flags & 0x11 != 0
-                );
-                let mut box_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
                 let mut sdf_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
@@ -1757,7 +1823,7 @@ fn tessellate_wires(
                         // Selection tints the whole run; otherwise inline `\C`
                         // colours (bin key) win, falling back to entity colour.
                         for group in &stroke_groups {
-                            let Some(run) = &group.run else { continue };
+                            let Some(run) = group.run() else { continue };
                             if crate::text::web_font::requires_shaping(&run.text) {
                                 continue;
                             }
@@ -1794,48 +1860,34 @@ fn tessellate_wires(
                                     &run.text,
                                 );
                             let first_vertex = sdf_verts.len();
-                            let place = |out: &mut Vec<crate::display::text_vertex::TextVertex>,
-                                         quads: &[crate::text::glyph_quads::GlyphQuad]| {
-                                if let Some(plane) = group.plane {
-                                    let scaled_origin = [
-                                        plane.scale_origin[0]
-                                            + (plane.origin[0] - plane.scale_origin[0]) * anno,
-                                        plane.scale_origin[1]
-                                            + (plane.origin[1] - plane.scale_origin[1]) * anno,
-                                        plane.scale_origin[2]
-                                            + (plane.origin[2] - plane.scale_origin[2]) * anno,
-                                    ];
-                                    crate::scene::pipeline::text_gpu::push_glyph_vertices_on_plane(
-                                        out,
-                                        quads,
-                                        scaled_origin,
-                                        plane.x_axis,
-                                        plane.y_axis,
-                                        anno,
-                                        gcolor,
-                                        0.0,
-                                    );
-                                } else {
-                                    crate::display::text_vertex::push_glyph_vertices(
-                                        out,
-                                        quads,
-                                        [slx_v, sly_v, elev_v],
-                                        anno,
-                                        gcolor,
-                                        0.0,
-                                    );
-                                }
-                            };
-                            place(&mut sdf_verts, &quads);
-                            if has_text_box {
-                                let ink = crate::text::glyph_quads::ink_quads(
+                            if let Some(plane) = group.plane {
+                                let scaled_origin = [
+                                    plane.scale_origin[0]
+                                        + (plane.origin[0] - plane.scale_origin[0]) * anno,
+                                    plane.scale_origin[1]
+                                        + (plane.origin[1] - plane.scale_origin[1]) * anno,
+                                    plane.scale_origin[2]
+                                        + (plane.origin[2] - plane.scale_origin[2]) * anno,
+                                ];
+                                crate::scene::pipeline::text_gpu::push_glyph_vertices_on_plane(
+                                    &mut sdf_verts,
                                     &quads,
-                                    run.height,
-                                    run.rotation,
-                                    run.width_factor,
-                                    run.oblique,
+                                    scaled_origin,
+                                    plane.x_axis,
+                                    plane.y_axis,
+                                    anno,
+                                    gcolor,
+                                    0.0,
                                 );
-                                place(&mut box_verts, &ink);
+                            } else {
+                                crate::display::text_vertex::push_glyph_vertices(
+                                    &mut sdf_verts,
+                                    &quads,
+                                    [slx_v, sly_v, elev_v],
+                                    anno,
+                                    gcolor,
+                                    0.0,
+                                );
                             }
                             if group.by_layer && sdf_verts.len() > first_vertex {
                                 sdf_by_layer.push(first_vertex..sdf_verts.len());
@@ -1908,9 +1960,16 @@ fn tessellate_wires(
                         EntityType::MText(m) => {
                             let rotation = stroke_groups
                                 .iter()
-                                .find_map(|group| group.run.as_ref().map(|run| run.rotation as f64))
+                                .find_map(|group| group.run().map(|run| run.rotation as f64))
                                 .unwrap_or(m.rotation);
-                            oriented_mtext_corner_groups(&sdf_verts, m, rotation, 0.0, anno)
+                            let drawn = crate::entities::mtext::with_drawn_columns(m, document);
+                            oriented_mtext_corner_groups(
+                                &sdf_verts,
+                                drawn.as_ref().unwrap_or(m),
+                                rotation,
+                                0.0,
+                                anno,
+                            )
                         }
                         EntityType::Text(t) => vec![oriented_text_corners(
                             &sdf_verts,
@@ -1960,7 +2019,7 @@ fn tessellate_wires(
                 // mask and frame must not be lost there.
                 let mtext_chrome = || {
                     let mut wires: Vec<WireModel> = Vec::new();
-                    // MTEXT background mask and frame follow the ink of the glyphs.
+                    // MTEXT background mask and frame follow the box of the text.
                     if text_aabb != WireModel::UNBOUNDED_AABB {
                         if let EntityType::MText(m) = entity {
                             // Bit 0 turns the fill on; bit 1 only says that
@@ -1972,14 +2031,19 @@ fn tessellate_wires(
                                 let text_rotation = stroke_groups
                                     .iter()
                                     .find_map(|group| {
-                                        group.run.as_ref().map(|run| run.rotation as f64)
+                                        group.run().map(|run| run.rotation as f64)
                                     })
                                     .unwrap_or(m.rotation);
                                 let text_height = m.height * anno;
-                                let pad = (m.background_scale - 1.0).max(0.0) * text_height;
-                                let corner_groups = oriented_mtext_corner_groups(
-                                    &box_verts,
+                                let scale = if has_fill {
+                                    m.background_scale
+                                } else {
+                                    FRAME_SCALE
+                                };
+                                let pad = (scale - 1.0).max(0.0) * text_height;
+                                let corner_groups = mtext_background_corners(
                                     m,
+                                    &covered,
                                     text_rotation,
                                     pad,
                                     anno,
@@ -2399,7 +2463,7 @@ fn tessellate_wires(
                         | EntityType::Polyline2D(_)
                         | EntityType::Ray(_)
                         | EntityType::XLine(_)
-                ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline
+                ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline != 0
                 {
                     (pattern_length, pattern)
                 } else {
@@ -3371,11 +3435,13 @@ pub fn color_or_inherit(c: &AcadColor, inherited: [f32; 4]) -> [f32; 4] {
 
 // ── Entity Z helper ───────────────────────────────────────────────────────
 
-/// Extract the Z elevation from a text/mtext entity.
+/// Extract the Z elevation from a text, mtext or attribute entity.
 pub fn entity_z(entity: &EntityType) -> f32 {
     match entity {
         EntityType::Text(t) => t.insertion_point.z as f32,
         EntityType::MText(t) => t.insertion_point.z as f32,
+        EntityType::AttributeEntity(a) => a.insertion_point.z as f32,
+        EntityType::AttributeDefinition(a) => a.insertion_point.z as f32,
         _ => 0.0,
     }
 }

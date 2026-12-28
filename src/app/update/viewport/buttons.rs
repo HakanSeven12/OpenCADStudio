@@ -5,11 +5,19 @@ use crate::ui::messages::SpaceMsg;
 
 impl OpenCADStudio {
     pub(in crate::app) fn on_viewport_left_press(&mut self) -> Task<Message> {
-        self.with_entered_viewport_snap_clip(Self::press_viewport_pointer)
+        self.on_viewport_left_press_at(None)
     }
 
-    fn press_viewport_pointer(&mut self) -> Task<Message> {
+    pub(in crate::app) fn on_viewport_left_press_at(
+        &mut self,
+        event: Option<(Point, Instant)>,
+    ) -> Task<Message> {
+        self.with_entered_viewport_snap_clip(|app| app.press_viewport_pointer(event))
+    }
+
+    fn press_viewport_pointer(&mut self, event: Option<(Point, Instant)>) -> Task<Message> {
         let i = self.active_tab;
+        let previous_click = self.point_input.layout_click.take();
         // While a plugin dialog belongs to this tab's command, a click on the
         // drawing must not feed that command a point or cancel it. The dialog
         // is a tool window: by the time the drawing is clicked it is parked.
@@ -210,8 +218,59 @@ impl OpenCADStudio {
                     (p.x - tb.x, p.y - tb.y, tb.width, tb.height)
                 }
             };
-            if scene::hit_test(cx, cy, w, h, rot, VIEWCUBE_PX).is_some() {
+            if self.viewcube_visible_in(&self.tabs[i], w)
+                && scene::hit_test(cx, cy, w, h, rot, VIEWCUBE_PX).is_some()
+            {
                 return Task::none();
+            }
+        }
+
+        if self.tabs[i].scene.session.current_layout != "Model"
+            && self.tabs[i].active_cmd.is_none()
+            && self.pending_pick_label().is_none()
+            && !self.keys.shift_down
+            && !self.keys.ctrl_down
+            && !self.keys.alt_down
+        {
+            let (position, pressed_at) = event.unwrap_or_else(|| (p, Instant::now()));
+            let tab = &self.tabs[i];
+            let active = tab.scene.session.active_viewport;
+            #[cfg(target_os = "windows")]
+            // SAFETY: this reads the user's double-click interval without passing pointers.
+            let interval =
+                unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() }
+                    as u64;
+            #[cfg(not(target_os = "windows"))]
+            let interval = 400;
+            let double = previous_click.is_some_and(|last| {
+                last.released
+                    && last.document == tab.id
+                    && last.layout == tab.scene.session.current_layout
+                    && last.viewport == active
+                    && position.distance(last.position) < 8.0
+                    && pressed_at
+                        .checked_duration_since(last.pressed_at)
+                        .is_some_and(|d| d <= std::time::Duration::from_millis(interval))
+            });
+            if double {
+                if let Some(task) = self.layout_double_click(i, p, vp_size) {
+                    self.tabs[i]
+                        .scene
+                        .selection
+                        .borrow_mut()
+                        .clear_left_selection_gesture();
+                    self.point_input.drag_move = None;
+                    return task;
+                }
+            } else {
+                self.point_input.layout_click = Some(crate::app::LayoutClick {
+                    document: tab.id,
+                    layout: tab.scene.session.current_layout.clone(),
+                    viewport: active,
+                    position,
+                    pressed_at,
+                    released: false,
+                });
             }
         }
 
@@ -357,7 +416,7 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
+            let wires = self.tabs[i].scene.pick_wires_near(
                 self.cursor_model_point(i, &edit_cam, p, bounds),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 view_rot,
@@ -542,9 +601,11 @@ impl OpenCADStudio {
                             grip_id,
                             action: crate::scene::model::object::GripMenuAction::Radius,
                             label: "New radius",
+                            diameter: false,
                         });
-                        self.command_line
-                            .push_info(crate::t!("Specify point or enter radius:").as_ref());
+                        self.command_line.push_info(
+                            crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
+                        );
                     }
                     self.engage_grip(i, edit, p);
                     return Task::none();
@@ -584,7 +645,7 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
+            let wires = self.tabs[i].scene.pick_wires_near(
                 self.cursor_model_point(i, &None, p, bounds),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 view_rot,
@@ -617,71 +678,35 @@ impl OpenCADStudio {
             }
         }
 
-        // Ctrl+click on a polyline picks the segment under the cursor; the
-        // edit commands then move just that part.
-        // SUbobject at a selection prompt picks segments the same way.
+        // Ctrl+click on a polyline picks the segment or vertex under the
+        // cursor; the edit commands then move just that part.
+        // SUbobject at a selection prompt picks parts the same way.
         let subobject = self.subobject_mode();
-        if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject {
-            let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.view_state.camera.borrow();
-                (cam.view_proj_rte(bounds), cam.eye())
-            };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
-                self.cursor_model_point(i, &None, p, bounds),
-                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
-                view_rot,
-                eye,
-                bounds,
-            );
-            let hit = scene::pick::hit_test::click_hit(
-                p,
-                &wires,
-                view_rot,
-                eye,
-                bounds,
-                self.tabs[i].scene.lineweights_shown(),
-                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
-                &self.tabs[i].scene.draw_depth_map(),
-            )
-            .and_then(Scene::handle_from_wire_name)
-            .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
-            drop(wires);
-            let point = self.tabs[i].last_cursor_world;
-            if let Some(handle) =
-                hit.filter(|handle| self.tabs[i].scene.toggle_sub_segment(*handle, point))
-            {
-                self.tabs[i]
-                    .scene
-                    .selection
-                    .borrow_mut()
-                    .clear_left_selection_gesture();
-                if subobject {
-                    return self.feed_subobject_pick(Some(handle));
-                }
-                self.refresh_properties();
-                return Task::none();
+        let picks_parts = self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject;
+        let mut on_object = false;
+        if picks_parts {
+            let (path, hit) = self.path_part_under(i, p, bounds);
+            on_object = hit.is_some();
+            if let Some((handle, key, point)) = path {
+                return self.take_sub_part(i, handle, key, point, subobject);
             }
-            let solid = |entity: Option<&document::EntityType>| {
-                matches!(
-                    entity,
-                    Some(
-                        document::EntityType::Solid3D(_)
-                            | document::EntityType::Region(_)
-                            | document::EntityType::Body(_)
-                            | document::EntityType::Surface(_)
-                            | document::EntityType::Mesh(_)
-                    )
-                )
+            let has_parts = |entity: &document::EntityType| {
+                crate::scene::sub_select::is_brep_entity(entity) || matches!(entity, document::EntityType::Mesh(_))
             };
-            if subobject
-                && hit.is_some_and(|handle| !solid(self.tabs[i].scene.session.document.get_entity(handle)))
-            {
-                self.tabs[i]
-                    .scene
-                    .selection
-                    .borrow_mut()
-                    .clear_left_selection_gesture();
-                return self.feed_subobject_pick(None);
+            if subobject {
+                if let Some((handle, key, point)) = self.body_part_under(i, p, bounds) {
+                    return self.take_sub_part(i, handle, key, point, true);
+                }
+                if hit.is_some_and(|handle| {
+                    !self.tabs[i].scene.session.document.get_entity(handle).is_some_and(has_parts)
+                }) {
+                    self.tabs[i]
+                        .scene
+                        .selection
+                        .borrow_mut()
+                        .clear_left_selection_gesture();
+                    return self.feed_subobject_pick(None);
+                }
             }
         }
 
@@ -766,27 +791,21 @@ impl OpenCADStudio {
             }
         }
 
-        // Ctrl+click on any other solid, surface or region picks the face or
-        // edge under the cursor; only that part is selected and glows.
-        if self.keys.ctrl_down
-            && self.tabs[i].active_cmd.is_none()
-            && self.tabs[i].scene.session.current_layout == "Model"
-        {
-            let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.view_state.camera.borrow();
-                (cam.view_proj_rte(bounds), cam.eye())
-            };
-            let hit = self.tabs[i].scene.solid_click_hit_point(p, view_rot, eye, bounds);
-            if let Some((handle, point)) = hit.filter(|(handle, _)| !self.tabs[i].scene.is_layer_locked(*handle)) {
-                if self.tabs[i].scene.toggle_sub_part(handle, point) {
-                    self.tabs[i]
-                        .scene
-                        .selection
-                        .borrow_mut()
-                        .clear_left_selection_gesture();
-                    self.refresh_properties();
-                    return Task::none();
-                }
+        // Ctrl+click on any other solid, surface, region or mesh picks the
+        // face, edge or vertex under the cursor; only that part is selected
+        // and glows. In empty space it picks the closed area there.
+        if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() {
+            let part = self.body_part_under(i, p, bounds);
+            let on_face = part.map_or(!on_object, |(_, key, _)| crate::scene::is_face_part(key));
+            let boundary = on_face.then(|| self.boundary_under(i, p, bounds)).flatten();
+            if let Some((handle, key, point)) = part.filter(|_| boundary.is_none()) {
+                return self.take_sub_part(i, handle, key, point, false);
+            }
+            if let Some(picked) = boundary {
+                self.tabs[i].scene.selection.borrow_mut().clear_left_selection_gesture();
+                self.toggle_boundary(i, picked);
+                self.refresh_properties();
+                return Task::none();
             }
         }
 
@@ -1074,6 +1093,9 @@ impl OpenCADStudio {
             );
             (p, is_click, sel.input.left_down)
         };
+        if let Some(first) = &mut self.point_input.layout_click {
+            first.released = is_click && is_down;
+        }
 
         // Custom grips mirror native click-move-click: the engaging bare
         // click leaves the grip hot; a press-drag release or the next click
@@ -1331,16 +1353,7 @@ impl OpenCADStudio {
                     )
                 } else {
                     let (go, gr) = self.drafting_grid_basis(i);
-                    self.snapper.from_point = self.point_input.last_point;
-                    self.snapper.tangent_lines = self.tabs[i]
-                        .active_cmd
-                        .as_ref()
-                        .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
-                    // Deferred TAN / PER only where the step resolves them.
-                    let tangent_input = self.tabs[i].active_cmd.as_ref().and_then(|c| c.tangent_input());
-                    self.snapper.deferred_tangent = tangent_input.is_some();
-                    self.snapper.deferred_perpendicular =
-                        tangent_input.is_some_and(|c| c.deferred_perpendicular());
+                    self.sync_tangent_snaps(i);
 
                     let construction_ray = if free_point {
                         None
@@ -2836,8 +2849,8 @@ was_selected={}",
                     // Selection filter: keep only allowed types.
                     handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
                     self.filter_handles_reject_locked(i, &mut handles);
-                    // Ctrl+window picks the polyline segments the box
-                    // catches, as Ctrl+click picks one (sub-objects).
+                    // Ctrl+window picks the parts the box catches, as
+                    // Ctrl+click picks one (sub-objects).
                     let mut sub_picked = false;
                     if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() && !is_gathering {
                         let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
@@ -2850,10 +2863,19 @@ was_selected={}",
                         let min = [f64::from(a.x.min(p.x)), f64::from(a.y.min(p.y))];
                         let max = [f64::from(a.x.max(p.x)), f64::from(a.y.max(p.y))];
                         let mut picked = false;
-                        for &handle in &handles {
+                        // A window need not hold the whole object to hold a
+                        // part of it.
+                        let mut touched = if crossing {
+                            handles.clone()
+                        } else {
+                            self.box_selection_handles_for_commit(i, &edit_cam, bounds, a, p, true, None).0
+                        };
+                        touched.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
+                        self.filter_handles_reject_locked(i, &mut touched);
+                        for handle in touched {
                             picked |= self.tabs[i]
                                 .scene
-                                .add_box_sub_segments(handle, to_screen, min, max, crossing);
+                                .add_box_subs(handle, to_screen, min, max, crossing, self.prefs.sub_modes());
                         }
                         sub_picked = picked;
                     }
@@ -2951,137 +2973,6 @@ properties={:.1}ms picked={}",
                 }
                 if let Some(task) = self.double_click_viewport_area(i, p, &edit_cam, bounds) {
                     return task;
-                }
-            }
-        }
-
-        // ── Double-click: enter/exit MSPACE ───────────────────────
-        // Only when no command is running, no drag, and we're in paper space.
-        if is_click
-                    && is_down   // ensures there was a matching left-press
-                    && self.tabs[i].active_cmd.is_none()
-                    && self.tabs[i].scene.session.current_layout != "Model"
-        {
-            let now = Instant::now();
-            let is_double = self
-                .point_input.last_vp_click_time
-                .map(|t| {
-                    let dt = now.duration_since(t).as_millis();
-                    let last = self.point_input.last_vp_click_pos.unwrap_or(p);
-                    let d = (p.x - last.x).hypot(p.y - last.y);
-                    dt < 400 && d < 8.0
-                })
-                .unwrap_or(false);
-
-            self.point_input.last_vp_click_time = Some(now);
-            self.point_input.last_vp_click_pos = Some(p);
-
-            if is_double {
-                let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
-                let bounds = iced::Rectangle {
-                    x: 0.0,
-                    y: 0.0,
-                    width: vw,
-                    height: vh,
-                };
-
-                // An object with an editor takes the double-click before the
-                // viewport it lies in, as in model space: a paper-space
-                // object, or in an active viewport a model object, picked
-                // through that viewport's view.
-                let edit_bounds = match edit_cam {
-                    Some(_) => iced::Rectangle {
-                        x: 0.0,
-                        y: 0.0,
-                        width: tile_vw,
-                        height: tile_vh,
-                    },
-                    None => bounds,
-                };
-                if let Some(task) = self.double_click_edit(i, p, &edit_cam, edit_bounds) {
-                    return task;
-                }
-
-                let (view_rot, eye) = {
-                    let c = self.tabs[i].scene.view_state.camera.borrow();
-                    (c.view_proj_rte(bounds), c.eye())
-                };
-
-                let all_wires = self.tabs[i].scene.hit_test_wires();
-                // The viewport frames are paper geometry: pick them at the canvas
-                // point through the paper camera, not in the active viewport's pane.
-                let click_world = self.cursor_model_point(i, &None, p_full, bounds);
-                let click_candidates = self.tabs[i].scene.interaction_pick_candidates_near(
-                    all_wires,
-                    click_world,
-                    view_rot,
-                    eye,
-                    bounds,
-                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
-                );
-
-                let raw_wire_hit = scene::pick::hit_test::click_hit(
-                    p_full,
-                    &click_candidates,
-                    view_rot,
-                    eye,
-                    bounds,
-                    self.tabs[i].scene.lineweights_shown(),
-                    crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
-                    &self.tabs[i].scene.draw_depth_map(),
-                )
-                .and_then(Scene::handle_from_wire_name);
-
-                // Nothing with an editor was double-clicked: enter the
-                // clicked viewport.
-                let wire_hit: Option<document::Handle> = raw_wire_hit.and_then(|h| {
-                    if let Some(AcadEntityType::Viewport(vp)) =
-                        self.tabs[i].scene.session.document.get_entity(h)
-                    {
-                        if !Scene::is_sheet_viewport(&self.tabs[i].scene.session.document, vp) {
-                            Some(h)
-                        } else {
-                            None
-                        }
-                    } else {
-                        None
-                    }
-                });
-
-                // 2) Decide which viewport (if any) the click enters,
-                //    keyed on the *visible* on-screen rectangle. Screen-space
-                //    (not the full paper rect) so a click on the empty area
-                //    beside an off-screen viewport doesn't match its
-                //    partly-off-canvas rect and switch to it by mistake.
-                //    The wire hit only refines *which* visible viewport
-                //    (border precision / overlap), and only when the click
-                //    actually lands inside THAT viewport's visible rect —
-                //    otherwise its border-wire pick tolerance could match a
-                //    far viewport whose edge merely passes near the cursor
-                //    (e.g. clicking the overlap of two viewports while a
-                //    third's border runs nearby) and enter the wrong one.
-                let screen_hit = self.tabs[i]
-                    .scene
-                    .viewport_at_screen_point(p_full.x, p_full.y, (vw, vh));
-                let wire_in_visible = wire_hit.filter(|&h| {
-                    self.tabs[i]
-                        .scene
-                        .viewport_screen_rect(h, (vw, vh))
-                        .is_some_and(|r| {
-                            let x0 = r.x.max(0.0);
-                            let y0 = r.y.max(0.0);
-                            let x1 = (r.x + r.width).min(vw);
-                            let y1 = (r.y + r.height).min(vh);
-                            p_full.x >= x0 && p_full.x <= x1 && p_full.y >= y0 && p_full.y <= y1
-                        })
-                });
-                let hit_vp = wire_in_visible.or(screen_hit);
-
-                if let Some(handle) = hit_vp {
-                    return Task::done(Message::Space(SpaceMsg::EnterViewport(handle)));
-                } else if self.tabs[i].scene.session.active_viewport.is_some() {
-                    // Double-clicked outside all viewports while in MSPACE → exit.
-                    return Task::done(Message::Space(SpaceMsg::ExitViewport));
                 }
             }
         }

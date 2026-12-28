@@ -111,8 +111,14 @@ impl Flattener {
 
     fn path(&mut self, path: &usvg::Path) {
         let (stroke, fill) = (path.stroke(), path.fill());
-        let stroke_color = stroke.and_then(|s| paint_color(s.paint()));
-        let fill_color = fill.and_then(|f| paint_color(f.paint()));
+        // A paint of no opacity shows nothing, as in the areas an icon has only
+        // to be clicked.
+        let stroke_color = stroke
+            .filter(|s| s.opacity().get() > 0.0)
+            .and_then(|s| paint_color(s.paint()));
+        let fill_color = fill
+            .filter(|f| f.opacity().get() > 0.0)
+            .and_then(|f| paint_color(f.paint()));
         // The outline is the stroke's; a shape with only a fill is drawn in
         // the fill's colour with no width.
         let (color, width) = match (stroke_color, fill_color) {
@@ -221,6 +227,8 @@ impl Flattener {
     fn group(&mut self, group: &usvg::Group) {
         for node in group.children() {
             match node {
+                // Nothing of a fully transparent group shows.
+                Node::Group(g) if g.opacity().get() == 0.0 => {}
                 Node::Group(g) => self.group(g),
                 Node::Path(p) if p.is_visible() => self.path(p),
                 // Raster images and text are not read.
@@ -268,6 +276,27 @@ const MAX_XML_DEPTH: usize = 1024;
 /// Ceiling on raw or decompressed SVG byte length to prevent SVGZ bombs.
 const MAX_SVG_BYTES: usize = 64 * 1024 * 1024;
 
+/// The document as text: UTF-8 or, by its byte order mark, UTF-16; otherwise
+/// in the encoding its XML declaration names, as older drawing programs write
+/// one with accented letters in it.
+fn decoded(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+    if let Some((encoding, mark)) = encoding_rs::Encoding::for_bom(bytes) {
+        return encoding.decode_without_bom_handling_and_without_replacement(&bytes[mark..]);
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Some(text.into());
+    }
+    let start = bytes.strip_prefix(b"<?xml")?;
+    let declaration = &start[..start.iter().take(256).position(|b| *b == b'>')?];
+    let declaration = std::str::from_utf8(declaration).ok()?;
+    let (_, value) = declaration.split_once("encoding")?;
+    let value = value.trim_start().strip_prefix('=')?.trim_start();
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let label = value[1..].split(quote).next()?;
+    let encoding = encoding_rs::Encoding::for_label(label.as_bytes())?;
+    encoding.decode_without_bom_handling_and_without_replacement(bytes)
+}
+
 /// Reads an SVG (or gzip-compressed SVGZ), scaled so the picture fits
 /// within `fit` (width and height, drawing units).
 pub fn read(bytes: &[u8], fit: [f64; 2]) -> Result<Picture, Error> {
@@ -297,7 +326,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Result<Picture, Error> {
         }
         bytes
     };
-    let text = std::str::from_utf8(bytes).map_err(|_| Error::NotSvg)?;
+    let text = &*decoded(bytes).ok_or(Error::NotSvg)?;
     // usvg refuses deeper documents itself, but only after roxmltree has
     // parsed them.
     if !crate::xml_depth::within(text, MAX_XML_DEPTH) {
@@ -394,11 +423,51 @@ mod tests {
         }
     }
 
+    /// Older drawing programs write an SVG in the encoding of their language.
+    #[test]
+    fn a_document_in_another_encoding_is_read() {
+        let svg = |encoding: &str| {
+            format!("<?xml version='1.0' encoding=\"{encoding}\"?><!-- Größe -->\n{SQUARE}")
+        };
+        let latin: Vec<u8> = svg("ISO-8859-1").chars().map(|c| c as u8).collect();
+        let utf16: Vec<u8> = ['\u{feff}']
+            .into_iter()
+            .chain(svg("UTF-16").chars())
+            .flat_map(|c| (c as u16).to_le_bytes())
+            .collect();
+        for bytes in [latin, utf16, svg("UTF-8").into_bytes()] {
+            let picture = read(&bytes, [10.0, 10.0]).unwrap();
+            assert_eq!(polylines(&picture).len(), 2);
+        }
+        // Bytes that are not in UTF-8, and nothing that says what they are.
+        let unnamed: Vec<u8> = svg("x-unknown").chars().map(|c| c as u8).collect();
+        assert_eq!(read(&unnamed, [1.0, 1.0]).err(), Some(Error::NotSvg));
+    }
+
     #[test]
     fn rejects_non_svg_and_empty_documents() {
         assert_eq!(read(b"not svg", [1.0, 1.0]).err(), Some(Error::NotSvg));
         let empty = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
         assert_eq!(read(empty, [1.0, 1.0]).err(), Some(Error::Empty));
+    }
+
+    #[test]
+    fn a_fully_transparent_shape_is_left_out() {
+        let drawn = |shape: &str| {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
+                 <path d='M0 0L5 5' stroke='black'/>{shape}</svg>"
+            );
+            read(svg.as_bytes(), [10.0, 10.0]).unwrap().entities.len() - 1
+        };
+        let square = "width='4' height='4' fill='#f00' stroke='#00f'";
+        assert_eq!(drawn(&format!("<rect {square}/>")), 2);
+        assert_eq!(drawn(&format!("<rect {square} fill-opacity='0'/>")), 1);
+        assert_eq!(drawn(&format!("<rect {square} stroke-opacity='0'/>")), 1);
+        assert_eq!(drawn(&format!("<rect {square} opacity='0'/>")), 0);
+        assert_eq!(drawn(&format!("<g opacity='0'><rect {square}/></g>")), 0);
+        // What shows a little stays.
+        assert_eq!(drawn(&format!("<rect {square} opacity='.1'/>")), 2);
     }
 
     /// A path inside `groups` nested groups.

@@ -650,6 +650,7 @@ impl OpenCADStudio {
             super::update::unwrap_doc_window(&msg),
             Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
                 | Message::Viewport(ViewportMsg::RightPress)
                 | Message::Viewport(ViewportMsg::MiddlePress)
                 | Message::Pane(PaneMsg::Clicked(_))
@@ -1226,8 +1227,8 @@ impl OpenCADStudio {
             // when it is docked.
             Some(Detached::Panel(crate::ui::dock::PanelId::Layers)) => match key.as_str() {
                 "ARROWUP" | "ARROWDOWN" | "SHIFT+ARROWUP" | "SHIFT+ARROWDOWN" => {
-                    self.layer_manager_arrow(key.ends_with("DOWN"), key.starts_with("SHIFT"));
-                    Task::none()
+                    self.layer_manager_arrow(key.ends_with("DOWN"), key.starts_with("SHIFT"))
+                        .unwrap_or_else(Task::none)
                 }
                 _ => {
                     if key == "ESCAPE" && self.cancel_layer_manager_edit() {

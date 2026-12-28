@@ -54,6 +54,8 @@ struct Font {
     escapement: f64,
     weight: i32,
     italic: bool,
+    /// The character set of the font's texts.
+    charset: u8,
     face: String,
 }
 
@@ -169,20 +171,15 @@ fn ascent(font: &Font) -> f64 {
 }
 
 /// The installed face's Windows descent and the advance of `value`, both
-/// over its cap height (a text's height): what a text of the font
-/// reaches below its baseline and how long it runs, per unit of height.
+/// over the height a text of the font is drawn at: what it reaches below its
+/// baseline and how long it runs, per unit of height.
 fn run_metrics(font: &Font, value: &str) -> Option<(f64, f64)> {
     let weight = fontdb::Weight(font.weight.clamp(1, 1000) as u16);
     [font.face.as_str(), "Arial"]
         .into_iter()
         .find_map(|family| {
-            crate::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
-                let face = ttf_parser::Face::parse(data, index).ok()?;
-                let upem = f64::from(face.units_per_em());
-                let cap = face
-                    .capital_height()
-                    .filter(|&c| c > 0)
-                    .map_or(0.7 * upem, f64::from);
+            crate::text::sysfont::with_face_weighted(family, weight, |face, index| {
+                let height = f64::from(crate::text::ttf_glyph::capital_units(face, index));
                 let descent = face
                     .tables()
                     .os2
@@ -195,9 +192,8 @@ fn run_metrics(font: &Font, value: &str) -> Option<(f64, f64)> {
                     .filter_map(|glyph| face.glyph_hor_advance(glyph))
                     .map(f64::from)
                     .sum();
-                Some((descent / cap, advance / cap))
+                (descent / height, advance / height)
             })
-            .flatten()
         })
 }
 
@@ -228,6 +224,30 @@ enum Object {
     Brush(Brush),
     Font(Font),
     Other,
+}
+
+/// A text in the code page of its font's character set. The system's own set
+/// (and any not listed) is read as Windows-1252, a symbol font's codes as they
+/// are.
+fn decoded(bytes: &[u8], charset: u8) -> String {
+    let encoding = match charset {
+        2 => return bytes.iter().map(|b| char::from(*b)).collect(),
+        128 => encoding_rs::SHIFT_JIS,
+        129 => encoding_rs::EUC_KR,
+        134 => encoding_rs::GBK,
+        136 => encoding_rs::BIG5,
+        161 => encoding_rs::WINDOWS_1253,
+        162 => encoding_rs::WINDOWS_1254,
+        163 => encoding_rs::WINDOWS_1258,
+        177 => encoding_rs::WINDOWS_1255,
+        178 => encoding_rs::WINDOWS_1256,
+        186 => encoding_rs::WINDOWS_1257,
+        204 => encoding_rs::WINDOWS_1251,
+        222 => encoding_rs::WINDOWS_874,
+        238 => encoding_rs::WINDOWS_1250,
+        _ => encoding_rs::WINDOWS_1252,
+    };
+    encoding.decode_without_bom_handling(bytes).0.into_owned()
 }
 
 /// Segments of a whole ellipse.
@@ -508,12 +528,14 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
         escapement: 0.0,
         weight: 400,
         italic: false,
+        charset: 0,
         face: String::new(),
     };
     let mut text_rgb = [0, 0, 0];
     let mut text_align = 0u16;
     let mut table: Vec<Option<Object>> = Vec::new();
     let mut current = [0.0, 0.0];
+    let mut saved = Vec::new();
     for (function, p) in &records {
         let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
         // `None` when the record holds fewer points than it claims: a
@@ -565,6 +587,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                     face.extend(w.to_le_bytes());
                 }
                 let end = face.iter().position(|b| *b == 0).unwrap_or(face.len());
+                let charset = p.get(6).map_or(0, |w| (w >> 8) as u8);
                 create(
                     &mut table,
                     Object::Font(Font {
@@ -572,7 +595,8 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                         escapement: s(2) / 10.0,
                         weight: s(4) as i32,
                         italic: p.get(5).is_some_and(|w| w & 0xff != 0),
-                        face: String::from_utf8_lossy(&face[..end]).into_owned(),
+                        charset,
+                        face: decoded(&face[..end], charset),
                     }),
                 )
             }
@@ -589,6 +613,21 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
             0x01F0 => {
                 if let Some(slot) = table.get_mut(p.first().copied().unwrap_or(0) as usize) {
                     *slot = None;
+                }
+            }
+            // SAVEDC, RESTOREDC (the state so many saves back when negative,
+            // the save of that number otherwise)
+            0x001E => saved.push((pen, brush, font.clone(), text_rgb, text_align, current)),
+            0x0127 => {
+                let level = s(0) as i64;
+                let level = if level < 0 {
+                    saved.len() as i64 + level
+                } else {
+                    level - 1
+                };
+                if let Some(state) = usize::try_from(level).ok().and_then(|k| saved.get(k)) {
+                    (pen, brush, font, text_rgb, text_align, current) = state.clone();
+                    saved.truncate(level as usize);
                 }
             }
             // SETTEXTALIGN
@@ -694,7 +733,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                     raw.extend(w.to_le_bytes());
                 }
                 raw.truncate(count);
-                let value: String = raw.iter().map(|b| char::from(*b)).collect();
+                let value = decoded(&raw, font.charset);
                 // A run of spaces is still a text object; only no text is none.
                 if value.is_empty() {
                     continue;
@@ -1350,6 +1389,45 @@ mod tests {
         assert_eq!(points(lines[2]), [[500.0, -500.0], [0.0, 0.0]]);
     }
 
+    /// A program that sets a pen between a save and a restore draws what
+    /// follows with the pen it had before.
+    #[test]
+    fn restoring_the_state_brings_back_the_pen_and_the_position() {
+        const SAVEDC: u16 = 0x001E;
+        const RESTOREDC: u16 = 0x0127;
+        let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+        let drawn = |restore: i16| {
+            let file = metafile(&[
+                pen(0, 1, red),
+                pen(0, 1, green),
+                pen(0, 1, blue),
+                record(SELECTOBJECT, &[0]),
+                record(MOVETO, &[10, 20]),
+                record(SAVEDC, &[]),
+                record(SELECTOBJECT, &[1]),
+                record(MOVETO, &[30, 40]),
+                record(SAVEDC, &[]),
+                record(SELECTOBJECT, &[2]),
+                record(MOVETO, &[50, 60]),
+                record(RESTOREDC, &[restore as u16]),
+                record(LINETO, &[70, 80]),
+            ]);
+            let picture = picture(&file, [1000.0, 1000.0]);
+            let line = lines(&picture)[0];
+            (line.common.color, points(line)[0])
+        };
+        let (first, second) = (
+            (Color::Index(1), [20.0, -10.0]),
+            (Color::Index(3), [40.0, -30.0]),
+        );
+        assert_eq!(drawn(-1), second);
+        assert_eq!(drawn(2), second);
+        assert_eq!(drawn(-2), first);
+        assert_eq!(drawn(1), first);
+        // No such save: nothing changes.
+        assert_eq!(drawn(-3), (Color::Index(5), [60.0, -50.0]));
+    }
+
     #[test]
     fn a_new_object_takes_the_first_free_slot() {
         let triangle = record(POLYGON, &with_count(3, &TRIANGLE));
@@ -1376,6 +1454,42 @@ mod tests {
             colors,
             [color([255, 0, 0]), color([0, 0, 255]), color([0, 0, 255])]
         );
+    }
+
+    /// A text is in the character set of the font it is written with.
+    #[test]
+    fn text_is_read_in_its_fonts_character_set() {
+        const CREATEFONTINDIRECT: u16 = 0x02FB;
+        let cases: [(u8, &[u8], &str); 5] = [
+            (0, b"3 \x80 \x96 5", "3 € – 5"),
+            (162, b"\xDDn\xFEaat", "İnşaat"),
+            (204, b"\xCF\xEB\xE0\xED", "План"),
+            (238, b"\xA3\xF3d\x9F", "Łódź"),
+            (2, b"\x80A", "\u{80}A"),
+        ];
+        for (charset, bytes, expected) in cases {
+            let words: Vec<u16> = bytes
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c.get(1).copied().unwrap_or(0)]))
+                .collect();
+            let file = metafile(&[
+                record(
+                    CREATEFONTINDIRECT,
+                    &[20, 0, 0, 0, 400, 0, u16::from(charset) << 8, 0, 0],
+                ),
+                record(SELECTOBJECT, &[0]),
+                record(
+                    TEXTOUT,
+                    &[&[bytes.len() as u16][..], &words, &[100, 100]].concat(),
+                ),
+            ]);
+            let picture = picture(&file, [100.0, 100.0]);
+            assert_eq!(
+                texts(&picture)[0].value,
+                expected,
+                "character set {charset}"
+            );
+        }
     }
 
     /// The baseline of a text whose point is at its top lies the font's

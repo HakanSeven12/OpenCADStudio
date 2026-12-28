@@ -26,6 +26,10 @@ pub struct ClipboardDeps {
     /// re-points each image at the target's definition of the same file, or
     /// recreates the definition there, so it never names the source's object.
     pub image_definitions: Vec<document::objects::ImageDefinition>,
+    /// The materials the copied objects, or single faces of them, have of
+    /// their own. A paste re-points them at the target's material of the same
+    /// name, or recreates it there.
+    pub materials: Vec<document::objects::Material>,
     /// Block definitions the copied INSERTs reference (transitively),
     /// snapshotted from the source drawing. Recreated on paste so a block
     /// reference doesn't render empty in a drawing that lacks the
@@ -62,6 +66,14 @@ pub struct ClipboardDeps {
     /// included, by source handle. A paste gives each pasted table its own
     /// clones of them, in this drawing or another.
     pub table_fields: Vec<document::objects::Field>,
+    /// The layers frozen in the copied viewports, by source handle, and their
+    /// names. A paste freezes this drawing's layers of the same names.
+    #[serde(default)]
+    pub frozen_layers: Vec<(document::Handle, String)>,
+    /// The colours, linetypes, lineweights and transparency the copied
+    /// viewports give to layers.
+    #[serde(default)]
+    pub viewport_overrides: Vec<crate::copy_fixups::ViewportOverride>,
     /// The styles, definitions and overrides the copied toolset objects name.
     pub toolset: ocs_model::entities::arch::Carried,
 }
@@ -102,6 +114,10 @@ pub struct BlockDef {
     /// The record's object graph: a dynamic block's parameters and states.
     #[serde(skip)]
     pub graph: Option<document::BlockGraph>,
+    /// The fields the members and their attributes show, each as the
+    /// extension dictionary that holds only them.
+    #[serde(default)]
+    pub member_fields: Vec<ClipExtObjects>,
 }
 
 impl PartialEq for BlockDef {
@@ -111,6 +127,7 @@ impl PartialEq for BlockDef {
             && self.entities == other.entities
             && self.source == other.source
             && self.graph.is_some() == other.graph.is_some()
+            && self.member_fields == other.member_fields
     }
 }
 
@@ -235,6 +252,13 @@ impl ClipboardDeps {
                 }
             }
         }
+        let viewport_overrides = crate::copy_fixups::capture_viewport_overrides(doc, entities);
+        ltypes.extend(
+            viewport_overrides
+                .iter()
+                .filter_map(|one| one.linetype.clone())
+                .filter(|name| !is_special(name) && !name.eq_ignore_ascii_case("Continuous")),
+        );
         // A layer brings its linetype: what is drawn ByLayer shows it.
         for layer in layers.iter().filter_map(|n| doc.layers.get(n)) {
             if !is_special(&layer.line_type) && !layer.line_type.eq_ignore_ascii_case("Continuous")
@@ -384,6 +408,9 @@ impl ClipboardDeps {
                     note_apps(&attribute.common.extended_data);
                 }
             }
+            for xdata in crate::entities::doc_edit::subentity_xdata(e) {
+                note_apps(xdata);
+            }
         }
         let app_ids = doc
             .app_ids
@@ -441,7 +468,47 @@ impl ClipboardDeps {
             }
         }
 
+        let named: BTreeSet<document::Handle> = entities
+            .iter()
+            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+            .flat_map(|e| {
+                let faces = crate::entities::acis_import::materials_named(e);
+                e.common().material_handle.into_iter().chain(faces)
+            })
+            .collect();
+        let materials = named
+            .iter()
+            .filter_map(|handle| match doc.objects.get(handle)? {
+                document::objects::ObjectType::Material(material) => {
+                    let mut material = (**material).clone();
+                    material.handle = *handle;
+                    Some(material)
+                }
+                _ => None,
+            })
+            .collect();
+
+        let frozen: rustc_hash::FxHashSet<document::Handle> = entities
+            .iter()
+            .filter_map(|entity| match entity {
+                EntityType::Viewport(viewport) => Some(viewport.frozen_layers.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let frozen_layers = if frozen.is_empty() {
+            Vec::new()
+        } else {
+            doc.layers
+                .iter()
+                .filter(|layer| frozen.contains(&layer.handle))
+                .map(|layer| (layer.handle, layer.name.clone()))
+                .collect()
+        };
+
         ClipboardDeps {
+            frozen_layers,
+            viewport_overrides,
             layers: layers
                 .iter()
                 .filter_map(|n| doc.layers.get(n).cloned())
@@ -449,6 +516,7 @@ impl ClipboardDeps {
             linetypes,
             linetype_styles,
             image_definitions,
+            materials,
             text_styles: tstyles
                 .iter()
                 .filter_map(|n| doc.text_styles.get(n).cloned())
@@ -549,6 +617,58 @@ impl ClipboardDeps {
             }
         }
         ext_objects
+    }
+
+    /// The fields that `entities`, the members of a block, and the attributes
+    /// of the references among them show. The rest of their extension
+    /// dictionaries stays behind.
+    fn capture_member_fields(
+        doc: &document::Document,
+        entities: &[document::EntityType],
+    ) -> Vec<ClipExtObjects> {
+        use document::objects::ObjectType;
+        let capture = |entity_index: usize,
+                       attribute_index: Option<usize>,
+                       common: &document::entities::EntityCommon| {
+            let root = common.xdictionary_handle?;
+            let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get(&root) else {
+                return None;
+            };
+            let field_dictionary = dictionary.get("ACAD_FIELD")?;
+            let mut objects = Self::collect_ext_subtree(doc, field_dictionary);
+            if !objects
+                .iter()
+                .any(|(_, object)| matches!(object, ObjectType::Field(_)))
+            {
+                return None;
+            }
+            let mut only_fields = dictionary.clone();
+            only_fields
+                .entries
+                .retain(|(_, handle)| *handle == field_dictionary);
+            only_fields.xdictionary_handle = None;
+            only_fields.reactors.clear();
+            objects.push((root, ObjectType::Dictionary(only_fields)));
+            Some(ClipExtObjects {
+                entity_index,
+                attribute_index,
+                src_entity_handle: common.handle,
+                root,
+                objects,
+                annotation_scales: Vec::new(),
+                property_sets: Vec::new(),
+            })
+        };
+        let mut captures = Vec::new();
+        for (index, entity) in entities.iter().enumerate() {
+            captures.extend(capture(index, None, entity.common()));
+            if let document::EntityType::Insert(insert) = entity {
+                for (attribute_index, attribute) in insert.attributes.iter().enumerate() {
+                    captures.extend(capture(index, Some(attribute_index), &attribute.common));
+                }
+            }
+        }
+        captures
     }
 
     /// Breadth-first collect of every object reachable from extension-dictionary
@@ -784,6 +904,7 @@ impl ClipboardDeps {
         Some(BlockDef {
             name: name.to_string(),
             base_point,
+            member_fields: Self::capture_member_fields(doc, &owned),
             entities: owned,
             source: br.handle,
             graph: crate::block_authoring::export_graph(doc, br.handle),

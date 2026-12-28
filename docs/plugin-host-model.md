@@ -28,6 +28,7 @@ without it keeps working, and the default `HostApi` methods refuse.
 | Tables | `table_operation` | Layers, text and dimension styles, blocks and their contents, linetypes, layouts (see below). |
 | Objects | `create_xrecord`, `read_xrecord`, `update_xrecord`, `delete_xrecord`, `list_xrecords` | Name-addressed XRecords under the drawing's named-object dictionary (API v8, see below): a non-graphical record carrier with strict create-vs-update semantics and one undo step per change. |
 | Geographic location | `set_geo_location`, `remove_geo_location` | Write or remove the drawing's model-space GEODATA object (API v22): CRS (`EPSG:<code>`, WKT or MapGuide XML), design point, reference point and north, with its `ACAD_GEOGRAPHICDATA` entry, as one undo step; GEOGRAPHICLOCATION's storage, so other CAD programs open the drawing georeferenced. |
+| Live map | `SetMapSources`, `AddMapTiles`, `MapTilesWanted` | Offer maps that lie behind the drawing (API v105, see below). |
 | Commands | `run_command` | Drives the real OCS command one step at a time (see below). |
 | Settings | `system_variable`, `set_system_variable` | `CLAYER`, `SNAPANG`, `OSMODE` (the running object snaps), `OSNAPZ`, `HPNAME`, `HPSCALE`, `HPANG` (what the next `HATCH` starts with), `GEOMARKERVISIBILITY` (the marker of the geographic location, one undo step), and a read-only `CTAB` (the current layout). |
 
@@ -272,3 +273,38 @@ as `{"type": "overflow", "dropped": n}`. Tokens are bound to the tab that asked.
   (PEDIT converting a line to a polyline) needs between 2 and 4 MiB of stack; the native
   builds link with at least 8 MiB (16 MiB on Windows, `.cargo/config.toml`), the nesting depth
   is fixed rather than recursive (`PY_*` is refused), and a release build uses far less.
+
+## A live map behind the drawing (API v105)
+
+`GEOMAP` shows a map behind the drawing. The host draws it and says which tiles
+it lacks. The plugin brings them, so the host does no networking and knows no
+map service or coordinate system.
+
+1. The plugin offers its maps for a tab with `PluginRequest::SetMapSources`. A
+   later list replaces the earlier one. A `MapSource` describes its tiles in
+   drawing coordinates: the north-west corner of the one tile at zoom 0, the
+   length of its side, the pixels per tile and the deepest zoom. Tile
+   (zoom, x, y) has its side divided by 2^zoom, with y counted southward.
+2. While a viewport shows the map, the host sends `MapTilesWanted` with every
+   tile it lacks. Each list replaces the one before: drop what is no longer in it.
+3. The plugin answers with `PluginRequest::AddMapTiles`: encoded pictures as
+   they come in, an empty one for a tile that has nothing to show, or one
+   sentence for the user when the service does not answer.
+
+- Send nothing over the network before the first `MapTilesWanted`: a map on
+  offer may never be shown.
+- `set_map_sources` and `add_map_tiles` return `false` when the host did not
+  take them. It takes neither while it waits on a call without a drawing, on a
+  call for another drawing or on a step of an interactive command: send them
+  again when that call has returned. The host does not ask twice for a tile it
+  still lacks, so a tile that is not sent again leaves a hole until the view
+  changes. A list with an unusable source, or with too many sources or tiles
+  (`MAX_MAP_SOURCES`, `MAX_MAP_TILES`), is never taken.
+- Give a source a new `id` when its tiles change; the host keeps pictures by id.
+- A source of the kind `Ground` holds heights instead of a picture. With one on
+  offer the host lays the map on the ground in a view that is not straight from
+  above. Without one the map is flat at the height of the design point in
+  `GEODATA`.
+- `credit` stands in the corner of the view for as long as the map shows.
+- The host saves the map mode of each viewport and nothing about the source. A
+  drawing opened without the plugin is a normal drawing without a map.

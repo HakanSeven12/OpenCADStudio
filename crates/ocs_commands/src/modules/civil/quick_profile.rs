@@ -14,8 +14,8 @@
 //! This module is the pure part: the command that takes the line, and the
 //! section, grades and differences worked out from the drawing.
 
+use ocs_model::entities::civil::civil_data as arch;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use document::entities::ExtendedEntityData;
 use document::{EntityType, Handle};
 use glam::DVec3;
 
@@ -155,16 +155,6 @@ pub fn parse_picked(rest: &str) -> Option<Picked> {
         ["L", a, b, c, d] => Some(Picked::Points([a.parse().ok()?, b.parse().ok()?], [c.parse().ok()?, d.parse().ok()?])),
         ["O", h] => u64::from_str_radix(h, 16).ok().map(|h| Picked::Object(Handle::new(h))),
         ["A", h, x, y] => Some(Picked::Across(Handle::new(u64::from_str_radix(h, 16).ok()?), [x.parse().ok()?, y.parse().ok()?])),
-        _ => None,
-    }
-}
-
-fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
-    match e {
-        EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Civil(a) => Some(a),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -325,16 +315,27 @@ pub fn surface_along(doc: &document::Document, alignment: Handle, surface: Handl
     let cut = ocs_model::entities::civil::engine_tin_of(&tin).cut(&line).unwrap_or_default();
     let (start, length) = (stations.start(), stations.length());
     cut.iter()
-        .filter_map(|run| {
-            let mut chain: Vec<document::types::Vector2> = Vec::with_capacity(run.len());
+        .flat_map(|run| {
+            // A part of the alignment that is not drawn has no stations: the
+            // run stops before it and starts again after it.
+            let mut chains: Vec<Vec<document::types::Vector2>> = vec![Vec::with_capacity(run.len())];
             for p in run {
                 // The path is the alignment's chords: the station is read
                 // from the curve itself.
-                let station = stations.at(p.position.x, p.position.y);
+                let Some(station) = stations.at(p.position.x, p.position.y) else {
+                    if chains.last().is_some_and(|c| !c.is_empty()) {
+                        chains.push(Vec::new());
+                    }
+                    continue;
+                };
+                let chain = chains.last_mut().expect("a chain");
                 if chain.last().is_none_or(|q| station > q.x + 1e-9) {
                     chain.push(document::types::Vector2::new(station, p.position.z));
                 }
             }
+            chains
+        })
+        .filter_map(|chain| {
             let (from, to) = (chain.first()?.x - start, chain.last()?.x - start);
             let whole = from <= 1e-6 && to >= length - 1e-6;
             (chain.len() >= 2).then(|| SampledRun { range: (!whole).then(|| (from.max(0.0), to.min(length))), chain })

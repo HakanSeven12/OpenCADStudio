@@ -5,8 +5,9 @@
 #[cfg(target_os = "android")]
 extern crate rfd_android as rfd;
 
-/// The application's display version (2026.47, 2026.47.1).
-pub const APP_VERSION: &str = env!("OCS_APP_VERSION");
+pub use ocs_files::{paths, servers, APP_VERSION};
+#[cfg(not(target_arch = "wasm32"))]
+pub use ocs_files::network;
 
 /// What the application binary was built from, for its reports and its
 /// About window: the full version with build metadata, the source revision,
@@ -27,14 +28,10 @@ pub mod config;
 pub mod i18n;
 pub mod icon_assets;
 pub mod memory_trim;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod network;
 pub mod par;
 pub mod per_thread;
-pub mod paths;
 pub mod perf;
 pub mod schema_validation;
-pub mod servers;
 pub mod sys;
 pub mod sysinfo;
 pub mod text_match;

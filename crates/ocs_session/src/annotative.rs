@@ -368,6 +368,7 @@ fn promote_default_context(doc: &mut Document, entity: Handle, coll_h: Handle, o
         EntityType::MText(mtext) => {
             mtext.height *= ratio;
             mtext.rectangle_width *= ratio;
+            crate::entities::mtext_columns::scale_columns(&mut mtext.column_data, ratio);
         }
         EntityType::AttributeDefinition(attribute) => attribute.height *= ratio,
         _ => {}
@@ -481,23 +482,48 @@ pub fn effective_annotation_scale_for(
         return text_context_ratio(doc, entity.common().handle, scale_handle)
             .map_or(1.0, |ratio| ratio as f32);
     }
+    // The other annotations are drawn at the displayed scale itself, a
+    // MULTILEADER by its ratio to the scale its context is stored at. They too
+    // show their own representation when they have none for that scale.
     if matches!(
         entity,
         EntityType::Dimension(_)
             | EntityType::Leader(_)
             | EntityType::Tolerance(_)
             | EntityType::Table(_)
+            | EntityType::MultiLeader(_)
     ) {
-        return fallback;
-    }
-
-    // MLEADER resolves the active-to-stored context ratio while tessellating.
-    if matches!(entity, EntityType::MultiLeader(_)) {
-        return fallback;
+        return other_representation_scale(doc, entity, scale_handle)
+            .map_or(fallback, |scale| scale as f32);
     }
 
     text_context_ratio(doc, entity.common().handle, scale_handle)
         .map_or(fallback, |ratio| ratio as f32)
+}
+
+/// The scale of the representation an object shows in place of the one it has
+/// not got for the scale `scale_handle` (the displayed one when `None`).
+pub fn other_representation_scale(
+    doc: &Document,
+    entity: &EntityType,
+    scale_handle: Option<Handle>,
+) -> Option<f64> {
+    let shown = active_object_context_for_scale(doc, entity.common().handle, scale_handle)?;
+    let Some(ObjectType::Scale(scale)) = doc.objects.get(&shown.scale) else {
+        return None;
+    };
+    let is_displayed = scale_handle.map_or_else(
+        || {
+            let displayed = &doc.header.current_annotation_scale;
+            scale.name.eq_ignore_ascii_case(displayed)
+        },
+        |displayed| shown.scale == displayed,
+    );
+    let factor = match entity {
+        EntityType::MultiLeader(ml) => ml.context.scale_factor,
+        _ => scale.inverse_factor(),
+    };
+    (!is_displayed && factor.is_finite() && factor > 0.0).then_some(factor)
 }
 
 /// How much larger the representation at `scale_handle` (the displayed scale
@@ -1315,7 +1341,7 @@ pub fn transform_annotation_contexts(
         if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get(&leaf_handle) {
             apply_object_context(doc, &mut placed, leaf);
         }
-        crate::entities::dispatch::apply_transform(&mut placed, t);
+        crate::entities::multileader_text::transform_in(&mut placed, t, doc);
 
         // The entity translator keeps the compatibility break list in sync,
         // while the complete per-segment list is a separate persisted field.
@@ -1360,37 +1386,41 @@ pub fn transform_annotation_contexts(
     changed
 }
 
-/// Remove an entity's per-object annotation context — the extension-dictionary
-/// `AcDbContextDataManager` → `ACDB_ANNOTATIONSCALES` → per-scale leaf subtree —
-/// and the legacy annotative XDATA markers, so [`is_annotative`] no longer fires
-/// on it. The shared `SCALE` objects in `ACAD_SCALELIST` are document-level and
-/// left intact.
+/// Remove the per-scale placements an extension dictionary holds — its
+/// `AcDbContextDataManager` → `ACDB_ANNOTATIONSCALES` → per-scale leaf subtree.
+/// Its other entries stay, and so do the document's shared `SCALE` objects.
+pub fn remove_scale_placements(doc: &mut Document, xdict_h: Handle) {
+    // Collect the manager subtree (manager dict, its scales dict, the leaves)
+    // before mutating, then drop them.
+    let mut remove = Vec::new();
+    if let Some(mgr_h) = as_dict(doc, xdict_h).and_then(|d| d.get("AcDbContextDataManager")) {
+        remove.push(mgr_h);
+        if let Some(scales_h) = as_dict(doc, mgr_h).and_then(|d| d.get("ACDB_ANNOTATIONSCALES")) {
+            remove.push(scales_h);
+            if let Some(scales) = as_dict(doc, scales_h) {
+                for (_, leaf) in &scales.entries {
+                    remove.push(*leaf);
+                }
+            }
+        }
+    }
+    if let Some(ObjectType::Dictionary(xd)) = doc.objects.get_mut(&xdict_h) {
+        xd.entries.retain(|(k, _)| k != "AcDbContextDataManager");
+    }
+    for h in remove {
+        doc.objects.remove(&h);
+    }
+}
+
+/// Remove an entity's per-object annotation context (see
+/// [`remove_scale_placements`]) and the legacy annotative XDATA markers, so
+/// [`is_annotative`] no longer fires on it.
 pub fn clear_annotation_context(doc: &mut Document, handle: Handle) {
     if let Some(xdict_h) = doc
         .get_entity(handle)
         .and_then(|e| e.common().xdictionary_handle)
     {
-        // Collect the manager subtree (manager dict, its scales dict, the leaves)
-        // before mutating, then drop them.
-        let mut remove = Vec::new();
-        if let Some(mgr_h) = as_dict(doc, xdict_h).and_then(|d| d.get("AcDbContextDataManager")) {
-            remove.push(mgr_h);
-            if let Some(scales_h) = as_dict(doc, mgr_h).and_then(|d| d.get("ACDB_ANNOTATIONSCALES"))
-            {
-                remove.push(scales_h);
-                if let Some(scales) = as_dict(doc, scales_h) {
-                    for (_, leaf) in &scales.entries {
-                        remove.push(*leaf);
-                    }
-                }
-            }
-        }
-        if let Some(ObjectType::Dictionary(xd)) = doc.objects.get_mut(&xdict_h) {
-            xd.entries.retain(|(k, _)| k != "AcDbContextDataManager");
-        }
-        for h in remove {
-            doc.objects.remove(&h);
-        }
+        remove_scale_placements(doc, xdict_h);
     }
     // A leader's DIMSCALE of 0 only means "sized by the annotation scale":
     // without one, its style's scale applies again.
@@ -1522,9 +1552,20 @@ pub fn apply_mleader_style(
     entity: &mut document::entities::MultiLeader,
     style: &document::objects::MultiLeaderStyle,
 ) {
+    crate::entities::multileader_plane::change_content(entity, |entity| {
+        take_mleader_style(entity, style);
+    });
+}
+
+fn take_mleader_style(
+    entity: &mut document::entities::MultiLeader,
+    style: &document::objects::MultiLeaderStyle,
+) {
     use document::entities::MultiLeaderPropertyOverrideFlags as F;
 
     let flags = entity.property_override_flags;
+    let block_before = crate::entities::multileader::drawn_block_scale(entity);
+    let overall_before = entity.context.scale_factor.max(1.0e-12);
     entity.style_handle = Some(style.handle);
     if !flags.contains(F::CONTENT_TYPE) {
         entity.content_type = (style.content_type as i16).into();
@@ -1627,8 +1668,16 @@ pub fn apply_mleader_style(
     entity.context.block_content_handle = entity.block_content_handle;
     entity.context.block_content_color = entity.block_content_color;
     entity.context.block_connection_type = entity.block_connection_type;
-    entity.context.block_rotation = entity.block_rotation;
-    entity.context.block_content_scale = entity.block_scale;
+    // A scale or a turn of its own stays as it is drawn, at the new overall scale.
+    if flags.contains(F::BLOCK_CONTENT_SCALE) {
+        let ratio = entity.context.scale_factor.max(1.0e-12) / overall_before;
+        entity.context.block_content_scale = block_before * ratio;
+    } else {
+        entity.context.block_content_scale = crate::entities::multileader::scaled_block(entity);
+    }
+    if !flags.contains(F::BLOCK_CONTENT_ROTATION) {
+        entity.context.block_rotation = entity.block_rotation;
+    }
     entity.enable_annotation_scale = style.is_annotative;
     match entity.content_type {
         document::entities::LeaderContentType::MText => {
@@ -1697,6 +1746,8 @@ fn apply_mleader_style_at_display_scale(
     };
 
     // Context sizes are stored at their display scale.
+    let ratio = scale / entity.context.scale_factor.max(1.0e-12);
+    entity.context.block_content_scale = entity.context.block_content_scale * ratio;
     entity.context.scale_factor = scale;
 
     entity.context.text_height = entity.text_height * scale;
@@ -1753,6 +1804,7 @@ pub fn apply_mleader_style_to_object(
 
     apply_mleader_style_at_display_scale(&mut styled, style, base_display_scale);
 
+    crate::entities::multileader_text::settle(&mut styled, doc);
     if let Some(EntityType::MultiLeader(entity)) = doc.get_entity_mut(handle) {
         *entity = styled;
     }
@@ -1787,6 +1839,7 @@ pub fn apply_mleader_style_to_object(
         per_scale.context = context_before;
 
         apply_mleader_style_at_display_scale(&mut per_scale, style, context_scale);
+        crate::entities::multileader_text::settle(&mut per_scale, doc);
 
         if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&leaf_handle) {
             if let ObjectContextKind::MLeader(context) = &mut leaf.kind {

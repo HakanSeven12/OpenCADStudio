@@ -77,7 +77,7 @@ impl OpenCADStudio {
         if stale_interactive_grip_prompt {
             self.grip_edit.grip_pending = None;
         }
-        if let Some(pending) = self.grip_edit.grip_pending.take() {
+        if let Some(mut pending) = self.grip_edit.grip_pending.take() {
             let i = self.active_tab;
             if self.reject_locked_edit(i, pending.handle) {
                 self.cancel_active_grip_edit();
@@ -94,7 +94,32 @@ impl OpenCADStudio {
                 .unwrap_or(self.command_line.input.trim())
                 .to_string();
             self.command_line.input.clear();
+            // D at a radius prompt asks for the diameter, as in CIRCLE, and R
+            // for the radius again (#5994). The grip stays hot.
+            if pending.action == crate::scene::model::object::GripMenuAction::Radius {
+                let diameter = match raw.trim().trim_start_matches('_').to_uppercase().as_str() {
+                    "D" | "DIAMETER" => Some(true),
+                    "R" | "RADIUS" => Some(false),
+                    _ => None,
+                };
+                if let Some(diameter) = diameter {
+                    pending.diameter = diameter;
+                    pending.label = if diameter { "New diameter" } else { "New radius" };
+                    self.grip_edit.grip_pending = Some(pending);
+                    // The typed letter goes with the old field.
+                    self.tabs[i].dyn_fields.clear();
+                    self.sync_dyn_fields();
+                    let prompt = if diameter {
+                        crate::t!("Specify point or enter diameter or [Radius]:")
+                    } else {
+                        crate::t!("Specify point or enter radius or [Diameter]:")
+                    };
+                    self.command_line.push_info(prompt.as_ref());
+                    return self.focus_cmd_input();
+                }
+            }
             let v = match pending.action.read_typed_value(&raw) {
+                Ok(v) if pending.diameter => v * 0.5,
                 Ok(v) => v,
                 Err(why) => {
                     let line = crate::tf!("{}: expected a number, got \"{raw}\"", pending.label);
@@ -492,7 +517,7 @@ impl OpenCADStudio {
                 self.command_line.input.clear();
                 self.command_line.reset_autocomplete();
                 self.command_line.push_command(&command);
-                return self.dispatch_command(&command);
+                return self.dispatch_user_command(&command);
             }
             if let Some(item) = self.command_line.selected_content() {
                 self.command_line.push_command(&item.name);
@@ -668,7 +693,12 @@ impl OpenCADStudio {
 
             // OTRACK and Extension both allow a bare scalar to act as a
             // distance measured along the active reference ray.
-            if self.active_distance_ray(i).is_some() {
+            // A step that asks for a number of its own reads it below.
+            let reads_number = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.point_step_reads_number());
+            if !reads_number && self.active_distance_ray(i).is_some() {
                 if let Some(task) = self.try_direct_distance_entry(&text) {
                     return task;
                 }

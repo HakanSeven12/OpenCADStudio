@@ -594,6 +594,18 @@ pub enum EntryKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct HistoryHighlightSettings {
     line_kinds: Vec<EntryKind>,
+    font: iced::Font,
+}
+
+/// A stretch of the lines above the input.
+enum RecentRun<'a> {
+    Text(Vec<&'a HistoryEntry>),
+    Row(&'a HistoryEntry),
+}
+
+fn joined(entries: &[&HistoryEntry]) -> String {
+    let texts: Vec<&str> = entries.iter().map(|entry| entry.text.as_str()).collect();
+    texts.join("\n")
 }
 
 #[derive(Debug)]
@@ -604,8 +616,8 @@ struct HistoryHighlighter {
 
 impl iced::advanced::text::Highlighter for HistoryHighlighter {
     type Settings = HistoryHighlightSettings;
-    type Highlight = EntryKind;
-    type Iterator<'a> = std::option::IntoIter<(Range<usize>, EntryKind)>;
+    type Highlight = (EntryKind, iced::Font);
+    type Iterator<'a> = std::option::IntoIter<(Range<usize>, Self::Highlight)>;
 
     fn new(settings: &Self::Settings) -> Self {
         Self {
@@ -631,7 +643,7 @@ impl iced::advanced::text::Highlighter for HistoryHighlighter {
             .cloned()
             .unwrap_or(EntryKind::Output);
         self.current_line += 1;
-        Some((0..line.len(), kind)).into_iter()
+        Some((0..line.len(), (kind, self.settings.font))).into_iter()
     }
 
     fn current_line(&self) -> usize {
@@ -1211,7 +1223,61 @@ impl CommandLine {
                 std::iter::repeat_n(entry.kind.clone(), entry.text.split('\n').count())
             })
             .collect();
-        HistoryHighlightSettings { line_kinds }
+        HistoryHighlightSettings {
+            line_kinds,
+            font: iced::Font::DEFAULT,
+        }
+    }
+
+    /// The entries shown above the input: the most recent ones pushed within
+    /// COMMANDLINEFADETIME (0 means never fade). The dropdown button keeps the
+    /// full backlog reachable when the user actually wants it.
+    fn recent_entries(&self, max_prompt_lines: Option<usize>) -> Vec<&HistoryEntry> {
+        let mut visible: Vec<&HistoryEntry> = self
+            .history
+            .iter()
+            .filter(|e| self.entry_visible(e))
+            .collect();
+        // Keep the active prompt/options immediately above the input. Commands
+        // may emit informational lines while waiting for the next option; those
+        // lines belong above the pinned interaction row, not below it.
+        if let Some(index) = visible.iter().position(|entry| entry.pinned) {
+            let pinned = visible.remove(index);
+            visible.push(pinned);
+        }
+        // CLIPROMPTLINES == 0 means no temporary prompt lines above command window.
+        let clip = max_prompt_lines.map_or(self.cliprompt_lines as usize, |m| {
+            m.min(self.cliprompt_lines as usize)
+        });
+        visible.split_off(visible.len().saturating_sub(clip))
+    }
+
+    /// [`Self::recent_entries`] in stretches that are drawn as one: entries
+    /// that are only text, or a single one with buttons beside it.
+    fn recent_runs(&self, max_prompt_lines: Option<usize>) -> Vec<RecentRun<'_>> {
+        let mut runs: Vec<RecentRun<'_>> = Vec::new();
+        for entry in self.recent_entries(max_prompt_lines) {
+            if (entry.pinned && !self.step_options.is_empty()) || entry.object.is_some() {
+                runs.push(RecentRun::Row(entry));
+            } else if let Some(RecentRun::Text(entries)) = runs.last_mut() {
+                entries.push(entry);
+            } else {
+                runs.push(RecentRun::Text(vec![entry]));
+            }
+        }
+        runs
+    }
+
+    /// The texts above the input that can be selected, each kept by the host
+    /// in an editor buffer of its own.
+    pub fn recent_texts(&self, max_prompt_lines: Option<usize>) -> Vec<String> {
+        self.recent_runs(max_prompt_lines)
+            .iter()
+            .filter_map(|run| match run {
+                RecentRun::Text(entries) => Some(joined(entries)),
+                RecentRun::Row(_) => None,
+            })
+            .collect()
     }
 
     /// Drop every history line. The step-prompt mirror is reset too so a
@@ -1986,6 +2052,55 @@ impl CommandLine {
             .into()
     }
 
+    /// Lines above the input as one text that can be selected and copied.
+    /// `content` is the host's buffer of it; a line that faded since the last
+    /// update is still in there.
+    fn recent_text<'a>(
+        &'a self,
+        run: usize,
+        entries: &[&HistoryEntry],
+        content: Option<&'a text_editor::Content>,
+    ) -> Element<'a, Message> {
+        let Some(content) = content else {
+            return text(joined(entries)).size(self.font_size).font(self.font).into();
+        };
+        let line_kinds = entries
+            .iter()
+            .flat_map(|e| std::iter::repeat_n(e.kind.clone(), e.text.split('\n').count()))
+            .collect();
+        text_editor(content)
+            .on_action(move |action| {
+                Message::CommandHistory(CommandHistoryMsg::Recent(run, action))
+            })
+            // Only copying is for the text. Every other key goes on to the
+            // command line, as it does from the drawing.
+            .key_binding(|press| match text_editor::Binding::<Message>::from_key_press(press) {
+                Some(text_editor::Binding::Copy) => {
+                    content.selection().map(|_| text_editor::Binding::Copy)
+                }
+                _ => None,
+            })
+            .size(self.font_size)
+            .font(self.font)
+            .padding(0)
+            .height(Length::Shrink)
+            .highlight_with::<HistoryHighlighter>(
+                HistoryHighlightSettings {
+                    line_kinds,
+                    font: self.font,
+                },
+                history_highlight_format,
+            )
+            .style(|theme: &Theme, _status| text_editor::Style {
+                background: Background::Color(iced::Color::TRANSPARENT),
+                border: Border::default(),
+                placeholder: crate::ui::style::readable::hint_text(theme),
+                value: crate::ui::style::chrome::text(theme),
+                selection: crate::ui::style::chrome::accent(theme).scale_alpha(0.5),
+            })
+            .into()
+    }
+
     pub fn view<'a>(
         &'a self,
         max_prompt_lines: Option<usize>,
@@ -1993,6 +2108,7 @@ impl CommandLine {
         show_inline_completion: bool,
         dyn_capturing: bool,
         history_content: &'a text_editor::Content,
+        recent_content: &'a [text_editor::Content],
         window_height: f32,
         control_enabled: bool,
         control_busy: bool,
@@ -2000,31 +2116,22 @@ impl CommandLine {
         graph_open: bool,
         history_below: bool,
     ) -> Element<'a, Message> {
-        // Only the most recent entries pushed within COMMANDLINEFADETIME
-        // show on the overlay (0 means never fade). The dropdown button
-        // keeps the full backlog reachable when the user actually wants it.
-        let mut visible: Vec<&HistoryEntry> = self
-            .history
-            .iter()
-            .filter(|e| self.entry_visible(e))
-            .collect();
-        // Keep the active prompt/options immediately above the input. Commands
-        // may emit informational lines while waiting for the next option; those
-        // lines belong above the pinned interaction row, not below it.
-        if let Some(index) = visible.iter().position(|entry| entry.pinned) {
-            let pinned = visible.remove(index);
-            visible.push(pinned);
-        }
-        let clip = max_prompt_lines.map_or(self.cliprompt_lines as usize, |m| m.min(self.cliprompt_lines as usize));
-        // CLIPROMPTLINES == 0 means no temporary prompt lines above command window.
-        if clip == 0 {
-            visible.clear();
-        }
-        let start = visible.len().saturating_sub(clip);
-        let has_recent_history = start < visible.len();
-        let history_rows = visible[start..]
-            .iter()
-            .fold(column![].spacing(0), |col, entry| {
+        let recent_runs = self.recent_runs(max_prompt_lines);
+        let has_recent_history = !recent_runs.is_empty();
+        let mut recent_texts = recent_content.iter();
+        let history_rows = recent_runs
+            .into_iter()
+            .enumerate()
+            .fold(column![].spacing(0), |col, (run, stretch)| {
+                let entry = match stretch {
+                    RecentRun::Row(entry) => entry,
+                    RecentRun::Text(entries) => {
+                        let content = recent_texts.next();
+                        return col.push(
+                            container(self.recent_text(run, &entries, content)).padding(LINE_PAD),
+                        );
+                    }
+                };
                 let kind = entry.kind.clone();
                 let is_emphasized = matches!(kind, EntryKind::Error | EntryKind::Warning);
                 let entry_text = |value: String| {
@@ -2135,7 +2242,7 @@ impl CommandLine {
                     let line = row![go, entry_text(entry.text.clone())].spacing(ITEM_GAP);
                     col.push(container(line).padding(LINE_PAD))
                 } else {
-                    col.push(container(entry_text(entry.text.clone())).padding(LINE_PAD))
+                    col
                 }
             });
         // Literal-space toggle: while active, every line behaves as if it
@@ -2557,6 +2664,14 @@ impl CommandLine {
                     .width(Length::Fill)
                     .padding([2.0 * km::LINE, 0.0]),
             )
+            // A click on the lines is no point of the drawing under them.
+            // During a command it hands the keyboard to the input, as a click
+            // on the input does.
+            .on_press(if dyn_capturing {
+                Message::CommandLine(CommandLineMsg::Claim)
+            } else {
+                Message::CommandHistory(CommandHistoryMsg::Hover(true))
+            })
             .on_enter(Message::CommandHistory(CommandHistoryMsg::Hover(true)))
             .on_exit(Message::CommandHistory(CommandHistoryMsg::Hover(false)))
             .into()
@@ -2973,14 +3088,14 @@ fn history_color(theme: &Theme, kind: &EntryKind) -> Color {
 }
 
 fn history_highlight_format(
-    kind: &EntryKind,
+    (kind, font): &(EntryKind, iced::Font),
     theme: &Theme,
 ) -> iced::advanced::text::highlighter::Format<iced::Font> {
     iced::advanced::text::highlighter::Format {
         color: Some(history_color(theme, kind)),
         font: match kind {
             EntryKind::Error | EntryKind::Warning => {
-                Some(iced::Font::DEFAULT.weight(iced::font::Weight::Bold))
+                Some(font.weight(iced::font::Weight::Bold))
             }
             EntryKind::Table => Some(iced::Font::MONOSPACE),
             _ => None,
@@ -3103,6 +3218,8 @@ pub enum CommandHistoryMsg {
     /// non-editing actions (cursor moves, selection, scroll) are applied so
     /// the log stays read-only while remaining drag-selectable and copyable.
     Edit(iced::widget::text_editor::Action),
+    /// The same from one of the texts above the input, counted from the top.
+    Recent(usize, iced::widget::text_editor::Action),
     /// The pointer entered (true) or left the command line's overlay history.
     Hover(bool),
     /// Light the object of a LIST result in the drawing, or none.
@@ -3453,14 +3570,14 @@ mod tests {
         let theme = iced::Theme::Light;
         let bold = iced::Font::DEFAULT.weight(iced::font::Weight::Bold);
         for kind in [EntryKind::Error, EntryKind::Warning] {
-            assert_eq!(history_highlight_format(&kind, &theme).font, Some(bold));
+            assert_eq!(history_highlight_format(&(kind, iced::Font::DEFAULT), &theme).font, Some(bold));
         }
         assert_eq!(
-            history_highlight_format(&EntryKind::Warning, &theme).color,
+            history_highlight_format(&(EntryKind::Warning, iced::Font::DEFAULT), &theme).color,
             Some(theme.palette().warning.base.color)
         );
         for kind in [EntryKind::Command, EntryKind::Info, EntryKind::Output] {
-            assert_eq!(history_highlight_format(&kind, &theme).font, None);
+            assert_eq!(history_highlight_format(&(kind, iced::Font::DEFAULT), &theme).font, None);
         }
     }
 

@@ -1169,6 +1169,49 @@ pub static ENTITIES_DELETE: OpDef = OpDef {
     example: r#"{"op":"entities_delete","handles":["2A"]}"#,
 };
 
+pub static CLIP: OpDef = OpDef {
+    name: "clip",
+    doc: "Clip entities to a boundary in plan. Lists cut, erased, unchanged and failed handles.",
+    batchable: true,
+    params: &[
+        req(
+            "boundary",
+            Ty::Raw(
+                r#"{"type":"object","properties":{"rectangle":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},"polygon":{"type":"array","items":{"type":"array","items":{"type":"number"}},"minItems":3},"handle":{"type":"string"}},"minProperties":1,"maxProperties":1,"additionalProperties":false}"#,
+            ),
+            "rectangle [x1, y1, x2, y2], polygon [[x, y], ...] or handle of a closed object.",
+        ),
+        opt(
+            "keep",
+            Ty::EnumCi(&["inside", "outside", "both"]),
+            "Defaults to inside.",
+        ),
+        opt(
+            "handles",
+            Ty::Handles,
+            "Defaults to the selection, else the whole space.",
+        ),
+        opt(
+            "keep_type",
+            Ty::Bool,
+            "Keep polyface meshes as such (defaults to true).",
+        ),
+        opt(
+            "include_invisible",
+            Ty::Bool,
+            "Clip invisible entities too.",
+        ),
+        opt(
+            "strict",
+            Ty::Bool,
+            "Change nothing when any entity fails.",
+        ),
+    ],
+    rules: &[],
+    rest_envelope: true,
+    example: r#"{"op":"clip","boundary":{"rectangle":[0,0,100,100]},"keep":"inside"}"#,
+};
+
 pub static ENTITIES_TRANSFORM: OpDef = OpDef {
     name: "entities_transform",
     doc: "Move, copy, rotate, scale, mirror or array entities.",
@@ -2297,6 +2340,7 @@ pub static OPS: &[&OpDef] = &[
     &RECORDS_CREATE,
     &ENTITIES_SET,
     &ENTITIES_DELETE,
+    &CLIP,
     &ENTITIES_TRANSFORM,
     &NODE_GRAPH,
     &TEXT_REPLACE,

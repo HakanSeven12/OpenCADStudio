@@ -8,7 +8,7 @@ use document::objects::{
 use document::types::{Transform, Vector3};
 use document::{Document, Handle};
 
-fn graph_handle(document: &Document, definition: Handle) -> Option<Handle> {
+pub(crate) fn graph_handle(document: &Document, definition: Handle) -> Option<Handle> {
     match document
         .objects
         .get(&super::block_authoring::definition_dictionary(

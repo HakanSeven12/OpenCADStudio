@@ -1,4 +1,8 @@
+use crate::entities::underlay::yes_no as yes_no_row;
 use crate::t;
+use crate::entities::point_cloud_adjust::{CloudAdjust, CloudGroup};
+use crate::entities::point_cloud_align::CloudAlign;
+use crate::entities::point_cloud_state::CloudState;
 use document::entities::{
     ArcAlignedTextData, ExtendedEntity, ExtendedEntityData, GeoPositionMarkerData, PointCloudData,
     PointCloudExData, RemoteTextData, SectionObjectData,
@@ -243,7 +247,7 @@ fn append_planar_text(
 /// the arc and as wide as its font makes it, so TrueType letters fill like
 /// any TEXT (#2444).
 fn arc_aligned_text_render(data: &ArcAlignedTextData) -> RenderEntity {
-    use crate::display::render_entity::{GlyphRun, TextStroke};
+    use crate::display::render_entity::{GlyphRun, TextShape, TextStroke};
     let center = data.center;
     let mut runs = Vec::new();
     if !(data.text.is_empty() || data.radius.abs() < 1e-12 || data.text_size.abs() < 1e-12) {
@@ -335,27 +339,16 @@ fn arc_aligned_text_render(data: &ArcAlignedTextData) -> RenderEntity {
             ];
             let rotation = ty.atan2(tx) as f32;
             let value = character.to_string();
-            let (strokes, fill_tris) = crate::text::lff::tessellate_text_ex(
-                [0.0, 0.0],
-                size as f32,
-                rotation,
-                x_scale as f32,
-                0.0,
-                &font,
-                &value,
-            );
             runs.push(TextStroke {
-                strokes,
                 origin,
                 color: None,
                 by_layer: false,
-                fill_tris,
                 plane: crate::display::render_entity::ocs_text_plane(
                     data.normal,
                     origin,
                     elevation,
                 ),
-                run: Some(GlyphRun {
+                shape: TextShape::Run(GlyphRun {
                     text: value,
                     font: font.clone(),
                     height: size as f32,
@@ -1450,7 +1443,12 @@ pub fn point_cloud_scheme_name(data: &PointCloudExData) -> &'static str {
         .0
 }
 
-/// A placement's rotation about its Z axis and its scale.
+/// The scale of a placement's heights, apart from that of its plan.
+pub fn point_cloud_height_scale(data: &PointCloudExData) -> f64 {
+    data.ucs_z_direction.length()
+}
+
+/// A placement's rotation about its Z axis and the scale of its plan.
 pub fn point_cloud_rotation_scale(data: &PointCloudExData) -> (f64, f64) {
     let x = data.ucs_x_direction;
     (x.y.atan2(x.x), x.length())
@@ -1464,14 +1462,13 @@ fn plain_row(label: &str, field: &'static str, value: f64) -> Property {
     }
 }
 
-fn yes_no_row(label: &str, field: &'static str, flag: bool) -> Property {
+/// A scale in full: 0.9996 and 0.99961 are 50 mm apart over 5 km.
+fn scale_row(label: &str, field: &'static str, value: f64) -> Property {
+    let text = format!("{value:.10}");
     Property {
         label: label.into(),
         field,
-        value: PropValue::Choice {
-            selected: if flag { t!("Yes") } else { t!("No") }.into_owned(),
-            options: vec![t!("Yes").into_owned(), t!("No").into_owned()],
-        },
+        value: PropValue::EditText(text.trim_end_matches('0').trim_end_matches('.').to_string()),
     }
 }
 
@@ -1482,10 +1479,47 @@ fn is_yes(value: &str) -> bool {
         || value.eq_ignore_ascii_case("true")
 }
 
+/// What the drawing keeps of how the cloud was attached.
+fn georeferencing_section(state: CloudState, common: &document::entities::EntityCommon) -> PropSection {
+    let align = CloudAlign::of(common);
+    let yes_no = |on: bool| if on { t!("Yes") } else { t!("No") }.into_owned();
+    let mut props = vec![
+        ro_prop(t!("Georeferenced").as_ref(), "ext_pcx_georeferenced", yes_no(state.georeferenced)),
+        ro_prop(t!("Scaled to grid").as_ref(), "ext_pcx_scaled", yes_no(state.scaled)),
+    ];
+    if state.factor != 1.0 {
+        props.push(ro_prop(t!("Combined factor").as_ref(), "ext_pcx_factor", format!("{:.8}", state.factor)));
+    }
+    if let Some(height) = state.height {
+        props.push(ro_prop(t!("Factor height").as_ref(), "ext_pcx_factor_height", format!("{height:.3}")));
+    }
+    if let Some(fit) = &align.fit {
+        let (miss, overlap) = (format!("{:.1} mm", fit.rms * 1000.0), format!("{:.0} %", fit.overlap * 100.0));
+        props.push(ro_prop(&crate::tr!("cloud-align", "fitted-onto"), "ext_pcx_onto", fit.onto.join(", ")));
+        props.push(ro_prop(&crate::tr!("cloud-align", "fit"), "ext_pcx_fit", crate::tr!("cloud-align", "quality", miss = miss, overlap = overlap)));
+        props.push(ro_prop(&crate::tr!("cloud-align", "chosen-by-hand"), "ext_pcx_by_hand", yes_no(fit.by_hand)));
+    }
+    if let Some(group) = CloudGroup::of(common) {
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "group-row"), "ext_pcx_group", group.name));
+    }
+    if let Some(adjust) = CloudAdjust::of(common) {
+        let mm = |metres: f64| format!("{:.1} mm", metres * 1000.0);
+        let angle = |radians: f64| format!("{:.4}°", radians.to_degrees());
+        let [east, north, height] = [0, 1, 2].map(|k| mm(adjust.accuracy[k].max(0.0001)));
+        let heading = angle(adjust.accuracy[3].max(1e-6));
+        let moved = crate::tr!("cloud-adjust", "adjusted-value", moved = mm(adjust.moved), turned = angle(adjust.turned));
+        let known = crate::tr!("cloud-adjust", "cloud-known", east = east, north = north, height = height, heading = heading);
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "adjusted-row"), "ext_pcx_adjusted", moved));
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "known-row"), "ext_pcx_known", known));
+        props.push(ro_prop(&crate::tr!("cloud-adjust", "check-row"), "ext_pcx_checked", yes_no(adjust.checked)));
+    }
+    PropSection { title: t!("Georeferencing").into_owned(), props }
+}
+
 // Props: General → 3D Visualization → Geometry → Misc, as the reference
 // lists a point cloud. Saved path, Unit and Unit factor are filled by the
 // Properties panel, where the definition is reachable.
-fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
+fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState, common: &document::entities::EntityCommon) -> Vec<PropSection> {
     let stylization = POINT_CLOUD_STYLIZATIONS
         .iter()
         .find(|(_, value)| *value == data.stylization_type)
@@ -1526,9 +1560,15 @@ fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
                     "ext_pcx_rotation",
                     rotation.to_degrees(),
                 ),
-                plain_row(t!("Scale").as_ref(), "ext_pcx_scale", scale),
+                scale_row(t!("Plan scale").as_ref(), "ext_pcx_scale", scale),
+                scale_row(
+                    t!("Height scale").as_ref(),
+                    "ext_pcx_height_scale",
+                    point_cloud_height_scale(data),
+                ),
             ],
         },
+        georeferencing_section(state, common),
         PropSection {
             title: t!("Misc").into_owned(),
             props: vec![
@@ -1566,7 +1606,7 @@ fn point_cloud_ex_properties(data: &PointCloudExData) -> Vec<PropSection> {
 fn apply_point_cloud_ex_prop(data: &mut PointCloudExData, field: &str, value: &str) {
     let kind = match field {
         "ext_pcx_rotation" => PropKind::Angle,
-        "ext_pcx_scale" => PropKind::Factor,
+        "ext_pcx_scale" | "ext_pcx_height_scale" => PropKind::Factor,
         _ => PropKind::Length,
     };
     let number = parse_prop(value, kind);
@@ -1615,7 +1655,12 @@ fn apply_point_cloud_ex_prop(data: &mut PointCloudExData, field: &str, value: &s
                 let factor = scale / current;
                 data.ucs_x_direction = data.ucs_x_direction * factor;
                 data.ucs_y_direction = data.ucs_y_direction * factor;
-                data.ucs_z_direction = data.ucs_z_direction * factor;
+            }
+        }
+        "ext_pcx_height_scale" => {
+            let current = point_cloud_height_scale(data);
+            if let Some(scale) = number.filter(|scale| *scale > 0.0 && current > 0.0) {
+                data.ucs_z_direction = data.ucs_z_direction * (scale / current);
             }
         }
         _ => {}
@@ -1641,7 +1686,7 @@ pub fn set_point_cloud_stylization(data: &mut PointCloudExData, stylization: i16
 
 /// Rejects what the reference rejects before a point cloud row is written.
 pub fn validate_point_cloud_property(field: &str, value: &str) -> Result<(), &'static str> {
-    if field == "ext_pcx_scale"
+    if matches!(field, "ext_pcx_scale" | "ext_pcx_height_scale")
         && !parse_prop(value, PropKind::Factor).is_some_and(|scale| scale > 0.0)
     {
         return Err("Value must be positive");
@@ -1885,7 +1930,7 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
             ],
         }],
         ExtendedEntityData::PointCloud(data) => point_cloud_properties(data),
-        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data),
+        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common), &entity.common),
         ExtendedEntityData::Proxy(data) => vec![PropSection {
             title: t!("Proxy Entity").into_owned(),
             props: vec![

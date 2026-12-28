@@ -84,13 +84,19 @@ impl<'a> ResourceCounter<'a> {
         text: impl IntoIterator<Item = &'a super::text_gpu::TextGpu>,
     ) -> u64 {
         text.into_iter()
-            .map(|text| self.buffer(&text.vertex_buffer))
+            .map(|text| {
+                self.buffer(&text.vertex_buffer) + self.buffer(&text.triangles.index_buffer)
+            })
             .sum()
     }
 
     pub(super) fn block_text(&mut self, text: &'a [super::text_gpu::BlockTextGpu]) -> u64 {
         text.iter()
-            .map(|text| self.buffer(&text.vertex_buffer) + self.buffer(&text.instance_buffer))
+            .map(|text| {
+                self.buffer(&text.vertex_buffer)
+                    + self.buffer(&text.instance_buffer)
+                    + self.buffer(&text.triangles.index_buffer)
+            })
             .sum()
     }
 

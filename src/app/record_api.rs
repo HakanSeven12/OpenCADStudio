@@ -1722,6 +1722,7 @@ impl OpenCADStudio {
                 "command":true,
                 "embed_image":true,
                 "dgn_import":true,
+                "clip":true,
                 "close":true,
                 "entities_copy_to":true,
                 "entities_create":true,

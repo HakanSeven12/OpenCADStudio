@@ -192,3 +192,50 @@ fn a_jpeg_file_a_viewer_could_read_otherwise_is_not_used() {
     assert!(plain_jpeg(&adobe(1), SIDE, SIDE).is_some_and(|(plain, _)| plain == file));
     assert!(plain_jpeg(&adobe(0), SIDE, SIDE).is_none());
 }
+
+/// A photograph on disk, tall enough to be packed as one; `shade` tells two apart.
+fn tall_photo(shade: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(200, 2400, |x, y| {
+        let mixed = x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263);
+        let grain = (mixed ^ (mixed >> 13)).wrapping_mul(1_274_126_177) >> 16 & 15;
+        image::Rgb([x / 2 + grain, y / 12 % 200 + grain, shade + grain].map(|c| c as u8))
+    });
+    let mut file = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 97);
+    encoder.encode_image(&picture).unwrap();
+    file
+}
+
+/// A picture is kept from one plot to the next: not past a reload of its file.
+#[test]
+fn a_reloaded_image_file_plots_as_it_is_now() {
+    use ocs_model::media::image_source::{clear_image_cache, resolve_image};
+
+    let folder = std::env::temp_dir().join(format!("ocs-plot-reload-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("photo.jpg").to_string_lossy().into_owned();
+    let (old, new) = (tall_photo(20), tall_photo(200));
+    let shown = |file: &[u8]| {
+        std::fs::write(&path, file).unwrap();
+        clear_image_cache();
+        let mut plot = placed("reload.jpg", file);
+        plot.image.file_path = path.clone();
+        plot.image.pixels = resolve_image(&path).unwrap().pixels;
+        plot
+    };
+    for raster_dpi in [None, Some(300)] {
+        let options = PlotOptions { raster_dpi, ..Default::default() };
+        let fresh = plotted(placed("fresh.jpg", &new), options).content;
+        for old_stays in [false, true] {
+            let before = shown(&old);
+            let first = plotted(before.clone(), options).content;
+            assert!(crate::output::photo::is_kept(&before.image.pixels), "{raster_dpi:?}");
+            assert!(plotted(before.clone(), options).content == first);
+            let before = old_stays.then_some(before);
+            let after = plotted(shown(&new), options).content;
+            assert!(after != first && after == fresh, "{raster_dpi:?} {old_stays}");
+            drop(before);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}

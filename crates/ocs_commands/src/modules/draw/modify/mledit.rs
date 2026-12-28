@@ -7,6 +7,12 @@ use ocs_geom::space::{PlanarCurve, Plane, Vec3 as KernelVec3};
 use rustc_hash::FxHashMap as HashMap;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
+use crate::entities::mline::{
+    merge_mline_ranges as merge_ranges, mline_cut_ranges as cut_ranges,
+    mline_drawn_ranges as drawn_ranges, remap_mline_ranges as remap_ranges,
+    shift_mline_ranges as shift_ranges, store_mline_cut_ranges as store_cut_ranges,
+    store_mline_drawn_ranges as store_drawn_ranges,
+};
 use crate::command::result::DocumentEdit;
 
 #[derive(Clone)]
@@ -798,14 +804,6 @@ fn closest_element(mline: &MLine, segment: usize, point: DVec3) -> Option<usize>
         .map(|(element, _)| element)
 }
 
-fn drawn_ranges(parameters: &[f64], length: f64) -> Vec<(f64, f64)> {
-    crate::entities::mline::mline_drawn_ranges(parameters, length)
-}
-
-fn store_drawn_ranges(parameters: &mut Vec<f64>, length: f64, ranges: &[(f64, f64)]) {
-    crate::entities::mline::store_mline_drawn_ranges(parameters, length, ranges);
-}
-
 fn remove_drawn_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64) {
     if high - low <= 1.0e-9 {
         return;
@@ -825,39 +823,7 @@ fn remove_drawn_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f6
 fn add_drawn_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64) {
     let mut ranges = drawn_ranges(parameters, length);
     ranges.push((low, high));
-    ranges.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for range in ranges {
-        if let Some(last) = merged.last_mut() {
-            if range.0 <= last.1 + 1.0e-9 {
-                last.1 = last.1.max(range.1);
-                continue;
-            }
-        }
-        merged.push(range);
-    }
-    store_drawn_ranges(parameters, length, &merged);
-}
-
-fn cut_ranges(parameters: &[f64], length: f64) -> Vec<(f64, f64)> {
-    parameters
-        .chunks(2)
-        .filter_map(|pair| {
-            let start = pair[0].clamp(0.0, length);
-            let end = pair.get(1).copied().unwrap_or(length).clamp(0.0, length);
-            (end - start > 1.0e-9).then_some((start, end))
-        })
-        .collect()
-}
-
-fn store_cut_ranges(parameters: &mut Vec<f64>, length: f64, ranges: &[(f64, f64)]) {
-    parameters.clear();
-    for (start, end) in ranges {
-        parameters.push(*start);
-        if *end < length - 1.0e-9 {
-            parameters.push(*end);
-        }
-    }
+    store_drawn_ranges(parameters, length, &merge_ranges(ranges));
 }
 
 fn add_cut_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64) {
@@ -866,18 +832,7 @@ fn add_cut_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64) {
     }
     let mut ranges = cut_ranges(parameters, length);
     ranges.push((low, high));
-    ranges.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for range in ranges {
-        if let Some(last) = merged.last_mut() {
-            if range.0 <= last.1 + 1.0e-9 {
-                last.1 = last.1.max(range.1);
-                continue;
-            }
-        }
-        merged.push(range);
-    }
-    store_cut_ranges(parameters, length, &merged);
+    store_cut_ranges(parameters, length, &merge_ranges(ranges));
 }
 
 fn remove_cut_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64) {
@@ -894,68 +849,6 @@ fn remove_cut_range(parameters: &mut Vec<f64>, length: f64, low: f64, high: f64)
         }
     }
     store_cut_ranges(parameters, length, &result);
-}
-
-fn remap_ranges(
-    ranges: &[(f64, f64)],
-    source_start: f64,
-    source_end: f64,
-    target_length: f64,
-) -> Vec<(f64, f64)> {
-    let source_length = source_end - source_start;
-    if source_length <= 1.0e-12 || target_length <= 1.0e-12 {
-        return Vec::new();
-    }
-    ranges
-        .iter()
-        .filter_map(|range| {
-            let start = range.0.max(source_start);
-            let end = range.1.min(source_end);
-            (end - start > 1.0e-9).then_some((
-                (start - source_start) / source_length * target_length,
-                (end - source_start) / source_length * target_length,
-            ))
-        })
-        .collect()
-}
-
-fn merge_ranges(mut ranges: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
-    ranges.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let mut merged: Vec<(f64, f64)> = Vec::new();
-    for range in ranges {
-        if let Some(last) = merged.last_mut() {
-            if range.0 <= last.1 + 1.0e-9 {
-                last.1 = last.1.max(range.1);
-                continue;
-            }
-        }
-        merged.push(range);
-    }
-    merged
-}
-
-fn shift_ranges(
-    ranges: &[(f64, f64)],
-    source_length: f64,
-    shift: f64,
-    target_length: f64,
-) -> Vec<(f64, f64)> {
-    ranges
-        .iter()
-        .filter_map(|range| {
-            let start = if range.0 <= 1.0e-9 {
-                0.0
-            } else {
-                (range.0 + shift).clamp(0.0, target_length)
-            };
-            let end = if range.1 >= source_length - 1.0e-9 {
-                target_length
-            } else {
-                (range.1 + shift).clamp(0.0, target_length)
-            };
-            (end - start > 1.0e-9).then_some((start, end))
-        })
-        .collect()
 }
 
 fn outer_element_indices(style: &MLineStyle) -> Vec<usize> {

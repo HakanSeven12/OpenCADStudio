@@ -197,3 +197,57 @@ fn a_selected_object_can_get_a_material_of_the_drawing() {
     let common = app.tabs[i].scene.session.document.get_entity(line).unwrap().common();
     assert_eq!((common.material_flags, common.material_handle), (3, Some(oak)));
 }
+
+/// Lines with `materials`, selected together.
+fn select_lines_with(app: &mut OpenCADStudio, materials: &[Option<document::Handle>]) -> Vec<document::Handle> {
+    let i = app.active_tab;
+    let lines: Vec<_> = materials
+        .iter()
+        .map(|material| {
+            let handle = app
+                .commit_entity_handle(document::EntityType::Line(document::entities::Line::new()))
+                .expect("a line");
+            if material.is_some() {
+                let entity = app.tabs[i].scene.session.document.get_entity_mut(handle).unwrap();
+                entity.common_mut().material_flags = 3;
+                entity.common_mut().material_handle = *material;
+            }
+            handle
+        })
+        .collect();
+    for (n, line) in lines.iter().enumerate() {
+        app.tabs[i].scene.select_entity(*line, n == 0);
+    }
+    app.refresh_properties();
+    lines
+}
+
+#[test]
+fn several_selected_objects_offer_the_materials_of_the_drawing() {
+    let mut app = OpenCADStudio::new_for_test();
+    let i = app.active_tab;
+    let oak = add_material(&mut app, "Oak");
+    let lines = select_lines_with(&mut app, &[None, None]);
+    assert_eq!(material_row(&app), ("ByLayer".into(), ["ByLayer", "ByBlock", "Global", "Oak"].map(String::from).to_vec()));
+    choose_material(&mut app, "Oak");
+    assert_eq!(material_row(&app).0, "Oak");
+    for line in lines {
+        let common = app.tabs[i].scene.session.document.get_entity(line).unwrap().common();
+        assert_eq!((common.material_flags, common.material_handle), (3, Some(oak)));
+    }
+}
+
+#[test]
+fn several_selected_objects_of_different_materials_show_that_they_vary() {
+    let mut app = OpenCADStudio::new_for_test();
+    let oak = add_material(&mut app, "Oak");
+    let pine = add_material(&mut app, "Pine");
+    select_lines_with(&mut app, &[Some(oak), Some(pine)]);
+    assert_eq!(
+        material_row(&app),
+        (
+            crate::entities::common::VARIES_LABEL.to_string(),
+            ["ByLayer", "ByBlock", "Global", "Oak", "Pine"].map(String::from).to_vec()
+        )
+    );
+}

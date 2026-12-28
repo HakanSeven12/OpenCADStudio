@@ -1797,3 +1797,20 @@ fn command_line_ownership_follows_active_detached_tab_and_respects_option() {
 
     unregister_document_window(doc_win.id);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn layer_select_all_in_a_separate_window_uses_the_filtered_table() {
+    let (mut app, manager) = app_with_layer_manager_window();
+    let _ = app.run_command_line("-LAYER N A1,A2,B ");
+    let _ = app.update_root(Message::Layer(LayerMsg::ManagerFilterChanged("A".into())));
+    let _ = app.update_root(Message::Layer(LayerMsg::Select("A1".into())));
+    let _ = app.update_root(Message::OsWindow(OsWindowMsg::Key(
+        manager,
+        "CTRL+A".into(),
+    )));
+    assert_eq!(
+        app.tabs[app.active_tab].layers.selected_names(),
+        ["A1", "A2"]
+    );
+}

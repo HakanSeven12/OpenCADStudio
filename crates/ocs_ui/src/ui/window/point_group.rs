@@ -3,15 +3,16 @@
 //! query, what it overrides in its points, its point list and summary. OK
 //! (or Apply) writes the group.
 
+use crate::ui::window::point_tools::field;
 use crate::modules::civil::point_group_query as pq;
-use iced::widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text, text_input};
+use iced::widget::{Space, button, checkbox, column, container, pick_list, row, scrollable, text};
 use iced::{Element, Fill, Length, Theme};
 
 use crate::ui::message::Message;
 use crate::modules::civil::point_group_query::{Attr, Joint, Op, Point, Query, Row, Rules};
 use crate::t;
 use crate::ui::style::common::muted_style;
-use crate::ui::style::form::{button_style, dialog_button, field_style};
+use crate::ui::style::form::{button_style, dialog_button};
 use crate::ui::window::pdf_dialogs::{card, well_style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -227,14 +228,6 @@ fn list_scroll<'a>(
 
 fn small(s: impl Into<String>) -> iced::widget::Text<'static> {
     text(s.into()).size(11)
-}
-
-fn field<'a>(value: &'a str, enabled: bool, on: impl Fn(String) -> Message + 'a) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
-    if enabled {
-        input = input.on_input(on);
-    }
-    input.into()
 }
 
 /// One "With … matching" row: its switch and its text.

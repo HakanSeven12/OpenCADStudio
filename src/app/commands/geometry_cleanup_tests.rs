@@ -2846,6 +2846,52 @@ fn escape_in_another_drawing_deselects_there_and_the_scan_goes_on() {
     );
 }
 
+/// Close the palette with the X of its title bar.
+fn close_by_x(app: &mut OpenCADStudio) {
+    let _ = app.update(Message::Dock(crate::ui::dock::DockMsg::Close(
+        PanelId::GeometryCleanup,
+    )));
+}
+
+#[test]
+fn the_x_of_the_palette_stops_the_scan_and_clears_the_list() {
+    let (mut app, _) = app();
+    let objects = errors_drawing(&mut app);
+    open_and_scan(&mut app, &objects);
+    in_background(&mut app);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Rescan);
+    let job = app.palettes.geometry_cleanup.job.as_ref().unwrap();
+    let stop = std::sync::Arc::clone(&job.stop);
+    let late = job_result(&app);
+    close_by_x(&mut app);
+    assert!(!app.palettes.geometry_cleanup.show, "the palette is closed");
+    assert!(
+        stop.load(std::sync::atomic::Ordering::Relaxed),
+        "the scan is told to stop"
+    );
+    assert!(app.palettes.geometry_cleanup.job.is_none());
+    cleanup_msg(&mut app, late);
+    assert!(
+        app.palettes.geometry_cleanup.scan.is_none(),
+        "a stopped scan lists nothing"
+    );
+}
+
+#[test]
+fn the_x_of_the_palette_ends_review_mode() {
+    let (mut app, i) = app();
+    markers_drawing(&mut app);
+    let index = index_of(&app, ErrorType::Gap);
+    cleanup_msg(&mut app, GeometryCleanupMsg::Pick(index));
+    assert!(app.tabs[i].scene.highlights.count_display.is_some());
+    close_by_x(&mut app);
+    assert!(
+        app.tabs[i].scene.highlights.count_display.is_none(),
+        "the drawing is not faded any more"
+    );
+    assert!(!app.palettes.geometry_cleanup.review);
+}
+
 #[test]
 fn escape_after_the_palette_is_closed_by_its_x_deselects() {
     let (mut app, i) = app();

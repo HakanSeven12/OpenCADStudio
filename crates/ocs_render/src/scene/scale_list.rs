@@ -40,17 +40,7 @@ impl Scene {
     /// a metre drawing's "1:100" is stored as 1 = 0.1. A scale the drawing
     /// holds is used as its paper and drawing units say, whatever INSUNITS is.
     pub fn default_scale_unit_factor(&self) -> f64 {
-        let paper_unit = if self.session.prefers_imperial_scales() == Some(true) {
-            1 // Inches
-        } else {
-            4 // Millimeters
-        };
-        crate::entities::units::conversion_factor(
-            self.session.document.header.insertion_units,
-            paper_unit,
-        )
-        .filter(|factor| factor.is_finite() && *factor > 0.0)
-        .unwrap_or(1.0)
+        ocs_session::scale_list::scale_unit_factor(&self.session.document)
     }
 
     /// A standard scale ("1:200") means a physical paper-to-model ratio,
@@ -621,6 +611,25 @@ impl Scene {
         }
     }
 
+    /// The height a new dimension's text is drawn at in the current space:
+    /// the current dimension style's, or its text style's fixed height, times
+    /// DIMSCALE or the annotation scale.
+    pub fn creation_dimension_text_height(&self) -> f64 {
+        let document = &self.session.document;
+        let defaults = crate::scene::creation_style::current_dimension_defaults(document);
+        let height = document
+            .text_styles
+            .get(&defaults.text_style_name)
+            .filter(|style| style.has_fixed_height())
+            .map_or(defaults.text_height, |style| style.height);
+        let scale = if defaults.annotative {
+            self.creation_annotation_multiplier()
+        } else {
+            defaults.scale
+        };
+        height * scale
+    }
+
     pub fn set_annotation_scale_named(&mut self, name: &str) -> Option<Handle> {
         let handle = self.scale_handle_ensuring(name)?;
 
@@ -1031,17 +1040,26 @@ impl Scene {
 
     /// The annotation multiplier `handle` is drawn with: the sheet draws its
     /// own objects at paper size whatever scale it stores, a view onto the
-    /// model at the scale it shows.
+    /// model at the scale it shows, or at that of the representation an object
+    /// without one for it shows instead.
     pub fn drawn_annotation_multiplier(&self, handle: Handle) -> f64 {
         if self.drawn_on_current_sheet(handle) {
             return f64::from(self.effective_anno(None));
         }
-        self.displayed_annotation_scale_handle()
-            .and_then(|scale| match self.session.document.objects.get(&scale) {
+        let document = &self.session.document;
+        let displayed = self.displayed_annotation_scale_handle();
+        let factor = displayed
+            .and_then(|scale| match document.objects.get(&scale) {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
                 _ => None,
             })
-            .unwrap_or(self.display_settings.annotation_scale as f64)
+            .unwrap_or(self.display_settings.annotation_scale as f64);
+        document
+            .get_entity(handle)
+            .and_then(|entity| {
+                crate::scene::annotative::other_representation_scale(document, entity, displayed)
+            })
+            .unwrap_or(factor)
     }
 
     /// The annotation scale the space being picked in is drawn at: the one the
@@ -1411,6 +1429,7 @@ impl Scene {
                     linetypes,
                     lineweights,
                     transparencies,
+                    exceptions: self.view_template_exceptions(handle).layers,
                 }
             })
             .collect()
@@ -1445,4 +1464,6 @@ pub struct ViewportLayers {
     pub linetypes: Vec<(Handle, String)>,
     pub lineweights: Vec<(Handle, document::types::LineWeight)>,
     pub transparencies: Vec<(Handle, i32)>,
+    /// Where the viewport differs from the view template it follows.
+    pub exceptions: Vec<(Handle, ocs_session::view_templates::Property)>,
 }

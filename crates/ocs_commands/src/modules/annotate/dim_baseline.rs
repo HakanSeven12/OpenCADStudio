@@ -998,7 +998,7 @@ fn project_to_line(point: Vec2, perpendicular: Vec2, offset: f64) -> Vec2 {
     point + perpendicular * (offset - point.dot(perpendicular))
 }
 
-fn plane_from_normal(origin: Vector3, normal: Vector3) -> Plane {
+pub(crate) fn plane_from_normal(origin: Vector3, normal: Vector3) -> Plane {
     let (x_axis, y_axis) = crate::scene::view::transform::ocs_axes((normal.x, normal.y, normal.z));
     Plane::from_axes(
         point(origin),

@@ -57,6 +57,58 @@ pub fn display_points(base: Vector3, dir: Vector3, both_directions: bool) -> Opt
     Some(run)
 }
 
+/// The grips of a ray or a construction line: its base point (0), and a point
+/// along the direction (1) that turns it. The second is a stretch grip, not a
+/// move handle: `center_grip` would flag it `is_midpoint` and the drag would
+/// arrive as `Translate`, which turns nothing.
+fn line_grips(base: Vector3, dir: Vector3) -> Vec<GripDef> {
+    let guide_dist = 10.0_f64;
+    vec![
+        square_grip(0, glam::DVec3::new(base.x, base.y, base.z)),
+        square_grip(
+            1,
+            glam::DVec3::new(
+                base.x + dir.x * guide_dist,
+                base.y + dir.y * guide_dist,
+                base.z + dir.z * guide_dist,
+            ),
+        ),
+    ]
+}
+
+fn apply_line_grip(base: &mut Vector3, dir: &mut Vector3, grip_id: usize, apply: GripApply) {
+    match (grip_id, apply) {
+        (0, GripApply::Translate(d)) => {
+            base.x += d.x;
+            base.y += d.y;
+            base.z += d.z;
+        }
+        (0, GripApply::Absolute(p)) => *base = Vector3::new(p.x, p.y, p.z),
+        (1, GripApply::Absolute(p)) => {
+            // The new direction runs from the base point to the grip.
+            let to = Vector3::new(p.x - base.x, p.y - base.y, p.z - base.z);
+            let len = (to.x * to.x + to.y * to.y + to.z * to.z).sqrt();
+            if len > 1e-9 {
+                *dir = Vector3::new(to.x / len, to.y / len, to.z / len);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Mirrors a ray or a construction line about the plan line `p1`-`p2`.
+fn mirror_line(base: &mut Vector3, dir: &mut Vector3, p1: glam::DVec3, p2: glam::DVec3) {
+    crate::entities::transform::reflect_xy_point(&mut base.x, &mut base.y, p1, p2);
+    let ax = p2.x - p1.x;
+    let ay = p2.y - p1.y;
+    let len2 = ax * ax + ay * ay;
+    if len2 > 1e-12 {
+        let dot = dir.x * ax + dir.y * ay;
+        dir.x = 2.0 * dot * ax / len2 - dir.x;
+        dir.y = 2.0 * dot * ay / len2 - dir.y;
+    }
+}
+
 // ── Ray (semi-infinite line) ──────────────────────────────────────────────────
 
 impl RenderConvertible for Ray {
@@ -76,53 +128,11 @@ impl RenderConvertible for Ray {
 
 impl Grippable for Ray {
     fn grips(&self) -> Vec<GripDef> {
-        let bp = &self.base_point;
-        let dir = &self.direction;
-        // Grip 0: base point (movable)
-        // Grip 1: a point along the direction (changes direction). A stretch
-        // grip, not a move handle: `center_grip` would flag it `is_midpoint`
-        // and the drag would arrive as `Translate`, which the direction arm
-        // ignores — the grip would silently do nothing.
-        let guide_dist = 10.0_f64;
-        vec![
-            square_grip(0, glam::DVec3::new(bp.x, bp.y, bp.z)),
-            square_grip(
-                1,
-                glam::DVec3::new(
-                    bp.x + dir.x * guide_dist,
-                    bp.y + dir.y * guide_dist,
-                    bp.z + dir.z * guide_dist,
-                ),
-            ),
-        ]
+        line_grips(self.base_point, self.direction)
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
-        match (grip_id, apply) {
-            (0, GripApply::Translate(d)) => {
-                self.base_point.x += d.x;
-                self.base_point.y += d.y;
-                self.base_point.z += d.z;
-            }
-            (0, GripApply::Absolute(p)) => {
-                self.base_point.x = p.x;
-                self.base_point.y = p.y;
-                self.base_point.z = p.z;
-            }
-            (1, GripApply::Absolute(p)) => {
-                // New direction = grip point - base point, normalized.
-                let dx = p.x - self.base_point.x;
-                let dy = p.y - self.base_point.y;
-                let dz = p.z - self.base_point.z;
-                let len = (dx * dx + dy * dy + dz * dz).sqrt();
-                if len > 1e-9 {
-                    self.direction.x = dx / len;
-                    self.direction.y = dy / len;
-                    self.direction.z = dz / len;
-                }
-            }
-            _ => {}
-        }
+        apply_line_grip(&mut self.base_point, &mut self.direction, grip_id, apply);
     }
 }
 
@@ -181,28 +191,9 @@ impl PropertyEditable for Ray {
 
 impl Transformable for Ray {
     fn apply_transform(&mut self, t: &EntityTransform) {
-        crate::entities::transform::apply_standard_entity_transform(
-            self,
-            t,
-            |entity, p1, p2| {
-                crate::entities::transform::reflect_xy_point(
-                    &mut entity.base_point.x,
-                    &mut entity.base_point.y,
-                    p1,
-                    p2,
-                );
-                // Mirror the direction: negate the component perpendicular to mirror axis.
-                let ax = p2.x - p1.x;
-                let ay = p2.y - p1.y;
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-12 {
-                    let d = &mut entity.direction;
-                    let dot = d.x * ax + d.y * ay;
-                    d.x = 2.0 * dot * ax / len2 - d.x;
-                    d.y = 2.0 * dot * ay / len2 - d.y;
-                }
-            },
-        );
+        crate::entities::transform::apply_standard_entity_transform(self, t, |entity, p1, p2| {
+            mirror_line(&mut entity.base_point, &mut entity.direction, p1, p2);
+        });
     }
 }
 
@@ -225,48 +216,11 @@ impl RenderConvertible for XLine {
 
 impl Grippable for XLine {
     fn grips(&self) -> Vec<GripDef> {
-        let bp = &self.base_point;
-        let dir = &self.direction;
-        let guide_dist = 10.0_f64;
-        vec![
-            square_grip(0, glam::DVec3::new(bp.x, bp.y, bp.z)),
-            // Direction handle: a stretch grip, not a move handle (see Ray).
-            square_grip(
-                1,
-                glam::DVec3::new(
-                    bp.x + dir.x * guide_dist,
-                    bp.y + dir.y * guide_dist,
-                    bp.z + dir.z * guide_dist,
-                ),
-            ),
-        ]
+        line_grips(self.base_point, self.direction)
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
-        match (grip_id, apply) {
-            (0, GripApply::Translate(d)) => {
-                self.base_point.x += d.x;
-                self.base_point.y += d.y;
-                self.base_point.z += d.z;
-            }
-            (0, GripApply::Absolute(p)) => {
-                self.base_point.x = p.x;
-                self.base_point.y = p.y;
-                self.base_point.z = p.z;
-            }
-            (1, GripApply::Absolute(p)) => {
-                let dx = p.x - self.base_point.x;
-                let dy = p.y - self.base_point.y;
-                let dz = p.z - self.base_point.z;
-                let len = (dx * dx + dy * dy + dz * dz).sqrt();
-                if len > 1e-9 {
-                    self.direction.x = dx / len;
-                    self.direction.y = dy / len;
-                    self.direction.z = dz / len;
-                }
-            }
-            _ => {}
-        }
+        apply_line_grip(&mut self.base_point, &mut self.direction, grip_id, apply);
     }
 }
 
@@ -330,27 +284,9 @@ impl PropertyEditable for XLine {
 
 impl Transformable for XLine {
     fn apply_transform(&mut self, t: &EntityTransform) {
-        crate::entities::transform::apply_standard_entity_transform(
-            self,
-            t,
-            |entity, p1, p2| {
-                crate::entities::transform::reflect_xy_point(
-                    &mut entity.base_point.x,
-                    &mut entity.base_point.y,
-                    p1,
-                    p2,
-                );
-                let ax = p2.x - p1.x;
-                let ay = p2.y - p1.y;
-                let len2 = ax * ax + ay * ay;
-                if len2 > 1e-12 {
-                    let d = &mut entity.direction;
-                    let dot = d.x * ax + d.y * ay;
-                    d.x = 2.0 * dot * ax / len2 - d.x;
-                    d.y = 2.0 * dot * ay / len2 - d.y;
-                }
-            },
-        );
+        crate::entities::transform::apply_standard_entity_transform(self, t, |entity, p1, p2| {
+            mirror_line(&mut entity.base_point, &mut entity.direction, p1, p2);
+        });
     }
 }
 

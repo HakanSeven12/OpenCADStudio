@@ -10,8 +10,9 @@ use document::Handle;
 use glam::Mat4;
 use iced::{Point, Rectangle};
 
+use crate::scene::model::solid_history::codec_matrix;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
-use crate::scene::model::mesh_model::MeshModel;
+use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
 use crate::scene::model::wire_model::WireModel;
 use crate::snap::wire_source::{SegmentRef, WireSource};
 use crate::scene::view::projection;
@@ -970,13 +971,8 @@ pub fn click_hits_all<W: WireSource + ?Sized>(
     hits.into_iter().map(|(_, name)| name).collect()
 }
 
-type MeshPickItem<'a> = (
-    Handle,
-    &'a MeshModel,
-    Option<&'a parry3d_f64::partitioning::Bvh>,
-    Option<document::types::Transform>,
-    [f64; 6],
-);
+/// The entity a set of meshes belongs to, the set, and which of its LODs to hit.
+type MeshPickItem<'a> = (Handle, &'a MeshLodSet, usize);
 
 pub type MeshEdgePickItem<'a> = (
     Handle,
@@ -1025,7 +1021,7 @@ pub fn mesh_edge_hits_all<'a>(
 /// from above. `None` for a mesh without edges.
 pub fn mesh_edge_plan_distance(mesh: MeshEdgePickItem<'_>, point: glam::DVec2) -> Option<f64> {
     let (_, edges, edges_low, transform) = mesh;
-    let model = transform.map(codec_transform_matrix);
+    let model = transform.map(|t| codec_matrix(&t));
     let plan_point = |index: usize| {
         let high = glam::Vec3::from(edges[index]).as_dvec3();
         let low = glam::Vec3::from(edges_low.get(index).copied().unwrap_or([0.0; 3])).as_dvec3();
@@ -1041,6 +1037,47 @@ pub fn mesh_edge_plan_distance(mesh: MeshEdgePickItem<'_>, point: glam::DVec2) -
             distance.is_finite().then_some(distance)
         })
         .min_by(f64::total_cmp)
+}
+
+/// Whether nothing inside the world box `low`–`high` can show within
+/// `tolerance_px` of the cursor, so what it holds need not be searched.
+/// `false` whenever that is not certain: a box with no size or no finite
+/// corner, or one that reaches behind the eye.
+pub fn box_misses_cursor(
+    low: [f64; 3],
+    high: [f64; 3],
+    cursor: Point,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    tolerance_px: f32,
+) -> bool {
+    let (low, high) = (glam::DVec3::from(low), glam::DVec3::from(high));
+    let size = (high - low).length();
+    if !(low.is_finite() && high.is_finite() && low.cmple(high).all() && size > 0.0) {
+        return false;
+    }
+    // Edges and isolines may stand a chord off the triangles the box is of,
+    // and the box may be rounded to f32.
+    let slack = glam::DVec3::splat(size * 0.01) + (low.abs().max(high.abs())) * 1e-6;
+    let corners = [low - slack, high + slack];
+    let mut shown = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for corner in 0..8usize {
+        let at = |axis: usize| corners[(corner >> axis) & 1][axis];
+        let world = glam::DVec3::new(at(0), at(1), at(2));
+        let Some(point) = projection::project_screen(view_rot, eye, bounds, world) else {
+            return false;
+        };
+        shown[0] = shown[0].min(point.x);
+        shown[1] = shown[1].min(point.y);
+        shown[2] = shown[2].max(point.x);
+        shown[3] = shown[3].max(point.y);
+    }
+    let reach = tolerance_px.max(1.0) + 1.0;
+    cursor.x < shown[0] - reach
+        || cursor.y < shown[1] - reach
+        || cursor.x > shown[2] + reach
+        || cursor.y > shown[3] + reach
 }
 
 fn mesh_edge_click_result<'a>(
@@ -1060,7 +1097,7 @@ fn mesh_edge_click_result<'a>(
         if edges.len() < 2 {
             continue;
         }
-        let model = transform.map(codec_transform_matrix);
+        let model = transform.map(|t| codec_matrix(&t));
         if model.is_some_and(|matrix| !matrix.is_finite() || matrix.determinant().abs() <= 1e-18) {
             continue;
         }
@@ -1269,7 +1306,13 @@ fn mesh_click_result<'a>(
     let mut exact_triangles = 0usize;
     let (near, world_direction) = pick_ray(cursor, view_rot, eye, bounds)?;
     let mut best: Option<(f64, Handle, glam::DVec3)> = None;
-    for (handle, mesh, bvh, transform, aabb) in meshes {
+    for (handle, set, lod) in meshes {
+        let Some(mesh) = set.geometry_lods().get(lod) else {
+            continue;
+        };
+        let Some(aabb) = crate::scene::mesh_interaction_aabb(set) else {
+            continue;
+        };
         set_count += 1;
         let Some((near_t, _)) = ray_aabb(near, world_direction, aabb) else {
             continue;
@@ -1279,7 +1322,7 @@ fn mesh_click_result<'a>(
         if best.is_some_and(|(distance, _, _)| near_t > distance) {
             continue;
         }
-        let model = transform.map(codec_transform_matrix);
+        let model = set.instance_transform.map(|t| codec_matrix(&t));
         let (origin, direction) = if let Some(model) = model {
             if !model.is_finite() || model.determinant().abs() <= 1e-18 {
                 continue;
@@ -1296,7 +1339,8 @@ fn mesh_click_result<'a>(
         if direction.length_squared() < 1e-18 {
             continue;
         }
-        let local_t = if let Some(bvh) = bvh {
+        // Built on first use: only for a mesh whose box the ray meets.
+        let local_t = if let Some(bvh) = set.geometry_triangle_bvh(lod) {
             use parry3d_f64::math::Vector;
             use parry3d_f64::query::Ray;
 
@@ -1374,28 +1418,6 @@ fn mesh_click_result<'a>(
         );
     }
     best
-}
-
-fn codec_transform_matrix(transform: document::types::Transform) -> glam::DMat4 {
-    let matrix = transform.matrix.m;
-    glam::DMat4::from_cols_array(&[
-        matrix[0][0],
-        matrix[1][0],
-        matrix[2][0],
-        matrix[3][0],
-        matrix[0][1],
-        matrix[1][1],
-        matrix[2][1],
-        matrix[3][1],
-        matrix[0][2],
-        matrix[1][2],
-        matrix[2][2],
-        matrix[3][2],
-        matrix[0][3],
-        matrix[1][3],
-        matrix[2][3],
-        matrix[3][3],
-    ])
 }
 
 fn ray_aabb(origin: glam::DVec3, direction: glam::DVec3, aabb: [f64; 6]) -> Option<(f64, f64)> {
@@ -1774,7 +1796,7 @@ fn projected_wire_triangle(
             view_rot,
             eye,
             bounds,
-            wp64(points[offset], low, start + offset),
+            mesh_vert(points[offset], low, start + offset),
         )?;
     }
     Some(screen)
@@ -2808,20 +2830,6 @@ pub fn world_to_screen(
     Point::new(
         (ndc.x + 1.0) * 0.5 * bounds.width,
         (1.0 - ndc.y) * 0.5 * bounds.height,
-    )
-}
-
-/// Reconstruct the absolute-f64 world position of wire vertex `i` from its
-/// double-single high (`points`) + low (`points_low`) pair. At UTM scale the
-/// high f32 alone is ~0.5 m off, which throws box / lasso / click selection
-/// edges off by metres; adding the low residual restores f64 precision.
-#[inline]
-fn wp64(hi: [f32; 3], low: &[[f32; 3]], i: usize) -> glam::DVec3 {
-    let l = low.get(i).copied().unwrap_or([0.0; 3]);
-    glam::DVec3::new(
-        hi[0] as f64 + l[0] as f64,
-        hi[1] as f64 + l[1] as f64,
-        hi[2] as f64 + l[2] as f64,
     )
 }
 
@@ -4014,6 +4022,27 @@ mod behind_eye_tests {
         );
     }
 
+    /// A box is passed over only when no point of it can be under the cursor:
+    /// never one the cursor is on, near, or that reaches behind the eye.
+    #[test]
+    fn a_box_away_from_the_cursor_is_passed_over() {
+        let (view, eye, bounds) = perspective_view();
+        let misses = |low, high, x, y| {
+            box_misses_cursor(low, high, Point::new(x, y), view, eye, bounds, 8.0)
+        };
+        let (low, high) = ([-10.0, -10.0, -110.0], [10.0, 10.0, -90.0]);
+        assert!(!misses(low, high, 400.0, 300.0), "the cursor is on it");
+        assert!(misses(low, high, 5.0, 300.0) && misses(low, high, 400.0, 595.0));
+        // The side of the box nearest the eye, and the aperture beside it.
+        let side = projection::project_screen(view, eye, bounds, glam::DVec3::new(10.0, 0.0, -90.0))
+            .expect("in front of the eye");
+        assert!(!misses(low, high, side.x + 7.0, side.y));
+        assert!(misses(low, high, side.x + 40.0, side.y));
+        assert!(!misses([-10.0, -10.0, -110.0], [10.0, 10.0, 50.0], 5.0, 5.0), "behind the eye");
+        assert!(!misses([0.0; 3], [0.0; 3], 5.0, 5.0), "a box never worked out");
+        assert!(!misses([f64::INFINITY; 3], [f64::NEG_INFINITY; 3], 5.0, 5.0));
+    }
+
     fn quad_mesh(name: &str, z: f32) -> MeshModel {
         MeshModel {
             name: name.to_string(),
@@ -4031,6 +4060,27 @@ mod behind_eye_tests {
             color: [1.0; 4],
             selected: false,
         }
+    }
+
+    #[test]
+    fn only_a_mesh_whose_box_the_ray_meets_gets_a_triangle_tree() {
+        let (view, eye, bounds) = perspective_view();
+        let under = MeshLodSet::from_lods(vec![quad_mesh("10", -100.0)]);
+        let mut aside = quad_mesh("20", -100.0);
+        for vert in &mut aside.verts {
+            vert[0] += 1000.0;
+        }
+        let aside = MeshLodSet::from_lods(vec![aside]);
+        let hit = mesh_click_hit(
+            Point::new(bounds.width * 0.5 + 3.0, bounds.height * 0.5 + 1.0),
+            [(Handle::new(2), &aside, 0), (Handle::new(1), &under, 0)].into_iter(),
+            view,
+            eye,
+            bounds,
+        );
+        assert_eq!(hit, Some(Handle::new(1)));
+        assert!(under.triangle_bvhs[0].get().is_some());
+        assert!(aside.triangle_bvhs[0].get().is_none());
     }
 
     #[test]

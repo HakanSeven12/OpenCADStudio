@@ -15,7 +15,7 @@ use document::entities::{
 use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use ocs_plugin_api::ops::{self, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
-use ocs_session::attached_graphics::{AttachedGraphics, PartColor};
+use ocs_session::attached_graphics::{AttachedGraphics, PartLook};
 use serde_json::Value;
 
 use crate::app::plugin::ops::OpContext;
@@ -42,7 +42,7 @@ pub(crate) fn graphics_set(
         let new: usize = checked
             .iter()
             .flatten()
-            .filter_map(|(_, graphics)| Some(graphics.as_ref()?.parts.len()))
+            .filter_map(|(_, graphics)| Some(graphics.as_ref()?.count()))
             .sum();
         let kept = context.session.attached_graphics().parts_of(context.plugin_id, &owners);
         if kept + new > ops::MAX_GRAPHICS_TOTAL_PARTS {
@@ -169,7 +169,7 @@ fn set_item(
     context: &OpContext<'_, '_>,
     args_json: &str,
 ) -> Result<(Handle, Option<AttachedGraphics>), Refusal> {
-    let map = arguments(args_json, &["owner", "mode", "parts", "paper_anchor", "expected_rev"])?;
+    let map = arguments(args_json, &["owner", "mode", "parts", "scales", "paper_anchor", "expected_rev"])?;
     let replaces = match map.get("mode").map(Value::as_str) {
         None | Some(Some("append")) => false,
         Some(Some("replace")) => true,
@@ -207,7 +207,7 @@ fn set_item(
             format!("{} parts for one object; the cap is {}", parts.len(), ops::MAX_GRAPHICS_PARTS),
         ));
     }
-    if parts.is_empty() {
+    if parts.is_empty() && !map.contains_key("scales") {
         return Ok((owner, None));
     }
     if replaces {
@@ -228,15 +228,60 @@ fn set_item(
         }
     }
     let paper_anchor = map.get("paper_anchor").map(|at| point(at, "paper_anchor")).transpose()?;
-    let parts = parts
+    let parts = part_list(parts)?;
+    let scaled = match map.get("scales") {
+        None => Vec::new(),
+        Some(list) => scaled_parts(list)?,
+    };
+    let source = serde_json::json!([map.get("parts"), map.get("scales"), map.get("paper_anchor"), replaces]).to_string();
+    Ok((owner, Some(AttachedGraphics { parts, scaled, paper_anchor, replaces, source })))
+}
+
+fn part_list(parts: &[Value]) -> Result<Vec<(EntityType, PartLook)>, Refusal> {
+    parts
         .iter()
         .enumerate()
         .map(|(index, value)| {
             part(value).map_err(|message| ("InvalidPart", format!("part {index}: {message}")))
         })
-        .collect::<Result<Vec<_>, Refusal>>()?;
-    let source = serde_json::json!([map.get("parts"), map.get("paper_anchor"), replaces]).to_string();
-    Ok((owner, Some(AttachedGraphics { parts, paper_anchor, replaces, source })))
+        .collect()
+}
+
+/// `[{"scale": 50, "parts": [...]}, ...]`: the parts for views of some
+/// annotation scales.
+fn scaled_parts(list: &Value) -> Result<Vec<(f64, Vec<(EntityType, PartLook)>)>, Refusal> {
+    let list = list.as_array().ok_or_else(|| invalid("\"scales\" is a list"))?;
+    if list.len() > ops::MAX_GRAPHICS_SCALES {
+        return Err((
+            "TooManyParts",
+            format!("{} scales for one object; the cap is {}", list.len(), ops::MAX_GRAPHICS_SCALES),
+        ));
+    }
+    let mut scaled: Vec<(f64, Vec<(EntityType, PartLook)>)> = Vec::new();
+    for value in list {
+        let entry = value.as_object().filter(|entry| entry.len() == 2);
+        let scale = entry
+            .and_then(|entry| entry.get("scale"))
+            .and_then(Value::as_f64)
+            .filter(|scale| scale.is_finite() && *scale > 0.0);
+        let parts = entry.and_then(|entry| entry.get("parts")).and_then(Value::as_array);
+        let (Some(scale), Some(parts)) = (scale, parts) else {
+            return Err(invalid(
+                "a scale is {\"scale\": drawing units of a paper unit, \"parts\": [...]}",
+            ));
+        };
+        if scaled.iter().any(|(known, _)| (known - scale).abs() <= 1e-5 * scale) {
+            return Err(invalid(format!("the scale {scale} is there twice")));
+        }
+        if parts.len() > ops::MAX_GRAPHICS_PARTS {
+            return Err((
+                "TooManyParts",
+                format!("{} parts at one scale; the cap is {}", parts.len(), ops::MAX_GRAPHICS_PARTS),
+            ));
+        }
+        scaled.push((scale, part_list(parts)?));
+    }
+    Ok(scaled)
 }
 
 /// Whether all an object shows comes from its lines and letters, which
@@ -270,19 +315,19 @@ fn coordinates(value: &Value) -> Option<Vector3> {
 }
 
 /// One part as the entity that draws it.
-fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
+fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
     let map = value.as_object().ok_or("not a JSON object")?;
     let kind = map.get("kind").and_then(Value::as_str).ok_or("\"kind\" is missing")?;
     let known: &[&str] = match kind {
-        "line" => &["a", "b"],
-        "polyline" => &["points", "closed"],
-        "circle" => &["center", "radius"],
-        "arc" => &["center", "radius", "start_deg", "end_deg"],
-        "fill" => &["points"],
+        "line" => &["a", "b", "lineweight"],
+        "polyline" => &["points", "closed", "lineweight"],
+        "circle" => &["center", "radius", "lineweight"],
+        "arc" => &["center", "radius", "start_deg", "end_deg", "lineweight"],
+        "fill" | "wipeout" => &["points"],
         "text" => &["at", "value", "height", "style", "rotation_deg", "anchor", "width_factor"],
         other => {
             return Err(format!(
-                "unknown kind {other:?}; known: line, polyline, circle, arc, fill, text"
+                "unknown kind {other:?}; known: line, polyline, circle, arc, fill, wipeout, text"
             ))
         }
     };
@@ -290,6 +335,9 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
         map.keys().find(|key| !["kind", "color"].contains(&key.as_str()) && !known.contains(&key.as_str()))
     {
         return Err(format!("{kind} takes no {key:?}"));
+    }
+    if kind == "wipeout" && map.contains_key("color") {
+        return Err("a wipeout takes the background's colour, no \"color\"".to_owned());
     }
     let color = match map.get("color") {
         None => None,
@@ -301,6 +349,17 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
                 .ok_or("\"color\" is a colour index, 1 to 255")?,
         ),
     };
+    let line_weight = match map.get("lineweight") {
+        None => None,
+        Some(weight) => Some(
+            serde_json::from_value(weight.clone())
+                .map_err(|_| "a \"lineweight\" is millimetres or \"bylayer\"".to_owned())
+                .and_then(|weight| {
+                    super::drawing::lineweight_in(weight).map_err(|(_, message)| message)
+                })?,
+        ),
+    };
+    let look = PartLook { color, line_weight };
     let at = |key: &str| {
         map.get(key).and_then(coordinates).ok_or_else(|| format!("{key:?} is a point [x, y, z]"))
     };
@@ -367,6 +426,20 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
             [a, b, c, d] => EntityType::Solid(Solid::new(*a, *b, *d, *c)),
             _ => return Err("a fill has three or four points".to_owned()),
         },
+        "wipeout" => {
+            let points = points()?;
+            if points.len() > ops::MAX_GRAPHICS_MASK_POINTS {
+                return Err(format!("more than {} points", ops::MAX_GRAPHICS_MASK_POINTS));
+            }
+            let level = points.first().map_or(0.0, |p| p.z);
+            if points.iter().any(|p| p.z != level) {
+                return Err("the points of a wipeout share one z".to_owned());
+            }
+            let outline: Vec<[f64; 2]> = points.iter().map(|p| [p.x, p.y]).collect();
+            let plane = crate::entities::curve::ocs_plane(Vector3::UNIT_Z, level);
+            crate::modules::draw::draw::wipeout::make_poly_wipeout(&outline, plane)
+                .ok_or("a wipeout is a polygon that does not cross itself")?
+        }
         _ => {
             let value = map.get("value").and_then(Value::as_str).ok_or("\"value\" is text")?;
             if value.chars().count() > ops::MAX_GRAPHICS_TEXT_CHARS {
@@ -400,7 +473,7 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
             EntityType::Text(text)
         }
     };
-    Ok((entity, color))
+    Ok((entity, look))
 }
 
 #[cfg(test)]

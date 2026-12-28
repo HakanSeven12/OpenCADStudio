@@ -1961,6 +1961,9 @@ impl Pipeline {
             cache: None,
         });
 
+        let live_map_pipeline =
+            live_map_gpu::LiveMapPipeline::new(device, format, content_stencil.clone(), msaa_samples());
+
         // ── Point cloud sprites ────────────────────────────────────────────
         let point_cloud_bgl1 = point_cloud_gpu::params_layout(device);
         let point_cloud_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
@@ -2346,6 +2349,7 @@ impl Pipeline {
             hatch_gpu,
             hatch_translucent_gpu,
             image_pipeline,
+            live_map_pipeline,
             point_cloud_pipeline,
             text_pipeline,
             text_under_pipeline,
@@ -2364,7 +2368,10 @@ impl Pipeline {
             hatch_lod_view: None,
             silhouette_chunks: Vec::new(),
             silhouette_source_key: (usize::MAX, usize::MAX, u64::MAX),
-            silhouette_source_groups: Vec::new(),
+            silhouette_source_groups: Default::default(),
+            silhouette_detail: Default::default(),
+            silhouettes_slow: false,
+            silhouette_job: None,
             mesh_pipeline,
             mesh_plain_pipeline,
             mesh_transparent_pipeline,
@@ -2459,7 +2466,7 @@ impl Pipeline {
             wire_cull_view: None,
             hatch_lod_key: (usize::MAX, u64::MAX, 0, 0, false),
             wipeout_lod_key: (usize::MAX, u64::MAX, 0, 0, false),
-            silhouette_key: (usize::MAX, u64::MAX, [u32::MAX; 3], false),
+            silhouette_key: super::NO_SILHOUETTE_KEY,
             clip_boundary: None,
             gpu_selected_wires: vec![],
             selected_highlight_gpu_cache: None,
@@ -2480,7 +2487,9 @@ impl Pipeline {
             gpu_halo_ellipses: vec![],
             cached_halo_source: None,
             gpu_overlay_wires: vec![],
+            gpu_overlay_late: vec![],
             gpu_overlay_block_wires: vec![],
+            overlay_blocks: Default::default(),
             gpu_overlay_circles: vec![],
             gpu_overlay_ellipses: vec![],
             overlay_shared: Vec::new(),
@@ -2493,6 +2502,7 @@ impl Pipeline {
             gpu_wipeouts: Default::default(),
             wipeout_skip_flags: vec![],
             gpu_images: vec![],
+            gpu_live_map: Default::default(),
             gpu_point_clouds,
             gpu_mesh_batch: Default::default(),
             gpu_mesh_dynamic: vec![],
@@ -2505,6 +2515,7 @@ impl Pipeline {
             mesh_lod_view: None,
             mesh_lod_levels: rustc_hash::FxHashMap::default(),
             mesh_lod_draws: rustc_hash::FxHashMap::default(),
+            mesh_hidden_chunks: Default::default(),
             mesh_highlight_draws: vec![],
             cached_highlight_key: (u64::MAX, u64::MAX),
             cached_mesh_hover_generation: None,

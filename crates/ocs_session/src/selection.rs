@@ -23,6 +23,9 @@ impl Session {
         self.selection_set.table_cells = None;
         self.selection_set.sub_segments.clear();
         self.selection_set.sub_parts.clear();
+        if !std::mem::take(&mut self.selection_set.boundaries).is_empty() {
+            self.bump_selection_set();
+        }
         if self.selection_set.selected.is_empty() {
             return;
         }

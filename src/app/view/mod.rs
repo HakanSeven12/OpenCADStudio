@@ -40,9 +40,11 @@ pub(crate) fn implausible_vp_size(vp: (f32, f32), win: (f32, f32)) -> bool {
 /// positionless press message; capturing the cursor in the actual button
 /// event avoids using the previous hover location when clicking quickly.
 #[derive(Debug, Clone, Copy)]
-/// The flag keeps a click-move-click selection box waiting for its second
-/// corner following the pointer past the canvas edge (#3365).
-struct ViewportPickSurface(bool);
+struct ViewportPickSurface {
+    /// Keep a selection box following the pointer past the canvas edge (#3365).
+    follow_selection: bool,
+    paper: bool,
+}
 
 #[derive(Default)]
 struct ViewportPointerState {
@@ -235,7 +237,21 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
-                Action::publish(Message::Viewport(ViewportMsg::LeftPressAt(position))).and_capture()
+                let window_position = position + iced::Vector::new(bounds.x, bounds.y);
+                #[cfg(target_os = "windows")]
+                let time = crate::ui::title_bar::windows::take_left_press_time(window_position);
+                #[cfg(not(target_os = "windows"))]
+                let time = None;
+                let press = if self.paper {
+                    ViewportMsg::LayoutPressAt {
+                        position,
+                        window_position,
+                        time: time.unwrap_or_else(iced::time::Instant::now),
+                    }
+                } else {
+                    ViewportMsg::LeftPressAt(position)
+                };
+                Action::publish(Message::Viewport(press)).and_capture()
             }),
             Mouse::ButtonPressed(Button::Middle) => {
                 state.middle_drag = cursor.is_over(bounds);
@@ -246,7 +262,7 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             // uncaptured so it still tracks hover for `on_exit`. A middle
             // drag keeps following the pointer past the viewport edge.
             Mouse::CursorMoved { position }
-                if cursor.is_over(bounds) || state.middle_drag || state.left_drag || self.0 =>
+                if cursor.is_over(bounds) || state.middle_drag || state.left_drag || self.follow_selection =>
             {
                 Some(Action::publish(Message::Viewport(ViewportMsg::Move(iced::Point::new(
                     position.x - bounds.x,
@@ -414,12 +430,12 @@ const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 /// it the control poll that carries the embed bridge, web automation and
 /// drop-open — a few seconds after load (#1775, #3882).
 #[cfg(not(target_arch = "wasm32"))]
-fn every(period: std::time::Duration) -> Subscription<iced::time::Instant> {
+pub(in crate::app) fn every(period: std::time::Duration) -> Subscription<iced::time::Instant> {
     iced::time::every(period)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn every(period: std::time::Duration) -> Subscription<()> {
+pub(in crate::app) fn every(period: std::time::Duration) -> Subscription<()> {
     Subscription::run_with(period, |period| {
         use iced::futures::StreamExt;
         use wasm_bindgen::{closure::Closure, JsCast};
@@ -1165,6 +1181,16 @@ fn failed_window_view(window_id: window::Id) -> Element<'static, Message> {
 }
 
 impl OpenCADStudio {
+    pub(super) fn viewcube_visible_in(&self, tab: &DocumentTab, width: f32) -> bool {
+        let bar_width = f32::from_bits(
+            self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        self.prefs.show_viewcube
+            && !tab.is_start
+            && (tab.scene.session.current_layout == "Model" || tab.scene.session.active_viewport.is_some())
+            && viewcube_has_room(bar_width + VP_INSET, width)
+    }
+
     /// The view of a window, under a panic guard (`scene/view/draw_guard.rs`).
     /// After a panic the window shows [`failed_window_view`] until the user
     /// asks to try again.
@@ -1273,8 +1299,6 @@ impl OpenCADStudio {
         // flag), the ViewCube nav/UCS widgets, and the hover hit-test alike, so
         // they never overlap. The bar itself hides independently (its own
         // DensitySwap) only when it no longer fits at all.
-        let render_bar_w =
-            f32::from_bits(self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed));
         let active_vp_w = if is_paper {
             tab.scene
                 .session.active_viewport
@@ -1288,11 +1312,7 @@ impl OpenCADStudio {
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
-        let viewcube_visible = self.prefs.show_viewcube
-            && !thumbnail_capture_clean
-            && !tab.is_start
-            // The bar sits `VP_INSET` in from the viewport's left edge.
-            && viewcube_has_room(render_bar_w + VP_INSET, active_vp_w);
+        let viewcube_visible = !thumbnail_capture_clean && self.viewcube_visible_in(tab, active_vp_w);
         // Start tab: render welcome page in place of the viewport.
         // Surrounding chrome (tab bar, status bar) stays; the welcome widget
         // returned here also flags the rest of `view` to skip drawing-only
@@ -1724,23 +1744,22 @@ bg={bg_ms:.1}ms n={view_count}"
                             // Layout is independent of the camera. Reuse it while the
                             // document revision and selected entity stay unchanged.
                             thread_local! {
-                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, [f32; 4])>> = const { std::cell::RefCell::new(None) };
+                                static MTEXT_FRAME_BOUNDS: std::cell::RefCell<Option<(u64, u64, document::Handle, ([f32; 4], usize))>> = const { std::cell::RefCell::new(None) };
                             }
-                            let b = MTEXT_FRAME_BOUNDS.with(|cache| {
+                            let (b, columns) = MTEXT_FRAME_BOUNDS.with(|cache| {
                                 let key = (tab.id, tab.scene.epochs.geometry_epoch, handle);
                                 if let Some((id, revision, h, bounds)) = *cache.borrow() {
                                     if (id, revision, h) == key {
                                         return bounds;
                                     }
                                 }
-                                let bounds = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false).local_bounds;
+                                let layout = crate::entities::mtext::layout_of(mt, &tab.scene.session.document, false);
+                                let bounds = (layout.local_bounds, layout.columns);
                                 *cache.borrow_mut() = Some((key.0, key.1, key.2, bounds));
                                 bounds
                             });
                             let h = mt.height.abs().max(1e-9);
-                            let width = if mt.column_data.column_type != 0 && mt.column_data.column_count > 1 && mt.column_data.width > 0.0 {
-                                mt.column_data.width * f64::from(mt.column_data.column_count) + mt.column_data.gutter * f64::from(mt.column_data.column_count - 1)
-                            } else { mt.rectangle_width.max(0.0) };
+                            let width = crate::entities::mtext::box_width(mt, columns);
                             use document::entities::AttachmentPoint as A;
                             let anchor = match mt.attachment_point {
                                 A::TopCenter | A::MiddleCenter | A::BottomCenter => 0.5,
@@ -1761,11 +1780,11 @@ bg={bg_ms:.1}ms n={view_count}"
                                 bottom = bottom.min(-(1.0 - vertical) * height);
                                 top = top.max(vertical * height);
                             }
-                            let (sin, cos) = mt.rotation.sin_cos();
+                            let [along, up] = crate::entities::mtext_plane::reading_axes(mt);
                             let base = glam::DVec3::new(mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z);
                             let corners: Vec<_> = [(left, top), (left + width, top), (left + width, bottom), (left, bottom)]
                                 .into_iter().map(|(x,y)| crate::entities::common::square_grip(0,
-                                    base + glam::DVec3::new(x * cos - y * sin, x * sin + y * cos, 0.0))).collect();
+                                    base + along * x + up * y)).collect();
                             let projected: Vec<_> = project(&corners).into_iter().map(|g| g.1).collect();
                             if projected.len() == 4 {
                                 boxes.push(projected);
@@ -1892,7 +1911,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // The vertex Tab lit, whose object need not be selected: a click
             // there takes it, so it shows as a hot grip.
             let mut grips = grips;
-            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|_| show_grips) {
+            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|vertex| show_grips && vertex.part.is_none()) {
                 grips.push(crate::ui::overlay::GripMarker {
                     pos: vertex.screen,
                     shape: crate::scene::model::object::GripShape::Square,
@@ -1904,6 +1923,29 @@ bg={bg_ms:.1}ms n={view_count}"
                     is_dynamic: false,
                     is_filled: false,
                 });
+            }
+            // The picked vertices of solids, meshes and polylines, and the one
+            // a held Ctrl shows.
+            let marks = if tab.active_grip.is_none() { tab.scene.sub_vertex_marks() } else { Vec::new() };
+            if !marks.is_empty() {
+                let (vw, vh) = sel_ref.view.vp_size;
+                let bounds = tab.scene.active_model_tile_bounds(vw, vh);
+                let list: Vec<crate::scene::model::object::GripDef> =
+                    marks.iter().map(|(at, _)| crate::entities::common::square_grip(0, *at)).collect();
+                let cam = tab.scene.view_state.camera.borrow();
+                for (grip, (_, hovered)) in grips_to_screen(&list, &cam, bounds).into_iter().zip(&marks) {
+                    grips.push(crate::ui::overlay::GripMarker {
+                        pos: grip.1,
+                        shape: crate::scene::model::object::GripShape::Square,
+                        is_hot: false,
+                        is_hovered: *hovered,
+                        dir: None,
+                        is_plugin: false,
+                        is_authoring: false,
+                        is_dynamic: false,
+                        is_filled: true,
+                    });
+                }
             }
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
@@ -2094,19 +2136,15 @@ bg={bg_ms:.1}ms n={view_count}"
             let drafting_alignment_active = self.snapper.alignment_active()
                 || (tab.active_grip.is_some() && (self.prefs.polar || self.effective_ortho_mode()));
 
-            let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
-                if drafting_alignment_active {
-                    Some(
-                        if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
-                            (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
-                        } else {
-                            let cam = tab.scene.view_state.camera.borrow();
-                            (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
-                        },
-                    )
+            let pane_proj = || -> (glam::Mat4, glam::DVec3, iced::Rectangle) {
+                if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
+                    (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
                 } else {
-                    None
-                };
+                    let cam = tab.scene.view_state.camera.borrow();
+                    (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
+                }
+            };
+            let otrack_proj = drafting_alignment_active.then(pane_proj);
             let ost_project =
                 |w: glam::DVec3, view_rot: glam::Mat4, eye: glam::DVec3, ob: iced::Rectangle| {
                     let ndc = view_rot.project_point3((w - eye).as_vec3());
@@ -2240,6 +2278,21 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                     _ => None,
                 };
+
+            // The gaps that kept HATCH from a closed boundary, with the marker
+            // of Geometry Cleanup. That one marks nothing while a command runs.
+            let gap_marks = self.hatch_gap_marks(i);
+            let gap_markers: Vec<crate::ui::overlay::CleanupMarker> = if gap_marks.is_empty() {
+                Vec::new()
+            } else {
+                let (view_rot, eye, ob) = pane_proj();
+                gap_marks
+                    .into_iter()
+                    .map(|(at, active)| (ost_project(at, view_rot, eye, ob), active))
+                    .filter(|(pos, _)| ob.contains(*pos))
+                    .map(|(pos, active)| crate::ui::overlay::CleanupMarker { pos, active })
+                    .collect()
+            };
 
             // The centre of the circle, arc or closed shape last hovered at a
             // point prompt (#311), unless the snap marker already sits on it.
@@ -2626,6 +2679,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         active: self.palettes.geometry_cleanup.menu == Some(index)
                             || self.palettes.geometry_cleanup.picked == Some(index),
                     })
+                    .chain(gap_markers)
                     .collect(),
                 // ViewCube hover region matches the drawn cube — gone when hidden.
                 !is_paper && viewcube_visible,
@@ -2639,6 +2693,8 @@ bg={bg_ms:.1}ms n={view_count}"
                 hover_locked,
                 crosshair_background(tab, is_paper),
                 crate::ui::overlay::CrosshairOptions {
+                    viewport: tab.scene.session.active_viewport
+                        .and_then(|handle| tab.scene.viewport_screen_region(handle, (vw, vh))),
                     size_percent: self.prefs.cursor_size,
                     pick_box: self.prefs.pick_box,
                     cursor_type: self.prefs.cursor_type,
@@ -2725,10 +2781,13 @@ bg={bg_ms:.1}ms n={view_count}"
 
         mark("viewport_mouse");
         let viewport_mouse = mouse_area(container(
-            iced::widget::canvas(ViewportPickSurface({
-                let sel = tab.scene.selection.borrow();
-                sel.gesture.box_anchor.is_some() || sel.gesture.poly_active
-            }))
+            iced::widget::canvas(ViewportPickSurface {
+                follow_selection: {
+                    let sel = tab.scene.selection.borrow();
+                    sel.gesture.box_anchor.is_some() || sel.gesture.poly_active
+                },
+                paper: is_paper,
+            })
             .width(Fill)
             .height(Fill),
         ))
@@ -2867,6 +2926,11 @@ bg={bg_ms:.1}ms n={view_count}"
                         action,
                         w,
                     )
+                    // A radius prompt that takes the diameter shows it too.
+                    .map(|value| match &self.grip_edit.grip_pending {
+                        Some(pending) if pending.diameter => value * 2.0,
+                        _ => value,
+                    })
                 });
             let rectangle_values = tab
                 .dyn_rect_frame()
@@ -3160,6 +3224,10 @@ bg={bg_ms:.1}ms n={view_count}"
             // starve any layer beneath it). The controls bar is pushed on top of it.
             if let Some(input) = model_input_layer {
                 viewport_stack = viewport_stack.push(input);
+            }
+
+            if let Some(notice) = tab.scene.live_map_notice() {
+                viewport_stack = viewport_stack.push(super::live_map::notice(notice, command_line_inset_for_tab(self, i)));
             }
 
             // Model-space render-mode picker, top-left. Sits ABOVE the
@@ -3754,8 +3822,9 @@ bg={bg_ms:.1}ms n={view_count}"
                 if !tab.is_start {
                     let (labels, area) = self.measurement_screen_labels(i, command_line_inset);
                     if !labels.is_empty() {
-                        viewport_stack =
-                            viewport_stack.push(overlay::measurement_labels_overlay(labels, area));
+                        let angles = self.measurement_screen_angles(i, command_line_inset);
+                        viewport_stack = viewport_stack
+                            .push(overlay::measurement_labels_overlay(labels, angles, area));
                     }
                     if let Some(readout) = self.measurement_readout(i) {
                         viewport_stack = viewport_stack.push(overlay::measurement_overlay(
@@ -3797,6 +3866,9 @@ bg={bg_ms:.1}ms n={view_count}"
             // tessellation summary. Copy / Clear mirror the command-history panel.
             if self.status_ui.perf_hud {
                 let s = &tab.scene;
+                let render_bar_w = f32::from_bits(
+                    self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed),
+                );
                 let perf_w = if render_bar_w.is_finite() && render_bar_w > 1.0 {
                     render_bar_w
                 } else {
@@ -4041,8 +4113,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     };
                     let frame = (|| {
                         let origin = project(ed.pos)?;
-                        let mut x = project(ed.pos + glam::DVec3::X)? - origin;
-                        let mut y = project(ed.pos + glam::DVec3::Y)? - origin;
+                        let [mut x, mut y] = [
+                            project(ed.pos + ed.axes[0])? - origin,
+                            project(ed.pos + ed.axes[1])? - origin,
+                        ];
                         if (x.x * y.y - x.y * y.x).abs() < 1e-8 {
                             return None;
                         }
@@ -4352,12 +4426,12 @@ bg={bg_ms:.1}ms n={view_count}"
             .map_or(host_height, |b| b.height);
         let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
         let command_line = self.command_line.view(
-            // Lines the user keeps for good all stay over a docked pallet too.
-            (band > 0.0 && !self.command_line.keeps_lines()).then_some(1),
+            self.recent_line_limit(band),
             allow_autocomplete && !suggest_below,
             inline_allowed,
             dyn_capturing,
             &self.command_line_ui.history_content,
+            &self.command_line_ui.recent_contents,
             host_height,
             self.control.enabled,
             self.control_busy(),
@@ -4758,6 +4832,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         has_selection: !tab.scene.session.selection_set.selected.is_empty(),
                         selection_types,
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
+                        sub_object_picks: self.prefs.sub_modes(),
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                         workspaces: &self.ribbon.workspaces,
                         current_workspace: &self.ribbon.current_workspace,
@@ -5361,6 +5436,7 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        let live_map_look = self.live_map_look();
         // A deferred Properties rebuild (huge selection commit) runs on the
         // next frame instead of blocking the click that committed it.
         let properties_refresh = if self.pointer_pulses.properties_refresh_pending.is_some() {
@@ -5400,6 +5476,7 @@ impl OpenCADStudio {
         } else if self.tabs[self.active_tab].scene.is_settling() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else if crate::scene::pipeline::wire_lod::levels_pending()
+            || crate::scene::pipeline::silhouettes_pending()
             || self.tabs[self.active_tab].scene.walks_pending()
             || self.tabs[self.active_tab].scene.geometry_settling()
         {
@@ -5665,6 +5742,7 @@ impl OpenCADStudio {
             plugin_frame_drawn,
             plugin_frame,
             jobs_pulse,
+            live_map_look,
             properties_refresh,
             qselect_input,
             nav_settle,
@@ -7974,6 +8052,7 @@ mod tests {
         };
         // iced supplies this final position for EVERY event in the batch.
         let final_cursor = Cursor::Available(iced::Point::new(800.0, 500.0));
+        let surface = ViewportPickSurface { follow_selection: false, paper: false };
         let mut viewport = ViewportPointerState::default();
         let mut pane = ViewportPointerState::default();
         for position in [
@@ -7982,7 +8061,7 @@ mod tests {
         ] {
             let event = iced::Event::Mouse(Mouse::CursorMoved { position });
             let expected = iced::Point::new(position.x - bounds.x, position.y - bounds.y);
-            let (motion, _, _) = ViewportPickSurface(false)
+            let (motion, _, _) = surface
                 .update(&mut viewport, &event, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
@@ -7993,11 +8072,19 @@ mod tests {
                 .into_inner();
             assert!(matches!(motion, Some(Message::Pane(PaneMsg::Move(2, p))) if p == expected));
             let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
-            let (pick, _, status) = ViewportPickSurface(false)
+            let (pick, _, status) = surface
                 .update(&mut viewport, &press, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
             assert!(matches!(pick, Some(Message::Viewport(ViewportMsg::LeftPressAt(p))) if p == expected));
+            assert_eq!(status, iced::event::Status::Captured);
+            let sheet = ViewportPickSurface { paper: true, ..surface };
+            let (pick, _, status) = sheet.update(&mut viewport, &press, bounds, final_cursor)
+                .unwrap()
+                .into_inner();
+            assert!(matches!(pick, Some(Message::Viewport(ViewportMsg::LayoutPressAt {
+                position: local, window_position, ..
+            })) if local == expected && window_position == position));
             assert_eq!(status, iced::event::Status::Captured);
             let (pick, _, status) = PaneDragSurface(2)
                 .update(&mut pane, &press, bounds, final_cursor)
@@ -8012,7 +8099,7 @@ mod tests {
             Cursor::Unavailable,
             Cursor::Levitating(iced::Point::new(250.0, 200.0)),
         ] {
-            assert!(ViewportPickSurface(false)
+            assert!(surface
                 .update(&mut viewport, &press, bounds, hidden)
                 .is_none());
             assert!(PaneDragSurface(2)
@@ -8073,7 +8160,7 @@ mod tests {
             (&press, outside, true, false, false),
             (&release, over, true, false, false),
         ];
-        check(&ViewportPickSurface(false), bounds, &steps);
+        check(&ViewportPickSurface { follow_selection: false, paper: false }, bounds, &steps);
         check(&PaneDragSurface(2), bounds, &steps);
         record_press(false);
     }

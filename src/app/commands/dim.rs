@@ -104,6 +104,24 @@ fn selected_edge_body(app: &OpenCADStudio, tab: usize) -> Option<document::Handl
     }
 }
 
+/// The edges of `target` picked with Ctrl+click go into an edge command that
+/// starts, as if picked at its prompt.
+fn preselect_edges(
+    app: &OpenCADStudio,
+    tab: usize,
+    target: Option<document::Handle>,
+    command: &mut crate::modules::model::edge_cmd::SolidEdgeCommand,
+) {
+    let Some((handle, parts)) =
+        target.and_then(|handle| Some((handle, app.tabs[tab].scene.session.picked_parts(handle)?)))
+    else {
+        return;
+    };
+    for (_, at) in parts.iter().filter(|(part, _)| **part & crate::scene::SUB_PART_EDGE != 0) {
+        crate::command::CadCommand::on_entity_pick(command, handle, glam::DVec3::from_array(*at));
+    }
+}
+
 fn solid_edge_sources(
     app: &mut OpenCADStudio,
     tab: usize,
@@ -486,8 +504,9 @@ impl OpenCADStudio {
                     text.height,
                 ),
                 document::EntityType::MText(text) => {
-                    let width = if text.rectangle_width > 0.0 {
-                        text.rectangle_width
+                    let defined = crate::entities::mtext::defined_width(text);
+                    let width = if defined > 0.0 {
+                        defined
                     } else if text.extents_width > 0.0 {
                         text.extents_width
                     } else {
@@ -714,8 +733,7 @@ fn start_dimjogged(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let defaults = crate::scene::creation_style::current_dimension_defaults(
         &app.tabs[i].scene.session.document,
     );
-    let multiplier = app.tabs[i].scene.creation_annotation_multiplier();
-    let new_cmd = JoggedRadiusDimensionCommand::new(defaults, multiplier);
+    let new_cmd = JoggedRadiusDimensionCommand::new(defaults);
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -801,7 +819,7 @@ pub(super) fn mleader_command(
             MLeaderCommand::with_style(*(style), multiplier)
         })
         .with_drawing_resources(block_sources, layers, text_styles)
-        .with_layer(app.mleader_layer(i))
+        .with_layer(app.layer_variable(i, "MLEADERLAYER"))
 }
 
 fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -828,7 +846,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// The text height and style the mechanical symbols are drawn with: the
 /// current dimension style's, scaled as its dimensions are.
-fn symbol_text(app: &OpenCADStudio, i: usize) -> (f64, String) {
+pub(super) fn symbol_text(app: &OpenCADStudio, i: usize) -> (f64, String) {
     let scene = &app.tabs[i].scene;
     let defaults = crate::scene::creation_style::current_dimension_defaults(&scene.session.document);
     let scale = if defaults.annotative {
@@ -949,7 +967,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 fn start_plotwindow(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::view::plot_window::PlotWindowCommand;
     let mut cmd = PlotWindowCommand::new();
-    cmd.twist = app.model_plot_twist();
+    cmd.right = app.model_plot_view().right();
     app.command_line.push_info(&cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(cmd));
     Some(app.finish_dispatch(command_text))
@@ -1090,12 +1108,13 @@ fn start_filletedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
     let target = selected_edge_body(app, i);
     let bodies = solid_edge_sources(app, i);
-    let command = SolidEdgeCommand::new(
+    let mut command = SolidEdgeCommand::new(
         EdgeOperation::Fillet,
         target,
         bodies,
         crate::scene::WireModel::SELECTED,
     );
+    preselect_edges(app, i, target, &mut command);
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -1288,12 +1307,13 @@ fn start_chamferedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let header = &app.tabs[i].scene.session.document.header;
     let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
     let bodies = solid_edge_sources(app, i);
-    let command = SolidEdgeCommand::new_chamfer(
+    let mut command = SolidEdgeCommand::new_chamfer(
         target,
         bodies,
         crate::scene::WireModel::SELECTED,
         distances,
     );
+    preselect_edges(app, i, target, &mut command);
     let distances = command.chamfer_distances();
     app.command_line.push_output(
         crate::tf!(
@@ -2667,6 +2687,22 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_zoom_previous
 ));
 
+fn start_zoom_next(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.restore_next_view() {
+        app.command_line
+            .push_output(crate::t!("Zoom Next").as_ref());
+    } else {
+        app.command_line
+            .push_error(crate::t!("ZOOM: no next view.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ZOOM NEXT", "ZOOM N", "ZN"],
+    start_zoom_next
+));
+
 fn start_zoom_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene
@@ -2720,12 +2756,13 @@ fn start_fillet(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
         let target = selected_edge_body(app, i);
         let bodies = solid_edge_sources(app, i);
-        let command = SolidEdgeCommand::new(
+        let mut command = SolidEdgeCommand::new(
             EdgeOperation::Fillet,
             target,
             bodies,
             crate::scene::WireModel::SELECTED,
         );
+        preselect_edges(app, i, target, &mut command);
         app.command_line.push_info(&command.prompt());
         app.tabs[i].active_cmd = Some(Box::new(command));
     } else {
@@ -2754,12 +2791,13 @@ fn start_chamfer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         let header = &app.tabs[i].scene.session.document.header;
         let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
         let bodies = solid_edge_sources(app, i);
-        let command = SolidEdgeCommand::new_chamfer(
+        let mut command = SolidEdgeCommand::new_chamfer(
             target,
             bodies,
             crate::scene::WireModel::SELECTED,
             distances,
         );
+        preselect_edges(app, i, target, &mut command);
         let distances = command.chamfer_distances();
         app.command_line.push_output(
             crate::tf!(
@@ -2877,7 +2915,7 @@ fn xref_block_entities(
             .filter_map(|handle| document.get_entity(*handle))
             .map(|entity| {
                 let mut entity = entity.clone();
-                entity.as_entity_mut().apply_transform(&to_base);
+                crate::entities::transform::place_entity(&mut entity, &to_base);
                 entity
             })
             .collect(),

@@ -9,6 +9,8 @@
 //   Outside mode - Objects outside boundary will be hidden.
 //   Specify clipping boundary or select invert option:
 //   [Select polyline/Polygonal/Rectangular/Invert clip] <Rectangular>:
+//   (an image also offers Outline: the edge of the photo itself, leaving out
+//    the white or black painted around it)
 //
 // The boundary is stored in underlay units (image: raster pixels, a
 // rectangle as its two corners); the clip-inside bit follows the Invert
@@ -64,6 +66,31 @@ pub(crate) fn lwpolyline_world_points(pl: &document::entities::LwPolyline) -> Ve
         .iter()
         .map(|v| DVec3::from(plane.point_at([v.location.x, v.location.y])))
         .collect()
+}
+
+/// Clip `image` to the photo it holds, leaving out the white or black painted
+/// around it. The reason, when there is nothing to clip.
+pub fn clip_to_photo(image: &mut RasterImage) -> Result<(), String> {
+    let picture = ocs_model::media::image_source::resolve_image(&image.file_path)
+        .ok_or_else(|| crate::t!("The image file could not be read.").into_owned())?;
+    let (w, h) = (picture.width as usize, picture.height as usize);
+    let outline = ocs_model::media::photo_outline::photo_outline(&picture.pixels, w, h)
+        .ok_or_else(|| {
+            crate::t!("No white or black background was found around the photo.").into_owned()
+        })?;
+    // The picture may be drawn from fewer pixels than the image has; stored
+    // boundaries count from the centre of the first one.
+    let (sx, sy) = (image.size.x / w as f64, image.size.y / h as f64);
+    let mut ring: Vec<Vector2> = outline
+        .iter()
+        .map(|p| Vector2::new(p[0] * sx - 0.5, p[1] * sy - 0.5))
+        .collect();
+    ring.push(ring[0]);
+    image.clip_boundary = ClipBoundary::polygonal(ring);
+    image.clip_boundary.clip_mode = ClipMode::Outside;
+    image.clipping_enabled = true;
+    image.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+    Ok(())
 }
 
 impl PdfClipCommand {
@@ -167,6 +194,18 @@ impl PdfClipCommand {
         image.clipping_enabled = true;
         image.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
         self.finish_image(image)
+    }
+
+    /// The boundary along the edge of the photo: the white or black painted
+    /// around it is hidden, whichever side Invert had chosen.
+    fn apply_photo_outline(&self) -> CmdResult {
+        let Some(mut image) = self.image.clone() else {
+            return CmdResult::Cancel;
+        };
+        match clip_to_photo(&mut image) {
+            Ok(()) => self.finish_image(image),
+            Err(reason) => CmdResult::ReportError(reason),
+        }
     }
 
     /// A new boundary for an underlay already chosen (the underlay tab's
@@ -293,6 +332,7 @@ impl PdfClipCommand {
                 self.step = Step::Polyline;
                 CmdResult::NeedPoint
             }
+            "O" | "OUTLINE" if self.image.is_some() => self.apply_photo_outline(),
             "I" | "INVERT" | "INVERT CLIP" => {
                 self.inverted = !self.inverted;
                 self.enter_mode()
@@ -339,6 +379,10 @@ impl CadCommand for PdfClipCommand {
                 "Delete old boundary? [No/Yes] <Yes>:".to_string()
             }
             Step::DeleteOld => "Delete old boundary? [Yes/No] <Yes>:".to_string(),
+            Step::Mode if self.image.is_some() => {
+                "[Select polyline/Polygonal/Rectangular/Outline/Invert clip] <Rectangular>:"
+                    .to_string()
+            }
             Step::Mode => {
                 "[Select polyline/Polygonal/Rectangular/Invert clip] <Rectangular>:".to_string()
             }
@@ -365,12 +409,18 @@ impl CadCommand for PdfClipCommand {
                 vec![CmdOption::new("No", "N"), CmdOption::new("Yes", "Y")]
             }
             Step::DeleteOld => vec![CmdOption::new("Yes", "Y"), CmdOption::new("No", "N")],
-            Step::Mode => vec![
-                CmdOption::new("Select polyline", "S"),
-                CmdOption::new("Polygonal", "P"),
-                CmdOption::new("Rectangular", "R"),
-                CmdOption::new("Invert clip", "I"),
-            ],
+            Step::Mode => {
+                let mut options = vec![
+                    CmdOption::new("Select polyline", "S"),
+                    CmdOption::new("Polygonal", "P"),
+                    CmdOption::new("Rectangular", "R"),
+                ];
+                if self.image.is_some() {
+                    options.push(CmdOption::new("Outline", "O"));
+                }
+                options.push(CmdOption::new("Invert clip", "I"));
+                options
+            }
             Step::PolyPoints if self.points.len() >= 3 => {
                 vec![CmdOption::new("Close", "C"), CmdOption::new("Undo", "U")]
             }

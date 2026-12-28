@@ -106,8 +106,6 @@ impl OpenCADStudio {
                             if crate::io::ole_embed::has_extractable_ole_file(ole)
                     )
                 }),
-            single_composite: crate::app::commands::composite_surface::selected_composite(&tab.scene)
-                .is_some(),
             selected_constraint: tab.scene.session.selection_set.selected_constraint,
             isolation_active: tab.scene.has_hidden_objects(),
             recent_cmds: self
@@ -221,6 +219,14 @@ impl OpenCADStudio {
         // A composite surface is a surface with a menu of its own besides.
         if crate::app::commands::composite_surface::selected_composite(&tab.scene).is_some() {
             menus.push(object_alias("COMPOSITE_SURFACE", false));
+        }
+        // So is a layout viewport, and a table or balloon of its parts.
+        if let [only] = tab.scene.selected_handles_in_order().as_slice() {
+            if tab.scene.layout_viewport_handles().contains(only)
+                || crate::app::commands::listed_viewport(&tab.scene, *only).is_some()
+            {
+                menus.push(object_alias("LISTED_VIEWPORT", false));
+            }
         }
         menus
     }

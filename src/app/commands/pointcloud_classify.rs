@@ -420,4 +420,4 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
 
 #[cfg(test)]
 #[path = "pointcloud_classify_tests.rs"]
-mod tests;
+pub(super) mod tests;

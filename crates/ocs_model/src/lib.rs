@@ -12,7 +12,9 @@ pub mod filter;
 pub mod media;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod parametric;
-pub mod text;
+
+/// Fonts and text layout, a library of its own.
+pub use ocs_text as text;
 
 // The foundations, under the paths the model's code names them by.
 #[cfg(not(target_arch = "wasm32"))]

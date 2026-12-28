@@ -57,6 +57,7 @@ pub const OBJECT_KINDS: &[(&str, &str)] = &[
     ("LOFTEDSURFACE", "Lofted Surface"),
     ("LWPOLYLINE", "Polyline"),
     ("MESH", "Mesh"),
+    ("LISTED_VIEWPORT", "Viewport Labels and Parts"),
     ("MLINE", "Multiline"),
     ("MTEXT", "Multiline Text"),
     ("MULTILEADER", "Multileader"),

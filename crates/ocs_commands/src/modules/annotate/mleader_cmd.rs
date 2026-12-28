@@ -1,5 +1,6 @@
 // MLEADER: pick the arrow and elbow, then edit the text.
 
+use crate::modules::annotate::leader_cmd::arrowhead_wings;
 use document::entities::{
     AttributeDefinition, LeaderContentType, MultiLeader, MultiLeaderPathType,
 };
@@ -8,6 +9,7 @@ use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
+use crate::entities::multileader_plane::dvec;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::HostRequest;
@@ -340,16 +342,26 @@ impl MLeaderCommand {
                 line.path_type = self.path_type;
             }
         }
+        // The content picked first says where the landing ends, and the last
+        // point of the leader where the leader does.
+        if content_point.is_none() {
+            crate::entities::multileader::end_leaders_at_connection(&mut ml);
+        } else if let Some(root) = ml.context.leader_roots.first_mut() {
+            let landing = root.direction * root.landing_distance;
+            root.connection_point = ml.context.content_base_point - landing;
+        }
         normalize_content_context(&mut ml);
         if let Some(source) = &self.selected_mtext {
             let scale = self.display_scale.max(1.0e-12);
             ml.text_height = source.height / scale;
             ml.context.text_height = source.height;
-            ml.context.text_width = source.rectangle_width;
-            ml.context.text_rotation = source.rotation;
-            ml.context.text_direction = source
-                .dwg_x_direction
-                .unwrap_or_else(|| Vector3::new(source.rotation.cos(), source.rotation.sin(), 0.0));
+            ml.context.text_width = crate::entities::mtext::defined_width(source);
+            // It reads on as the paragraph does in the drawing.
+            let stored = crate::entities::mtext_plane::reading_direction(source);
+            let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
+            let reading = reading.normalize_or(DVec3::X);
+            ml.context.text_rotation = reading.y.atan2(reading.x);
+            ml.context.text_direction = v3(reading);
             ml.context.line_spacing_factor = source.line_spacing_factor;
             ml.context.line_spacing_style = source.line_spacing_style;
             ml.text_color = source.common.color;
@@ -1255,18 +1267,10 @@ fn place_block_content(
         return;
     };
     let dir = root.direction;
-    // The block sits one landing gap past the landing's end.
-    let landing = if ml.enable_landing {
-        root.landing_distance
-    } else {
-        0.0
-    } + ml.context.landing_gap.max(0.0);
-    let factor = if ml.context.scale_factor.abs() > 1.0e-12 {
-        ml.context.scale_factor
-    } else {
-        1.0
-    };
-    let (sx, sy) = (ml.block_scale.x * factor, ml.block_scale.y * factor);
+    // The block sits at the landing's end, drawn or not.
+    let landing = root.landing_distance;
+    let scale = crate::entities::multileader::scaled_block(ml);
+    let (sx, sy) = (scale.x, scale.y);
     let (sin, cos) = ml.block_rotation.sin_cos();
     let rotate = |x: f64, y: f64| (x * sx * cos - y * sy * sin, x * sx * sin + y * sy * cos);
     let [min_x, min_y, max_x, max_y] = bounds.unwrap_or([base.x, base.y, base.x, base.y]);
@@ -1331,6 +1335,7 @@ pub fn build_mleader(
         .map(v3)
         .collect();
     let mut ml = MultiLeader::with_text(text, elbow_v3, leader_vertices);
+    ml.context.word_break = false;
     if let Some(style) = style {
         crate::scene::annotative::apply_mleader_style(&mut ml, style);
     } else {
@@ -1412,6 +1417,51 @@ pub fn build_mleader(
     ml
 }
 
+/// A balloon: `text` in the predefined circle `block` (its handle, and its
+/// attribute's), at a text `height`, with a straight leader from the circle
+/// to the arrow at `at`.
+pub fn build_balloon(
+    text: &str,
+    at: DVec3,
+    centre: DVec3,
+    height: f64,
+    (block, tag): (document::Handle, Option<document::Handle>),
+    style: Option<&document::objects::MultiLeaderStyle>,
+) -> MultiLeader {
+    // The predefined tags hold a text 0.09375 high in a circle of 0.125.
+    let scale = height / 0.09375;
+    // A block's leader ends at the middle of its side facing the arrow.
+    let side = if at.x > centre.x { DVec3::X } else { DVec3::NEG_X };
+    let rim = centre + side * (0.125 * scale);
+    let mut ml = build_mleader("", &[at, rim], None, Mat4::IDENTITY, style, 1.0);
+    ml.content_type = LeaderContentType::Block;
+    ml.block_content_handle = Some(block);
+    ml.block_scale = Vector3::new(scale, scale, scale);
+    ml.block_rotation = 0.0;
+    ml.block_connection_type = document::entities::BlockContentConnectionType::BlockExtents;
+    ml.enable_landing = false;
+    ml.enable_dogleg = false;
+    ml.arrowhead_size = height;
+    ml.context.arrowhead_size = height;
+    ml.context.landing_gap = 0.0;
+    ml.context.content_base_point = v3(rim);
+    if let Some(root) = ml.context.leader_roots.first_mut() {
+        root.connection_point = v3(rim);
+        root.direction = v3(-side);
+        root.landing_distance = 0.0;
+    }
+    normalize_content_context(&mut ml);
+    ml.context.base_point = v3(centre);
+    ml.context.block_content_location = v3(centre);
+    ml.block_attributes = vec![document::entities::BlockAttribute {
+        attribute_definition_handle: tag,
+        index: 1,
+        width: 0.0,
+        text: text.to_string(),
+    }];
+    ml
+}
+
 fn normalize_content_context(ml: &mut MultiLeader) {
     match ml.content_type {
         LeaderContentType::MText => {
@@ -1423,7 +1473,7 @@ fn normalize_content_context(ml: &mut MultiLeader) {
             ml.context.has_block_contents = ml.block_content_handle.is_some();
             ml.context.block_content_handle = ml.block_content_handle;
             ml.context.block_content_location = ml.context.content_base_point;
-            ml.context.block_content_scale = ml.block_scale;
+            ml.context.block_content_scale = crate::entities::multileader::scaled_block(ml);
             ml.context.block_rotation = ml.block_rotation;
             ml.context.block_content_color = ml.block_content_color;
             ml.context.block_connection_type = ml.block_connection_type;
@@ -1477,26 +1527,6 @@ fn preview_wire(pts: &[Vec3], arrow_size: f32) -> WireModel {
     }
 }
 
-fn arrowhead_wings(tip: Vec3, next: Vec3, size: f32) -> [Vec3; 2] {
-    let d = next - tip;
-    let len = (d.x * d.x + d.y * d.y).sqrt().max(1e-9);
-    let (dx, dy) = (d.x / len, d.y / len);
-    let angle = std::f32::consts::PI / 6.0;
-    let (s, c) = angle.sin_cos();
-    [
-        Vec3::new(
-            tip.x + (dx * c - dy * s) * size,
-            tip.y + (dx * s + dy * c) * size,
-            tip.z,
-        ),
-        Vec3::new(
-            tip.x + (dx * c + dy * s) * size,
-            tip.y + (-dx * s + dy * c) * size,
-            tip.z,
-        ),
-    ]
-}
-
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration {
     names: &["MLEADER"]
@@ -1544,6 +1574,37 @@ mod typed_unit_tests {
             command.enable_landing = false;
             assert!(!reach(&mut command, cursor).iter().any(|p| (p[0] - end).abs() < 1.0));
             command.enable_landing = true;
+        }
+    }
+
+    /// A label made from a paragraph reads the way the paragraph does, also in a
+    /// turned UCS and in an elevation.
+    #[test]
+    fn a_label_reads_as_the_paragraph_it_is_made_from() {
+        for (x, y) in [
+            (DVec3::X, DVec3::Y),
+            (DVec3::new(0.6, 0.8, 0.0), DVec3::new(-0.8, 0.6, 0.0)),
+            (DVec3::NEG_Y, DVec3::Z),
+        ] {
+            let plane = WorkingPlane::new(DVec3::new(5.0, 7.0, 2.0), x, y);
+            let at = |x, y| plane.to_world(DVec3::new(x, y, 0.0));
+            let mut text = document::entities::MText::with_value("NOTE", v3(at(20.0, 10.0)));
+            text.normal = v3(plane.z);
+            text.rotation = x.y.atan2(x.x);
+            text.dwg_x_direction = Some(v3(x));
+            let mut command = MLeaderCommand::new();
+            command.set_working_plane(plane);
+            command.picked_entity = Some(EntityType::MText(Box::new(text)));
+            let _ = command.on_entity_pick(document::Handle::NULL, DVec3::ZERO);
+            command.verts.push(at(0.0, 0.0));
+            let CmdResult::Edit(DocumentEdit::CommitAndExit(label)) = command.finish() else {
+                panic!("a label");
+            };
+            let EntityType::MultiLeader(ml) = label else {
+                panic!("a label");
+            };
+            let reads = ml.context.text_direction;
+            assert!((reads - v3(x)).length() < 1e-9, "{reads:?} is not {x}");
         }
     }
 }

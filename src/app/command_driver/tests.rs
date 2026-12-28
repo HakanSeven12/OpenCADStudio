@@ -122,6 +122,9 @@ mod offset_appearance_tests;
 mod last_object_tests;
 
 #[cfg(test)]
+mod block_field_travel_tests;
+
+#[cfg(test)]
 mod paste_block_undo_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -173,6 +176,88 @@ mod delobj_tests {
             app.tabs[i].scene.session.document.get_entity(profile).is_some(),
             app.tabs[i].scene.session.document.get_entity(path).is_some(),
         )
+    }
+
+    #[test]
+    fn extruding_a_region_keeps_edge_dependencies_on_file_reopen() {
+        use document::objects::{AssociativeData, ObjectType};
+        use document::{Document, DxfVersion, EntityType};
+        fn check(doc: &Document, stage: &str) {
+            assert!(doc.entities().any(|e| matches!(e, EntityType::Surface(_))));
+            let mut ids = Vec::new();
+            let mut managers = 0;
+            for object in doc.objects.values() {
+                let ObjectType::Associative(object) = object else {
+                    continue;
+                };
+                match &object.data {
+                    AssociativeData::PersSubentManager(manager) => {
+                        managers += 1;
+                        assert_eq!(manager.last_id, 6);
+                        assert_eq!(manager.steps.len(), 4);
+                        assert_eq!(
+                            manager.steps.iter().map(|s| s.ids[0]).collect::<Vec<_>>(),
+                            [3, 4, 5, 6]
+                        );
+                        assert_eq!(manager.values, [6, 1, 2, 3, 4, 5, 6, 0, 0]);
+                    }
+                    AssociativeData::GeomDependency(dep)
+                        if dep.persistent_subent.class_name
+                            == "AcDbAssocAsmBasedEntityPersSubentId" =>
+                    {
+                        assert!(matches!(
+                            doc.get_entity(dep.dependency.dependent_on),
+                            Some(EntityType::Region(_))
+                        ));
+                        let fields = &dep.persistent_subent.values;
+                        assert_eq!(fields.len(), 3, "{stage}: edge id {fields:?}");
+                        assert_eq!(&fields[..2], &[0, 2]);
+                        assert!(!dep.persistent_subent.dependent_on_compound_object);
+                        ids.push(fields[2]);
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(managers, 1);
+            ids.sort_unstable();
+            assert_eq!(ids, [3, 4, 5, 6]);
+        }
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.prefs.surface_associativity = true;
+        for line in ["RECTANG 10,0 30,20", "REGION ALL \"\""] {
+            app.tabs[i].scene.session.deselect_all();
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task).unwrap();
+            assert!(app.tabs[i].active_cmd.is_none());
+        }
+        let profile = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, EntityType::Region(_)))
+            .unwrap()
+            .common()
+            .handle;
+        let task = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::ExtrudeEntities {
+            handles: vec![profile],
+            extent: crate::command::ExtrudeExtent::Height(7.0),
+            mode: crate::command::ExtrudeMode::Surface,
+            taper_angle: 0.0,
+            color: [1.0; 4],
+        }));
+        app.drive_headless_task(task).unwrap();
+        app.tabs[i].scene.sync_native_parametric_graph();
+        let doc = &app.tabs[i].scene.session.document;
+        check(doc, "before saving");
+        for ext in ["dxf", "dwg"] {
+            let bytes = crate::io::save_to_bytes(doc, ext, DxfVersion::AC1032).unwrap();
+            let back = crate::io::load_bytes(&format!("extrusion.{ext}"), bytes).unwrap();
+            check(&back, ext);
+        }
     }
 
     #[test]
@@ -378,6 +463,9 @@ mod layer_filter_tests;
 
 #[cfg(test)]
 mod dim_update_regen_tests;
+
+#[cfg(test)]
+mod mleader_align_tests;
 
 mod mission_suites;
 
@@ -635,7 +723,7 @@ mod measuregeom_quick_tests {
         );
     }
 
-    use crate::command::MeasurementLabel;
+    use crate::command::{MeasurementAngle, MeasurementLabel};
     use crate::entities::common::{unit_context, with_unit_context, UnitContext};
     use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
     use crate::scene::model::wire_model::WireModel;
@@ -724,6 +812,315 @@ mod measuregeom_quick_tests {
             near(p, a) && near(q, b) || near(p, b) && near(q, a),
             "{label:?} is not on {a}-{b}"
         );
+    }
+
+    fn angles(command: &MeasureGeomCommand) -> Vec<MeasurementAngle> {
+        command.live_readout().unwrap().measurement_angles()
+    }
+
+    /// Where straight edges of `entities` end.
+    fn edge_ends(entities: &[EntityType]) -> Vec<DVec3> {
+        entities
+            .iter()
+            .flat_map(|entity| match entity {
+                EntityType::Line(line) => vec![line.start, line.end],
+                EntityType::LwPolyline(polyline) => polyline
+                    .vertices
+                    .iter()
+                    .map(|v| Vector3::new(v.location.x, v.location.y, 0.0))
+                    .collect(),
+                _ => vec![],
+            })
+            .map(|p| DVec3::new(p.x, p.y, p.z))
+            .collect()
+    }
+
+    /// The angles at the corners of the drawing at `cursor`, with their texts,
+    /// in order of x, then y. A right angle reads "square".
+    fn corners(
+        entities: Vec<EntityType>,
+        units: UnitContext,
+        cursor: (f64, f64),
+    ) -> Vec<(f64, f64, String)> {
+        let ends = edge_ends(&entities);
+        let (command, _) = hover(entities, units, DVec3::new(cursor.0, cursor.1, 0.0));
+        let round = |v: f64| (v * 1e4).round() / 1e4;
+        let mut corners: Vec<_> = angles(&command)
+            .into_iter()
+            .filter(|angle| ends.iter().any(|end| end.distance(angle.corner) < 1e-3))
+            .map(|angle| {
+                let text = angle.text.unwrap_or_else(|| "square".into());
+                (round(angle.corner.x), round(angle.corner.y), text)
+            })
+            .collect();
+        corners.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        corners
+    }
+
+    fn at(x: f64, y: f64, text: &str) -> (f64, f64, String) {
+        (x, y, text.into())
+    }
+
+    #[test]
+    fn quick_marks_each_right_angle_once() {
+        for (x, y) in [(0.0, 0.0), (500_000.0, 4_500_000.0)] {
+            let shown = corners(
+                vec![rectangle(x, y, 10.0, 4.0)],
+                decimal(),
+                (x + 3.0, y + 1.0),
+            );
+            assert_eq!(
+                shown,
+                [(x, y), (x, y + 4.0), (x + 10.0, y), (x + 10.0, y + 4.0)]
+                    .map(|(x, y)| at(x, y, "square"))
+            );
+        }
+    }
+
+    #[test]
+    fn quick_shows_the_angles_of_slanted_edges() {
+        // Both slanted sides rise at 45 degrees.
+        let shape = [(0.0, 0.0), (10.0, 0.0), (14.0, 4.0), (4.0, 4.0)];
+        let expected = [
+            at(0.0, 0.0, "45°"),
+            at(4.0, 4.0, "135°"),
+            at(10.0, 0.0, "135°"),
+            at(14.0, 4.0, "45°"),
+        ];
+        let units = || UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        let joined = polyline(&shape.map(|(x, y)| (x, y, 0.0)));
+        assert_eq!(corners(vec![joined], units(), (7.0, 2.0)), expected);
+        let apart = (0..4).map(|i| line(shape[i], shape[(i + 1) % 4])).collect();
+        assert_eq!(corners(apart, units(), (7.0, 2.0)), expected);
+    }
+
+    #[test]
+    fn quick_angles_use_the_angle_units_of_the_drawing() {
+        for (aunits, auprec, expected) in [
+            (0, 2, "45.00°"),
+            (1, 2, "45d0'"),
+            (2, 1, "50.0g"),
+            (3, 3, "0.785r"),
+            // A bearing is the direction of one line, not an angle between two.
+            (4, 2, "45d0'"),
+        ] {
+            let units = UnitContext {
+                aunits,
+                auprec,
+                ..decimal()
+            };
+            let corner = vec![
+                line((0.0, 0.0), (10.0, 0.0)),
+                line((0.0, 0.0), (10.0, 10.0)),
+            ];
+            let (mut command, _) = hover(corner, units, DVec3::new(6.0, 2.0, 0.0));
+            assert_eq!(
+                angles(&command)[0].text.as_deref(),
+                Some(expected),
+                "AUNITS {aunits}"
+            );
+            let CmdResult::ReportMessage(printed) = command.on_point(DVec3::new(6.0, 2.0, 0.0))
+            else {
+                panic!("expected the values");
+            };
+            let printed = printed.replace(['\u{2068}', '\u{2069}'], "");
+            assert!(
+                printed
+                    .lines()
+                    .any(|line| line == format!("Angle = {expected}")),
+                "AUNITS {aunits}: {printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_shows_the_angle_on_the_side_of_the_cursor() {
+        // The base ends in the middle of a slanted line.
+        let entities = || {
+            vec![
+                line((0.0, 0.0), (10.0, 0.0)),
+                line((-3.0, -3.0), (3.0, 3.0)),
+            ]
+        };
+        assert_eq!(
+            corners(entities(), decimal(), (5.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+        assert_eq!(
+            corners(entities(), decimal(), (5.0, -1.0)),
+            [at(0.0, 0.0, "135°")]
+        );
+    }
+
+    #[test]
+    fn quick_shows_the_nearest_of_several_edges_at_a_corner() {
+        let entities = vec![
+            line((0.0, 0.0), (10.0, 0.0)),
+            line((0.0, 0.0), (0.0, 0.5)),
+            line((0.0, 0.0), (0.5, 0.5)),
+            line((0.0, 0.0), (0.5, -0.1)),
+        ];
+        assert_eq!(
+            corners(entities, decimal(), (5.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+    }
+
+    #[test]
+    fn quick_shows_no_angle_where_an_edge_goes_straight_on() {
+        let straight = vec![
+            line((0.0, 0.0), (5.0, 0.0)),
+            line((5.0, 0.0), (10.0, 0.0)),
+            // The same line again, and one that only comes near.
+            line((0.0, 0.0), (5.0, 0.0)),
+            line((0.0, 0.01), (0.0, 5.0)),
+        ];
+        assert_eq!(corners(straight, decimal(), (2.0, 1.0)), []);
+    }
+
+    #[test]
+    fn quick_shows_no_angle_with_a_curve_or_an_edge_that_leaves_the_plane() {
+        let rising = Line::from_points(Vector3::ZERO, Vector3::new(0.0, 5.0, 5.0));
+        let half_disc = polyline(&[(0.0, 0.0, 0.0), (4.0, 0.0, 1.0)]);
+        assert_eq!(corners(vec![half_disc], decimal(), (2.0, 1.0)), []);
+        let entities = vec![line((0.0, 0.0), (10.0, 0.0)), EntityType::Line(rising)];
+        assert_eq!(corners(entities, decimal(), (5.0, 1.0)), []);
+    }
+
+    #[test]
+    fn quick_shows_no_angle_between_an_edge_and_the_chord_of_an_arc() {
+        // The side from (4,0) to (4,4) is an arc.
+        let shape = polyline(&[(0.0, 0.0, 0.0), (4.0, 0.0, 1.0), (4.0, 4.0, 0.0)]);
+        let units = UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        assert_eq!(
+            corners(vec![shape], units, (3.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+    }
+
+    #[test]
+    fn quick_angles_ignore_a_gap_too_small_to_see() {
+        // From the corner to the near end of the second line is straight up.
+        let entities = vec![
+            line((0.0, 0.0), (10.0, 0.0)),
+            line((0.0, 1e-6), (-5.0, 5.0)),
+        ];
+        let units = UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        assert_eq!(corners(entities, units, (5.0, 1.0)), [at(0.0, 0.0, "135°")]);
+    }
+
+    /// Checks the squares where a measuring line meets an edge: each its place,
+    /// a point along the measuring line and one along the edge.
+    fn assert_feet(
+        name: &str,
+        entities: Vec<EntityType>,
+        cursor: (f64, f64),
+        expected: &[[(f64, f64); 3]],
+    ) {
+        let ends = edge_ends(&entities);
+        let (command, _) = hover(entities, decimal(), DVec3::new(cursor.0, cursor.1, 0.0));
+        let feet: Vec<_> = angles(&command)
+            .into_iter()
+            .filter(|angle| ends.iter().all(|end| end.distance(angle.corner) > 1e-3))
+            .collect();
+        assert_eq!(feet.len(), expected.len(), "{name}: {feet:?}");
+        for points in expected {
+            let [foot, line, edge] = points.map(|(x, y)| DVec3::new(x, y, 0.0));
+            assert!(
+                feet.iter().any(|angle| angle.text.is_none()
+                    && angle.corner.distance(foot) < 1e-9
+                    && angle.ends[0].distance(line) < 1e-9
+                    && angle.ends[1].distance(edge) < 1e-9),
+                "{name}: no square at {foot} in {feet:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_marks_where_a_measuring_line_is_square_to_an_edge() {
+        // On the longer side of the edge, where there is room.
+        assert_feet(
+            "rectangle",
+            vec![rectangle(0.0, 0.0, 10.0, 4.0)],
+            (3.0, 1.0),
+            &[
+                [(0.0, 1.0), (10.0, 1.0), (0.0, 4.0)],
+                [(10.0, 1.0), (0.0, 1.0), (10.0, 4.0)],
+                [(3.0, 0.0), (3.0, 4.0), (10.0, 0.0)],
+                [(3.0, 4.0), (3.0, 0.0), (10.0, 4.0)],
+            ],
+        );
+        assert_feet(
+            "one line",
+            vec![line((0.0, 0.0), (10.0, 0.0))],
+            (6.0, 2.0),
+            &[[(6.0, 0.0), (6.0, 2.0), (0.0, 0.0)]],
+        );
+    }
+
+    #[test]
+    fn quick_marks_both_ends_of_the_distance_across_parallel_edges() {
+        let slanted = vec![
+            line((0.0, 0.0), (10.0, 10.0)),
+            line((4.0, 0.0), (14.0, 10.0)),
+        ];
+        assert_feet(
+            "slanted",
+            slanted,
+            (5.0, 3.0),
+            &[
+                [(4.0, 4.0), (6.0, 2.0), (10.0, 10.0)],
+                [(6.0, 2.0), (4.0, 4.0), (14.0, 10.0)],
+            ],
+        );
+        // The distance across is measured beyond the ends of both edges.
+        let short = vec![line((0.0, 0.0), (4.0, 4.0)), line((10.0, 0.0), (14.0, 4.0))];
+        assert_feet("beyond the ends", short, (7.0, 2.0), &[]);
+    }
+
+    #[test]
+    fn quick_does_not_mark_a_curve_and_prints_no_marks() {
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 5.0));
+        assert_feet("circle", vec![circle], (0.0, 0.0), &[]);
+        let open = vec![line((0.0, 0.0), (10.0, 0.0)), line((0.0, 5.0), (8.0, 5.0))];
+        let cursor = DVec3::new(3.0, 1.0, 0.0);
+        let (mut command, _) = hover(open, decimal(), cursor);
+        assert_eq!(angles(&command).len(), 2);
+        let CmdResult::ReportMessage(text) = command.on_point(cursor) else {
+            panic!("expected the values");
+        };
+        assert!(!text.contains("Angle"), "{text}");
+    }
+
+    #[test]
+    fn quick_angles_go_when_the_cursor_leaves_the_geometry() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.add_entity(rectangle(0.0, 0.0, 10.0, 4.0));
+        let mut command = MeasureGeomCommand::new();
+        let _ = command.on_text_input("Q");
+        let move_to = |x: f64, y: f64| {
+            let _ = command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[i].scene, DVec3::new(x, y, 0.0));
+            angles(&command).len()
+        };
+        assert_eq!(move_to(3.0, 1.0), 8);
+        assert_eq!(move_to(30.0, 30.0), 0);
     }
 
     fn assert_rectangle_labels(x: f64, y: f64) {
@@ -1062,15 +1459,17 @@ mod measuregeom_quick_tests {
         let cursor = DVec3::new(3.0, 1.0, 0.0);
         let square = || vec![rectangle(0.0, 0.0, 10.0, 4.0)];
         let (mut command, _) = hover(square(), decimal(), cursor);
-        assert_eq!(labels(&command).len(), 4);
+        assert_eq!((labels(&command).len(), angles(&command).len()), (4, 8));
         let _ = command.on_text_input("D");
         assert_eq!(labels(&command), []);
+        assert_eq!(angles(&command), []);
         let (mut command, _) = hover(square(), decimal(), cursor);
         assert!(matches!(
             command.on_point(cursor),
             CmdResult::ReportMeasurement(_)
         ));
         assert_eq!(labels(&command), [], "the click clears their lines");
+        assert_eq!(angles(&command), []);
     }
 
     const HALF_TURN: f64 = std::f64::consts::PI;
@@ -1140,6 +1539,111 @@ mod measuregeom_quick_tests {
                 && text.contains(&format!("Perimeter = {perimeter}")),
             "{name}: {text}"
         );
+    }
+
+    /// What a Quick click at (`x`, `y`) reports, with or without Shift: the
+    /// area and perimeter, and how many areas are shown then.
+    fn click(command: &mut MeasureGeomCommand, x: f64, y: f64, shift: bool) -> (String, usize) {
+        command.modifier_keys_mut().unwrap().set_shift(shift);
+        let result = with_unit_context(decimal(), || command.on_point(DVec3::new(x, y, 0.0)));
+        let text = match result {
+            CmdResult::ReportMeasurement(text) => text.replace(['\u{2068}', '\u{2069}'], ""),
+            CmdResult::ReportMessage(_) => "values".into(),
+            CmdResult::NeedPoint => String::new(),
+            _ => panic!("an unexpected result"),
+        };
+        let shown = command.host_display().unwrap().area_preview_regions();
+        (text, shown.unwrap().len())
+    }
+
+    fn total(area: &str, perimeter: &str) -> String {
+        format!("Area = {area}, Perimeter = {perimeter}")
+    }
+
+    /// 10 x 4 and 2 x 3, and a 20 x 20 with a 5 x 5 island.
+    fn rooms() -> OpenCADStudio {
+        let entities = vec![
+            rectangle(0.0, 0.0, 10.0, 4.0),
+            rectangle(20.0, 0.0, 2.0, 3.0),
+            rectangle(100.0, 0.0, 20.0, 20.0),
+            rectangle(105.0, 5.0, 5.0, 5.0),
+        ];
+        drawing(vec![], entities)
+    }
+
+    #[test]
+    fn shift_click_adds_areas_and_takes_a_shown_one_away() {
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        let first = (total("40.0000", "28.0000"), 1);
+        assert_eq!(click(&mut command, 3.0, 1.0, false), first);
+        let both = (total("46.0000", "38.0000"), 2);
+        assert_eq!(click(&mut command, 21.0, 1.0, true), both);
+        assert_eq!(click(&mut command, 50.0, 1.0, true), both, "open space");
+        assert_eq!(click(&mut command, 21.5, 2.0, true), first);
+        assert_eq!(click(&mut command, 9.0, 3.0, true), (String::new(), 0));
+        // With nothing shown, Shift is a plain click.
+        assert_eq!(click(&mut command, 9.0, 3.0, true), first);
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        assert_eq!(click(&mut command, 50.0, 1.0, true), ("values".into(), 0));
+    }
+
+    #[test]
+    fn a_click_without_shift_starts_again() {
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        click(&mut command, 3.0, 1.0, false);
+        click(&mut command, 21.0, 1.0, true);
+        let second = (total("6.0000", "10.0000"), 1);
+        assert_eq!(click(&mut command, 21.0, 1.0, false), second);
+        assert_eq!(click(&mut command, 21.0, 1.0, false), second);
+        assert_eq!(click(&mut command, 50.0, 1.0, false).1, 0, "open space");
+    }
+
+    #[test]
+    fn an_island_is_an_area_of_its_own() {
+        let mut command = hover_in(&rooms(), DVec3::new(101.0, 1.0, 0.0));
+        let room = (total("375.0000", "100.0000"), 1);
+        assert_eq!(click(&mut command, 101.0, 1.0, false), room);
+        let all = (total("400.0000", "120.0000"), 2);
+        assert_eq!(click(&mut command, 107.0, 7.0, true), all);
+        assert_eq!(click(&mut command, 107.0, 7.0, true), room);
+    }
+
+    #[test]
+    fn nothing_is_measured_beside_the_areas_shown() {
+        let app = rooms();
+        let cursor = DVec3::new(3.0, 1.0, 0.0);
+        let mut command = hover_in(&app, cursor);
+        click(&mut command, 3.0, 1.0, false);
+        let move_to = |command: &MeasureGeomCommand, at: DVec3| {
+            command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[app.active_tab].scene, at)
+                .len()
+        };
+        let aside = DVec3::new(30.0, 1.0, 0.0);
+        assert_eq!((move_to(&command, aside), labels(&command)), (0, vec![]));
+        // The values of the place the cursor left are not printed either.
+        assert_eq!(click(&mut command, 30.0, 1.0, false), (String::new(), 0));
+        assert!(move_to(&command, cursor) > 0);
+        click(&mut command, 3.0, 1.0, false);
+        assert!(command.live_readout().unwrap().drop_shown_areas());
+        assert!(!command.live_readout().unwrap().drop_shown_areas());
+        assert!(move_to(&command, cursor) > 0);
+        click(&mut command, 3.0, 1.0, false);
+        let _ = command.on_text_input("D");
+        let shown = command.host_display().unwrap().area_preview_regions();
+        assert_eq!(shown.unwrap().len(), 0, "another option");
+
+        let mut command = hover_in(&app, cursor);
+        click(&mut command, 3.0, 1.0, false);
+        let raised = crate::command::WorkingPlane {
+            origin: DVec3::Z,
+            ..Default::default()
+        };
+        command.set_working_plane(raised);
+        let shown = command.host_display().unwrap().area_preview_regions();
+        assert_eq!(shown.unwrap().len(), 0, "another plane");
     }
 
     #[test]
@@ -5706,6 +6210,472 @@ mod dash_hatch_alias_tests {
                 !attended,
             );
         }
+    }
+
+    /// A 100 x 50 room of four lines with a gap of 0.4 in its left wall and
+    /// one of 1 in its floor, and HATCH after a pick at `pick`.
+    fn hatch_in_an_open_room(warning_off: bool, pick: [f64; 2]) -> OpenCADStudio {
+        let walls = [
+            [[0.0, 0.0], [99.0, 0.0]],
+            [[100.0, 0.0], [100.0, 50.0]],
+            [[100.0, 50.0], [0.0, 50.0]],
+            [[0.0, 50.0], [0.0, 0.4]],
+        ];
+        hatch_in(&walls, warning_off, pick)
+    }
+
+    fn hatch_in(walls: &[[[f64; 2]; 2]], warning_off: bool, pick: [f64; 2]) -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.lifecycle.headless = false;
+        app.prefs.hatch_boundary_warning_off = warning_off;
+        let i = app.active_tab;
+        for &[a, b] in walls {
+            let point = |p: [f64; 2]| document::types::Vector3::new(p[0], p[1], 0.0);
+            let line = document::entities::Line::from_points(point(a), point(b));
+            app.tabs[i]
+                .scene
+                .add_entity(document::EntityType::Line(line));
+        }
+        app.tabs[i].scene.zoom_to_window(
+            glam::DVec3::new(-10.0, -10.0, 0.0),
+            glam::DVec3::new(110.0, 60.0, 0.0),
+        );
+        let task = app.dispatch_command("HATCH");
+        app.drive_headless_task(task).unwrap();
+        feed(
+            &mut app,
+            StepInput::Point(glam::DVec3::new(pick[0], pick[1], 0.0)),
+        );
+        app
+    }
+
+    fn feed(app: &mut OpenCADStudio, input: StepInput) {
+        let task = app.feed_command(input);
+        app.drive_headless_task(task).unwrap();
+    }
+
+    fn marks(app: &OpenCADStudio) -> Vec<([f64; 2], bool)> {
+        app.hatch_gap_marks(app.active_tab)
+            .into_iter()
+            .map(|(at, shown)| ([at.x, at.y], shown))
+            .collect()
+    }
+
+    fn view_is_at(app: &OpenCADStudio, [x, y]: [f64; 2]) -> bool {
+        let target = app.tabs[app.active_tab]
+            .scene
+            .view_state
+            .camera
+            .borrow()
+            .target;
+        (target.x - x).hypot(target.y - y) < 1e-3
+    }
+
+    const LEFT: [f64; 2] = [0.0, 0.2];
+    const FLOOR: [f64; 2] = [99.5, 0.0];
+
+    fn gaps_marked() -> String {
+        crate::tr!(
+            "hatch-warning",
+            "gaps-marked",
+            count = "2",
+            size = crate::entities::prompt_values::length(1.0)
+        )
+    }
+
+    #[test]
+    fn the_boundary_warning_marks_the_gaps_and_zooms_to_the_nearest() {
+        let mut app = hatch_in_an_open_room(false, [10.0, 10.0]);
+        let window = Some(crate::app::ModalKind::HatchBoundaryWarning);
+        assert_eq!(app.active_modal, window);
+        let state = app.hatch_ui.hatch_boundary_warning.as_ref().unwrap();
+        assert_eq!(state.gaps_marked, Some(gaps_marked()));
+        assert_eq!(marks(&app), [(LEFT, false), (FLOOR, false)]);
+
+        let zoom = crate::ui::window::hatch_dialogs::HatchDialogMsg::WarningZoom;
+        let task = app.update(Message::HatchDialog(zoom));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.active_modal, None);
+        assert!(view_is_at(&app, LEFT));
+        assert_eq!(marks(&app), [(LEFT, true), (FLOOR, false)]);
+        assert!(
+            app.tabs[app.active_tab].active_cmd.is_some(),
+            "HATCH goes on"
+        );
+    }
+
+    /// With the window turned off, the message says the same, and the option
+    /// goes from gap to gap and round to the first.
+    #[test]
+    fn the_prompt_zooms_from_gap_to_gap_with_the_warning_off() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        assert_eq!(app.active_modal, None);
+        assert!(app
+            .command_line
+            .history_plain_text()
+            .contains(&gaps_marked()));
+        let offered = |app: &OpenCADStudio| {
+            app.command_line
+                .step_options()
+                .iter()
+                .any(|o| o.keyword == "Z")
+        };
+        assert!(offered(&app));
+        for at in [LEFT, FLOOR, LEFT] {
+            feed(&mut app, StepInput::Text("Z".into()));
+            assert!(view_is_at(&app, at), "{at:?}");
+        }
+    }
+
+    /// The marks belong to the last pick: they go with the next one, with a
+    /// new gap tolerance, and with the command.
+    #[test]
+    fn the_gap_marks_go_when_they_no_longer_apply() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        feed(
+            &mut app,
+            StepInput::Point(glam::DVec3::new(-500.0, 10.0, 0.0)),
+        );
+        assert_eq!(marks(&app), []);
+
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        let i = app.active_tab;
+        let panel = app.tabs[i]
+            .active_cmd
+            .as_mut()
+            .unwrap()
+            .hatch_panel_mut()
+            .unwrap();
+        let mut settings = panel.hatch_settings().unwrap();
+        panel.set_hatch_settings(settings.clone());
+        assert_eq!(panel.hatch_gaps().len(), 2, "no change");
+        settings.gap_tolerance = 0.5;
+        panel.set_hatch_settings(settings);
+        assert_eq!(marks(&app), []);
+        feed(
+            &mut app,
+            StepInput::Point(glam::DVec3::new(10.0, 10.0, 0.0)),
+        );
+        assert_eq!(
+            marks(&app),
+            [(FLOOR, false)],
+            "the tolerance closes the other"
+        );
+
+        feed(&mut app, StepInput::Escape);
+        assert_eq!(marks(&app), []);
+    }
+
+    /// Objects selected instead of a point.
+    #[test]
+    fn a_selection_that_closes_no_area_marks_its_gaps() {
+        let mut app = hatch_in_an_open_room(true, [-500.0, 10.0]);
+        assert_eq!(marks(&app), []);
+        let i = app.active_tab;
+        let handles = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle)
+            .collect();
+        feed(&mut app, StepInput::Text("S".into()));
+        feed(&mut app, StepInput::SelectionComplete(handles));
+        assert_eq!(marks(&app), [(LEFT, false), (FLOOR, false)]);
+    }
+
+    /// The start and the end of each line, in the order they were drawn.
+    fn walls(app: &OpenCADStudio) -> Vec<[[f64; 2]; 2]> {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Line(line) => {
+                    Some([[line.start.x, line.start.y], [line.end.x, line.end.y]])
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn hatches(app: &OpenCADStudio) -> usize {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Hatch(_)))
+            .count()
+    }
+
+    fn offers_close(app: &OpenCADStudio) -> bool {
+        let options = app.command_line.step_options();
+        options.iter().any(|option| option.keyword == "CL")
+    }
+
+    fn key(app: &mut OpenCADStudio, text: &str) {
+        feed(app, StepInput::Text(text.into()));
+    }
+
+    const CLOSED: [[[f64; 2]; 2]; 4] = [
+        [[0.0, 0.0], [100.0, 0.0]],
+        [[100.0, 0.0], [100.0, 50.0]],
+        [[100.0, 50.0], [0.0, 50.0]],
+        [[0.0, 50.0], [0.0, 0.0]],
+    ];
+
+    /// Each repair goes on to the next gap, and the last one fills the area
+    /// that was picked. UNDO after the command takes it all back at once.
+    #[test]
+    fn close_gap_repairs_each_gap_and_then_fills_the_area() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        let open = walls(&app);
+        assert!(!offers_close(&app), "no gap is on screen yet");
+        key(&mut app, "CL");
+        assert_eq!(walls(&app), open);
+
+        key(&mut app, "Z");
+        assert!(offers_close(&app));
+        key(&mut app, "CL");
+        assert_eq!(marks(&app), [(FLOOR, true)]);
+        assert!(view_is_at(&app, FLOOR));
+        assert_eq!(walls(&app)[3], CLOSED[3]);
+        assert_eq!(walls(&app)[0], open[0]);
+
+        key(&mut app, "CL");
+        assert_eq!(walls(&app), CLOSED);
+        assert_eq!(marks(&app), []);
+        assert!(!offers_close(&app));
+        assert!(view_is_at(&app, [50.0, 25.0]), "the area is shown");
+        let previews = &app.tabs[app.active_tab].scene.previews;
+        assert!(!previews.preview_hatches.is_empty(), "and filled");
+
+        feed(&mut app, StepInput::Enter);
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        assert_eq!(hatches(&app), 1);
+        app.undo_active_tab();
+        assert_eq!(hatches(&app), 0);
+        assert_eq!(walls(&app), open);
+    }
+
+    /// With a gap skipped, a repair goes on to the gap after it, and then
+    /// round to the one that was skipped.
+    #[test]
+    fn close_gap_comes_back_to_a_gap_that_was_skipped() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        key(&mut app, "Z");
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        assert_eq!(marks(&app), [(LEFT, true)]);
+        assert!(view_is_at(&app, LEFT));
+    }
+
+    /// Three gaps, the middle one closed first: the next is the third, and
+    /// Undo goes back to the one that it opens again.
+    #[test]
+    fn close_gap_goes_on_from_the_gap_it_closed() {
+        let walls = [
+            [[0.0, 0.0], [99.0, 0.0]],
+            [[100.0, 0.0], [100.0, 49.0]],
+            [[100.0, 50.0], [0.0, 50.0]],
+            [[0.0, 50.0], [0.0, 0.4]],
+        ];
+        const RIGHT: [f64; 2] = [100.0, 49.5];
+        let mut app = hatch_in(&walls, true, [10.0, 10.0]);
+        key(&mut app, "Z");
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        assert_eq!(marks(&app), [(LEFT, false), (RIGHT, true)]);
+        key(&mut app, "Z");
+        assert_eq!(marks(&app), [(LEFT, true), (RIGHT, false)]);
+        key(&mut app, "U");
+        assert_eq!(marks(&app), [(LEFT, false), (FLOOR, true), (RIGHT, false)]);
+    }
+
+    /// Undo during the command takes back the area, then one repair at a time,
+    /// and HATCH goes on; an area picked after a repair goes first.
+    #[test]
+    fn undo_in_hatch_opens_the_closed_gaps_again() {
+        for typed in [true, false] {
+            let undo = |app: &mut OpenCADStudio| {
+                if typed {
+                    key(app, "U");
+                } else {
+                    let message = Message::History(crate::ui::messages::HistoryMsg::Undo);
+                    let task = app.update(message);
+                    app.drive_headless_task(task).unwrap();
+                }
+                assert!(app.tabs[app.active_tab].active_cmd.is_some());
+            };
+            let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+            let open = walls(&app);
+            key(&mut app, "Z");
+            key(&mut app, "CL");
+            key(&mut app, "CL");
+            undo(&mut app);
+            assert_eq!(walls(&app), CLOSED, "the area only");
+            undo(&mut app);
+            assert_eq!(marks(&app), [(FLOOR, true)]);
+            assert!(view_is_at(&app, FLOOR));
+            undo(&mut app);
+            assert_eq!(walls(&app), open);
+            assert_eq!(marks(&app), [(LEFT, true), (FLOOR, false)]);
+            // And the repair can be made again.
+            key(&mut app, "CL");
+            key(&mut app, "CL");
+            assert_eq!(walls(&app), CLOSED);
+            feed(&mut app, StepInput::Enter);
+            assert_eq!(hatches(&app), 1);
+        }
+    }
+
+    /// What Escape leaves is one step for UNDO.
+    #[test]
+    fn a_closed_gap_stays_when_hatch_is_cancelled() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        let open = walls(&app);
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        feed(&mut app, StepInput::Escape);
+        assert_eq!(walls(&app)[3], CLOSED[3]);
+        app.undo_active_tab();
+        assert_eq!(walls(&app), open);
+    }
+
+    #[test]
+    fn close_gap_refuses_a_locked_layer_and_goes_on() {
+        let mut app = hatch_in_an_open_room(true, [10.0, 10.0]);
+        let open = walls(&app);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.layers.get_mut("0").unwrap().lock();
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        assert_eq!(walls(&app), open);
+        assert!(app
+            .command_line
+            .history_plain_text()
+            .contains("locked layer"));
+        assert_eq!(marks(&app), [(LEFT, true), (FLOOR, false)]);
+        assert!(app.tabs[i].active_cmd.is_some());
+        assert!(offers_close(&app));
+    }
+
+    /// HATCH after a pick at (5, 5) in a 10 x 10 room whose right side is
+    /// `side`, which its floor and ceiling stop 0.5 and 0 short of.
+    fn hatch_beside(side: document::EntityType) -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.lifecycle.headless = false;
+        app.prefs.hatch_boundary_warning_off = true;
+        let i = app.active_tab;
+        let point = |x: f64, y: f64| document::types::Vector3::new(x, y, 0.0);
+        for (a, b) in [
+            (point(0.0, 0.0), point(9.5, 0.0)),
+            (point(0.0, 10.0), point(10.0, 10.0)),
+            (point(0.0, 0.0), point(0.0, 10.0)),
+        ] {
+            let line = document::entities::Line::from_points(a, b);
+            app.tabs[i]
+                .scene
+                .add_entity(document::EntityType::Line(line));
+        }
+        app.tabs[i].scene.add_entity(side);
+        app.tabs[i].scene.zoom_to_window(
+            glam::DVec3::new(-5.0, -5.0, 0.0),
+            glam::DVec3::new(20.0, 15.0, 0.0),
+        );
+        let task = app.dispatch_command("HATCH");
+        app.drive_headless_task(task).unwrap();
+        feed(&mut app, StepInput::Point(glam::DVec3::new(5.0, 5.0, 0.0)));
+        app
+    }
+
+    /// The floor runs on to an arc that goes past it, and stops on the arc.
+    #[test]
+    fn close_gap_extends_a_line_to_an_arc() {
+        // Through (10, 10) and (10, 0), and on past both.
+        let arc = document::entities::Arc::from_center_radius_angles(
+            document::types::Vector3::new(5.0, 5.0, 0.0),
+            50f64.sqrt(),
+            -1.0,
+            1.0,
+        );
+        let mut app = hatch_beside(document::EntityType::Arc(arc));
+        assert_eq!(marks(&app).len(), 1, "{:?}", marks(&app));
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        let [_, [x, y]] = walls(&app)[0];
+        assert!((x - 10.0).abs() < 1e-9 && y == 0.0, "{x}, {y}");
+        assert_eq!(marks(&app), []);
+        feed(&mut app, StepInput::Enter);
+        assert_eq!(hatches(&app), 1);
+    }
+
+    #[test]
+    fn close_gap_refuses_what_it_cannot_move_and_goes_on() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        app.lifecycle.headless = false;
+        app.prefs.hatch_boundary_warning_off = true;
+        // Geometry Cleanup, whose repairs these are, does not read a 3D
+        // polyline.
+        let corners = [
+            [1.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 1.0],
+        ];
+        let outline = document::entities::Polyline3D::from_points(
+            corners
+                .map(|[x, y]| document::types::Vector3::new(x, y, 0.0))
+                .to_vec(),
+        );
+        let i = app.active_tab;
+        app.tabs[i]
+            .scene
+            .add_entity(document::EntityType::Polyline3D(outline));
+        app.tabs[i].scene.zoom_to_window(
+            glam::DVec3::new(-5.0, -5.0, 0.0),
+            glam::DVec3::new(20.0, 15.0, 0.0),
+        );
+        let task = app.dispatch_command("HATCH");
+        app.drive_headless_task(task).unwrap();
+        feed(&mut app, StepInput::Point(glam::DVec3::new(5.0, 5.0, 0.0)));
+        assert_eq!(marks(&app).len(), 1);
+        let before = app.tabs[i].history.undo_stack.len();
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        let refusal = crate::tr!("hatch-warning", "gap-not-closed");
+        assert!(app.command_line.history_plain_text().contains(&refusal));
+        assert_eq!(app.tabs[i].history.undo_stack.len(), before);
+        assert!(app.tabs[i].active_cmd.is_some() && offers_close(&app));
+    }
+
+    /// The gaps of a selection are closed in the same way.
+    #[test]
+    fn close_gap_repairs_a_selection() {
+        let mut app = hatch_in_an_open_room(true, [-500.0, 10.0]);
+        let handles = app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|e| e.common().handle)
+            .collect();
+        key(&mut app, "S");
+        feed(&mut app, StepInput::SelectionComplete(handles));
+        key(&mut app, "Z");
+        key(&mut app, "CL");
+        assert_eq!(marks(&app), [(FLOOR, true)]);
+        key(&mut app, "U");
+        assert_eq!(marks(&app), [(LEFT, true), (FLOOR, false)]);
+        key(&mut app, "CL");
+        key(&mut app, "CL");
+        assert_eq!(walls(&app), CLOSED);
+        assert!(view_is_at(&app, [50.0, 25.0]));
+        feed(&mut app, StepInput::Enter);
+        assert_eq!(hatches(&app), 1);
     }
 }
 

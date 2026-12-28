@@ -1,3 +1,4 @@
+use ocs_ui::ui::window::open_progress::format_size;
 use super::{ArrowKey, Message, OpenCADStudio, TextEntryMode};
 use crate::command::CadCommand;
 use crate::io::plot_style::PlotStyleTableExt as _;
@@ -33,9 +34,10 @@ use iced::Task;
 /// keyboard can't reach the main window (command line, F-key toggles, edit
 /// shortcuts) while a dialog is up. `CommandEscape` is handled separately (it
 /// closes the modal); a modal's own text fields emit their own messages, which
-/// are not in this set. See [`OpenCADStudio::update`] and #126. The grid and
-/// grid-snap toggles are not in it: F7 and F9 reach them only through
-/// `ShortcutPressed`, so what is left is a click on their controls.
+/// are not in this set. See [`OpenCADStudio::update`] and #126. The drafting
+/// toggles (grid, snap, ortho, polar, object snaps, tracking, dynamic input)
+/// are not in it: their keys reach them only through `ShortcutMsg::Pressed`,
+/// so what is left is a click on their controls.
 pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
     matches!(
         msg,
@@ -56,12 +58,6 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
             | Message::MText(MTextMsg::CaretMove(_))
             | Message::SelectionEdit(SelectionEditMsg::DeleteSelected)
-            | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
-            | Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled)
-            | Message::StatusBar(StatusBarMsg::ToggleOrtho)
-            | Message::StatusBar(StatusBarMsg::TogglePolar)
-            | Message::StatusBar(StatusBarMsg::ToggleOTrack)
-            | Message::StatusBar(StatusBarMsg::ToggleDynInput)
             | Message::Shortcut(ShortcutMsg::Pressed(_))
             | Message::Tab(TabMsg::New)
             | Message::FileOpen(FileOpenMsg::OpenFile)
@@ -112,6 +108,7 @@ fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
 fn perf_message_label(msg: &Message) -> &'static str {
     match unwrap_doc_window(msg) {
         Message::Viewport(ViewportMsg::LeftPressAt(_))
+        | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
         | Message::Viewport(ViewportMsg::LeftPress)
         | Message::Pane(PaneMsg::Press(_))
         | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
@@ -156,22 +153,6 @@ fn perf_variant_name(msg: &Message) -> String {
     let mut prefix = VariantPrefix(String::with_capacity(32));
     let _ = std::fmt::write(&mut prefix, format_args!("{msg:?}"));
     prefix.0
-}
-
-fn format_size(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = KB * 1024.0;
-    const GB: f64 = MB * 1024.0;
-    let b = bytes as f64;
-    if b >= GB {
-        format!("{:.2} GB", b / GB)
-    } else if b >= MB {
-        format!("{:.1} MB", b / MB)
-    } else if b >= KB {
-        format!("{:.1} KB", b / KB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 /// Resolves once `delay` has passed, for hover delays (the dock's, a drawing
@@ -302,7 +283,33 @@ impl OpenCADStudio {
         }
     }
 
+    /// How many lines the command line shows above its input over the band
+    /// `band` of a pallet docked below; `None` for as many as it is set to.
+    pub(in crate::app) fn recent_line_limit(&self, band: f32) -> Option<usize> {
+        // Lines the user keeps for good all stay over a docked pallet too.
+        (band > 0.0 && !self.command_line.keeps_lines()).then_some(1)
+    }
+
+    /// Gives the texts above the input to the buffers they are selected in. One
+    /// that did not change keeps its selection.
+    fn sync_recent_lines(&mut self) {
+        let docked = self.tabs[self.active_tab].dock_inset.is_some_and(|d| d.2 > 0.0);
+        let band = if docked { self.command_line_band() } else { 0.0 };
+        let texts = self.command_line.recent_texts(self.recent_line_limit(band));
+        let contents = &mut self.command_line_ui.recent_contents;
+        contents.truncate(texts.len());
+        for (k, text) in texts.iter().enumerate() {
+            let fresh = || iced::widget::text_editor::Content::with_text(text);
+            match contents.get_mut(k) {
+                Some(content) if content.text() == *text => {}
+                Some(content) => *content = fresh(),
+                None => contents.push(fresh()),
+            }
+        }
+    }
+
     fn sync_open_command_history(&mut self) {
+        self.sync_recent_lines();
         if !self.command_line.history_open && !self.panels_shown.show_command_history {
             return;
         }
@@ -365,6 +372,10 @@ impl OpenCADStudio {
         if self.active_modal == Some(IfcPlan) {
             self.dialogs.import_dialogs.ifc_plan = None;
         }
+        // The window keeps the cloud it read for the attach.
+        if self.active_modal == Some(PointCloudAttach) {
+            self.point_ui.point_cloud_attach = None;
+        }
         // The floating FILTER, Quick Select and Import layers windows close
         // with their drawing (their ✕ and Esc go through their own Cancel).
         if self.active_modal == Some(MultiPlot) {
@@ -381,6 +392,9 @@ impl OpenCADStudio {
         }
         if self.active_modal == Some(LayerImport) {
             self.layer_manager.layer_import = None;
+        }
+        if self.active_modal == Some(ViewTemplates) {
+            self.dialogs.view_templates = None;
         }
         if self.active_modal == Some(BlockEditorSettings) {
             self.block_dialogs.block_editor_settings = None;
@@ -537,6 +551,8 @@ impl OpenCADStudio {
             Some(Purge) => self.dialogs.purge_dialog = None,
             Some(DrawingProperties) => self.dialogs.drawing_properties = None,
             Some(GeographicLocation) => self.dialogs.geographic_location = None,
+            Some(PartsList) => self.dialogs.parts_list = None,
+            Some(PlanSheets) => self.dialogs.plan_sheets = None,
             Some(ReviewNote) => self.dialogs.review_note = None,
             Some(SelectSimilarSettings) => self.dialogs.select_similar_settings = None,
             Some(BlockSaveAs) => self.block_dialogs.block_save_as = None,
@@ -870,12 +886,13 @@ impl OpenCADStudio {
         self.notify_plugins_tab_activated();
         self.notify_plugins_panels_on_screen();
         let tab = &self.tabs[self.active_tab];
-        let key = (tab.id, tab.scene.epochs.geometry_epoch);
+        let epoch = tab.scene.epochs.document_epoch();
+        let key = (tab.id, epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {
             return;
         }
         self.plugin_ui.last_plugin_document = Some(key);
-        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
+        crate::plugin::v4_support::publish_drawing_changed(tab.id, epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
         // can never be told a snapshot state that was not (or is no longer)
@@ -895,7 +912,7 @@ impl OpenCADStudio {
         // Same guarded boundary, second surface (API v9): the plain
         // `DocumentChanged` carries the settled geometry epoch to every
         // loaded native plugin through `BuiltinPlugin::on_notification`.
-        crate::plugin::v4_support::publish_document_changed(tab.scene.epochs.geometry_epoch);
+        crate::plugin::v4_support::publish_document_changed(epoch);
         // API v27 exact delta + legacy v13 dirty regions, one publication
         // per endpoint: pre-27 plugins keep the byte-identical Regions
         // stream (the sets deliberately degrade to empty at this built-in
@@ -906,7 +923,7 @@ impl OpenCADStudio {
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
         crate::plugin::v4_support::publish_document_delta(
             tab.id,
-            tab.scene.epochs.geometry_epoch,
+            epoch,
             fresh,
         );
     }
@@ -976,6 +993,7 @@ impl OpenCADStudio {
         if matches!(
             inner_msg,
             Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
                 | Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Pane(PaneMsg::Press(_))
                 | Message::Pane(PaneMsg::PressAt(..))
@@ -1021,7 +1039,7 @@ impl OpenCADStudio {
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
-        task = Task::batch([task, self.ask_about_servers()]);
+        task = Task::batch([task, self.ask_about_servers(), self.scroll_plugin_lists()]);
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
         if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {
@@ -1047,6 +1065,9 @@ impl OpenCADStudio {
             let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
                 self.command_line.push_output(&notice);
+            }
+            for notice in std::mem::take(&mut tab.scene.view_marks.notices) {
+                self.command_line.push_info(&notice);
             }
             tab.scene.watch_civil_followers();
             for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
@@ -1294,7 +1315,8 @@ impl OpenCADStudio {
                 | super::ModalKind::PluginManager
                 | super::ModalKind::PointGroup
                 | super::ModalKind::Spell
-                | super::ModalKind::SurfaceList),
+                | super::ModalKind::SurfaceList
+                | super::ModalKind::ViewTemplates),
                 ArrowKey::Up | ArrowKey::Down,
                 false,
             ) => Some(self.tool_list_step(kind, direction)),
@@ -1702,6 +1724,7 @@ impl OpenCADStudio {
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let undo_guard = undo_record_guard::begin_message(self, &msg);
         let owed = self.flush_owed_pointer_move(&msg);
+        let only_a_look_at_the_map = super::live_map::is_a_look(&msg);
         let task = Task::batch([owed, self.update_inner(msg)]);
         let task = Task::batch([task, self.run_waiting_graph()]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
@@ -1855,6 +1878,7 @@ impl OpenCADStudio {
         // layer or an object changed.
         self.refresh_named_selections_palette();
         self.refresh_keynotes_palette();
+        self.refresh_view_templates_window();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);
@@ -1869,6 +1893,7 @@ impl OpenCADStudio {
         // open, template new); announce it on the same boundary (API v9).
         #[cfg(not(target_arch = "wasm32"))]
         self.notify_plugins_document_opened();
+        self.follow_live_map(only_a_look_at_the_map);
         // The `N found, M total` count belongs to the command that gathered
         // it; the next command, even one boxed at the same address, starts
         // from nothing.
@@ -2134,12 +2159,17 @@ impl OpenCADStudio {
         name: Option<String>,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let handles = self.property_target_handles(i);
+        let mut handles = self.property_target_handles(i);
         if handles.is_empty() {
             let task = self.on_ribbon_color_changed(color);
             self.ribbon.active_color_book = name.map(|name| (color, name));
             self.refresh_properties();
             return task;
+        }
+        self.color_picked_parts(i, &mut handles, color);
+        if handles.is_empty() {
+            self.tabs[i].properties.color_picker_open = false;
+            return Task::none();
         }
         self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
@@ -2207,12 +2237,10 @@ impl OpenCADStudio {
                     dl.book_name = book_name.map(str::to_string);
                 }
             }
-            for pl in self.tabs[i].layers.layers.iter_mut() {
-                if names.contains(&pl.name) {
-                    pl.color = color;
-                    pl.color_name = color_name.map(str::to_string);
-                    pl.book_name = book_name.map(str::to_string);
-                }
+            for row in self.tabs[i].layers.rows_named_mut(names) {
+                row.color = color;
+                row.color_name = color_name.map(str::to_string);
+                row.book_name = book_name.map(str::to_string);
             }
             self.tabs[i].dirty = true;
             self.commit_layer_undo(i, undo);

@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::background_save::BackgroundSave;
 use crate::settings::UserSettings;
 
 /// How many recent drawings a fresh profile lists.
@@ -310,7 +312,8 @@ impl AppConfig {
     /// Persist the config as JSON. Best-effort: a failed write is logged and
     /// otherwise ignored. On native builds the file is replaced in one step
     /// (see [`write_atomic`]), so a crash or power cut mid-save leaves the
-    /// previous settings intact rather than a truncated file.
+    /// previous settings intact rather than a truncated file. That write runs
+    /// on a thread of its own: call [`finish_saving`] before the process ends.
     ///
     /// Does nothing under `cfg(test)`. The path is the developer's own
     /// settings file, and the suite builds whole applications and changes
@@ -327,9 +330,7 @@ impl AppConfig {
         {
             let Some(path) = config_path() else { return };
             if let Ok(json) = serde_json::to_string_pretty(self) {
-                if let Err(error) = write_atomic(&path, json.as_bytes()) {
-                    eprintln!("Unable to save settings to {}: {error}", path.display());
-                }
+                SAVER.save(path, json);
             }
         }
 
@@ -340,6 +341,23 @@ impl AppConfig {
         ) {
             let _ = storage.set_item(WEB_CONFIG_KEY, &json);
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static SAVER: BackgroundSave = BackgroundSave::new(write_settings);
+
+/// Wait until the settings saved last are on disk. Every way out of the
+/// program comes past here, or a change made just before it would be lost.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn finish_saving() {
+    SAVER.finish();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn write_settings(path: &std::path::Path, json: &str) {
+    if let Err(error) = write_atomic(path, json.as_bytes()) {
+        eprintln!("Unable to save settings to {}: {error}", path.display());
     }
 }
 

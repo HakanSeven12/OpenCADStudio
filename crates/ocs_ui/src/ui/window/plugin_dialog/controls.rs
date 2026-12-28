@@ -180,6 +180,8 @@ pub fn apply_control_value_updates(
             // A map's update (api v95) is taken by its dialog first; the
             // other two only ever come from a map.
             DialogValue::Map(_) | DialogValue::MapTiles(_) | DialogValue::MapPoints(_) => {}
+            // The marks (api v103) are taken by the dialog or panel first.
+            DialogValue::Invalid(_) | DialogValue::ScrollToRow(_) => {}
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

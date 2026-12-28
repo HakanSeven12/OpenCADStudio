@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use document::Handle;
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use ocs_geom::space::endpoint_join::JoinType;
 
 use crate::io::xref_model::Pathtype;
@@ -199,6 +199,37 @@ pub struct AttachOptions {
     pub zoom: bool,
     pub scale: Option<f64>,
     pub rotation: Option<f64>,
+    pub georeference: CloudGeoreference,
+    /// The read of the file, when it started before the prompts.
+    pub read: Option<crate::scene::model::point_cloud::PendingRead>,
+}
+
+/// What the user says of the coordinates of a cloud being attached.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudGeoreference {
+    /// On the coordinates of the survey.
+    pub georeferenced: bool,
+    /// Its plan is at the scale of the grid.
+    pub scaled: bool,
+    /// The combined factor typed; None works it out at the cloud's position.
+    pub factor: Option<f64>,
+    /// The point (drawing coordinates) that stays in place when the plan is
+    /// scaled; None is the middle of the cloud.
+    pub fixed: Option<glam::DVec2>,
+}
+
+impl CloudGeoreference {
+    /// Whether attaching multiplies the plan by the combined factor. A cloud
+    /// that is not georeferenced is never scaled here.
+    pub fn scales(&self) -> bool {
+        self.georeferenced && !self.scaled
+    }
+}
+
+impl Default for CloudGeoreference {
+    fn default() -> Self {
+        Self { georeferenced: true, scaled: true, factor: None, fixed: None }
+    }
 }
 
 #[derive(Clone)]
@@ -329,4 +360,42 @@ pub enum AtteditKind {
     Enhanced,
     /// ATTEDIT: the attribute value form.
     Classic,
+}
+
+/// The room between the edges of a sheet and its viewport, in millimetres.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SheetMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
+/// How a plan is split. Paper distances are millimetres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanSheetsSettings {
+    /// The middle of the plan area, in the world.
+    pub centre: DVec2,
+    /// Its width and height, in drawing units, square to the sheets.
+    pub size: DVec2,
+    /// The turn of the plan on the sheets, as VIEWTWIST counts it.
+    pub twist: f64,
+    pub paper: DVec2,
+    pub margins: SheetMargins,
+    /// How much of the plan two neighbours both show, on the paper.
+    pub overlap: f64,
+    /// The scale as it was typed or listed.
+    pub scale: String,
+    /// Millimetres of paper for one drawing unit, at that scale.
+    pub factor: f64,
+    /// The view template the viewports follow, by its ID.
+    pub view_template: Option<i64>,
+}
+
+/// The set of sheets to make, or to make again when `change`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanSheetsRequest {
+    pub set: String,
+    pub settings: PlanSheetsSettings,
+    pub change: bool,
 }

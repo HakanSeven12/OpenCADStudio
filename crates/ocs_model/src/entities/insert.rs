@@ -177,6 +177,7 @@ pub fn scale_attribute_for_insert(
     attribute.height *= block_scale;
     if let Some(mtext) = attribute.embedded_mtext.as_mut() {
         mtext.rectangle_width *= block_scale;
+        crate::entities::mtext_columns::scale_columns(&mut mtext.column_data, block_scale);
         mtext.height *= block_scale;
         mtext.insertion_point = scale_about(mtext.insertion_point);
     }
@@ -871,6 +872,17 @@ mod tests {
         assert_eq!(grips[1].world, glam::DVec3::new(12.0, 10.0, 0.0));
     }
 
+}
+
+/// Move an entity by a step of the codec's, a multileader without a plane left
+/// without one.
+pub fn translate_member(entity: &mut EntityType, step: document::types::Vector3) {
+    match entity {
+        EntityType::MultiLeader(_) => {
+            super::transform::place_entity(entity, &Transform::from_translation(step));
+        }
+        _ => entity.translate(step),
+    }
 }
 
 #[cfg(test)]

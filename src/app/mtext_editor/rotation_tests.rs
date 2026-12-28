@@ -117,7 +117,7 @@ fn drawing_layout_uses_the_saved_angle_while_editor_preview_stays_upright() {
     let runs: Vec<_> = layout
         .strokes
         .iter()
-        .filter_map(|s| s.run.as_ref())
+        .filter_map(|s| s.run())
         .collect();
     assert!(!runs.is_empty());
     assert!(runs
@@ -233,4 +233,62 @@ fn a_turned_multileader_label_opens_at_its_drawn_angle() {
     };
     assert_eq!(saved.context.text_direction, Vector3::new(0.0, -1.0, 0.0));
     assert_eq!(saved.context.text_rotation, 3.0 * std::f64::consts::FRAC_PI_2);
+}
+
+/// A new text is written where it will lie, in the working plane. Applied and kept
+/// open, it goes on in its own.
+#[test]
+fn a_new_text_is_written_in_its_working_plane() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.run_command_line("UCS X 90");
+    app.open_mtext_editor(DVec3::new(1.0, 0.0, 2.0), None, "AB", 2.5, None);
+    for applied in [false, true] {
+        let [along, up] = app.mtext_editor.as_ref().unwrap().axes;
+        assert!(along.abs_diff_eq(DVec3::X, 1e-9) && up.abs_diff_eq(DVec3::Z, 1e-9), "{applied}: {along} {up}");
+        assert!(applied || app.commit_mtext_draft(true));
+    }
+}
+
+/// A paragraph that runs up a wall and a mirrored one come back from a file as they
+/// were. The first lost its angle in a DWG, the second read the other way from a DXF.
+#[test]
+fn a_paragraph_in_a_plane_comes_back_from_a_file() {
+    use crate::entities::mtext_plane::{on_the_level, reading_direction};
+    use crate::entities::transform::{mirror_true_text_flags, EntityTransform, WorkingPlane};
+    let mut level = MText::with_value("AB", Vector3::new(1.0, 2.0, 0.0));
+    level.height = 2.5;
+    let wall = WorkingPlane::new(DVec3::new(1.0, 2.0, 3.0), DVec3::NEG_Y, DVec3::Z);
+    let mut up = wall.place_entity(EntityType::MText(Box::new(level.clone())));
+    if let EntityType::MText(text) = &mut up {
+        on_the_level(text, |text| text.rotation = std::f64::consts::FRAC_PI_2);
+    }
+    let mut mirrored = WorkingPlane::default().place_entity(EntityType::MText(Box::new(level)));
+    let mirror = EntityTransform::Mirror {
+        p1: DVec3::ZERO,
+        p2: DVec3::new(1.0, 2.0, 0.0),
+        working_normal: DVec3::Z,
+    };
+    crate::entities::dispatch::apply_transform(&mut mirrored, &mirror);
+    mirror_true_text_flags(&mut mirrored);
+    let mut document = document::Document::new();
+    let stored = [up, mirrored].map(|text| document.add_entity(text).unwrap());
+    let shown = |document: &document::Document, handle: Handle| {
+        let Some(EntityType::MText(text)) = document.get_entity(handle) else {
+            panic!("a paragraph")
+        };
+        [reading_direction(text), text.normal]
+    };
+    use document::DxfVersion::{AC1018, AC1032};
+    // A DXF is read without a direction that has neither X nor Y (the library).
+    let files = [("dwg", AC1032, &stored[..]), ("dwg", AC1018, &stored), ("dxf", AC1032, &stored[1..])];
+    for (kind, version, stored) in files {
+        let bytes = crate::io::save_to_bytes(&document, kind, version).unwrap();
+        let back = crate::io::load_bytes(&format!("planes.{kind}"), bytes).unwrap();
+        for &handle in stored {
+            for (was, is) in shown(&document, handle).into_iter().zip(shown(&back, handle)) {
+                assert!((was - is).length() < 1e-9, "{kind} {version:?}: {is:?}, not {was:?}");
+            }
+        }
+    }
 }

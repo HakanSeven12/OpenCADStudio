@@ -314,8 +314,9 @@ impl<'a> Scanner<'a> {
                 self.emit(end, Kind::Control(code), Some(0));
                 self.protect(start..end, Protection::PreserveOnly, false);
             }
-            'C' | 'c' | 'f' | 'F' | 'H' | 'W' | 'w' | 'T' | 'Q' | 'A' | 'b' | 'p' | 't' | 'B'
-            | 'S' | 's' => self.argument(code, end),
+            'C' | 'c' | 'f' | 'F' | 'H' | 'W' | 'T' | 'Q' | 'A' | 'p' | 'S' => {
+                self.argument(code, end)
+            }
             _ => {
                 // No invented payload delimiter for unknown controls.
                 self.emit(end, Kind::Unknown(code), None);
@@ -349,34 +350,20 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// `%%d`, `%%p` and `%%c` draw a sign; any other pair of percent signs is text.
     fn percent(&mut self) {
         let start = self.pos;
-        let rest = &self.index.raw[start..];
-        if rest.starts_with("%%%%") {
-            self.emit(start + 4, Kind::Percent, Some(1));
-        } else if let Some(code) = rest[2..].chars().next() {
-            let valid = matches!(code, 'd' | 'D' | 'p' | 'P' | 'c' | 'C' | '%');
-            self.emit(
-                start + 2 + code.len_utf8(),
-                if valid {
-                    Kind::Percent
-                } else {
-                    Kind::Unknown(code)
-                },
-                valid.then_some(1),
-            );
-            if !valid {
-                self.protect(start..self.pos, Protection::Unknown, true);
-            }
+        let code = self.index.raw[start + 2..].chars().next();
+        if code.is_some_and(|code| "dDpPcC".contains(code)) {
+            self.emit(start + 3, Kind::Percent, Some(1));
         } else {
-            self.emit(start + 2, Kind::Invalid, None);
-            self.protect(start..self.pos, Protection::Incomplete, true);
+            self.emit(start + 1, Kind::Text, Some(1));
         }
     }
 
     fn argument(&mut self, code: char, argument_start: usize) {
         let start = self.pos;
-        let kind = if matches!(code, 'S' | 's') {
+        let kind = if code == 'S' {
             Kind::Stack
         } else {
             Kind::Control(code)
@@ -419,7 +406,7 @@ impl<'a> Scanner<'a> {
             self.protect(start..end, Protection::InvalidArgument, true);
         } else if kind == Kind::Stack {
             self.protect(start..end, Protection::Stack, false);
-        } else if matches!(code, 'p' | 't' | 'B') {
+        } else if code == 'p' {
             self.protect(start..end, Protection::PreserveOnly, false);
         }
     }
@@ -475,8 +462,8 @@ fn valid_argument(code: char, value: &str) -> bool {
                 .trim()
                 .is_empty()
         }
-        'H' | 'W' | 'w' | 'T' | 'Q' => {
-            let value = if matches!(code, 'H' | 'W' | 'w' | 'T') {
+        'H' | 'W' | 'T' | 'Q' => {
+            let value = if code != 'Q' {
                 value.strip_suffix(['x', 'X']).unwrap_or(value)
             } else {
                 value
@@ -484,11 +471,10 @@ fn valid_argument(code: char, value: &str) -> bool {
             value
                 .trim()
                 .parse::<f64>()
-                .is_ok_and(|n| n.is_finite() && (!matches!(code, 'H' | 'W' | 'w') || n > 0.0))
+                .is_ok_and(|n| n.is_finite() && (!matches!(code, 'H' | 'W') || n > 0.0))
         }
         'A' => matches!(value, "0" | "1" | "2"),
-        'b' => matches!(value.trim(), "0" | "1"),
-        'p' | 't' | 'B' => !value.trim().is_empty(),
+        'p' => !value.trim().is_empty(),
         _ => false,
     }
 }
@@ -676,7 +662,9 @@ mod tests {
         assert_eq!(i.raw_positions(4), vec![16]);
         assert_eq!(i.visible_at_raw(4), None);
         assert_eq!(checked(r"\U+110000").visible_len, Some(3));
-        assert_eq!(checked("%%d%%P%%c%%%%").visible_len, Some(4));
+        // Only three signs have a code; other percent signs are text.
+        assert_eq!(checked("%%d%%P%%c%%%%").visible_len, Some(7));
+        assert_eq!(checked("50%% %%%d").visible_len, Some(7));
     }
     #[test]
     fn nested_groups_and_font_metadata_are_lossless() {
@@ -693,7 +681,7 @@ mod tests {
     #[test]
     fn known_controls_and_secondary_aci() {
         let i = checked(
-            r"\C256;\c255;\H1.25x;\W0.8;\w1.2x;\T1.1;\Q15;\A1;\b1;\L\l\O\o\K\k\FNromans.shx;é",
+            r"\C256;\c255;\H1.25x;\W0.8;\T1.1;\Q15;\A1;\L\l\O\o\K\k\FNromans.shx;é",
         );
         assert_eq!(i.visible_len, Some(1));
         assert!(i.protected.is_empty());
@@ -726,7 +714,7 @@ mod tests {
         for raw in [
             r"\pxqc,i-1.5,l2,t4,c8,r12,D.16;A^IB",
             r"\pqc,i-1.5,l2,t4,c8,r12,D.16;A^IB",
-            r"A\t4;\B1;\XB",
+            r"A\XB",
         ] {
             let i = checked(raw);
             assert!(i.visible_len.is_some());
@@ -738,7 +726,8 @@ mod tests {
     }
     #[test]
     fn unknown_controls_do_not_guess_payload_or_resynchronize() {
-        for raw in [r"é\Zopaque;{\Ltail\l}", "é\\🧭payload;ő", "é%%zvalue"] {
+        // The codec reads `\t4;` and the like as codes, which draw their letters.
+        for raw in [r"é\Zopaque;{\Ltail\l}", "é\\🧭payload;ő", r"é\t4;b", r"é\B1;b"] {
             let i = checked(raw);
             assert_eq!(i.visible_len, None);
             assert_eq!(i.raw_positions(1), vec![2]);
@@ -775,7 +764,6 @@ mod tests {
     fn invalid_and_incomplete_input_is_never_repaired() {
         for raw in [
             "a\\",
-            "a%%",
             r"a\H1.5",
             r"a\S1/2",
             r"a\C1;42",
@@ -826,14 +814,14 @@ mod tests {
             r"{\fArial|b1|i0|c238;A{\Lé\l}B}",
             r"\C1;42;Red\P\c255;Blue",
             r"\pxqc,i-1.5,l2,t4,c8,r12;A^IB",
-            r"a\t4;\B1;\Xb",
+            r"a\Xb",
             r"a\S1/2;b\Sα#β;c\S3^ 4;d",
             "a^Ib^Jc^M\td",
-            r"%%d%%P%%c%%%%",
+            r"%%d%%P%%c%%%% %%z %%%d%%",
             r"a\Pb\Nc",
         ] {
             let i = checked(raw);
-            let doc = document::entities::mtext_format::parse_mtext(raw, true);
+            let doc = super::super::raw_edit::parsed(raw);
             let n = super::super::doc_to_cells(&doc).len();
             assert_eq!(i.visible_len, Some(n), "{raw:?}");
             for p in 0..=n {

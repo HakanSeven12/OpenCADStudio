@@ -31,7 +31,7 @@ pub enum Refusal {
 pub fn editable(document: &Document, handle: Handle) -> Result<(), Refusal> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or(Refusal::Unread)?;
     let definition = definition(document, handle).ok_or(Refusal::Unread)?;
-    if is_built(data) && rebuild(document, data).is_ok_and(|b| !b.notes.is_empty()) {
+    if is_built(data) && rebuild(document, data).is_ok_and(|b| b.loses()) {
         return Err(Refusal::Lossy);
     }
     if definition.baselines.iter().all(|b| b.regions.is_empty()) {
@@ -100,7 +100,7 @@ pub fn target_slots(document: &Document, assembly: u64) -> Vec<TargetSlot> {
         let Some(part) = civil(document, h, CivilKind::Subassembly) else { continue };
         let named = super::corridor::stored_name(part);
         let (width, surface) = super::corridor::takes(part);
-        let kinds = [(width, "TargetHA", TargetKind::Offset), (surface, "TargetDTM", TargetKind::Surface)];
+        let kinds = [(width, "TargetHA", TargetKind::Offset), (width, "TargetVA", TargetKind::Elevation), (surface, "TargetDTM", TargetKind::Surface)];
         out.extend(kinds.into_iter().filter(|k| k.0).map(|(_, name, kind)| TargetSlot {
             subassembly: h,
             part: named.clone().unwrap_or_else(|| format!("{}", i + 1)),
@@ -112,8 +112,13 @@ pub fn target_slots(document: &Document, assembly: u64) -> Vec<TargetSlot> {
 }
 
 /// Whether `entity` is a line a width target can follow.
-pub fn is_line(entity: &EntityType) -> bool {
-    super::corridor_site::hash_line(entity, &mut rustc_hash::FxHasher::default()).is_some()
+pub fn is_line(document: &Document, entity: &EntityType) -> bool {
+    super::corridor_site::is_line(document, entity)
+}
+
+/// Whether `entity` is a line an elevation target can follow.
+pub fn has_levels(document: &Document, entity: &EntityType) -> bool {
+    super::corridor_site::has_levels(document, entity)
 }
 
 /// A point of a cross section: its offset, its elevation and its codes.
@@ -144,7 +149,7 @@ pub struct Cuts {
 pub fn cuts(document: &Document, handle: Handle) -> Result<Cuts, String> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or("the object is not a corridor")?;
     let built = rebuild(document, data).map_err(|e| e.to_string())?;
-    let stored = is_built(data) && !built.notes.is_empty();
+    let stored = is_built(data) && built.loses();
     let mut cuts = Vec::new();
     if stored {
         for s in data.corridor_sections() {

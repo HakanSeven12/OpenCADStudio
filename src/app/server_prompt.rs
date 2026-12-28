@@ -293,6 +293,7 @@ impl OpenCADStudio {
                 &base,
                 tab.ifccad_session.as_ref(),
             );
+            tab.record_xref_reads(&infos);
             for info in &infos {
                 self.report_xref_status(info);
             }

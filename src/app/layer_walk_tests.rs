@@ -82,6 +82,65 @@ mod tests {
     // ── Open / walk / close ────────────────────────────────────────────────
 
     #[test]
+    fn existing_off_layers_do_not_force_a_scene_rebuild_on_open_or_restore() {
+        let mut app = three_layer_drawing();
+        let i = app.active_tab;
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .layers
+            .get_mut("DOOR")
+            .unwrap()
+            .turn_off();
+        let before = app.tabs[i].scene.epochs.geometry_epoch;
+        app.open_layer_walk();
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, before);
+        assert!(!session(&app).selected.iter().any(|name| name == "DOOR"));
+        walk(&mut app, LayerWalkMsg::Close);
+        assert_eq!(app.tabs[i].scene.epochs.geometry_epoch, before);
+        assert!(
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .layers
+                .get("DOOR")
+                .unwrap()
+                .flags
+                .off
+        );
+    }
+
+    #[test]
+    fn sorting_keeps_the_anchor_and_filtered_order() {
+        use crate::ui::window::layer_walk::LayerWalkSort;
+        let mut app = three_layer_drawing();
+        let i = app.active_tab;
+        app.open_layer_walk();
+        walk(
+            &mut app,
+            LayerWalkMsg::RowClick {
+                name: "WALLS".into(),
+                ctrl: false,
+                shift: false,
+            },
+        );
+        walk(&mut app, LayerWalkMsg::FilterEdit("*O*".into()));
+        walk(&mut app, LayerWalkMsg::FilterApply);
+        walk(&mut app, LayerWalkMsg::FilterOnlyMatch(true));
+        walk(&mut app, LayerWalkMsg::Sort(LayerWalkSort::Count));
+        let tab = &app.tabs[i];
+        let s = session(&app);
+        assert_eq!(tab.layer_walk_rows[s.anchor.unwrap()].name, "WALLS");
+        let filtered: Vec<_> = crate::ui::window::layer_walk::visible_rows(&tab.layer_walk_rows, s)
+            .into_iter()
+            .map(|(_, r)| (r.name.as_str(), r.count))
+            .collect();
+        assert_eq!(filtered, [("GHOST", 0), ("DOOR", 1)]);
+    }
+
+    #[test]
     fn opening_selects_visible_layers_and_hides_nothing() {
         let mut app = three_layer_drawing();
         walk(

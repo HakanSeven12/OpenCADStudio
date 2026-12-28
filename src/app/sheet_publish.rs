@@ -427,7 +427,7 @@ impl OpenCADStudio {
                 })?)
             }
         };
-        self.plot_layout_pages(&[(layout, setup)])?
+        self.plot_layout_pages(&[(layout, setup.map(Into::into))])?
             .pop()
             .ok_or_else(|| crate::t!("Nothing to publish: no page could be built.").into_owned())
     }

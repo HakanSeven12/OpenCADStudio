@@ -3,13 +3,13 @@ use document::types::Vector3;
 use document::EntityType;
 use glam::DVec3;
 
+use super::dim_text::DimensionText;
 use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionPreview, InputKind,
     WorkingPlane,
 };
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
-use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
 enum Step {
@@ -28,10 +28,7 @@ pub struct OrdinateDimCommand {
     step: Step,
     plane: WorkingPlane,
     datum_mode: DatumMode,
-    text_override: Option<String>,
-    awaiting_text: bool,
-    text_angle: Option<f64>,
-    awaiting_angle: bool,
+    text: DimensionText,
 }
 
 impl Default for OrdinateDimCommand {
@@ -46,10 +43,7 @@ impl OrdinateDimCommand {
             step: Step::FeaturePoint,
             plane: WorkingPlane::default(),
             datum_mode: DatumMode::Automatic,
-            text_override: None,
-            awaiting_text: false,
-            text_angle: None,
-            awaiting_angle: false,
+            text: DimensionText::default(),
         }
     }
 
@@ -72,9 +66,9 @@ impl OrdinateDimCommand {
         let mut dim = DimensionOrdinate::new(v3(feature), v3(point), is_x);
         crate::entities::dimension::set_dimension_text_override(
             &mut dim.base,
-            self.text_override.clone(),
+            self.text.value.clone(),
         );
-        if let Some(angle) = self.text_angle {
+        if let Some(angle) = self.text.angle {
             dim.base.text_rotation = angle;
         }
         dim.refresh_measurement();
@@ -93,10 +87,10 @@ impl CadCommand for OrdinateDimCommand {
     }
 
     fn prompt(&self) -> String {
-        if self.awaiting_text {
+        if self.text.awaiting_text {
             return t!("DIMORDINATE  Enter dimension text (blank = measured value):").into_owned();
         }
-        if self.awaiting_angle {
+        if self.text.awaiting_angle {
             return t!("DIMORDINATE  Specify text angle:").into_owned();
         }
         match self.step {
@@ -124,12 +118,7 @@ impl CadCommand for OrdinateDimCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        if self.awaiting_text {
-            self.awaiting_text = false;
-            return CmdResult::NeedPoint;
-        }
-        if self.awaiting_angle {
-            self.awaiting_angle = false;
+        if self.text.stop_awaiting() {
             return CmdResult::NeedPoint;
         }
         CmdResult::Cancel
@@ -140,24 +129,15 @@ impl CadCommand for OrdinateDimCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        if self.awaiting_text {
-            InputKind::FreeText
-        } else if self.awaiting_angle {
-            InputKind::SingleToken
-        } else {
-            InputKind::Point
-        }
+        self.text.input_kind()
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
-        !self.awaiting_text && !self.awaiting_angle
+        !self.text.awaiting()
     }
 
     fn options(&self) -> Vec<CmdOption> {
-        if matches!(self.step, Step::LeaderEndpoint { .. })
-            && !self.awaiting_text
-            && !self.awaiting_angle
-        {
+        if matches!(self.step, Step::LeaderEndpoint { .. }) && !self.text.awaiting() {
             vec![
                 CmdOption::new("Xdatum", "XDATUM"),
                 CmdOption::new("Ydatum", "YDATUM"),
@@ -171,25 +151,8 @@ impl CadCommand for OrdinateDimCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.awaiting_text {
-            let value = text.trim();
-            self.text_override = if value.is_empty() || value == "<>" {
-                None
-            } else {
-                Some(value.to_string())
-            };
-            self.awaiting_text = false;
-            return Some(CmdResult::NeedPoint);
-        }
-        if self.awaiting_angle {
-            let value = text.trim();
-            self.text_angle = if value.is_empty() {
-                None
-            } else {
-                crate::entities::common::parse_typed_angle(value)
-            };
-            self.awaiting_angle = false;
-            return Some(CmdResult::NeedPoint);
+        if let Some(result) = self.text.take_typed(text) {
+            return Some(result);
         }
         if !matches!(self.step, Step::LeaderEndpoint { .. }) {
             return None;
@@ -204,16 +167,12 @@ impl CadCommand for OrdinateDimCommand {
                 Some(CmdResult::NeedPoint)
             }
             "T" | "TEXT" => {
-                self.awaiting_text = true;
+                self.text.awaiting_text = true;
                 Some(CmdResult::NeedPoint)
             }
-            "M" | "MTEXT" => Some(CmdResult::Request(HostRequest::SuspendForMTextInput {
-                pos: self.editor_anchor(),
-                initial: self.text_override.clone().unwrap_or_default(),
-                height: 2.5,
-            })),
+            "M" | "MTEXT" => Some(self.text.edit(self.editor_anchor())),
             "A" | "ANGLE" => {
-                self.awaiting_angle = true;
+                self.text.awaiting_angle = true;
                 Some(CmdResult::NeedPoint)
             }
             _ => None,
@@ -269,12 +228,7 @@ inventory::submit!(crate::command::CommandStart::new(&["DIMORDINATE"], || {
 
 impl crate::command::TextEditing for OrdinateDimCommand {
     fn on_editor_text(&mut self, value: String) {
-        let value = value.trim();
-        self.text_override = if value.is_empty() || value == "<>" {
-            None
-        } else {
-            Some(value.to_string())
-        };
+        self.text.set_override(&value);
     }
 }
 

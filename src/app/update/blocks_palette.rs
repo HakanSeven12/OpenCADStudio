@@ -91,6 +91,28 @@ fn is_drawing(path: &Path) -> bool {
 }
 
 impl OpenCADStudio {
+    /// Where the Libraries tab's Browse buttons start: the library the path
+    /// box shows (the folder of a library drawing), else the folder on show,
+    /// else the one the tab comes back to. `None` when none is a folder.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn library_browse_start(&self) -> Option<PathBuf> {
+        let palette = &self.block_dialogs.block_palette;
+        palette
+            .libraries
+            .first()
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(palette.library_dir.clone())
+            .chain(palette.library_resume.clone())
+            .map(|dir| match dir.is_file() {
+                true => dir.parent().map(Path::to_path_buf).unwrap_or(dir),
+                false => dir,
+            })
+            .find(|dir| dir.is_dir())
+            // The system's dialog takes full paths only.
+            .and_then(|dir| std::path::absolute(dir).ok())
+    }
+
     pub(super) fn on_block_palette(&mut self, m: BlockPaletteMsg) -> Task<Message> {
         let Some(m) = self.block_dialogs.block_palette.edit(m) else {
             return Task::none();
@@ -177,9 +199,14 @@ impl OpenCADStudio {
             BlockPaletteMsg::LibraryBrowse | BlockPaletteMsg::LibraryBrowseDrawing => {}
             #[cfg(not(target_arch = "wasm32"))]
             BlockPaletteMsg::LibraryBrowseDrawing => {
+                let start = self.library_browse_start();
                 return Task::perform(
-                    async {
-                        match crate::sys::FileDialog::new()
+                    async move {
+                        let mut dialog = crate::sys::FileDialog::new();
+                        if let Some(start) = start {
+                            dialog = dialog.set_directory(start);
+                        }
+                        match dialog
                             .set_title(crate::t!("Select a Drawing to List Its Blocks").as_ref())
                             .add_filter(
                                 crate::t!("DWG/DXF Files").as_ref(),
@@ -197,9 +224,15 @@ impl OpenCADStudio {
             }
             #[cfg(not(target_arch = "wasm32"))]
             BlockPaletteMsg::LibraryBrowse => {
+                // Starts in the library the path box shows.
+                let start = self.library_browse_start();
                 return Task::perform(
-                    async {
-                        match crate::sys::FileDialog::new()
+                    async move {
+                        let mut dialog = crate::sys::FileDialog::new();
+                        if let Some(start) = start {
+                            dialog = dialog.set_directory(start);
+                        }
+                        match dialog
                             .set_title(crate::t!("Select a Block Library Folder").as_ref())
                             .pick_folder()
                             .await
@@ -728,7 +761,7 @@ impl OpenCADStudio {
 
     /// Bring block `name` (and what it needs) from `source` into the active
     /// drawing; with `redefine` an existing definition takes the source's.
-    fn import_block_definition(
+    pub(in crate::app) fn import_block_definition(
         &mut self,
         source: &document::Document,
         name: &str,
@@ -748,28 +781,40 @@ impl OpenCADStudio {
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
+        let mut redefined = None;
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             let mut entities = def.entities.clone();
             for entity in &mut entities {
                 crate::app::command_driver::clipboard::remap_eed_apps(entity, &apps);
             }
+            crate::app::command_driver::clipboard::adopt_definitions(
+                &mut scene.session.document,
+                &deps,
+                &mut entities,
+            );
             if redefine && def.name.eq_ignore_ascii_case(name) {
                 if let Err(err) = scene.redefine_block_raw(&def.name, def.base_point, entities) {
                     self.command_line.push_error(&err);
                     return Err(err);
                 }
+                redefined = Some(def);
             } else if scene.session.document.block_records.get(&def.name).is_none() {
                 scene.define_block_raw(&def.name, def.base_point, entities);
                 created.push(def);
             }
         }
         // A dynamic definition keeps its parameters and states.
-        use crate::app::command_driver::clipboard::{block_record_map, import_block_def_graph};
+        use crate::app::command_driver::clipboard::{
+            block_record_map, import_block_def_fields, import_block_def_graph,
+        };
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
         for def in created {
             import_block_def_graph(document, def, &records);
+        }
+        if let Some(def) = redefined {
+            import_block_def_fields(document, def, &records);
         }
         self.tabs[i].scene.populate_meshes_from_document();
         self.tabs[i].dirty = true;

@@ -18,7 +18,7 @@ The sum of the dimensions to show:
 | 16 | Arc radius |
 
 ## Notes
-- Applies to the end grips of a line, the end and middle grips of an arc and the vertices of a polyline. Other grips show the distance and the angle from where the grip was, and so do these with the value 0. The quadrant grips of a circle always show its radius.
+- Applies to the end grips of a line, the end and middle grips of an arc and the vertices of a polyline. Other grips show the distance and the angle from where the grip was, and so do these with the value 0. The quadrant grips of a circle always show its radius, or its diameter after `D`.
 - At a polyline vertex, **Tab** goes through the dimensions of the segment before it, then through those of the segment after it. Arc segments are skipped.
 - At the end of an arc, the lengths are along the arc and the angles are those of the end from the centre. A typed length or angle alone keeps the arc on its circle. A typed radius keeps the other end and the middle of the arc, and can go with a length or an angle.
 - The middle grip of an arc shows the radius only. A typed radius keeps both ends.

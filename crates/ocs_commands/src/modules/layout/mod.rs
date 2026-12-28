@@ -6,6 +6,7 @@
 pub mod alignspace;
 pub mod mview;
 pub mod mvsetup;
+pub mod plan_sheets;
 pub mod vplayer;
 
 use crate::modules::{IconKind, ModuleEvent, ToolDef};

@@ -82,3 +82,71 @@ fn a_sphere_just_inside_another_stays_hidden() {
     let segments = plotted(&scene, inner, glam::DVec3::new(1.0, -1.0, 0.8));
     assert!(segments.is_empty(), "{segments:?}");
 }
+
+/// The weight, in millimetres, the edges of the only solid plot with.
+fn plotted_weight(scene: &Scene) -> f32 {
+    let wires = scene.mesh_plot_wires(
+        &scene.meshes_arc(),
+        [1.0, -1.0, 0.8],
+        None,
+        Some(ViewportRenderMode::HiddenLine),
+    );
+    assert_eq!(wires.len(), 1);
+    wires[0].line_weight_px * 25.4 / 96.0
+}
+
+/// A solid in a block plots with its own lineweight, not with that of the
+/// reference: ByBlock takes the reference's, and ByLayer on layer 0 that of
+/// the reference's layer, through a block in a block too.
+#[test]
+fn a_solid_in_a_block_plots_with_the_weight_it_has() {
+    use document::entities::Insert;
+    use document::tables::Layer;
+    use document::types::{LineWeight, Vector3};
+
+    let body = crate::scene::model::solid_model::sphere_solid([0.0; 3], RADIUS).expect("sphere");
+    let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
+    let plot = |solid_weight, solid_layer: &str, reference_weight, nested| {
+        let mut scene = Scene::new();
+        for (name, weight) in [("THICK", 70), ("OWN", 35)] {
+            let mut layer = Layer::new(name);
+            layer.line_weight = LineWeight::Value(weight);
+            scene.session.document.layers.add(layer).expect("layer");
+        }
+        let mut solid = Solid3D::new();
+        solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
+        solid.common.layer = solid_layer.into();
+        solid.common.line_weight = solid_weight;
+        scene.define_block_raw("PART", Vector3::ZERO, vec![EntityType::Solid3D(solid)]);
+        let mut block = "PART";
+        if nested {
+            let mut inner = Insert::new("PART", Vector3::ZERO);
+            inner.common.line_weight = LineWeight::ByBlock;
+            scene.define_block_raw("GROUP", Vector3::ZERO, vec![EntityType::Insert(inner)]);
+            block = "GROUP";
+        }
+        let mut reference = Insert::new(block, Vector3::ZERO);
+        reference.common.layer = "THICK".into();
+        reference.common.line_weight = reference_weight;
+        scene.add_entity(EntityType::Insert(reference));
+        scene.populate_meshes_from_document();
+        plotted_weight(&scene)
+    };
+    let fine = LineWeight::Value(5);
+    let wide = LineWeight::Value(100);
+    for nested in [false, true] {
+        for (solid, layer, reference, expected) in [
+            (fine, "0", LineWeight::ByLayer, 0.05),
+            (fine, "0", wide, 0.05),
+            (LineWeight::ByBlock, "0", wide, 1.0),
+            (LineWeight::ByLayer, "0", wide, 0.7),
+            (LineWeight::ByLayer, "OWN", wide, 0.35),
+        ] {
+            let got = plot(solid, layer, reference, nested);
+            assert!(
+                (got - expected).abs() < 1e-3,
+                "{solid:?} on {layer}, reference {reference:?}, nested {nested}: {got} mm"
+            );
+        }
+    }
+}

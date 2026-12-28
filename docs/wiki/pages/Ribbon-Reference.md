@@ -80,7 +80,7 @@ The Home tab of 3D Modeling and 3D Basics.
 | Import | import list ([`PDFIMPORT`](PDFIMPORT-Command), [`DOCXIMPORT`](DOCXIMPORT-Command), [`DGNIMPORT`](DGNIMPORT-Command), IFC floor plan, [`IMPORT`](IMPORT-Command)) · [`PDFSHXTEXT`](PDFSHXTEXT-Command) · [`TXT2MTXT`](TXT2MTXT-Command); slide-out: [`LANDXMLIMPORT`](LANDXMLIMPORT-Command) |
 | Data | [`FIELD`](FIELD-Command) · [`UPDATEFIELD`](UPDATEFIELD-Command) · [`INSERTOBJ`](INSERTOBJ-Command) · [`HYPERLINK`](HYPERLINK-Command) |
 | Linking & Extraction | [`DATALINK`](DATALINK-Command) · [`DATAEXTRACTION`](DATAEXTRACTION-Command) |
-| Location | [`GEOGRAPHICLOCATION`](GEOGRAPHICLOCATION-Command) |
+| Location | [`GEOGRAPHICLOCATION`](GEOGRAPHICLOCATION-Command) · Online Map list ([`GEOMAP`](GEOMAP-Command)) |
 | Content | [`ADCENTER`](ADCENTER-Command) |
 
 ## Annotate
@@ -95,6 +95,8 @@ The Home tab of 3D Modeling and 3D Basics.
 | Symbols | [`SURFSYM`](SURFSYM-Command) · [`WELDSYM`](WELDSYM-Command) · [`POWERDIM`](POWERDIM-Command) |
 | Leaders | [`MLEADER`](MLEADER-Command) · multileader style list · add, remove, align and collect leaders; slide-out: [`MLEADEREDIT`](MLEADEREDIT-Command); arrow: [`MLEADERSTYLE`](MLEADERSTYLE-Command) |
 | Tables | [`TABLE`](TABLE-Command) · table style list · [`DATAEXTRACTION`](DATAEXTRACTION-Command) · [`DATALINK`](DATALINK-Command); arrow: [`TABLESTYLE`](TABLESTYLE-Command) |
+| Parts | [`PARTSLIST`](PARTSLIST-Command) · [`AUTOBALLOON`](AUTOBALLOON-Command) · [`PARTSLISTEDIT`](PARTSLISTEDIT-Command) |
+| View Labels | [`VIEWTITLE`](VIEWTITLE-Command) · [`SCALEBAR`](SCALEBAR-Command) |
 | Markup | [`WIPEOUT`](WIPEOUT-Command) · [`REVCLOUD`](REVCLOUD-Command) list · [`REVIEWNOTE`](REVIEWNOTE-Command) · [`KEYNOTE`](KEYNOTE-Command) |
 | Annotation Scaling | the current annotation scale · [`SCALELISTEDIT`](SCALELISTEDIT-Command) · [`OBJECTSCALE`](OBJECTSCALE-Command) · [`ANNORESET`](ANNORESET-Command) |
 
@@ -115,7 +117,7 @@ The Home tab of 3D Modeling and 3D Basics.
 | Palettes | [`TOOLPALETTES`](TOOLPALETTES-Command) · [`PROPERTIES`](PROPERTIES-Command) · [`BLOCKPALETTE`](BLOCKPALETTE-Command) · [`COUNTLIST`](COUNTLIST-Command) · [`SHEETSET`](SHEETSET-Command) · [`COMMANDLINETOGGLE`](COMMANDLINETOGGLE-Command) · [`LAYERS`](LAYERS-Command) · [`QUICKCALC`](QUICKCALC-Command) · [`ADCENTER`](ADCENTER-Command) · [`EXTERNALREFERENCES`](EXTERNALREFERENCES-Command) · [`FILESPALETTE`](FILESPALETTE-Command); slide-out: [`TEXTSCR`](TEXTSCR-Command) · [`GRAPHICATTRIBUTES`](GRAPHICATTRIBUTES-Command) · Assistant · [`GEOMETRYCLEANUPOPEN`](GEOMETRYCLEANUPOPEN-Command) |
 | Interface | Switch Windows (the open drawings) · [`FILETAB`](FILETAB-Command) · layout tabs · [`HORIZONTAL`](HORIZONTAL-Command) · [`VERTICAL`](VERTICAL-Command) · [`CASCADE`](CASCADE-Command) |
 | Review | [`COMPARE`](COMPARE-Command) |
-| Plot | [`PLOT`](PLOT-Command) · [`PAGESETUP`](PAGESETUP-Command) · [`PUBLISH`](PUBLISH-Command) |
+| Plot | [`PLOT`](PLOT-Command) · [`PAGESETUP`](PAGESETUP-Command) · [`PUBLISH`](PUBLISH-Command) · [`PLANSHEETS`](PLANSHEETS-Command) |
 
 ## Manage
 
@@ -136,7 +138,7 @@ Shown while a sheet layout is active.
 
 | Panel | Commands |
 |---|---|
-| Viewport | [`MVIEW`](MVIEW-Command) |
+| Viewport | [`MVIEW`](MVIEW-Command) · [`VIEWTEMPLATE`](VIEWTEMPLATE-Command) |
 | Plot | [`PAGESETUP`](PAGESETUP-Command) · [`PRINTALL`](PRINTALL-Command) |
 
 ## Civil

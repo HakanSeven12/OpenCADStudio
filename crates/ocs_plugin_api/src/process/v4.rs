@@ -17,12 +17,12 @@ use crate::ipc::server::handle_plugin_request;
 use crate::ipc::transport::send;
 use crate::ipc::v4::protocol::{HostToPluginV4, NotificationEnvelope};
 use crate::ipc::v4::server::{
-    default_notify_rate_limit, run_host_reader_thread, DispatchWaker, HostIncoming, RateLimiter,
-    V4HostShared,
+    default_notify_rate_limit, run_host_reader_thread, DispatchWaker, HostIncoming,
+    PreparedRequest, RateLimiter, V4HostShared,
 };
 use crate::process::{request_kind, request_timeout, PluginError};
 
-type DeferredRequest = (u64, Option<u64>, Box<PluginRequest>);
+type DeferredRequest = (u64, Option<u64>, PreparedRequest);
 
 /// Incoming-frame queue depth between the reader thread and the consumers
 /// (review finding 4): the reader BLOCKS on a full queue — a flood of
@@ -125,6 +125,17 @@ fn a_step_carries_out(payload: &PluginRequest) -> bool {
     )
 }
 
+/// Whether a question ([`V4Connection::begin_question`]) carries `payload`
+/// out: it reads the drawing and sends messages.
+fn a_question_reads(payload: &PluginRequest) -> bool {
+    use PluginRequest::*;
+    a_step_carries_out(payload)
+        && !matches!(
+            payload,
+            TableOperation { .. } | AddLayer(_) | ModifyLayer(_)
+        )
+}
+
 /// The error for a request that is not served while the host waits on a
 /// call, `None` for one that is.
 fn refusal(
@@ -188,6 +199,8 @@ struct Detached {
     timeout: Duration,
     deadline: Instant,
     hard_deadline: Option<Instant>,
+    /// Only what reads is served meanwhile ([`a_question_reads`]).
+    reads_only: bool,
 }
 
 /// Holds [`V4Connection::call_lock`] and says which thread does.
@@ -323,6 +336,11 @@ impl V4Connection {
 
     pub fn is_alive(&self) -> bool {
         self.shared.alive.load(Ordering::SeqCst)
+    }
+
+    /// Whether a request of the plugin has come and is being made ready.
+    fn preparing(&self) -> bool {
+        self.shared.preparing.load(Ordering::SeqCst)
     }
 
     /// Fix this connection's plugin identity once the manifest is read.
@@ -472,6 +490,9 @@ impl V4Connection {
 
         let incoming = self.incoming.lock().unwrap_or_else(|e| e.into_inner());
         loop {
+            if self.preparing() {
+                deadline = deadline.max(Instant::now() + timeout);
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             let hard_remaining =
                 hard_deadline.and_then(|end| end.checked_duration_since(Instant::now()));
@@ -545,6 +566,7 @@ impl V4Connection {
                         self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
                     }
                 }
+                Err(mpsc::RecvTimeoutError::Timeout) if self.preparing() => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     eprintln!(
                         "[plugin] V4 call recv timed out: request={kind} timeout={timeout:?} \
@@ -653,6 +675,31 @@ impl V4Connection {
     /// request id. One such dispatch per connection at a time.
     #[allow(clippy::result_large_err)]
     pub fn begin_dispatch(&self, cmd: &str, waker: DispatchWaker) -> Result<u64, PluginError> {
+        let req = HostRequest::Dispatch {
+            cmd: cmd.to_string(),
+        };
+        self.begin_detached(req, waker, false)
+    }
+
+    /// Send `req` as [`Self::begin_dispatch`] sends a command. The plugin only
+    /// reads the drawing until it answers: every other request is refused, for
+    /// the user goes on working and asked for no change.
+    #[allow(clippy::result_large_err)]
+    pub fn begin_question(
+        &self,
+        req: HostRequest,
+        waker: DispatchWaker,
+    ) -> Result<u64, PluginError> {
+        self.begin_detached(req, waker, true)
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn begin_detached(
+        &self,
+        req: HostRequest,
+        waker: DispatchWaker,
+        reads_only: bool,
+    ) -> Result<u64, PluginError> {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
@@ -664,9 +711,6 @@ impl V4Connection {
             ));
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let req = HostRequest::Dispatch {
-            cmd: cmd.to_string(),
-        };
         let kind = request_kind(&req);
         let timeout = request_timeout(kind);
         // Woken from the first frame on, even one that races this send.
@@ -692,6 +736,7 @@ impl V4Connection {
             timeout,
             deadline: Instant::now() + timeout,
             hard_deadline: call_hard_budget(timeout),
+            reads_only,
         });
         Ok(id)
     }
@@ -787,7 +832,18 @@ impl V4Connection {
                     served += 1;
                     state.deadline = Instant::now() + state.timeout;
                     let current_tab_id = host.tab_id();
-                    if serves_inline(tab_id, &payload, current_tab_id) {
+                    if state.reads_only && !a_question_reads(&payload) {
+                        let error = PluginResponse::Error(
+                            "a question of the host only reads the drawing; send this \
+                             request again after its answer"
+                                .to_string(),
+                        );
+                        if let Err(e) = self.refuse(rid, error) {
+                            drop(incoming);
+                            self.end_detached();
+                            return Err(e);
+                        }
+                    } else if serves_inline(tab_id, &payload, current_tab_id) {
                         if let Err(e) =
                             self.respond_to_plugin_request(host, rid, payload, on_start_interactive)
                         {
@@ -830,6 +886,9 @@ impl V4Connection {
         }
         drop(incoming);
         let now = Instant::now();
+        if self.preparing() {
+            state.deadline = state.deadline.max(now + state.timeout);
+        }
         let hard = state.hard_deadline.is_some_and(|end| now >= end);
         if hard || now >= state.deadline || !self.is_alive() {
             // Always logged: the process may still run after the connection
@@ -1174,7 +1233,7 @@ impl V4Connection {
         &self,
         host: &mut dyn HostApi,
         id: u64,
-        payload: Box<PluginRequest>,
+        payload: PreparedRequest,
         on_start_interactive: &mut dyn FnMut(u64),
     ) -> Result<(), PluginError> {
         // Standard context: nested commands are allowed (the caller's own
@@ -1192,7 +1251,7 @@ impl V4Connection {
         &self,
         host: &mut dyn HostApi,
         id: u64,
-        payload: Box<PluginRequest>,
+        payload: PreparedRequest,
         on_start_interactive: &mut dyn FnMut(u64),
         grip_event: bool,
     ) -> Result<(), PluginError> {
@@ -1204,7 +1263,7 @@ impl V4Connection {
         let response = handle_plugin_request(
             host,
             &plugin_id,
-            *payload,
+            *payload.request,
             on_start_interactive,
             !grip_event,
         );
@@ -1509,6 +1568,63 @@ mod tests {
         }
     }
 
+    const SLOW: &str = "takes longer to make ready than a call waits";
+    const PANICS: &str = "panics while it is made ready";
+
+    /// Stands in for the host's preparer, which every connection of this test
+    /// process shares: only the two messages above mean anything to it.
+    fn prepare(request: &PluginRequest) -> Option<Box<dyn std::any::Any + Send>> {
+        match request {
+            PluginRequest::PushInfo(text) if text == SLOW => {
+                thread::sleep(Duration::from_secs(3));
+                Some(Box::new(()))
+            }
+            PluginRequest::PushInfo(text) if text == PANICS => panic!("{PANICS}"),
+            _ => None,
+        }
+    }
+
+    /// The host waits on a command while a request of that command is made
+    /// ready on the reader thread: that is not a silent plugin, and a preparer
+    /// that panics costs the plugin neither its request nor its connection.
+    #[test]
+    fn a_request_made_ready_for_long_or_in_vain_is_still_served() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        crate::process::set_request_preparer(prepare);
+        let (host_stream, mut runner_stream) = connect_pair();
+        let conn = V4Connection::new(host_stream, Arc::new(|_, _| {}), None).unwrap();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected the command")
+            };
+            for (request, text) in [(1, SLOW), (2, PANICS)] {
+                let payload = PluginRequest::PushInfo(text.to_string());
+                let message = PluginToHostV4::Request {
+                    id: request,
+                    tab_id: None,
+                    payload,
+                };
+                send(&mut runner_stream, &message).unwrap();
+                let answer = recv::<HostToPluginV4>(&mut runner_stream).unwrap();
+                assert!(matches!(answer, HostToPluginV4::Response { id, .. } if id == request));
+            }
+            let payload = HostResponse::Bool(true);
+            send(&mut runner_stream, &PluginToHostV4::Response { id, payload }).unwrap();
+        });
+        let mut host = DummyHost::new();
+        let command = HostRequest::Dispatch {
+            cmd: "PHOTO".to_string(),
+        };
+        let answer = conn.call(&mut host, command, &mut |_| {}).unwrap();
+        assert!(matches!(answer, HostResponse::Bool(true)));
+        assert_eq!(host.take_push_info(), [SLOW, PANICS]);
+        runner.join().unwrap();
+        restore_test_env();
+    }
+
     #[test]
     fn v4_connection_request_response() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1720,6 +1836,126 @@ mod tests {
         assert!(conn.poll_dispatch(&mut host, &mut |_| {}).is_err());
         runner.join().unwrap();
         restore_test_env();
+    }
+
+    /// What the host answers to each of `asked`, which the plugin sends while
+    /// the host waits for nothing: during a question, or during a dispatch.
+    fn answers_while_detached(question: bool, asked: Vec<PluginRequest>) -> Vec<PluginResponse> {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected the call");
+            };
+            let mut answers = Vec::new();
+            for (n, payload) in asked.into_iter().enumerate() {
+                let request = PluginToHostV4::Request {
+                    id: 100 + n as u64,
+                    tab_id: Some(4),
+                    payload,
+                };
+                send(&mut runner_stream, &request).unwrap();
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response { payload, .. } => answers.push(payload),
+                    other => panic!("unexpected: {other:?}"),
+                }
+            }
+            let done = PluginToHostV4::Response {
+                id,
+                payload: HostResponse::ToolResult(Ok("[]".into())),
+            };
+            send(&mut runner_stream, &done).unwrap();
+            answers
+        });
+        let (waker, wakes) = waker();
+        if question {
+            let ask = HostRequest::SheetSetups {
+                tab_index: 0,
+                request: "{}".into(),
+            };
+            conn.begin_question(ask, waker).unwrap();
+        } else {
+            conn.begin_dispatch("LONG", waker).unwrap();
+        }
+        assert!(conn.dispatch_running());
+        let mut host = DummyHost::with_tab_id(4);
+        let answer = poll_until(&conn, &mut host, &wakes).unwrap();
+        assert!(matches!(answer, HostResponse::ToolResult(Ok(text)) if text == "[]"));
+        assert!(!conn.dispatch_running(), "the answer ends it");
+        let answers = runner.join().unwrap();
+        restore_test_env();
+        answers
+    }
+
+    #[test]
+    fn a_question_reads_the_drawing_and_does_not_wait() {
+        let answers = answers_while_detached(
+            true,
+            vec![
+                PluginRequest::GetSystemVariable {
+                    name: "LTSCALE".into(),
+                },
+                PluginRequest::PushInfo("note".into()),
+                PluginRequest::GetTabId,
+            ],
+        );
+        assert!(
+            !answers
+                .iter()
+                .any(|answer| matches!(answer, PluginResponse::Error(_))),
+            "{answers:?}"
+        );
+    }
+
+    /// Requests that change the drawing or the program.
+    fn changes() -> Vec<PluginRequest> {
+        vec![
+            PluginRequest::BeginUndoGroup { label: "x".into() },
+            PluginRequest::EndUndoGroup,
+            PluginRequest::PushUndo { label: "x".into() },
+            PluginRequest::SetDirty,
+            PluginRequest::BumpGeometry,
+        ]
+    }
+
+    #[test]
+    fn a_question_changes_nothing() {
+        let mut asked = changes();
+        // The test host panics when these reach it.
+        asked.extend([
+            PluginRequest::AddEntity(document::EntityType::Point(document::entities::Point::new())),
+            PluginRequest::RemoveEntity {
+                handle: Handle::new(0x2A),
+            },
+            PluginRequest::TableOperation {
+                operation: crate::host::TableOperation::LayoutCreate { name: "A".into() },
+            },
+            PluginRequest::RunCommand {
+                request: crate::host::CommandRequest::Run { line: "U".into() },
+            },
+        ]);
+        for (n, answer) in answers_while_detached(true, asked).iter().enumerate() {
+            assert!(
+                matches!(answer, PluginResponse::Error(text) if text.contains("only reads")),
+                "request {n}: {answer:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_dispatch_still_carries_out_everything() {
+        for (n, answer) in answers_while_detached(false, changes()).iter().enumerate() {
+            assert!(
+                matches!(answer, PluginResponse::Ok),
+                "request {n}: {answer:?}"
+            );
+        }
     }
 
     #[test]

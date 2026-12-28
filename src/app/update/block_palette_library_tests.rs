@@ -107,3 +107,25 @@ fn the_palette_comes_back_on_its_tab_and_library_folder() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn browse_starts_in_the_library_the_path_box_shows() {
+    let root = library("browse");
+    let full = |p: PathBuf| Some(std::path::absolute(p).unwrap());
+    let mut app = OpenCADStudio::new_for_test();
+    assert_eq!(app.library_browse_start(), None, "no library yet");
+    send(&mut app, BlockPaletteMsg::LibrarySelect(root.display().to_string()));
+    send(&mut app, BlockPaletteMsg::Tab(Tab::Libraries));
+    // In a folder of the library, Browse still starts at the library.
+    let sub = Item::Folder(root.join("Pfeile"));
+    send(&mut app, BlockPaletteMsg::Press(sub.clone()));
+    send(&mut app, BlockPaletteMsg::Release(sub));
+    assert_eq!(app.block_dialogs.block_palette.library_dir, Some(root.join("Pfeile")));
+    assert_eq!(app.library_browse_start(), full(root.clone()));
+    // A library drawing: its folder.
+    app.block_dialogs.block_palette.libraries[0] = root.join("Pfeile/Pfeil.dwg").display().to_string();
+    assert_eq!(app.library_browse_start(), full(root.join("Pfeile")));
+    // A library that is gone: the folder on show.
+    app.block_dialogs.block_palette.libraries[0] = root.join("gone").display().to_string();
+    assert_eq!(app.library_browse_start(), full(root.join("Pfeile")));
+    let _ = std::fs::remove_dir_all(&root);
+}

@@ -143,9 +143,14 @@ impl OpenCADStudio {
             Message::Count(message) => self.on_count(message),
             Message::GeometryCleanup(message) => self.on_geometry_cleanup(message),
             Message::QuickProfile(message) => self.on_quick_profile(message),
+            Message::CloudAlign(message) => self.on_cloud_align(message),
+            Message::CloudAdjust(message) => self.on_cloud_adjust(message),
+            Message::CloudCompare(message) => self.on_cloud_compare(message),
+            Message::CloudWeed(message) => self.on_cloud_weed(message),
             Message::SurfaceExplorer(message) => self.on_surface_explorer(message),
             Message::NamedSelections(message) => self.on_named_selections(message),
             Message::Keynotes(message) => self.on_keynotes(message),
+            Message::ViewTemplates(message) => self.on_view_templates(message),
             Message::BricscadVisibility(message) => self.on_bricscad_visibility(message),
             Message::FilesPalette(message) => self.on_files_palette(message),
             Message::Laywalk(message) => self.on_layer_walk(message),
@@ -428,6 +433,13 @@ impl OpenCADStudio {
                     && !space_runs_binding
                     && s.contains(' ')
                 {
+                    // A space alone steps a hot grip to its next mode here
+                    // too, as it does while the field has no focus (#5060).
+                    if s == " " && self.command_line.input.is_empty() {
+                        if let Some(task) = self.grip_mode_space() {
+                            return Task::batch(vec![sweep, task]);
+                        }
+                    }
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }
@@ -596,6 +608,8 @@ impl OpenCADStudio {
             Message::SelectionCycle(msg) => self.update_selection_cycle(msg),
             Message::Selection(msg) => self.update_selection(msg),
             Message::DrawingUnits(msg) => self.update_drawing_units(msg),
+            Message::PartsList(msg) => self.on_parts_list(msg),
+            Message::PlanSheets(msg) => self.on_plan_sheets(msg),
             Message::ToleranceDialog(msg) => self.update_tolerance_dialog(msg),
             // ── Drafting Settings Dialog ──────────────────────────────────
             Message::Drafting(msg) => self.update_drafting(msg),

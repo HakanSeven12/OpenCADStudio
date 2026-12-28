@@ -57,7 +57,7 @@ fn exploding_a_dimension_lists_its_text_once() {
 
     let source = scene.session.document.get_entity(handle).unwrap().clone();
     let pieces = explode_entity(&source, &scene.session.document);
-    assert!(pieces.iter().any(|piece| matches!(piece, EntityType::Text(_))));
+    assert!(pieces.iter().any(|piece| matches!(piece, EntityType::MText(_))));
     assert!(pieces.iter().all(|piece| piece.common().handle.is_null()));
     apply_explode_replacements(&mut scene, vec![(handle, pieces)]);
 
@@ -65,7 +65,7 @@ fn exploding_a_dimension_lists_its_text_once() {
         .session
         .document
         .entities()
-        .find(|entity| matches!(entity, EntityType::Text(_)))
+        .find(|entity| matches!(entity, EntityType::MText(_)))
         .map(|entity| entity.common().handle)
         .expect("the text of the dimension");
     let listed = scene

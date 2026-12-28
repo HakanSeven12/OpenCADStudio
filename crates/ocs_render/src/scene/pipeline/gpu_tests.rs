@@ -539,19 +539,20 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
 
     let vertices = vec![
         bytemuck::Zeroable::zeroed();
-        (gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 6) / 6 + 1) * 4
+        (gpu_budget::max_elements_grouped::<text_gpu::TextVertex>(&device, 4) / 4 + 1) * 4
     ];
     let text = text_gpu::upload_vertices(&device, &queue, &vertices);
     assert_eq!(text.len(), 2);
     assert_eq!(
         text.iter()
-            .map(|chunk| chunk.vertex_count as usize)
+            .map(|chunk| chunk.quads as usize)
             .sum::<usize>(),
-        vertices.len() / 4 * 6
+        vertices.len() / 4
     );
     assert!(text
         .iter()
-        .all(|chunk| chunk.vertex_count % 6 == 0 && chunk.vertex_buffer.size() <= budget));
+        .all(|chunk| chunk.vertex_buffer.size() <= budget
+            && chunk.triangles.index_buffer.size() <= budget));
 
     let source = |triangles: usize| {
         let mut set = MeshLodSet::from_single(MeshModel {
@@ -1346,6 +1347,27 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
     pipeline.wire_handle_index = std::sync::Arc::new(index);
 
     let wires = vec![circle_wire];
+    // SELECTIONEFFECT toggles glow in the composite, not the tint in the mask.
+    for glow in [true, false] {
+        pipeline.upload_halo(&queue, 1.0, 0.0, 0.0, glow, None);
+        pipeline.upload_selected_wires(
+            &device,
+            &queue,
+            &wires,
+            &selected_handles,
+            &hover_handles,
+            &[],
+            &depth,
+            Some([0.0, 1.0, 1.0, 1.0]),
+            None,
+        );
+
+        assert_eq!(pipeline.gpu_selected_circles.len(), 1);
+        assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
+        assert!(pipeline.gpu_selected_wires.is_empty());
+    }
+
+    // Removing the tint clears the selection mask. Hover remains independent.
     pipeline.upload_selected_wires(
         &device,
         &queue,
@@ -1354,28 +1376,10 @@ fn selected_circle_arc_ellipse_highlight_overlay() {
         &hover_handles,
         &[],
         &depth,
-        Some([0.0, 1.0, 1.0, 1.0]),
-        None,
-    );
-
-    assert_eq!(pipeline.gpu_selected_circles.len(), 1);
-    assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
-    assert!(pipeline.gpu_selected_wires.is_empty());
-
-    // Verify classic highlight mode (SELECTIONEFFECT 0 / selected_tint: None)
-    pipeline.upload_selected_wires(
-        &device,
-        &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
         None,
         None,
     );
-    assert_eq!(pipeline.gpu_selected_circles.len(), 1);
-    assert_eq!(pipeline.gpu_selected_circles[0].instance_count, 1);
+    assert!(pipeline.gpu_selected_circles.is_empty());
 
     // Verify hover highlight
     let mut circle_hover = rustc_hash::FxHashSet::default();
@@ -1699,7 +1703,27 @@ fn selected_ellipse_overlay() {
     pipeline.wire_handle_index = std::sync::Arc::new(index);
 
     let wires = vec![ellipse_wire];
-    // Standard tint
+    // SELECTIONEFFECT toggles glow in the composite, not the tint in the mask.
+    for glow in [true, false] {
+        pipeline.upload_halo(&queue, 1.0, 0.0, 0.0, glow, None);
+        pipeline.upload_selected_wires(
+            &device,
+            &queue,
+            &wires,
+            &selected_handles,
+            &hover_handles,
+            &[],
+            &depth,
+            Some([0.0, 1.0, 1.0, 1.0]),
+            None,
+        );
+
+        assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
+        assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
+        assert!(pipeline.gpu_selected_wires.is_empty());
+    }
+
+    // Removing the tint clears the selection mask. Hover remains independent.
     pipeline.upload_selected_wires(
         &device,
         &queue,
@@ -1708,28 +1732,10 @@ fn selected_ellipse_overlay() {
         &hover_handles,
         &[],
         &depth,
-        Some([0.0, 1.0, 1.0, 1.0]),
-        None,
-    );
-
-    assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
-    assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
-    assert!(pipeline.gpu_selected_wires.is_empty());
-
-    // Classic highlight mode (SELECTIONEFFECT 0 / selected_tint: None)
-    pipeline.upload_selected_wires(
-        &device,
-        &queue,
-        &wires,
-        &selected_handles,
-        &hover_handles,
-        &[],
-        &depth,
         None,
         None,
     );
-    assert_eq!(pipeline.gpu_selected_ellipses.len(), 1);
-    assert_eq!(pipeline.gpu_selected_ellipses[0].instance_count, 1);
+    assert!(pipeline.gpu_selected_ellipses.is_empty());
 
     // Hover highlight
     let mut ellipse_hover = rustc_hash::FxHashSet::default();
@@ -2560,7 +2566,37 @@ fn stubbed_block_text_uploads_one_geometry_for_two_placements() {
         &device, &queue, &[first, second], &Default::default(),
     );
     assert_eq!(uploaded.len(), 1);
-    assert_eq!(uploaded[0].draws, [(0..6, 0..2)]);
+    assert_eq!(uploaded[0].draws, [(0..1, 0..2)]);
+    assert!(block_on(validation.pop()).is_none());
+}
+
+/// A large buffer is written page by page: whole pages and a last one that is
+/// not full arrive as they were given.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_buffer_written_page_by_page_arrives_whole() {
+    let (device, queue) = test_device();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let expected: Vec<u8> = (0..5 * 4096 + 60).map(|at| (at / 7 + at / 4096) as u8).collect();
+    let buffer = gpu_upload::upload_bytes(
+        &device, &queue, "pages", &expected, 4,
+        wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC,
+    );
+
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("pages readback"),
+        size: buffer.size(),
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(&buffer, 0, &readback, 0, buffer.size());
+    queue.submit([encoder.finish()]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    readback.slice(..).map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    rx.recv().unwrap().unwrap();
+    assert!(readback.slice(..).get_mapped_range().to_vec() == expected);
     assert!(block_on(validation.pop()).is_none());
 }
 
@@ -2700,4 +2736,123 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         block_on(validation.pop()).is_none(),
         "GPU validation failed"
     );
+}
+
+/// While the view zooms, the outlines drawn last stay until a thread has found those of the new
+/// zoom; at rest they are what a view opened there gets.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_zoom_keeps_the_outlines_until_the_new_ones_are_found() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let new = || Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+
+    let body = ocs_solid::model::make_sphere([0.0; 3], 10.0).unwrap();
+    let mesh = crate::scene::model::solid_model::tessellate(
+        &body,
+        crate::scene::model::solid_model::DisplayTolerance::new(0.05),
+    )
+    .unwrap();
+    let mut sphere = MeshLodSet::from_single(MeshModel {
+        name: "7".to_owned(),
+        verts: mesh.positions.iter().map(|p| p.map(|v| v as f32)).collect(),
+        verts_low: Vec::new(),
+        normals: mesh.normals.iter().map(|n| n.map(|v| v as f32)).collect(),
+        indices: mesh.triangles.iter().flat_map(|t| t.map(|i| i as u32)).collect(),
+        triangle_material_handles: Vec::new(),
+        triangle_colors: Vec::new(),
+        color: [1.0; 4],
+        selected: false,
+    });
+    sphere.curved_gens = vec![crate::scene::model::mesh_model::CurvedGen {
+        source: crate::scene::model::silhouette::SilhouetteSource::of_mesh(
+            &mesh.positions,
+            &mesh.normals,
+            &mesh.triangles,
+            &mesh.triangle_faces,
+        ),
+    }]
+    .into();
+    sphere.world_aabb = [-10.0, -10.0, 10.0, 10.0];
+    sphere.z_aabb = [-10.0, 10.0];
+    let sets = [std::sync::Arc::new(sphere)];
+
+    // A view of `height` units along `toward`.
+    let update = |pipeline: &mut Pipeline, height: f32, toward: glam::Vec3, later: bool| {
+        let half = height * 0.5;
+        let view = glam::camera::rh::proj::directx::orthographic(-half, half, -half, half, -1e4, 1e4)
+            * glam::Mat4::from_quat(glam::Quat::from_rotation_arc(toward, glam::Vec3::NEG_Z));
+        let min_size = silhouette_min_size(height / 1000.0, &view);
+        let region = SilhouetteRegion::new(&view, glam::DVec3::ZERO);
+        let key = (1, 1, toward.to_array().map(f32::to_bits), min_size.to_bits(), SilhouetteRegion::key(region), true);
+        pipeline.update_silhouettes(&device, &queue, &sets, key, toward, min_size, region, later);
+    };
+    let drawn = |pipeline: &Pipeline| -> Vec<u32> {
+        pipeline.silhouette_chunks.iter().map(|chunk| chunk.vertices.len() as u32).collect()
+    };
+    let opened = |height: f32, toward: glam::Vec3| {
+        let mut pipeline = new();
+        update(&mut pipeline, height, toward, false);
+        assert!(!drawn(&pipeline).is_empty(), "an outline at {height}");
+        drawn(&pipeline)
+    };
+    let (down, aside) = (glam::Vec3::NEG_Z, glam::Vec3::new(0.6, 0.0, -0.8));
+    let (far, near) = (opened(4000.0, down), opened(40.0, down));
+    assert_ne!(far, near, "the zoom shows in the outline");
+
+    let mut pipeline = new();
+    update(&mut pipeline, 4000.0, down, true);
+    assert_eq!(drawn(&pipeline), far, "the first outlines are waited for");
+    pipeline.silhouettes_slow = true;
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), far, "the zoom keeps them");
+    assert!(pipeline.silhouette_job.is_some() && silhouettes_pending());
+    let found = |pipeline: &Pipeline| {
+        while !pipeline.silhouettes_due() {
+            std::thread::yield_now();
+        }
+    };
+    found(&pipeline);
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), near, "found, they are drawn");
+    assert!(pipeline.silhouette_job.is_none() && !pipeline.silhouettes_due());
+
+    // Where they are found at once, a zoom shows them in its own frame.
+    let mut quick = new();
+    update(&mut quick, 4000.0, down, true);
+    quick.silhouettes_slow = false;
+    update(&mut quick, 40.0, down, true);
+    assert_eq!(drawn(&quick), near);
+
+    // A zoom that turns back keeps the outlines it had.
+    update(&mut pipeline, 4000.0, down, true);
+    found(&pipeline);
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), near);
+    assert!(pipeline.silhouette_job.is_none());
+
+    // A turn draws outlines of its own direction at once, those of its zoom once found.
+    update(&mut pipeline, 4000.0, down, true);
+    update(&mut pipeline, 4000.0, aside, true);
+    assert_eq!(pipeline.silhouette_key.2, aside.to_array().map(f32::to_bits));
+    while pipeline.silhouette_job.is_some() {
+        found(&pipeline);
+        update(&mut pipeline, 4000.0, aside, true);
+    }
+    assert_eq!(drawn(&pipeline), opened(4000.0, aside));
+
+    // A picture, drawn once, waits for its own.
+    update(&mut pipeline, 40.0, aside, false);
+    assert_eq!(drawn(&pipeline), opened(40.0, aside));
+
+    queue.submit([]);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
 }

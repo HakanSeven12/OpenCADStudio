@@ -969,6 +969,12 @@ impl OpenCADStudio {
                 records_before,
                 first_new_handle,
             );
+            if source_index != target_index {
+                ocs_session::view_templates::unlink_all(
+                    &mut scene.session.document,
+                    by_index.iter().copied(),
+                );
+            }
             by_index
                 .iter()
                 .filter(|handle| !handle.is_null())

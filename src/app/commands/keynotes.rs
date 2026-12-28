@@ -16,7 +16,7 @@ use crate::scene::ChangeKind;
 use crate::ui::window::keynotes::{Edit, KeynotesMsg as Msg, SelectedTags};
 
 /// The first word of `line` and what follows it; quotes keep spaces in it.
-fn first_word(line: &str) -> (&str, &str) {
+pub(super) fn first_word(line: &str) -> (&str, &str) {
     let line = line.trim();
     let (word, rest) = match line.strip_prefix('"').and_then(|rest| rest.split_once('"')) {
         Some(quoted) => quoted,

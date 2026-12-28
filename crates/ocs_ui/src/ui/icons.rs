@@ -491,6 +491,9 @@ struct SemanticColors {
     success_weak: [u8; 7],
     success: [u8; 7],
     warning: [u8; 7],
+    /// A burning lamp: yellow in every theme, also where the theme's own
+    /// warning colour is another one (#5908).
+    lamp: [u8; 7],
     warning_strong: [u8; 7],
     danger_weak: [u8; 7],
     danger: [u8; 7],
@@ -515,6 +518,7 @@ impl SemanticColors {
             success_weak: color_hex(palette.success.weak.color),
             success: accent(palette.success.base.color),
             warning: accent(palette.warning.base.color),
+            lamp: accent(iced::color!(0xffd54a)),
             warning_strong: color_hex(palette.warning.strong.color),
             danger_weak: color_hex(palette.danger.weak.color),
             danger: accent(palette.danger.base.color),
@@ -786,28 +790,12 @@ pub fn semantic_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<
 /// A tool icon in its semantic colours, `size` × `size`, drawn as its file
 /// is: the whole canvas fits the box and the lines keep their own width.
 pub fn tool<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
-    if let Some(own) = super::user_commands::element(bytes, size, 1.0) {
-        return own;
-    }
-    Element::new(SemanticIcon {
-        bytes: art_for(bytes, size),
-        size,
-        opacity: 1.0,
-        tint: None,
-    })
+    semantic(bytes, size)
 }
 
 /// [`tool`] faded like disabled menu text.
 pub fn tool_disabled<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
-    if let Some(own) = super::user_commands::element(bytes, size, 0.42) {
-        return own;
-    }
-    Element::new(SemanticIcon {
-        bytes: art_for(bytes, size),
-        size,
-        opacity: 0.42,
-        tint: None,
-    })
+    semantic_disabled(bytes, size)
 }
 
 /// A chrome icon in the theme's text colour, drawn like [`tool`].
@@ -1001,6 +989,8 @@ fn semantic_color<'a>(token: &[u8], colors: &'a SemanticColors) -> Option<&'a [u
         Some(&colors.success_weak)
     } else if is_one_of(token, &["#f0c040", "#ffd740", "#fdd835"]) {
         Some(&colors.warning)
+    } else if is_one_of(token, &["#ffd54a"]) {
+        Some(&colors.lamp)
     } else if is_one_of(token, &["#f9a825"]) {
         Some(&colors.warning_strong)
     } else if is_one_of(
@@ -1916,6 +1906,25 @@ mod tests {
         }
         // A small chrome glyph keeps its own, thinner weight.
         assert_eq!(grid::fitted_weight(16, 14, 2), 1);
+    }
+
+    /// #5908: the lamp of a layer that is on is yellow, whatever colours the
+    /// theme has, and never the colour of one that is off.
+    #[test]
+    fn the_lamp_of_a_layer_that_is_on_is_yellow_in_every_theme() {
+        let color = |bytes: &[u8]| {
+            let svg = String::from_utf8(bytes.to_vec()).unwrap();
+            let at = svg.find("fill=\"#").expect("a filled lamp") + 7;
+            u32::from_str_radix(&svg[at..at + 6], 16).unwrap()
+        };
+        // The small drawing and the one for large sizes and sharp screens.
+        for (theme, size) in Theme::ALL.iter().flat_map(|theme| [(theme, 16.0), (theme, 32.0)]) {
+            let lamp = |on| color(&recolor_semantic_svg(art_for(layer_visible(on), size), theme));
+            let (on, off) = (lamp(true), lamp(false));
+            let [_, red, green, blue] = on.to_be_bytes();
+            assert!(red > green && green > blue && red - blue > 60, "{theme} {size}: {on:06x}");
+            assert_ne!(on, off, "{theme} {size}");
+        }
     }
 
     /// The layer state cells draw only the state glyph; the layer stack with

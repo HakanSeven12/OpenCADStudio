@@ -123,7 +123,7 @@ fn snap_row<'a>(snap_type: SnapType, label: &'a str, active: bool) -> Element<'a
         .into()
 }
 
-fn header_btn(label: &str, msg: Message, enabled: bool) -> Element<'_, Message> {
+pub(crate) fn header_btn(label: &str, msg: Message, enabled: bool) -> Element<'_, Message> {
     let b = button(text(t!(label)).size(10));
     let b = if enabled { b.on_press(msg) } else { b };
     b.style(button::secondary).padding([3, 8]).into()

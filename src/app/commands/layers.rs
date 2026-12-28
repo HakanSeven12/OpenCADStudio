@@ -131,6 +131,55 @@ mod layiso_tests {
         assert!(!after.is_locked());
         assert_eq!(after.transparency, Transparency::from_percent(0.2));
     }
+
+    #[test]
+    fn off_mode_hides_a_dimension_picture_and_uniso_restores_it() {
+        use document::entities::{Dimension, DimensionLinear, Line};
+        use document::types::Vector3;
+        use document::EntityType;
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        for name in ["KEEP", "DIM"] {
+            scene.session.document.layers.add(Layer::new(name)).unwrap();
+        }
+        let mut kept = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+        kept.common.layer = "KEEP".into();
+        let kept = scene.add_entity(EntityType::Line(kept));
+
+        let mut picture_line = Line::from_points(Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0));
+        picture_line.common.layer = "DIM".into();
+        scene
+            .define_block_from_owned_entities(
+                vec![EntityType::Line(picture_line)],
+                "DIM_PICTURE",
+                glam::DVec3::ZERO,
+            )
+            .unwrap();
+        let mut dimension = DimensionLinear::new(Vector3::ZERO, Vector3::new(2.0, 0.0, 0.0));
+        dimension.base.block_name = "DIM_PICTURE".into();
+        dimension.base.common.layer = "DIM".into();
+        let dimension = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(dimension))));
+        let dimension_drawn = |app: &OpenCADStudio| {
+            app.tabs[i].scene.entity_wires().iter().any(|wire| {
+                crate::scene::Scene::handle_from_wire_name(&wire.name) == Some(dimension)
+                    && !wire.points.is_empty()
+            })
+        };
+        assert!(dimension_drawn(&app));
+
+        app.tabs[i].layiso_mode = LayisoMode::Off;
+        app.tabs[i].scene.select_entity(kept, false);
+        let _ = app.run_command_line("LAYISO");
+        assert!(app.tabs[i].scene.session.document.layers.get("DIM").unwrap().is_off());
+        assert!(!dimension_drawn(&app));
+
+        let _ = app.run_command_line("LAYUNISO");
+        assert!(!app.tabs[i].scene.session.document.layers.get("DIM").unwrap().is_off());
+        assert!(dimension_drawn(&app));
+    }
 }
 
 impl OpenCADStudio {
@@ -924,7 +973,7 @@ impl OpenCADStudio {
         self.apply_layiso(i, selected_layers);
     }
 
-    fn apply_layiso(&mut self, i: usize, selected_layers: rustc_hash::FxHashSet<String>) {
+    pub(in crate::app) fn apply_layiso(&mut self, i: usize, selected_layers: rustc_hash::FxHashSet<String>) {
         let mode = self.tabs[i].layiso_mode;
         let layiso_history_before = self.tabs[i].layiso_state.clone();
         // The current layer is isolated like any other: when none of the
@@ -996,8 +1045,7 @@ impl OpenCADStudio {
             .push_info(crate::tf!("LAYISO: isolated {} layer(s).", selected_layers.len()).as_ref());
     }
 
-    /// Give `layer` (by name) its own linetype, lineweight or transparency
-    /// in the viewport of the Layer Manager's column `vp`.
+    /// Set linetype, lineweight or transparency in viewport column `vp`.
     pub(in crate::app) fn set_layer_viewport_style(&mut self, layer: &str, vp: usize, style: LayerVpStyle) {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
         let i = self.active_tab;
@@ -1005,9 +1053,6 @@ impl OpenCADStudio {
             return;
         };
         let doc = &self.tabs[i].scene.session.document;
-        let Some(layer) = doc.layers.get(layer).map(|l| l.handle) else {
-            return;
-        };
         let (kind, value, label) = match style {
             LayerVpStyle::Linetype(name) => {
                 let Some(lt) = doc.line_types.iter().find(|l| l.name.eq_ignore_ascii_case(&name)) else {
@@ -1022,14 +1067,7 @@ impl OpenCADStudio {
                 (Kind::LayerViewportAlphaOverride, Value::Int32((0x0200_0000u32 | (255 - alpha) as u32) as i32), "VP Transparency")
             }
         };
-        self.push_undo_snapshot(i, label.to_string());
-        let scene = &mut self.tabs[i].scene;
-        scene.session.document.set_layer_viewport_override(layer, kind, viewport, value);
-        scene.bump_geometry();
-        self.tabs[i].dirty = true;
-        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-        let vp_info = self.tabs[i].scene.viewport_list();
-        self.tabs[i].layers.sync_with_viewports(&doc_layers, vp_info);
+        self.apply_layer_viewport_override(i, layer, viewport, (kind, value, label));
     }
 
     /// Give `layer` its own `color` in the layout viewport `viewport`.
@@ -1041,26 +1079,51 @@ impl OpenCADStudio {
         color: document::types::Color,
     ) {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
-        let Some(layer) = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .get(layer)
-            .map(|l| l.handle)
-        else {
-            return;
-        };
         let Some(packed) = crate::scene::view::render::pack_layer_override_color(&color) else {
             return;
         };
-        self.push_undo_snapshot(i, "VP Color".to_string());
-        let scene = &mut self.tabs[i].scene;
-        scene.session.document.set_layer_viewport_override(
+        self.apply_layer_viewport_override(
+            i,
             layer,
-            Kind::LayerViewportColorOverride,
             viewport,
-            Value::Int32(packed),
+            (
+                Kind::LayerViewportColorOverride,
+                Value::Int32(packed),
+                "VP Color",
+            ),
         );
+    }
+
+    /// A viewport edit has one history entry and one panel refresh, even
+    /// when the clicked row belongs to a selection of many layers.
+    fn apply_layer_viewport_override(
+        &mut self,
+        i: usize,
+        layer: &str,
+        viewport: document::Handle,
+        (kind, value, label): (
+            document::objects::KnownXRecordKind,
+            document::objects::XRecordValue,
+            &str,
+        ),
+    ) {
+        let Some(idx) = self.layer_panel_index(i, layer) else {
+            return;
+        };
+        let targets = self.layer_row_action_handles(i, idx);
+        if targets.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, label.to_string());
+        let scene = &mut self.tabs[i].scene;
+        for target in targets {
+            scene.session.document.set_layer_viewport_override(
+                target,
+                kind,
+                viewport,
+                value.clone(),
+            );
+        }
         scene.bump_geometry();
         self.tabs[i].dirty = true;
         let doc_layers = self.tabs[i].scene.session.document.layers.clone();
@@ -1068,6 +1131,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .layers
             .sync_with_viewports(&doc_layers, vp_info);
+        self.refresh_view_template_rows();
     }
 
     /// Restore the saved layer state `name`, returning how many layers it
@@ -1302,6 +1366,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .layers
             .sync_with_viewports(&doc_layers, vp_info);
+        self.refresh_view_template_rows();
         restored
     }
 }

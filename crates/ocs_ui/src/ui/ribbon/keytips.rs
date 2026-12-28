@@ -442,6 +442,9 @@ const CODES: &[(&str, &str, &str)] = &[
     ("draw", "Properties", "PE"),
     ("draw", "PROP_LINETYPE", "PY"),
     ("draw", "PROP_LW", "PW"),
+    ("draw", "PROP_TEXT_STYLE", "TS"),
+    ("draw", "PROP_DIM_STYLE", "DS"),
+    ("draw", "PROP_MLEADER_STYLE", "MS"),
     ("draw", "Groups", "GR"),
     ("draw", "GROUP", "GG"),
     ("draw", "UNGROUP", "GU"),
@@ -1075,7 +1078,10 @@ impl Ribbon {
                             super::widgets::PROP_COLOR_ID,
                             super::widgets::PROP_LINETYPE_ID,
                             super::widgets::PROP_LW_ID,
-                        ] {
+                        ]
+                        .into_iter()
+                        .chain(super::widgets::PROP_STYLE_COMBOS.map(|(id, ..)| id))
+                        {
                             tips.push(dropdown_tip(scope, id));
                         }
                     }

@@ -312,6 +312,7 @@ impl OpenCADStudio {
     }
 
     pub(super) fn sync_ribbon_styles(&mut self) {
+        self.sync_ribbon_property_styles();
         let i = self.active_tab;
         // The Start (welcome) tab has no real document — keep the Annotate
         // style dropdowns empty rather than showing a placeholder style.

@@ -459,3 +459,37 @@ fn a_whole_insert_line_answers_the_attributes_and_leaves_no_form() {
         assert!(app.attribute_dialogs.insert_attr_dialog.is_none(), "{line}");
     }
 }
+
+/// The text editor on a multi-line value of ATTEDIT's form was 2.5 units high
+/// whatever the attribute's height.
+#[test]
+fn a_multi_line_value_opens_in_the_editor_at_the_height_of_its_attribute() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    define(
+        &mut app,
+        i,
+        "ATTEDIT_HEIGHT",
+        vec![askable("NOTE", "Note", ""), askable("REMARK", "Remark", "")],
+    );
+    let mut insert = document::entities::Insert::new("ATTEDIT_HEIGHT", Vector3::ZERO);
+    for (tag, height) in [("NOTE", 0.35), ("REMARK", 40.0)] {
+        let mut attribute =
+            document::entities::AttributeEntity::new(tag.to_string(), "text".to_string());
+        attribute.height = height;
+        attribute.is_multiline = true;
+        insert.attributes.push(attribute);
+    }
+    let handle = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+
+    for (row, height) in [(0, 0.35), (1, 40.0)] {
+        app.open_attribute_value_form(handle);
+        let _ = app.update(Message::InsertAttrDialog(InsertAttrMsg::EditValue(row)));
+        let editor = app.mtext_editor.as_ref().expect("the text editor opens");
+        let shown: f64 = editor.height.parse().unwrap();
+        assert!((shown - height).abs() < 1e-3, "row {row}: {shown}, not {height}");
+        app.mtext_cancel();
+        app.tabs[i].suspended_cmd = None;
+    }
+}

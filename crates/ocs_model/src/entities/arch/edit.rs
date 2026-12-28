@@ -127,6 +127,10 @@ fn place(class: &str, body: &mut AecRecord, map: &Map) -> Option<()> {
                     }
                 });
             }
+            // The text of a tag goes on reading.
+            TAG if body.items("views").any(|view| view.items("attributes").next().is_some()) => {
+                (placed.x, placed.y, placed.z) = (frame.x, frame.y, frame.z);
+            }
             // The others stand in a frame of either hand.
             _ => {}
         }
@@ -300,12 +304,63 @@ fn openings_in(document: &Document, walls: &FxHashSet<Handle>) -> Vec<Handle> {
         .collect()
 }
 
-/// The openings held by a wall of `handles` that are not in it themselves.
-pub fn openings_held_by(document: &Document, handles: &[Handle]) -> Vec<Handle> {
-    let walls = walls_of(document, handles);
-    let mut held = openings_in(document, &walls);
+/// What goes with `handles` and is not in it itself: the openings held by a
+/// wall, and the tags of all of these.
+pub fn held_by(document: &Document, handles: &[Handle]) -> Vec<Handle> {
+    let mut held = openings_in(document, &walls_of(document, handles));
+    let objects = handles.iter().chain(&held).copied().collect();
+    held.extend(tags_of(document, &objects).into_iter().map(|tag| tag.handle));
     held.retain(|handle| !handles.contains(handle));
     held
+}
+
+/// The tags that go with `handles` and are not in it themselves.
+pub fn tags_held_by(document: &Document, handles: &[Handle]) -> Vec<Handle> {
+    let is_tag = |handle: &Handle| arch_entity(document, *handle).is_some_and(|data| data.dxf_name == TAG);
+    held_by(document, handles).into_iter().filter(is_tag).collect()
+}
+
+const TAG: &str = "AEC_MVBLOCK_REF";
+
+struct HeldTag {
+    handle: Handle,
+    anchor: Handle,
+    object: Handle,
+}
+
+/// The tags of `objects`.
+fn tags_of(document: &Document, objects: &FxHashSet<Handle>) -> Vec<HeldTag> {
+    if objects.is_empty() || document.classes.get_by_name(TAG).is_none() {
+        return Vec::new();
+    }
+    let read = |handle: Handle| {
+        let data = arch_entity(document, handle).filter(|data| data.dxf_name == TAG)?;
+        let anchor = arch_object(document, data.native_record().ok()?.body()?.reference("anchor")?)?;
+        if !matches!(anchor.dxf_name.as_str(), "AEC_ANCHOR_EXTENDED_TAG_TO_ENT" | "AEC_ANCHOR_TAG_TO_ENT") {
+            return None;
+        }
+        let object = anchor.native_record().ok()?.body()?.reference("target")?;
+        objects.contains(&object).then_some(HeldTag { handle, anchor: anchor.handle, object })
+    };
+    document.entities().filter_map(|entity| read(entity.common().handle)).collect()
+}
+
+/// The anchors of the tags of `changed`, which repeat the frame the object
+/// stands in.
+fn tag_anchors(document: &Document, changed: &FxHashMap<Handle, AecRecord>) -> Records {
+    let follow = |tag: HeldTag| {
+        let frame = Frame::read(changed.get(&tag.object)?.body()?)?;
+        let before = object_record(document, tag.anchor)?;
+        let mut record = before.clone();
+        let mut frame = [frame.origin, frame.x, frame.y, frame.z].into_iter();
+        each_value(record.body_mut()?, &mut |_, value| {
+            if let AecValue::Point(held) = value {
+                *held = frame.next().map_or(*held, stored);
+            }
+        });
+        (record != before).then_some((tag.anchor, record))
+    };
+    tags_of(document, &changed.keys().copied().collect()).into_iter().filter_map(follow).collect()
 }
 
 fn walls_of(document: &Document, handles: &[Handle]) -> FxHashSet<Handle> {
@@ -396,7 +451,7 @@ fn moved(document: &Document, handles: &[Handle], map: &Map) -> Records {
         follow();
     }
     let anchors: Records = openings.iter().filter_map(|h| anchored(document, *h, &changed, Some(map))).collect();
-    anchors.into_iter().chain(changed).collect()
+    anchors.into_iter().chain(tag_anchors(document, &changed)).chain(changed).collect()
 }
 
 /// What an edit changed, as it was before.

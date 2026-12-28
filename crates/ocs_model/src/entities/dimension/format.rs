@@ -333,7 +333,7 @@ pub fn dimension_tolerance_entity(
                 t.common.clone(),
             ),
             EntityType::MText(m) => (
-                m.value.chars().count(),
+                m.value.trim_start_matches(LABEL_ALIGNMENT).chars().count(),
                 m.insertion_point,
                 m.rotation,
                 m.style.clone(),

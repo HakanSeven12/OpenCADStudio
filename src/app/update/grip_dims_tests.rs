@@ -162,6 +162,52 @@ fn a_typed_length_moves_the_vertex_along_its_segment() {
     assert_eq!(tab.history.undo_stack.len(), 1, "one undo step");
 }
 
+/// A length change without a sign goes the way the cursor changes the length,
+/// one with a sign as typed (#6128).
+#[test]
+fn a_length_change_follows_the_cursor() {
+    for (cursor, text, x) in [
+        (70.0, "10", 90.0),
+        (130.0, "10", 110.0),
+        (70.0, "+10", 110.0),
+        (130.0, "-10", 90.0),
+        (100.0, "10", 110.0),
+    ] {
+        let (mut app, handle) = hot_vertex(1, &[], false);
+        let i = app.active_tab;
+        app.tabs[i].last_cursor_world = DVec3::new(cursor, 0.0, 0.0);
+        type_chars(&mut app, text);
+        enter(&mut app);
+        assert_at(vertex(&app, handle, 1), x, 0.0);
+    }
+}
+
+/// A length typed with the cursor off the segment keeps the angle the cursor
+/// gives it (#6128).
+#[test]
+fn a_typed_length_keeps_the_angle_of_the_cursor() {
+    for (tabs, text, length) in [(0, "10", 90.0), (1, "80", 80.0)] {
+        let (mut app, handle) = hot_vertex(1, &[], false);
+        let i = app.active_tab;
+        app.tabs[i].last_cursor_world = DVec3::new(30.0, 40.0, 0.0);
+        tab(&mut app, tabs);
+        type_chars(&mut app, text);
+        enter(&mut app);
+        assert_at(vertex(&app, handle, 1), 0.6 * length, 0.8 * length);
+    }
+}
+
+/// Tab all the way round is back at the length change: a typed value makes the
+/// segment longer and leaves its direction.
+#[test]
+fn a_full_round_of_tab_is_back_at_the_length_change() {
+    let (mut app, handle) = hot_vertex(0, &[], false);
+    tab(&mut app, 4);
+    type_chars(&mut app, "3");
+    enter(&mut app);
+    assert_at(vertex(&app, handle, 0), -3.0, 0.0);
+}
+
 /// Typing in the second segment frees what was typed for the first one.
 #[test]
 fn a_value_typed_for_one_segment_frees_the_other() {

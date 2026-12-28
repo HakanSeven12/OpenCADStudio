@@ -467,21 +467,19 @@ impl crate::command::DynamicInput for RotateCommand {
             Step::Angle { .. } | Step::RefFirst { .. } | Step::RefNew { .. }
         )
     }
-    /// Reference's new angle is absolute: a typed 90 means 90°, whichever
-    /// side of the center the cursor sits on (#3331).
+    /// A typed 90 turns by 90°, or to 90° in Reference mode, whichever side of
+    /// the center the cursor sits on (#3331).
     fn dyn_auto_sign_angle(&self) -> bool {
-        !matches!(self.step, Step::RefNew { .. })
+        false
     }
+    /// The full angle, as typing it turns the objects: 330 with the cursor 30°
+    /// below the X axis.
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
         match self.step {
-            Step::Angle { center } => self
+            Step::Angle { center } | Step::RefNew { center, .. } => self
                 .plane
                 .angle(center, cursor)
-                .map(|angle| crate::command::dyn_display_angle_deg(angle as f32) as f64),
-            Step::RefNew { center, .. } => self
-                .plane
-                .angle(center, cursor)
-                .map(|angle| angle.rem_euclid(std::f64::consts::TAU).to_degrees()),
+                .map(|angle| angle.rem_euclid(TAU).to_degrees()),
             _ => None,
         }
     }

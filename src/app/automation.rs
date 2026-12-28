@@ -7684,6 +7684,8 @@ DEAD
                 .input
                 .left_press_time = Some(held_since);
             for &(x, y) in &path {
+                // A slow machine holds moves back while one is answered.
+                app.pointer_pulses.move_pass_due = None;
                 let _ = app.update(Message::Viewport(ViewportMsg::Move(iced::Point::new(x, y))));
             }
             {

@@ -114,12 +114,14 @@ pub struct Link {
     pub anchor: Option<([f64; 3], Vec<[f64; 3]>)>,
 }
 
-/// An infill: its group and the closed boundary of the area it fills
-/// (corners in order, the first not repeated).
+/// An infill: its group, the closed boundary of the area it fills
+/// (corners in order, the first not repeated) and its style's name (empty
+/// in infills kept before it was).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Infill {
     pub group: Handle,
     pub boundary: Vec<Vector3>,
+    pub style: String,
 }
 
 /// The values of an entity's [`GRADING_APP`] record.
@@ -281,18 +283,52 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
     .collect()
 }
 
+/// The cut and fill style names of a drawing's grading or infill record,
+/// from its site's references (an infill's fill style empty); `None` for
+/// another entity.
+pub fn record_styles(document: &Document, grading: Handle) -> Option<[String; 2]> {
+    let name = |h: u64| match document.objects.get(&Handle::new(h)) {
+        Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.first().cloned().unwrap_or_default(),
+        _ => String::new(),
+    };
+    document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find_map(|(h, _)| {
+        c3d::create::site_grading_styles(document, *h).into_iter().find(|w| w[0] == grading.value()).map(|w| [name(w[1]), name(w[2])])
+    })
+}
+
+/// The drawing's grading or infill record whose faces hold `p` (a face's
+/// own grading, which has no style, left out).
+pub fn record_at(document: &Document, p: [f64; 2]) -> Option<Handle> {
+    let holds = |h: Handle| c3d::create::grading_face_rings(document, h).is_some_and(|rings| rings.iter().filter(|r| in_polygon(&ring_points(r, 0.5, None), p)).count() % 2 == 1);
+    let sites = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE"));
+    sites.flat_map(|(h, _)| c3d::create::site_grading_styles(document, *h)).map(|w| Handle::new(w[0])).find(|h| !h.is_null() && holds(*h))
+}
+
 /// The infill a reference keeps (`None` when `entity` is not one).
 pub fn infill_of(entity: &EntityType) -> Option<Infill> {
-    let mut r = record(entity, INFILL)?;
+    infill_in(record(entity, INFILL)?)
+}
+
+/// The group, the boundary's points and, after them, the style.
+fn infill_in(mut r: Reader<'_>) -> Option<Infill> {
     let group = r.handle()?;
-    let boundary: Vec<Vector3> = r
-        .0
-        .filter_map(|v| match v {
-            XDataValue::Point3D(p) => Some(*p),
-            _ => None,
-        })
-        .collect();
-    (boundary.len() >= 3).then_some(Infill { group, boundary })
+    let (mut boundary, mut style) = (Vec::new(), None);
+    for v in r.0 {
+        match v {
+            XDataValue::Point3D(p) => boundary.push(*p),
+            XDataValue::String(s) => style = style.or_else(|| Some(s.clone())),
+            _ => {}
+        }
+    }
+    (boundary.len() >= 3).then_some(Infill { group, boundary, style: style.unwrap_or_default() })
+}
+
+/// The values an infill keeps (see [`infill_in`]).
+fn infill_values(infill: &Infill) -> Vec<XDataValue> {
+    let mut values = vec![XDataValue::String(INFILL.into()), XDataValue::Handle(infill.group)];
+    values.extend(infill.boundary.iter().copied().map(XDataValue::Point3D));
+    values.push(XDataValue::String(infill.style.clone()));
+    values
 }
 
 /// The footprint's straight pieces, read from the drawing.
@@ -1460,7 +1496,8 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
 fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
     // The faces of the group's records bound an infill too (measured: an
     // infill picked inside a pad the drawing keeps as a record, i1).
-    let mut out: Vec<Vec<Vector3>> = record_rings(document, group).into_iter().map(|r| r.into_iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect()).collect();
+    let spacing = infill_spacing(document, group);
+    let mut out: Vec<Vec<Vector3>> = group_record_rings(document, group).iter().map(|r| infill_points(r, spacing)).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -1690,8 +1727,12 @@ fn region_round(lines: &[Vec<Vector3>], pick: [f64; 2]) -> Option<Vec<Vector3>> 
 /// group's footprints and target lines bound. `Ok(None)`: no closed area
 /// there (measured: the command then ends without a message).
 pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str, style: &str) -> Result<Option<Handle>, String> {
-    // Graded or filled already: nothing to fill.
-    if faces_of(document, group).iter().any(|t| in_triangle(pick, t)) {
+    // Graded or filled already: nothing to fill. A record's faces (an
+    // infill record's among them) by their rings, so the hole a closed
+    // footprint's grading leaves (an area it surrounds) stays free.
+    let spacing = infill_spacing(document, group);
+    let in_record = group_record_rings(document, group).iter().filter(|r| in_polygon(&infill_points(r, spacing), pick)).count() % 2 == 1;
+    if in_record || member_faces(document, group).iter().any(|t| in_triangle(pick, t)) {
         return Ok(None);
     }
     // The site's lines bound it too (measured: a feature line across a
@@ -1700,8 +1741,19 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let mut lines = group_lines(document, group);
     lines.extend(site.iter().cloned());
     let Some(boundary) = region_round(&lines, pick) else {
+        // An area an arc bounds that its chords do not close is not filled
+        // on the arc's chord alone; said rather than ending without a word.
+        if in_arc_face(document, group, pick) {
+            return Err("The area has an arc edge: an infill cannot fill it yet.".into());
+        }
         return Ok(None);
     };
+    place_infill(document, &Infill { group, boundary, style: style.to_string() }, layer).map(Some)
+}
+
+/// The reference that draws `infill` on `layer`: its outline and marker.
+fn place_infill(document: &mut Document, infill: &Infill, layer: &str) -> Result<Handle, String> {
+    let boundary = &infill.boundary;
     let (name, record) = new_block(document)?;
     let mut polyline = Polyline3D::from_points(boundary.clone());
     polyline.close();
@@ -1710,42 +1762,121 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
     // ponytail: the marker at the outline's mean elevation, not the face's there.
     let z = boundary.iter().map(|p| p.z).sum::<f64>() / boundary.len() as f64;
-    let [x, y] = infill_mark(&boundary, &spurs_in(&boundary, &site));
-    draw_marker(document, record, layer, Vector3::new(x, y, z), style)?;
-    let mut values = vec![XDataValue::String(INFILL.into()), XDataValue::Handle(group)];
-    values.extend(boundary.into_iter().map(XDataValue::Point3D));
-    let handle = place(document, name, record, layer, values)?;
-    rebuild(document, group)?;
-    Ok(Some(handle))
+    let [x, y] = infill_mark(boundary, &spurs_in(boundary, &site_lines(document, infill.group)));
+    draw_marker(document, record, layer, Vector3::new(x, y, z), &infill.style)?;
+    let handle = place(document, name, record, layer, infill_values(infill))?;
+    rebuild(document, infill.group)?;
+    Ok(handle)
 }
 
-/// The face rings of the gradings `group`'s record keeps as records (each
-/// point with the bulge of the segment that leaves it).
-fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
+/// The face rings of the gradings and infills `group`'s record keeps as
+/// records (each point with the bulge of the segment that leaves it), a
+/// circle's two nodes (and the first again) among them.
+fn group_record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
     g.references
         .iter()
         .map(|h| Handle::new(*h))
         .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
-        .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
-        .filter(|r| r.len() > 3)
+        .flat_map(|h| {
+            // A grading graded inside gives its daylight ring twice (its
+            // inside face runs round it the other way): once here.
+            let mut rings: Vec<Vec<([f64; 3], f64)>> = Vec::new();
+            for ring in c3d::create::grading_face_rings(document, h).unwrap_or_default() {
+                let nodes = |r: &[([f64; 3], f64)]| {
+                    let mut n: Vec<(i64, i64)> = r[1..].iter().map(|(p, _)| ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64)).collect();
+                    n.sort_unstable();
+                    n
+                };
+                if !ring.is_empty() && !rings.iter().any(|r| nodes(r) == nodes(&ring)) {
+                    rings.push(ring);
+                }
+            }
+            rings
+        })
         .collect()
 }
 
-/// The straight segments of the site that holds `group`'s record gradings
-/// (none when it holds none).
-/// ponytail: arcs are taken as their chords.
+/// Whether `pick` lies in a graph face of `group`'s site that an arc
+/// bounds (the face's sides, arcs cut in an infill's chords, crossed an odd
+/// number of times by a ray from it).
+fn in_arc_face(document: &Document, group: Handle, pick: [f64; 2]) -> bool {
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return false };
+    let Some(t) = o.topology() else { return false };
+    let spacing = infill_spacing(document, group);
+    // Every side: its points (an arc's in chords), its faces, whether an arc.
+    let mut sides: Vec<(Vec<Vector3>, (i32, i32), bool)> = Vec::new();
+    for (k, edge) in t.edges.iter().enumerate() {
+        let closed = t.edge_flags.get(k).is_some_and(|f| f & 1 != 0) && edge.len() > 2;
+        let wrap = closed.then(|| (edge[edge.len() - 1], edge[0]));
+        let pairs = edge.windows(2).map(|w| (w[0], w[1])).chain(wrap);
+        for (a, b) in pairs {
+            let ring = [([a.point.x, a.point.y, a.z], a.bulge), ([b.point.x, b.point.y, b.z], 0.0)];
+            sides.push((infill_points(&ring, spacing), a.faces, a.bulge != 0.0));
+        }
+    }
+    let mut arc_faces: Vec<i32> = sides.iter().filter(|s| s.2).flat_map(|s| [s.1 .0, s.1 .1]).filter(|f| *f > 1).collect();
+    arc_faces.sort_unstable();
+    arc_faces.dedup();
+    arc_faces.into_iter().any(|f| {
+        let crossings: usize = sides
+            .iter()
+            .filter(|s| s.1 .0 == f || s.1 .1 == f)
+            .flat_map(|s| s.0.windows(2))
+            .filter(|w| (w[0].y > pick[1]) != (w[1].y > pick[1]) && pick[0] < w[0].x + (pick[1] - w[0].y) / (w[1].y - w[0].y) * (w[1].x - w[0].x))
+            .count();
+        crossings % 2 == 1
+    })
+}
+
+/// The site container of `group`'s gradings.
+fn group_site(document: &Document, group: Handle) -> Option<Handle> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
+    document
+        .objects
+        .iter()
+        .filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE"))
+        .find(|(h, _)| c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value())))
+        .map(|(h, _)| *h)
+}
+
+/// The segments of the site that holds `group`'s record gradings, its
+/// arcs in an infill's chords (none when it holds none).
 fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
-    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
-    let site = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find(|(h, _)| {
-        c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value()))
-    });
-    let Some((_, document::objects::ObjectType::Civil(o))) = site else { return Vec::new() };
+    let Some(document::objects::ObjectType::Civil(o)) = group_site(document, group).and_then(|h| document.objects.get(&h)) else { return Vec::new() };
     let Some(topology) = o.topology() else { return Vec::new() };
-    let point = |v: &c3d::TopologyVertex| Vector3::new(v.point.x, v.point.y, v.z);
-    topology.edges.iter().flat_map(|e| e.windows(2).map(|w| vec![point(&w[0]), point(&w[1])]).collect::<Vec<_>>()).collect()
+    let spacing = infill_spacing(document, group);
+    let piece = |w: &[c3d::TopologyVertex]| infill_points(&[([w[0].point.x, w[0].point.y, w[0].z], w[0].bulge), ([w[1].point.x, w[1].point.y, w[1].z], 0.0)], spacing);
+    topology.edges.iter().flat_map(|e| e.windows(2).map(piece).collect::<Vec<_>>()).collect()
+}
+
+/// The spacing an infill cuts arcs by: `group`'s tessellation spacing
+/// (measured: also the one a group without a surface keeps).
+// ponytail: a group keeping none takes 10, the application's default.
+fn infill_spacing(document: &Document, group: Handle) -> f64 {
+    group_settings(document, group).map(|s| s.spacing).filter(|s| *s > 0.0).unwrap_or(10.0)
+}
+
+/// A ring's points (each with the bulge of the segment leaving it), its
+/// arcs in the even chords an infill takes: as many as the arc's length
+/// over `spacing`, rounded up (measured: a quarter of radius 10 in 2 at a
+/// spacing of 10 or 15, in 4 at 4; a half of radius 15 in 5, 12 and 4).
+fn infill_points(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
+    let mut points = Vec::with_capacity(ring.len());
+    for (i, &(a, bulge)) in ring.iter().enumerate() {
+        points.push(Vector3::new(a[0], a[1], a[2]));
+        let Some(&(b, _)) = ring.get(i + 1) else { break };
+        let Some(arc) = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge) else { continue };
+        let n = (arc.radius * arc.sweep.abs() / spacing).ceil().max(1.0) as usize;
+        points.extend((1..n).map(|k| {
+            let t = k as f64 / n as f64;
+            let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
+            Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, a[2] + (b[2] - a[2]) * t)
+        }));
+    }
+    points
 }
 
 /// The gradings and infills of `group`.
@@ -1810,9 +1941,7 @@ pub fn move_to_group(document: &mut Document, member: Handle, group: Handle) -> 
         return set_link(document, member, Link { group, ..link });
     }
     let infill = infill_of(entity).ok_or("not a grading or an infill")?;
-    let mut values = vec![XDataValue::String(INFILL.into()), XDataValue::Handle(group)];
-    values.extend(infill.boundary.iter().copied().map(XDataValue::Point3D));
-    crate::entities::dispatch::set_entity_xdata(document, member, GRADING_APP, Some(values));
+    crate::entities::dispatch::set_entity_xdata(document, member, GRADING_APP, Some(infill_values(&Infill { group, ..infill.clone() })));
     rebuild(document, group)?;
     rebuild(document, infill.group).map(|_| ())
 }
@@ -2115,6 +2244,12 @@ fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> 
 /// the record writer refuses) stays a block reference, and so do the
 /// other gradings of its group.
 pub fn write_real_gradings(document: &mut Document) {
+    write_grading_records(document);
+    write_infill_records(document);
+}
+
+/// The gradings' part of [`write_real_gradings`].
+fn write_grading_records(document: &mut Document) {
     let mut gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
@@ -2131,6 +2266,48 @@ pub fn write_real_gradings(document: &mut Document) {
         crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
         Ok(())
     });
+}
+
+/// The infills' part of [`write_real_gradings`]: each infill of a group
+/// whose gradings are all records now becomes the drawing's infill record
+/// of the face it fills, keeping the infill (and its layer, after it) for
+/// [`adopt_real_gradings`]. One the record writer refuses stays a
+/// reference.
+fn write_infill_records(document: &mut Document) {
+    let mut infills: Vec<(Handle, Infill, String)> = document.entities().filter_map(|e| infill_of(e).map(|i| (e.common().handle, i, e.common().layer.clone()))).collect();
+    // In the order they were made: the group lists its infills so.
+    infills.sort_by_key(|i| i.0.value());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    for (insert, infill, layer) in infills {
+        if document.entities().any(|e| matches!(e, EntityType::Insert(_)) && link_of(e).is_some_and(|l| l.group == infill.group)) {
+            continue;
+        }
+        let style = document.objects.iter().find_map(|(h, o)| match o {
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| *s == infill.style) => Some(*h),
+            _ => None,
+        });
+        // A point inside the area: its first triangle's middle.
+        let (Some(style), Some(t)) = (style, triangulate(&infill.boundary).into_iter().next()) else { continue };
+        let pick = [(t[0].x + t[1].x + t[2].x) / 3.0, (t[0].y + t[1].y + t[2].y) / 3.0];
+        let record = c3d::create::GradeInfill {
+            group: infill.group,
+            style,
+            pick,
+            now,
+            utc_offset: (crate::entities::field::utc_offset_days_at(now.floor() as i64) * 86_400.0).round() as i32,
+            product: WRITER.into(),
+        };
+        let before = document.clone();
+        match c3d::create::add_grading_infill(document, &record) {
+            Ok(real) => {
+                remove_member(document, insert);
+                let mut values = infill_values(&infill);
+                values.push(XDataValue::String(layer));
+                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(values));
+            }
+            Err(_) => *document = before,
+        }
+    }
 }
 
 /// Runs `each` on every grading in turn, the gradings of one `unit`
@@ -2157,6 +2334,46 @@ fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], un
 /// [`made_link`]) is taken the same way, on its own: one that does not
 /// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
+    // The infill records first (their elements stand among the gradings'):
+    // each taken back and drawn as the infill it keeps, on its layer; the
+    // record stays its face's. One that does not take back stays a record.
+    let mut infills: Vec<(Handle, Infill, String)> = document
+        .entities()
+        .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .filter_map(|e| {
+            let infill = infill_in(kept(e, INFILL)?)?;
+            let layer = kept(e, INFILL)?.0.filter_map(|v| if let XDataValue::String(s) = v { Some(s.clone()) } else { None }).nth(1).unwrap_or_else(|| "0".into());
+            Some((e.common().handle, infill, layer))
+        })
+        .collect();
+    // In their group's order, taken back from the last, and drawn again
+    // from the first: saved again, they are written in the same order.
+    let member_at = |document: &Document, i: &(Handle, Infill, String)| match document.objects.get(&i.1.group) {
+        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group() {
+            Some(c3d::GradingGroupRecord::Group(g)) => g.references.iter().position(|h| *h == i.0.value()).unwrap_or(usize::MAX),
+            _ => usize::MAX,
+        },
+        _ => usize::MAX,
+    };
+    infills.sort_by_cached_key(|i| member_at(document, i));
+    let (start, mut back) = (document.clone(), Vec::new());
+    for (real, infill, layer) in infills.into_iter().rev() {
+        let before = document.clone();
+        match c3d::create::remove_grading_infill(document, real) {
+            Ok(()) => {
+                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, None);
+                back.push((infill, layer));
+            }
+            Err(_) => *document = before,
+        }
+    }
+    // One that cannot be drawn leaves them all records, as they were.
+    for (infill, layer) in back.into_iter().rev() {
+        if place_infill(document, &infill, &layer).is_err() {
+            *document = start;
+            break;
+        }
+    }
     let mut records: Vec<(Handle, Link, String)> = document
         .entities()
         .filter_map(|e| record_link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
@@ -2643,7 +2860,8 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
     // start on the footprint's face, s1, and the face's sides are cut from
     // there).
     let mut written = document.clone();
-    write_real_gradings(&mut written);
+    // The infills stay references: the surface takes their areas from them.
+    write_grading_records(&mut written);
     let definitions = match record_definitions(&written, group) {
         Some(d) => d,
         None => return Ok(None),
@@ -2951,9 +3169,9 @@ fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
     }
 }
 
-/// The graded faces of `group` (for volumes and its surface).
-pub fn faces_of(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
-    let mut out: Vec<[Vector3; 3]> = record_rings(document, group).iter().flat_map(|r| triangulate(&r.iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect::<Vec<_>>())).collect();
+/// The faces of `group`'s gradings and infills these tools keep.
+fn member_faces(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
+    let mut out = Vec::new();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -3031,6 +3249,41 @@ impl crate::scene::Scene {
 #[cfg(test)]
 mod ring_tests {
     use super::*;
+
+    /// An infill keeps its group, outline and style. One kept before it had a
+    /// style reads with none, and a record's layer after the style is not one.
+    #[test]
+    fn an_infill_keeps_its_style_with_its_outline() {
+        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
+        let infill = Infill { group: Handle::new(0x2A), boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
+        let read = |values: Vec<XDataValue>| {
+            let mut entity = EntityType::Insert(document::entities::Insert::new("A", Vector3::ZERO));
+            let mut data = document::xdata::ExtendedDataRecord::new(GRADING_APP);
+            values.into_iter().for_each(|v| data.add_value(v));
+            entity.common_mut().extended_data.add_record(data);
+            infill_of(&entity).unwrap()
+        };
+        let mut values = infill_values(&infill);
+        assert_eq!(read(values.clone()), infill);
+        values.push(XDataValue::String("C-GRAD".into()));
+        assert_eq!(read(values.clone()), infill);
+        values.truncate(5);
+        assert_eq!(read(values), Infill { style: String::new(), ..infill });
+    }
+
+    /// A drawing without the infill's grading style keeps the infill as it is.
+    #[test]
+    fn an_infill_without_its_style_in_the_drawing_stays_a_block() {
+        let mut document = Document::new();
+        let group = c3d::create::add_grading_group_named(&mut document, "Group").unwrap();
+        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
+        let infill = Infill { group, boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
+        let handle = place_infill(&mut document, &infill, "0").unwrap();
+        write_real_gradings(&mut document);
+        assert_eq!(document.get_entity(handle).and_then(infill_of), Some(infill));
+        adopt_real_gradings(&mut document);
+        assert!(document.get_entity(handle).is_some());
+    }
 
     /// A quarter turn to the left round the origin and one back to the
     /// right: on the circle, rising evenly, both ends kept once.

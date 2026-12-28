@@ -63,6 +63,19 @@ pub fn fit_plane(points: &[[f64; 3]]) -> Option<Plane> {
         }
     }
 
+    let mut diameter = 0.0f64;
+    for point in points {
+        let dx = point[0] - origin[0];
+        let dy = point[1] - origin[1];
+        diameter = diameter.max((dx * dx + dy * dy).sqrt());
+    }
+
+    plane_of(origin, covariance, 2.0 * diameter)
+}
+
+/// The plane through points with this middle and this spread around it; none
+/// when the points lie almost on one line.
+pub fn plane_of(origin: [f64; 3], covariance: [[f64; 3]; 3], diameter: f64) -> Option<Plane> {
     let (values, vectors) = eigen3(covariance);
     // The points lie on one line when the second smallest value is far
     // smaller than the largest one.
@@ -76,18 +89,11 @@ pub fn fit_plane(points: &[[f64; 3]]) -> Option<Plane> {
         }
     }
 
-    let mut diameter = 0.0f64;
-    for point in points {
-        let dx = point[0] - origin[0];
-        let dy = point[1] - origin[1];
-        diameter = diameter.max((dx * dx + dy * dy).sqrt());
-    }
-
     Some(Plane {
         origin,
         normal: vectors[smallest],
         rms: values[smallest].max(0.0).sqrt(),
-        diameter: 2.0 * diameter,
+        diameter,
     })
 }
 

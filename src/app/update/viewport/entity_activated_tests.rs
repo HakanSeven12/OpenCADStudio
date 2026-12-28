@@ -62,9 +62,10 @@ fn click(app: &mut OpenCADStudio, cursor: iced::Point) {
 }
 
 fn set_double_click_window(app: &mut OpenCADStudio, cursor: iced::Point) {
-    // The first click of the pair, 10 ms ago at the same spot.
+    // The first click of the pair, at the same spot. A time still to come
+    // counts as just now, however long a busy machine takes for the second.
     app.point_input.last_vp_click_time =
-        Some(std::time::Instant::now() - std::time::Duration::from_millis(10));
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(600));
     app.point_input.last_vp_click_pos = Some(cursor);
 }
 

@@ -1374,9 +1374,9 @@ impl OpenCADStudio {
 
     /// Tab-cycle the open quad's panels (keyboard Tab support): the next /
     /// previous panel tab becomes active, expanding the quad. The cycle runs
-    /// over the tabs the card draws (every non-empty panel after the
-    /// primary), so it never lands on a state with no tab highlighted; from
-    /// the collapsed quad Tab opens the first tab and Shift+Tab the last.
+    /// over the tabs the card draws: every panel with items, the primary one
+    /// too when it has a name (Recent, #6143). So it never lands on a state
+    /// with no tab highlighted; from the collapsed quad Tab opens the first tab and Shift+Tab the last.
     /// With no tab to show there is nothing to cycle (returns `false`), so
     /// the key falls through.
     pub(in crate::app) fn quad_cycle_tabs(&mut self, step: isize) -> bool {
@@ -1385,11 +1385,12 @@ impl OpenCADStudio {
             .quad_panels
             .iter()
             .enumerate()
-            .skip(1)
-            .filter(|(_, panel)| !panel.items.is_empty())
+            .filter(|(idx, panel)| {
+                !panel.items.is_empty() && (*idx > 0 || !panel.label.is_empty())
+            })
             .map(|(idx, _)| idx)
             .collect();
-        if tabs.is_empty() {
+        if tabs.iter().all(|&idx| idx == 0) {
             return false;
         }
         let i = self.active_tab;
@@ -2214,6 +2215,20 @@ mod quad_tests {
             right_click(&mut app); // No Selection quad may hold a single panel
             if app.quad_menu.quad_panels.len() == 1 {
                 assert!(!app.quad_cycle_tabs(1));
+            }
+            // Its Recent tab is one of the round (#6143): forth and back.
+            let tabs = app.quad_menu.quad_panels.iter().filter(|p| !p.items.is_empty()).count();
+            assert!(tabs > 1 && app.quad_menu.quad_panels[0].label == "Recent");
+            for step in [1, -1] {
+                let mut seen = Vec::new();
+                for _ in 0..tabs {
+                    assert!(app.quad_cycle_tabs(step));
+                    seen.push(quad_state(&app).unwrap().active_tab);
+                }
+                assert!(seen.contains(&0), "{seen:?}");
+                seen.sort_unstable();
+                seen.dedup();
+                assert_eq!(seen.len(), tabs, "every tab once");
             }
         });
     }

@@ -1,7 +1,8 @@
 //! The list shown when the application quits with drawings open. Every
 //! open drawing is one line with its state in colour (saved, pending save,
 //! discard, saving, failed); a tick saves it, no tick drops its changes.
-//! Save All / Discard All set every tick, Apply does it and quits. Built on
+//! Save All / Discard All set every tick, Apply does it and quits; Discard &
+//! Quit (N) drops every change whatever is ticked. Built on
 //! the look of the Customize User Interface export and import chooser.
 
 use iced::widget::{button, column, container, row, scrollable, text, Space};
@@ -286,6 +287,11 @@ pub fn view<'a>(
                 crate::t!("Cancel").into_owned(),
                 (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
             ),
+            // With nothing ticked the button beside it does the same.
+            (ticked > 0 && !busy).then(|| t::secondary_button(
+                crate::t!("Discard & Quit").into_owned(),
+                Some(msg(UnsavedDialogMsg::Discard))
+            )),
             t::primary_button(
                 primary_action_label(busy, ticked, open.len()),
                 crate::ui::style::form::on_enter_maybe(
@@ -391,6 +397,19 @@ mod tests {
                 let _ = std::fs::remove_file(&path);
                 shot.matches_image(&path).expect("write snapshot");
             }
+        }
+    }
+
+    #[test]
+    fn one_click_discards_every_drawing() {
+        for save in [true, false] {
+            let lines = [line(1, State::Unsaved { save }), line(2, State::Unsaved { save })];
+            let shown = view(&lines, false, crate::ui::modal::ModalSizing::INTRINSIC);
+            let mut ui = iced_test::simulator(shown);
+            ui.click("Discard & Quit").expect("the button shows");
+            let sent: Vec<_> = ui.into_messages().collect();
+            let discards = matches!(sent[..], [Message::UnsavedDialog(UnsavedDialogMsg::Discard)]);
+            assert_eq!(discards, save, "{sent:?}");
         }
     }
 

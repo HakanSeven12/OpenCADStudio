@@ -71,6 +71,7 @@ fn choice_options<'c>(controls: &'c [DialogControl], id: &str) -> Option<&'c Vec
         DialogControl::Row { controls: sub, .. }
         | DialogControl::Column { controls: sub, .. }
         | DialogControl::Sized { controls: sub, .. }
+        | DialogControl::Scroll { controls: sub, .. }
         | DialogControl::Fields { controls: sub, .. }
         | DialogControl::Tabs { pages: sub, .. }
         | DialogControl::Popup { controls: sub, .. } => choice_options(sub, id),

@@ -1,6 +1,7 @@
 //! PROPERTYSET: properties of the user's own on any object. The command
 //! defines a set and attaches it to objects; the Properties palette shows a
-//! section for each set of the selection and edits its values.
+//! section for each set of the selection and edits its values. Tags show the
+//! values in the drawing.
 
 use super::*;
 use crate::command::{PromptAnswers, PromptFlow, PromptStep, ScriptPromptCommand};
@@ -12,10 +13,11 @@ use document::Handle;
 const KEY: &str = "\u{1f}pset\u{1f}";
 const FIELD: &str = "property_set_value";
 
-const OPTIONS: [(&str, &str); 6] = [
+const OPTIONS: [(&str, &str); 7] = [
     ("Attach", "ATTACH"),
     ("DETach", "DETACH"),
     ("Set", "SET"),
+    ("Tag", "TAG"),
     ("DEFine", "DEFINE"),
     ("Remove", "REMOVE"),
     ("List", "LIST"),
@@ -52,7 +54,7 @@ fn flow(known: Vec<(String, Vec<String>)>, start: Option<&'static str>) -> Promp
             let option = match start {
                 Some(option) => option,
                 None => q.keyword(
-                    crate::t!("PROPERTYSET  Enter an option [Attach/DETach/Set/DEFine/Remove/List] <Attach>:")
+                    crate::t!("PROPERTYSET  Enter an option [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:")
                         .into_owned(),
                     Some("ATTACH"),
                     &OPTIONS,
@@ -68,7 +70,7 @@ fn flow(known: Vec<(String, Vec<String>)>, start: Option<&'static str>) -> Promp
                 return Err(PromptStep::Retry("No property set of that name."));
             }
             match option {
-                "SET" | "REMOVE" => {
+                "SET" | "TAG" | "REMOVE" => {
                     let property = q.text(crate::t!("PROPERTYSET  Enter property name:").into_owned(), None)?;
                     let has = |(_, names): &(String, Vec<String>)| {
                         names.iter().any(|known| known.eq_ignore_ascii_case(property.trim()))
@@ -145,7 +147,7 @@ fn start_property_set(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
         }
         Some("DEFINE") => app.define_property_set(i, &args[1..]),
         Some("REMOVE") => app.remove_set_property(i, &args[1..]),
-        Some("ATTACH" | "DETACH" | "SET") => {
+        Some("ATTACH" | "DETACH" | "SET" | "TAG") => {
             if app.tabs[i].scene.selected_entities().is_empty() {
                 let command = crate::modules::draw::select::SelectObjectsCommand::with_prompt(
                     "PROPERTYSET",
@@ -185,6 +187,58 @@ impl OpenCADStudio {
         scene.selected_handles_in_order().into_iter().filter(|handle| !scene.is_layer_locked(*handle)).collect()
     }
 
+    /// Brings the tags that show `properties` up to date.
+    fn refresh_property_tags(&mut self, i: usize, set: &str, properties: &[&str], objects: Option<&[Handle]>) {
+        let scene = &mut self.tabs[i].scene;
+        let changed = sets::refresh_tags(&mut scene.session.document, set, properties, objects);
+        let changes: Vec<_> = changed.into_iter().map(|tag| (tag, crate::scene::ChangeKind::Modified)).collect();
+        if !changes.is_empty() {
+            scene.bump_entities(&changes);
+        }
+    }
+
+    /// Places a tag that shows `property` at each of `targets` that holds a
+    /// value of it and has no such tag yet; returns how many.
+    fn add_property_tags(
+        &mut self,
+        i: usize,
+        set: &sets::PropertySetDefinition,
+        property: &sets::PropertyDefinition,
+        targets: &[Handle],
+    ) -> Result<usize, String> {
+        let document = &self.tabs[i].scene.session.document;
+        let objects = sets::untagged(document, &set.name, property, targets);
+        if objects.is_empty() {
+            return Ok(0);
+        }
+        let header = &document.header;
+        let (height, style) = (header.text_height, header.current_text_style_name.clone());
+        let mut look = document::EntityType::Point(document::entities::Point::new());
+        self.apply_current_appearance(i, &mut look);
+        look.common_mut().layer = self.tabs[i].active_layer.clone();
+        self.push_undo_snapshot(i, "PROPERTYSET");
+        let scene = &mut self.tabs[i].scene;
+        let block = sets::tag_block_name(&set.name, &property.name);
+        scene.define_block_raw(
+            &block,
+            document::types::Vector3::ZERO,
+            vec![sets::tag_attribute(&set.name, &property.name, &style)],
+        );
+        let added = sets::add_tags(
+            &mut scene.session.document,
+            &set.name,
+            &property.name,
+            &objects,
+            look.common(),
+            height,
+            ocs_session::block_authoring::new_guid,
+        )
+        .map_err(|error| format!("PROPERTYSET: {error}"))?;
+        let changes: Vec<_> = added.iter().map(|tag| (*tag, crate::scene::ChangeKind::Added)).collect();
+        scene.bump_entities(&changes);
+        Ok(added.len())
+    }
+
     fn property_sets_changed(&mut self, i: usize) {
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -221,6 +275,8 @@ impl OpenCADStudio {
             None => sets::add_property_set_definition(document, &name, "", sets::DRAWN, &properties).map(|_| ()),
         }
         .map_err(|error| format!("PROPERTYSET: {error}"))?;
+        let names: Vec<&str> = properties.iter().map(|property| property.name.as_str()).collect();
+        self.refresh_property_tags(i, &name, &names, None);
         self.property_sets_changed(i);
         self.command_line.push_output(crate::tf!("PROPERTYSET: property set '{name}' saved.").as_ref());
         Ok(())
@@ -230,19 +286,21 @@ impl OpenCADStudio {
         let set = self.property_set_named(i, args.first())?;
         let named = |property: &&sets::PropertyDefinition| args.get(1).is_some_and(|n| property.name.eq_ignore_ascii_case(n));
         let property = set.properties.iter().find(named);
-        let index = property.ok_or_else(|| crate::t!("The property set has no such property.").into_owned())?.index;
+        let property = property.ok_or_else(|| crate::t!("The property set has no such property.").into_owned())?;
+        let index = property.index;
         self.push_undo_snapshot(i, "PROPERTYSET");
         sets::remove_property(&mut self.tabs[i].scene.session.document, set.handle, index)
             .map_err(|error| format!("PROPERTYSET: {error}"))?;
+        self.refresh_property_tags(i, &set.name, &[&property.name], None);
         self.property_sets_changed(i);
         self.command_line.push_output(crate::tf!("PROPERTYSET: property set '{name}' saved.", name = set.name).as_ref());
         Ok(())
     }
 
-    /// ATTACH, DETACH and SET on the selection.
+    /// ATTACH, DETACH, SET and TAG on the selection.
     fn change_property_sets(&mut self, i: usize, args: &[String]) -> Result<(), String> {
         let set = self.property_set_named(i, args.get(1))?;
-        let targets = self.property_set_targets(i);
+        let mut targets = self.property_set_targets(i);
         let count = match args[0].as_str() {
             "ATTACH" => {
                 self.push_undo_snapshot(i, "PROPERTYSET");
@@ -252,12 +310,13 @@ impl OpenCADStudio {
             "DETACH" => {
                 self.push_undo_snapshot(i, "PROPERTYSET");
                 let document = &mut self.tabs[i].scene.session.document;
-                let held: Vec<Handle> = targets
+                let held: Vec<Handle>;
+                (targets, held) = targets
                     .iter()
                     .flat_map(|handle| sets::property_sets(document, *handle))
                     .filter(|held| held.definition == set.handle)
-                    .map(|held| held.handle)
-                    .collect();
+                    .map(|held| (held.object, held.handle))
+                    .unzip();
                 held.into_iter().filter(|held| sets::detach_property_set(document, *held).is_ok()).count()
             }
             _ => {
@@ -266,39 +325,50 @@ impl OpenCADStudio {
                 };
                 let property = set.properties.iter().find(named);
                 let property = property.ok_or_else(|| crate::t!("The property set has no such property.").into_owned())?;
-                let value = args.get(3).map_or("", String::as_str);
-                self.set_property_set_value(i, set.handle, property.index, property.kind, value)?
+                if args[0] == "TAG" {
+                    self.add_property_tags(i, &set, property, &targets)?
+                } else {
+                    let value = args.get(3).map_or("", String::as_str);
+                    self.set_property_set_value(i, &set, property, value)?
+                }
             }
         };
+        if matches!(args[0].as_str(), "ATTACH" | "DETACH") {
+            // An automatic property has no value in the set to show.
+            let own = set.properties.iter().filter(|property| !property.automatic);
+            let names: Vec<&str> = own.map(|property| property.name.as_str()).collect();
+            self.refresh_property_tags(i, &set.name, &names, Some(&targets));
+        }
         self.property_sets_changed(i);
         self.command_line.push_output(crate::tf!("PROPERTYSET: {count} object(s) changed.").as_ref());
         Ok(())
     }
 
-    /// Writes one value to the sets of `definition` on the selection, as one
-    /// undo step; returns how many changed.
+    /// Writes one value to the sets of `definition` on the selection, and to
+    /// the tags that show it, as one undo step; returns how many sets changed.
     fn set_property_set_value(
         &mut self,
         i: usize,
-        definition: Handle,
-        index: i32,
-        kind: PropertyKind,
+        definition: &sets::PropertySetDefinition,
+        property: &sets::PropertyDefinition,
         text: &str,
     ) -> Result<usize, String> {
-        let value = sets::typed(kind, text).ok_or_else(|| crate::t!("Invalid value.").into_owned())?;
+        let index = property.index;
+        let value = sets::typed(property.kind, text).ok_or_else(|| crate::t!("Invalid value.").into_owned())?;
         let targets = self.property_set_targets(i);
         let document = &self.tabs[i].scene.session.document;
-        let held: Vec<Handle> = targets
+        let (objects, held): (Vec<Handle>, Vec<Handle>) = targets
             .iter()
             .flat_map(|handle| sets::property_sets(document, *handle))
-            .filter(|set| set.definition == definition)
+            .filter(|set| set.definition == definition.handle)
             .filter(|set| set.values.iter().any(|(known, held)| *known == index && *held != value))
-            .map(|set| set.handle)
-            .collect();
+            .map(|set| (set.object, set.handle))
+            .unzip();
         if !held.is_empty() {
             self.push_undo_snapshot(i, "PROPERTYSET");
             sets::set_property_values(&mut self.tabs[i].scene.session.document, &held, index, &value)
                 .map_err(|error| format!("PROPERTYSET: {error}"))?;
+            self.refresh_property_tags(i, &definition.name, &[&property.name], Some(&objects));
         }
         Ok(held.len())
     }
@@ -329,10 +399,8 @@ impl OpenCADStudio {
         };
         let i = self.active_tab;
         let known = sets::property_set_definitions(&self.tabs[i].scene.session.document);
-        let set = known.iter().find(|set| set.handle == definition);
-        let Some(property) = set.and_then(|set| set.properties.iter().find(|property| property.index == index)) else {
-            return true;
-        };
+        let Some(set) = known.iter().find(|set| set.handle == definition) else { return true };
+        let Some(property) = set.properties.iter().find(|property| property.index == index) else { return true };
         if self.property_set_targets(i).is_empty() {
             self.command_line.push_error(&crate::t!("The object is on a locked layer."));
             return true;
@@ -343,7 +411,7 @@ impl OpenCADStudio {
             PropertyKind::TrueFalse if typed == crate::t!("No") => "No",
             _ => typed,
         };
-        match self.set_property_set_value(i, definition, index, property.kind, typed) {
+        match self.set_property_set_value(i, set, property, typed) {
             Ok(0) => {}
             Ok(_) => self.property_sets_changed(i),
             Err(message) => self.command_line.push_error(&message),

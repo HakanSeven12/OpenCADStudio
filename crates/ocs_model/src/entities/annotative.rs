@@ -154,6 +154,25 @@ pub fn apply_attribute_context(
     }
 }
 
+/// The per-scale placements an INSERT's attribute is drawn from, if any.
+///
+/// The attribute's own marker says whether it is annotative by itself. Inside
+/// an annotative reference it is resized with the block all the same (block
+/// definitions mark their attributes off), so there "off" does not count.
+pub fn attribute_scales(doc: &Document, common: &EntityCommon) -> Option<Handle> {
+    let collection = annotation_scales_in_xdictionary(doc, common.xdictionary_handle?)?;
+    let off = explicit_annotation_flag(doc, common) == Some(false);
+    let with_its_block = || match doc.get_entity(common.owner_handle) {
+        Some(EntityType::Insert(insert)) => {
+            annotation_flag(&insert.common.extended_data)
+                .or_else(|| insert_annotation_flag(doc, insert))
+                == Some(true)
+        }
+        _ => false,
+    };
+    (!off || with_its_block()).then_some(collection)
+}
+
 /// Place an INSERT's attribute for an annotation scale (the displayed one when
 /// `None`): the position of that scale's representation, and the stored height
 /// at the ratio to the default representation, as annotative text draws. An
@@ -165,14 +184,7 @@ pub fn place_attribute_for_annotation_scale(
     attribute: &mut document::entities::AttributeEntity,
     scale_handle: Option<Handle>,
 ) -> bool {
-    if explicit_annotation_flag(doc, &attribute.common) == Some(false) {
-        return false;
-    }
-    let Some(collection) = attribute
-        .common
-        .xdictionary_handle
-        .and_then(|xdictionary| annotation_scales_in_xdictionary(doc, xdictionary))
-    else {
+    let Some(collection) = attribute_scales(doc, &attribute.common) else {
         return false;
     };
     let Some(ObjectContextData {
@@ -387,7 +399,8 @@ pub fn scale_handle_by_name(doc: &Document, name: &str) -> Option<Handle> {
 }
 
 /// The annotation scales an object currently carries a per-object context for,
-/// as `(scale name, scale handle)` pairs (one per representation). Empty when
+/// as `(scale name, scale handle)` pairs (one per representation), the default
+/// one first: a copy is given them in this order. Empty when
 /// the object has no per-object context chain.
 pub fn object_scale_memberships(doc: &Document, entity: Handle) -> Vec<(String, Handle)> {
     let mut out = Vec::new();
@@ -398,7 +411,8 @@ pub fn object_scale_memberships(doc: &Document, entity: Handle) -> Vec<(String, 
         for (_, lh) in &coll.entries {
             if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get(lh) {
                 if let Some(ObjectType::Scale(s)) = doc.objects.get(&leaf.scale) {
-                    out.push((s.name.clone(), leaf.scale));
+                    let at = if leaf.is_default { 0 } else { out.len() };
+                    out.insert(at, (s.name.clone(), leaf.scale));
                 }
             }
         }
@@ -817,7 +831,7 @@ pub fn create_annotation_context(
     entity_handle: Handle,
     scale_handle: Handle,
 ) -> bool {
-    let Some((class_name, kind)) = doc
+    let Some((class_name, mut kind)) = doc
         .get_entity(entity_handle)
         .and_then(|entity| context_kind_for(doc, entity, scale_handle))
     else {
@@ -826,53 +840,86 @@ pub fn create_annotation_context(
     // The writer emits a 500+ class number only for registered classes.
     register_context_class(doc, class_name);
 
-    // Extension dictionary (hard-owns its entries; 280 = 1). Create it if the
-    // entity has none, and point the entity at it.
+    // Extension dictionary: create it if the entity has none, and point the
+    // entity at it.
     let xdict_h = match doc
         .get_entity(entity_handle)
         .and_then(|e| e.common().xdictionary_handle)
     {
         Some(h) if as_dict(doc, h).is_some() => h,
         _ => {
-            let h = doc.allocate_handle();
-            let mut d = Dictionary::new();
-            d.handle = h;
-            d.owner = entity_handle;
-            d.hard_owner = true;
-            doc.objects.insert(h, ObjectType::Dictionary(d));
+            let h = new_extension_dictionary(doc, entity_handle);
             if let Some(e) = doc.get_entity_mut(entity_handle) {
                 e.common_mut().xdictionary_handle = Some(h);
             }
             h
         }
     };
+    set_annotative_marker(doc, entity_handle, true);
+    create_attribute_contexts(doc, entity_handle, xdict_h, scale_handle);
+    // A block is resized with the scale: its reference stores the size of its
+    // default representation.
+    if let ObjectContextKind::BlkRef { scale_factor, .. } = &mut kind {
+        *scale_factor = *scale_factor * ratio_to_default(doc, xdict_h, scale_handle);
+    }
+    // Idempotent: a leaf that already applies to this scale is kept.
+    let Some(leaf_h) = add_scale_leaf(doc, xdict_h, scale_handle, kind) else {
+        return true;
+    };
+    crate::entities::text_start::start_copies(doc, entity_handle, None, &[leaf_h]);
+    true
+}
 
+/// A new extension dictionary for `owner` (it hard-owns its entries; 280 = 1).
+fn new_extension_dictionary(doc: &mut Document, owner: Handle) -> Handle {
+    let h = doc.allocate_handle();
+    let mut d = Dictionary::new();
+    d.handle = h;
+    d.owner = owner;
+    d.hard_owner = true;
+    doc.objects.insert(h, ObjectType::Dictionary(d));
+    h
+}
+
+/// The scale of the default representation under an extension dictionary.
+fn default_scale_in(doc: &Document, xdict_h: Handle) -> Option<Handle> {
+    let collection = as_dict(doc, annotation_scales_in_xdictionary(doc, xdict_h)?)?;
+    collection.entries.iter().find_map(|(_, leaf)| match doc.objects.get(leaf) {
+        Some(ObjectType::ObjectContextData(leaf)) if leaf.is_default => Some(leaf.scale),
+        _ => None,
+    })
+}
+
+/// The size of a representation at `scale` relative to the default one; 1 when
+/// there is none yet.
+fn ratio_to_default(doc: &Document, xdict_h: Handle, scale: Handle) -> f64 {
+    let size = |handle: Handle| match doc.objects.get(&handle) {
+        Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
+        _ => None,
+    };
+    default_scale_in(doc, xdict_h)
+        .and_then(|default| Some(size(scale)? / size(default)?))
+        .filter(|ratio| ratio.is_finite() && *ratio > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// Add a representation for `scale` under an extension dictionary. The first
+/// one is the default (native) one. `None` when the scale has one already.
+fn add_scale_leaf(
+    doc: &mut Document,
+    xdict_h: Handle,
+    scale: Handle,
+    kind: ObjectContextKind,
+) -> Option<Handle> {
     let mgr_h = get_or_create_child_dict(doc, xdict_h, "AcDbContextDataManager");
     let coll_h = get_or_create_child_dict(doc, mgr_h, "ACDB_ANNOTATIONSCALES");
-    set_annotative_marker(doc, entity_handle, true);
-
-    // Idempotent: if a leaf already applies to this scale, keep it.
-    let existing = as_dict(doc, coll_h)
-        .map(|d| {
-            d.entries.iter().any(|(_, lh)| {
-                matches!(
-                    doc.objects.get(lh),
-                    Some(ObjectType::ObjectContextData(c)) if c.scale == scale_handle
-                )
-            })
-        })
-        .unwrap_or(false);
-    if existing {
-        return true;
+    let entries = as_dict(doc, coll_h).map(|d| d.entries.clone()).unwrap_or_default();
+    let exists = entries.iter().any(|(_, leaf)| {
+        matches!(doc.objects.get(leaf), Some(ObjectType::ObjectContextData(c)) if c.scale == scale)
+    });
+    if exists {
+        return None;
     }
-
-    // The first representation created is the default (native) one.
-    let is_default = as_dict(doc, coll_h)
-        .map(|d| d.entries.is_empty())
-        .unwrap_or(true);
-    let n = as_dict(doc, coll_h).map(|d| d.entries.len()).unwrap_or(0) + 1;
-    let key = format!("*A{n}");
-
     let leaf_h = doc.allocate_handle();
     let leaf = ObjectContextData {
         handle: leaf_h,
@@ -882,17 +929,56 @@ pub fn create_annotation_context(
         class_version: 3,
         has_file_to_extension_dictionary: true,
         uses_legacy_mleader_context_base: false,
-        is_default,
-        scale: scale_handle,
+        is_default: entries.is_empty(),
+        scale,
         kind,
     };
-    doc.objects
-        .insert(leaf_h, ObjectType::ObjectContextData(Box::new(leaf)));
+    doc.objects.insert(leaf_h, ObjectType::ObjectContextData(Box::new(leaf)));
     if let Some(ObjectType::Dictionary(coll)) = doc.objects.get_mut(&coll_h) {
-        coll.add_entry(key, leaf_h);
+        // The next free name: a removed representation leaves a gap.
+        let mut n = entries.len() + 1;
+        while entries.iter().any(|(key, _)| *key == format!("*A{n}")) {
+            n += 1;
+        }
+        coll.add_entry(format!("*A{n}"), leaf_h);
     }
-    crate::entities::text_start::start_copies(doc, entity_handle, None, &[leaf_h]);
-    true
+    Some(leaf_h)
+}
+
+/// The attributes of an annotative reference get a placement of their own for
+/// `scale`, resized about its insertion point as the block is. While the
+/// reference has a single scale, what the attributes store is all there is.
+fn create_attribute_contexts(doc: &mut Document, insert: Handle, xdict_h: Handle, scale: Handle) {
+    let Some(default) = default_scale_in(doc, xdict_h).filter(|default| *default != scale) else {
+        return;
+    };
+    let Some(EntityType::Insert(reference)) = doc.get_entity(insert).cloned() else {
+        return;
+    };
+    for (index, attribute) in reference.attributes.iter().enumerate() {
+        if attribute.flags.constant {
+            continue;
+        }
+        let own = attribute.common.xdictionary_handle.filter(|h| as_dict(doc, *h).is_some());
+        let own = own.unwrap_or_else(|| {
+            let h = new_extension_dictionary(doc, attribute.common.handle);
+            if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+                reference.attributes[index].common.xdictionary_handle = Some(h);
+            }
+            h
+        });
+        let first = default_scale_in(doc, own).unwrap_or(default);
+        for scale in [first, scale] {
+            let ratio = ratio_to_default(doc, own, scale);
+            let mut placed = attribute.clone();
+            crate::entities::insert::scale_attribute_for_insert(&reference, &mut placed, ratio);
+            let placed = EntityType::AttributeEntity(placed);
+            if let Some((class_name, kind)) = context_kind_for(doc, &placed, scale) {
+                register_context_class(doc, class_name);
+                add_scale_leaf(doc, own, scale, kind);
+            }
+        }
+    }
 }
 
 pub fn ensure_scale_object(doc: &mut Document, source: &document::objects::Scale) -> Handle {

@@ -207,7 +207,18 @@ impl MlineCommand {
     }
 }
 
+impl crate::command::PointStepDetails for MlineCommand {
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        let [.., from, to] = self.points[..] else { return None };
+        (to - from).try_normalize()
+    }
+}
+
 impl CadCommand for MlineCommand {
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }

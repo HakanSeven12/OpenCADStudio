@@ -164,6 +164,16 @@ impl<'a> Section<'a> {
         self
     }
 
+    /// A Restore Defaults button that puts back this card alone.
+    pub fn restores(self, section: crate::ui::window::options::OptionsSection) -> Self {
+        self.action(row_button(
+            crate::t!("Restore Defaults"),
+            Some(Message::Options(
+                crate::ui::window::options::OptionsMsg::RestoreSection(section),
+            )),
+        ))
+    }
+
     pub fn action(mut self, action: impl Into<Element<'a, Message>>) -> Self {
         self.action = Some(action.into());
         self

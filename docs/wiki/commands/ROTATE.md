@@ -16,6 +16,6 @@ ribbon: Home tab › Modify panel
 | **Reference** (`R`) | Rotates from a reference angle to a new angle. Pick two points or type the reference angle, then pick or type the new absolute angle. The objects turn by the difference. |
 
 ## Notes
-- Angles are measured in the current UCS.
+- Angles are measured in the current UCS. A typed angle turns counterclockwise and a negative one clockwise, wherever the cursor is.
 - The last angle you used is offered as the default the next time.
 - The default angle and the reference angle use the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)). The reference angle is counted from [`ANGBASE`](ANGBASE-System-Variable), as you type it.

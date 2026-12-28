@@ -214,6 +214,7 @@ impl PluginDialogState {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Sized { controls, .. }
+                | DialogControl::Scroll { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
                 }
@@ -410,7 +411,8 @@ impl PluginDialogState {
             | DialogControl::StyledButton { .. }
             | DialogControl::Row { .. }
             | DialogControl::Column { .. }
-            | DialogControl::Sized { .. } => None,
+            | DialogControl::Sized { .. }
+            | DialogControl::Scroll { .. } => None,
             DialogControl::Text { id, default, .. }
             | DialogControl::Password { id, default, .. }
             | DialogControl::Date { id, default, .. } => {
@@ -578,6 +580,7 @@ impl PluginDialogState {
                 DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Sized { controls, .. }
+                | DialogControl::Scroll { controls, .. }
                 | DialogControl::Popup { controls, .. } => {
                     self.collect_controls_into(controls, map);
                 }
@@ -621,6 +624,7 @@ impl PluginDialogState {
                     | DialogControl::Row { controls, .. }
                     | DialogControl::Column { controls, .. }
                     | DialogControl::Sized { controls, .. }
+                    | DialogControl::Scroll { controls, .. }
                     | DialogControl::Tabs {
                         pages: controls, ..
                     }
@@ -650,6 +654,7 @@ impl PluginDialogState {
                 | DialogControl::Row { controls, .. }
                 | DialogControl::Column { controls, .. }
                 | DialogControl::Sized { controls, .. }
+                | DialogControl::Scroll { controls, .. }
                 | DialogControl::Tabs {
                     pages: controls, ..
                 }
@@ -881,6 +886,26 @@ pub(crate) fn sized_width(width: ocs_plugin_api::dialog::ControlWidth) -> Length
         ocs_plugin_api::dialog::ControlWidth::Fixed(w) => Length::Fixed(w.max(0.0)),
         ocs_plugin_api::dialog::ControlWidth::Fill(share) => Length::FillPortion(share.max(1)),
     }
+}
+
+/// `stack` in a [`DialogControl::Scroll`]: as tall as it needs, at most
+/// `max_height`, then with a scrollbar beside it.
+pub(crate) fn scrolled<'a>(
+    stack: impl Into<Element<'a, Message>>,
+    max_height: f32,
+) -> Element<'a, Message> {
+    use crate::ui::style::kit_metrics as km;
+    let bar = scrollable::Scrollbar::new()
+        .width(km::SCROLLBAR_W)
+        .scroller_width(km::SCROLL_THUMB_W)
+        .spacing(km::TOOL_GAP);
+    scrollable(stack)
+        .direction(scrollable::Direction::Vertical(bar))
+        .style(crate::ui::kit::scroll_style)
+        .width(Fill)
+        // The inner `max` also takes a height that is no number.
+        .height(Length::Shrink.max(max_height.max(24.0)))
+        .into()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

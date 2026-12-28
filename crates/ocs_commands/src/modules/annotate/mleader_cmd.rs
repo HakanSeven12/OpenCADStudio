@@ -9,6 +9,7 @@ use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
+use crate::entities::multileader_block::BlockOutline;
 use crate::entities::multileader_plane::dvec;
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -55,14 +56,14 @@ pub struct MLeaderCommand {
     block_handle: Option<document::Handle>,
     layers: Vec<String>,
     text_styles: Vec<(String, document::Handle)>,
-    /// A block-content leader parked for its placement and attribute
-    /// values, with the point its block centre goes to.
+    /// A block-content leader parked for its attribute values, with the point
+    /// its block was placed at when it came first.
     pending: Option<(MultiLeader, Option<Vector3>)>,
     attributes: Vec<AttributeDefinition>,
     attribute_values: Vec<(usize, String)>,
     attribute_index: usize,
-    /// The content block's extents and base point, measured by the host.
-    block_geom: Option<(Option<[f64; 4]>, Vector3)>,
+    /// The content block as a leader meets it, measured by the host.
+    block_outline: Option<BlockOutline>,
     /// Content first: the attribute values were asked right after the block
     /// was placed, before the arrowhead.
     attrs_done: bool,
@@ -169,7 +170,7 @@ impl MLeaderCommand {
             attributes: Vec::new(),
             attribute_values: Vec::new(),
             attribute_index: 0,
-            block_geom: None,
+            block_outline: None,
             attrs_done: false,
         }
     }
@@ -220,7 +221,7 @@ impl MLeaderCommand {
             attributes: Vec::new(),
             attribute_values: Vec::new(),
             attribute_index: 0,
-            block_geom: None,
+            block_outline: None,
             attrs_done: false,
         }
     }
@@ -421,11 +422,9 @@ impl MLeaderCommand {
         // drawing at hand.
         if self.content_type == LeaderContentType::Block {
             if let Some(block_name) = self.block_name() {
-                // Content first places the block's centre; otherwise the
-                // landing ends at the block's edge.
-                let centre = (self.order == CreationOrder::ContentFirst)
+                let picked = (self.order == CreationOrder::ContentFirst)
                     .then(|| v3(self.plane.to_local(self.verts[0])));
-                self.pending = Some((ml, centre));
+                self.pending = Some((ml, picked));
                 if self.attrs_done {
                     return self.finish_block().map_or(CmdResult::Cancel, |v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)));
                 }
@@ -708,8 +707,8 @@ impl CadCommand for MLeaderCommand {
             return CmdResult::NeedPoint;
         }
         let block = self.content_type == LeaderContentType::Block;
-        // Content first with a block: its centre, then its attribute values,
-        // then the arrowhead.
+        // Content first with a block: its insertion point, then its attribute
+        // values, then the arrowhead.
         if self.order == CreationOrder::ContentFirst && block && self.verts.is_empty() {
             self.verts.push(pt);
             if let Some(block_name) = self.block_name() {
@@ -1157,12 +1156,7 @@ impl crate::command::AttributeRequest for MLeaderCommand {
                 .iter()
                 .find(|record| record.handle == handle)
         });
-        self.block_geom = record.map(|record| {
-            (
-                crate::entities::multileader::block_content_bounds(document, record),
-                record.base_point,
-            )
-        });
+        self.block_outline = record.map(|record| BlockOutline::of(document, &record.name));
     }
     fn attreq_set_attdefs(&mut self, attdefs: Vec<AttributeDefinition>) -> Option<EntityType> {
         self.attributes = attdefs;
@@ -1227,9 +1221,14 @@ impl MLeaderCommand {
     }
 
     fn finish_block(&mut self) -> Option<EntityType> {
-        let (mut ml, centre) = self.pending.take()?;
-        if let Some((bounds, base)) = self.block_geom {
-            place_block_content(&mut ml, centre, bounds, base);
+        let (mut ml, picked) = self.pending.take()?;
+        // Its place at the end of a landing is given to it as it is added to the
+        // drawing; one placed first stays, and its landing comes to it.
+        if let (Some(at), Some(outline)) = (picked, &self.block_outline) {
+            // The picked point is also the content's base point (group 110).
+            ml.context.base_point = at;
+            ml.context.block_content_location = at;
+            outline.take_the_landing(&mut ml);
         }
         ml.block_attributes = self
             .attribute_values
@@ -1250,62 +1249,6 @@ impl MLeaderCommand {
                 .place_entity(EntityType::MultiLeader(Box::new(ml))),
         )
     }
-}
-
-/// The block's edge facing the arrow sits at the landing's end. Given a
-/// `centre` (content first: the block's centre, or its insertion point by an
-/// insertion-point style), the landing is drawn back from that edge toward
-/// the arrow; otherwise the block follows the landing.
-fn place_block_content(
-    ml: &mut MultiLeader,
-    centre: Option<Vector3>,
-    bounds: Option<[f64; 4]>,
-    base: Vector3,
-) {
-    use document::entities::BlockContentConnectionType;
-    let Some(root) = ml.context.leader_roots.first() else {
-        return;
-    };
-    let dir = root.direction;
-    // The block sits at the landing's end, drawn or not.
-    let landing = root.landing_distance;
-    let scale = crate::entities::multileader::scaled_block(ml);
-    let (sx, sy) = (scale.x, scale.y);
-    let (sin, cos) = ml.block_rotation.sin_cos();
-    let rotate = |x: f64, y: f64| (x * sx * cos - y * sy * sin, x * sx * sin + y * sy * cos);
-    let [min_x, min_y, max_x, max_y] = bounds.unwrap_or([base.x, base.y, base.x, base.y]);
-    let pivot = if ml.block_connection_type == BlockContentConnectionType::BlockExtents {
-        ((min_x + max_x) * 0.5, (min_y + max_y) * 0.5)
-    } else {
-        (base.x, base.y)
-    };
-    // The edge facing the arrow: the landing points into the block.
-    let from_left = dir.x * cos + dir.y * sin >= 0.0;
-    let edge = (if from_left { min_x } else { max_x }, (min_y + max_y) * 0.5);
-    let (ex, ey) = rotate(edge.0 - pivot.0, edge.1 - pivot.1);
-    let (ix, iy) = rotate(pivot.0 - base.x, pivot.1 - base.y);
-    let click = match centre {
-        Some(c) => {
-            let content_base = Vector3::new(c.x + ex, c.y + ey, c.z);
-            ml.context.content_base_point = content_base;
-            // The picked point is also the content's base point (group 110).
-            ml.context.base_point = c;
-            if let Some(root) = ml.context.leader_roots.first_mut() {
-                root.connection_point = Vector3::new(
-                    content_base.x - dir.x * landing,
-                    content_base.y - dir.y * landing,
-                    content_base.z,
-                );
-            }
-            c
-        }
-        None => {
-            let b = ml.context.content_base_point;
-            Vector3::new(b.x - ex, b.y - ey, b.z)
-        }
-    };
-    // The stored location is the block's insertion point.
-    ml.context.block_content_location = Vector3::new(click.x - ix, click.y - iy, click.z);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

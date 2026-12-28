@@ -64,9 +64,10 @@ fn click(app: &mut OpenCADStudio, cursor: iced::Point) {
 fn double_clicking_a_hatch_starts_hatchedit_on_it() {
     let (mut app, handle, cursor, _cursor_local) = app_with_hatch();
     let i = app.active_tab;
-    // The first click of the pair, 10 ms ago at the same spot.
+    // The first click of the pair, at the same spot. A time still to come
+    // counts as just now, however long a busy machine takes for the second.
     app.point_input.last_vp_click_time =
-        Some(std::time::Instant::now() - std::time::Duration::from_millis(10));
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(600));
     app.point_input.last_vp_click_pos = Some(cursor);
     click(&mut app, cursor);
 
@@ -212,7 +213,7 @@ fn edit_then(finish: Message) -> (OpenCADStudio, document::Handle) {
     let (mut app, handle, cursor, _) = app_with_hatch();
     let i = app.active_tab;
     app.point_input.last_vp_click_time =
-        Some(std::time::Instant::now() - std::time::Duration::from_millis(10));
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(600));
     app.point_input.last_vp_click_pos = Some(cursor);
     click(&mut app, cursor);
     assert_eq!(app.tabs[i].active_cmd.as_ref().map(|c| c.name()), Some("HATCHEDIT"));

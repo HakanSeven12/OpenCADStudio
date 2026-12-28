@@ -28,6 +28,25 @@ space in a 1:2 ratio after gaps and fixed widths. A zero weight counts as
 one. Child controls retain their own sizing. The original `column` keeps
 its automatic sizing. Declare API v84 or later when sending `Sized`.
 
+## Scrolled columns (API v109)
+
+`DialogControl::scroll(max_height, controls)` is a column as tall as its
+controls, up to `max_height` logical pixels. When they are taller it scrolls
+with the mouse wheel and a scrollbar. It works in a panel, a dialog and a
+popup. In a popup, put what should stay in place beside it:
+
+```rust
+let popup = DialogControl::Popup {
+    id: "linetype".into(),
+    controls: vec![trigger, search, DialogControl::scroll(320.0, linetypes)],
+    width: Some(260.0),
+};
+```
+
+The list starts at its top each time the popup opens. Controls hidden with
+`DialogValue::Visible(false)` take no room. Declare API v109 or later when
+sending `Scroll`.
+
 ## Registration
 
 - `HostApi::register_panel(PanelDef)` installs the panel's control state and

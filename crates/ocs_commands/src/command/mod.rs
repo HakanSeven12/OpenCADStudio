@@ -3089,6 +3089,11 @@ pub trait PointStepDetails {
     fn pending_anchor(&self) -> Option<DVec3> {
         None
     }
+    /// The world direction the last segment drawn ended in: polar angles are
+    /// measured from it when POLARMODE says so. `None` before the first one.
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        None
+    }
     /// Last point to restore when a point modifier is cancelled; outer None
     /// leaves it unchanged, while Some(None) restores an unset last point.
     fn modifier_restore_point(&self) -> Option<Option<DVec3>> {

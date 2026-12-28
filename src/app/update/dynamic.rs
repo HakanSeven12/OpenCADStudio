@@ -146,6 +146,9 @@ impl OpenCADStudio {
         if let Some((origin, scalar_role)) = grip_input {
             // The end of a line, a polyline's vertex: DYNDIGRIP's dimensions.
             if self.sync_grip_dimensions(i) {
+                // The guide starts at this grip's anchor right away, not where
+                // the last guide began until the mouse moves.
+                self.reproject_dyn_guide(i);
                 return;
             }
             let wanted_roles: Vec<crate::command::DynRole> = if rectangle_frame.is_some() {
@@ -161,7 +164,12 @@ impl OpenCADStudio {
                             crate::command::DynRole::Angle,
                         ]
                     },
-                    |role| vec![role],
+                    |role| match role {
+                        crate::command::DynRole::Radius | crate::command::DynRole::Diameter => {
+                            self.grip_size_roles(i, role)
+                        }
+                        _ => vec![role],
+                    },
                 )
             };
             let current: Vec<crate::command::DynRole> = self.tabs[i]
@@ -190,6 +198,7 @@ impl OpenCADStudio {
                 .map(|frame| frame.0)
                 .or(Some(origin));
             self.tabs[i].dyn_ref = None;
+            self.reproject_dyn_guide(i);
             return;
         }
 
@@ -1130,6 +1139,7 @@ impl OpenCADStudio {
                     base,
                     cur,
                     self.prefs.polar_increment_deg,
+                    self.polar_start(i).unwrap_or(0.0),
                     &self.tabs[i].ucs_xform(),
                 )
             }) {

@@ -10,7 +10,9 @@
 //! differs from the saved one", so every control the window gains later is
 //! covered without registering it here.
 
-use super::OpenCADStudio;
+use super::config::AppConfig;
+use super::{Message, OpenCADStudio};
+use crate::ui::window::options::{OptionsMsg, OptionsSection};
 
 /// The drawing-header variables the Options window edits, for the active
 /// tab, with the tab's modified flag so a revert leaves it as it found it.
@@ -122,31 +124,44 @@ impl OpenCADStudio {
         }
         let now = self.current_config();
         let mut config = super::config::AppConfig {
-            recent: now.recent,
+            recent: now.recent.clone(),
             ..Default::default()
         };
-        config.dock.tool_windows = now.dock.tool_windows;
-        config.dock.detached = now.dock.detached;
-        let (old, new) = (now.ribbon.layout, &mut config.ribbon.layout);
-        new.hidden_tabs = old.hidden_tabs;
-        new.hidden_panels = old.hidden_panels;
-        new.panel_order = old.panel_order;
-        new.qat = old.qat;
-        new.qat_position = old.qat_position;
-        new.qat_hidden = old.qat_hidden;
-        new.custom_panels = old.custom_panels;
-        new.user_commands = old.user_commands;
-        let (old, new) = (now.settings, &mut config.settings);
-        new.workspace = old.workspace;
-        new.workspace_switched = old.workspace_switched;
-        new.saved_workspaces = old.saved_workspaces;
-        new.layout_in_cui = old.layout_in_cui;
-        new.show_menu_bar = old.show_menu_bar;
-        new.ribbon_closed = old.ribbon_closed;
-        new.toolbar_layouts = old.toolbar_layouts;
-        new.toolbar_button_sizes = old.toolbar_button_sizes;
-        self.apply_config(config);
+        config.dock.tool_windows = now.dock.tool_windows.clone();
+        config.dock.detached = now.dock.detached.clone();
+        config.keep_workspace(&now);
+        self.options_apply_config(config);
         self.set_workspace(&self.workspace_name())
+    }
+
+    /// Restore Defaults of one card: its own settings only. Like any change it
+    /// waits for Apply or OK.
+    pub(super) fn options_restore_section(&mut self, section: OptionsSection) -> iced::Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if section == OptionsSection::Graphics {
+            // Kept in a file of their own, for the next launch.
+            self.gpu.graphics_prefs = Default::default();
+            crate::gpu_backend::save_prefs(self.gpu.graphics_prefs);
+            return iced::Task::none();
+        }
+        let mut config = self.current_config();
+        section_defaults(&mut config, section);
+        self.options_apply_config(config);
+        if section == OptionsSection::OpenFiles && !self.prefs.file_assoc_enabled {
+            // The system's registration goes with this one.
+            return self.update(Message::Options(OptionsMsg::FileAssocChanged(true)));
+        }
+        iced::Task::none()
+    }
+
+    /// `apply_config` for a change made in the open window.
+    pub(super) fn options_apply_config(&mut self, config: AppConfig) {
+        let textfill = self.prefs.textfill;
+        self.apply_config(config);
+        if self.prefs.textfill != textfill {
+            // The glyph atlas was re-baked for the other setting.
+            self.invalidate_text_everywhere();
+        }
     }
 
     /// Close: put everything back to the last commit. The caller closes the
@@ -213,6 +228,103 @@ impl OpenCADStudio {
     }
 }
 
+/// Put the settings of one card of the Options window back to their defaults.
+fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
+    use OptionsSection as S;
+    let default = AppConfig::default();
+    macro_rules! reset {
+        ($part:ident: $($field:ident),+ $(,)?) => {
+            {
+                $(config.$part.$field = default.$part.$field.clone();)+
+            }
+        };
+    }
+    match section {
+        S::Language => reset!(settings: language),
+        S::Applications => {
+            reset!(settings: check_updates_at_startup, install_updates_automatically)
+        }
+        S::Plotting => reset!(plot: page_setup_on_new_layout),
+        // The file association goes through `FileAssocChanged`.
+        S::OpenFiles => reset!(settings: default_save_format, default_save_format_chosen,
+            show_constraint_values, app_menu_recent, start_recent, start_recent_centre,
+            start_tutorials, start_discussions),
+        S::FileSafety => {
+            reset!(settings: savetime_min, backup_on_save, check_missing_fonts, transmittal_layout)
+        }
+        S::Servers => reset!(settings: trusted_servers, allow_all_servers),
+        S::Theme => {
+            config.theme = default.theme.clone();
+            reset!(settings: ui_scale_percent)
+        }
+        S::ModelSpace => {
+            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity)
+        }
+        S::Crosshair => reset!(settings: cursor_size, cursor_type, crosshair_color,
+            snap_marker_color, command_text_color),
+        S::Fade => reset!(settings: xref_fade),
+        S::Lineweight => {
+            reset!(settings: lineweights_always, line_smoothing, lineweight_display_scale, textfill)
+        }
+        S::WindowElements => {
+            // Whether the menu bar and the ribbon show, and the place of the
+            // Quick Access Toolbar, belong to the workspace.
+            reset!(settings: menu_bar_position, status_bar_hidden);
+            let (layout, default) = (&mut config.ribbon.layout, default.ribbon.layout);
+            layout.centered = default.centered;
+            layout.wheel_switches_tabs = default.wheel_switches_tabs;
+            layout.animated_tips = default.animated_tips;
+        }
+        S::CommandLine => reset!(settings: cliprompt_lines, autocomplete, command_descriptions,
+            command_line_follow_active_tab, commandline_fade_ms, command_line_opacity,
+            command_line_font, command_line_font_size),
+        S::Selection => reset!(settings: pick_box, aperture),
+        S::SelectionModes => reset!(settings: pick_add, pick_add_retains, pick_first, pick_auto,
+            pick_drag_rect, pick_drag_mode, scale_pick_mode, selection_cycling,
+            selection_cycling_mode),
+        S::VisualEffects => reset!(model_space: selection_area, selection_opacity,
+            selection_window_color, selection_crossing_color, selection_highlight_color,
+            hover_highlight_color, trim_highlight_color, selection_highlight_rgb,
+            hover_highlight_rgb, trim_highlight_rgb, selection_highlight_opacity,
+            selection_highlight_widen, selection_halo_width, selection_effect),
+        S::Preview => reset!(model_space: selection_preview, selection_preview_limit),
+        S::Grips => {
+            reset!(model_space: grip_size, grip_color, grip_hot, grip_hover, grip_rgb,
+                grip_hot_rgb, grip_hover_rgb);
+            reset!(settings: grip_object_limit)
+        }
+        S::SpaceMouse => reset!(settings: spacemouse),
+        S::Navigation => reset!(settings: navigation_style, plan_lock),
+        S::Zoom => {
+            reset!(settings: zoom_wheel_reversed, touchpad_pan, keypad_decimal_point, zoom_factor)
+        }
+        S::TypedNumbers => reset!(settings: typed_numbers),
+        S::TextAndDimensions => {
+            reset!(settings: texteditmode, dimension_continue_mode, quick_dimension_snap_priority)
+        }
+        S::Annotation => config.annotation_auto_scale = default.annotation_auto_scale,
+        S::RightClick => {
+            reset!(settings: right_click_mode, right_click_hold_ms, context_submenus_beside)
+        }
+        S::Quad => reset!(settings: quad, quad_on_hover, quad_on_select, quad_on_right_click,
+            quad_suppress_hover_when_selection, quad_width, quad_command_launch,
+            quad_hover_delay_ms),
+        S::BlockEdit => reset!(settings: double_click_block_refedit, double_click_block_attedit),
+        S::ReviewNotes => reset!(settings: review_note_name),
+        S::InsertionScale => reset!(settings: insunits_def_source, insunits_def_target),
+        S::Hatch => reset!(settings: hatch_associative),
+        S::Drafting => {
+            reset!(settings: snap_angle_deg, polar_increment_deg, polar_relative, autosnap_magnet);
+            reset!(model_space: snap_marker_size)
+        }
+        S::DisplayTools => reset!(settings: show_viewcube, show_ucs_icon, ucs_icon_at_origin),
+        S::Folders => reset!(settings: fonts_folder, plot_styles_folder, support_folders),
+        S::Templates => reset!(settings: qnew_template),
+        #[cfg(not(target_arch = "wasm32"))]
+        S::Graphics => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::ui::window::options::OptionsMsg;
@@ -256,6 +368,58 @@ mod tests {
         let _ = app.options_restore_defaults();
         app.plugin_ui.disabled_plugins.insert(plugin.id);
         assert_eq!(app.new_drawing_format(), (standard, None), "the plugin is turned off");
+    }
+
+    #[test]
+    fn a_card_restores_its_own_settings_and_leaves_the_others() {
+        use crate::ui::window::options::OptionsSection;
+        let mut app = app();
+        let defaults = (app.prefs.right_click_hold_ms, app.prefs.quad_width);
+        app.ribbon.set_centered(true);
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::RightClickHoldMsChanged(defaults.0 + 100)));
+        app.prefs.quad_width = defaults.1 - 1;
+        let _ = app.update(Message::Options(OptionsMsg::RestoreSection(OptionsSection::RightClick)));
+        assert_eq!(app.prefs.right_click_hold_ms, defaults.0);
+        assert_eq!(app.prefs.quad_width, defaults.1 - 1, "another card");
+        assert!(app.current_config().ribbon.layout.centered, "another page");
+        let _ = app.update(Message::Options(OptionsMsg::RestoreSection(OptionsSection::WindowElements)));
+        assert!(!app.current_config().ribbon.layout.centered);
+        let _ = app.update(Message::Options(OptionsMsg::Close));
+        assert!(app.current_config().ribbon.layout.centered, "Cancel takes it back");
+    }
+
+    #[test]
+    fn exported_settings_come_back_without_what_belongs_to_a_computer() {
+        use crate::app::config::AppConfig;
+        let mut app = app();
+        app.prefs.zoom_factor += 7;
+        let zoom = app.prefs.zoom_factor;
+        app.recent.recent_files = vec!["secret.dwg".into()];
+        app.prefs.review_note_name = "Somebody".into();
+        app.prefs.allow_all_servers = true;
+        let text = serde_json::to_string(&app.current_config().portable(&AppConfig::default())).unwrap();
+        assert!(!text.contains("secret.dwg") && !text.contains("Somebody"));
+
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let _ = app.update(Message::Options(OptionsMsg::RestoreDefaults));
+        app.prefs.review_note_name = "Mine".into();
+        let import = |app: &mut OpenCADStudio, text: &str| {
+            let picked = Some(Ok(("a.json".to_string(), text.to_string())));
+            let _ = app.update(Message::Options(OptionsMsg::SettingsPicked(picked)));
+        };
+        import(&mut app, &text.replace("\"allow_all_servers\":false", "\"allow_all_servers\":true"));
+        assert_eq!(app.prefs.zoom_factor, zoom);
+        assert_eq!(app.prefs.review_note_name, "Mine");
+        assert!(!app.prefs.allow_all_servers, "a file cannot open the servers");
+        assert_eq!(app.recent.recent_files.len(), 1);
+        assert!(app.options_dirty(), "it waits for Apply");
+
+        // Any other JSON would read as all defaults.
+        for other in ["{}", "[]", r#"{"settings":5}"#, "text"] {
+            import(&mut app, other);
+            assert_eq!(app.prefs.zoom_factor, zoom, "{other}");
+        }
     }
 
     #[test]

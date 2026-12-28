@@ -173,6 +173,8 @@ fn xy_sense(p: &Parameter) -> DVec3 {
     DVec3::new(sense(p.end.x - p.base.x), sense(p.end.y - p.base.y), 1.0)
 }
 
+/// A Point parameter reads as its position in the block, not as its distance
+/// from where the definition has it (#5309).
 pub fn number(
     p: &Parameter,
     frame: instance::ParameterFrame,
@@ -183,8 +185,8 @@ pub fn number(
     let value = match component {
         Component::X if p.xy => delta.x * sense.x,
         Component::Y if p.xy => delta.y * sense.y,
-        Component::X if p.point => delta.x,
-        Component::Y if p.point => delta.y,
+        Component::X if p.point => frame.end.x,
+        Component::Y if p.point => frame.end.y,
         Component::Distance if p.linear || p.polar => delta.length(),
         Component::Angle if p.polar || p.rotation => delta
             .y
@@ -383,8 +385,8 @@ pub fn evaluate(
                 Component::Y if p.xy => {
                     frame.end.y = frame.base.y + input.abs() * xy_sense(&p).y
                 }
-                Component::X => frame.end.x = frame.base.x + input,
-                Component::Y => frame.end.y = frame.base.y + input,
+                Component::X => frame.end.x = input,
+                Component::Y => frame.end.y = input,
                 Component::Distance => {
                     if input <= 1e-9 {
                         return Err("Specify a positive parameter length.");

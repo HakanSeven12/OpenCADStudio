@@ -6,14 +6,16 @@ use std::sync::Arc;
 
 use document::classes::aec::civil as c3d;
 use document::types::Vector3;
+use document::xdata::XDataValue;
 use glam::DVec3;
 use ocs_cloud_align::compare::{Way, Why};
 
 use super::legend::share;
 use super::line::{read, write as write_line};
 use super::report::{write, Header};
-use super::run::{run, Answer, Job, Outcome, Painted};
+use super::run::{run, Answer, Job, Outcome, Painted, Task};
 use super::settings::{Field, Typed, Wrong};
+use super::APP;
 use crate::modules::civil::cloud_align::run::Progress;
 use crate::modules::civil::cloud_align::test_scans::file;
 use crate::modules::civil::cutfill::bands::Side;
@@ -56,13 +58,9 @@ fn typed() -> Typed {
     t
 }
 
-fn job(view: CloudView, typed: &Typed) -> Job {
-    let options = typed.measuring().expect("settings");
-    Job { view, surface: (SURFACE, "Batter".into()), tin: batter(), options, only: typed.classes.clone(), metres: 1.0 }
-}
-
 fn answer(view: CloudView, typed: &Typed) -> Option<Answer> {
-    run(&job(view, typed), &Progress::default())
+    let task = Task::Distances { surface: (SURFACE, "Batter".into()), tin: batter(), options: typed.measuring().expect("settings") };
+    run(&Job { view, scanner: None, task, only: typed.classes.clone(), metres: 1.0 }, &Progress::default())
 }
 
 fn done(view: CloudView, typed: &Typed) -> Outcome {
@@ -82,7 +80,7 @@ fn a_batter_is_measured_coloured_and_reported() {
     let t = typed();
     // 30 mm too high at the one half, 5 mm too low at the other
     let o = done(view("compare-batter", |y| if y < 10.01 { 0.030 } else { -0.005 }), &t);
-    let d = &o.distances;
+    let d = o.distances.as_ref().expect("distances");
     let n = d.numbers.expect("numbers");
     assert_eq!((n.count, d.left[Why::Far as usize], d.left[Why::Outside as usize]), (6561, 1, 1));
     assert!((n.highest.distance - 0.030 * square()).abs() < 1e-4 && (n.lowest.distance + 0.005 * square()).abs() < 1e-4, "{n:?}");
@@ -112,44 +110,62 @@ fn a_batter_is_measured_coloured_and_reported() {
     assert_eq!(other.rows()[0].colour, rows[5].colour);
 
     let head = Header { date: "28/12/2026".into(), drawing: "site.dwg".into(), outdated: false, ..Default::default() };
-    let (text, table) = write(&o, &p, &head);
+    let (text, table) = write(&o, d, &p, &head);
     for said in ["square to the surface", "Greatest distance", "6561", "Highest above", "+27", "outside the surface", "Points in the file", "Share within the tolerance"] {
         assert!(text.contains(said), "{said}: {text}");
     }
     assert!(table.contains("# Colours\r\n") && table.contains("Surface,Batter") && table.contains("cloud above the surface"), "{table}");
     // how many are past the limit and past the rim, and with none of them
     for said in ["1", "0"] {
-        let mut o = o.clone();
+        let mut d = d.clone();
         if said == "0" {
-            o.distances.left = [0; Why::ALL.len()];
+            d.left = [0; Why::ALL.len()];
         }
-        let table = write(&o, &p, &head).1;
+        let table = write(&o, &d, &p, &head).1;
         assert!(table.contains(&format!(" of 2 m,{said}\r\n")) && table.contains(&format!("outside the surface or over a hole,{said}\r\n")), "{table}");
     }
     assert!(!text.contains("OUT OF DATE") && !text.contains("From a part"));
     // read thinned out: both numbers are said
     let mut thinned = done(view("compare-thinned", |_| 0.0), &t);
     thinned.in_file = 40_000_000;
-    let (text, table) = write(&thinned, &p, &head);
+    let (text, table) = write(&thinned, thinned.distances.as_ref().expect("distances"), &p, &head);
     assert!(text.contains("From a part of the points: 6563 of the 40000000 in the file were read."), "{text}");
     assert!(table.contains("Points in the file,40000000") && table.contains("Points read,6563"), "{table}");
-    assert!(write(&o, &p, &Header { outdated: true, ..head }).0.contains("OUT OF DATE"));
+    assert!(write(&o, d, &p, &Header { outdated: true, ..head }).0.contains("OUT OF DATE"));
     let drawn = super::legend::draw(&o, &p, &t.names, [0.0, 0.0], 1.0);
     let solids = drawn.iter().filter(|e| matches!(e, document::EntityType::Hatch(_))).count();
     assert_eq!(solids, 7);
 }
 
 #[test]
-fn in_height_a_lift_is_the_whole_of_it() {
+fn the_other_ways_and_the_normals_alone() {
     let mut t = typed();
     t.way = Way::Height;
-    let n = done(view("compare-ways", |_| 0.030), &t).distances.numbers.expect("numbers");
+    let lifted = view("compare-ways", |_| 0.030);
+    let n = done(lifted.clone(), &t).distances.and_then(|d| d.numbers).expect("numbers");
     assert!((n.mean - 0.030).abs() < 1e-4);
+    t.way = Way::AlongNormal;
+    assert_eq!(t.measuring(), Err(Wrong::Missing(Field::Radius)));
+    t.set(Field::Radius, "1".into());
+    t.set(Field::Spacing, "0.2".into());
+    let o = done(lifted.clone(), &t);
+    let d = o.distances.expect("distances");
+    assert!((d.numbers.expect("numbers").mean - 0.030 * square()).abs() < 2e-4);
+    // the one far away and the one beside have no neighbours
+    assert_eq!(d.left[Why::TooFew as usize], 2);
+    let task = Task::Normals(t.normals().expect("normals"));
+    let Some(Answer::Done(o)) = run(&Job { view: lifted, scanner: Some(AT + DVec3::Z * 50.0), task, only: None, metres: 1.0 }, &Progress::default()) else { panic!("normals") };
+    let found = o.normals.expect("normals");
+    assert_eq!((found.good, found.left[Why::TooFew as usize]), (6561, 2));
+    assert_eq!(found.values[3000], [(-127.0 / 5f64.sqrt()).round() as i8, 0, (127.0 * square()).round() as i8]);
+    assert!(found.thickness < 0.01 && o.distances.is_none());
 }
 
 #[test]
 fn a_run_is_stopped_and_a_cloud_without_its_file_is_said() {
-    let job = job(view("compare-stop", |_| 0.0), &typed());
+    let options = typed().measuring().expect("settings");
+    let task = Task::Distances { surface: (SURFACE, "Batter".into()), tin: batter(), options };
+    let job = Job { view: view("compare-stop", |_| 0.0), scanner: None, task, only: None, metres: 1.0 };
     let progress = Progress::default();
     progress.stop.store(true, Ordering::Relaxed);
     assert!(run(&job, &progress).is_none());
@@ -179,6 +195,12 @@ fn what_is_typed_is_judged_and_keeps_its_length() {
         t.set(field, value.into());
         assert_eq!(t.colours().err(), Some(wrong), "{field:?}");
     }
+    t.facing = true;
+    t.set(Field::Radius, "0.2".into());
+    let n = t.measuring().expect("settings").normals.expect("normals");
+    assert!((n.spacing - 0.02).abs() < 1e-12 && (n.mean_radius - 0.1).abs() < 1e-12);
+    t.set(Field::LeastPlaces, "2".into());
+    assert_eq!(t.measuring(), Err(Wrong::Number(Field::LeastPlaces)));
     assert_eq!([share(0, 9), share(9, 9), share(1, 100_000), share(99_999, 100_000), share(1, 3)], ["0", "100", "0.1", "99.9", "33.3"]);
 }
 
@@ -188,10 +210,54 @@ fn the_settings_are_kept_on_the_cloud() {
     let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
     assert!(Typed::read(&doc, cloud).is_none());
     let mut t = typed();
-    (t.way, t.scheme, t.swap) = (Way::Height, Scheme::BlueYellow, true);
+    (t.way, t.facing, t.scheme, t.swap) = (Way::AlongNormal, true, Scheme::BlueYellow, true);
     t.show_in(false);
     t.write(SURFACE, &mut doc, cloud);
     assert_eq!(Typed::read(&doc, cloud), Some((t, SURFACE)));
+}
+
+/// The strings a cloud keeps of `t`, and what is read back from them.
+fn kept(t: &Typed) -> (Vec<String>, Option<(Typed, document::Handle)>) {
+    let mut doc = document::Document::new();
+    let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
+    t.write(SURFACE, &mut doc, cloud);
+    let record = doc.get_entity(cloud).and_then(|e| e.common().extended_data.get_record(APP)).expect("the data");
+    let strings = record.values.iter().filter_map(|v| if let XDataValue::String(s) = v { Some(s.clone()) } else { None }).collect();
+    (strings, Typed::read(&doc, cloud))
+}
+
+#[test]
+fn settings_longer_than_a_string_are_kept_whole() {
+    let mut t = typed();
+    for (field, between) in [(Field::LimitsAbove, ", "), (Field::LimitsBelow, " ")] {
+        let limits: Vec<String> = (0..30).map(|k| format!("{}.123456", 21 + k)).collect();
+        t.set(field, limits.join(between));
+    }
+    t.colours().expect("as many limits as there can be");
+    // a letter that the file has no code for is seven bytes in an older DWG
+    t.name(255, &"\u{3a9}".repeat(40));
+    t.name(70, &"\\".repeat(40));
+    t.classes = Some((0..=200).collect());
+    let (strings, read) = kept(&t);
+    assert_eq!(read, Some((t, SURFACE)));
+    for s in strings {
+        let bytes: usize = s.chars().map(|c| if c.is_ascii() && c != '\\' { 1 } else { 7 }).sum();
+        assert!(bytes <= 255, "{bytes}: {s}");
+    }
+}
+
+/// What drawings have from before a setting could take more than one string.
+#[test]
+fn settings_of_one_string_each_are_read_as_before() {
+    let mut doc = document::Document::new();
+    let cloud = doc.add_entity(document::EntityType::Point(Default::default())).expect("added");
+    let lines = ["WAY=HEIGHT", "MM=1", "MOST=2", "LIMITSABOVE=20, 50", "ONLY=", "CLASS=2", "CLASS=70", "NAME70=a = b"];
+    let handles = [cloud, SURFACE].map(XDataValue::Handle);
+    let values = handles.into_iter().chain(lines.map(|l| XDataValue::String(l.into()))).collect();
+    crate::entities::dispatch::set_entity_xdata(&mut doc, cloud, APP, Some(values));
+    let (t, surface) = Typed::read(&doc, cloud).expect("the settings");
+    assert_eq!((t.way, t.get(Field::Most), t.get(Field::LimitsAbove), surface), (Way::Height, "2", "20, 50", SURFACE));
+    assert_eq!((t.classes, t.names[&70].as_str()), (Some([2, 70].into()), "a = b"));
 }
 
 #[test]
@@ -201,7 +267,7 @@ fn a_step_or_no_limits_colour_too() {
         t.set(field, String::new());
     }
     let o = done(view("compare-fade", |y| (y - 10.0) * 0.01), &t);
-    let d = o.distances;
+    let d = o.distances.expect("distances");
     let p = Painted::of(&d, t.colours().expect("colours")).expect("bands");
     assert!(p.fades());
     let texts: Vec<String> = p.rows().into_iter().map(|r| r.text).collect();
@@ -237,19 +303,22 @@ fn lined(tag: &str) -> CloudView {
 }
 
 #[test]
-fn points_left_out_by_class_are_counted() {
+fn points_left_out_by_class_are_counted_and_help_no_normal() {
     let view = lined("compare-classes");
     let mut t = typed();
-    // all together: the plants are measured as well
+    t.way = Way::AlongNormal;
+    t.set(Field::Radius, "1".into());
+    t.set(Field::Spacing, "0.2".into());
+    // all together: the plants spoil every patch
     let all = done(view.clone(), &t);
-    let d = &all.distances;
-    assert!(d.numbers.is_some_and(|n| n.count == 2 * 6561 && n.mean > 0.2), "{d:?}");
+    let d = all.distances.as_ref().expect("distances");
+    assert!(d.left[Why::NotFlat as usize] > 12_000, "{:?}", d.left);
     assert_eq!(all.left_out(), 0);
 
     t.tick(5, &[5, LINING]);
     t.name(LINING, "lining");
     let o = done(view.clone(), &t);
-    let d = &o.distances;
+    let d = o.distances.as_ref().expect("distances");
     let n = d.numbers.expect("numbers");
     assert_eq!((n.count, o.left_out()), (6561, 6561));
     assert_eq!(d.left, [0; Why::ALL.len()], "left out by class is no reason of the measuring");
@@ -261,7 +330,7 @@ fn points_left_out_by_class_are_counted() {
     let grey = places.iter().filter(|c| palette[usize::from(**c)] == super::run::NOT_MEASURED).count();
     assert_eq!(grey, 6561);
     let head = Header { names: t.names.clone(), ..Default::default() };
-    let (text, table) = write(&o, &p, &head);
+    let (text, table) = write(&o, d, &p, &head);
     for said in ["70 lining", "Points left out by class", "high vegetation"] {
         assert!(text.contains(said) && table.contains(said), "{said}: {text}");
     }
@@ -269,6 +338,11 @@ fn points_left_out_by_class_are_counted() {
     let drawn = super::legend::draw(&o, &p, &t.names, [0.0, 0.0], 1.0);
     let texts: Vec<&str> = drawn.iter().filter_map(|e| if let document::EntityType::Text(t) = e { Some(t.value.as_str()) } else { None }).collect();
     assert!(texts.contains(&"Classes: 70 lining") && texts.contains(&"left out by class"), "{texts:?}");
+
+    // the normals alone leave them out as well
+    let task = Task::Normals(t.normals().expect("normals"));
+    let Some(Answer::Done(o)) = run(&Job { view: view.clone(), scanner: None, task, only: t.classes.clone(), metres: 1.0 }, &Progress::default()) else { panic!("normals") };
+    assert_eq!((o.normals.as_ref().expect("normals").good, o.left_out()), (6561, 6561));
 
     t.classes = Some([200].into());
     assert!(matches!(answer(view, &t), Some(Answer::NoneOfClass)));
@@ -281,10 +355,10 @@ fn a_cloud_without_classes_is_compared_whole() {
     for (only, said) in [(None, "cars and plants are in it"), (Some([LINING].into()), "70 was chosen, but the cloud has no classes")] {
         t.classes = only;
         let o = done(view("compare-no-classes", |_| 0.0), &t);
-        let d = &o.distances;
+        let d = o.distances.as_ref().expect("distances");
         assert_eq!((d.numbers.expect("numbers").count, o.left_out(), o.classes.len()), (6561, 0, 0));
         let p = Painted::of(d, t.colours().expect("colours")).expect("bands");
-        let text = write(&o, &p, &Header::default()).0;
+        let text = write(&o, d, &p, &Header::default()).0;
         assert!(text.contains(said), "{text}");
     }
 }
@@ -313,13 +387,32 @@ fn classes_are_ticked_and_named() {
     }
 }
 
-/// No typed number sizes anything without a limit.
+/// The numbers that size something have a limit, and so do all others.
 #[test]
 fn no_typed_number_is_without_a_limit() {
     let mut t = typed();
-    for value in ["inf", "0", "-1", "NaN"] {
-        t.set(Field::Most, value.into());
-        assert_eq!(t.measuring().err(), Some(Wrong::Number(Field::Most)), "{value}");
+    t.way = Way::AlongNormal;
+    t.set(Field::Radius, "0.2".into());
+    assert!(t.measuring().is_ok());
+    for (field, value, wrong) in [
+        (Field::Spacing, "0.00001", Wrong::Number(Field::Spacing)),
+        (Field::Spacing, "0.0019", Wrong::Crowded(Field::Radius)),
+        (Field::Spacing, "0.3", Wrong::Number(Field::Spacing)),
+        (Field::Radius, "0.0005", Wrong::Number(Field::Radius)),
+        (Field::Radius, "1e300", Wrong::Crowded(Field::MeanRadius)),
+        (Field::MeanRadius, "1e300", Wrong::Crowded(Field::MeanRadius)),
+        (Field::LeastPlaces, "1e18", Wrong::Number(Field::LeastPlaces)),
+        (Field::Thickness, "101", Wrong::Number(Field::Thickness)),
+        (Field::Breadth, "-1", Wrong::Number(Field::Breadth)),
+        (Field::Angle, "91", Wrong::Number(Field::Angle)),
+        (Field::Most, "inf", Wrong::Number(Field::Most)),
+    ] {
+        let mut t = t.clone();
+        if value == "1e300" && field == Field::Radius {
+            t.set(Field::MeanRadius, "1e303".into());
+        }
+        t.set(field, value.into());
+        assert_eq!(t.measuring().err(), Some(wrong), "{field:?} {value}");
     }
     t.set(Field::TextHeight, "1e30".into());
     assert_eq!(t.text_height(), Err(Wrong::Number(Field::TextHeight)));
@@ -332,7 +425,7 @@ fn no_typed_number_is_without_a_limit() {
         let mut t = typed();
         [Field::LimitsAbove, Field::LimitsBelow].into_iter().for_each(|f| t.set(f, String::new()));
         t.set(Field::Step, step.into());
-        let d = &o.distances;
+        let d = o.distances.as_ref().expect("distances");
         assert_eq!(Painted::of(d, t.colours().expect("colours")).err(), Some(Wrong::SmallStep), "{step}");
     }
 }
@@ -343,21 +436,26 @@ fn no_typed_number_is_without_a_limit() {
 fn the_line_of_the_window_asks_for_the_same() {
     let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(1.0);
     for metres in [1.0, 0.3048, 0.001] {
-        for (way, millimetres) in [(Way::Square, true), (Way::Height, false)] {
+        for (way, millimetres) in [(Way::Square, true), (Way::Height, false), (Way::AlongNormal, true)] {
             let mut t = typed();
             (t.way, t.scheme, t.swap, t.classes) = (way, Scheme::MountainDepth, true, Some([2, LINING].into()));
             t.name(LINING, "sprayed \"thin\" lining, new");
-            for (field, value) in [(Field::Step, "25"), (Field::Decimals, "1"), (Field::TextHeight, "0.5")] {
+            for (field, value) in [(Field::Radius, "0.2"), (Field::Angle, "30"), (Field::Step, "25"), (Field::Decimals, "1"), (Field::TextHeight, "0.5")] {
                 t.set(field, value.into());
             }
             t.show_in(millimetres);
-            let text = write_line(SURFACE, "Deck top", &t, metres);
+            let text = write_line(SURFACE, Some("Deck top"), &t, metres);
             let line = read(&text, metres).unwrap_or_else(|why| panic!("{why}: {text}"));
             assert_eq!((line.cloud.as_deref(), line.surface.as_deref()), (Some("2F"), Some("Deck top")));
-            assert!(!line.keep && line.report.is_none());
+            assert!(!line.keep && line.report.is_none() && !line.normals_only);
             assert_eq!((line.typed.classes.clone(), line.typed.names[&LINING].as_str()), (t.classes.clone(), "sprayed 'thin' lining, new"));
             let (a, b) = (t.measuring().expect("settings"), line.typed.measuring().expect("settings"));
-            assert!(a.way == b.way && near(a.most, b.most), "{text}");
+            assert!(a.way == b.way && near(a.most, b.most) && a.facing == b.facing, "{text}");
+            assert_eq!(a.normals.is_some(), b.normals.is_some());
+            if let Some((a, b)) = a.normals.zip(b.normals) {
+                assert!(near(a.radius, b.radius) && near(a.spacing, b.spacing) && near(a.mean_radius, b.mean_radius), "{text}");
+                assert_eq!((a.least_places, a.most_thickness, a.least_breadth), (b.least_places, b.most_thickness, b.least_breadth));
+            }
             let (a, b) = (t.colours().expect("colours"), line.typed.colours().expect("colours"));
             let pairs = a.cut_limits.iter().chain(&a.fill_limits).zip(b.cut_limits.iter().chain(&b.fill_limits));
             assert!(a.cut_limits.len() == b.cut_limits.len() && pairs.into_iter().all(|(a, b)| near(*a, *b)), "{text}");
@@ -368,8 +466,9 @@ fn the_line_of_the_window_asks_for_the_same() {
     }
     let mut t = Typed::default();
     t.classes = Some([].into());
-    let line = read(&write_line(SURFACE, "Batter", &t, 1.0), 1.0).expect("a line");
-    assert_eq!(line.typed.classes, t.classes, "none is not all");
+    t.set(Field::Radius, "0.2".into());
+    let line = read(&write_line(SURFACE, None, &t, 1.0), 1.0).expect("a line");
+    assert!(line.normals_only && line.typed.classes == t.classes && line.typed.normals() == t.normals());
 }
 
 #[test]

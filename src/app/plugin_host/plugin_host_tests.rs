@@ -13170,6 +13170,7 @@ fn a_plugin_reads_the_settings_setvar_keeps() {
         ("SNAPTYPE", 1.0, "1"),
         ("SNAPISOPAIR", 2.0, "2"),
         ("POLARANG", 30.0, "30"),
+        ("POLARMODE", 1.0, "1"),
         ("FACETRES", 2.5, "2.5"),
         ("SAVETIME", 7.0, "7"),
         ("DIMCLRD", 3.0, "3"),

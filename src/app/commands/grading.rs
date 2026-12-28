@@ -408,6 +408,16 @@ fn member_at(doc: &document::Document, p: [f64; 2], reach: f64) -> Option<Handle
     None
 }
 
+/// The style a picked grading or infill gives a style list, the cut and
+/// the fill one alike: its cut style (measured: a cut and fill grading
+/// picked for a fill style gives its cut style). One of these tools', or a
+/// drawing's record.
+fn picked_style(doc: &document::Document, entity: Option<&document::EntityType>) -> Option<String> {
+    let e = entity?;
+    let ours = grading::link_of(e).map(|l| l.styles[0].clone()).or_else(|| grading::infill_of(e).map(|f| f.style));
+    ours.or_else(|| grading::record_styles(doc, e.common().handle).map(|[cut, _]| cut)).filter(|s| !s.is_empty())
+}
+
 /// A drawing's pallet state before its first use: no group and no target
 /// surface (measured on an opened drawing: both empty, the first grading
 /// asks for a group), the measured layer and the criteria the drawing
@@ -1303,7 +1313,8 @@ impl OpenCADStudio {
     }
 
     /// An infill's point: an infill, the prompt again; outside a closed
-    /// area the command ends without a message (measured).
+    /// area the command ends without a message (measured). In an area an
+    /// arc bounds, which these tools do not fill yet, it says so.
     fn grading_infill(&mut self, args: &str) {
         let i = self.active_tab;
         let Some(group) = self.grading_group() else { return };
@@ -1327,7 +1338,7 @@ impl OpenCADStudio {
             Ok(None) => self.discard_last_undo_entry(i),
             Err(e) => {
                 self.discard_last_undo_entry(i);
-                self.command_line.push_error(&e);
+                self.command_line.push_error(&crate::t!(e.as_str()));
             }
         }
     }
@@ -1688,6 +1699,9 @@ impl OpenCADStudio {
                     .and_then(|(x, y)| match what.as_str() {
                         // A point on the line picks it.
                         "elevations" => grading::footprint_at(doc, [x, y], tolerance.max(1e-6)),
+                        // A style is read from a drawing's own record too, by the
+                        // face it holds; the other picks change what they pick.
+                        "cutstyle" | "fillstyle" => member_at(doc, [x, y], reach).or_else(|| grading::record_at(doc, [x, y])),
                         _ => member_at(doc, [x, y], reach),
                     })
                     .map(|h| h.value())
@@ -1752,9 +1766,9 @@ impl OpenCADStudio {
         });
         let group = entity.and_then(group_of).map(|g| g.value());
         let surface = entity.and_then(arch_entity).filter(|a| a.dxf_name == "AECC_TIN_SURFACE").and(picked);
-        // The pallet's style list: the picked grading's cut (or fill) style.
+        // The pallet's style list: the picked grading's style.
         if let Some(k) = self.dialogs.grading_dialogs.tools.style_pick.take().filter(|_| what == "cutstyle" || what == "fillstyle") {
-            if let Some(style) = entity.and_then(grading::link_of).map(|l| l.styles[usize::from(k == 2)].clone()) {
+            if let Some(style) = picked_style(doc, entity) {
                 self.grading_doc().styles[usize::from(k.min(2))] = Some(style);
             }
             return;
@@ -1784,16 +1798,15 @@ impl OpenCADStudio {
                     w.surface = k;
                 }
             }
-            // A style list's Pick from Drawing: the picked grading's cut
-            // (or fill) style.
+            // A style list's Pick from Drawing: the picked grading's style.
             Some(GradingWindow::InfillStyle(w)) if what == "cutstyle" => {
-                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[0])) {
+                if let Some(k) = picked_style(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l)) {
                     w.style = k;
                 }
             }
             Some(GradingWindow::GradingProps(w)) if what == "cutstyle" || what == "fillstyle" => {
                 let fill = usize::from(what == "fillstyle");
-                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[fill])) {
+                if let Some(k) = picked_style(doc, entity).and_then(|l| w.styles.iter().position(|s| *s == l)) {
                     *if fill == 1 { &mut w.fill_style } else { &mut w.cut_style } = k;
                 }
             }
@@ -2129,7 +2142,6 @@ impl OpenCADStudio {
                 }
             }
             // Measured: the window closes and the prompt asks again.
-            G::PickStyle(fill) => self.grading_pick_start(if fill { "fillstyle" } else { "cutstyle" }),
             G::Tab(k) => {
                 if let Some(GradingWindow::CreateGroup(w)) = top {
                     w.tab = k;
@@ -3159,7 +3171,7 @@ impl OpenCADStudio {
     /// right, whatever place it was last left at (a place kept from a
     /// session whose left column was narrower would cover the column).
     fn grading_float(&mut self, id: PanelId, (x, mut y, mut w, mut h): (f32, f32, f32, f32)) {
-        let right = self.dock_workspace_size().0 - crate::ui::dock::DOCK_STRIP_W - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
+        let right = self.dock_workspace_size().0 - self.dock_strip_width(crate::app::config::DockSide::Right) - self.dock_column_width(crate::app::config::DockSide::Right) - 12.0;
         let x = x.min(right - w).max(self.grading_float_left());
         let others: Vec<crate::ui::dock::FloatPanel> = self.dock_ui.dock.floating.iter().filter(|f| f.id != id && self.dock_panel_visible(f.id)).copied().collect();
         let meets = |x: f32, y: f32, w: f32, h: f32| others.iter().find(|f| f.x < x + w && x < f.x + f.w && f.y < y + h && y < f.y + f.h).copied();
@@ -3180,7 +3192,7 @@ impl OpenCADStudio {
     /// Where a grading pallet first floats: right of the pallets docked on
     /// the left, so it covers none of them.
     fn grading_float_left(&self) -> f32 {
-        crate::ui::dock::DOCK_STRIP_W + self.dock_column_width(crate::app::config::DockSide::Left) + 12.0
+        self.dock_strip_width(crate::app::config::DockSide::Left) + self.dock_column_width(crate::app::config::DockSide::Left) + 12.0
     }
 
     /// Whether both editors are open, sharing one floating panel.
@@ -3942,7 +3954,8 @@ impl OpenCADStudio {
             (GradingWindow::GradingProps(_), "group") => m(G::Group(value.into())),
             (GradingWindow::GradingProps(_), "cut_style") => m(G::CutStyle(value.into())),
             (GradingWindow::GradingProps(_), "fill_style") => m(G::FillStyle(value.into())),
-            (GradingWindow::GradingProps(_), "pick_style") => m(G::PickStyle(value == "fill")),
+            // As the list's menu picks it: its face then shows Pick from Drawing.
+            (GradingWindow::GradingProps(_), "pick_style") => m(G::StyleAct(value == "fill", StyleAct::Pick)),
             (GradingWindow::GradingProps(_), "style_new" | "style_copy" | "style_edit") => m(G::StyleAct(
                 value == "fill",
                 match key {

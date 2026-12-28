@@ -14,14 +14,6 @@ use document::{Document, EntityType, Handle};
 use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
 use crate::scene::Scene;
 
-fn scale_insert(document: &mut Document, insert: Handle, factor: f64) {
-    if let Some(EntityType::Insert(reference)) = document.get_entity_mut(insert) {
-        reference.set_x_scale(factor);
-        reference.set_y_scale(factor);
-        reference.set_z_scale(factor);
-    }
-}
-
 fn viewport_at(
     document: &mut Document,
     layout: &str,
@@ -62,9 +54,7 @@ fn sheet_at_two_scales() -> (Scene, Handle, Handle, Handle) {
         .add_entity(EntityType::Insert(Insert::new("MARK", Vector3::ZERO)))
         .unwrap();
     assert!(create_annotation_context(document, insert, at_1));
-    scale_insert(document, insert, 50.0);
     assert!(create_annotation_context(document, insert, at_50));
-    scale_insert(document, insert, 1.0);
     let one = viewport_at(document, "P1", false, at_1, 1.0);
     let fifty = viewport_at(document, "P1", true, at_50, 50.0);
     scene.bump_geometry();

@@ -587,7 +587,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `PCEXTRACTEDGE` | — | Point cloud: extracts an edge. † |
 | `PCEXTRACTSECTION` | — | Point cloud: extracts a section. † |
 | `POINTCLOUDADJUST` | — | Adjusts all placed point clouds together, cloud to cloud, so that a loop of scans closes, with a report. |
-| `POINTCLOUDCOMPARE` | — | Colours a placed point cloud by its distance from a surface, with a legend and a report. |
+| `POINTCLOUDCOMPARE` | — | Colours a placed point cloud by its distance from a surface, with a legend and a report, and finds normals for a cloud without them. |
 | `POINTCLOUDWEED` | — | Writes a copy of a placed point cloud with a typed spacing between its points, and a finer one at edges, as a new LAS file. |
 | `POINTCLOUDALIGN` | — | Fits a point cloud onto clouds that are placed already, in a window with three views. |
 | `POINTCLOUDATTACH` | — | Attaches a point cloud. † |
@@ -983,7 +983,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `POINTCLOUDSHADING` | — | — | — |
 | `POINTCLOUDVISRETAIN` | — | — | — |
 | `POLARANG` | 90.0 | Real Read/Write | Sets polar tracking angle increment in degrees (e.g. 15, 30, 45, 90). Tip: Set to 45 or 30 for isometric/architectural drafting guides. |
-| `POLARMODE` | 0 | Bitmask Read/Write | Controls polar and object snap tracking settings (relative vs. absolute angles). Tip: Set to 1 to measure tracking angles relative to selected segments. |
+| `POLARMODE` | 0 | Integer Read/Write | What polar angles are measured from: 0=the X axis of the UCS; 1=the segment just drawn. |
 | `PRODUCT` | OCS | String Read-Only | Returns the official product name of the active CAD platform. Tip: Used by plugins to differentiate the OCS engine from full OCS or OCS. |
 | `PSLTSCALE` | 1 (On) | Boolean Read/Write | Controls Paper Space linetype scaling: 1=viewports scale dashed lines identical on paper regardless of zoom scale; 0=viewports show raw model scale. Tip: Always keep PSLTSCALE=1 and MSLTSCALE=1 for consistent dashes across viewports at 1/8", 1/4", or 1" scales. |
 | `QTEXTMODE` | — | — | — |

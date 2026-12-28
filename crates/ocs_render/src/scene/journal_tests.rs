@@ -557,6 +557,34 @@ fn a_reordered_entity_is_found_by_the_key_the_sort_table_gave_it() {
     assert_eq!(scene.draw_depth_generation(), generation, "every step was a patch");
 }
 
+/// A block defined later with a draw order of its own is drawn in it at once,
+/// not in the order of its handles until the next REGEN (#5309).
+#[test]
+fn a_block_added_with_a_sort_table_is_drawn_in_its_order() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = |x: f64| {
+        EntityType::Line(Line::from_points(Vector3::new(x, 0.0, 0.0), Vector3::new(x + 1.0, 0.0, 0.0)))
+    };
+    let first = scene.add_entity(line(0.0));
+    let _ = scene.draw_depth_map();
+
+    scene.define_block_raw_unbumped("ORDERED", Vector3::ZERO, vec![line(0.0), line(1.0), line(2.0)]);
+    let block = scene.session.document.block_records.get("ORDERED").unwrap().handle;
+    let members = block_authoring::members(&scene.session.document, block);
+    // The last member goes under the others.
+    let pairs = [(first, members[2]), (members[0], members[0]), (members[1], members[1])];
+    block_visibility::follow_draw_order(&mut scene.session.document, Handle::NULL, block, &pairs);
+    scene.bump_entities(&members.iter().map(|h| (*h, ChangeKind::Added)).collect::<Vec<_>>());
+
+    let depths = scene.draw_depth_map();
+    let depth = |handle: Handle| depths.get(&handle.value()).unwrap()[0];
+    assert!(depth(members[2]) < depth(members[0]), "the sort table's order");
+    assert!(depth(members[0]) < depth(members[1]));
+}
+
 /// An entity that renders itself is held once, as a render and a source
 /// handle together, whatever order its two roles arrive in (#4429).
 #[test]
@@ -1832,4 +1860,96 @@ fn a_sparse_block_takes_many_additions_at_its_end() {
         assert!(label > order[position - 1].label, "labels must keep rising");
         order.push(super::DrawDepthEntry::new(handle, label, half_label, false));
     }
+}
+
+/// The soft edge of a line keeps what is drawn after it out of its pixels, so
+/// the objects of one command reach the graphics card in their draw order.
+#[test]
+fn objects_added_together_reach_the_gpu_in_draw_order() {
+    let line = |x: f64| {
+        EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::new(x, 0.0, 0.0),
+            document::types::Vector3::new(x, 10.0, 0.0),
+        ))
+    };
+    let mut scene = Scene::new();
+    scene.add_entity(line(0.0));
+    let draw = |scene: &Scene| scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0).len();
+    assert_eq!(draw(&scene), 1);
+
+    let added: Vec<Handle> = (1..=64).map(|x| scene.add_entity(line(f64::from(x)))).collect();
+    assert_eq!(draw(&scene), 65);
+
+    let (_, patch) = scene
+        .model_wire_patch_for(scene.tessellation.last_model_wire_gen.get())
+        .expect("the lines are patched into the display");
+    let uploaded: Vec<Handle> = patch.changes.iter().map(|&(handle, _)| handle).collect();
+    assert_eq!(uploaded, added);
+}
+
+/// A layer, linetype or block just made is carried by nothing yet, so making
+/// one neither redraws an object nor reads the whole drawing for the index.
+#[test]
+fn a_name_nothing_carries_redraws_nothing() {
+    let on = |layer: &str| {
+        let mut line = document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+        );
+        line.common.layer = layer.to_string();
+        EntityType::Line(line)
+    };
+    let mut scene = Scene::new();
+    let wall = scene.add_entity(on("Walls"));
+    scene.invalidate_dependency_index();
+
+    let epoch = scene.epochs.geometry_epoch;
+    let new = ["New".to_string()];
+    scene.invalidate_layer_dependencies(&new);
+    scene.invalidate_linetype_dependencies(&new);
+    assert!(scene.collect_block_dependent_handles(&new).is_empty());
+    assert_eq!(scene.epochs.geometry_epoch, epoch);
+    assert!(scene.caches.dependency_index_cache.borrow().is_none());
+
+    // With the index at hand, what was drawn since stays out as well.
+    let walls = ["WALLS".to_string()];
+    assert!(scene.dependency_targets(DependencyKind::Layer, &walls).renders_contain(&wall));
+    let door = scene.add_entity(on("Doors"));
+    let window = scene.add_entity(on("walls"));
+    assert!(scene.caches.dependency_index_cache.borrow().is_some());
+    let mut reached: Vec<_> =
+        scene.dependency_targets(DependencyKind::Layer, &walls).renders().collect();
+    reached.sort();
+    assert_eq!(reached, [wall, window]);
+    let doors = scene.dependency_targets(DependencyKind::Layer, &["Doors".to_string()]);
+    assert_eq!(doors.renders().collect::<Vec<_>>(), [door]);
+}
+
+/// Additions that find no room in the draw order move the depths of the rest.
+/// That says nothing about which objects follow the annotation scale.
+#[test]
+fn moved_draw_depths_leave_what_holds_no_depth() {
+    let line = || {
+        EntityType::Line(document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(10.0, 0.0, 0.0),
+        ))
+    };
+    let mut scene = Scene::new();
+    scene.add_entities((0..3).map(|_| line()).collect());
+    // As DRAWORDER leaves it: a few objects spread over the whole range.
+    scene.bump_geometry_no_blocks();
+    scene.draw_depth_map();
+    let epoch = scene.epochs.geometry_epoch;
+    scene.add_entities((0..3_000).map(|_| line()).collect());
+    assert!(!scene.draw_depths_kept_since(epoch), "the additions found no room");
+    let unchanged = |scene: &Scene| {
+        scene.category_unchanged_since(epoch, CACHE_CATEGORY_ANNOTATIVE, |handle, _| {
+            scene.session.document.get_entity(handle).is_some_and(|entity| {
+                crate::scene::annotative::is_annotative(&scene.session.document, entity)
+            })
+        })
+    };
+    assert!(unchanged(&scene));
+    assert!(!scene.category_cache_valid(epoch, CACHE_CATEGORY_TEXT, |_| false));
 }

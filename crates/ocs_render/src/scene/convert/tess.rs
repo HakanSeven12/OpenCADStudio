@@ -446,7 +446,21 @@ pub fn expand_block_object(
         }
     };
     let is_xref = defn.is_xref;
-    let mut wires = cache::block_cache::expand_insert_with_defn(
+    let clip = if options.apply_xclip {
+        pick::xclip::insert_spatial_filter(document, insert).map(|filter| {
+            let transform = crate::scene::render_graph::insert_transform_with_policy(
+                document,
+                insert,
+                anno_scale,
+                options.scale_policy,
+            );
+            let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
+            (filter, transform, polygon)
+        })
+    } else {
+        None
+    };
+    let mut wires = cache::block_cache::expand_insert_with_clip(
         document,
         cache,
         defn,
@@ -471,40 +485,34 @@ pub fn expand_block_object(
         options.suppress_root_points,
         options.complex_lt_anno.unwrap_or(1.0),
         display_options,
+        clip.as_ref().map(|(_, _, polygon)| polygon.as_slice()),
     )
     .unwrap_or_default();
 
-    if options.apply_xclip {
-        if let Some(filter) = pick::xclip::insert_spatial_filter(document, insert) {
-            let transform = crate::scene::render_graph::insert_transform_with_policy(
-                document,
-                insert,
-                anno_scale,
-                options.scale_policy,
+    if let Some((filter, transform, polygon)) = clip {
+        for wire in &mut wires {
+            if let Some(instance) = wire.render_instance.as_deref_mut() {
+                instance.source_id =
+                    cache.clip_source_id(instance.source_id, &polygon, instance.translation);
+            }
+        }
+        let frame_mode = crate::scene::frame::mode(
+            document,
+            crate::scene::frame::FrameKind::Xclip,
+            crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME,
+        );
+        let outline = pick::xclip::clip_outline_world(document, filter, &transform);
+        if polygon.len() >= 3 {
+            let mut frame = pick::xclip::frame_wire(
+                &outline,
+                owner.value().to_string(),
+                style.color,
+                selected,
+                style.line_weight_px,
             );
-            let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
-            pick::xclip::clip_wires(&mut wires, &polygon);
-            for wire in &mut wires {
-                if let Some(instance) = wire.render_instance.as_deref_mut() {
-                    instance.source_id =
-                        cache.clip_source_id(instance.source_id, &polygon, instance.translation);
-                }
-            }
-            let frame_mode =
-                crate::scene::frame::mode(document, crate::scene::frame::FrameKind::Xclip, crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME);
-            let outline = pick::xclip::clip_outline_world(document, filter, &transform);
-            if polygon.len() >= 3 {
-                let mut frame = pick::xclip::frame_wire(
-                    &outline,
-                    owner.value().to_string(),
-                    style.color,
-                    selected,
-                    style.line_weight_px,
-                );
-                frame.display_visible = frame_mode != 0;
-                frame.plot_visible = frame_mode == 1;
-                wires.push(frame);
-            }
+            frame.display_visible = frame_mode != 0;
+            frame.plot_visible = frame_mode == 1;
+            wires.push(frame);
         }
     }
 
@@ -1520,14 +1528,15 @@ fn tessellate_entity_inner(
     // resident geometry at its model-space scale prevents every MSPACE wheel
     // tick from rebuilding and uploading the viewport's complete wire set.
     let pslt_factor = 1.0_f32;
-    // A multi-view block reference draws the block of its view from above.
+    // A multi-view block reference draws the block of its view from above,
+    // and the texts of a tag.
     if matches!(e, EntityType::Extended(_)) {
         if let Some(block_use) =
             crate::scene::render_graph::entity_render_block_uses(document, e, anno_scale)
                 .into_iter()
                 .next()
         {
-            return expand_block_object(
+            let expanded = expand_block_object(
                 document,
                 &block_use.insert,
                 h,
@@ -1550,8 +1559,29 @@ fn tessellate_entity_inner(
                     ..BlockObjectOptions::default()
                 },
                 display_options,
-            )
-            .wires;
+            );
+            let style = expanded.style;
+            let mut wires = expanded.wires;
+            crate::scene::convert::insert_tess::append_insert_attribute_wires(
+                &mut wires,
+                document,
+                &block_use.insert,
+                h,
+                sel,
+                style.color,
+                style.pattern_length,
+                style.pattern,
+                style.line_weight_px,
+                style.layer,
+                style.layer_plottable,
+                bg_color,
+                expanded.is_xref,
+                pslt_factor,
+                anno_scale,
+                annotation_scale_handle,
+                display_options,
+            );
+            return wires;
         }
     }
 

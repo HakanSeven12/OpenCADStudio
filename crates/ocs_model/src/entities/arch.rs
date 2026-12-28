@@ -17,14 +17,14 @@ mod walls;
 
 pub use body::{bodies, block_body, body, body_edges, has_body, model_block, Body};
 pub use carry::{settle_copies, Carried, Copy, Table};
-pub use edit::{adopt_copies, follows, openings_held_by, redraw_neighbours, transform, Written};
+pub use edit::{adopt_copies, follows, held_by, redraw_neighbours, tags_held_by, transform, Written};
 pub use look::{Look, Paint};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 
 use crate::entities::proxy_graphics::{Decoded, ProxyPolyline, ProxyStyle};
 use document::classes::aec::{AecRecord, AecValue};
 use document::classes::ToolsetEntity;
-use document::entities::{ExtendedEntityData, Insert};
+use document::entities::{AttributeEntity, ExtendedEntityData, Insert};
 use document::objects::ObjectType;
 use document::types::{Handle, Matrix3, Vector3};
 use document::{Document, EntityType};
@@ -212,11 +212,8 @@ fn view_block(entity: &EntityType, document: &Document, representation: &str, di
     let view = views.items("views").find(|view| view.integer("directions").is_some_and(|d| d & directions != 0))?;
     let block = view.reference("block")?;
     let name = &document.block_records.iter().find(|record| record.handle == block)?.name;
-    let offset = body
-        .items("views")
-        .find(|item| item.reference("block") == Some(block))
-        .and_then(|item| item.point("offset"))
-        .map_or(DVec3::ZERO, vec3);
+    let placed = body.items("views").find(|item| item.reference("block") == Some(block));
+    let offset = placed.and_then(|item| item.point("offset")).map_or(DVec3::ZERO, vec3);
     let frame = Frame::read(body)?;
     let scale = |name| body.real(name).filter(|scale| *scale != 0.0);
     let at = frame.origin + frame.x * offset.x + frame.y * offset.y + frame.z * offset.z;
@@ -234,7 +231,31 @@ fn view_block(entity: &EntityType, document: &Document, representation: &str, di
     insert.normal = normal;
     insert.common = entity.common().clone();
     insert.common.graphic_data = None;
+    insert.attributes = placed.map_or_else(Vec::new, |view| view_texts(view, &insert, document));
     Some(insert)
+}
+
+/// The attributes of a tag, as the reference `insert` of the block of its
+/// `view` has them. The record keeps the text and its place, the definition
+/// in the block how it looks.
+fn view_texts(view: &AecRecord, insert: &Insert, document: &Document) -> Vec<AttributeEntity> {
+    let place = crate::entities::block_ref::insert_transform(document, insert);
+    let read = |item: &AecRecord| {
+        let (tag, text) = (item.text("tag")?, item.text("text")?);
+        let mut definition = document.entities_in_block(&insert.block_name).find_map(|entity| match entity {
+            EntityType::AttributeDefinition(known) if known.tag.eq_ignore_ascii_case(tag) => Some(known.clone()),
+            _ => None,
+        })?;
+        definition.insertion_point = item.point("insertion")?;
+        definition.alignment_point = item.point("alignment")?;
+        definition.height = item.real("height")?;
+        definition.width_factor = item.real("width_factor")?;
+        let mut attribute = AttributeEntity::from_definition(&definition, Some(text.to_string()));
+        document::Entity::apply_transform(&mut attribute, &place);
+        attribute.common.handle = insert.common.handle;
+        Some(attribute)
+    };
+    view.items("attributes").filter_map(read).collect()
 }
 
 // ── Properties ──────────────────────────────────────────────────────────────

@@ -397,6 +397,10 @@ impl CadCommand for LineCommand {
 }
 
 impl crate::command::PointStepDetails for LineCommand {
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        let [.., from, to] = self.points[..] else { return None };
+        (to - from).try_normalize()
+    }
     fn resolved_anchor(&self) -> Option<DVec3> {
         // A deferred start is only the provisional click (#4808).
         self.points.last().copied().filter(|_| self.deferred.is_none())

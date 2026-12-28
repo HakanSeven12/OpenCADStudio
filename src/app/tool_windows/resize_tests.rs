@@ -97,3 +97,27 @@ fn a_tool_dialog_resizes_from_the_side_dragged() {
     let (resize, _) = drag(&mut app, Some(Direction::North), (0.0, 0.0), (0.0, 500.0));
     assert_eq!(resize, Vector::new(50.0, 0.0));
 }
+
+/// The Customize window stops where its pages still fit; a question
+/// keeps the size of its content and other dialogs the general floor.
+#[test]
+fn the_customize_window_has_a_least_size_of_its_own() {
+    use crate::ui::window::cui_editor as customize;
+    let small = WindowPlacement {
+        x: 0.0,
+        y: 0.0,
+        w: 600.0,
+        h: 90.0,
+    };
+    assert_eq!(
+        least_window_size(ModalKind::Cui, small),
+        Size::new(customize::LEAST_WIDTH, customize::LEAST_HEIGHT)
+    );
+    let question = ModalKind::TraverseNotice;
+    assert!(question.fixed_size());
+    assert_eq!(least_window_size(question, small), Size::new(600.0, 90.0));
+    assert_eq!(
+        least_window_size(ModalKind::PlanSheets, small),
+        LEAST_WINDOW
+    );
+}

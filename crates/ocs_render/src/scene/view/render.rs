@@ -2349,11 +2349,6 @@ retained_contributors={}",
                 &vp.points,
                 (&draw_depths, vp.draw_depth_generation),
             );
-            let (selected_annotation_changed, annotation_context_changed) =
-                self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
-            inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
-            inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
-            inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
             memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
@@ -2396,6 +2391,8 @@ retained_contributors={}",
             if vp.full_mesh_detail {
                 inner.draw_full_mesh_detail();
             }
+            let (selected_annotation_changed, annotation_context_changed) =
+                annotation_sources_changed(inner, vp);
             // Selection / hover highlight overlay — tinted copies of just the
             // picked solids, rebuilt only when the highlight set (or geometry)
             // changes. Drawn over the static batch so the base never re-packs.
@@ -2417,6 +2414,11 @@ retained_contributors={}",
                 inner.cached_highlight_key = hl_key;
                 inner.cached_mesh_hover_generation = Some(vp.hover_generation);
             }
+            // After the solids: their edges go into the mask of their faces.
+            self.prepare_wire_highlights(inner, device, queue, vp, &arena_wires, &draw_depths, lent, arena_content);
+            inner.prepare_selection_hatches(device, queue, &vp.selection_hatches);
+            inner.prepare_halo_wires(device, queue, &vp.halo_wires, &draw_depths);
+            inner.prepare_wire_highlight_overlay(device, vp.separate_wire_highlights, true);
             // Live overlay (command preview / interim / grip drag) — small and
             // refreshed every frame it's present, so a drag never re-uploads
             // the resident base wire buffer.
@@ -2988,6 +2990,14 @@ retained_contributors={}",
             }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
             crate::perf::note_frame_render(render_ms);
+            if crate::perf::enabled() && render_ms >= 5.0 {
+                for vp in &self.viewports {
+                    let slot = pipeline.slot_by_instance.get(&vp.instance_id);
+                    if let Some(inner) = slot.and_then(|slot| pipeline.inners.get(*slot)) {
+                        crate::perf_record!("[perf] frame-draws {}", inner.draw_counts());
+                    }
+                }
+            }
             if let Some(sample) = self.nav_perf {
                 crate::perf::record(format_args!(
                     "[perf] nav-render op={} space={} mode={} encode={:.2}ms elapsed={:.2}ms viewports={}",
@@ -3020,7 +3030,7 @@ impl Primitive {
         draw_depths: &crate::scene::slot_table::DrawDepthMap,
         lent: Option<crate::scene::pipeline::LentArena<'_>>,
         arena_content: u64,
-    ) -> (bool, bool) {
+    ) {
         {
             use crate::scene::pipeline::point_gpu::HighlightSource;
             inner.points.prepare_highlights(
@@ -3186,7 +3196,6 @@ impl Primitive {
         // arena generation actually on screen.
         inner.cached_selection = sel_key;
         inner.cached_hover_generation = Some(vp.hover_generation);
-        (selected_annotation_changed, annotation_context_changed)
     }
 }
 
@@ -6745,7 +6754,7 @@ impl Scene {
                 continue;
             }
             for set in meshes_by_handle.get(&handle).into_iter().flatten() {
-                let name = format!("mesh-edge:{}", handle.value());
+                let name = format!("{}{}", crate::scene::pipeline::MESH_EDGE_PREFIX, handle.value());
                 let level = outline_detail.step_of(set);
                 if let Some(stub) = moved_edge_outline(
                     set,

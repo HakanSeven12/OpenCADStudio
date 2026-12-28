@@ -1,6 +1,6 @@
 # OpenCADStudio - Unreleased (2026-12-28 to Present)
 
-> **Summary:** Added docked and floating toolbars, a menu bar and workspaces driven by customization (CUI) files, with the `CUI` Customize window and partial files. Point clouds attach faster and with much less memory. More for the drawings listed in the Design Center. A multileader keeps its blocks in a DXF R12.
+> **Summary:** Added docked and floating toolbars, a menu bar and workspaces driven by customization (CUI) files, with the `CUI` Customize window and partial files. Point clouds attach faster and with much less memory. More for the drawings listed in the Design Center. A multileader keeps its blocks in a DXF R12. Point clouds are compared along their normals, and dense ones classified in seconds. Tags show the values of property sets in the drawing.
 
 ## Toolbars, menus and customization (CUI)
 
@@ -82,10 +82,93 @@
 - A point cloud (RCS, RCP) is read in parts and unpacked on all processor cores, straight into the lists that the drawing keeps. The window stands still for a shorter time, and the read takes much less memory. When a disk or network error stops the read, the message names the scan file, and attaching the cloud again reads it again (#6109).
 - Attaching a point cloud reads its file once. It was read twice, for the prompt or the window and again to place it, which took twice the memory (#6109).
 
+- `POINTCLOUDCOMPARE` also measures **along the cloud's own normals**, from the mean of the points around, which averages the noise of the scan. It can leave out a part of the surface that looks another way than the cloud (#6117).
+- `POINTCLOUDCOMPARE` keeps long lists of limits whole, sees that the scan file was replaced, and **Keep in drawing** and **Save report…** work only while the colours on show are those of the settings as typed (#6136).
+- **Find normals only** in the same window gives normals to a cloud whose file has none, so that `POINTCLOUDSTYLIZE` › Normals works for it. **Pick scanner…** says where the scanner stood, and the normals look towards it (#6117).
+- `POINTCLOUDCLASSIFY` takes seconds instead of minutes on a dense scan: its time grows with the number of points, not with how close they are (#6115, #6118).
+
+## Property sets
+
+- **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).
+- The tags in drawings from architectural CAD programs show their texts, such as a room number or a door mark. Only their frames were drawn. They follow a change of the property too, and go along when their object is moved, copied or erased (#2475).
+
+## Speed
+
+- **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
+- **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
+- **Large clipped references:** opening and `REGENALL` take less time and memory, because the parts outside the clip boundary are no longer kept until the end. Going back to Model after the cursor was over the drawing is faster too (#6144).
+- **Memory:** after a drawing is opened or saved, the program gives the memory it no longer needs back to the system within seconds. The processor cores that had done the work held on to it (#6141).
+- **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
+- **Text editor:** typing keeps up in a long text. Spell checking read the whole dictionary again for every word on every key (#6122).
+- **Plugins in a large drawing:** a command that adds blocks, layers and many objects takes less time and memory. Each new block, layer lock and question about the units had the whole drawing looked at again (#6151).
+- **Plugins without a window:** a session started with `--headless-session` answers a plugin at once. It looked ten times a second (#6151).
+- **Draw order:** a label under a line of the same command keeps its edge. It lost a few pixels until `REGEN` (#6151).
+
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).
 
+## Options
+
+- Each card of the Options window has its own **Restore Defaults**, for its own settings only. Panels, toolbars, shortcuts and the other cards stay as they are (#6125).
+- **Settings file** on the General page: **Export…** saves your settings to a file and **Import…** loads them, with your theme. Your workspaces, ribbon and toolbars are in your customization file, which `CUIEXPORT` saves. What belongs to one computer is left out: recent files, folders, allowed servers, plugins and window places (#6126).
+
+## Start page
+
+- The right-click menu of a recent document also has **Clear unpinned documents**, and a line sets the pinned documents apart from the others (#6121).
+- **From Template** also lists the drawings (`.dwg`, `.dxf`) of the template folder, not only templates (`.dwt`). With drawings alone in the folder it did the same as **New Drawing** (#6135).
+
+## Layer Manager
+
+- Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
+
+## Grading
+
+- Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
+- **Pick from Drawing** in the lists of grading styles also reads the styles of an infill, and of the gradings and infills that a drawing brings with it. A list of fill styles takes the cut style of the grading you pick, as the list of cut styles does (#6137).
+- An infill also fills an area that an arc bounds, with the arc in chords of the group's tessellation spacing, and it is saved as the drawing's own infill record. An area that a drawing's own grading or infill covers already is not filled a second time (#6149).
+
+## Plugins
+
+- Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
+
+## Polar tracking
+
+- Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
+
 ## Fixes
 
+- **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
+- **Palettes:** Quick Profile, Surface Explorer, the parcel layout tools and the grading tools and editors are open again after a restart when they were open before (#6152).
+- **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
+- **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
+- **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
+- **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
+- **Annotative blocks:** the text in a tag changes its size with the frame around it when the annotation scale changes. A scale added to a block gives it, and its text, the size for that scale; the block kept the size it had (#4367).
+- **Balloons (multileaders with a block):** drawn where the drawing stores them, and the leader ends where it meets the block, also for a triangle or a turned box. `MLEADERCOLLECT` puts the balloons where you pick, and a balloon that loses its leader stays (#6146).
+- **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
+- **Dimensions:** the block of a saved angular or arc length dimension holds a true arc that ends at its arrows, not a row of short lines. Every saved dimension also has its definition points on the Defpoints layer (#6133).
+- **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
+- **Selection:** a line, circle or fill selected together with a solid keeps its halo also where it lies inside the solid's outline. The solid's halo hid it (#6130).
+- **Closing the program:** the list of unsaved drawings has a **Discard & Quit** button that drops all changes at once, without unticking each drawing first (#6131).
+- **Hatch:** in a drawing in national grid coordinates that is turned, an associative hatch keeps to its area when a dimension is placed on its outline or an object along it changes. Hatch the area again if it was made before this fix (#6123).
+- **Circle grips:** at a quadrant grip Dynamic Input also shows how much the radius changes, and that box comes first: `+3` makes the radius 3 larger, `-3` smaller, and `3` goes the way the cursor does. **Tab** goes on to the radius itself. After `D` both are of the diameter. DYNDIGRIP without 2 shows the radius alone, as before (#6129).
+- **Grip dimensions:** a length change typed without a sign goes the way the cursor changes the length, so a line gets shorter without a minus. A `+` or `-` in front decides it whatever the cursor does (#6128).
+- **Grip dimensions:** a length typed at the end of a line or a polyline vertex goes in the direction of the cursor, like at every other point. Close to the segment the segment keeps its own direction (#6128).
+- **Dynamic blocks:** a Point parameter's **Position X** and **Y** are the point's coordinates in the block, in Properties and at its grip. They were the distance from where the block's definition has the point, so a typed value put it elsewhere (#5309).
+- **Dynamic blocks:** moving a Point that carries a Flip line keeps the flipped attributes and objects in their place beside it. They moved to the wrong side (#5309).
+- **Dynamic blocks:** a reference edited for the first time keeps the draw order of its block at once. A line over a wipeout disappeared until `REGEN` (#5309).
+- **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).
+- **Object snap:** a click in open space beside an object goes where the cursor is. Only an object within 10 pixels of the cursor offers a point further away than the aperture (#6124).
+- **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).
+- **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).
+- **Grips:** the place a grip was taken from is a point to snap to, once the cursor has left it. A click there ends the edit and changes nothing (#6139).
+- **Weed Point Cloud:** a file with another name than the one chosen in the file window is written over only after you tick it. A `site.bak` chosen there wrote over a `site.bak.las` without a question (#6116).
+- **Surface contours:** no contour runs along the edge of a flat area when that edge lies exactly east-west (#6119).
+- **Customize User Interface:** its window stops at a size where every page still shows its fields and buttons (#6112), and the table of the keyboard shortcuts takes the width of the window (#6113).
+- **Menus:** the pointer stays on the menu over a greyed row or a separator. It disappeared there, and the drawing's crosshair moved behind the menu (#6110).
+- **Quad menu:** Tab goes round all tabs, **Recent** too (#6143).
 - **DXF R12:** a multileader keeps its balloon with the number, and an arrowhead that is a block (hakanaktt/acadrust#1966).
+- **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).
+- **Plugins:** a click in a plugin's own command no longer waits half a second when the plugin asked the program for something just before (#6140).
+- **VBA project:** a drawing that holds a VBA project keeps it when it is saved as a DWG of 2004 or later (hakanaktt/acadrust#1974).

@@ -102,6 +102,53 @@ fn d_at_a_circles_grip_asks_for_the_diameter() {
     assert!((circle_radius(&app) - 50.0).abs() < 1e-9);
 }
 
+/// A circle's grip takes the change of its radius first, the radius after Tab;
+/// after D both are of the diameter, and the diameter is in focus.
+#[test]
+fn a_circles_grip_takes_the_change_or_the_size() {
+    use crate::command::DynRole;
+    let hot = || {
+        let mut app = circle_waiting_for_radius();
+        app.prefs.dyn_input = true;
+        let i = app.active_tab;
+        let handle = app.tabs[i].active_grip.as_ref().unwrap().handle;
+        let circle = app.tabs[i].scene.session.document.get_entity(handle).unwrap().clone();
+        app.grip_edit.grip_originals = vec![(handle, circle)];
+        app.sync_dyn_fields();
+        app
+    };
+    let mut app = hot();
+    let i = app.active_tab;
+    let roles: Vec<_> = app.tabs[i].dyn_fields.iter().map(|field| field.role).collect();
+    assert_eq!(roles, [DynRole::LengthChange, DynRole::Radius]);
+    let shown = app.grip_dimension_text(i, DynRole::LengthChange, DVec3::new(12.5, 0.0, 0.0));
+    assert!(shown.is_some_and(|text| text.starts_with("2.5")));
+    // More than the radius it has: asks again.
+    type_line(&mut app, "-10");
+    assert_eq!(circle_radius(&app), 10.0);
+    assert!(app.tabs[i].active_grip.is_some());
+
+    for (tabs, diameter, typed, radius) in [
+        (0, false, "3", 13.0),
+        (0, false, "-3", 7.0),
+        (1, false, "3", 3.0),
+        (2, false, "3", 13.0),
+        (0, true, "30", 15.0),
+        (1, true, "4", 12.0),
+    ] {
+        let mut app = hot();
+        if diameter {
+            type_line(&mut app, "d");
+        }
+        for _ in 0..tabs {
+            let _ = app.update(Message::CommandLine(CommandLineMsg::DynTabNext));
+        }
+        type_line(&mut app, typed);
+        let got = circle_radius(&app);
+        assert!((got - radius).abs() < 1e-9, "{tabs} Tab, {diameter}, {typed}: {got}");
+    }
+}
+
 /// The grip menu's value prompt reads units and arithmetic, in the drawing's
 /// unit.
 #[test]
@@ -398,6 +445,10 @@ fn line_with_hot_grip(grip_id: usize, cursor: DVec3) -> (OpenCADStudio, document
     let grip = [DVec3::ZERO, DVec3::new(93.0, 0.0, 0.0), DVec3::new(46.5, 0.0, 0.0)][grip_id];
     app.tabs[i].active_grip = Some(GripEdit::single(handle, grip_id, false, grip));
     app.tabs[i].last_cursor_world = cursor;
+    // A view at half a unit to the pixel: a cursor 3 units off is a drift.
+    let scene = &app.tabs[i].scene;
+    let height = scene.view_state.camera.borrow().ortho_size() * 4.0;
+    scene.selection.borrow_mut().view.vp_size = (height, height);
     // A session always has a pointer position; the commit reads it.
     app.tabs[i].scene.selection.borrow_mut().input.last_move_pos =
         Some(iced::Point::new(400.0, 300.0));

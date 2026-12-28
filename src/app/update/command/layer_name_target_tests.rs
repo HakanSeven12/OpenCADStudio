@@ -1235,7 +1235,9 @@ fn layer_row_menu_selects_all_inverts_and_isolates() {
     let line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
     let _ = app.tabs[i].scene.add_entity(document::EntityType::Line(line));
     let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
-    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    // The Layer manager's own key is named Ctrl+A everywhere, the drawing's is Cmd+A on a Mac.
+    let accel = if cfg!(target_os = "macos") { "CMD+A" } else { "CTRL+A" };
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed(accel.into())));
     assert_eq!(selected(&app), ["ZULU"], "the drawing has the keys");
     assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
 

@@ -49,18 +49,29 @@
 //! The code is written from the description in the paper. No code was copied.
 
 use super::params::{
-    CellSize, ClothFitPasses, ClothHeightDifference, ClothIterations, ClothMargin, ClothMinPoints,
+    ClothFitPasses, ClothHeightDifference, ClothIterations, ClothMargin, ClothMinPoints,
     ClothResolution, ClothRigidness, ClothSearchRadius, ClothStep, ClothSupportRadius,
     ClothThreshold, MaxGroundSlope, Radius,
 };
-use super::plane::fit_plane;
-use super::points::{GridIndex, Origin, Point};
-use super::watch::Watch;
+use super::points::{Origin, Point};
+use super::sums::{Near, Sums};
+use super::tree::{plan, Tree};
+use super::watch::{per_point, Watch};
+use super::parts;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
 
 /// The slack for the test of the slope. It is a floating point limit, not a
 /// distance that depends on the job.
-const SLOPE_SLACK: f64 = 1e-9;
+pub(super) const SLOPE_SLACK: f64 = 1e-9;
 
+/// How many points are looked at between two looks at the Cancel flag in
+/// the steps that must go one point after the other.
+const LOOK_EVERY: usize = 1 << 14;
+
+/// How many points of the plane fit are looked at in parallel. A step of the work, not of a
+/// job.
+const FIT_BLOCK: usize = 1 << 12;
 
 /// The settings of the cloth.
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -241,7 +252,6 @@ impl Cloth {
         (self.cols, self.rows)
     }
 
-
     /// The room the cloth takes, in bytes.
     pub fn memory_bytes(&self) -> usize {
         self.height.len() * std::mem::size_of::<f64>()
@@ -267,49 +277,34 @@ pub struct ClothResult {
 /// processing of the paper brings the parts that can be trusted down to the
 /// ground.
 pub fn filter_ground(points: &[Point], settings: &ClothSettings) -> ClothResult {
-    filter_ground_watched(points, settings, &Watch::never())
+    let tree = Tree::build(points, Origin::new(0.0, 0.0), settings.search_radius.get());
+    filter_ground_watched(points, &tree, &vec![false; points.len()], settings, &Watch::never())
         .unwrap_or(ClothResult { ground: vec![false; points.len()], cloth: None })
 }
 
-/// How many points are looked at between two looks at the Cancel flag in
-/// the steps that must go one point after the other.
-const LOOK_EVERY: usize = 1 << 14;
-
-/// How many points have their links to near points found at once. It
-/// bounds the memory the links take; a step of the work, not of a job.
-const LINK_BLOCK: usize = 1 << 15;
-
-/// [`filter_ground`], with progress and Cancel (None when stopped).
+/// [`filter_ground`] with the tree over the points and the points `out` left
+/// out, with progress and Cancel (None when stopped).
 pub fn filter_ground_watched(
     points: &[Point],
+    tree: &Tree,
+    out: &[bool],
     settings: &ClothSettings,
     watch: &Watch,
 ) -> Option<ClothResult> {
-    let mut ground = vec![false; points.len()];
-    let usable: Vec<usize> = points
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| p.e.is_finite() && p.n.is_finite() && p.h.is_finite())
-        .map(|(i, _)| i)
-        .collect();
-    let mut is_usable = vec![false; points.len()];
-    for &i in &usable {
-        is_usable[i] = true;
-    }
-    if usable.is_empty() {
-        return Some(ClothResult { ground, cloth: None });
-    }
-
+    // By the place in the tree: the points the cloth is made for.
+    let used: Vec<bool> = tree.spots.iter().map(|spot| !out[spot.i as usize]).collect();
     let mut min_e = f64::INFINITY;
     let mut min_n = f64::INFINITY;
     let mut max_e = f64::NEG_INFINITY;
     let mut max_n = f64::NEG_INFINITY;
-    for &i in &usable {
-        let p = &points[i];
-        min_e = min_e.min(p.e);
-        min_n = min_n.min(p.n);
-        max_e = max_e.max(p.e);
-        max_n = max_n.max(p.n);
+    for (spot, _) in tree.spots.iter().zip(&used).filter(|(_, used)| **used) {
+        min_e = min_e.min(spot.at[0]);
+        min_n = min_n.min(spot.at[1]);
+        max_e = max_e.max(spot.at[0]);
+        max_n = max_n.max(spot.at[1]);
+    }
+    if min_e > max_e {
+        return Some(ClothResult { ground: vec![false; points.len()], cloth: None });
     }
 
     let resolution = settings.resolution.get();
@@ -331,49 +326,15 @@ pub fn filter_ground_watched(
     //
     // A node with no point within its radius has no corresponding point and
     // gets the height of its neighbours at the end.
-    let mut ceiling = vec![f64::NEG_INFINITY; cols * rows];
-    let mut nearest = vec![f64::INFINITY; cols * rows];
-    let radius = settings.search_radius.get();
+    //
     // Only the ground may hold up the cloth. A roof is a part of its own and
     // is left out, so the cloth falls through the hole where a building
     // stands and the ground is bridged over it.
-    let candidates = ground_candidates(
-        points,
-        &usable,
-        Origin::new(base_e, base_n),
-        settings.search_radius,
-        settings.max_slope.get(),
-        Radius::new(settings.support_radius.get()),
-        settings.threshold.get(),
-        &watch.part(0.0, 0.5),
-    )?;
-    for &i in &usable {
-        if !candidates[i] {
-            continue;
-        }
-        let p = &points[i];
-        let first = node_range(p.e - radius, base_e, resolution, cols);
-        let last = node_range(p.e + radius, base_e, resolution, cols);
-        let first_n = node_range(p.n - radius, base_n, resolution, rows);
-        let last_n = node_range(p.n + radius, base_n, resolution, rows);
-        for j in first_n..=last_n {
-            let node_n = base_n + j as f64 * resolution;
-            for column in first..=last {
-                let node_e = base_e + column as f64 * resolution;
-                let de = node_e - p.e;
-                let dn = node_n - p.n;
-                let distance = de * de + dn * dn;
-                if distance > radius * radius {
-                    continue;
-                }
-                let slot = j * cols + column;
-                if distance < nearest[slot] {
-                    nearest[slot] = distance;
-                    ceiling[slot] = -p.h;
-                }
-            }
-        }
-    }
+    let candidates = ground_candidates(points.len(), tree, &used, settings, &watch.part(0.0, 0.5))?;
+    let ceiling = ceilings(tree, &candidates, settings.search_radius.get(), &watch.part(0.5, 0.55), cols * rows, |node| {
+        [base_e + (node % cols) as f64 * resolution, base_n + (node / cols) as f64 * resolution, 0.0]
+    })?;
+    drop(candidates);
 
     // The cloth starts above the whole turned over cloud.
     let highest = ceiling.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -385,7 +346,6 @@ pub fn filter_ground_watched(
     let step = settings.step.get();
     let rigidness = settings.rigidness.get();
 
-    watch.at(0.55);
     for _ in 0..settings.iterations.get() {
         if watch.stopped() {
             return None;
@@ -461,48 +421,7 @@ pub fn filter_ground_watched(
         post_process_slopes(&mut height, &mut landed, &ceiling, cols, rows, slope);
     }
 
-
-    // A node without any point under it takes the height of the neighbours
-    // that did reach the ground, so that the cloth bridges a hole. The pass
-    // is repeated until no node is left, so that a wide hole is filled from
-    // the inside out.
-    loop {
-        let mut filled = false;
-        for j in 0..rows {
-            for i in 0..cols {
-                let node = j * cols + i;
-                if landed[node] {
-                    continue;
-                }
-                let mut sum = 0.0f64;
-                let mut count = 0.0f64;
-                if i > 0 && landed[node - 1] {
-                    sum += height[node - 1];
-                    count += 1.0;
-                }
-                if i + 1 < cols && landed[node + 1] {
-                    sum += height[node + 1];
-                    count += 1.0;
-                }
-                if j > 0 && landed[node - cols] {
-                    sum += height[node - cols];
-                    count += 1.0;
-                }
-                if j + 1 < rows && landed[node + cols] {
-                    sum += height[node + cols];
-                    count += 1.0;
-                }
-                if count > 0.0 {
-                    height[node] = sum / count;
-                    landed[node] = true;
-                    filled = true;
-                }
-            }
-        }
-        if !filled {
-            break;
-        }
-    }
+    fill_holes(&mut height, &mut landed, cols, rows);
 
     let cloth = Cloth {
         cols,
@@ -513,20 +432,19 @@ pub fn filter_ground_watched(
         height,
     };
 
-    for (i, point) in points.iter().enumerate() {
-        if !is_usable[i] {
-            continue;
-        }
-        if let Some(level) = cloth.height_at(point.e, point.n) {
-            if (point.h - level).abs() <= settings.threshold.get() {
-                ground[i] = true;
-            }
-        }
-    }
+    let threshold = settings.threshold.get();
+    let near_cloth = tree.each(&watch.part(0.6, 0.7), || (), |(), place| {
+        let at = &tree.spots[place].at;
+        used[place] && cloth.height_at(at[0], at[1]).is_some_and(|level| (at[2] - level).abs() <= threshold)
+    })?;
 
-    watch.at(0.7);
-    if let Some(plane) = settings.plane_fit {
-        fit_planes(points, &mut ground, &cloth, settings, plane, &watch.part(0.7, 1.0))?;
+    let found = match settings.plane_fit {
+        Some(plane) => fit_planes(points.len(), tree, &used, near_cloth, threshold, plane, &watch.part(0.7, 1.0))?,
+        None => near_cloth,
+    };
+    let mut ground = vec![false; points.len()];
+    for (spot, found) in tree.spots.iter().zip(found) {
+        ground[spot.i as usize] = found;
     }
     watch.at(1.0);
 
@@ -535,7 +453,6 @@ pub fn filter_ground_watched(
         cloth: Some(cloth),
     })
 }
-
 
 /// True when the cloth around a node lets it rest on its point.
 ///
@@ -649,56 +566,103 @@ fn post_process_slopes(
 /// The fit is repeated the given number of times and every round uses the
 /// points that the round before found, so a slope that is only partly
 /// covered by ground is built up in pieces.
-fn fit_planes(
-    points: &[Point],
-    ground: &mut [bool],
-    cloth: &Cloth,
-    settings: &ClothSettings,
-    plane_settings: PlaneFitSettings,
+///
+/// `ground` is given and comes back by the place in the tree. The points are
+/// taken in the order of the cloud, and a point that is found is ground for
+/// the ones after it. A block of points is looked at in parallel, again and
+/// again with what was found of the block before each point, until nothing
+/// changes any more: that is the answer of one point after the other.
+pub(super) fn fit_planes(
+    points: usize,
+    tree: &Tree,
+    used: &[bool],
+    ground: Vec<bool>,
+    threshold: f64,
+    settings: PlaneFitSettings,
     watch: &Watch,
-) -> Option<()> {
-    let origin = Origin::new(cloth.base_e, cloth.base_n);
-    let index = GridIndex::build(points, CellSize::new(plane_settings.radius.get()), origin);
-    let mut neighbours: Vec<u32> = Vec::new();
-    let mut plane_points: Vec<[f64; 3]> = Vec::new();
+) -> Option<Vec<bool>> {
+    use rayon::prelude::*;
+    let radius = settings.radius.get();
+    let mut todo = tree.places(points);
+    todo.retain(|&place| place != u32::MAX && used[place as usize] && !ground[place as usize]);
+    let mut sums = Sums::new(tree, ground);
+    let least = settings.min_points.get();
+    let on_plane = |near: &Near, at: &[f64; 3]| near.count() >= least && near.plane().is_some_and(|plane| plane.distance(at) <= threshold);
 
-    let passes = plane_settings.passes.get();
+    // When a point was last found in each cell of the size of the radius, so
+    // that a point with nothing new around it is not looked at again. The
+    // moments are counted through all passes.
+    let mut found: HashMap<(i64, i64), usize> = HashMap::new();
+    let cell_of = |place: usize| {
+        let at = &tree.spots[place].at;
+        // a hair more than the radius, so that rounding leaves no cell out
+        let cell = |v: f64| (v / (radius * 1.001)).floor() as i64;
+        (cell(at[0]), cell(at[1]))
+    };
+    let last_near = |found: &HashMap<(i64, i64), usize>, place: usize| {
+        let (e, n) = cell_of(place);
+        (-1..=1).flat_map(|de| (-1..=1).filter_map(move |dn| found.get(&(e + de, n + dn)))).max().copied().unwrap_or(0)
+    };
+
+    let passes = settings.passes.get();
     for pass in 0..passes {
         let mut added = false;
-        for i in 0..points.len() {
-            if i % LOOK_EVERY == 0 {
+        let moment = |pass: usize, k: usize| pass * todo.len() + k + 1;
+        for start in (0..todo.len()).step_by(FIT_BLOCK) {
+            if watch.stopped() {
+                return None;
+            }
+            watch.at((pass as f64 + start as f64 / todo.len() as f64) / passes as f64);
+            let block = &todo[start..(start + FIT_BLOCK).min(todo.len())];
+            // What is ground around each point before this block; none for a
+            // point with nothing new around it.
+            let around: Vec<Option<Near>> = block
+                .par_iter()
+                .enumerate()
+                .map(|(k, &place)| {
+                    let place = place as usize;
+                    let look = !sums.counts()[place] && (pass == 0 || last_near(&found, place) > moment(pass - 1, start + k));
+                    look.then(|| sums.near(&tree.spots[place].at, radius, None))
+                })
+                .collect();
+            let mut fits: Vec<bool> = block
+                .par_iter()
+                .zip(&around)
+                .map(|(&place, near)| near.as_ref().is_some_and(|near| on_plane(near, &tree.spots[place as usize].at)))
+                .collect();
+            loop {
+                let here: Vec<(usize, [f64; 3])> =
+                    (0..block.len()).filter(|&k| fits[k]).map(|k| (k, tree.spots[block[k] as usize].at)).collect();
+                if here.is_empty() {
+                    break;
+                }
+                let again: Vec<bool> = block
+                    .par_iter()
+                    .enumerate()
+                    .map(|(k, &place)| {
+                        let place = place as usize;
+                        let at = &tree.spots[place].at;
+                        if sums.counts()[place] {
+                            return false;
+                        }
+                        let mut near = around[k];
+                        for (_, spot) in here.iter().take_while(|(before, _)| *before < k).filter(|(_, spot)| plan(spot, at) <= radius * radius) {
+                            near.get_or_insert_with(|| sums.near(at, radius, None)).add(spot);
+                        }
+                        near.is_some_and(|near| on_plane(&near, at))
+                    })
+                    .collect();
+                if again == fits {
+                    break;
+                }
+                fits = again;
                 if watch.stopped() {
                     return None;
                 }
-                watch.at((pass as f64 + i as f64 / points.len() as f64) / passes as f64);
             }
-            if ground[i] {
-                continue;
-            }
-            let point = &points[i];
-            if !point.e.is_finite() || !point.n.is_finite() || !point.h.is_finite() {
-                continue;
-            }
-            index.within_radius_into(points, i, plane_settings.radius, &mut neighbours);
-            plane_points.clear();
-            for &j in &neighbours {
-                let j = j as usize;
-                if !ground[j] {
-                    continue;
-                }
-                let p = &points[j];
-                plane_points.push([p.e - origin.e, p.n - origin.n, p.h]);
-            }
-            if plane_points.len() < plane_settings.min_points.get() {
-                continue;
-            }
-            let plane = match fit_plane(&plane_points) {
-                Some(plane) => plane,
-                None => continue,
-            };
-            let candidate = [point.e - origin.e, point.n - origin.n, point.h];
-            if plane.distance(&candidate) <= settings.threshold.get() {
-                ground[i] = true;
+            for (k, &place) in block.iter().enumerate().filter(|(k, _)| fits[*k]) {
+                sums.take(place as usize);
+                found.insert(cell_of(place as usize), moment(pass, start + k));
                 added = true;
             }
         }
@@ -706,7 +670,72 @@ fn fit_planes(
             break;
         }
     }
-    Some(())
+    Some(sums.into_counts())
+}
+
+/// The lowest position each node of the cloth can reach, turned over: the
+/// height of the candidate that is nearest to the node in plan, within the
+/// radius, and of two as near as each other the first in the cloud.
+fn ceilings(
+    tree: &Tree,
+    candidates: &[bool],
+    radius: f64,
+    watch: &Watch,
+    nodes: usize,
+    at: impl Fn(usize) -> [f64; 3] + Sync + Send,
+) -> Option<Vec<f64>> {
+    let lowest = tree.least(|place| if candidates[place] { tree.spots[place].at[2] } else { f64::INFINITY });
+    per_point(nodes, watch, || (), |(), node| {
+        let at = at(node);
+        let near = tree.nearest_in_plan(&at, radius, |id| lowest[id] < f64::INFINITY, |place| candidates[place]);
+        near.map_or(f64::NEG_INFINITY, |place| -tree.spots[place].at[2])
+    })
+}
+
+/// Give a node without any point under it the height of its neighbours that
+/// did reach the ground, so that the cloth bridges a hole.
+///
+/// The nodes are gone through from the first to the last, again and again,
+/// until none is left, so that a wide hole is filled from the outside in.
+/// Only the nodes next to one with a height are looked at, or a hole as wide
+/// as the cloud (a road that runs across the corner) would take for ever.
+pub(super) fn fill_holes(height: &mut [f64], landed: &mut [bool], cols: usize, rows: usize) {
+    let beside = |node: usize| {
+        let (i, j) = (node % cols, node / cols);
+        [
+            (i > 0).then(|| node - 1),
+            (i + 1 < cols).then(|| node + 1),
+            (j > 0).then(|| node - cols),
+            (j + 1 < rows).then(|| node + cols),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let mut now: BinaryHeap<Reverse<usize>> =
+        (0..cols * rows).filter(|&node| !landed[node] && beside(node).any(|other| landed[other])).map(Reverse).collect();
+    let mut later = BinaryHeap::new();
+    while !now.is_empty() {
+        while let Some(Reverse(node)) = now.pop() {
+            if landed[node] {
+                continue;
+            }
+            let mut sum = 0.0f64;
+            let mut count = 0.0f64;
+            for other in beside(node) {
+                if landed[other] {
+                    sum += height[other];
+                    count += 1.0;
+                } else if other > node {
+                    now.push(Reverse(other));
+                } else {
+                    later.push(Reverse(other));
+                }
+            }
+            height[node] = sum / count;
+            landed[node] = true;
+        }
+        std::mem::swap(&mut now, &mut later);
+    }
 }
 
 /// The points that can hold up the cloth.
@@ -720,91 +749,8 @@ fn fit_planes(
 ///
 /// The part with the most points is the ground: on a site the ground covers
 /// most of the area, while a roof or a canopy is smaller.
-#[allow(clippy::too_many_arguments)]
-fn ground_candidates(
-    points: &[Point],
-    usable: &[usize],
-    origin: Origin,
-    search_radius: ClothSearchRadius,
-    max_slope: f64,
-    support_radius: Radius,
-    threshold: f64,
-    watch: &Watch,
-) -> Option<Vec<bool>> {
-    let radius = Radius::new(search_radius.get());
-    let index = GridIndex::build(points, CellSize::new(search_radius.get()), origin);
-    let mut parent: Vec<u32> = (0..points.len() as u32).collect();
-    let mut size: Vec<u32> = vec![1; points.len()];
-
-    // The links between near points that the slope allows are found in
-    // parallel, a block of points at a time, and joined one after the other.
-    // The parts that come out do not depend on the order of the joins.
-    {
-        use rayon::prelude::*;
-        let mut start = 0;
-        while start < usable.len() {
-            if watch.stopped() {
-                return None;
-            }
-            let end = (start + LINK_BLOCK).min(usable.len());
-            let links: Vec<(u32, Vec<u32>)> = usable[start..end]
-                .par_iter()
-                .map_init(Vec::new, |nearby: &mut Vec<u32>, &i| {
-                    index.within_radius_into(points, i, radius, nearby);
-                    let p = points[i];
-                    let linked = nearby
-                        .iter()
-                        .copied()
-                        .filter(|&j| {
-                            let j = j as usize;
-                            if j <= i {
-                                return false;
-                            }
-                            let q = points[j];
-                            if !q.e.is_finite() || !q.n.is_finite() || !q.h.is_finite() {
-                                return false;
-                            }
-                            let de = q.e - p.e;
-                            let dn = q.n - p.n;
-                            let dh = q.h - p.h;
-                            let run = (de * de + dn * dn).sqrt();
-                            dh.abs() <= max_slope * run + SLOPE_SLACK
-                        })
-                        .collect();
-                    (i as u32, linked)
-                })
-                .collect();
-            for (i, linked) in links {
-                for j in linked {
-                    join(&mut parent, &mut size, i, j);
-                }
-            }
-            start = end;
-            watch.at(0.6 * start as f64 / usable.len() as f64);
-        }
-    }
-
-    // The part with the most points is the ground.
-    let mut counts: Vec<u32> = vec![0; points.len()];
-    for &i in usable {
-        let root = root_of(&mut parent, i as u32);
-        counts[root as usize] += 1;
-    }
-    let mut best = 0u32;
-    let mut best_count = 0u32;
-    for &i in usable {
-        let root = root_of(&mut parent, i as u32);
-        if counts[root as usize] > best_count {
-            best_count = counts[root as usize];
-            best = root;
-        }
-    }
-    let mut candidates = vec![false; points.len()];
-    for &i in usable {
-        if root_of(&mut parent, i as u32) == best {
-            candidates[i] = true;
-        }
-    }
+pub(super) fn ground_candidates(points: usize, tree: &Tree, used: &[bool], settings: &ClothSettings, watch: &Watch) -> Option<Vec<bool>> {
+    let mut candidates = parts::largest(tree, used, settings.search_radius.get(), settings.max_slope.get(), &watch.part(0.0, 0.6))?;
 
     // A point that hangs over a gap is vegetation: the ground holds it up,
     // but the ground does not lie under it. Such a point may not hold up the
@@ -812,107 +758,51 @@ fn ground_candidates(
     // point hangs over a gap when the ground around it falls away faster
     // than the ground may fall.
     //
-    // The points are taken off one after the other, so that the canopy of a
-    // tree goes with its trunk: the canopy hangs over the ground and the
-    // ground hangs over the canopy.
-    let index = GridIndex::build(points, CellSize::new(support_radius.get()), origin);
-    let mut nearby: Vec<u32> = Vec::new();
-    let limit = threshold;
-    // The lowest candidate within the support radius of point `i`.
-    let lowest_near = |i: usize, candidates: &[bool], nearby: &mut Vec<u32>| {
-        let point = points[i];
-        index.within_radius_into(points, i, support_radius, nearby);
-        let mut lowest = point.h;
-        for &j in nearby.iter() {
-            let j = j as usize;
-            if !candidates[j] {
-                continue;
-            }
-            let other = points[j];
-            if !other.h.is_finite() {
-                continue;
-            }
-            lowest = lowest.min(other.h);
-        }
-        lowest
+    // The points are taken off one after the other, in the order of the
+    // cloud, so that the canopy of a tree goes with its trunk: the canopy
+    // hangs over the ground and the ground hangs over the canopy. A point
+    // that is taken off only leaves less below the others, so a point that
+    // stays when it is looked at stays for good, and once through is enough.
+    let reach = settings.support_radius.get() * settings.support_radius.get();
+    let limit = settings.threshold.get();
+    // True when a point that `holds` is so far below point `me`, near it.
+    let hangs = |me: usize, lowest: &[f64], holds: &dyn Fn(usize) -> bool| {
+        let at = &tree.spots[me].at;
+        tree.walk(
+            |id, node| node.plan_from(at) <= reach && at[2] - lowest[id] > limit,
+            |mut range| range.any(|k| holds(k) && plan(&tree.spots[k].at, at) <= reach && at[2] - tree.spots[k].at[2] > limit),
+        )
     };
-    watch.at(0.6);
-    loop {
-        if watch.stopped() {
-            return None;
-        }
-        // A point taken off in this pass only lifts the lowest point near
-        // the others, so a point that does not hang over a gap with the
-        // candidates at the start of the pass does not hang over one later
-        // in the pass either. That check runs in parallel, and only the
-        // points it leaves in doubt are looked at one after the other: the
-        // answer is the one the plain pass gives.
-        let doubtful: Vec<bool> = {
-            use rayon::prelude::*;
-            let start: &[bool] = &candidates;
-            usable
-                .par_iter()
-                .map_init(Vec::new, |nearby: &mut Vec<u32>, &i| {
-                    let point = points[i];
-                    start[i]
-                        && point.e.is_finite()
-                        && point.n.is_finite()
-                        && point.h.is_finite()
-                        && point.h - lowest_near(i, start, nearby) > limit
-                })
-                .collect()
-        };
-        let mut removed = false;
-        for (k, &i) in usable.iter().enumerate() {
-            if k % LOOK_EVERY == 0 && watch.stopped() {
+    let height_if = |held: &[bool]| tree.least(|k| if held[k] { tree.spots[k].at[2] } else { f64::INFINITY });
+
+    let lowest = height_if(&candidates);
+    let doubtful = tree.each(&watch.part(0.6, 0.75), || (), |(), me| candidates[me] && hangs(me, &lowest, &|k| candidates[k]))?;
+    // Over a point that is in no doubt, and so never taken off, it hangs
+    // whatever happens to the others.
+    let firm: Vec<bool> = candidates.iter().zip(&doubtful).map(|(held, doubt)| *held && !doubt).collect();
+    let lowest_firm = height_if(&firm);
+    let sure = tree.each(&watch.part(0.75, 0.9), || (), |(), me| doubtful[me] && hangs(me, &lowest_firm, &|k| firm[k]))?;
+    drop((firm, lowest_firm));
+
+    // The rest hangs over points that are in doubt themselves. One of those
+    // still holds when its turn comes later, or when it has stayed.
+    let mut stayed = vec![false; tree.spots.len()];
+    let mut rest = tree.places(points);
+    rest.retain(|&place| place != u32::MAX && doubtful[place as usize] && !sure[place as usize]);
+    for (k, &place) in rest.iter().enumerate() {
+        if k % LOOK_EVERY == 0 {
+            if watch.stopped() {
                 return None;
             }
-            if !doubtful[k] || !candidates[i] {
-                continue;
-            }
-            if points[i].h - lowest_near(i, &candidates, &mut nearby) > limit {
-                candidates[i] = false;
-                removed = true;
-            }
+            watch.at(0.9 + 0.1 * k as f64 / rest.len() as f64);
         }
-        if !removed {
-            break;
-        }
+        let me = place as usize;
+        let turn = tree.spots[me].i;
+        stayed[me] = !hangs(me, &lowest, &|k| candidates[k] && (tree.spots[k].i > turn || stayed[k]));
+    }
+    for (k, held) in candidates.iter_mut().enumerate() {
+        *held = *held && (!doubtful[k] || stayed[k]);
     }
     watch.at(1.0);
     Some(candidates)
-}
-
-/// The root of the part a point belongs to.
-fn root_of(parent: &mut [u32], mut point: u32) -> u32 {
-    while parent[point as usize] != point {
-        parent[point as usize] = parent[parent[point as usize] as usize];
-        point = parent[point as usize];
-    }
-    point
-}
-
-/// Put two points in the same part.
-fn join(parent: &mut [u32], size: &mut [u32], a: u32, b: u32) {
-    let first = root_of(parent, a);
-    let second = root_of(parent, b);
-    if first == second {
-        return;
-    }
-    if size[first as usize] < size[second as usize] {
-        parent[first as usize] = second;
-        size[second as usize] += size[first as usize];
-    } else {
-        parent[second as usize] = first;
-        size[first as usize] += size[second as usize];
-    }
-}
-
-/// The nodes that lie between two positions.
-fn node_range(value: f64, base: f64, resolution: f64, count: usize) -> usize {
-    let node = ((value - base) / resolution).floor();
-    if !node.is_finite() {
-        return 0;
-    }
-    (node as i64).clamp(0, count as i64 - 1) as usize
 }

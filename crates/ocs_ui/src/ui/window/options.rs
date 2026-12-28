@@ -52,6 +52,48 @@ pub enum OptionsTab {
     Graphics,
 }
 
+/// The cards of the Options window that have a **Restore Defaults** of their
+/// own. A card that holds only values of the drawing, or only buttons, has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptionsSection {
+    Language,
+    Applications,
+    Plotting,
+    OpenFiles,
+    FileSafety,
+    Theme,
+    ModelSpace,
+    Crosshair,
+    Fade,
+    Lineweight,
+    WindowElements,
+    CommandLine,
+    Selection,
+    SelectionModes,
+    VisualEffects,
+    Preview,
+    Grips,
+    SpaceMouse,
+    Navigation,
+    Zoom,
+    TypedNumbers,
+    TextAndDimensions,
+    Annotation,
+    RightClick,
+    Quad,
+    BlockEdit,
+    ReviewNotes,
+    InsertionScale,
+    Hatch,
+    Drafting,
+    DisplayTools,
+    Folders,
+    Templates,
+    Servers,
+    #[cfg(not(target_arch = "wasm32"))]
+    Graphics,
+}
+
 /// Application preferences the dialog reads that are plain scalars on the app.
 ///
 /// Gathered rather than passed one by one: `view_window` already carries a
@@ -486,7 +528,8 @@ pub fn view_window<'a>(
                     .on_select(|choice| Message::Options(OptionsMsg::LanguageChanged(choice.value)))
                     .width(CONTROL_WIDTH),
                 )],
-            ),
+            )
+            .restores(OptionsSection::Language),
             Section::new(
                 crate::t!("Applications"),
                 vec![
@@ -524,7 +567,8 @@ pub fn view_window<'a>(
                         "Ribbon panels, your commands, keyboard shortcuts and command aliases"
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Applications),
             Section::new(
                 crate::t!("Plotting"),
                 vec![
@@ -543,6 +587,26 @@ pub fn view_window<'a>(
                         }),
                     ),
                 ],
+            )
+            .restores(OptionsSection::Plotting),
+            #[cfg(not(target_arch = "wasm32"))]
+            Section::new(
+                crate::tr!("options", "settings-file"),
+                vec![Setting::new(
+                    crate::tr!("options", "settings-file-label"),
+                    row![
+                        row_button(
+                            crate::tr!("options", "settings-export"),
+                            Some(Message::Options(OptionsMsg::ExportSettings)),
+                        ),
+                        row_button(
+                            crate::t!("Import…"),
+                            Some(Message::Options(OptionsMsg::ImportSettings)),
+                        ),
+                    ]
+                    .spacing(6),
+                )
+                .desc(crate::tr!("options", "settings-file-help"))],
             ),
         ]
     } else {
@@ -639,7 +703,8 @@ pub fn view_window<'a>(
                         }),
                     ),
                 ],
-            ),
+            )
+            .restores(OptionsSection::OpenFiles),
             Section::new(
                 crate::t!("File Safety"),
                 vec![
@@ -690,7 +755,8 @@ pub fn view_window<'a>(
                     )
                     .desc(crate::tr!("options", "transmittal-layout-help")),
                 ],
-            ),
+            )
+            .restores(OptionsSection::FileSafety),
             servers::section(&prefs),
         ]
     } else {
@@ -919,11 +985,8 @@ pub fn view_window<'a>(
         };
 
         vec![
-            Section::new(crate::tr!("options", "theme-section"), theme_rows),
-            Section::new(crate::t!("Model Space Appearance"), model_rows).action(row_button(
-                crate::t!("Restore Defaults"),
-                Some(Message::Options(OptionsMsg::RestoreModelSpaceDisplayDefaults)),
-            )),
+            Section::new(crate::tr!("options", "theme-section"), theme_rows).restores(OptionsSection::Theme),
+            Section::new(crate::t!("Model Space Appearance"), model_rows).restores(OptionsSection::ModelSpace),
             Section::new(
                 crate::t!("Crosshair"),
                 vec![
@@ -974,7 +1037,8 @@ pub fn view_window<'a>(
                     ),
                     Setting::note(crate::t!("Leave the color blank to keep automatic viewport contrast.")),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Crosshair),
             Section::new(
                 crate::t!("Fade"),
                 vec![Setting::new(
@@ -998,7 +1062,8 @@ pub fn view_window<'a>(
                     .align_y(iced::Center),
                 )
                 .var("XDWGFADECTL")],
-            ),
+            )
+            .restores(OptionsSection::Fade),
             Section::new(
                 crate::t!("Lineweight"),
                 vec![
@@ -1037,7 +1102,8 @@ pub fn view_window<'a>(
                     )
                     .var("TEXTFILL"),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Lineweight),
             Section::new(
                 crate::t!("Window Elements"),
                 [
@@ -1094,7 +1160,8 @@ pub fn view_window<'a>(
                 ]
                 .into_iter()
                 .collect(),
-            ),
+            )
+            .restores(OptionsSection::WindowElements),
             Section::new(
                 crate::t!("Command Line"),
                 vec![
@@ -1199,7 +1266,8 @@ pub fn view_window<'a>(
                         .align_y(iced::Center),
                     ),
                 ],
-            ),
+            )
+            .restores(OptionsSection::CommandLine),
         ]
     } else {
         Vec::new()
@@ -1296,7 +1364,8 @@ pub fn view_window<'a>(
                     .var("APERTURE")
                     .desc(crate::t!("How close, in pixels, the cursor must come to catch an object snap.")),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Selection),
             Section::new(
                 crate::t!("Selection Modes"),
                 vec![
@@ -1364,7 +1433,8 @@ pub fn view_window<'a>(
                             .on_toggle(|v0| Message::Selection(SelectionMsg::CyclingChanged(v0))),
                     ),
                 ],
-            ),
+            )
+            .restores(OptionsSection::SelectionModes),
             Section::new(
                 crate::t!("Visual Effect Settings"),
                 vec![
@@ -1476,10 +1546,7 @@ pub fn view_window<'a>(
                     ),
                 ],
             )
-            .action(row_button(
-                crate::t!("Restore Defaults"),
-                Some(Message::Options(OptionsMsg::RestoreSelectionVisualDefaults)),
-            )),
+            .restores(OptionsSection::VisualEffects),
             // SELECTIONPREVIEW is a bitmask; bit 1 is the idle rollover and
             // bit 2 the one that runs while a command is gathering objects.
             Section::new(
@@ -1501,7 +1568,8 @@ pub fn view_window<'a>(
                         "Highlights the object under the cursor before it is picked (SELECTIONPREVIEW)."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Preview),
             Section::new(
                 crate::t!("Grip Settings"),
                 vec![
@@ -1570,7 +1638,8 @@ pub fn view_window<'a>(
                         ),
                     ),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Grips),
         ]
     } else {
         Vec::new()
@@ -1676,7 +1745,8 @@ pub fn view_window<'a>(
                         .on_toggle(|v0| Message::Options(OptionsMsg::PlanLockChanged(v0))),
                 )
                 .desc(crate::t!("The lock keeps the model view on the drafting plane. Each drawing has its own lock, on the ViewCube.").into_owned())],
-            ),
+            )
+            .restores(OptionsSection::Navigation),
             Section::new(
                 crate::t!("Zoom"),
                 vec![
@@ -1737,7 +1807,8 @@ pub fn view_window<'a>(
                         )
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Zoom),
             Section::new(
                 crate::t!("Typed numbers"),
                 vec![
@@ -1807,7 +1878,8 @@ pub fn view_window<'a>(
                         "Off: a space ends the entry, as Enter does. On: type 2 m, 9 1/2\" or 2m + 45cm, then press Enter. A space on an empty entry still ends it, and a pasted line still splits at its spaces."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::TypedNumbers),
             Section::new(
                 crate::t!("Text and Dimensions"),
                 vec![
@@ -1834,7 +1906,8 @@ pub fn view_window<'a>(
                         "Which points QDIM measures from. Also settable inside the command."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::TextAndDimensions),
             Section::new(
                 crate::t!("Annotation"),
                 vec![Setting::new(
@@ -1849,7 +1922,8 @@ pub fn view_window<'a>(
                 .desc(crate::t!(
                     "Which annotative objects pick up a newly set annotation scale (ANNOAUTOSCALE)."
                 ))],
-            ),
+            )
+            .restores(OptionsSection::Annotation),
             Section::new(
                 crate::t!("Right-click Customization"),
                 vec![
@@ -1889,7 +1963,8 @@ pub fn view_window<'a>(
                         "On: a submenu of the right-click menu opens beside it, as in other menus. Off: it opens inside the menu, under its row."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::RightClick),
             // ── Quad cursor menu ─────────────────────────────────────────────
             // docs/quad-menu.md §3.7: the master switch, the four QUADDISPLAY
             // bits, QUADWIDTH, the hover delay and QUADCOMMANDLAUNCH — each row
@@ -1970,7 +2045,8 @@ pub fn view_window<'a>(
                         "The Quad cursor menu appears at the cursor: default commands for what it points at, recent and creation commands otherwise (QUAD, QUADWIDTH)."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Quad),
             Section::new(
                 crate::t!("Block Edit"),
                 vec![
@@ -1987,7 +2063,8 @@ pub fn view_window<'a>(
                     )
                     .var("ATTEDIT"),
                 ],
-            ),
+            )
+            .restores(OptionsSection::BlockEdit),
             Section::new(
                 crate::tr!("review-note-dialog", "options-section"),
                 vec![Setting::new(
@@ -1999,7 +2076,8 @@ pub fn view_window<'a>(
                         .on_input(|v0| Message::Options(OptionsMsg::ReviewNoteNameChanged(v0)))
                         .width(CONTROL_WIDTH),
                 )],
-            ),
+            )
+            .restores(OptionsSection::ReviewNotes),
             Section::new(
                 crate::t!("Drawing Units"),
                 vec![Setting::new(
@@ -2030,7 +2108,8 @@ pub fn view_window<'a>(
                         "The units of the current drawing when it has no insertion unit (INSUNITS 0), for the scale of inserted content."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::InsertionScale),
             Section::new(
                 crate::t!("Hatch"),
                 vec![Setting::new(
@@ -2039,7 +2118,8 @@ pub fn view_window<'a>(
                         .on_toggle(|v0| Message::Options(OptionsMsg::HatchAssociativeChanged(v0))),
                 )
                 .var("HPASSOC")],
-            ),
+            )
+            .restores(OptionsSection::Hatch),
         ]);
         sections
     } else {
@@ -2123,7 +2203,8 @@ pub fn view_window<'a>(
                         "The crosshairs lock onto the object snap point while its marker shows (AUTOSNAP)."
                     )),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Drafting),
             Section::new(
                 crate::t!("Snap and Grid"),
                 vec![Setting::new(
@@ -2161,7 +2242,8 @@ pub fn view_window<'a>(
                         .on_toggle(|v0| Message::Options(OptionsMsg::UcsIconAtOriginChanged(v0))),
                 ),
             ],
-        )];
+        )
+        .restores(OptionsSection::DisplayTools)];
         if drawing_prefs.available {
             let surface_type_options = [
                 (5i16, "Quadratic B-spline"),
@@ -2389,7 +2471,8 @@ pub fn view_window<'a>(
                     None,
                 )])
                 .collect(),
-            ),
+            )
+            .restores(OptionsSection::Folders),
             Section::new(
                 crate::t!("Drawing templates"),
                 vec![
@@ -2415,7 +2498,8 @@ pub fn view_window<'a>(
                         .align_y(iced::Center),
                     ),
                 ],
-            ),
+            )
+            .restores(OptionsSection::Templates),
         ]
     } else {
         Vec::new()
@@ -2739,6 +2823,15 @@ pub enum OptionsMsg {
     Apply,
     /// Options window: every preference back to its default, uncommitted.
     RestoreDefaults,
+    /// One card back to its defaults, uncommitted.
+    RestoreSection(OptionsSection),
+    /// Save the settings to a file the user picks.
+    ExportSettings,
+    SettingsExported(Option<Result<String, String>>),
+    /// Read the settings from a file the user picks, uncommitted.
+    ImportSettings,
+    /// The path and the text of that file, or why it could not be read.
+    SettingsPicked(Option<Result<(String, String), String>>),
     /// Options window: commit and close.
     Ok,
     /// Options window: put the changes back and close, without asking.
@@ -2907,10 +3000,6 @@ pub enum OptionsMsg {
     SurfaceTypeChanged(i16),
     /// Toggle recording composite-solid history in the current drawing (SOLIDHIST).
     SolidHistChanged(bool),
-    /// Restore Model Space display/canvas appearance to defaults.
-    RestoreModelSpaceDisplayDefaults,
-    /// Restore Selection visual effect settings to defaults.
-    RestoreSelectionVisualDefaults,
     /// Register or unregister as the .dwg/.dxf handler, from Options. Same
     /// setting the FILEASSOC command carries.
     FileAssocChanged(bool),

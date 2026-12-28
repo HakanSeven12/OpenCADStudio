@@ -727,6 +727,10 @@ impl<'a> FormControlView<'a> {
                     .width(sized_width(*width))
                     .into()
             }
+            DialogControl::Scroll { controls, max_height } => scrolled(
+                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled)),
+                *max_height,
+            ),
             DialogControl::Column {
                 controls,
                 align_h,

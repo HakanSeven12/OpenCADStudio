@@ -759,8 +759,6 @@ pub enum GradingDialogMsg {
     /// The pallet's content (`false`) or its room (`true`) measured: the
     /// pallet's height fits the content.
     ToolsMeasured(bool, f32),
-    /// A style list's Pick from Drawing (`true`: the fill style).
-    PickStyle(bool),
     Apply,
     EditorParam(ParamKey, String),
     EditorSurface(String),

@@ -3,10 +3,11 @@ use crate::ui::ribbon::extras::all;
 #[test]
 fn every_tool_command_is_registered() {
     let mut registered = crate::command::all_registered_command_names();
-    // The surface and mesh commands start through dispatch families of
-    // their own.
+    // The surface, mesh and civil commands start through dispatch families
+    // of their own.
     registered.extend(crate::modules::surface::COMMANDS);
     registered.extend(crate::modules::mesh::COMMANDS);
+    registered.extend(crate::modules::civil::COMMANDS);
     registered.push("MESH");
     // Those that the application starts itself.
     registered.extend(

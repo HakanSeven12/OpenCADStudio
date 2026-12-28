@@ -130,8 +130,8 @@ impl OpenCADStudio {
                 // its title bar on that side.
                 let (ww, _) = self.dock_workspace_size();
                 let (w, h) = self.dock_float_size(id);
-                let strip = crate::ui::dock::DOCK_STRIP_W;
                 let bar = self.dock_ui.dock.location(id).map_or(DockSide::Left, |(s, _)| s);
+                let strip = self.dock_strip_width(bar);
                 let x = match bar {
                     DockSide::Right => {
                         ww - strip - self.dock_column_width(DockSide::Right) - w - 60.0
@@ -211,9 +211,12 @@ impl OpenCADStudio {
                 // Checked = open and docked on this edge: unchecking hides it.
                 // Anything else (closed, floating, on the other edge) moves
                 // here and opens, in its own group here if it has one, else
-                // as a new group; adding a pallet ends the menu's job.
+                // as a new group. The menu stays for the next pick, where it is:
+                // a new group moves the + down, and the rows would go with it.
                 // Called from the dock, a pallet in a window of its own comes
                 // back as a pallet.
+                let plus_top = self.dock_strip_layout(side).1;
+                self.dock_ui.dock_edge_menu_y.get_or_insert(plus_top);
                 self.dock_ui.dock.detached.remove(&id);
                 let here = self.dock_ui.dock.location(id).map(|(s, _)| s) == Some(side);
                 if !here {
@@ -223,7 +226,6 @@ impl OpenCADStudio {
                     self.save_config();
                     return task;
                 }
-                self.dock_ui.dock_edge_menu = None;
                 let task = self.dock_set_open(id, true);
                 self.save_config();
                 return task;
@@ -1046,10 +1048,9 @@ impl OpenCADStudio {
 
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
-    /// open (Block Editor, a walk, a section, the grading editors' picked
-    /// grading or feature line, Volume Tools' group with its surfaces), or
-    /// start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 14] = {
+    /// open (Block Editor, a walk, point clouds), or start a process. One
+    /// that shows an object of the drawing comes back empty (#6152).
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 21] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1066,6 +1067,13 @@ impl OpenCADStudio {
             PanelId::TraverseEditor,
             PanelId::DesignCenter,
             PanelId::GradingTools,
+            PanelId::QuickProfile,
+            PanelId::SurfaceExplorer,
+            PanelId::ParcelLayoutTools,
+            PanelId::ParcelLayoutParameters,
+            PanelId::GradingVolumeTools,
+            PanelId::GradingEditor,
+            PanelId::GradingElevationEditor,
         ]
     };
 
@@ -1109,6 +1117,13 @@ impl OpenCADStudio {
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
                 PanelId::DesignCenter => self.open_design_center(),
                 PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
+                PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
+                PanelId::ParcelLayoutTools => self.palettes.parcel_layout.open = true,
+                PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = true,
+                PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
+                PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
+                PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open = true,
                 _ => {}
             }
         }
@@ -1352,6 +1367,19 @@ impl OpenCADStudio {
         (layout, plus_top)
     }
 
+    /// Width of `side`'s icon strip: wider by the scroll bar when its tabs
+    /// overflow, so the bar stands beside the icons and not over them.
+    pub(crate) fn dock_strip_width(&self, side: crate::app::config::DockSide) -> f32 {
+        let (layout, plus_top) = self.dock_strip_layout(side);
+        let tabs_h = layout.last().map_or(0.0, |last| last.bottom() - layout[0].top);
+        let shown_h = plus_top - crate::ui::dock::STRIP_PLUS_GAP;
+        // Before the first layout nothing is measured, so nothing overflows.
+        let tab = &self.tabs[self.main_window_tab_index()];
+        let measured = tab.scene.selection.borrow().view.vp_size.1 >= 1.0;
+        let bar = if measured && tabs_h + crate::ui::dock::STRIP_DIVIDER_H > shown_h + 0.5 { super::view::STRIP_SCROLLBAR_W } else { 0.0 };
+        crate::ui::dock::DOCK_STRIP_W + bar
+    }
+
     /// The open pallets of `side`'s shown group, each as (position in the
     /// group, top, bottom) in the workspace.
     pub(crate) fn dock_slot_spans(
@@ -1395,9 +1423,9 @@ impl OpenCADStudio {
         // edge that doesn't auto-hide always shows it.
         let inset = |side: DockSide| match self.dock_shown_group(side) {
             None => 0.0,
-            Some(_) if self.dock_ui.dock.edge_auto_hide(side) => crate::ui::dock::DOCK_STRIP_W,
+            Some(_) if self.dock_ui.dock.edge_auto_hide(side) => self.dock_strip_width(side),
             // The grab band lies over the drawing: it takes no room.
-            Some(gi) => crate::ui::dock::DOCK_STRIP_W + self.dock_group_width(side, gi),
+            Some(gi) => self.dock_strip_width(side) + self.dock_group_width(side, gi),
         };
         (inset(DockSide::Left), inset(DockSide::Right))
     }
@@ -1529,7 +1557,7 @@ impl OpenCADStudio {
         bar: crate::app::config::DockSide,
     ) -> crate::ui::dock::DropTarget {
         use crate::app::config::DockSide;
-        use crate::ui::dock::{DropTarget, StripHit, DOCK_EDGE_ZONE, DOCK_STRIP_W};
+        use crate::ui::dock::{DropTarget, StripHit, DOCK_EDGE_ZONE};
         let (ww, _) = self.dock_workspace_size();
         for side in [DockSide::Left, DockSide::Right] {
             let listed = !self.dock_visible_groups(side).is_empty();
@@ -1547,7 +1575,8 @@ impl OpenCADStudio {
                 continue;
             }
             // Over the icon strip.
-            if from_edge <= DOCK_STRIP_W {
+            let strip = self.dock_strip_width(side);
+            if from_edge <= strip {
                 let (layout, _) = self.dock_strip_layout(side);
                 return match crate::ui::dock::strip_hit(p.y, &layout) {
                     StripHit::NewGroup(at) => DropTarget::Edge {
@@ -1568,7 +1597,7 @@ impl OpenCADStudio {
                 };
             }
             // Over the shown group's pallets: above or below the one there.
-            if from_edge <= DOCK_STRIP_W + self.dock_column_width(side) {
+            if from_edge <= strip + self.dock_column_width(side) {
                 let gi = self.dock_shown_group(side).expect("listed edge");
                 let spans = self.dock_slot_spans(side);
                 if let Some(&(pos, top, bottom)) = spans
@@ -1623,7 +1652,7 @@ impl OpenCADStudio {
         // touch it: the docked pallets there, else the edge itself.
         let reach = |side: DockSide| -> f32 {
             match self.dock_shown_group(side) {
-                Some(_) if docking => crate::ui::dock::DOCK_STRIP_W + self.dock_column_width(side),
+                Some(_) if docking => self.dock_strip_width(side) + self.dock_column_width(side),
                 _ => 0.0,
             }
         };

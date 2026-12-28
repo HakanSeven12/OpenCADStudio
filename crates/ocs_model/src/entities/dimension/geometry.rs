@@ -985,12 +985,15 @@ pub fn append_linear_dimension(
         let across = (offset - dir_d1_to_d2 * offset.dot(dir_d1_to_d2)).length() as f64;
         across > half_across * 0.5
     });
+    // The span carries a gap at each end: the line stops a gap short of a text
+    // it meets, and at the far end of one it runs under.
+    let gap_at_text = params.text_break.map_or(0.0, |text_break| text_break.padding as f64);
     let text_beyond_d1 = text_span
         .filter(|(_, hi)| *hi < 0.0 && !hooks_out_horizontally)
-        .map(|(lo, hi)| -(if lifted { lo } else { hi }) as f32);
+        .map(|(lo, hi)| -(if lifted { lo + gap_at_text } else { hi }) as f32);
     let text_beyond_d2 = text_span
         .filter(|(lo, _)| *lo > gap as f64 && !hooks_out_horizontally)
-        .map(|(lo, hi)| ((if lifted { hi } else { lo }) - gap as f64) as f32);
+        .map(|(lo, hi)| ((if lifted { hi - gap_at_text } else { lo }) - gap as f64) as f32);
     // DIMTMOVE=2 leaves moved text outside the dimension without a fine
     // leader or an extension that chases the text. Keep genuine arrow-fit
     // stubs, but do not turn a user-placed text point into another segment.

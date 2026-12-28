@@ -3,7 +3,72 @@
 use super::*;
 use crate::ui::window::options::OptionsMsg;
 
+#[cfg(not(target_arch = "wasm32"))]
+fn pick_settings() -> Task<Message> {
+    Task::perform(
+        async {
+            let handle = crate::sys::file_dialog()
+                .add_filter("JSON (*.json)", &["json"])
+                .pick_file()
+                .await?;
+            let path = crate::sys::handle_path(&handle);
+            Some(
+                std::fs::read_to_string(&path)
+                    .map(|text| (path.display().to_string(), text))
+                    .map_err(|error| error.to_string()),
+            )
+        },
+        |picked| Message::Options(OptionsMsg::SettingsPicked(picked)),
+    )
+}
+
 impl OpenCADStudio {
+    /// Export…: the settings without what belongs to this person or computer.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn export_settings(&self) -> Task<Message> {
+        let config = self.current_config().portable(&Default::default());
+        let text = serde_json::to_string_pretty(&config).map_err(|error| error.to_string());
+        Task::perform(
+            async move {
+                let handle = crate::sys::file_dialog()
+                    .set_file_name("OpenCADStudio-settings.json")
+                    .add_filter("JSON (*.json)", &["json"])
+                    .save_file()
+                    .await?;
+                let path = crate::sys::handle_path(&handle);
+                Some(text.and_then(|text| {
+                    std::fs::write(&path, text)
+                        .map(|()| path.display().to_string())
+                        .map_err(|error| error.to_string())
+                }))
+            },
+            |result| Message::Options(OptionsMsg::SettingsExported(result)),
+        )
+    }
+
+    /// Import…: the settings of the file show at once and wait for Apply or
+    /// OK. A file that cannot be read changes nothing.
+    fn import_settings(&mut self, picked: Result<(String, String), String>) {
+        let read = picked.and_then(|(path, text)| {
+            crate::app::config::AppConfig::from_export(&text, &self.current_config())
+                .map(|config| (path, config))
+        });
+        match read {
+            Ok((path, config)) => {
+                self.options_apply_config(config);
+                if self.options_dialog.options_saved.is_none() {
+                    // The window was closed while the file was picked.
+                    self.save_config();
+                }
+                self.command_line
+                    .push_output(&crate::tr!("options", "settings-imported", path = path));
+            }
+            Err(error) => self
+                .command_line
+                .push_error(&crate::tr!("options", "settings-import-failed", error = error)),
+        }
+    }
+
     pub(super) fn update_options(&mut self, msg: OptionsMsg) -> Task<Message> {
         let Some(msg) = self.prefs.apply_option(msg) else {
             self.persist_settings_if_changed();
@@ -30,6 +95,31 @@ impl OpenCADStudio {
             OptionsMsg::RestoreDefaults => {
                 self.options_dialog.options_restore_confirm = false;
                 self.options_restore_defaults()
+            }
+            OptionsMsg::RestoreSection(section) => self.options_restore_section(section),
+            #[cfg(not(target_arch = "wasm32"))]
+            OptionsMsg::ExportSettings => self.export_settings(),
+            #[cfg(not(target_arch = "wasm32"))]
+            OptionsMsg::ImportSettings => pick_settings(),
+            #[cfg(target_arch = "wasm32")]
+            OptionsMsg::ExportSettings | OptionsMsg::ImportSettings => Task::none(),
+            OptionsMsg::SettingsExported(result) => {
+                match result {
+                    Some(Ok(path)) => self
+                        .command_line
+                        .push_output(&crate::tr!("options", "settings-exported", path = path)),
+                    Some(Err(error)) => self
+                        .command_line
+                        .push_error(&crate::tr!("options", "settings-export-failed", error = error)),
+                    None => {}
+                }
+                Task::none()
+            }
+            OptionsMsg::SettingsPicked(picked) => {
+                if let Some(picked) = picked {
+                    self.import_settings(picked);
+                }
+                Task::none()
             }
             OptionsMsg::Ok => {
                 self.options_apply();
@@ -242,19 +332,6 @@ impl OpenCADStudio {
             OptionsMsg::GridOpacityChanged(opacity) => {
                 self.theme.model_space.grid_opacity = opacity.clamp(5, 100);
                 self.sync_model_space_theme(false);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::RestoreModelSpaceDisplayDefaults => {
-                self.theme.model_space.mode = crate::app::config::ModelSpaceMode::MatchTheme;
-                self.theme.model_space.custom_bg = None;
-                self.theme.model_space.custom_paper_bg = None;
-                self.theme.model_space.custom_desk_bg = None;
-                self.theme.model_space.grid_opacity = 18;
-                self.theme.model_bg_input.clear();
-                self.theme.paper_bg_input.clear();
-                self.theme.desk_bg_input.clear();
-                self.sync_model_space_theme(true);
                 self.persist_settings_if_changed();
                 Task::none()
             }
@@ -509,38 +586,6 @@ impl OpenCADStudio {
             }
             OptionsMsg::PickFirstToggled(enabled) => {
                 self.set_pick_first(enabled);
-                self.persist_settings_if_changed();
-                Task::none()
-            }
-            OptionsMsg::RestoreSelectionVisualDefaults => {
-                self.theme.model_space.selection_area = true;
-                self.theme.model_space.selection_opacity = 12;
-                self.theme.model_space.selection_window_color = 0;
-                self.theme.model_space.selection_crossing_color = 0;
-                self.theme.model_space.selection_highlight_color = 0;
-                self.theme.model_space.hover_highlight_color = 0;
-                self.theme.model_space.trim_highlight_color = 0;
-                self.theme.model_space.selection_highlight_rgb = None;
-                self.theme.model_space.hover_highlight_rgb = None;
-                self.theme.model_space.trim_highlight_rgb = None;
-                self.theme.model_space.grip_rgb = None;
-                self.theme.model_space.grip_hot_rgb = None;
-                self.theme.model_space.grip_hover_rgb = None;
-                self.theme.model_space.selection_highlight_opacity = 100;
-                self.theme.model_space.selection_highlight_widen = 0;
-                self.theme.model_space.selection_halo_width = 8;
-                self.theme.model_space.selection_effect = true;
-                self.theme.model_space.selection_preview = 3;
-                self.theme.model_space.selection_preview_limit = 20_000;
-                self.theme.model_space.grip_size = 5;
-                self.theme.model_space.grip_color = 0;
-                self.theme.model_space.grip_hot = 0;
-                self.theme.model_space.grip_hover = 0;
-                // The button restores the *visual* defaults, which is why the
-                // grip limit is here and PICKADD / PICKDRAG are not — those are
-                // how selection behaves, not how it looks.
-                self.prefs.grip_object_limit = crate::app::settings::DEFAULT_GRIP_OBJECT_LIMIT;
-                self.sync_model_space_theme(false);
                 self.persist_settings_if_changed();
                 Task::none()
             }

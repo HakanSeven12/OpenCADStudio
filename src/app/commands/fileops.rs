@@ -16,9 +16,10 @@ use crate::ui::messages::ScriptMsg;
 inventory::submit!(crate::modules::registry::VariableNames(|| vec!["SHADEMODE", "VSCURRENT"]));
 
 impl OpenCADStudio {
-    /// The drawing templates (.dwt) in the template folder
+    /// The files a new drawing can start from in the template folder
     /// ([`Self::template_dir`]): the default template's folder, else the
-    /// templates folder Options › Files lists (#5066).
+    /// templates folder Options › Files lists (#5066). Plain drawings count
+    /// too, as in the picker of NEW (#6135).
     pub(in crate::app) fn template_folder_files(&self) -> Vec<std::path::PathBuf> {
         let Some(dir) = self.template_dir() else {
             return Vec::new();
@@ -29,8 +30,9 @@ impl OpenCADStudio {
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| {
-                path.extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dwt"))
+                path.extension().is_some_and(|ext| {
+                    ["dwt", "dwg", "dxf"].iter().any(|known| ext.eq_ignore_ascii_case(known))
+                })
             })
             .collect();
         files.sort_by_key(|path| path.to_string_lossy().to_lowercase());

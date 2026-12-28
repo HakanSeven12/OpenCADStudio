@@ -50,6 +50,21 @@ pub(super) fn clean_zero(change: f64) -> f64 {
     }
 }
 
+/// How far the cursor drifts from a grip, or from its segment, before it
+/// says which way a typed value goes, in screen pixels.
+const DRIFT_PX: f64 = 10.0;
+
+/// A typed length change. Without a sign it goes the way the cursor changes
+/// the length (`toward`), so a shorter segment needs no minus; with one it is
+/// taken as typed.
+pub(super) fn change_toward(text: &str, change: f64, toward: f64) -> f64 {
+    if toward == 0.0 || text.trim_start().starts_with(['-', '+']) {
+        change
+    } else {
+        change.abs().copysign(toward)
+    }
+}
+
 /// Whether DYNDIVIS shows the box at `position` of a segment while the box
 /// at `active` has the focus: that one alone (0), the two of its pair (1) or
 /// all of them (2).
@@ -74,6 +89,70 @@ impl OpenCADStudio {
                 None => *role != DynRole::Radius,
             })
             .collect()
+    }
+
+    /// The boxes of a hot radius grip: how much the radius or the diameter
+    /// changes (DYNDIGRIP 2), then the one it gets.
+    pub(super) fn grip_size_roles(&self, i: usize, size: DynRole) -> Vec<DynRole> {
+        let change = self.dyn_dimension_input()
+            && self.prefs.dyn_grip_dimensions & 2 != 0
+            && self.grip_radius_change(i, glam::DVec3::ZERO).is_some();
+        change
+            .then_some(DynRole::LengthChange)
+            .into_iter()
+            .chain([size])
+            .collect()
+    }
+
+    /// The radius a hot radius grip had when it was picked up, and how much
+    /// `point` changes it.
+    fn grip_radius_change(&self, i: usize, point: glam::DVec3) -> Option<(f64, f64)> {
+        let grip = self.tabs[i].active_grip.as_ref()?;
+        if grip.mode != GripEditMode::Radius {
+            return None;
+        }
+        let (_, original) = self
+            .grip_edit
+            .grip_originals
+            .iter()
+            .find(|(handle, _)| *handle == grip.handle)?;
+        let radius = |at| {
+            crate::scene::view::dispatch::grip_menu_point_value(
+                original,
+                grip.grip_id,
+                crate::scene::model::object::GripMenuAction::Radius,
+                at,
+            )
+        };
+        let had = radius(grip.origin_world)?;
+        Some((had, radius(point).unwrap_or(had) - had))
+    }
+
+    /// `DRIFT_PX` in drawing units.
+    fn grip_drift(&self, i: usize) -> f64 {
+        self.tabs[i].scene.camera_world_per_pixel().unwrap_or(0.0) * DRIFT_PX
+    }
+
+    /// What the cursor changes a length by, 0 while it is still at the grip.
+    pub(super) fn grip_cursor_change(&self, i: usize, change: f64) -> f64 {
+        let tab = &self.tabs[i];
+        let moved = tab
+            .active_grip
+            .as_ref()
+            .map_or(0.0, |grip| grip.origin_world.distance(tab.last_cursor_world));
+        if moved <= self.grip_drift(i) { 0.0 } else { clean_zero(change) }
+    }
+
+    /// The radius for a change typed at a hot radius grip, `None` when the
+    /// typed value is no change.
+    pub(super) fn typed_radius_change(&self, i: usize, change: f64) -> Option<f64> {
+        let typed = self.tabs[i].dyn_fields.iter().find(|field| field.locked())?;
+        (typed.role == DynRole::LengthChange)
+            .then(|| self.grip_radius_change(i, self.tabs[i].last_cursor_world))?
+            .map(|(had, by_cursor)| {
+                let toward = self.grip_cursor_change(i, by_cursor);
+                had + change_toward(typed.buffer.as_deref().unwrap_or_default(), change, toward)
+            })
     }
 
     /// The hot grip, when it is one that Dynamic Input can dimension: a
@@ -214,7 +293,12 @@ impl OpenCADStudio {
     /// it holds the grip. Every other step shows all its boxes.
     pub(in crate::app) fn dyn_box_visible(&self, i: usize, index: usize) -> bool {
         if !self.grip_dimensions_shown(i) {
-            return true;
+            let tab = &self.tabs[i];
+            // A radius and its change are the two of one pair.
+            return self.prefs.dyn_grip_visible != 0
+                || index == tab.dyn_active
+                || self.grip_radius_change(i, glam::DVec3::ZERO).is_none()
+                || tab.dyn_fields.get(index).is_none_or(|field| field.locked());
         }
         let tab = &self.tabs[i];
         let (Some(field), Some(focus)) = (
@@ -242,6 +326,12 @@ impl OpenCADStudio {
         cursor: glam::DVec3,
     ) -> Option<String> {
         use crate::entities::common::{format_angle, format_length};
+        if let (DynRole::LengthChange, Some((_, change))) =
+            (role, self.grip_radius_change(i, cursor))
+        {
+            let diameter = self.grip_edit.grip_pending.as_ref().is_some_and(|p| p.diameter);
+            return Some(format_length(clean_zero(if diameter { change * 2.0 } else { change })));
+        }
         if let Some(arc) = self.grip_arc(i) {
             return self
                 .grip_dimensions_shown(i)
@@ -267,9 +357,25 @@ impl OpenCADStudio {
         }
     }
 
+    /// The way a segment runs from its fixed end while only its length is
+    /// typed: toward the cursor, as at every other point. Close to the segment
+    /// it keeps its own direction, for the cursor drifts a little after the
+    /// click that picked the grip up and when it is pulled along the segment.
+    fn grip_direction(&self, i: usize, fixed: glam::DVec3, origin: glam::DVec3) -> Option<glam::DVec3> {
+        let xf = self.tabs[i].ucs_xform();
+        let own = (origin - fixed).try_normalize()?;
+        let mut to_cursor = xf.vec_to_ucs(self.tabs[i].last_cursor_world - fixed);
+        to_cursor.z = 0.0;
+        let to_cursor = xf.vec_to_wcs(to_cursor);
+        let along = to_cursor.dot(own);
+        if along >= 0.0 && (to_cursor - own * along).length() <= self.grip_drift(i).max(1e-9) {
+            return Some(own);
+        }
+        to_cursor.try_normalize().or(Some(own))
+    }
+
     /// Where the hot grip goes for what is typed in its boxes. A typed length
-    /// alone keeps the segment's own direction: the cursor drifts a little
-    /// after the click that picked the grip up. A typed angle alone keeps the
+    /// alone keeps the direction of `grip_direction`, a typed angle alone the
     /// cursor's length.
     pub(super) fn grip_dimension_point(&self, i: usize) -> Option<glam::DVec3> {
         if self.grip_arc(i).is_some() {
@@ -292,8 +398,12 @@ impl OpenCADStudio {
         };
         let cursor = tab.last_cursor_world;
         let length = typed(DynRole::LengthChange)
-            .and_then(eval_dynamic_length)
-            .map(|change| fixed.distance(origin) + change)
+            .and_then(|text| Some((text, eval_dynamic_length(text)?)))
+            .map(|(text, change)| {
+                let had = fixed.distance(origin);
+                let toward = self.grip_cursor_change(i, fixed.distance(cursor) - had);
+                had + change_toward(text, change, toward)
+            })
             .or_else(|| typed(DynRole::Distance).and_then(eval_dynamic_length));
         let xf = tab.ucs_xform();
         let along = xf.vec_to_ucs(origin - fixed);
@@ -313,7 +423,7 @@ impl OpenCADStudio {
             });
         match (length, angle) {
             (None, None) => Some(cursor),
-            (Some(length), None) => Some(fixed + (origin - fixed).try_normalize()? * length),
+            (Some(length), None) => Some(fixed + self.grip_direction(i, fixed, origin)? * length),
             (length, Some(angle)) => {
                 let length = length.unwrap_or_else(|| fixed.distance(cursor));
                 let (sin, cos) = angle.sin_cos();
@@ -328,6 +438,14 @@ impl OpenCADStudio {
     /// where its end is, and only the radius goes with one of them.
     pub(super) fn release_rival_dimensions(&mut self, i: usize, typed: usize) {
         if !self.grip_dimensions_shown(i) {
+            if self.grip_radius_change(i, glam::DVec3::ZERO).is_some() {
+                // The radius and its change.
+                for (index, field) in self.tabs[i].dyn_fields.iter_mut().enumerate() {
+                    if index != typed {
+                        field.buffer = None;
+                    }
+                }
+            }
             return;
         }
         let arc = self.grip_arc(i).is_some();

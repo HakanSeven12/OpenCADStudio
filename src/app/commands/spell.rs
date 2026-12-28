@@ -9,6 +9,7 @@
 use ocs_commands::modules::annotate::text_edit::parse_handles;
 use ocs_commands::modules::annotate::text_edit::hex;
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use crate::app::control::spellcheck::SystemSpeller;
 use crate::app::control::text_ops::{decode_dxf_escapes, replace_mtext_safe, TextMatcher};
@@ -41,20 +42,56 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("tr-TR", "Turkish"),
 ];
 
+/// The system speller in use, and what it said of the words asked so far.
+struct Speller {
+    /// The language it was made for. The speller's own name for it can differ:
+    /// `nl_NL` for `nl-NL`, and the system's language for an empty one.
+    asked_for: String,
+    system: SystemSpeller,
+    known: HashMap<String, bool>,
+}
+
 thread_local! {
-    static SPELLER: RefCell<Option<SystemSpeller>> = const { RefCell::new(None) };
+    static SPELLER: RefCell<Option<Speller>> = const { RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    static DICTIONARIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn with_loaded<T>(language: &str, f: impl FnOnce(&mut Speller) -> T) -> T {
+    SPELLER.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.as_ref().is_none_or(|speller| speller.asked_for != language) {
+            #[cfg(test)]
+            DICTIONARIES_READ.with(|count| count.set(count.get() + 1));
+            *cell = Some(Speller {
+                asked_for: language.to_string(),
+                system: SystemSpeller::new((!language.is_empty()).then_some(language)),
+                known: HashMap::new(),
+            });
+        }
+        f(cell.as_mut().expect("speller just made"))
+    })
 }
 
 /// Run `f` with the speller of `language` (made once per language).
 fn with_speller<T>(language: &str, f: impl FnOnce(&SystemSpeller) -> T) -> T {
-    SPELLER.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        if cell.as_ref().is_none_or(|s| s.language() != language) {
-            *cell = Some(SystemSpeller::new(
-                (!language.is_empty()).then_some(language),
-            ));
+    with_loaded(language, |speller| f(&speller.system))
+}
+
+/// Whether the main dictionary has `word`. Each word is asked once: the text
+/// editor checks its whole text on every key, and for a word it does not list
+/// the Linux speller starts hunspell.
+fn in_dictionary(language: &str, word: &str) -> bool {
+    with_loaded(language, |speller| {
+        if let Some(&known) = speller.known.get(word) {
+            return known;
         }
-        f(cell.as_ref().expect("speller just made"))
+        let known = speller.system.check_word(word, false).0;
+        speller.known.insert(word.to_string(), known);
+        known
     })
 }
 
@@ -113,14 +150,13 @@ pub(crate) fn misspelled(
     prefs: &crate::app::settings::SpellPrefs,
     custom: &[String],
 ) -> Vec<(usize, usize)> {
-    let language = prefs.language.clone();
     words(text, 0)
         .into_iter()
         .filter(|&(s, e)| {
             let word = &text[s..e];
             !skipped(word, &prefs.options)
                 && !custom.iter().any(|w| w.eq_ignore_ascii_case(word))
-                && !with_speller(&language, |sp| sp.check_word(word, false).0)
+                && !in_dictionary(&prefs.language, word)
         })
         .map(|(s, e)| (text[..s].chars().count(), text[..e].chars().count()))
         .collect()
@@ -637,3 +673,31 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 340,
     dispatch: |app, cmd, i| app.dispatch_spell(cmd, i),
 });
+
+// Not on Windows: its spell checker must not be made in a test's own thread
+// (see `OpenCADStudio::new_for_test`).
+#[cfg(all(test, not(target_os = "windows")))]
+mod tests {
+    use super::DICTIONARIES_READ;
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::command_line::CommandLineMsg;
+
+    /// Every key checks the whole text. Each word read the dictionary again,
+    /// so a few lines of text took seconds per letter.
+    #[test]
+    fn typing_in_the_text_editor_reads_the_dictionary_once() {
+        for language in ["", "nl-NL", "en-US"] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            crate::app::mtext_editor::prefs::update_prefs(|prefs| prefs.spell_check = true);
+            app.prefs.spell.language = language.into();
+            app.open_mtext_editor(glam::DVec3::ZERO, None, "The street is protected ", 2.5, None);
+            let before = DICTIONARIES_READ.with(std::cell::Cell::get);
+            for letter in "since 2010".chars() {
+                let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(letter.into())));
+            }
+            let read = DICTIONARIES_READ.with(std::cell::Cell::get) - before;
+            assert!(read <= 1, "{language:?}: read {read} times");
+        }
+    }
+}

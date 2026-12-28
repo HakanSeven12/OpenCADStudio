@@ -1310,16 +1310,10 @@ fn small_dropdown<'a>(
     let last = last_cmd.get(id).copied().unwrap_or(*default);
     // No default: the face opens the list and keeps its own icon.
     let follows = !default.is_empty();
-    let cur_icon = last_cmd
-        .get(id)
-        .copied()
-        .filter(|_| follows)
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, _, ik)| *ik)
-        })
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| follows && *c == last)
+        .map(|(_, _, ik)| *ik)
         .or_else(|| {
             items
                 .first()
@@ -1328,15 +1322,10 @@ fn small_dropdown<'a>(
         })
         .map_or(*icon, |item| drawn_or(item, *icon));
 
-    let cur_label = last_cmd
-        .get(id)
-        .copied()
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, lbl, _)| *lbl)
-        })
+    let cur_label = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, lbl, _)| *lbl)
         .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
         .unwrap_or(*id);
     let tip_text = tool_tip_text(&t!(cur_label), last);
@@ -1419,16 +1408,10 @@ fn small_labeled_dropdown<'a>(
     let last = last_cmd.get(id).copied().unwrap_or(*default);
     // No default: the face opens the list and keeps its own icon.
     let follows = !default.is_empty();
-    let cur_icon = last_cmd
-        .get(id)
-        .copied()
-        .filter(|_| follows)
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(candidate, _, _)| *candidate == cmd)
-                .map(|(_, _, item_icon)| *item_icon)
-        })
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| follows && *c == last)
+        .map(|(_, _, item_icon)| *item_icon)
         .or_else(|| {
             items
                 .first()
@@ -1563,26 +1546,16 @@ pub(super) fn render_large_dropdown<'a>(
             .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
     let dd_open = open_dd.as_deref() == Some(id);
     let last = last_cmd.get(id).copied().unwrap_or(default);
-    let cur_icon = last_cmd
-        .get(id)
-        .copied()
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, _, ik)| *ik)
-        })
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, _, ik)| *ik)
         .or_else(|| items.first().map(|(_, _, ik)| *ik))
         .map_or(icon, |item| drawn_or(item, icon));
-    let cur_label = last_cmd
-        .get(id)
-        .copied()
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, lbl, _)| *lbl)
-        })
+    let cur_label = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, lbl, _)| *lbl)
         .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
         .unwrap_or(id);
     // FOLLOW_CHOSEN: the chosen item's icon and name.

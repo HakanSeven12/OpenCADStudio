@@ -40,7 +40,7 @@ Open CAD Studio does not ask about mapped drives (such as `Z:`), about the serve
 
 ## Templates
 
-`QNEW` (**Ctrl+N**) starts a drawing from the default template (`.dwt`), set under **Options › Files**. `NEW` asks which template to start from. A template is an ordinary drawing saved as `.dwt`, with your layers, styles, layouts and title blocks ready.
+`QNEW` (**Ctrl+N**) starts a drawing from the default template (`.dwt`), set under **Options › Files**. `NEW` asks which template to start from. **From Template** on the Start page lists the files of the template folder: templates, and plain drawings (`.dwg`, `.dxf`) with their extension. A template is an ordinary drawing saved as `.dwt`, with your layers, styles, layouts and title blocks ready.
 
 ## Damaged drawings
 

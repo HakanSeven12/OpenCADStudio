@@ -49,6 +49,13 @@ use std::collections::{HashMap, HashSet};
 /// parallel.
 const PARALLEL_EPS: f64 = 1.0e-12;
 
+/// How far from parallel, on the same measure, two segments drawn on one line
+/// may come out. Coordinates in a national grid are rounded to about 10⁻¹⁰, so
+/// pieces of a rotated line a few units long point visibly apart at
+/// [`PARALLEL_EPS`]. Such a pair counts as one line only where it stays
+/// within the tolerance over the whole stretch it shares.
+const ROUNDED_PARALLEL_EPS: f64 = 1.0e-6;
+
 /// The smallest signed area a traced ring may have and still count as a
 /// region rather than as the fold-back of a spur.
 const AREA_EPS: f64 = 1.0e-10;
@@ -236,16 +243,25 @@ pub fn segment_crossing(a: Line, b: Line, tolerance: Tolerance) -> SegmentCrossi
     let (a_len, b_len) = (a_squared.sqrt(), b_squared.sqrt());
     let turn = along_a.cross(along_b);
     let offset = b_start - a_start;
+    // Where `b` starts and ends along `a`, and the stretch the two share.
+    let from = offset.dot(along_a) / a_squared;
+    let to = from + along_b.dot(along_a) / a_squared;
+    let low = from.min(to).max(0.0);
+    let high = from.max(to).min(1.0);
 
-    if turn.abs() <= PARALLEL_EPS * a_len * b_len {
+    let parallel = turn.abs() <= PARALLEL_EPS * a_len * b_len;
+    let one_line = || {
+        let apart = |t: f64| (offset + along_b * ((t - from) / (to - from))).cross(along_a) / a_len;
+        turn.abs() <= ROUNDED_PARALLEL_EPS * a_len * b_len
+            && (high - low) * a_len > tolerance
+            && apart(low).abs() <= tolerance
+            && apart(high).abs() <= tolerance
+    };
+    if parallel || one_line() {
         // Parallel. Collinear only if the offset lies along them too.
-        if offset.cross(along_a).abs() > tolerance * a_len {
+        if parallel && offset.cross(along_a).abs() > tolerance * a_len {
             return SegmentCrossing::None;
         }
-        let from = offset.dot(along_a) / a_squared;
-        let to = from + along_b.dot(along_a) / a_squared;
-        let low = from.min(to).max(0.0);
-        let high = from.max(to).min(1.0);
         if high < low - tolerance / a_len {
             return SegmentCrossing::None;
         }
@@ -980,6 +996,35 @@ mod tests {
             matches!(segment_crossing(a, b, tol()), SegmentCrossing::Overlap { .. }),
             "{:?}",
             segment_crossing(a, b, tol())
+        );
+    }
+
+    #[test]
+    fn a_piece_of_a_rotated_line_in_a_national_grid_lies_on_that_line() {
+        let place = |x: f64| {
+            let (sin, cos) = 23.5_f64.to_radians().sin_cos();
+            [200_000.0 + x * cos, 450_000.0 + x * sin]
+        };
+        let whole = line(place(0.0), place(25.0));
+        for k in 0..10 {
+            let piece = line(place(2.5 * f64::from(k)), place(2.5 * f64::from(k + 1)));
+            for (a, b) in [(piece, whole), (whole, piece)] {
+                let crossing = segment_crossing(a, b, tol());
+                assert!(matches!(crossing, SegmentCrossing::Overlap { .. }), "{k}: {crossing:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn lines_that_part_slowly_still_cross_at_one_point() {
+        let crossing = segment_crossing(
+            line([0.0, 0.0], [100.0, 0.0]),
+            line([0.0, -2.5e-5], [100.0, 2.5e-5]),
+            tol(),
+        );
+        assert!(
+            matches!(crossing, SegmentCrossing::Point { a, .. } if (a - 0.5).abs() < 1e-6),
+            "{crossing:?}"
         );
     }
 

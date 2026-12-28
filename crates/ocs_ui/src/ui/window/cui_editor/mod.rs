@@ -867,6 +867,10 @@ fn msg(m: Msg) -> Message {
 /// width.
 pub const WIDTH: f32 = 1280.0;
 pub const HEIGHT: f32 = 780.0;
+/// The smallest its own window gets: every page still shows its fields and
+/// buttons whole.
+pub const LEAST_WIDTH: f32 = 880.0;
+pub const LEAST_HEIGHT: f32 = 600.0;
 /// How far the pointer moves before a dragged tool's preview shows, and
 /// how far from the pointer it is drawn.
 const DRAG_SLOP: f32 = 4.0;

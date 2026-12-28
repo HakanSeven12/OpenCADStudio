@@ -49,6 +49,7 @@
 
 - `PARTSLIST` places a table of the parts a layout viewport shows, with their quantities, and `AUTOBALLOON` numbers the parts in view with balloons whose leaders keep clear of each other. `PARTSLISTEDIT`, or a double click on either, changes numbers, names and order, and leaves parts out (#6050).
 - A parts list can stop at a level of the assembly: **Level** of `PARTSLIST`, or *Detail level* in `PARTSLISTEDIT`, lists the subassemblies that deep as one item each, and *Take Assembly Apart* and *List Assembly as One* change a single one. The balloons follow the list (#6085).
+- `AUTOBALLOON` places its balloons many times faster. On a large sheet it could take several seconds for each part.
 
 ## Gaps in hatch boundaries
 

@@ -2571,15 +2571,18 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// A face's ring as a grading's record keeps it (each point with the bulge
 /// of the segment that leaves it) as the points the group's surface takes:
 /// each straight side in even pieces, as many as `spacing` goes into it
-/// whole (measured: 25 in two, 20 in two, 50 in five), each arc in pieces
-/// of 3.2 degrees at most (measured: 14 to a corner's arc of 47 to 49
-/// degrees, 29 to one of 90), the elevation running evenly along both;
-/// with its grading's `frame`, a daylight side takes the points across from
-/// the footprint's instead (see [`Frame::daylight_points`]).
+/// whole (measured: 25 in two, 20 in two, 50 in five), each arc by rays
+/// at even angles from the corner it goes round (the ring's point nearest
+/// its center, else the center), as many pieces as the group's `angle`
+/// goes into the corner's turn, rounded up, less one (measured with the
+/// angle at 3 and 6 degrees on turns of 30, 45, 60, 90, 100 and 125: 10,
+/// 14, 20, 29, 33, 41 and 5, 7, 10, 14, 16, 20; the spacing changes none),
+/// the elevation running evenly along both; with its grading's `frame`, a
+/// daylight side takes the points across from the footprint's instead (see
+/// [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
-// rounding past halves and its arc step's dependence on the radius are
-// not measured.
-fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+// rounding past halves is not measured.
+fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, angle: f64, frame: Option<&Frame>) -> Vec<Vector3> {
     let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
@@ -2590,21 +2593,33 @@ fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) ->
             continue;
         }
         let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
-        let steps = match &arc {
-            Some(arc) => arc.sweep.abs().to_degrees() / 3.2,
-            None if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES),
+        // The corner an arc goes round and its turn there, signed as the arc.
+        let corner = arc.as_ref().map(|arc| {
+            let (c, near) = (arc.center, |p: &[f64; 2]| (p[0] - arc.center[0]).hypot(p[1] - arc.center[1]));
+            let v = ring.iter().map(|(p, _)| [p[0], p[1]]).filter(|p| *p != [a[0], a[1]] && *p != [b[0], b[1]] && near(p) < arc.radius).min_by(|p, q| near(p).total_cmp(&near(q))).unwrap_or(c);
+            let start = (a[1] - v[1]).atan2(a[0] - v[0]);
+            let turn = ((b[1] - v[1]).atan2(b[0] - v[0]) - start).rem_euclid(std::f64::consts::TAU);
+            (v, start, if arc.sweep < 0.0 { turn - std::f64::consts::TAU } else { turn })
+        });
+        let step = if angle > 0.0 { angle } else { TESSELLATION.1 };
+        let steps = match corner {
+            Some((.., turn)) => ((turn.abs() / step).ceil() - 1.0).max(1.0),
+            None if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES).ceil(),
             None => 1.0,
-        }
-        .ceil() as usize;
+        } as usize;
         points.extend((1..steps).map(|k| {
             let t = k as f64 / steps as f64;
             let z = a[2] + (b[2] - a[2]) * t;
-            match &arc {
-                Some(arc) => {
-                    let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
-                    Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, z)
+            match (&arc, corner) {
+                (Some(arc), Some((v, start, turn))) => {
+                    // The ray from the corner meets the arc's circle.
+                    let (sin, cos) = (start + turn * t).sin_cos();
+                    let f = [v[0] - arc.center[0], v[1] - arc.center[1]];
+                    let along = f[0] * cos + f[1] * sin;
+                    let r = -along + (along * along - (f[0] * f[0] + f[1] * f[1] - arc.radius * arc.radius)).max(0.0).sqrt();
+                    Vector3::new(v[0] + r * cos, v[1] + r * sin, z)
                 }
-                None => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
+                _ => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
             }
         }));
     }
@@ -2772,7 +2787,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
     let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
     let (mut order, mut split) = (Vec::new(), Vec::new());
-    let spacing = tessellation_of(document, group).0;
+    let (spacing, angle) = tessellation_of(document, group);
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
         // The faces the record keeps (measured: the application builds the
         // surface from those, each side cut in even pieces near the group's
@@ -2786,7 +2801,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
             let frame = Frame::of(document, h);
             let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
-            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points(r, spacing, frame.as_ref())).collect();
+            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points(r, spacing, angle, frame.as_ref())).collect();
             put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
             faces.push(points);
             continue;
@@ -3179,7 +3194,7 @@ mod ring_tests {
     fn the_arcs_of_a_face_ring_are_points_along_them() {
         let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
         for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
-            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, None);
+            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, TESSELLATION.1, None);
             assert_eq!(points.len(), 29 + 3);
             assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
@@ -3192,7 +3207,7 @@ mod ring_tests {
     #[test]
     fn the_straight_sides_of_a_face_ring_are_cut_by_the_spacing() {
         for (length, pieces) in [(25.0, 2), (20.0, 2), (50.0, 5), (9.0, 1)] {
-            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, None);
+            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, TESSELLATION.1, None);
             assert_eq!(points.len(), pieces + 1);
             assert!(points.iter().all(|p| (p.z - p.x * 10.0 / length).abs() < 1e-9));
         }

@@ -4,6 +4,7 @@
 
 use std::io::Cursor;
 
+use super::super::test_support::{compressed, Cut};
 use super::super::{read, TestFile, TestPoint};
 use super::*;
 
@@ -178,28 +179,69 @@ fn a_high_class_takes_the_newer_format_and_loses_nothing() {
     }
 }
 
+/// A file of version 1.4 with its coordinate system after the points.
+fn with_its_system_after(mut bytes: Vec<u8>) -> Vec<u8> {
+    let start = bytes.len() as u64;
+    bytes[235..243].copy_from_slice(&start.to_le_bytes());
+    bytes[243..247].copy_from_slice(&1u32.to_le_bytes());
+    let mut record = [0u8; 60];
+    record[2..17].copy_from_slice(b"LASF_Projection");
+    record[18..20].copy_from_slice(&2112u16.to_le_bytes());
+    let text = b"LOCAL_CS[\"yard\",UNIT[\"metre\",1]]\0";
+    record[20..28].copy_from_slice(&(text.len() as u64).to_le_bytes());
+    bytes.extend(record);
+    bytes.extend(text);
+    bytes
+}
+
 /// The coordinate system can come after the points, in 1.4.
 #[test]
 fn what_comes_after_the_points_is_found_again() {
     for format in [3, 7] {
-        let mut bytes = made(4, format, 0);
-        let start = bytes.len() as u64;
-        bytes[235..243].copy_from_slice(&start.to_le_bytes());
-        bytes[243..247].copy_from_slice(&1u32.to_le_bytes());
-        let mut record = [0u8; 60];
-        record[2..17].copy_from_slice(b"LASF_Projection");
-        record[18..20].copy_from_slice(&2112u16.to_le_bytes());
-        let text = b"LOCAL_CS[\"yard\",UNIT[\"metre\",1]]\0";
-        record[20..28].copy_from_slice(&(text.len() as u64).to_le_bytes());
-        bytes.extend(record);
-        bytes.extend(text);
+        let start = made(4, format, 0).len();
+        let bytes = with_its_system_after(made(4, format, 0));
         for class in [None, Some(&(|_| 200u8) as &dyn Fn(u32) -> u8)] {
             let (new, written) = copied(&bytes, &format!("after-{format}-{}", class.is_some()), &KEPT, class);
             assert_eq!(written.newer, format == 3 && class.is_some());
             let at = super::long(&new, 235) as usize;
-            assert_eq!(new[at..], bytes[start as usize..]);
+            assert_eq!(new[at..], bytes[start..]);
             let crs = read(&mut Cursor::new(new), usize::MAX).and_then(|c| c.crs).expect("a system");
             assert!(crs.name.starts_with("yard") && crs.unit == Some(6), "{}", crs.name);
+        }
+    }
+}
+
+/// The new file of a compressed one is that of its LAS file, to the last bit:
+/// it is not compressed, and says nothing of it.
+#[test]
+fn a_compressed_file_is_copied_like_its_las_file() {
+    let of_its_own: &dyn Fn(u32) -> u8 = &|i| (i % 3 * 90) as u8;
+    for (version, format) in [(0, 0), (2, 3), (3, 5), (4, 3), (4, 7)] {
+        let mut las = made(version, format, 5);
+        match version {
+            3 => {
+                // the wave forms come after the points
+                let start = las.len() as u64;
+                las[227..235].copy_from_slice(&start.to_le_bytes());
+                las.extend([7; 90]);
+            }
+            4 => las = with_its_system_after(las),
+            _ => {}
+        }
+        for cut in [Cut::Every(120), Cut::Into(&[1, 299, 200])] {
+            let laz = compressed(&las, cut);
+            let folder = Folder::new(&format!("packed-{version}-{format}"));
+            let [plain, unpacked] = [&las, &laz].map(|bytes| {
+                let mut source = Source::open(&folder.file("from", bytes)).expect("opens");
+                let points = source.points(ON).expect("reads");
+                (points.at, points.classes, points.withheld, source.order().expect("reads"))
+            });
+            assert!(plain == unpacked, "1.{version} format {format}: the points");
+            for class in [None, Some(of_its_own)] {
+                let test = format!("packed-{version}-{format}-{}", class.is_some());
+                let wanted = copied(&las, &format!("{test}-las"), &KEPT, class);
+                assert!(copied(&laz, &test, &KEPT, class) == wanted, "{test}, {cut:?}");
+            }
         }
     }
 }

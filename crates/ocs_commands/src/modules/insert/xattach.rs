@@ -148,7 +148,7 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
 ];
 
 /// Point cloud files: a project of scans, a scan, a survey.
-pub const POINT_CLOUD_EXTENSIONS: &[&str] = &["rcp", "rcs", "las"];
+pub const POINT_CLOUD_EXTENSIONS: &[&str] = &["rcp", "rcs", "las", "laz"];
 
 /// Whether `path`, the file of a reference, may go to the program that the
 /// system has for it. A drawing can name any file as its image, also a program,

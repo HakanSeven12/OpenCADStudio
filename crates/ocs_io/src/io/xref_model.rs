@@ -303,7 +303,7 @@ pub enum RefKind {
     Image,
     /// A PDF, DWF or DGN underlay.
     Underlay,
-    /// A point cloud scan (.rcs), project (.rcp) or LAS file (.las).
+    /// A point cloud scan (.rcs), project (.rcp) or LAS file (.las, .laz).
     PointCloud,
 }
 

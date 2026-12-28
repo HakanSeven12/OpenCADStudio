@@ -1526,14 +1526,14 @@ fn type_text(entry: &ReferenceEntry) -> std::borrow::Cow<'static, str> {
                 _ => crate::t!("PDF"),
             }
         }
-        // The file's own kind: RCP (project), RCS (scan) or LAS.
+        // The file's own kind: RCP (project), RCS (scan), LAS or LAZ.
         RefKind::PointCloud => {
             let ext = std::path::Path::new(&entry.saved_path.replace('\\', "/"))
                 .extension()
                 .map(|e| e.to_string_lossy().to_ascii_uppercase())
                 .unwrap_or_default();
             match ext.as_str() {
-                "RCS" | "LAS" => ext.into(),
+                "RCS" | "LAS" | "LAZ" => ext.into(),
                 _ => "RCP".into(),
             }
         }
@@ -2490,7 +2490,7 @@ mod tests {
     /// The type column names the kind of file of a point cloud.
     #[test]
     fn a_point_cloud_says_its_kind_of_file() {
-        for (saved, kind) in [("a.rcs", "RCS"), ("a.rcp", "RCP"), (r".\sites\a.LAS", "LAS")] {
+        for (saved, kind) in [("a.rcs", "RCS"), ("a.rcp", "RCP"), (r".\sites\a.LAS", "LAS"), ("a.laz", "LAZ")] {
             let mut cloud = entry(1, "A", saved);
             cloud.kind = RefKind::PointCloud;
             assert_eq!(type_text(&cloud), kind);

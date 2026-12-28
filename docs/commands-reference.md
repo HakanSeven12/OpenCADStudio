@@ -201,7 +201,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `XATTACH` | `XA` | Directly opens the file browser to select and attach an external DWG drawing as an Xref. *Tip:* Faster than opening the Xref manager when quickly bringing in a consultant drawing. |
 | `XCLIP` | `XC` | Clips the visible boundary of an external reference (Xref) or block using a rectangular or polygonal border. *Tip:* Allows isolating just one tenant suite or building wing from a massive master site drawing without exploding. |
 | `XOPEN` | — | Select an externally referenced drawing (Xref) and opens its source DWG file directly in a new tab. *Tip:* Much faster than navigating through Windows file explorer to find the referenced drawing path. |
-| `XLA` | — | Inspect the external reference and effective layer of a picked object. Also accepts `XLAYER`. |
+| `XLA` | — | Pick an object to see its external reference and effective layer. Press Enter to finish, H to hide the reference layer, or U then Y to unload the named reference. Also accepts `XLAYER`. |
 | `XREF` | `XR` | Opens the External References palette to attach, reload, unload, detach, or bind external DWG, PDF, DWF, and image files. *Tip:* Choose "Overlay" rather than "Attachment" type for background architectural plans to avoid circular nesting loops. |
 
 ### Dimension (19)

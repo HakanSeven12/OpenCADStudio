@@ -15588,6 +15588,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = إخفاء الطبقة
+    .unload-reference = إلغاء تحميل المرجع
+    .confirm-unload = هل تريد إلغاء تحميل المرجع «{ $xref }»؟
     .pick-prompt = حدد عنصراً في مرجع خارجي
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (متداخل)

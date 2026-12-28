@@ -15566,6 +15566,9 @@ bparameter-type =
     .visibility = 可見性
 
 xlayer =
+    .hide-layer = 隱藏圖層
+    .unload-reference = 卸載參考
+    .confirm-unload = 是否卸載參考「{ $xref }」？
     .pick-prompt = 選取外部參考中的物件
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (巢狀)

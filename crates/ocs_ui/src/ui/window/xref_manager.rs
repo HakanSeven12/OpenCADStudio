@@ -1647,8 +1647,8 @@ fn menu_item(label: String, msg: Option<Message>, gate: Option<String>) -> Item 
 /// Per-row right-click menu, the kit menu: universal tools, then, for an
 /// attached drawing (`dwg_type`, its reference type), Reference Type and
 /// Bind, then path tools. The submenus open beside the menu on hover.
-/// `nested` greys everything but Open: a nested reference is changed in its
-/// host drawing. `current` is the path type the reference already has, which
+/// Nested drawings and images can be unloaded and reloaded for this session.
+/// `current` is the path type the reference already has, which
 /// its flyout greys.
 fn row_menu_for(
     id: XrefRowId,
@@ -1661,7 +1661,8 @@ fn row_menu_for(
     let op = |label: &str, op: XrefPaletteOp| {
         let enabled = !nested
             || matches!(op, XrefPaletteOp::Open)
-            || (dwg_type.is_some() && matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload));
+            || (matches!(kind, RefKind::DwgXref | RefKind::Image)
+                && matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload));
         Item::new(label, Message::Xref(XrefMsg::RowOp(id.clone(), op))).enabled(enabled)
     };
     let pathtype = |label: &str, pt: Pathtype| {

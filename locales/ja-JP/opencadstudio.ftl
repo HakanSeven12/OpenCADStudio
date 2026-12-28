@@ -15556,6 +15556,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = 画層を非表示
+    .unload-reference = 参照をアンロード
+    .confirm-unload = 参照「{ $xref }」をアンロードしますか？
     .pick-prompt = 外部参照内のオブジェクトを選択
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (ネスト)

@@ -15559,6 +15559,9 @@ bparameter-type =
     .visibility = Láthatóság
 
 xlayer =
+    .hide-layer = Fólia elrejtése
+    .unload-reference = Hivatkozás eltávolítása a memóriából
+    .confirm-unload = Eltávolítja a(z) „{ $xref }” hivatkozást a memóriából?
     .pick-prompt = Jelöljön ki egy objektumot egy külső hivatkozásban
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (beágyazott)

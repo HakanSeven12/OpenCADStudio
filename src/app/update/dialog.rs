@@ -1128,6 +1128,38 @@ impl OpenCADStudio {
     /// report lines in the CLI wording; finishes with [`post_ref_op`] plus
     /// a palette rescan (mirror of the CLI post-op sequence).
     pub(crate) fn xref_manager_op(&mut self, op: crate::ui::window::xref_manager::XrefPaletteOp) {
+        self.xref_rows_op(op, self.xref_reload_selection());
+    }
+
+    /// XLA targets a single occurrence, independent of the palette selection.
+    /// Resolve it by key only after confirmation, keeping inspection disk-free.
+    pub(in crate::app) fn unload_picked_reference(&mut self, key: crate::io::xref_model::UnloadKey) {
+        use crate::io::xref_model::UnloadKey;
+        use crate::ui::window::xref_manager::XrefPaletteOp;
+
+        let tab = &self.tabs[self.active_tab];
+        let manager = &self.xref_ui.xref_manager;
+        if manager.source_tab_id != Some(tab.id) || manager.source_edit_revision != tab.edit_revision {
+            self.refresh_xref_manager();
+        }
+        let (id, nested) = match key {
+            UnloadKey::Direct(id) => (id, false),
+            UnloadKey::Nested(id) => (id, true),
+        };
+        let Some(entry) = self.xref_ui.xref_manager.entries.iter()
+            .find(|e| e.key == id && e.parent_key.is_some() == nested)
+        else {
+            self.command_line.push_error(crate::t!("XREF: no loaded reference with that key.").as_ref());
+            return;
+        };
+        self.xref_rows_op(XrefPaletteOp::Unload, vec![(id, entry.name.clone(), entry.kind, nested)]);
+    }
+
+    fn xref_rows_op(
+        &mut self,
+        op: crate::ui::window::xref_manager::XrefPaletteOp,
+        picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)>,
+    ) {
         if cfg!(target_arch = "wasm32") {
             self.command_line.push_error(
                 crate::t!(
@@ -1145,10 +1177,6 @@ impl OpenCADStudio {
             _ => self.prefs.bind_type == 1,
         };
         let i = self.active_tab;
-        // Full selection (nested rows included) with per-entry metadata, so
-        // nested rows report per-entry errors instead of being silently
-        // dropped by `actionable_selection` (mirrors the CLI arms).
-        let picked = self.xref_reload_selection();
         if picked.is_empty() {
             self.command_line
                 .push_info(crate::t!("Select a reference first.").as_ref());
@@ -1457,7 +1485,7 @@ impl OpenCADStudio {
                 return;
             };
             let state = UnloadKey::Nested(*key);
-            if *kind != RefKind::DwgXref
+            if !matches!(kind, RefKind::DwgXref | RefKind::Image)
                 || (hide && !matches!(entry.status, RefStatus::Loaded | RefStatus::Stale))
                 || (!hide && !next.is_unloaded_key(state))
             {

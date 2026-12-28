@@ -15581,6 +15581,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Ocultar camada
+    .unload-reference = Descarregar referência
+    .confirm-unload = Descarregar a referência “{ $xref }”?
     .pick-prompt = Selecione um objeto em uma referência externa
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (aninhada)

@@ -15565,6 +15565,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = लेयर छिपाएँ
+    .unload-reference = संदर्भ अनलोड करें
+    .confirm-unload = क्या आप “{ $xref }” संदर्भ अनलोड करना चाहते हैं?
     .pick-prompt = किसी बाहरी संदर्भ में एक ऑब्जेक्ट चुनें
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (नेस्टेड)

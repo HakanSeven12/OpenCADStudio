@@ -15579,6 +15579,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Layer ausblenden
+    .unload-reference = Referenz entladen
+    .confirm-unload = Referenz „{ $xref }“ entladen?
     .pick-prompt = Wählen Sie ein Objekt in einer externen Referenz aus
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (verschachtelt)

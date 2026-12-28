@@ -15580,6 +15580,9 @@ bparameter-type =
     .visibility = Köriniş
 
 xlayer =
+    .hide-layer = Qatlamni yashirish
+    .unload-reference = Havolani xotiradan chiqarish
+    .confirm-unload = “{ $xref }” havolasi xotiradan chiqarilsinmi?
     .pick-prompt = Tashqi havoladagi obyektni tanlang
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (ichki havola)

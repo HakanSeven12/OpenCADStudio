@@ -15579,6 +15579,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Laag verbergen
+    .unload-reference = Referentie uit geheugen verwijderen
+    .confirm-unload = Referentie ‘{ $xref }’ uit het geheugen verwijderen?
     .pick-prompt = Selecteer een object in een externe verwijzing
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (genest)

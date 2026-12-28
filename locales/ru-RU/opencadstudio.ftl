@@ -15586,6 +15586,9 @@ bparameter-type =
     .visibility = Visibility
 
 xlayer =
+    .hide-layer = Скрыть слой
+    .unload-reference = Выгрузить ссылку
+    .confirm-unload = Выгрузить ссылку «{ $xref }» из памяти?
     .pick-prompt = Выберите объект во внешней ссылке
     .report-direct = XREF = { $xref }
     .report-nested = XREF = { $xref } (вложенная)

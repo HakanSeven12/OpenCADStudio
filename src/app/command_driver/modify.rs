@@ -790,25 +790,7 @@ impl OpenCADStudio {
                     }
                 }
                 HatchEditOperation::Separate => {
-                    let source = self.tabs[i].scene.session.document.get_entity(handle).cloned();
-                    if let Some(document::EntityType::Hatch(hatch)) = source {
-                        let groups = crate::scene::separated_hatch_path_groups(&hatch);
-                        if groups.len() > 1 {
-                            for paths in groups {
-                                let mut separated = hatch.clone();
-                                separated.common.handle = document::Handle::NULL;
-                                separated.paths = paths;
-                                separated.is_associative = separated
-                                    .paths
-                                    .iter()
-                                    .any(|path| !path.boundary_handles.is_empty());
-                                self.tabs[i]
-                                    .scene
-                                    .add_entity(document::EntityType::Hatch(separated));
-                            }
-                            self.tabs[i].scene.erase_entities(&[handle]);
-                        }
-                    }
+                    self.tabs[i].scene.separate_hatch(handle);
                 }
                 HatchEditOperation::DrawOrderFront
                 | HatchEditOperation::DrawOrderBack
@@ -900,7 +882,14 @@ impl OpenCADStudio {
             return;
         }
         self.push_undo_snapshot(i, "HATCHEDIT");
+        let separate = after.separate && !before.separate;
+        let source_layer = hatch.common.layer.clone();
         apply_hatch_panel_props(&mut hatch, before, after);
+        // A hatch on a locked layer takes no edit: it goes to its new layer once it is separated.
+        let new_layer = std::mem::replace(&mut hatch.common.layer, source_layer);
+        if !separate {
+            hatch.common.layer = new_layer.clone();
+        }
         self.tabs[i]
             .scene
             .update_entity(document::EntityType::Hatch(hatch));
@@ -920,10 +909,23 @@ impl OpenCADStudio {
                 }
             }
         }
+        let handles = if separate {
+            let scene = &mut self.tabs[i].scene;
+            let handles = scene.separate_hatch(handle);
+            for &piece in &handles {
+                if let Some(mut entity) = scene.session.document.get_entity(piece).cloned() {
+                    entity.common_mut().layer = new_layer.clone();
+                    scene.update_entity(entity);
+                }
+            }
+            handles
+        } else {
+            vec![handle]
+        };
         if after.draw_order != before.draw_order {
             let _ = match after.draw_order {
-                1 => self.apply_draw_order(i, &[handle], Some(false), None),
-                2 => self.apply_draw_order(i, &[handle], Some(true), None),
+                1 => self.apply_draw_order(i, &handles, Some(false), None),
+                2 => self.apply_draw_order(i, &handles, Some(true), None),
                 _ => None,
             };
         }

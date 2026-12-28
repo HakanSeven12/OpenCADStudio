@@ -1434,6 +1434,65 @@ impl Scene {
         self.bump_entities(&[(handle, ChangeKind::Modified)]);
     }
 
+    /// Keep the source handle on the first region, and add the other regions
+    /// to its space. Each region carries its own boundary paths and holes.
+    pub fn separate_hatch(&mut self, handle: Handle) -> Vec<Handle> {
+        let Some(document::EntityType::Hatch(hatch)) =
+            self.session.document.get_entity(handle).cloned()
+        else {
+            return Vec::new();
+        };
+        let groups = crate::scene::separated_hatch_path_groups(&hatch);
+        if groups.len() < 2 {
+            return vec![handle];
+        }
+        let mut pieces = groups.into_iter().map(|paths| {
+            let mut piece = hatch.clone();
+            piece.paths = paths;
+            piece.is_associative &= piece.paths.iter().any(|path| !path.boundary_handles.is_empty());
+            piece
+        });
+        let first = pieces.next().expect("at least two hatch regions");
+        if !self.update_entity(document::EntityType::Hatch(first)) {
+            return vec![handle];
+        }
+        let additions = pieces.map(|mut piece| {
+            piece.common.handle = Handle::NULL;
+            // The extension dictionary belongs to one hatch: each piece gets a copy below.
+            piece.common.xdictionary_handle = None;
+            piece.common.reactors.clear();
+            document::EntityType::Hatch(piece)
+        });
+        let mut handles = vec![handle];
+        handles.extend(self.add_entities_where_owned(additions.collect()).into_iter().filter(|handle| !handle.is_null()));
+        if let Some(root) = hatch.common.xdictionary_handle {
+            let none = rustc_hash::FxHashMap::default();
+            for &piece in &handles[1..] {
+                let copy = ocs_session::Session::clone_xdict_tree(
+                    &mut self.session.document,
+                    handle,
+                    root,
+                    piece,
+                    &none,
+                    &none,
+                    &mut Vec::new(),
+                );
+                if let Some(entity) = self.session.document.get_entity_mut(piece) {
+                    entity.common_mut().xdictionary_handle = copy;
+                }
+            }
+            for &piece in &handles {
+                crate::scene::annotative::sync_hatch_boundary_to_contexts(&mut self.session.document, piece);
+            }
+            // The dictionaries are objects: an undo of the entities alone would leave them.
+            self.session.poison_undo_recording();
+            let changes: Vec<_> = handles.iter().map(|h| (*h, ChangeKind::Modified)).collect();
+            self.bump_entities(&changes);
+        }
+        self.caches.associative_hatch_source_cache.borrow_mut().take();
+        handles
+    }
+
     /// COPY's half of [`remap_hatch_associations`], plus the cache it feeds.
     pub fn copy_hatch_associations(
         &mut self,
@@ -2172,11 +2231,14 @@ pub fn hatch_boundary_rings(hatch: &document::entities::Hatch) -> Vec<Vec<[f64; 
 pub fn separated_hatch_path_groups(
     hatch: &document::entities::Hatch,
 ) -> Vec<Vec<document::entities::BoundaryPath>> {
-    let items: Vec<_> = hatch
+    let Some(items): Option<Vec<_>> = hatch
         .paths
         .iter()
-        .filter_map(|path| hatch_path_ring(path).map(|ring| (path.clone(), ring)))
-        .collect();
+        .map(|path| hatch_path_ring(path).map(|ring| (path, ring)))
+        .collect()
+    else {
+        return Vec::new();
+    };
     let rings: Vec<_> = items.iter().map(|(_, ring)| ring.clone()).collect();
     let depths = ring_nesting_depths(&rings);
     let outer_indices: Vec<_> = depths
@@ -2212,9 +2274,9 @@ pub fn separated_hatch_path_groups(
             })
             .map(|(group, _)| group);
         if let Some(owner) = owner {
-            groups[owner].push(path.clone());
+            groups[owner].push((*path).clone());
         } else {
-            groups.push(vec![path.clone()]);
+            groups.push(vec![(*path).clone()]);
         }
     }
     groups

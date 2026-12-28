@@ -9,6 +9,7 @@ use super::test_support::new_app;
 use super::*;
 use crate::entities::point_cloud_state::CloudState;
 use crate::modules::civil::cloud_weed::settings::{Field, Rule};
+use crate::scene::model::point_cloud::las::test_support::{compressed, Cut};
 use crate::scene::model::point_cloud::test_held_lock;
 use crate::ui::window::cloud_align::listed;
 use crate::ui::window::cloud_weed::{CloudWeedMsg as M, Original, Unfit, Work};
@@ -29,9 +30,14 @@ struct Site {
 impl Site {
     /// A flight over a heap and a tree: a point every 250 mm.
     fn new() -> Self {
+        Self::of("flight.las", flight().bytes())
+    }
+
+    /// The cloud of a file of this name.
+    fn of(name: &str, bytes: Vec<u8>) -> Self {
         let held = test_held_lock();
         let folder = tempfile::tempdir().expect("a folder");
-        let (source, bytes) = (folder.path().join("flight.las"), flight().bytes());
+        let source = folder.path().join(name);
         std::fs::write(&source, &bytes).expect("the flight");
         let mut app = new_app();
         let i = app.active_tab;
@@ -147,6 +153,22 @@ fn the_new_cloud_lies_on_the_old_one_and_is_one_undo_step() {
         let source = point_cloud::resolve_source(site.document(), site.data(new)).expect("its file");
         assert_eq!(source.canonicalize().ok(), site.file("flight 600 mm.las").canonicalize().ok(), "{name}");
     }
+}
+
+/// The new file of a compressed cloud is that of its LAS file.
+#[test]
+fn a_compressed_cloud_is_weeded_into_a_las_file() {
+    let las = flight().bytes();
+    let laz = compressed(&las, Cut::Every(5000));
+    let [plain, packed] = [("flight.las", las), ("flight.laz", laz)].map(|(name, bytes)| {
+        let mut site = Site::of(name, bytes);
+        assert_eq!(PathBuf::from(&site.work().to), site.file("flight 600 mm.las"));
+        site.say(M::Weed);
+        assert_eq!(site.handles().len(), 2, "{name}: {:?}", site.work().said);
+        assert_eq!(std::fs::read(&site.source).expect("the flight"), site.bytes);
+        std::fs::read(site.file("flight 600 mm.las")).expect("the new file")
+    });
+    assert!(packed == plain);
 }
 
 #[test]

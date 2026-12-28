@@ -18,6 +18,10 @@ const DEFINITIONS: &str = "ACAD_POINTCLOUD_EX_DICT";
 
 /// What to tell the user about a cloud that gave no points when it was read.
 pub(super) fn why_unread(path: &std::path::Path) -> String {
+    if cfg!(target_arch = "wasm32") {
+        // The web app has no way to the files of a cloud.
+        return crate::tr!("insert", "pc-not-on-the-web");
+    }
     match point_cloud::stopped_read(path) {
         Some(detail) => cannot_be_read(path, &detail),
         None => "All scans are not found or invalid.".to_string(),

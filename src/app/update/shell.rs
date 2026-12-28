@@ -1644,6 +1644,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             SpaceMouseMsg::Focus(id, focused) => {
+                if focused {
+                    self.windows.opening_tool = None;
+                }
                 #[cfg(not(target_arch = "wasm32"))]
                 let mut extra_tasks = Vec::new();
                 #[cfg(not(target_arch = "wasm32"))]

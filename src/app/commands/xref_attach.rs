@@ -21,7 +21,7 @@ const ATTACH_FILTERS: &[(&str, &[&str])] = &[
     ("MicroStation DGN (*.dgn)", &["dgn"]),
     ("All DGN Files (*.*)", &["*"]),
     ("PDF files (*.pdf)", &["pdf"]),
-    ("Point Cloud (*.rcp; *.rcs; *.las)", POINT_CLOUD_EXTENSIONS),
+    ("Point Cloud (*.rcp; *.rcs; *.las; *.laz)", POINT_CLOUD_EXTENSIONS),
     ("Drawing", &["dwg", "dxf", "ifccad", "ifcx", "cbor"]),
     ("All files (*.*)", &["*"]),
     ("IFC (*.ifc)", &["ifc"]),
@@ -849,10 +849,10 @@ impl OpenCADStudio {
                 async {
                     let handle = crate::sys::file_dialog()
                         .set_title(crate::t!("Select Point Cloud File").as_ref())
-                        .add_filter(crate::t!("Point Cloud (*.rcp; *.rcs; *.las)").as_ref(), POINT_CLOUD_EXTENSIONS)
+                        .add_filter(crate::t!("Point Cloud (*.rcp; *.rcs; *.las; *.laz)").as_ref(), POINT_CLOUD_EXTENSIONS)
                         .add_filter(crate::t!("Point Cloud Project").as_ref(), &["rcp"])
                         .add_filter(crate::t!("Point Cloud Scan").as_ref(), &["rcs"])
-                        .add_filter(crate::t!("LAS Point Cloud").as_ref(), &["las"])
+                        .add_filter(crate::t!("LAS Point Cloud").as_ref(), &["las", "laz"])
                         .pick_file()
                         .await;
                     match handle {

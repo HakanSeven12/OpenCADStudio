@@ -217,6 +217,128 @@ fn hatchedit_panel_ok_changes_the_hatch_type() {
     assert!(hatch.is_solid, "one undo brings the solid fill back");
 }
 
+#[test]
+fn hatchedit_separate_on_ok_keeps_holes_with_their_region_and_undoes_as_one_edit() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg;
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let path = |x, y, size| {
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            vec![Vector2::new(x, y), Vector2::new(x + size, y),
+                Vector2::new(x + size, y + size), Vector2::new(x, y + size)],
+            true,
+        )));
+        path
+    };
+    let mut hatch = the_hatch(&app, handle);
+    hatch.paths.extend([path(2.0, 2.0, 2.0), path(20.0, 0.0, 10.0)]);
+    app.tabs[i].scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Separate(true)));
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Accept));
+    let counts = |app: &OpenCADStudio| {
+        let mut counts: Vec<_> = app.tabs[i].scene.session.document.entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Hatch(hatch) => Some(hatch.paths.len()),
+                _ => None,
+            })
+            .collect();
+        counts.sort_unstable();
+        counts
+    };
+    assert_eq!(counts(&app), [1, 2]);
+    assert_eq!(the_hatch(&app, handle).paths.len(), 2);
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    assert_eq!(counts(&app), [3]);
+}
+
+/// Moved to a locked layer in the same edit, the hatch is still separated, and every
+/// piece goes to that layer.
+#[test]
+fn a_hatch_moved_to_a_locked_layer_is_separated_first() {
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let mut hatch = the_hatch(&app, handle);
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        [[20.0, 0.0], [30.0, 0.0], [30.0, 10.0]].map(|p| Vector2::new(p[0], p[1])).to_vec(),
+        true,
+    )));
+    hatch.paths.push(path);
+    app.tabs[i].scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+    let mut layer = document::tables::Layer::new("LOCKED");
+    layer.flags.locked = true;
+    app.tabs[i].scene.session.document.layers.add(layer).unwrap();
+
+    let before = app.tabs[i].active_cmd.as_ref()
+        .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_panel_edit()))
+        .map(|(_, before, _)| before.clone())
+        .expect("the edit of the panel");
+    let mut after = before.clone();
+    after.separate = true;
+    after.layer = Some("LOCKED".to_string());
+    app.apply_hatch_panel_edit(handle, &before, &after);
+    let pieces: Vec<_> = app.tabs[i].scene.session.document.entities()
+        .filter_map(|entity| match entity {
+            document::EntityType::Hatch(hatch) => Some((hatch.paths.len(), hatch.common.layer.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(pieces, [(1, "LOCKED".to_string()), (1, "LOCKED".to_string())]);
+}
+
+/// The scale representations of an annotative hatch hold its boundary too: each
+/// separated hatch has its own, with its own region.
+#[test]
+fn separated_annotative_hatches_share_no_scale_data() {
+    use crate::scene::annotative;
+    use document::entities::{BoundaryEdge, BoundaryPath, PolylineEdge};
+    use document::objects::{ObjectContextKind, ObjectType};
+    use document::types::Vector2;
+
+    let _guard = crate::headless_ui_lock();
+    let (mut app, handle) = editing_hatch();
+    let i = app.active_tab;
+    let mut hatch = the_hatch(&app, handle);
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        [[20.0, 0.0], [30.0, 0.0], [30.0, 10.0]].map(|p| Vector2::new(p[0], p[1])).to_vec(),
+        true,
+    )));
+    hatch.paths.push(path);
+    let scene = &mut app.tabs[i].scene;
+    scene.update_entity(document::EntityType::Hatch(Box::new(hatch)));
+    let scale = scene.creation_annotation_scale_handle().expect("a current annotation scale");
+    let doc = &mut scene.session.document;
+    annotative::set_entity_annotative(doc, handle, true);
+    annotative::create_annotation_context(doc, handle, scale);
+    let pieces = scene.separate_hatch(handle);
+    assert_eq!(pieces.len(), 2);
+    let doc = &scene.session.document;
+    let mut seen = std::collections::HashSet::new();
+    for piece in pieces {
+        let entity = doc.get_entity(piece).unwrap();
+        assert!(seen.insert(entity.common().xdictionary_handle.expect("a dictionary")));
+        let document::EntityType::Hatch(hatch) = entity else { panic!("a hatch") };
+        let contexts = annotative::annotation_context_objects_for_entity(doc, entity);
+        assert_eq!(contexts.len(), 1);
+        let Some(ObjectType::ObjectContextData(data)) = doc.objects.get(&contexts[0].0) else {
+            panic!("scale data")
+        };
+        let ObjectContextKind::HatchScale(value) = &data.kind else { panic!("of a hatch") };
+        assert_eq!(value.loops.len(), hatch.paths.len());
+    }
+}
+
 /// Cancel leaves the hatch as it was.
 #[test]
 fn hatchedit_panel_cancel_leaves_the_hatch() {

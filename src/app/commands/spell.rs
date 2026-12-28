@@ -76,6 +76,14 @@ fn with_loaded<T>(language: &str, f: impl FnOnce(&mut Speller) -> T) -> T {
     })
 }
 
+/// Lets go of the system speller before the program ends. Left to the end of
+/// the thread, Windows releases it while the process is already shutting down,
+/// and that call waits for ever (#6182).
+pub(crate) fn release_speller() {
+    let speller = SPELLER.with(|cell| cell.borrow_mut().take());
+    drop(speller);
+}
+
 /// Run `f` with the speller of `language` (made once per language).
 fn with_speller<T>(language: &str, f: impl FnOnce(&SystemSpeller) -> T) -> T {
     with_loaded(language, |speller| f(&speller.system))

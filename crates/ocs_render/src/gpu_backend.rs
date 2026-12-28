@@ -880,6 +880,15 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
     {
         std::env::set_var("WGPU_POWER_PREF", "low");
     }
+    // Read by iced when it sets up the window's surface; a value the user set wins.
+    if std::env::var_os("ICED_PRESENT_MODE").is_none()
+        && chosen
+            .as_ref()
+            .is_some_and(|c| vsync_can_freeze(&c.backend, &c.driver, wayland_session()))
+    {
+        std::env::set_var("ICED_PRESENT_MODE", "no_vsync");
+        eprintln!("[gpu] NVIDIA on Wayland: presenting without vsync, so that the window cannot freeze");
+    }
     if let Some(v) = &d.backend_value {
         std::env::set_var("WGPU_BACKEND", v);
         if let Some(adapter) = &d.adapter_name {
@@ -911,6 +920,23 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         reason: d.reason,
         compat_renderer: d.compat_renderer,
     }
+}
+
+/// Whether a present that waits for vsync can leave the window frozen. NVIDIA's Vulkan
+/// driver on Wayland can stamp a frame for minutes in the future after the display was off
+/// or the window out of sight. Until then the compositor keeps the frame and its callback,
+/// and winit asks for no redraw: the program runs on behind a still picture (#6185,
+/// iced-rs/iced#3496).
+fn vsync_can_freeze(backend: &str, driver: &str, wayland: bool) -> bool {
+    wayland && backend == "vulkan" && driver.starts_with("NVIDIA")
+}
+
+/// Whether the window opens on Wayland, as winit decides it.
+fn wayland_session() -> bool {
+    cfg!(target_os = "linux")
+        && ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
 }
 
 /// `candidates` with `gl` moved to the front.
@@ -1326,6 +1352,17 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A frozen window with NVIDIA's own Vulkan driver on Wayland (#6185).
+    #[test]
+    fn vsync_is_dropped_only_for_nvidia_vulkan_on_wayland() {
+        assert!(vsync_can_freeze("vulkan", "NVIDIA 620.73.04", true));
+        assert!(!vsync_can_freeze("vulkan", "NVIDIA 620.73.04", false));
+        assert!(!vsync_can_freeze("gl", "NVIDIA 620.73.04", true));
+        assert!(!vsync_can_freeze("vulkan", "NVK Mesa 26.0.0", true));
+        assert!(!vsync_can_freeze("vulkan", "Intel open-source Mesa driver", true));
+        assert!(!vsync_can_freeze("vulkan", "", true));
+    }
 
     /// Mesa's r600 chips are passed over on GL (#5231); other AMD and Intel
     /// renderers are not.

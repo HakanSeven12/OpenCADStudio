@@ -284,15 +284,15 @@ pub fn merge_app_ids(doc: &mut document::Document, deps: &super::ClipboardDeps) 
     }
 }
 
-/// The `ACAD_IMAGE_DICT` dictionary under the named-objects root, created
-/// when the drawing has none. `None` when the drawing has no root dictionary.
-pub fn ensure_image_dictionary(document: &mut document::Document) -> Option<Handle> {
+/// The dictionary `name` under the named-objects root, created when the
+/// drawing has none. `None` when the drawing has no root dictionary.
+fn ensure_root_dictionary(document: &mut document::Document, name: &str) -> Option<Handle> {
     use document::objects::{Dictionary, ObjectType};
     let root = document.header.named_objects_dict_handle;
     let Some(ObjectType::Dictionary(root_dictionary)) = document.objects.get(&root) else {
         return None;
     };
-    if let Some(existing) = root_dictionary.get("ACAD_IMAGE_DICT") {
+    if let Some(existing) = root_dictionary.get(name) {
         if matches!(
             document.objects.get(&existing),
             Some(ObjectType::Dictionary(_))
@@ -308,9 +308,14 @@ pub fn ensure_image_dictionary(document: &mut document::Document) -> Option<Hand
         .objects
         .insert(handle, ObjectType::Dictionary(dictionary));
     if let Some(ObjectType::Dictionary(root_dictionary)) = document.objects.get_mut(&root) {
-        root_dictionary.add_entry("ACAD_IMAGE_DICT", handle);
+        root_dictionary.add_entry(name, handle);
     }
     Some(handle)
+}
+
+/// The `ACAD_IMAGE_DICT` dictionary, see [`ensure_root_dictionary`].
+pub fn ensure_image_dictionary(document: &mut document::Document) -> Option<Handle> {
+    ensure_root_dictionary(document, "ACAD_IMAGE_DICT")
 }
 
 /// Register image definition `definition` in ACAD_IMAGE_DICT under its file's
@@ -346,8 +351,9 @@ pub fn register_image_definition(
 /// Source image definition → this drawing's definition of the same file (one
 /// definition per file, as AutoCAD keeps it), recreated and registered in
 /// ACAD_IMAGE_DICT when the drawing has none. Pasting within the drawing
-/// finds the very same object.
-pub fn merge_image_definitions(
+/// finds the very same object. The materials the copied objects have are
+/// matched by name the same way, and are in the map too.
+pub fn merge_definitions(
     doc: &mut document::Document,
     deps: &super::ClipboardDeps,
 ) -> rustc_hash::FxHashMap<Handle, Handle> {
@@ -381,16 +387,62 @@ pub fn merge_image_definitions(
         });
         map.insert(definition.handle, handle);
     }
+    for material in &deps.materials {
+        let same = |object: &ObjectType| {
+            matches!(object, ObjectType::Material(m) if m.name.eq_ignore_ascii_case(&material.name))
+        };
+        let existing = if doc.objects.get(&material.handle).is_some_and(same) {
+            Some(material.handle)
+        } else {
+            doc.objects.iter().find(|(_, object)| same(object)).map(|(handle, _)| *handle)
+        };
+        let handle = existing.unwrap_or_else(|| {
+            let mut copy = material.clone();
+            copy.handle = doc.allocate_handle();
+            copy.owner = Handle::NULL;
+            // These name objects of the source drawing.
+            copy.reactors.clear();
+            copy.xdictionary_handle = None;
+            if let Some(dictionary) = ensure_root_dictionary(doc, "ACAD_MATERIAL") {
+                copy.owner = dictionary;
+                if let Some(ObjectType::Dictionary(entries)) = doc.objects.get_mut(&dictionary) {
+                    entries.add_entry(copy.name.clone(), copy.handle);
+                }
+            }
+            let handle = copy.handle;
+            doc.objects.insert(handle, ObjectType::Material(Box::new(copy)));
+            handle
+        });
+        map.insert(material.handle, handle);
+    }
     map
 }
 
-/// Point a pasted raster image at this drawing's image definition. Its
+/// Recreates the image definitions and materials `deps` names, and points
+/// `entities`, copied from the same drawing, at them.
+pub fn adopt_definitions<'a>(
+    doc: &mut document::Document,
+    deps: &super::ClipboardDeps,
+    entities: impl IntoIterator<Item = &'a mut document::EntityType>,
+) {
+    let definitions = merge_definitions(doc, deps);
+    for entity in entities {
+        remap_definitions(entity, &definitions);
+    }
+}
+
+/// Point a pasted object and its faces at this drawing's materials, and a
+/// pasted raster image at this drawing's image definition. Its
 /// reactor link is dropped, as binding an xref does: the reactor belongs to
 /// the source image, also when pasting within the same drawing.
-pub fn remap_image_definition(
+pub fn remap_definitions(
     entity: &mut document::EntityType,
     definitions: &rustc_hash::FxHashMap<Handle, Handle>,
 ) {
+    if let Some(material) = &mut entity.common_mut().material_handle {
+        *material = definitions.get(material).copied().unwrap_or(*material);
+    }
+    crate::entities::acis_import::repoint_materials(entity, |old| definitions.get(&old).copied());
     let document::EntityType::RasterImage(image) = entity else {
         return;
     };
@@ -509,8 +561,8 @@ pub fn merge_blocks_and_mleader_styles(
 /// document lacks. Shared by `merge_clipboard_blocks` and
 /// `paste_entities_kernel`. Returns how many definitions were created, so
 /// render-cache callers can bump once instead of per definition.
-/// `images` maps source image definitions to this drawing's (see
-/// [`merge_image_definitions`]), for raster images inside the blocks.
+/// `images` maps source image definitions and materials to this drawing's (see
+/// [`merge_definitions`]), for raster images inside the blocks.
 pub fn merge_block_defs(
     doc: &mut document::Document,
     blocks: &[super::BlockDef],
@@ -524,7 +576,7 @@ pub fn merge_block_defs(
         let mut entities = def.entities.clone();
         for entity in &mut entities {
             remap_eed_apps(entity, apps);
-            remap_image_definition(entity, images);
+            remap_definitions(entity, images);
         }
         define_block_raw_doc(doc, &def.name, def.base_point, &entities);
         if doc.block_records.len() > before {
@@ -685,7 +737,7 @@ pub fn merge_named_content(
     // their arrow blocks once the block merge has recreated those.
     let added_dim_styles = merge_table_records(doc, deps);
     let apps = eed_app_map(doc, deps);
-    let image_definitions = merge_image_definitions(doc, deps);
+    let image_definitions = merge_definitions(doc, deps);
     let (_, records) = merge_blocks_and_mleader_styles(doc, deps, &apps, &image_definitions);
     repoint_added_dim_style_blocks(doc, deps, &added_dim_styles);
     (apps, image_definitions, records)
@@ -711,7 +763,7 @@ pub fn paste_entities_kernel(
         .cloned()
         .map(|mut entity| {
             remap_eed_apps(&mut entity, &apps);
-            remap_image_definition(&mut entity, &image_definitions);
+            remap_definitions(&mut entity, &image_definitions);
             remap_mleader(&mut entity, &records);
             remap_insert_attributes(&mut entity, &records);
             if let document::EntityType::Table(table) = &mut entity {

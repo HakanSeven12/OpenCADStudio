@@ -236,22 +236,65 @@ pub fn body_materials(
         .collect()
 }
 
-/// The materials the faces of `entity` name in its ACIS data.
-pub fn materials_named(entity: &EntityType) -> Vec<document::Handle> {
+/// The document of `entity`'s ACIS data, when faces of it name materials.
+fn material_document(entity: &EntityType) -> Option<document::entities::acis::SatDocument> {
     let acis = match entity {
         EntityType::Solid3D(solid) => &solid.acis_data,
         EntityType::Region(region) => &region.acis_data,
         EntityType::Surface(surface) => &surface.acis_data,
         EntityType::Body(body) => &body.acis_data,
-        _ => return Vec::new(),
+        _ => return None,
     };
-    // Reading a body takes long; most name none. Text may be stored veiled.
-    let name = FACE_MATERIAL.as_bytes();
-    if acis.is_binary && !acis.sab_data.windows(name.len()).any(|part| part == name) {
-        return Vec::new();
-    }
-    crate::entities::solid3d::acis_document(acis)
+    // Reading a body takes long, and most name none. Binary data keeps the
+    // parts of a record's name apart, so only the first is looked for.
+    let data = if acis.is_binary { acis.sab_data.as_slice() } else { acis.sat_data.as_bytes() };
+    let name = b"material";
+    data.windows(name.len()).any(|part| part == name).then(|| crate::entities::solid3d::acis_document(acis))?
+}
+
+/// The materials the faces of `entity` name in its ACIS data.
+pub fn materials_named(entity: &EntityType) -> Vec<document::Handle> {
+    material_document(entity)
         .map_or(Vec::new(), |document| face_materials(&document).map(|(_, handle)| handle).collect())
+}
+
+/// Points the materials the faces of `entity` name at what `target` gives for
+/// them; a face whose material has none there names none.
+pub fn repoint_materials(
+    entity: &mut EntityType,
+    target: impl Fn(document::Handle) -> Option<document::Handle>,
+) {
+    let Some(mut document) = material_document(entity) else {
+        return;
+    };
+    let mut changed = false;
+    for at in 0..document.record_count() {
+        if document.record(at).is_none_or(|record| record.entity_type != FACE_MATERIAL) {
+            continue;
+        }
+        let Some(token) = document.record_mut(at).and_then(|record| record.tokens.get_mut(3)) else {
+            continue;
+        };
+        let Some(old) = token.as_integer().filter(|handle| *handle > 0) else {
+            continue;
+        };
+        let new = target(document::Handle::new(old as u64)).map_or(0, |handle| handle.value() as i64);
+        if new != old {
+            *token = document::entities::acis::SatToken::Integer(new);
+            changed = true;
+        }
+    }
+    if !changed {
+        return;
+    }
+    let data = AcisData::from_sat_document(&document);
+    match entity {
+        EntityType::Solid3D(solid) => solid.acis_data = data,
+        EntityType::Region(region) => region.acis_data = data,
+        EntityType::Surface(surface) => surface.acis_data = data,
+        EntityType::Body(body) => body.acis_data = data,
+        _ => {}
+    }
 }
 
 /// The colours a read body's faces and edges carry of their own, by record index, found
@@ -359,8 +402,16 @@ mod material_tests {
         assert_eq!(body_colors(&sat, &bodies[0]).0.len(), 2, "the colours stay");
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
-        let mut found = materials_named(&EntityType::Solid3D(solid));
+        let mut entity = EntityType::Solid3D(solid);
+        let binary = document::entities::acis::SabWriter::write(&sat);
+        let binary = EntityType::Solid3D(Solid3D::from_sab(binary));
+        assert_eq!(materials_named(&binary).len(), 2, "binary data too");
+        let mut found = materials_named(&entity);
         found.sort_unstable();
         assert_eq!(found, [Handle::new(0x62), Handle::new(0x63)]);
+
+        // In another drawing each names the material there, or none.
+        repoint_materials(&mut entity, |old| (old == Handle::new(0x62)).then_some(Handle::new(0x99)));
+        assert_eq!(materials_named(&entity), [Handle::new(0x99)]);
     }
 }

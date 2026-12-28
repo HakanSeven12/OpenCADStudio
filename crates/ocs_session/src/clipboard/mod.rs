@@ -26,6 +26,10 @@ pub struct ClipboardDeps {
     /// re-points each image at the target's definition of the same file, or
     /// recreates the definition there, so it never names the source's object.
     pub image_definitions: Vec<document::objects::ImageDefinition>,
+    /// The materials the copied objects, or single faces of them, have of
+    /// their own. A paste re-points them at the target's material of the same
+    /// name, or recreates it there.
+    pub materials: Vec<document::objects::Material>,
     /// Block definitions the copied INSERTs reference (transitively),
     /// snapshotted from the source drawing. Recreated on paste so a block
     /// reference doesn't render empty in a drawing that lacks the
@@ -464,6 +468,26 @@ impl ClipboardDeps {
             }
         }
 
+        let named: BTreeSet<document::Handle> = entities
+            .iter()
+            .chain(blocks.iter().flat_map(|d| d.entities.iter()))
+            .flat_map(|e| {
+                let faces = crate::entities::acis_import::materials_named(e);
+                e.common().material_handle.into_iter().chain(faces)
+            })
+            .collect();
+        let materials = named
+            .iter()
+            .filter_map(|handle| match doc.objects.get(handle)? {
+                document::objects::ObjectType::Material(material) => {
+                    let mut material = (**material).clone();
+                    material.handle = *handle;
+                    Some(material)
+                }
+                _ => None,
+            })
+            .collect();
+
         let frozen: rustc_hash::FxHashSet<document::Handle> = entities
             .iter()
             .filter_map(|entity| match entity {
@@ -492,6 +516,7 @@ impl ClipboardDeps {
             linetypes,
             linetype_styles,
             image_definitions,
+            materials,
             text_styles: tstyles
                 .iter()
                 .filter_map(|n| doc.text_styles.get(n).cloned())

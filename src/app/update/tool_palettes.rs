@@ -307,6 +307,11 @@ impl OpenCADStudio {
             for entity in &mut entities {
                 crate::app::command_driver::clipboard::remap_eed_apps(entity, &apps);
             }
+            crate::app::command_driver::clipboard::adopt_definitions(
+                &mut scene.session.document,
+                &deps,
+                &mut entities,
+            );
             if redefine && def.name.eq_ignore_ascii_case(&tool.name) {
                 if scene
                     .redefine_block_raw(&def.name, def.base_point, entities)

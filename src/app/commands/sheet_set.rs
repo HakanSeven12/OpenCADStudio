@@ -2531,7 +2531,13 @@ impl OpenCADStudio {
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             if scene.session.document.block_records.get(&def.name).is_none() {
-                scene.define_block_raw(&def.name, def.base_point, def.entities.clone());
+                let mut entities = def.entities.clone();
+                crate::app::command_driver::clipboard::adopt_definitions(
+                    &mut scene.session.document,
+                    &deps,
+                    &mut entities,
+                );
+                scene.define_block_raw(&def.name, def.base_point, entities);
                 created.push(def);
             }
         }

@@ -48,6 +48,7 @@
 ## Parts lists and balloons
 
 - `PARTSLIST` places a table of the parts a layout viewport shows, with their quantities, and `AUTOBALLOON` numbers the parts in view with balloons whose leaders keep clear of each other. `PARTSLISTEDIT`, or a double click on either, changes numbers, names and order, and leaves parts out (#6050).
+- A parts list can stop at a level of the assembly: **Level** of `PARTSLIST`, or *Detail level* in `PARTSLISTEDIT`, lists the subassemblies that deep as one item each, and *Take Assembly Apart* and *List Assembly as One* change a single one. The balloons follow the list (#6085).
 
 ## Gaps in hatch boundaries
 
@@ -67,6 +68,7 @@
 - **3D polylines:** `LINETYPE3DPLINE` 2 runs the linetype from end to end through every vertex, so short segments keep their dashes (#6078).
 - **Layer Manager:** the right-click menu of a layer has Select All, Invert Selection and Isolate Layer. Select All and Ctrl+A take the layers the list shows and leave out those a filter hides, and after a click in the drawing Ctrl+A selects its objects again, not the layers. Descriptions and viewport settings also apply to every selected layer in one undo step (#6074).
 - **Plan Sheets:** each side of the paper has a margin of its own, which leaves room for a title block along one edge (#6076).
+- **Paper units in Plan Sheets:** the paper size, the margins and the overlap are in the unit of the paper, so an ANSI, ARCH or Letter sheet has them in inches and an ISO or JIS sheet in millimetres, whatever the units of the drawing (#6086).
 - **Captures of a sheet:** a capture taken while the window is open shows the sheet's own notes, tables and balloon numbers again; they could be missing (#6073).
 - **Back to the Model tab:** in a large drawing, a quick visit to a layout no longer throws the model's lines off the graphics card, and the search index for picking is built beside the window, not in its way. The long stalls on the way back are gone, and layouts come up faster (#6072).
 - **DXF:** an associative array whose items were replaced by other objects keeps the list of them, in a file from here as in one from AutoCAD (hakanaktt/acadrust#1937).

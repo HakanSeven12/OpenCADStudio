@@ -3688,21 +3688,17 @@ mod tests {
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 13];
-        assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
+        let listed_op = |id: &str| ops.iter().find(|op| op["op_id"] == id).expect("listed above");
+        let delete = listed_op(ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 12];
-        assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
+        let commands = listed_op(ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 11];
-        assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
+        let grant = listed_op(ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 9];
-        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
+        let stage = listed_op(ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 10];
-        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
+        let stage = listed_op(ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);

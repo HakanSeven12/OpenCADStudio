@@ -591,6 +591,27 @@ rows or a text over 4096 bytes. The read-only rows of v86 stay as they are;
 both kinds go away when the selection changes or the plugin is unloaded, and
 none of it is saved with the drawing.
 
+### Raised only to be seen in 3D (API v112)
+
+A plugin that lifts flat linework to its true height, a map outline onto its
+terrain, takes it off the plane the user draws on: HATCH finds no boundary
+there any more. Say which objects were raised and how far along Z with
+`drawing.marks@1`, once they are there:
+
+```json
+{"raised": [["1A3", 2.5], ["1A4", 2.5]]}
+```
+
+HATCH, GRADIENT and BOUNDARY then take them as if they still lay where they
+were drawn. This counts while an object keeps the height it had when you said
+it: after an undo of the raising, or a move along Z, it does not, and after a
+redo it does again. The distance 0 takes it back for an object, and
+`"clear": true` for all of the drawing. A copy of a raised object is not raised
+until you say so. TRIM of a hatch does not look at it.
+
+Nothing of it is saved with the drawing: say it again after `DocumentOpened`.
+It goes away when the plugin is disabled.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

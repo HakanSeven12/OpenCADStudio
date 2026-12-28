@@ -1,7 +1,8 @@
 //! What a plugin that keeps data on the drawing's objects asks after a change
 //! (API v104): `drawing.edits@1`, how whole objects were moved and copied
 //! (#5967), and `drawing.drawn@1`, its word that it has dealt with the change
-//! (#5940), for which a save can wait (#6026).
+//! (#5940), for which a save can wait (#6026). And what it says of objects for
+//! as long as the drawing is open: `drawing.marks@1` (API v112).
 
 use document::Handle;
 use ocs_plugin_api::ops::{self, MAX_OP_JSON_BYTES, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
@@ -122,6 +123,34 @@ pub(crate) fn drawn(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Res
         }
         Ok(json!({ "version": context.session.note_plugin_drawn(context.plugin_id, version) }))
     })
+}
+
+/// Serves `drawing.marks@1`.
+pub(crate) fn marks(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Result<OpResponse, String> {
+    serve(context, request, &["clear", "raised"], |context, args| {
+        let clear = match args.get("clear") {
+            None => false,
+            Some(clear) => clear.as_bool().ok_or("\"clear\" is true or false")?,
+        };
+        let raised = match args.get("raised") {
+            None => Vec::new(),
+            Some(list) => list
+                .as_array()
+                .and_then(|list| list.iter().map(raised_object).collect())
+                .ok_or("\"raised\" is a list of [handle, distance along Z]")?,
+        };
+        if clear {
+            context.session.forget_raised(context.plugin_id);
+        }
+        let unknown = context.session.note_raised(context.plugin_id, &raised);
+        let unknown: Vec<String> = unknown.iter().map(|handle| format!("{:X}", handle.value())).collect();
+        Ok(json!({ "unknown": unknown }))
+    })
+}
+
+fn raised_object(value: &Value) -> Option<(Handle, f64)> {
+    let [handle, by] = value.as_array()?.as_slice() else { return None };
+    Some((super::reads::parse_handle(handle.as_str()?)?, by.as_f64()?))
 }
 
 #[cfg(test)]

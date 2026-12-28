@@ -1046,6 +1046,25 @@ impl<'a> HostSession<'a> {
         &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
     }
 
+    /// `plugin` raised these objects by so much only to show them in 3D. The
+    /// handles the drawing has no object for.
+    pub(crate) fn note_raised(&mut self, plugin: &str, objects: &[(document::Handle, f64)]) -> Vec<document::Handle> {
+        let session = &mut self.app.tabs[self.tab].scene.session;
+        let mut unknown = Vec::new();
+        for (handle, by) in objects {
+            match session.document.get_entity(*handle) {
+                Some(entity) => session.visibility.raised.set(plugin, entity, *by),
+                None => unknown.push(*handle),
+            }
+        }
+        unknown
+    }
+
+    /// Forgets what `plugin` said with [`Self::note_raised`].
+    pub(crate) fn forget_raised(&mut self, plugin: &str) {
+        self.app.tabs[self.tab].scene.session.visibility.raised.clear(plugin);
+    }
+
     /// The drawing's version now, and the last edits of whole objects.
     pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
         let scene = &self.app.tabs[self.tab].scene;

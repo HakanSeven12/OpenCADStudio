@@ -6,6 +6,7 @@
 pub mod named_parameters;
 pub mod parametric_constraints;
 pub mod attached_graphics;
+pub mod raised;
 pub mod reference_only;
 pub mod annotative;
 pub mod table_fields;
@@ -379,6 +380,9 @@ pub struct Visibility {
     /// Graphics plugins show with existing objects (API v89): in-memory only,
     /// never written to DWG/DXF (see [`attached_graphics`]).
     pub attached_graphics: attached_graphics::AttachedStore,
+    /// Objects plugins raised only to show them in 3D (API v112): in-memory
+    /// only, never written to DWG/DXF (see [`raised`]).
+    pub raised: raised::Raised,
     /// Existing MTEXT replaced by an in-place editor draft.
     pub mtext_editor_hidden: Option<Handle>,
     /// During in-place block edit (REFEDIT), the handles of the entities being
@@ -419,6 +423,7 @@ impl Visibility {
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
             attached_graphics: Default::default(),
+            raised: Default::default(),
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,

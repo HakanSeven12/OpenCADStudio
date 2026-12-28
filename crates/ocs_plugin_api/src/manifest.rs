@@ -655,8 +655,13 @@
 /// turned off, frozen, locked, renamed, added or removed, or the other way
 /// round, or another layout came in front.
 ///
+/// v112 adds the operation `drawing.marks@1`: a plugin says which objects it
+/// raised only to show them in 3D, and HATCH takes them as if they still lay
+/// where they were drawn. Nothing is appended to the wire; an older host
+/// answers `UnknownOp`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 111;
+pub const API_VERSION: u32 = 112;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

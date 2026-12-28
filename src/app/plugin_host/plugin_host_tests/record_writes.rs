@@ -322,11 +322,15 @@ fn a_new_drawing_takes_over_nothing_kept_by_handle() {
             source: "mark".into(),
         };
         assert!(visibility.attached_graphics.set("demo", handle, Some(graphics)));
+        let session = &mut app.tabs[0].scene.session;
+        let entity = session.document.get_entity(handle).expect("object");
+        session.visibility.raised.set("demo", entity, 1.0);
         (app, handle)
     };
     let check = |app: &OpenCADStudio, how: &str| {
         let visibility = &app.tabs[0].scene.session.visibility;
         assert!(visibility.attached_graphics.is_empty(), "{how}");
+        assert!(visibility.raised.is_empty(), "{how}");
         assert!(visibility.reference_only.is_empty(), "{how}");
         assert!(!visibility.object_isolation.is_active(), "{how}");
     };

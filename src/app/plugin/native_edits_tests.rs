@@ -1,7 +1,7 @@
 use document::entities::Line;
 use document::types::Vector3;
 use document::{EntityType, Handle};
-use ocs_plugin_api::drawing::{OP_DRAWING_DRAWN, OP_DRAWING_EDITS};
+use ocs_plugin_api::drawing::{OP_DRAWING_DRAWN, OP_DRAWING_EDITS, OP_DRAWING_MARKS};
 use ocs_plugin_api::ops::{OpItemOutcome, OpRequest};
 use serde_json::{Value, json};
 
@@ -213,4 +213,51 @@ fn a_plot_waits_for_the_plugins_that_asked_for_it() {
     assert!(!warns(&mut app, "done.svg"));
     assert_eq!(told(), 0);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A raised outline bounds a hatch on the drawing plane while it stands where
+/// the plugin raised it: after an undo and a redo too, and no longer once the
+/// plugin takes it back or is gone. The drawing itself does not change.
+#[test]
+fn an_outline_a_plugin_raised_bounds_a_hatch_until_that_is_taken_back() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let command = |app: &mut OpenCADStudio, text: &str| {
+        let task = app.run_command_line(text);
+        app.drive_headless_task(task).unwrap();
+    };
+    command(&mut app, "RECTANG 0,0 10,10");
+    let drawn = app.tabs[i].scene.session.document.entities().find(|entity| matches!(entity, EntityType::LwPolyline(_)));
+    let outline = drawn.expect("outline").common().handle;
+    let hex = format!("{:X}", outline.value());
+    let faces = |app: &OpenCADStudio| {
+        let sources = app.tabs[i].scene.boundary_sources_on_plane(Default::default(), 1e-6);
+        crate::scene::boundary_faces(&sources, 1e-6).len()
+    };
+    app.tabs[i].scene.select_entity(outline, false);
+    command(&mut app, "MOVE 0,0,0 0,0,2.5");
+    assert_eq!(faces(&app), 0);
+
+    let state = |app: &OpenCADStudio| (app.tabs[i].edit_revision, version(app), app.tabs[i].history.undo_stack.len());
+    let before = state(&app);
+    let raised = json!({"raised": [[hex, 2.5], ["FFFFFF", 1.0]]});
+    assert_eq!(ask(&mut app, OP_DRAWING_MARKS, raised.clone()).unwrap(), json!({"unknown": ["FFFFFF"]}));
+    assert_eq!(faces(&app), 1);
+    assert_eq!(state(&app), before);
+
+    app.undo_steps_reported(1, false);
+    assert_eq!(faces(&app), 1, "undone: it lies on the plane itself");
+    app.redo_steps(1);
+    assert_eq!(faces(&app), 1);
+
+    ask(&mut app, OP_DRAWING_MARKS, json!({"raised": [[hex, 0]]})).unwrap();
+    assert_eq!(faces(&app), 0, "taken back");
+    ask(&mut app, OP_DRAWING_MARKS, raised.clone()).unwrap();
+    ask(&mut app, OP_DRAWING_MARKS, json!({"clear": true})).unwrap();
+    assert_eq!(faces(&app), 0, "all taken back");
+    ask(&mut app, OP_DRAWING_MARKS, raised).unwrap();
+    app.reap_plugin_grips();
+    assert_eq!(faces(&app), 0, "the plugin is gone");
+    assert_eq!(ask(&mut app, OP_DRAWING_MARKS, json!({"raised": [[hex]]})), Err("InvalidRequest".into()));
 }

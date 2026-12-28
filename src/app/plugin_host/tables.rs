@@ -898,7 +898,7 @@ impl<'a> HostSession<'a> {
         if let Some(record) = self.document_mut().block_records.get_mut(&name) {
             record.units = units;
         }
-        self.finish_block_change();
+        self.finish_block_edit();
         Ok(handle)
     }
 
@@ -1844,7 +1844,7 @@ impl<'a> HostSession<'a> {
                 if erase_originals {
                     self.erase_entities_recording_designations(&entities);
                 }
-                self.finish_block_change();
+                self.finish_block_edit();
                 Ok(handle)
             }
             TableOperation::BlockEntityAdd { block, entity }
@@ -1948,7 +1948,7 @@ impl<'a> HostSession<'a> {
                         record.scale_uniformly = value;
                     }
                 }
-                self.finish_block_change();
+                self.finish_block_edit();
                 Ok(handle)
             }
             TableOperation::BlockRename { from, to } => {
@@ -2027,6 +2027,13 @@ impl<'a> HostSession<'a> {
             .iter()
             .map(|session| session.br_handle)
             .collect()
+    }
+
+    /// After a change that draws nothing by itself, or that named the
+    /// objects it changed: the display of all others stays as it is.
+    fn finish_block_edit(&mut self) {
+        self.app.tabs[self.tab].dirty = true;
+        self.publish_document_view();
     }
 
     fn finish_block_change(&mut self) {
@@ -2279,6 +2286,7 @@ impl<'a> HostSession<'a> {
             }
             return false;
         };
+        let before = existing.clone();
 
         if let Some(c) = config.color {
             existing.color = c;
@@ -2313,13 +2321,25 @@ impl<'a> HostSession<'a> {
         if let Some(desc) = config.description {
             existing.description = desc;
         }
+        let changed = *existing != before;
+        let only_lock = {
+            let mut relocked = before;
+            relocked.flags.locked = existing.flags.locked;
+            *existing == relocked
+        };
 
-        self.app.tabs[self.tab].dirty = true;
-        self.app.tabs[self.tab]
-            .scene
-            .invalidate_layer_dependencies(&[trimmed.to_string()]);
-        self.app.refresh_layer_panel();
-        self.publish_document_view();
+        if changed {
+            self.app.tabs[self.tab].dirty = true;
+            let scene = &mut self.app.tabs[self.tab].scene;
+            let names = [trimmed.to_string()];
+            if only_lock {
+                scene.invalidate_layer_locking(&names);
+            } else {
+                scene.invalidate_layer_dependencies(&names);
+            }
+            self.app.refresh_layer_panel();
+            self.publish_document_view();
+        }
         if own_scope {
             self.app.finish_pending_history(self.tab);
         }

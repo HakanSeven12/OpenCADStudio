@@ -25,6 +25,9 @@
 - **Memory:** after a drawing is opened or saved, the program gives the memory it no longer needs back to the system within seconds. The processor cores that had done the work held on to it (#6141).
 - **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
 - **Text editor:** typing keeps up in a long text. Spell checking read the whole dictionary again for every word on every key (#6122).
+- **Plugins in a large drawing:** a command that adds blocks, layers and many objects takes less time and memory. Each new block, layer lock and question about the units had the whole drawing looked at again (#6151).
+- **Plugins without a window:** a session started with `--headless-session` answers a plugin at once. It looked ten times a second (#6151).
+- **Draw order:** a label under a line of the same command keeps its edge. It lost a few pixels until `REGEN` (#6151).
 
 ## Design Center
 

@@ -61,11 +61,19 @@ enum Tok {
     Class(Vec<(char, char)>, bool),
     /// `*` at either end of the pattern: the rest of the word it touches.
     Word,
+    /// Where a word starts / ends: the other end of a pattern with `*` at one
+    /// end, so `*25` finds 125 and not 258.
+    Start,
+    End,
 }
 
 /// A character `*` takes at an end of the pattern.
 fn in_word(c: Option<char>) -> bool {
     c.is_some_and(|c| !c.is_whitespace())
+}
+
+fn only_punctuation<'a>(cells: impl Iterator<Item = &'a Option<char>>) -> bool {
+    cells.take_while(|c| in_word(**c)).all(|c| !is_word(*c))
 }
 
 fn tokens(pattern: &str, wildcards: bool) -> Vec<Tok> {
@@ -111,11 +119,18 @@ fn tokens(pattern: &str, wildcards: bool) -> Vec<Tok> {
             other => Tok::Lit(other),
         });
     }
-    if let Some(Tok::Run) = out.first() {
+    let starts = matches!(out.first(), Some(Tok::Run));
+    let ends = matches!(out.last(), Some(Tok::Run));
+    if starts {
         out[0] = Tok::Word;
     }
-    if let Some(last @ Tok::Run) = out.last_mut() {
+    if let (true, Some(last)) = (ends, out.last_mut()) {
         *last = Tok::Word;
+    }
+    match (starts, ends) {
+        (true, false) => out.push(Tok::End),
+        (false, true) => out.insert(0, Tok::Start),
+        _ => {}
     }
     out
 }
@@ -135,7 +150,7 @@ fn token_matches(t: &Tok, c: char, o: &MatchOptions) -> bool {
             });
             hit != *negate
         }
-        Tok::Run | Tok::Word => true,
+        Tok::Run | Tok::Word | Tok::Start | Tok::End => true,
     }
 }
 
@@ -154,6 +169,15 @@ fn match_at(chars: &[Option<char>], i: usize, p: &[Tok], o: &MatchOptions) -> Op
         } else {
             (i..=i + len).find_map(|j| match_at(chars, j, rest, o))
         };
+    }
+    // Only punctuation may lie between the match and the edge of its word.
+    let at_edge = match first {
+        Tok::Start => Some(only_punctuation(chars[..i].iter().rev())),
+        Tok::End => Some(only_punctuation(chars[i..].iter())),
+        _ => None,
+    };
+    if let Some(at_edge) = at_edge {
+        return if at_edge { match_at(chars, i, rest, o) } else { None };
     }
     let c = chars.get(i).copied().flatten()?;
     if token_matches(first, c, o) {
@@ -310,6 +334,16 @@ mod tests {
         assert_eq!(found("old doors", "*"), ["old", "doors"]);
         // Between two parts it takes whatever lies there.
         assert_eq!(found("door 12 open", "door*open"), ["door 12 open"]);
+    }
+
+    #[test]
+    fn a_star_at_one_end_holds_the_other_end_at_the_edge_of_a_word() {
+        let numbers = "25 125 258 1258 25x25 25.5 (25), 25";
+        assert_eq!(found(numbers, "*25"), ["25", "125", "25x25", "(25", "25"]);
+        assert_eq!(found(numbers, "25*"), ["25", "258", "25x25", "25.5", "25),", "25"]);
+        assert_eq!(found("25 125 258 1258", "*25*"), ["25", "125", "258", "1258"]);
+        // Without a star at an end it is found anywhere.
+        assert_eq!(found("125 258", "2#"), ["25", "25"]);
     }
 
     #[test]

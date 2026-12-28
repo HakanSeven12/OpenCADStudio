@@ -3165,7 +3165,7 @@ mod timeout_tests {
         }
 
         let (told_tx, told_rx) = mpsc::channel();
-        thread::spawn(move || {
+        let plugin = thread::spawn(move || {
             let mut next_request = |peer: &mut Stream| loop {
                 if let HostToPluginV4::Request { id, payload } = recv(peer).unwrap() {
                     return (id, payload);
@@ -3206,6 +3206,8 @@ mod timeout_tests {
                 send(&mut peer, &PluginToHostV4::Response { id, payload }).unwrap();
                 told_tx.send(request).unwrap();
             }
+            // Kept open: the host reads on until the test stops it.
+            peer
         });
 
         // The host's thread: on its own, so that one that stands still fails
@@ -3236,6 +3238,7 @@ mod timeout_tests {
         let second = told_rx.recv_timeout(wait).expect("the plugin may forget its command");
         drop(stop_tx);
         stopped_rx.recv_timeout(wait).expect("the host goes on");
+        drop(plugin);
         assert!(
             matches!(
                 (&first, &second),

@@ -128,7 +128,10 @@ impl OpenCADStudio {
                 (_, None) => true,
                 (1, Some(c)) => c.has_rgb,
                 (5, Some(c)) => c.has_intensity,
-                (3, Some(c)) => c.has_normals,
+                // The file has them, or POINTCLOUDCOMPARE found them.
+                (3, Some(c)) => {
+                    c.has_normals || source.as_deref().is_some_and(crate::scene::model::point_cloud::measured::has_normals)
+                }
                 _ => true,
             };
             if supported {

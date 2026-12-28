@@ -1,7 +1,8 @@
 //! Faces a cloud is measured against: triangles that each have a front side.
 //!
 //! Nothing here knows where the faces come from. The triangles of a surface
-//! look up ([`Faces::upward`]).
+//! look up ([`Faces::upward`]); those of a body look out of it, by the order of
+//! their corners ([`Faces::new`]).
 
 use std::collections::HashMap;
 
@@ -24,6 +25,25 @@ impl Place {
     /// The distance, positive on the front side.
     pub fn signed(&self) -> f64 {
         if self.in_front { self.distance } else { -self.distance }
+    }
+}
+
+/// Which faces count: those that look the way a direction does.
+#[derive(Clone, Copy, Debug)]
+pub struct Facing {
+    pub direction: Vec3,
+    /// The cosine of the greatest angle between the direction and the normal
+    /// of a face.
+    pub least_cos: f64,
+    /// The direction is only a line: a face that looks the opposite way counts
+    /// too.
+    pub either_side: bool,
+}
+
+impl Facing {
+    fn takes(&self, normal: Vec3) -> bool {
+        let cos = self.direction.dot(normal);
+        (if self.either_side { cos.abs() } else { cos }) >= self.least_cos
     }
 }
 
@@ -97,9 +117,18 @@ fn high(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 impl Faces {
+    /// Triangles whose corners run anticlockwise as seen from the front.
+    pub fn new(triangles: &[[Vec3; 3]]) -> Faces {
+        Faces::build(triangles, false)
+    }
+
     /// Triangles of a surface: the front is the upper side, whichever way the
     /// corners run.
     pub fn upward(triangles: &[[Vec3; 3]]) -> Faces {
+        Faces::build(triangles, true)
+    }
+
+    fn build(triangles: &[[Vec3; 3]], upward: bool) -> Faces {
         let finite = |t: &&[Vec3; 3]| t.iter().all(|p| p.is_finite());
         let origin = triangles.iter().find(finite).map_or(Vec3::ZERO, |t| t[0]);
         let mut numbers: HashMap<[u64; 3], u32> = HashMap::new();
@@ -109,7 +138,7 @@ impl Faces {
         for t in triangles.iter().filter(finite) {
             let mut c = t.map(|p| p - origin);
             let mut normal = (c[1] - c[0]).cross(c[2] - c[0]);
-            if normal.z < 0.0 {
+            if upward && normal.z < 0.0 {
                 c.swap(1, 2);
                 normal = -normal;
             }
@@ -169,8 +198,8 @@ impl Faces {
         self.faces.is_empty()
     }
 
-    /// The nearest place no farther than `most`.
-    pub fn nearest(&self, point: Vec3, most: f64) -> Option<Place> {
+    /// The nearest place no farther than `most`, among the faces that count.
+    pub fn nearest(&self, point: Vec3, most: f64, facing: Option<&Facing>) -> Option<Place> {
         let p = point - self.origin;
         let mut best = most * most;
         let mut found: Option<(usize, Part, Vec3)> = None;
@@ -180,6 +209,9 @@ impl Faces {
         };
         self.walk(gap, |k, best| {
             let face = &self.faces[k];
+            if facing.is_some_and(|f| !f.takes(face.normal)) {
+                return;
+            }
             let (part, at) = closest(p, &face.corners);
             let d2 = (p - at).norm2();
             // the inside of a face wins over the edge of its neighbour
@@ -208,7 +240,7 @@ impl Faces {
 
     /// The nearest place on the line through `point` along `direction` (of
     /// length 1), either way.
-    pub fn along(&self, point: Vec3, direction: Vec3) -> Option<Place> {
+    pub fn along(&self, point: Vec3, direction: Vec3, facing: Option<&Facing>) -> Option<Place> {
         let p = point - self.origin;
         let inverse = [direction.x, direction.y, direction.z].map(|d| 1.0 / d);
         let mut best = f64::INFINITY;
@@ -237,6 +269,9 @@ impl Faces {
         };
         self.walk(gap, |k, best| {
             let face = &self.faces[k];
+            if facing.is_some_and(|f| !f.takes(face.normal)) {
+                return;
+            }
             let Some(t) = crossing(p, direction, &face.corners) else { return };
             if t * t < *best {
                 *best = t * t;

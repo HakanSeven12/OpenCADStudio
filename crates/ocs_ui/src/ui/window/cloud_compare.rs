@@ -3,6 +3,7 @@
 //! floats beside the drawing, which stays usable. The drawing changes only
 //! with Keep in drawing, which is one undo step.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use document::Handle;
@@ -18,7 +19,7 @@ use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km};
-use ocs_cloud_align::compare::Way;
+use ocs_cloud_align::compare::{Way, Why};
 
 #[path = "cloud_compare_words.rs"]
 pub mod words;
@@ -30,6 +31,8 @@ pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/cloud_compar
 pub struct CloudCompare {
     pub show: bool,
     pub typed: Typed,
+    /// The settings of the normals are on show although nothing uses them.
+    pub normals_open: bool,
     pub work: Option<Work>,
 }
 
@@ -40,7 +43,7 @@ impl CloudCompare {
         let Some(work) = &self.work else { return false };
         let same = |d: &Distances| work.surface.as_ref().map(|s| s.0) == Some(d.surface.0) && self.typed.measuring() == Ok(d.options) && self.typed.colours().is_ok();
         let classes = |o: &Outcome| o.only == self.typed.classes;
-        work.distances().is_some_and(|d| !same(d)) || work.outcome.as_ref().is_some_and(|o| !classes(o))
+        work.distances().is_some_and(|d| !same(d)) || work.outcome.as_ref().is_some_and(|o| o.distances.is_some() && !classes(o))
     }
 }
 
@@ -77,6 +80,8 @@ pub struct Work {
     /// The handle and the name of the surface. The name finds it when it was
     /// made anew.
     pub surface: Option<(Handle, String)>,
+    /// The scanners picked here, in the coordinates of the clouds' files.
+    pub scanners: BTreeMap<Handle, [f64; 3]>,
     pub running: Option<Running>,
     /// What the cloud and the surface were like when the run started.
     pub marks: String,
@@ -103,6 +108,7 @@ impl Work {
             metres,
             cloud: None,
             surface: None,
+            scanners: BTreeMap::new(),
             running: None,
             marks: String::new(),
             outcome: None,
@@ -114,7 +120,7 @@ impl Work {
     }
 
     pub fn distances(&self) -> Option<&Distances> {
-        self.outcome.as_ref().map(|o| &o.distances)
+        self.outcome.as_ref()?.distances.as_ref()
     }
 
     /// Something the answer hangs on was chosen anew, and a run under way is
@@ -143,12 +149,16 @@ pub enum CloudCompareMsg {
     EveryClass,
     NoClass,
     ClassName(u8, String),
+    Scanner,
     Way(Way),
+    Facing,
     Field(Field, String),
+    NormalsOpen,
     Millimetres(bool),
     Scheme(Scheme),
     Swap,
     Compare,
+    FindNormals,
     Cancel,
     /// The run of this number ended.
     Finished(u64),
@@ -174,6 +184,8 @@ pub struct Seen {
     /// The classes of the cloud chosen, empty when it has none; None while its
     /// file is not read.
     pub classes: Option<Classes>,
+    /// It is known where the scanner of the cloud chosen stood.
+    pub scanner_known: bool,
     /// The cloud or the surface changed after the comparison.
     pub outdated: bool,
     /// The view is in Wireframe 2D, which draws no points.
@@ -210,7 +222,9 @@ fn what_view<'a>(work: &Work, seen: &Seen) -> Element<'a, Message> {
     if seen.surfaces.is_empty() {
         list = list.push(kit::form::hint(crate::tr!("cloud-compare", "no-surfaces"), true));
     }
-    list.into()
+    let scanner = if seen.scanner_known { crate::tr!("cloud-compare", "scanner-known") } else { crate::tr!("cloud-compare", "scanner-unknown") };
+    let pick = kit::text_button(crate::tr!("cloud-compare", "pick-scanner"), work.cloud.map(|_| msg(CloudCompareMsg::Scanner)), false);
+    list.push(line(vec![container(small(scanner)).width(Fill).into(), pick])).into()
 }
 
 /// The classes the cloud has, each with a tick and its points.
@@ -253,14 +267,42 @@ fn classes_view<'a>(typed: &'a Typed, seen: &Seen) -> Element<'a, Message> {
 
 fn way_view<'a>(typed: &Typed) -> Element<'a, Message> {
     let way = |way: Way| button(words::way_text(way), CloudCompareMsg::Way(way), typed.way == way);
-    column![
-        line(vec![way(Way::Square), way(Way::Height)]),
+    let mut list = column![
+        line(vec![way(Way::Square), way(Way::AlongNormal), way(Way::Height)]),
         small(words::way_hint(typed.way)),
         field(typed, Field::Most, "m", String::new()),
         small(crate::tr!("cloud-compare", "most-hint")),
     ]
-    .spacing(4)
-    .into()
+    .spacing(4);
+    if typed.way != Way::AlongNormal {
+        list = list.push(kit::form::check(crate::tr!("cloud-compare", "facing"), typed.facing, Some(msg(CloudCompareMsg::Facing))));
+    }
+    if typed.wants_normals() {
+        list = list.push(field(typed, Field::Angle, "°", String::new()));
+    }
+    list.into()
+}
+
+fn normals_view<'a>(pallet: &CloudCompare, ready: bool) -> Element<'a, Message> {
+    let typed = &pallet.typed;
+    let open = pallet.normals_open || typed.wants_normals();
+    let mut list = column![kit::category_bar(crate::tr!("cloud-compare", "normals"), !open, msg(CloudCompareMsg::NormalsOpen))].spacing(4);
+    if !open {
+        return list.into();
+    }
+    let said = |v: Option<f64>| v.map_or(String::new(), |v| words::plain(v, 4));
+    list = list
+        .push(small(crate::tr!("cloud-compare", "normals-hint")))
+        .push(field(typed, Field::Radius, "m", String::new()))
+        .push(field(typed, Field::Spacing, "m", said(typed.proposed_spacing())));
+    if typed.way == Way::AlongNormal {
+        list = list.push(field(typed, Field::MeanRadius, "m", said(typed.proposed_mean_radius())));
+    }
+    for (one, unit) in [(Field::LeastPlaces, ""), (Field::Thickness, "%"), (Field::Breadth, "%")] {
+        list = list.push(field(typed, one, unit, String::new()));
+    }
+    let go = (ready && typed.normals().is_ok()).then(|| msg(CloudCompareMsg::FindNormals));
+    list.push(line(vec![kit::text_button(crate::tr!("cloud-compare", "find-normals"), go, false)])).push(small(crate::tr!("cloud-compare", "find-normals-hint"))).into()
 }
 
 fn colours_view<'a>(typed: &Typed) -> Element<'a, Message> {
@@ -288,6 +330,10 @@ fn colours_view<'a>(typed: &Typed) -> Element<'a, Message> {
     list.push(field(typed, Field::Decimals, "", decimals.into())).push(field(typed, Field::TextHeight, "", String::new())).into()
 }
 
+fn left_view<'a>(left: &[usize; Why::ALL.len()]) -> Vec<Element<'a, Message>> {
+    words::left_lines(left).into_iter().map(small).collect()
+}
+
 fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool) -> Element<'a, Message> {
     let mut body = Vec::new();
     if outdated {
@@ -296,8 +342,7 @@ fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool
     if outcome.in_file > outcome.points as u64 {
         body.push(small(crate::tr!("cloud-compare", "thinned", read = words::count(outcome.points), whole = words::count(outcome.in_file as usize))));
     }
-    let d = &outcome.distances;
-    if let Some(p) = painted {
+    if let Some((d, p)) = outcome.distances.as_ref().zip(painted) {
         match &d.numbers {
             None => body.push(label(crate::tr!("cloud-compare", "none-measured"))),
             Some(n) => {
@@ -310,7 +355,7 @@ fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool
         }
         if d.left.iter().any(|n| *n > 0) || outcome.left_out() > 0 {
             body.push(line(vec![swatch(NOT_MEASURED), label(crate::tr!("cloud-compare", "left"))]));
-            body.extend(words::left_lines(&d.left).into_iter().map(small));
+            body.extend(left_view(&d.left));
         }
     }
     if outcome.left_out() > 0 {
@@ -320,7 +365,17 @@ fn outcome_view<'a>(outcome: &Outcome, painted: Option<&Painted>, outdated: bool
         let said = if outcome.only.is_some() { crate::tr!("cloud-compare", "classes-gone") } else { crate::tr!("cloud-compare", "no-classes") };
         body.push(small(said));
     }
-    let heading = crate::tr!("cloud-compare", "compared");
+    if let Some(n) = &outcome.normals {
+        body.push(label(crate::tr!("cloud-compare", "normals-found", count = words::count(n.good), thick = words::plain(n.thickness * 100.0, 1))));
+        if !outcome.scanner_known {
+            body.push(kit::form::hint(crate::tr!("cloud-compare", "sides-unknown"), true));
+        }
+        if outcome.distances.is_none() {
+            body.extend(left_view(&n.left));
+            body.push(small(crate::tr!("cloud-compare", "see-normals")));
+        }
+    }
+    let heading = if outcome.distances.is_some() { crate::tr!("cloud-compare", "compared") } else { crate::tr!("cloud-compare", "normals-ready") };
     let look = if outdated { Look { color: chrome::warning, sign: "!", heading } } else { Look { color: green, sign: "✓", heading } };
     answer_box(look, body)
 }
@@ -370,10 +425,12 @@ pub fn view<'a>(pallet: &'a CloudCompare, tab: u64, seen: &Seen, width: f32, chr
         return kit::palette(title_bar, kit::empty_state(crate::tr!("cloud-compare", "other-drawing")), width);
     }
     let part = |title: String, body: Element<'a, Message>| column![kit::form::section(title), container(body).padding([4, 8])];
+    let ready = work.running.is_none() && work.cloud.is_some();
     let body = column![
         part(crate::tr!("cloud-compare", "step-what"), what_view(work, seen)),
         container(classes_view(&pallet.typed, seen)).padding([4, 8]),
         part(crate::tr!("cloud-compare", "step-way"), way_view(&pallet.typed)),
+        container(normals_view(pallet, ready)).padding([4, 8]),
         part(crate::tr!("cloud-compare", "step-colours"), colours_view(&pallet.typed)),
     ]
     .spacing(km::TOOL_GAP);

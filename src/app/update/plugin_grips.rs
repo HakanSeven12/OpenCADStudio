@@ -785,6 +785,12 @@ impl OpenCADStudio {
                     .attached_graphics
                     .retain_alive(|plugin| visible(plugin));
                 bared.push((i, bare));
+                self.tabs[i]
+                    .scene
+                    .session
+                    .visibility
+                    .raised
+                    .retain_alive(|plugin| visible(plugin));
                 if overlays_changed {
                     let wires = self.tabs[i].plugin_overlays.wires();
                     self.tabs[i].scene.set_plugin_overlay_wires(wires);

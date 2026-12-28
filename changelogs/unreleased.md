@@ -20,5 +20,7 @@
 ## Fixes
 
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
+- **Grips:** the dashed guide of a clicked grip starts at the grip's own anchor at once, not where the last one began (#6111).
+- **Customize User Interface:** its window stops at a size where every page still shows its fields and buttons (#6112), and the table of the keyboard shortcuts takes the width of the window (#6113).
 - **Menus:** the pointer stays on the menu over a greyed row or a separator. It disappeared there, and the drawing's crosshair moved behind the menu (#6110).
 - **DXF R12:** a multileader keeps its balloon with the number, and an arrowhead that is a block (hakanaktt/acadrust#1966).

@@ -2491,7 +2491,10 @@ pub fn block_content_insert(
         ) {
             // Without a stored value the attribute shows the default one.
             shown.tag.clone_from(value.as_ref().unwrap_or(&definition.default_value));
-            shown.insertion_point = crate::entities::attribute::definition_text_start(&shown);
+            let style =
+                crate::entities::text_support::resolve_text_style(&shown.text_style, document);
+            shown.insertion_point =
+                crate::entities::attribute::definition_text_start_in(&shown, &style);
         }
         let attribute = document::entities::AttributeEntity::from_definition(&shown, value);
         insert.attributes.push(crate::entities::transform::place_readable_attribute(

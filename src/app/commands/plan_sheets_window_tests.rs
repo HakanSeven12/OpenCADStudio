@@ -323,6 +323,123 @@ fn a_paper_of_the_list_keeps_the_turn_and_turn_changes_it() {
     assert_eq!(paper(&app), DVec2::new(594.0, 841.0));
 }
 
+/// The paper decides the unit of the fields, and the lengths stay.
+#[test]
+fn the_fields_are_in_the_unit_of_the_paper() {
+    use ocs_model::catalog::paper_catalog::resolve;
+    let mut app = app();
+    fill(&mut app);
+    send(&mut app, PlanSheetsMsg::Margin(3, "50.8".into()));
+    let read = |app: &OpenCADStudio| state(app).request().unwrap().0.settings;
+    let list = |name: &str| PlanSheetsMsg::Paper(resolve(name).unwrap().display());
+    send(&mut app, list("ANSI_D_(22.00_x_34.00_Inches)"));
+    assert!(read(&app).paper.abs_diff_eq(DVec2::new(863.6, 558.8), 1e-6));
+    // The usual 10 mm is half an inch here; the others are as long as before.
+    assert!(near(read(&app).margins.sides(), [12.7, 12.7, 12.7, 50.8]));
+    assert!((read(&app).overlap - 20.0).abs() < 0.01);
+    send(&mut app, PlanSheetsMsg::Margin(3, "2.5".into()));
+    assert!(near(read(&app).margins.sides(), [12.7, 12.7, 12.7, 63.5]));
+    send(&mut app, list("A1"));
+    assert_eq!(read(&app).paper, DVec2::new(841.0, 594.0));
+    assert!(near(read(&app).margins.sides(), [10.0, 10.0, 10.0, 63.5]));
+
+    // A typed unit changes it too, and leaves the field as it was typed.
+    for text in ["3", "36", "36i", "36in"] {
+        send(&mut app, PlanSheetsMsg::Width(text.into()));
+    }
+    send(&mut app, PlanSheetsMsg::Height("24".into()));
+    assert!(read(&app).paper.abs_diff_eq(DVec2::new(914.4, 609.6), 1e-6));
+    assert!(near(read(&app).margins.sides(), [12.7, 12.7, 12.7, 63.5]));
+    // A field that does not read stays for the user.
+    send(&mut app, PlanSheetsMsg::Margin(0, "a".into()));
+    send(&mut app, list("A1"));
+    assert!(state(&app).request().is_err());
+}
+
+fn near(a: [f64; 4], b: [f64; 4]) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3)
+}
+
+/// Layout1 has the A4 page the program gives it: the drawing's unit chooses the
+/// paper until the user does.
+#[test]
+fn a_new_drawing_in_inches_starts_on_a_paper_in_inches() {
+    for (units, paper, margin) in [(1, (279.4, 215.9), 12.7), (4, (297.0, 210.0), 10.0)] {
+        let mut app = new_app();
+        doc_mut(&mut app).header.insertion_units = units;
+        assert!(!drawing(&app.tabs[app.active_tab].scene).pages.is_empty());
+        open_window(&mut app);
+        pick(&mut app, "0,0", "7,5");
+        send(&mut app, PlanSheetsMsg::Scale("1:1".into()));
+        let settings = state(&app).request().unwrap().0.settings;
+        assert!(settings.paper.abs_diff_eq(paper.into(), 1e-6), "{units}");
+        assert!(near(settings.margins.sides(), [margin; 4]), "{units}");
+    }
+}
+
+/// The program's page setup of the sheets is in the drawing's unit, so the
+/// paper size alone brings the inches back.
+#[test]
+fn a_set_on_a_paper_in_inches_is_changed_in_inches() {
+    use ocs_model::catalog::paper_catalog::resolve;
+    let mut app = app();
+    fill(&mut app);
+    let ansi = resolve("ANSI_B_(11.00_x_17.00_Inches)").unwrap().display();
+    send(&mut app, PlanSheetsMsg::Paper(ansi));
+    send(&mut app, PlanSheetsMsg::Apply);
+    let made = sets(&app);
+    assert_eq!(made.len(), 1);
+    open_window(&mut app);
+    send(&mut app, PlanSheetsMsg::Set(Some("Plan".into())));
+    let same = state(&app).request().unwrap().0.settings;
+    assert!(same.paper.abs_diff_eq(made[0].1.paper, 1e-2));
+    assert!(near(same.margins.sides(), made[0].1.margins.sides()));
+    send(&mut app, PlanSheetsMsg::Margin(0, "1".into()));
+    let changed = state(&app).request().unwrap().0.settings;
+    assert_eq!(changed.margins.left, 25.4);
+}
+
+/// The usual margins change with the paper only in a new set: those of a set
+/// that was made are its own.
+#[test]
+fn a_set_that_is_changed_keeps_its_margins_on_a_paper_in_inches() {
+    use ocs_model::catalog::paper_catalog::resolve;
+    let mut app = app();
+    fill(&mut app);
+    send(&mut app, PlanSheetsMsg::Apply);
+    let made = sets(&app)[0].1.margins.sides();
+    assert!(near(made, [10.0; 4]), "{made:?}");
+    open_window(&mut app);
+    send(&mut app, PlanSheetsMsg::Set(Some("Plan".into())));
+    let ansi = resolve("ANSI_B_(11.00_x_17.00_Inches)").unwrap().display();
+    send(&mut app, PlanSheetsMsg::Paper(ansi));
+    let settings = state(&app).request().unwrap().0.settings;
+    assert!((settings.paper.max_element() - 431.8).abs() < 0.01);
+    assert!(near(settings.margins.sides(), made));
+}
+
+/// A page of no catalogue has the unit of its page setup, whatever the drawing.
+#[test]
+fn an_odd_page_has_the_unit_of_its_page_setup() {
+    for (code, margin) in [(0, 12.7), (1, 10.0)] {
+        let mut app = new_app();
+        for object in doc_mut(&mut app).objects.values_mut() {
+            if let document::objects::ObjectType::Layout(layout) = object {
+                if layout.name != "Model" {
+                    (layout.paper_width, layout.paper_height) = (500.0, 1300.0);
+                    layout.plot_paper_units = code;
+                }
+            }
+        }
+        open_window(&mut app);
+        pick(&mut app, "0,0", "7,5");
+        send(&mut app, PlanSheetsMsg::Scale("1:1".into()));
+        let settings = state(&app).request().unwrap().0.settings;
+        assert!((settings.paper.max_element() - 1300.0).abs() < 0.01);
+        assert!(near(settings.margins.sides(), [margin; 4]), "{code}");
+    }
+}
+
 /// With no size to read, the paper of the set says which way it is turned.
 #[test]
 fn a_paper_chosen_with_an_empty_width_is_turned_as_the_set() {

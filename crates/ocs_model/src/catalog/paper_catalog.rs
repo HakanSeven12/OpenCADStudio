@@ -717,6 +717,24 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_unit_says_if_the_paper_is_in_inches() {
+        for text in ["24in", "24 IN ", "2'6\"", "2'", "2ft", "1 yard"] {
+            assert_eq!(
+                PaperUnits::named_in(text),
+                Some(PaperUnits::Inches),
+                "{text}"
+            );
+        }
+        for text in ["600mm", "60 cm", "0.6M", "6dm"] {
+            let units = PaperUnits::named_in(text);
+            assert_eq!(units, Some(PaperUnits::Millimeters), "{text}");
+        }
+        for text in ["", "24", "24.", "tall", "24i"] {
+            assert_eq!(PaperUnits::named_in(text), None, "{text}");
+        }
+    }
+
+    #[test]
     fn catalogue_names_follow_source_app_spelling() {
         let names: Vec<&str> = catalog().iter().map(|p| p.canonical.as_ref()).collect();
         for expected in [

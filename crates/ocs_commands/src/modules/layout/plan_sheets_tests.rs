@@ -137,6 +137,126 @@ fn a_paper_is_read_from_its_size_its_name_or_a_layout() {
     assert_eq!(read(&metric, "300mm,200mm"), mm(300.0, 200.0));
 }
 
+/// The unit is that of the paper size: the drawing only says which paper a
+/// set starts with when it has no page yet.
+#[test]
+fn the_paper_decides_the_unit_of_the_margins() {
+    for inches in [false, true] {
+        let mut command = command(inches);
+        assert_eq!(command.units, MM, "a page of A3");
+        assert_eq!(command.settings.margins, Margins::all(10.0));
+        let answer = |command: &mut PlanSheetsCommand, text: &str| {
+            assert!(
+                matches!(command.on_text_input(text), Some(CmdResult::NeedPoint)),
+                "{text}"
+            );
+        };
+        command.step = Step::Paper;
+        assert!(command.prompt().contains("<420,297 mm>"));
+        answer(&mut command, ANSI_D);
+        command.step = Step::Paper;
+        assert!(command.prompt().contains("<34,22 in>"));
+        command.step = Step::Scale;
+        answer(&mut command, "1:1");
+        assert!(
+            command.prompt().contains("<0.5 in>"),
+            "{}",
+            command.prompt()
+        );
+        answer(&mut command, "1,0.5,0.25,2.5");
+        let margins = [25.4, 12.7, 6.35, 63.5];
+        assert_eq!(command.settings.margins.sides(), margins);
+        assert!(
+            command.prompt().contains("<0.5 in>"),
+            "{}",
+            command.prompt()
+        );
+        // Back on a paper in millimetres, what was typed is as long as before
+        // and the usual half inch is 10 mm.
+        command.step = Step::Paper;
+        answer(&mut command, "A1");
+        assert_eq!(command.settings.margins.sides(), [25.4, 10.0, 6.35, 63.5]);
+        assert_eq!(command.settings.overlap, 10.0);
+    }
+    for (inches, paper, units) in [(false, (297.0, 210.0), MM), (true, (279.4, 215.9), INCH)] {
+        let drawing = Drawing {
+            inches,
+            ..Drawing::default()
+        };
+        let settings = drawing.new_settings();
+        assert!(settings.paper.abs_diff_eq(paper.into(), 1e-9), "{paper:?}");
+        assert_eq!(drawing.units_of(&settings), units);
+        assert_eq!(settings.margins, Margins::all(usual_gap(units)));
+        assert_eq!(settings.overlap, usual_gap(units));
+    }
+}
+
+/// A scale is about the unit of the drawing, whatever the paper: at 1:48 a
+/// drawn inch is 1/48 inch on a sheet of A3 too.
+#[test]
+fn a_scale_is_read_in_the_unit_of_the_drawing() {
+    for (inches, unit) in [(false, 1.0), (true, 25.4)] {
+        let command = command(inches);
+        assert_eq!(command.units, MM);
+        let (name, factor) = command.drawing.read_scale("1:48").unwrap();
+        assert_eq!(name, "1:48");
+        assert!((factor - unit / 48.0).abs() < 1e-12, "{factor}");
+        assert_eq!(command.drawing.read_scale("nothing"), None);
+    }
+}
+
+/// A set keeps its margins on a new paper: they are its own, not the usual
+/// ones of a new set.
+#[test]
+fn a_set_that_is_changed_keeps_its_margins_on_a_paper_in_inches() {
+    let mut set = settings((700.0, 400.0), (420.0, 297.0), 1.0);
+    set.overlap = 10.0;
+    let mut command = PlanSheetsCommand::new(Drawing {
+        sets: vec![("Plan".into(), set)],
+        inches: true,
+        ..Drawing::default()
+    });
+    assert_eq!(command.units, INCH);
+    let _ = command.choose_set("Plan");
+    assert_eq!(command.units, MM);
+    let _ = command.on_text_input(ANSI_D);
+    assert_eq!(command.units, INCH);
+    assert_eq!(command.settings.margins, Margins::all(10.0));
+    assert_eq!(command.settings.overlap, 10.0);
+}
+
+#[test]
+fn a_page_of_no_catalogue_has_the_unit_of_its_page_setup() {
+    let odd = DVec2::new(500.0, 300.0);
+    let drawing = Drawing {
+        pages: vec![
+            ("A".into(), Paper::new(DVec2::new(420.0, 297.0), INCH)),
+            ("B".into(), Paper::new(odd, INCH)),
+        ],
+        ..Drawing::default()
+    };
+    assert_eq!(
+        drawing.pages[0].1.units, MM,
+        "A3, whatever its page setup says"
+    );
+    let mut set = settings((700.0, 400.0), odd.into(), 1.0);
+    assert_eq!(drawing.units_of(&set), INCH);
+    set.paper = DVec2::new(501.0, 300.0);
+    assert_eq!(drawing.units_of(&set), MM, "that of the drawing");
+}
+
+/// The size alone tells the unit: no paper in inches is as large as one in
+/// millimetres.
+#[test]
+fn every_paper_of_the_list_is_found_in_its_own_unit() {
+    for paper in paper_catalog::catalog() {
+        let (w, h) = paper.portrait_mm();
+        let other = if paper.units == MM { INCH } else { MM };
+        let units = Paper::new(DVec2::new(h, w), other).units;
+        assert_eq!(units, paper.units, "{}", paper.display());
+    }
+}
+
 /// The box is drawn square to the screen, so in a turned view its sides are
 /// not the differences of the two corners.
 #[test]

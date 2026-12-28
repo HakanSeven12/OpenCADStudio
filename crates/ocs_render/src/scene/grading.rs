@@ -3138,6 +3138,41 @@ impl crate::scene::Scene {
 mod ring_tests {
     use super::*;
 
+    /// An infill keeps its group, outline and style. One kept before it had a
+    /// style reads with none, and a record's layer after the style is not one.
+    #[test]
+    fn an_infill_keeps_its_style_with_its_outline() {
+        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
+        let infill = Infill { group: Handle::new(0x2A), boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
+        let read = |values: Vec<XDataValue>| {
+            let mut entity = EntityType::Insert(document::entities::Insert::new("A", Vector3::ZERO));
+            let mut data = document::xdata::ExtendedDataRecord::new(GRADING_APP);
+            values.into_iter().for_each(|v| data.add_value(v));
+            entity.common_mut().extended_data.add_record(data);
+            infill_of(&entity).unwrap()
+        };
+        let mut values = infill_values(&infill);
+        assert_eq!(read(values.clone()), infill);
+        values.push(XDataValue::String("C-GRAD".into()));
+        assert_eq!(read(values.clone()), infill);
+        values.truncate(5);
+        assert_eq!(read(values), Infill { style: String::new(), ..infill });
+    }
+
+    /// A drawing without the infill's grading style keeps the infill as it is.
+    #[test]
+    fn an_infill_without_its_style_in_the_drawing_stays_a_block() {
+        let mut document = Document::new();
+        let group = c3d::create::add_grading_group_named(&mut document, "Group").unwrap();
+        let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
+        let infill = Infill { group, boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
+        let handle = place_infill(&mut document, &infill, "0").unwrap();
+        write_real_gradings(&mut document);
+        assert_eq!(document.get_entity(handle).and_then(infill_of), Some(infill));
+        adopt_real_gradings(&mut document);
+        assert!(document.get_entity(handle).is_some());
+    }
+
     /// A quarter turn to the left round the origin and one back to the
     /// right: on the circle, rising evenly, both ends kept once.
     #[test]

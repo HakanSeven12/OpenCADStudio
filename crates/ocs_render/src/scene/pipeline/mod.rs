@@ -4562,6 +4562,7 @@ impl Pipeline {
         }
         pass.set_pipeline(block_wires);
         let mut block_black_active = false;
+        let mut bound_arena = None;
         for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
             // A block draw shares one constant, even when it combines definitions.
             if wire.instance_count == 0
@@ -4579,9 +4580,15 @@ impl Pipeline {
                 });
                 block_black_active = use_black;
             }
+            // A drawing can hold thousands of batches in a few arenas.
+            let arena = std::sync::Arc::as_ptr(&wire.arena);
+            if bound_arena != Some(arena) {
+                bind_block_arena(pass, wire);
+                bound_arena = Some(arena);
+            }
             match self.block_lod.level_of(wire) {
                 Some((level, range)) => draw_block_wire_level(pass, wire, level, range),
-                None => bind_and_draw_block_wire(pass, wire),
+                None => draw_block_wire(pass, wire),
             }
         }
         // Analytical GPU circles and ellipses (instanced screen-space quads)
@@ -4599,6 +4606,26 @@ impl Pipeline {
                 pass.draw(0..6, 0..eg.instance_count);
             }
         }
+    }
+
+    /// How many draws a frame of this view takes, by kind, for the performance
+    /// log: the time to encode a frame grows with them.
+    pub fn draw_counts(&self) -> String {
+        let blocks = self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter());
+        let text: usize =
+            self.text_gpu.iter().chain(&self.overlay_text_gpu).map(|chunk| chunk.buffers.len()).sum();
+        format!(
+            "wires={} blocks={} circles={} ellipses={} text={} hatches={} images={} meshes={} edges={}",
+            self.gpu_wires.len() + self.gpu_overlay_wires.len(),
+            blocks.filter(|wire| wire.instance_count > 0).count(),
+            self.gpu_circles.len() + self.gpu_overlay_circles.len(),
+            self.gpu_ellipses.len() + self.gpu_overlay_ellipses.len(),
+            text + self.block_text_gpu.len() + self.overlay_block_text_gpu.len(),
+            if self.skip_hatch_frame { 0 } else { self.hatch_gpu.draw_count() },
+            self.gpu_images.len(),
+            self.shown_mesh_chunks_indexed().count(),
+            self.gpu_face3d_edges.len(),
+        )
     }
 
     /// The solids' faces and edges in the halo mask.
@@ -7680,7 +7707,8 @@ impl MultiPipeline {
 }
 
 /// `wire` drawn with the thinned segments of `level` (storage mode): the
-/// arena's constants and placements, the level's vertex `range`.
+/// arena's constants and placements, the level's vertex `range`. The arena is
+/// bound (`bind_block_arena`).
 fn draw_block_wire_level(
     pass: &mut wgpu::RenderPass<'_>,
     wire: &wire_gpu::BlockWireGpu,
@@ -7688,7 +7716,6 @@ fn draw_block_wire_level(
     (first, count): (u32, u32),
 ) {
     pass.set_bind_group(1, level.bind_group.as_ref(), &[wire.const_offset]);
-    pass.set_vertex_buffer(0, wire.arena.instance_buffer.slice(..));
     pass.draw(
         first..first + count,
         wire.first_instance..wire.first_instance + wire.instance_count,
@@ -7703,19 +7730,21 @@ fn draw_wire(pass: &mut wgpu::RenderPass<'_>, wire: &WireGpu) {
     pass.draw(0..6, wire.first_instance..wire.first_instance + wire.instance_count);
 }
 
-/// Bind one block-wire batch and draw it.
+/// Bind one block-wire batch and draw it. All draw loops go through
+/// `bind_block_arena` and `draw_block_wire`, so they cannot drift apart.
+fn bind_and_draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
+    bind_block_arena(pass, wire);
+    draw_block_wire(pass, wire);
+}
+
+/// Bind the vertex buffers of the arena a block-wire batch is in.
 ///
 /// The two pipeline modes lay the vertex slots out differently — packed puts
 /// the six-per-segment geometry in slot 0 and the placements in slot 1, while
 /// storage has no geometry vertex buffer at all and the placements become slot
-/// 0. Both draw loops go through here so they cannot drift apart.
-/// Many definitions share one arena, so the batch addresses its own slice of
-/// it: a dynamic offset for its constants, `first_vertex` for its segments and
-/// `first_instance` for its placements. A batch drawn at a level of detail
-/// goes through `draw_block_wire_level` instead.
-fn bind_and_draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
+/// 0.
+fn bind_block_arena(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
     let arena = wire.arena.as_ref();
-    pass.set_bind_group(1, arena.bind_group.as_ref(), &[wire.const_offset]);
     match &arena.vertex_buffer {
         Some(vertices) => {
             pass.set_vertex_buffer(0, vertices.slice(..));
@@ -7723,6 +7752,16 @@ fn bind_and_draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::Bl
         }
         None => pass.set_vertex_buffer(0, arena.instance_buffer.slice(..)),
     }
+}
+
+/// Draw one block-wire batch, its arena bound.
+///
+/// Many definitions share one arena, so the batch addresses its own slice of
+/// it: a dynamic offset for its constants, `first_vertex` for its segments and
+/// `first_instance` for its placements. A batch drawn at a level of detail
+/// goes through `draw_block_wire_level` instead.
+fn draw_block_wire(pass: &mut wgpu::RenderPass<'_>, wire: &wire_gpu::BlockWireGpu) {
+    pass.set_bind_group(1, wire.arena.bind_group.as_ref(), &[wire.const_offset]);
     pass.draw(
         wire.first_vertex..wire.first_vertex + wire.vertex_count,
         wire.first_instance..wire.first_instance + wire.instance_count,

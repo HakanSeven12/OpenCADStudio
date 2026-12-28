@@ -2990,6 +2990,14 @@ retained_contributors={}",
             }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
             crate::perf::note_frame_render(render_ms);
+            if crate::perf::enabled() && render_ms >= 5.0 {
+                for vp in &self.viewports {
+                    let slot = pipeline.slot_by_instance.get(&vp.instance_id);
+                    if let Some(inner) = slot.and_then(|slot| pipeline.inners.get(*slot)) {
+                        crate::perf_record!("[perf] frame-draws {}", inner.draw_counts());
+                    }
+                }
+            }
             if let Some(sample) = self.nav_perf {
                 crate::perf::record(format_args!(
                     "[perf] nav-render op={} space={} mode={} encode={:.2}ms elapsed={:.2}ms viewports={}",

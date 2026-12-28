@@ -405,6 +405,16 @@ impl HatchGpu {
         }
     }
 
+    /// How many draws [`Self::draw`] makes.
+    pub fn draw_count(&self) -> usize {
+        match &self.backend {
+            HatchBackend::Storage { resident, preview, .. } => {
+                resident.iter().chain(preview).map(|batch| batch.draws.len()).sum()
+            }
+            HatchBackend::Texture { resident, preview, .. } => resident.len() + preview.len(),
+        }
+    }
+
     pub fn draws_anything(&self) -> bool {
         match &self.backend {
             HatchBackend::Storage { resident, preview, .. } => {

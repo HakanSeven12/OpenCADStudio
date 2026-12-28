@@ -4535,7 +4535,7 @@ annotate =
     .tcase-upper-lower-sentence-title = TCASE  [大寫(Upper)/小寫(Lower)/句首大寫(Sentence)/標題大寫(Title)]：
     .tcase-select-text-objects-first = TCASE：請先選取文字物件。
     .tcase-updated-n-text-object-s = TCASE：已更新 __ocs_fmt_0__ 個文字物件。
-    .tcircle-prompt = TCIRCLE  [Circles / Slots / Rectangles] [offset factor] [Constant / Variable] <Circles 0.35 Variable>:
+    .tcircle-prompt = TCIRCLE  [圓(Circles) / 槽(Slots) / 矩形(Rectangles)] [偏移係數(offset factor)] [固定(Constant) / 可變(Variable)] <Circles 0.35 Variable>:
     .tcircle-select-text-objects-first = TCIRCLE：請先選取文字物件。
     .tcircle-enclosed-n-text-object-s = TCIRCLE：已將 __ocs_fmt_0__ 個文字物件加上外框。
     .usage-tcircle = 用法：TCIRCLE [圓形(Circles)|槽孔(Slots)|矩形(Rectangles)] [偏移係數(offset factor)] [固定(Constant)|可變(Variable)]
@@ -15626,7 +15626,7 @@ geomap =
     .no-location = GEOMAP: 圖面還沒有地理位置。請使用 GEOGRAPHICLOCATION 設定。
     .no-source = GEOMAP: 尚無已載入的外掛程式為此圖面的位置提供該地圖。一旦提供即會顯示。
     .no-viewport = GEOMAP: 請先進入一個視埠；地圖依視埠設定。
-    .choices = GEOMAP: 應為 Aerial、Road、Hybrid 或 Off。
+    .choices = GEOMAP: 應為空照圖(Aerial)、道路圖(Road)、混合圖(Hybrid)或關閉(Off)。
 
 cloud-align =
     .title = 對齊點雲

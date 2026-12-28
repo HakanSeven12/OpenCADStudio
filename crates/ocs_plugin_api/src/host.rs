@@ -2599,7 +2599,13 @@ macro_rules! export_plugin {
             })) {
                 ::std::result::Result::Ok(::std::result::Result::Ok(())) => 0,
                 ::std::result::Result::Ok(::std::result::Result::Err(e)) => {
-                    eprintln!("[plugin] {e}");
+                    // The host reads this process's stderr. When it is gone the
+                    // write fails, and `eprintln!` would panic out of this
+                    // `extern "C"` function: an abort and a crash report.
+                    let _ = ::std::io::Write::write_fmt(
+                        &mut ::std::io::stderr(),
+                        ::std::format_args!("[plugin] {e}\n"),
+                    );
                     1
                 }
                 ::std::result::Result::Err(_) => 2,

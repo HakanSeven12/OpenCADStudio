@@ -630,6 +630,8 @@ mod tests {
         mt.height = 2.0;
         mt.insertion_point = Vector3::new(100.0, 200.0, 50.0);
         mt.normal = Vector3::new(0.0, 1.0, 0.0);
+        // Read from the back of the XZ plane it runs towards -X. This is the angle seen from above.
+        mt.rotation = std::f64::consts::PI;
         mt.attachment_point = ocs_plugin_api::host::codec::entities::AttachmentPoint::TopLeft;
         let bb = mtext(&mt).expect("bbox");
         assert!(

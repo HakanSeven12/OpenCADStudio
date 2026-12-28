@@ -1714,6 +1714,10 @@ fn dxf_to_i64(val: &DxfValue) -> Option<i64> {
 #[path = "mtext_mask.rs"]
 mod mtext_mask;
 
+/// MTEXT direction groups (entget / entmake / entmod).
+#[path = "mtext_direction.rs"]
+mod mtext_direction;
+
 /// SPLINE groups (entget / entmake / entmod).
 #[path = "spline.rs"]
 mod spline;

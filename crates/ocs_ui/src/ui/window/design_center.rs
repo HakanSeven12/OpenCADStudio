@@ -35,7 +35,17 @@ pub enum DesignCenterMsg {
     Remove(std::path::PathBuf),
     /// Take every drawing read from disk off the list.
     RemoveAll,
+    /// Give a drawing read from disk another place among these.
+    Move(std::path::PathBuf, Move),
     Add,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    Top,
+    Up,
+    Down,
+    Bottom,
 }
 
 /// A drawing the content comes from.
@@ -130,11 +140,18 @@ fn list<'a>(rows: iced::widget::scrollable::Scrollable<'a, Message>) -> Element<
 fn file_menu(path: &std::path::Path) -> Element<'static, Message> {
     use crate::ui::kit::menu::Item;
     let item = |label: String, msg| Item::new(label, Message::DesignCenter(msg));
+    let to = |label: String, to| item(label, DesignCenterMsg::Move(path.to_path_buf(), to));
+    let open = crate::ui::messages::FileOpenMsg::OpenRecent(path.to_path_buf());
     crate::ui::kit::menu::view(vec![
         item(
             crate::tr!("design-center", "reload"),
             DesignCenterMsg::Picked(Ok(path.to_path_buf())),
         ),
+        Item::Separator,
+        to(crate::tr!("design-center", "move-top"), Move::Top),
+        to(crate::t!("Move Up").into_owned(), Move::Up),
+        to(crate::t!("Move Down").into_owned(), Move::Down),
+        to(crate::tr!("design-center", "move-bottom"), Move::Bottom),
         Item::Separator,
         item(
             crate::tr!("design-center", "remove"),
@@ -144,6 +161,8 @@ fn file_menu(path: &std::path::Path) -> Element<'static, Message> {
             crate::tr!("design-center", "remove-all"),
             DesignCenterMsg::RemoveAll,
         ),
+        Item::Separator,
+        Item::new(crate::t!("Open File"), Message::FileOpen(open)),
     ])
 }
 
@@ -306,6 +325,23 @@ mod tests {
         assert!(matches!(sent(&reload), Some(DesignCenterMsg::Picked(Ok(path))) if path == b));
         assert!(matches!(sent(&remove), Some(DesignCenterMsg::Remove(path)) if path == b));
         assert!(matches!(sent(&all), Some(DesignCenterMsg::RemoveAll)));
+        for (label, to) in [
+            (crate::tr!("design-center", "move-top"), Move::Top),
+            (crate::t!("Move Up").into_owned(), Move::Up),
+            (crate::t!("Move Down").into_owned(), Move::Down),
+            (crate::tr!("design-center", "move-bottom"), Move::Bottom),
+        ] {
+            let moved = sent(&label);
+            assert!(
+                matches!(&moved, Some(DesignCenterMsg::Move(path, at)) if path == b && *at == to),
+                "{label}"
+            );
+        }
+        let open = menu_click("b.dwg", &crate::t!("Open File")).expect("the menu");
+        assert!(open.iter().any(|message| matches!(
+            message,
+            Message::FileOpen(crate::ui::messages::FileOpenMsg::OpenRecent(path)) if path == b
+        )));
         assert!(menu_click("open.dwg", &remove).is_none());
     }
 }

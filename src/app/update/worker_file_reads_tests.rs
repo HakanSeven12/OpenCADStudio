@@ -154,6 +154,27 @@ fn design_center_reads_a_file_again_and_takes_files_off_the_list() {
     assert_eq!((files, shown), (2, open), "listed once, in its place");
     assert!(has(&items, "DC_NEW") && !has(&items, "DC_OLD"));
 
+    // Another place in the list, below the open drawings. What is shown stays.
+    use crate::ui::window::design_center::Move;
+    let c = write("c.dxf", "DC_C");
+    send(&mut app, DesignCenterMsg::Picked(Ok(c.clone())));
+    for (path, to, order, shown) in [
+        (&c, Move::Top, "cab", 0),
+        (&c, Move::Up, "cab", 0),
+        (&a, Move::Bottom, "cba", 0),
+        (&c, Move::Down, "bca", 1),
+        (&a, Move::Up, "bac", 2),
+        (&a, Move::Top, "abc", 2),
+        (&c, Move::Bottom, "abc", 2),
+    ] {
+        let (_, source, items) = send(&mut app, DesignCenterMsg::Move(path.clone(), to));
+        let names = app.dialogs.design_center.as_ref().unwrap().sources[open..].iter();
+        let listed: String = names.map(|(name, _)| &name[..1]).collect();
+        assert_eq!((listed.as_str(), source - open), (order, shown), "{to:?}");
+        assert!(has(&items, "DC_C"));
+    }
+    send(&mut app, DesignCenterMsg::Remove(c));
+
     // The drawing shown stays shown when one before it goes.
     send(&mut app, DesignCenterMsg::Source(open + 1));
     let (files, shown, items) = send(&mut app, DesignCenterMsg::Remove(a.clone()));

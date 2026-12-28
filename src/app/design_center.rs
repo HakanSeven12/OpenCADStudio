@@ -4,7 +4,7 @@
 
 use super::{Message, OpenCADStudio};
 use crate::ui::list_keys::ListKeys;
-use crate::ui::window::design_center::{DesignCenterMsg, Source, State, KINDS};
+use crate::ui::window::design_center::{DesignCenterMsg, Move, Source, State, KINDS};
 use document::TableEntry;
 use iced::Task;
 
@@ -99,6 +99,39 @@ fn probe(doc: &document::Document, kind: &str, name: &str) -> Option<document::E
     // Layer 0 is in every drawing, so the probe brings no other layer.
     entity.common_mut().layer = "0".to_string();
     Some(entity)
+}
+
+/// Give the drawing read from `path` another place among those read from disk,
+/// which stand below the open drawings. The drawing shown stays shown.
+fn design_center_move(state: &mut State, path: &std::path::Path, to: Move) {
+    let is_file = |(_, s): &(String, Source)| matches!(s, Source::File(..));
+    let is_it = |(_, s): &(String, Source)| matches!(s, Source::File(own, _) if own == path);
+    let Some(first) = state.sources.iter().position(is_file) else {
+        return;
+    };
+    let Some(from) = state.sources.iter().position(is_it) else {
+        return;
+    };
+    let last = state.sources.len() - 1;
+    let to = match to {
+        Move::Top => first,
+        Move::Up => (from - 1).max(first),
+        Move::Down => (from + 1).min(last),
+        Move::Bottom => last,
+    };
+    let moved = state.sources.remove(from);
+    state.sources.insert(to, moved);
+    let shown = state.source;
+    state.source = if shown == from {
+        to
+    } else if from < shown && shown <= to {
+        shown - 1
+    } else if to <= shown && shown < from {
+        shown + 1
+    } else {
+        shown
+    };
+    state.release_keys();
 }
 
 impl OpenCADStudio {
@@ -328,6 +361,7 @@ impl OpenCADStudio {
             }
             DesignCenterMsg::Remove(path) => self.design_center_remove(&mut state, Some(&path)),
             DesignCenterMsg::RemoveAll => self.design_center_remove(&mut state, None),
+            DesignCenterMsg::Move(path, to) => design_center_move(&mut state, &path, to),
             DesignCenterMsg::Add => task = self.design_center_add(&state),
         }
         self.dialogs.design_center = Some(state);

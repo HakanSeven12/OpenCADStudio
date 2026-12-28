@@ -1145,6 +1145,8 @@ pub struct PointCloudAttachState {
     pub zoom: bool,
     /// The box around the points, in the file's coordinates.
     pub bounds: Option<[[f64; 3]; 2]>,
+    /// The read that the window shows, for the attach.
+    pub read: crate::scene::model::point_cloud::PendingRead,
     pub georeferenced: bool,
     pub scaled: bool,
     /// The combined factor, worked out from the position until it is typed.

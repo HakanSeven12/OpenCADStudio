@@ -2,6 +2,10 @@
 
 > **Summary:** Point clouds attach faster and with much less memory. More for the drawings listed in the Design Center. A multileader keeps its blocks in a DXF R12.
 
+## Point clouds
+
+- A point cloud (RCS, RCP) is read in parts and unpacked on all processor cores, straight into the lists that the drawing keeps. The window stands still for a shorter time, and the read takes much less memory. When a disk or network error stops the read, the message names the scan file, and attaching the cloud again reads it again (#6109).
+
 ## Design Center
 
 - The right-click menu of a drawing you loaded with **Browse** also moves it up or down in the list, and opens it in a tab (#6107).

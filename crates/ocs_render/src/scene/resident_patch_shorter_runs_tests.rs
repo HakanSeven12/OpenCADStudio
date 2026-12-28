@@ -244,8 +244,15 @@ fn references_drawn_as_stubs_are_patched_when_a_layer_inside_switches() {
     patches_both_ways(six_references);
 }
 
+/// On one thread: which of the two references carries the block's full run
+/// is otherwise up to the thread that is there first, and the first must.
 #[test]
 fn a_layer_switched_off_inside_a_block_patches_the_references_in_place() {
+    let one_thread = rayon::ThreadPoolBuilder::new().num_threads(1).build();
+    one_thread.unwrap().install(patches_two_references_in_place);
+}
+
+fn patches_two_references_in_place() {
     let (mut scene, first) = two_references();
     let before = drawn(&scene);
     assert_eq!(

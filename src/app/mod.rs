@@ -1463,6 +1463,9 @@ pub(crate) struct AppWindows {
     title_bar_pressed: bool,
     /// The tool dialog the keyboard goes to, as it went to a modal one.
     pub(crate) keyboard_tool: Option<ModalKind>,
+    /// Desktop: the dialog whose window is on its way and has not had the
+    /// focus yet. Keys that still reach the main window are not the drawing's.
+    pub(crate) opening_tool: Option<ModalKind>,
     /// The panel pressed last, whose fields Tab steps through. A press on
     /// the drawing or typing at the command line ends it.
     pub(crate) keyboard_panel: Option<crate::ui::dock::PanelId>,
@@ -3494,6 +3497,7 @@ impl OpenCADStudio {
                 main_maximized: true,
                 title_bar_pressed: false,
                 keyboard_tool: None,
+                opening_tool: None,
                 keyboard_panel: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 os_windows: Vec::new(),

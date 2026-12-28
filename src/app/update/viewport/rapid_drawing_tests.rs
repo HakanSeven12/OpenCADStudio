@@ -1731,3 +1731,54 @@ fn shift_overrides_wait_for_an_empty_field() {
     type_with_shift(&mut app, "2P");
     assert_eq!(app.command_line.input, "2P");
 }
+
+/// A typed rotation angle turns the same way wherever the cursor is, also when
+/// the pointer moves after typing, and the box shows the angle that typing it
+/// would give.
+#[test]
+fn a_typed_rotation_angle_does_not_depend_on_the_cursor() {
+    for command in ["ROTATE", "3DROTATE"] {
+        for (typed, degrees) in [("23.5", 23.5_f64), ("200", 200.0), ("270", 270.0), ("-30", -30.0)] {
+            for side in [20.0, -20.0] {
+                for moves_after_typing in [false, true] {
+                    let mut app = edit_a_line(command);
+                    app.prefs.dyn_input = true;
+                    let i = app.active_tab;
+                    let base = glam::DVec3::ZERO;
+                    click(&mut app, base);
+                    if command == "3DROTATE" {
+                        type_with_shift(&mut app, "Z");
+                        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+                    }
+                    let aside = screen(&app, glam::DVec3::new(30.0, side, 0.0));
+                    move_to(&mut app, aside);
+                    type_with_shift(&mut app, typed);
+                    if moves_after_typing {
+                        let aside = screen(&app, glam::DVec3::new(25.0, side, 0.0));
+                        move_to(&mut app, aside);
+                    }
+                    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+                    let turned = app.tabs[i]
+                        .scene
+                        .session
+                        .document
+                        .entities()
+                        .find_map(|entity| match entity {
+                            document::EntityType::Line(l) => {
+                                Some((l.end.y - l.start.y).atan2(l.end.x - l.start.x))
+                            }
+                            _ => None,
+                        })
+                        .unwrap();
+                    let off = (turned - degrees.to_radians()).sin().abs()
+                        + (1.0 - (turned - degrees.to_radians()).cos());
+                    assert!(
+                        off < 1e-6,
+                        "{command} {typed}, cursor at y {side}, moved {moves_after_typing}: turned {}",
+                        turned.to_degrees()
+                    );
+                }
+            }
+        }
+    }
+}

@@ -1768,6 +1768,9 @@ pub(crate) struct PluginUi {
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_tab_in_front: Option<u64>,
+    /// The tab and the state of its layers the plugins last heard of.
+    #[cfg(not(target_arch = "wasm32"))]
+    last_plugin_layers: Option<(u64, u64)>,
     /// The plugin panels last told to their owner as being on screen.
     #[cfg(not(target_arch = "wasm32"))]
     plugin_panels_on_screen: std::collections::BTreeSet<String>,
@@ -3629,6 +3632,8 @@ impl OpenCADStudio {
                 settling: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                last_plugin_layers: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 plugin_panels_on_screen: std::collections::BTreeSet::new(),
                 external_plugins: Vec::new(),

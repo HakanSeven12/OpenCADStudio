@@ -1100,6 +1100,13 @@ pub enum HostNotification {
     /// per endpoint to plugins that declare v65 (`notification_api_version`
     /// gate). Discriminant 18.
     TabActivated { tab_id: u64 },
+    /// v111: a layer of the drawing in front was turned on or off, frozen,
+    /// thawed, locked, unlocked, renamed, added or removed. None of these is a
+    /// change of an object, so no `DocumentChangedDelta` tells of them. Read
+    /// the layers with `drawing.layers@1`. Also sent when another layout of the
+    /// drawing comes in front: its viewports can freeze layers of their own.
+    /// Discriminant 22.
+    LayersChanged { tab_id: u64 },
     /// v88: the user changed a row the plugin gave with
     /// [`HostApi::set_editable_selection_properties`] and committed it
     /// (Enter, leaving the field, or a pick in a choice list). Sent to that
@@ -1173,6 +1180,7 @@ impl HostNotification {
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
+            | Self::LayersChanged { tab_id }
             | Self::SelectionPropertyEdited { tab_id, .. }
             | Self::PlotWaits { tab_id }
             | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
@@ -1314,6 +1322,10 @@ impl Serialize for HostNotification {
                 bincode::serialize_into(&mut bytes, event).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::Unknown(raw) => bytes.extend_from_slice(raw),
+            HostNotification::LayersChanged { tab_id } => {
+                bytes.push(22);
+                bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
@@ -1492,6 +1504,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                     handle,
                     kind,
                 })
+                .map_err(serde::de::Error::custom),
+            22 => bincode::deserialize(rest)
+                .map(|tab_id| HostNotification::LayersChanged { tab_id })
                 .map_err(serde::de::Error::custom),
             18 => bincode::deserialize(rest)
                 .map(|tab_id| HostNotification::TabActivated { tab_id })
@@ -5112,6 +5127,15 @@ mod tests {
 #[cfg(test)]
 mod notification_tab_tests {
     use super::HostNotification;
+
+    #[test]
+    fn the_layers_changed_notification_is_tag_twenty_two() {
+        let notification = HostNotification::LayersChanged { tab_id: 5 };
+        let bytes = bincode::serialize(&notification).expect("serialize");
+        assert_eq!(bytes[8], 22);
+        let back: HostNotification = bincode::deserialize(&bytes).expect("deserialize");
+        assert_eq!((back.tab(), back), (Some(5), notification));
+    }
 
     /// The notifications that concern one drawing name its tab; the ones
     /// that concern the application name none.

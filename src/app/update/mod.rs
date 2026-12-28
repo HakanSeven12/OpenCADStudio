@@ -789,6 +789,26 @@ impl OpenCADStudio {
         crate::plugin::v4_support::publish_tab_activated(tab_id);
     }
 
+    /// A layer of the drawing in front changed, or another layout came in
+    /// front, whose viewports may show other layers. Another drawing in front
+    /// is no change of a layer: `TabActivated` tells of that.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn notify_plugins_layers_changed(&mut self) {
+        use std::hash::{Hash, Hasher};
+        let tab = &self.tabs[self.active_tab];
+        let mut state = rustc_hash::FxHasher::default();
+        tab.scene.session.current_layout.hash(&mut state);
+        for layer in tab.scene.session.document.layers.iter() {
+            let flags = &layer.flags;
+            (&layer.name, flags.off, flags.frozen, flags.locked).hash(&mut state);
+        }
+        let now = (tab.id, state.finish());
+        let before = self.plugin_ui.last_plugin_layers.replace(now);
+        if before.is_some_and(|(id, state)| id == now.0 && state != now.1) {
+            crate::plugin::v4_support::publish_layers_changed(now.0);
+        }
+    }
+
     /// A plugin panel came on screen or left it (closed, behind another pallet,
     /// on a folded edge, no drawing in front): tell the plugin that owns it, so
     /// it does no work for a panel nobody sees. Checked at the message
@@ -900,6 +920,7 @@ impl OpenCADStudio {
         }
         self.notify_plugins_tab_activated();
         self.notify_plugins_panels_on_screen();
+        self.notify_plugins_layers_changed();
         let tab = &self.tabs[self.active_tab];
         let epoch = tab.scene.epochs.document_epoch();
         let key = (tab.id, epoch);

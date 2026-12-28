@@ -15567,7 +15567,7 @@ xref-palette =
     .rename = Hivatkozás átnevezése
 
 property-set-command =
-    .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Adja meg a tulajdonságkészlet nevét:
     .property-name = PROPERTYSET  Adja meg a tulajdonság nevét:
     .new-value = PROPERTYSET  Adja meg az új értéket:

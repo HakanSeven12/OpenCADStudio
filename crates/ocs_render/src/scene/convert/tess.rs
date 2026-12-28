@@ -1520,14 +1520,15 @@ fn tessellate_entity_inner(
     // resident geometry at its model-space scale prevents every MSPACE wheel
     // tick from rebuilding and uploading the viewport's complete wire set.
     let pslt_factor = 1.0_f32;
-    // A multi-view block reference draws the block of its view from above.
+    // A multi-view block reference draws the block of its view from above,
+    // and the texts of a tag.
     if matches!(e, EntityType::Extended(_)) {
         if let Some(block_use) =
             crate::scene::render_graph::entity_render_block_uses(document, e, anno_scale)
                 .into_iter()
                 .next()
         {
-            return expand_block_object(
+            let expanded = expand_block_object(
                 document,
                 &block_use.insert,
                 h,
@@ -1550,8 +1551,29 @@ fn tessellate_entity_inner(
                     ..BlockObjectOptions::default()
                 },
                 display_options,
-            )
-            .wires;
+            );
+            let style = expanded.style;
+            let mut wires = expanded.wires;
+            crate::scene::convert::insert_tess::append_insert_attribute_wires(
+                &mut wires,
+                document,
+                &block_use.insert,
+                h,
+                sel,
+                style.color,
+                style.pattern_length,
+                style.pattern,
+                style.line_weight_px,
+                style.layer,
+                style.layer_plottable,
+                bg_color,
+                expanded.is_xref,
+                pslt_factor,
+                anno_scale,
+                annotation_scale_handle,
+                display_options,
+            );
+            return wires;
         }
     }
 

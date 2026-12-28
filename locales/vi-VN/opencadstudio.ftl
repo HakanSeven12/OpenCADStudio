@@ -15586,7 +15586,7 @@ xref-palette =
     .rename = Đổi tên tham chiếu
 
 property-set-command =
-    .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Nhập tên bộ thuộc tính:
     .property-name = PROPERTYSET  Nhập tên thuộc tính:
     .new-value = PROPERTYSET  Nhập giá trị mới:

@@ -15580,7 +15580,7 @@ xref-palette =
     .rename = ປ່ຽນຊື່ການອ້າງອີງ
 
 property-set-command =
-    .option = PROPERTYSET  ປ້ອນຕົວເລືອກ [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  ປ້ອນຕົວເລືອກ [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  ປ້ອນຊື່ຊຸດຄຸນສົມບັດ:
     .property-name = PROPERTYSET  ປ້ອນຊື່ຄຸນສົມບັດ:
     .new-value = PROPERTYSET  ປ້ອນຄ່າໃໝ່:

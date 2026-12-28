@@ -10439,7 +10439,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "No layer matches this rule." => Some(("view-templates", "no-layer")),
         "partly taken over by rule {number}" => Some(("view-templates", "partly-taken")),
         "taken over by rule {number}" => Some(("view-templates", "taken")),
-        "PROPERTYSET  Enter an option [Attach/DETach/Set/DEFine/Remove/List] <Attach>:" => Some(("property-set-command", "option")),
+        "PROPERTYSET  Enter an option [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:" => Some(("property-set-command", "option")),
         "PROPERTYSET  Enter property set name:" => Some(("property-set-command", "set-name")),
         "PROPERTYSET  Enter property name:" => Some(("property-set-command", "property-name")),
         "PROPERTYSET  Enter new value:" => Some(("property-set-command", "new-value")),

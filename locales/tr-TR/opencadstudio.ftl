@@ -15501,7 +15501,7 @@ xref-palette =
     .rename = Referansı yeniden adlandır
 
 property-set-command =
-    .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Özellik seti adını girin:
     .property-name = PROPERTYSET  Özellik adını girin:
     .new-value = PROPERTYSET  Yeni değeri girin:

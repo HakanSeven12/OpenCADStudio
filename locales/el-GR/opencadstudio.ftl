@@ -15589,7 +15589,7 @@ xref-palette =
     .rename = Μετονομασία αναφοράς
 
 property-set-command =
-    .option = PROPERTYSET  Δώστε επιλογή [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Δώστε επιλογή [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Δώστε όνομα συνόλου ιδιοτήτων:
     .property-name = PROPERTYSET  Δώστε όνομα ιδιότητας:
     .new-value = PROPERTYSET  Δώστε νέα τιμή:

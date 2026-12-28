@@ -1,6 +1,6 @@
 # OpenCADStudio - Unreleased (2026-12-28 to Present)
 
-> **Summary:** Point clouds attach faster and with much less memory. More for the drawings listed in the Design Center. A multileader keeps its blocks in a DXF R12. Point clouds are compared along their normals, and dense ones classified in seconds.
+> **Summary:** Point clouds attach faster and with much less memory. More for the drawings listed in the Design Center. A multileader keeps its blocks in a DXF R12. Point clouds are compared along their normals, and dense ones classified in seconds. Tags show the values of property sets in the drawing.
 
 ## Point clouds
 
@@ -11,6 +11,11 @@
 - `POINTCLOUDCOMPARE` keeps long lists of limits whole, sees that the scan file was replaced, and **Keep in drawing** and **Save report…** work only while the colours on show are those of the settings as typed (#6136).
 - **Find normals only** in the same window gives normals to a cloud whose file has none, so that `POINTCLOUDSTYLIZE` › Normals works for it. **Pick scanner…** says where the scanner stood, and the normals look towards it (#6117).
 - `POINTCLOUDCLASSIFY` takes seconds instead of minutes on a dense scan: its time grows with the number of points, not with how close they are (#6115, #6118).
+
+## Property sets
+
+- **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).
+- The tags in drawings from architectural CAD programs show their texts, such as a room number or a door mark. Only their frames were drawn. They follow a change of the property too, and go along when their object is moved, copied or erased (#2475).
 
 ## Speed
 

@@ -13,6 +13,16 @@ A property set is a named list of properties. You define it once per drawing, th
 
 With several objects selected, a value you type goes to all of them. *Varies* means that their values differ, and `Parts (2/5)` that two of the five selected objects have the set.
 
+## Show a value in the drawing
+A tag is a text beside an object that shows the value of one property.
+
+1. Select the objects, run `PROPERTYSET` and choose **Tag**.
+2. Type the name of the set, then the name of the property.
+
+Each selected object that has the set gets a tag beside its upper right corner, in the current text style, text height and layer. When the value changes, the tag changes with it. A tag shows `?` when its object no longer has the property. Move a tag to a better place with `MOVE`. It then moves, copies and is erased together with its object.
+
+All tags of one property use one block, such as `Parts Material Tag`. Edit that block with [`BEDIT`](BEDIT-Command) to give them a frame or other text. Keep the tag of its attribute, `PARTS:MATERIAL`: it names the value to show. Tags in drawings from architectural CAD programs work the same way.
+
 ## Property types
 
 | Type | Holds |
@@ -30,6 +40,7 @@ With several objects selected, a value you type goes to all of them. *Varies* me
 | **Attach** | Attaches a set to the selected objects that do not have it. |
 | **Detach** | Takes a set and its values off the selected objects. |
 | **Set** | Writes one value to the selected objects. Useful in scripts. |
+| **Tag** | Places a text that shows the value of a property beside each selected object. |
 | **Define** | Makes a set, or adds properties to one the drawing has. The objects that have the set get the new properties with their default values. |
 | **Remove** | Takes a property out of a set and off its objects. |
 | **List** | Lists the sets of the drawing and their properties. |
@@ -42,6 +53,7 @@ The answers can follow the command on one line. Put a name or a value with space
 | `PROPERTYSETDEFINE Parts Material Text -- Weight Real 0 .` | Defines a set with two properties. The point ends the list. |
 | `PROPERTYSET ATTACH Parts` | Attaches it. |
 | `PROPERTYSET SET Parts Material "Stainless steel"` | Writes a value. |
+| `PROPERTYSET TAG Parts Material` | Shows the value beside each object. |
 
 ## Notes
 - [`DATAEXTRACTION`](DATAEXTRACTION-Command) offers the properties of each set under the name of the set, so they can go into a table or a file.

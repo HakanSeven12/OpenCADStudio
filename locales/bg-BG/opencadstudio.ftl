@@ -15589,7 +15589,7 @@ xref-palette =
     .rename = Преименуване на референция
 
 property-set-command =
-    .option = PROPERTYSET  Въведете опция [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Въведете опция [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Въведете име на набора свойства:
     .property-name = PROPERTYSET  Въведете име на свойството:
     .new-value = PROPERTYSET  Въведете нова стойност:

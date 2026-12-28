@@ -15564,7 +15564,7 @@ xref-palette =
     .rename = 参照名を変更
 
 property-set-command =
-    .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  プロパティ セット名を入力:
     .property-name = PROPERTYSET  プロパティ名を入力:
     .new-value = PROPERTYSET  新しい値を入力:

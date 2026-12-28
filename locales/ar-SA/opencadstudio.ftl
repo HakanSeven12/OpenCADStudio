@@ -15596,7 +15596,7 @@ xref-palette =
     .rename = إعادة تسمية المرجع
 
 property-set-command =
-    .option = PROPERTYSET  أدخل خيارًا [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  أدخل خيارًا [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  أدخل اسم مجموعة الخصائص:
     .property-name = PROPERTYSET  أدخل اسم الخاصية:
     .new-value = PROPERTYSET  أدخل القيمة الجديدة:

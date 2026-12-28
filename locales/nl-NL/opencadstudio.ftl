@@ -15587,7 +15587,7 @@ xref-palette =
     .rename = Referentie hernoemen
 
 property-set-command =
-    .option = PROPERTYSET  Voer een optie in [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Voer een optie in [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Voer de naam van de eigenschappenset in:
     .property-name = PROPERTYSET  Voer de naam van de eigenschap in:
     .new-value = PROPERTYSET  Voer de nieuwe waarde in:

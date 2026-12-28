@@ -9,7 +9,10 @@ pub use document::classes::aec::property_set::{
 use document::classes::aec::property_set::{
     apply_definition_to, attach_property_sets, property_set_definition, set_property_set_objects,
 };
-use document::entities::{Dimension, EntityType, SurfaceKind};
+pub use document::classes::aec::property_tag::{set_property_tag_texts, TagAttribute};
+use document::classes::aec::property_tag::{add_property_tags, property_tags, NewPropertyTag};
+use document::entities::{AttributeDefinition, Dimension, EntityCommon, EntityType, SurfaceKind};
+use document::types::Vector3;
 use document::{Document, Handle};
 
 /// What a new definition applies to: the drawing's own objects. An
@@ -238,4 +241,131 @@ fn paste_set(document: &mut Document, object: Handle, source: &PropertySetDefini
     });
     let values = values.collect();
     attach_property_sets(document, known.handle, &[(object, values)]).ok().map(|_| ())
+}
+
+// ── Tags ────────────────────────────────────────────────────────────────────
+
+/// What a tag shows for an object without the property.
+const NO_VALUE: &str = "?";
+
+/// The name of the attribute that shows `property` of the set `set`.
+fn attribute_name(set: &str, property: &str) -> String {
+    format!("{set}:{property}").to_uppercase()
+}
+
+/// The text a tag shows for `property` of the set `set` on `object`.
+fn tag_text(document: &Document, object: Handle, set: &str, property: &str) -> String {
+    let held = attached(document, object).into_iter().find(|(known, _)| known.name.eq_ignore_ascii_case(set));
+    let value = held.and_then(|(known, held)| {
+        let index = known.properties.iter().find(|known| known.name.eq_ignore_ascii_case(property))?.index;
+        held.values.into_iter().find(|(known, _)| *known == index)
+    });
+    value.map_or_else(|| NO_VALUE.to_string(), |(_, value)| shown(&value))
+}
+
+/// Writes the values of `properties` of the set `set` into the tags that show
+/// them: those of `objects`, or of every object that has the set. A tag can
+/// also show a set of its object's style, so `objects` are to be the ones that
+/// have the set, or had it. Returns the tags that changed.
+pub fn refresh_tags(
+    document: &mut Document,
+    set: &str,
+    properties: &[&str],
+    objects: Option<&[Handle]>,
+) -> Vec<Handle> {
+    let names: Vec<(String, &str)> =
+        properties.iter().map(|property| (attribute_name(set, property), *property)).collect();
+    let has_set =
+        |object: Handle| attached(document, object).iter().any(|(known, _)| known.name.eq_ignore_ascii_case(set));
+    let mut changes = Vec::new();
+    for tag in property_tags(document) {
+        if !objects.map_or_else(|| has_set(tag.object), |objects| objects.contains(&tag.object)) {
+            continue;
+        }
+        let texts: Vec<TagAttribute> = tag
+            .attributes
+            .into_iter()
+            .filter_map(|shown| {
+                let name = shown.tag.to_uppercase();
+                let (_, property) = names.iter().find(|(known, _)| *known == name)?;
+                let text = tag_text(document, tag.object, set, property);
+                (text != shown.text).then_some(TagAttribute { tag: shown.tag, text })
+            })
+            .collect();
+        if !texts.is_empty() {
+            changes.push((tag.handle, texts));
+        }
+    }
+    // Tags that cannot be written keep the text they have.
+    match changes.is_empty() || set_property_tag_texts(document, &changes).is_err() {
+        true => Vec::new(),
+        false => changes.into_iter().map(|(tag, _)| tag).collect(),
+    }
+}
+
+/// The name of the block a tag of `property` uses.
+pub fn tag_block_name(set: &str, property: &str) -> String {
+    let forbidden = |c: char| c.is_control() || "<>/\\\":;?*|,=`".contains(c);
+    format!("{set} {property} Tag").replace(forbidden, "_")
+}
+
+/// The one attribute of a new tag block, `height` 1.
+pub fn tag_attribute(set: &str, property: &str, style: &str) -> EntityType {
+    let mut shown = AttributeDefinition::new(attribute_name(set, property), property.to_string(), NO_VALUE.to_string());
+    shown.height = 1.0;
+    shown.text_style = style.to_string();
+    // The tag's own colour, not the one of layer 0.
+    shown.common.color = document::types::Color::ByBlock;
+    EntityType::AttributeDefinition(shown)
+}
+
+/// The ones of `objects` that hold a value of `property` and have no tag that
+/// shows it.
+pub fn untagged(document: &Document, set: &str, property: &PropertyDefinition, objects: &[Handle]) -> Vec<Handle> {
+    let name = attribute_name(set, &property.name);
+    let tagged: Vec<Handle> = property_tags(document)
+        .into_iter()
+        .filter(|tag| tag.attributes.iter().any(|shown| shown.tag.to_uppercase() == name))
+        .map(|tag| tag.object)
+        .collect();
+    let holds = |object: Handle| {
+        let mut sets = attached(document, object).into_iter().filter(|(known, _)| known.name.eq_ignore_ascii_case(set));
+        sets.any(|(_, held)| held.values.iter().any(|(index, _)| *index == property.index))
+    };
+    objects.iter().copied().filter(|object| !tagged.contains(object) && holds(*object)).collect()
+}
+
+/// Places a tag of `block`, a block with the attribute of `property`, beside
+/// the upper right corner of each object. The tags are `height` high, look
+/// like `common` and lie in the space of their object.
+pub fn add_tags(
+    document: &mut Document,
+    set: &str,
+    property: &str,
+    objects: &[Handle],
+    common: &EntityCommon,
+    height: f64,
+    new_id: impl Fn() -> String,
+) -> Result<Vec<Handle>, String> {
+    let name = tag_block_name(set, property);
+    let block = document.block_records.get(&name).map(|record| record.handle).ok_or("no block of the tag")?;
+    let tag = attribute_name(set, property);
+    let tags = objects
+        .iter()
+        .filter_map(|&object| {
+            let entity = document.get_entity(object)?;
+            let (low, high) = crate::entities::bounds::entity_bounds_in(document, entity);
+            let mut common = common.clone();
+            common.owner_handle = entity.common().owner_handle;
+            Some(NewPropertyTag {
+                object,
+                common,
+                origin: Vector3::new(high[0] + height / 2.0, high[1] + height / 2.0, low[2]),
+                scale: height,
+                identifier: new_id(),
+                texts: vec![TagAttribute { tag: tag.clone(), text: tag_text(document, object, set, property) }],
+            })
+        })
+        .collect();
+    add_property_tags(document, &name, block, tags).map_err(|error| error.to_string())
 }

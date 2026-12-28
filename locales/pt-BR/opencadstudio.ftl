@@ -15589,7 +15589,7 @@ xref-palette =
     .rename = Renomear referência
 
 property-set-command =
-    .option = PROPERTYSET  Digite uma opção [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Digite uma opção [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Digite o nome do conjunto de propriedades:
     .property-name = PROPERTYSET  Digite o nome da propriedade:
     .new-value = PROPERTYSET  Digite o novo valor:

@@ -1376,8 +1376,9 @@ impl Scene {
     ) {
         let erase_handles = if expand_linked {
             let mut linked = self.handles_expanded_for_leader_annotations(handles);
-            // A wall takes the doors, windows and openings in it along.
-            let held = crate::entities::arch::openings_held_by(&self.session.document, &linked);
+            // A wall takes the doors, windows and openings in it along, an
+            // object its tags.
+            let held = crate::entities::arch::held_by(&self.session.document, &linked);
             linked.extend(held);
             linked
         } else {

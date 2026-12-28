@@ -15588,7 +15588,7 @@ xref-palette =
     .rename = Rinomina riferimento
 
 property-set-command =
-    .option = PROPERTYSET  Specificare un'opzione [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Specificare un'opzione [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Specificare il nome del gruppo di proprietà:
     .property-name = PROPERTYSET  Specificare il nome della proprietà:
     .new-value = PROPERTYSET  Specificare il nuovo valore:

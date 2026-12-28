@@ -15573,7 +15573,7 @@ xref-palette =
     .rename = संदर्भ का नाम बदलें
 
 property-set-command =
-    .option = PROPERTYSET  विकल्प दर्ज करें [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  विकल्प दर्ज करें [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  गुण सेट का नाम दर्ज करें:
     .property-name = PROPERTYSET  गुण का नाम दर्ज करें:
     .new-value = PROPERTYSET  नया मान दर्ज करें:

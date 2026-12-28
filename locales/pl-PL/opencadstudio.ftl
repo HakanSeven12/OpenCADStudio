@@ -15591,7 +15591,7 @@ xref-palette =
     .rename = Zmień nazwę odnośnika
 
 property-set-command =
-    .option = PROPERTYSET  Podaj opcję [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Podaj opcję [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Podaj nazwę zestawu właściwości:
     .property-name = PROPERTYSET  Podaj nazwę właściwości:
     .new-value = PROPERTYSET  Podaj nową wartość:

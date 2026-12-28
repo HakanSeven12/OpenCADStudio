@@ -15586,7 +15586,7 @@ xref-palette =
     .rename = Nimeä viite uudelleen
 
 property-set-command =
-    .option = PROPERTYSET  Anna valinta [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Anna valinta [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Anna ominaisuusjoukon nimi:
     .property-name = PROPERTYSET  Anna ominaisuuden nimi:
     .new-value = PROPERTYSET  Anna uusi arvo:

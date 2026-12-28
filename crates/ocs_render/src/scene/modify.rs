@@ -182,11 +182,12 @@ impl Scene {
     pub fn transform_entities(&mut self, handles: &[Handle], t: &EntityTransform) {
         // Never transform objects on a locked layer (defense-in-depth: the pick
         // path already excludes them, but programmatic callers may not).
-        let handles: Vec<Handle> = self
-            .without_sheet_viewports(handles)
-            .into_iter()
-            .filter(|&h| !self.is_layer_locked(h) && !self.session.stays_put(h, t))
-            .collect();
+        let can_move = |h: &Handle| !self.is_layer_locked(*h) && !self.session.stays_put(*h, t);
+        let mut handles: Vec<Handle> =
+            self.without_sheet_viewports(handles).into_iter().filter(can_move).collect();
+        // An object takes its tags along.
+        let tags = crate::entities::arch::tags_held_by(&self.session.document, &handles);
+        handles.extend(tags.into_iter().filter(can_move));
         let moved = handles.iter().map(|&handle| (handle, None)).collect();
         // What is left of these follows by its record, and may take along or
         // change others.
@@ -834,10 +835,10 @@ impl Scene {
     }
 
     /// `handles` and what a copy of them takes along: the annotation of a
-    /// leader, and the doors, windows and openings in a wall.
+    /// leader, the doors, windows and openings in a wall, and tags.
     pub fn handles_copied_with(&self, handles: &[Handle]) -> Vec<Handle> {
         let mut all = self.handles_expanded_for_leader_annotations(handles);
-        all.extend(crate::entities::arch::openings_held_by(&self.session.document, &all));
+        all.extend(crate::entities::arch::held_by(&self.session.document, &all));
         all
     }
 

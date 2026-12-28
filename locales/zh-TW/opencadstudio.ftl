@@ -15574,7 +15574,7 @@ xref-palette =
     .rename = 重新命名參考
 
 property-set-command =
-    .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  輸入性質集名稱:
     .property-name = PROPERTYSET  輸入性質名稱:
     .new-value = PROPERTYSET  輸入新值:

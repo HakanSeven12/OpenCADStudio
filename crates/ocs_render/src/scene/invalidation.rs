@@ -194,6 +194,10 @@ impl Scene {
         }
         // Extended entities that draw their own glyph runs.
         if let EntityType::Extended(extended) = entity {
+            // A tag draws its texts, and the block it shows may hold some.
+            if extended.data.toolset_record().is_some_and(|(_, data)| data.dxf_name == "AEC_MVBLOCK_REF") {
+                return true;
+            }
             if matches!(
                 extended.data,
                 document::entities::ExtendedEntityData::ArcAlignedText(_)

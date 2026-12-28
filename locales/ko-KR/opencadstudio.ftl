@@ -15578,7 +15578,7 @@ xref-palette =
     .rename = 참조 이름 바꾸기
 
 property-set-command =
-    .option = PROPERTYSET  옵션 입력 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  옵션 입력 [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  특성 세트 이름 입력:
     .property-name = PROPERTYSET  특성 이름 입력:
     .new-value = PROPERTYSET  새 값 입력:

@@ -15588,7 +15588,7 @@ xref-palette =
     .rename = Havola nomini o‘zgartirish
 
 property-set-command =
-    .option = PROPERTYSET  Variantni kiriting [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Variantni kiriting [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Xususiyatlar to‘plami nomini kiriting:
     .property-name = PROPERTYSET  Xususiyat nomini kiriting:
     .new-value = PROPERTYSET  Yangi qiymatni kiriting:

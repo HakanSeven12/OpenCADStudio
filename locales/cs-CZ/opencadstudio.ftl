@@ -15596,7 +15596,7 @@ xref-palette =
     .rename = Přejmenovat referenci
 
 property-set-command =
-    .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/Tag/DEFine/Remove/List] <Attach>:
     .set-name = PROPERTYSET  Zadejte název sady vlastností:
     .property-name = PROPERTYSET  Zadejte název vlastnosti:
     .new-value = PROPERTYSET  Zadejte novou hodnotu:

@@ -2927,6 +2927,19 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.clip_boundary = Some((vbuf, (verts.len() / 2) as u32));
     }
 
+    pub(in crate::scene) fn choose_block_lod(
+        &mut self,
+        step: Option<i32>,
+        now: wire_lod::Now,
+    ) -> u64 {
+        let window = self
+            .overlay_blocks
+            .use_lod
+            .then_some((self.overlay_id, self.gpu_overlay_block_wires.as_slice()));
+        self.block_lod
+            .choose(&self.gpu_block_wires, window, step, now)
+    }
+
     /// The layout a block level's bind group is made with: the arena's
     /// constants and the level's segments. `None` in packed mode, which has
     /// no levels.
@@ -6812,6 +6825,9 @@ impl Pipeline {
         }
         bytes.block_geometry += counter.blocks(&self.gpu_block_wires);
         bytes.wire_lod += counter.block_lods(&self.gpu_block_wires);
+        if self.overlay_blocks.use_lod {
+            bytes.wire_lod += counter.block_lods(&self.gpu_overlay_block_wires);
+        }
         bytes.text += counter.text(self.text_gpu.iter().flat_map(|chunk| &chunk.buffers))
             + counter.block_text(&self.block_text_gpu);
         for chunks in [
@@ -8290,6 +8306,11 @@ impl MultiPipeline {
             }
             for lod in wire_lod::block_lods(&inner.gpu_block_wires) {
                 shed |= lod.shed(now, idle, &retained);
+            }
+            if inner.overlay_blocks.use_lod {
+                for lod in wire_lod::block_lods(&inner.gpu_overlay_block_wires) {
+                    shed |= lod.shed(now, idle, &retained);
+                }
             }
         }
         if shed {

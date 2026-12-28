@@ -1328,8 +1328,7 @@ impl Primitive {
                 base_lod_choice(inner, owner).0
             };
             let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
-            let lod_mark = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_mark;
+            let lod_mark = inner.choose_block_lod(lod_step, lod_now) ^ base_mark;
             inner.block_lod.set_base_chosen(base_chosen);
             let lod_wires = || match &base_wires {
                 Some((_, base)) => Some(Arc::clone(base)),
@@ -2645,6 +2644,8 @@ retained_contributors={}",
                     let own = &base.overlay[own_start..];
                     let source = base.window_source.filter(|_| analytical).map(|id| (vp.instance_id, id));
                     inner.overlay_blocks.begin(source, &mut pipeline.previous_overlay);
+                    inner.overlay_blocks.use_lod =
+                        source.is_some() && vp.content_viewport && base.hidden.is_some();
                     inner.upload_overlay_wires(device, queue, own, &draw_depths, analytical);
                     inner.upload_overlay_text(device, queue, &base.overlay_text, own, &draw_depths);
                     // The parts another view of this frame (or an earlier one)
@@ -2755,8 +2756,7 @@ retained_contributors={}",
             // Blocks uploaded again this frame have no level yet: the frame
             // is drawn as chosen now, and so is its signature.
             let (base_mark, base_chosen) = base_lod_choice(inner, arena_owner);
-            let lod_mark_after = inner.block_lod.choose(&inner.gpu_block_wires, lod_step, lod_now)
-                ^ base_mark;
+            let lod_mark_after = inner.choose_block_lod(lod_step, lod_now) ^ base_mark;
             inner.block_lod.set_base_chosen(base_chosen);
             if lod_mark_after != lod_mark {
                 inner.render_sig = base_sig ^ lod_mark_after;

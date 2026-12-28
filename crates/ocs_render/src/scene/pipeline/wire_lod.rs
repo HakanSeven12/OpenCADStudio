@@ -685,6 +685,8 @@ pub struct BlockLodChoice {
     /// The batch list `arenas` was gathered from: held weakly, so that its
     /// address is not given to another list while it is compared.
     source: Weak<Vec<super::wire_gpu::BlockWireGpu>>,
+    /// The window can change independently of the shared base.
+    overlay_id: u64,
     pub(crate) chosen: Vec<(u64, Arc<BlockLevel>)>,
     /// The base arena levels drawn in the slot's last frame, by id.
     base_chosen: Vec<u64>,
@@ -708,13 +710,17 @@ impl BlockLodChoice {
     pub(crate) fn choose(
         &mut self,
         blocks: &Arc<Vec<super::wire_gpu::BlockWireGpu>>,
+        window: Option<(u64, &[super::wire_gpu::BlockWireGpu])>,
         desired: Option<i32>,
         now: Now,
     ) -> u64 {
-        if !std::ptr::eq(self.source.as_ptr(), Arc::as_ptr(blocks)) {
+        let (overlay_id, overlay) = window.unwrap_or((0, &[]));
+        if self.overlay_id != overlay_id || !std::ptr::eq(self.source.as_ptr(), Arc::as_ptr(blocks))
+        {
+            self.overlay_id = overlay_id;
             self.source = Arc::downgrade(blocks);
             self.arenas.clear();
-            for batch in blocks.iter() {
+            for batch in blocks.iter().chain(overlay) {
                 if let Some(lod) = &batch.arena.lod {
                     if self.arenas.last().is_none_or(|(id, _)| *id != lod.id) {
                         self.arenas.push((lod.id, Arc::downgrade(lod)));

@@ -44,26 +44,31 @@ pub fn resolve_image_file(raw: &str, base_dir: Option<&Path>) -> Option<String> 
 /// computer and `/home/me/Work` on another. A folder above the drawing that
 /// the stored path also names is taken for the same folder, the nearest one
 /// first; last comes the drawing's own folder with the subfolder the file was
-/// in. Empty for a relative path.
+/// in. For a relative path only that last one: a drawing recovered from a copy
+/// elsewhere still names the way from there.
 pub fn moved_with_drawing(raw: &str, base_dir: &Path) -> Vec<std::path::PathBuf> {
     let unified = raw.trim().replace('\\', "/");
     let drive = unified.as_bytes().get(1) == Some(&b':');
-    if !drive && !unified.starts_with('/') {
-        return Vec::new();
-    }
     let parts: Vec<&str> = unified
         .split('/')
         .skip(usize::from(drive))
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
-    if parts.len() < 2 || parts.contains(&"..") {
-        return Vec::new();
-    }
     let below = |folder: &Path, tail: &[&str]| {
         let mut path = folder.to_path_buf();
         path.extend(tail);
         path
     };
+    let full = drive || unified.starts_with('/');
+    if !full || parts.contains(&"..") {
+        return match parts[..] {
+            [.., folder, name] if folder != ".." && name != ".." => vec![below(base_dir, &[folder, name])],
+            _ => Vec::new(),
+        };
+    }
+    if parts.len() < 2 {
+        return Vec::new();
+    }
     let folders = &parts[..parts.len() - 1];
     let mut out = Vec::new();
     for folder in base_dir.ancestors() {
@@ -170,7 +175,10 @@ mod tests {
         assert_eq!(find(r"Q:\Work\SITE\photos\roof.jpg"), Some(roof));
         assert_eq!(find("/no/such/Site/dwg/Maps/map.png"), Some(map.clone()));
         // The drawing's folder got another name.
-        assert_eq!(find(r"Q:\Work\Old name\Maps\map.png"), Some(map));
+        assert_eq!(find(r"Q:\Work\Old name\Maps\map.png"), Some(map.clone()));
+        // Saved from a recovery copy that lay in a folder of its own.
+        assert_eq!(find("../../app/autosave/Maps/map.png"), Some(map.clone()));
+        assert_eq!(find("Site/dwg/Maps/map.png"), Some(map));
         // Nothing in common: not found, and not guessed from the name alone.
         assert_eq!(find(r"Q:\Work\Elsewhere\far.png"), None);
         assert_eq!(find(r"..\Q\Site\photos\roof.jpg"), None);

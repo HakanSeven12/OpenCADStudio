@@ -430,3 +430,19 @@ fn a_zoom_leaves_a_reference_without_walks_alone() {
     assert!(scene.caches.overlay_cache.borrow().is_empty());
     assert!(scene.tessellation.walks_ahead.borrow().is_empty());
 }
+
+/// The strokes object snaps find in an annotative hatch are its pattern at the
+/// displayed scale, so a scale change has to reach them, and only while there
+/// are strokes.
+#[test]
+fn an_annotative_hatch_follows_the_scale_while_snaps_reach_its_strokes() {
+    let mut scene = Scene::new();
+    let document = &mut scene.session.document;
+    let one = crate::scene::annotative::ensure_scale_object(document, &document::objects::Scale::new("1:1", 1.0, 1.0));
+    let hatch = document.add_entity(EntityType::Hatch(Box::new(document::entities::Hatch::new()))).unwrap();
+    assert!(crate::scene::annotative::create_annotation_context(document, hatch, one));
+    let follows = |scene: &Scene| scene.rebuild_dependency_index().annotation_wires.renders().any(|handle| handle == hatch);
+    assert!(!follows(&scene));
+    scene.display_settings.display_options.hatch_osnap = true;
+    assert!(follows(&scene));
+}

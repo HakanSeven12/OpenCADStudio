@@ -3,7 +3,7 @@ summary: Sets the running object snap modes, one bit for each mode.
 type: Integer (bit-coded)
 saved: Program settings
 default: 63 (Endpoint, Midpoint, Center, Node, Quadrant and Intersection)
-related: OSNAP, APERTURE, OSNAPZ, ORTHOMODE
+related: OSNAP, APERTURE, OSNAPZ, OSOPTIONS, ORTHOMODE
 ---
 
 ## Values

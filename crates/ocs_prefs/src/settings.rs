@@ -730,8 +730,9 @@ pub struct UserSettings {
     /// OSNAPZ 2: the same, but only while the view looks straight down on
     /// the current UCS; a tilted view keeps the snapped object's Z.
     pub osnap_z_in_plan: bool,
-    /// HATCHOSNAP: allow object snaps to strokes inside a hatch pattern.
-    pub hatch_osnap: bool,
+    /// OSOPTIONS, a sum of bits: 1 keeps object snaps off the strokes of
+    /// hatch patterns. 2 and 4 are kept only.
+    pub os_options: i16,
     /// PROJMODE: the plane TRIM and EXTEND work in (0 and 1 the current
     /// UCS, 2 the view).
     pub proj_mode: i16,
@@ -1241,7 +1242,7 @@ impl Default for UserSettings {
             selection_cycling_mode: None,
             osnap_z: false,
             osnap_z_in_plan: false,
-            hatch_osnap: false,
+            os_options: 3,
             proj_mode: 1,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: None,

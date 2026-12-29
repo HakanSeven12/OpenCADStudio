@@ -17491,7 +17491,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 }
                 _ => false,
             };
-        let hatch = matches!(entity, EntityType::Hatch(_));
+        // A hatch has wires only while object snaps reach its strokes.
+        let hatch = matches!(entity, EntityType::Hatch(_)) && !self.display_settings.display_options.hatch_osnap;
         let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
             || matches!(entity, EntityType::Insert(insert)
                 if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));

@@ -236,7 +236,7 @@ impl OpenCADStudio {
                                         | "DYNDIGRIP"
                                         | "DYNDIVIS"
                                         | "LINETYPE3DPLINE"
-                                        | "HATCHOSNAP"
+                                        | "OSOPTIONS"
                                         | "SELECTIONMODES"
                                         | "LWDEFAULT"
                                         | "REBUILD2DCV"

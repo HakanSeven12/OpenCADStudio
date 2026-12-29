@@ -294,3 +294,4 @@
 - `VPSCALE` can be undone, scales the viewport you are in, and names a scale only when the viewport is exactly at it. A scale picked in the status bar can be undone too (#6240).
 - `PLANESURF` makes its surfaces of the objects you select. After Enter it asked for the objects again, without end (#6232).
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).
+- `OSOPTIONS` 2 lets object snaps find the strokes of **hatch patterns**: their ends, midpoints, crossings and nearest points. With 3, the default, they are left out as before. *([@emrahoksak](https://github.com/emrahoksak))*

@@ -46,7 +46,7 @@ impl OpenCADStudio {
             ))),
             "SAVETIME" => Some(Number(self.prefs.savetime_min.into())),
             "OSNAPZ" => Some(Number(self.osnapz().into())),
-            "HATCHOSNAP" => flag(self.prefs.hatch_osnap),
+            "OSOPTIONS" => Some(Number(self.prefs.os_options.into())),
             "GEOMARKERVISIBILITY" => flag(crate::scene::scene_markers::shows_geographic_marker(
                 &self.tabs[i].scene.session.document,
             )),

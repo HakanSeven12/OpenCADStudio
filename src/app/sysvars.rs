@@ -50,8 +50,8 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_linetype_3d_pline,
     },
     AppVar {
-        names: &["HATCHOSNAP"],
-        run: setvar_hatch_osnap,
+        names: &["OSOPTIONS"],
+        run: setvar_osoptions,
     },
     AppVar {
         names: &["LWDEFAULT"],
@@ -533,20 +533,22 @@ fn setvar_linetype_3d_pline(
     Ok((format!("LINETYPE3DPLINE = {mode}"), true))
 }
 
-/// HATCHOSNAP controls snapping to hatch pattern strokes in every drawing.
-fn setvar_hatch_osnap(
+/// OSOPTIONS. Bit 1 decides whether object snaps reach the strokes of hatch
+/// patterns, in every drawing.
+fn setvar_osoptions(
     app: &mut OpenCADStudio,
     _i: usize,
     _name: &String,
     value: &Option<String>,
 ) -> Outcome {
-    let current = app.prefs.hatch_osnap;
+    let current = app.prefs.os_options;
     let Some(value) = value else {
-        return Ok((format!("HATCHOSNAP = {}", u8::from(current)), false));
+        return Ok((format!("OSOPTIONS = {current}"), false));
     };
-    let on = parse_bool(value).ok_or_else(|| "SETVAR: HATCHOSNAP requires 0 or 1.".to_owned())?;
-    if current != on {
-        app.prefs.hatch_osnap = on;
+    let mode = value.trim().parse::<i16>().ok().filter(|v| (0..=7).contains(v))
+        .ok_or_else(|| "SETVAR: OSOPTIONS requires an integer between 0 and 7.".to_owned())?;
+    app.prefs.os_options = mode;
+    if (current ^ mode) & 1 != 0 {
         app.sync_display_options();
         app.snapper.clear_tracking();
         app.snapper.end_cycle();
@@ -555,7 +557,7 @@ fn setvar_hatch_osnap(
             tab.scene.bump_geometry();
         }
     }
-    Ok((format!("HATCHOSNAP = {}", u8::from(on)), true))
+    Ok((format!("OSOPTIONS = {mode}"), true))
 }
 
 /// The widths a lineweight can have, in hundredths of a millimetre.

@@ -56,3 +56,17 @@ fn a_height_under_the_cursor_counts_only_in_a_tilted_view() {
         }
     }
 }
+
+/// OSOPTIONS 2 reaches the strokes of hatch patterns in every open drawing, 3
+/// leaves them out, and any other bits are kept.
+#[test]
+fn osoptions_decides_whether_snaps_reach_hatch_patterns() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    for (value, reached) in [("2", true), ("3", false), ("4", true), ("7", false), ("8", false)] {
+        let _ = app.run_command_line(&format!("OSOPTIONS {value}"));
+        assert_eq!(app.tabs[i].scene.display_settings.display_options.hatch_osnap, reached, "{value}");
+    }
+    assert_eq!(app.prefs.os_options, 7, "8 is refused");
+}

@@ -1,6 +1,7 @@
 //! Lengthen from a line end's grip menu starts at zero: the menu was opened
 //! with the cursor a few pixels off the grip, and that offset must not
-//! become the first lengthen (#337).
+//! become the first lengthen (#337). The tangent at a spline's end follows
+//! the cursor from the same menu (discussion 6222).
 
 use crate::app::{Message, OpenCADStudio};
 use crate::entities::traits::Grippable;
@@ -51,4 +52,48 @@ fn lengthen_from_the_grip_menu_measures_from_the_grip_not_the_cursor() {
         (app.tabs[i].last_cursor_world - end.world).length() < 1e-9,
         "the value starts from the grip itself"
     );
+}
+
+/// The first and the last fit point of an open spline turn their tangent with
+/// the cursor; one click sets it, and one undo takes it back.
+#[test]
+fn a_splines_end_tangents_follow_the_cursor_from_the_grip_menu() {
+    let points = [(0.0, 0.0), (5.0, 5.0), (10.0, 0.0)].map(|(x, y)| Vector3::new(x, y, 0.0));
+    for (id, at, start, end) in [
+        (0, (-5.0, 0.0), Vector3::new(-1.0, 0.0, 0.0), Vector3::ZERO),
+        (2, (10.0, 6.0), Vector3::ZERO, Vector3::new(0.0, 1.0, 0.0)),
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let spline = document::entities::Spline { degree: 3, fit_points: points.to_vec(), ..Default::default() };
+        assert_eq!(spline.grip_menu(1).len(), 1, "a point between has no tangent");
+        let mut closed = spline.clone();
+        closed.flags.closed = true;
+        assert_eq!(closed.grip_menu(id).len(), 1);
+        let handle = app.tabs[i].scene.add_entity(EntityType::Spline(Box::new(spline.clone())));
+        let _ = app.run_command_line("ZOOM W -20,-20 20,20");
+        app.tabs[i].scene.session.selection_set.selected.insert(handle);
+        app.refresh_selected_grips();
+        let items = spline.grip_menu(id);
+        let index = items.iter().position(|item| item.action == GripMenuAction::TangentDirection).expect("Tangent Direction");
+        app.grip_edit.grip_popup =
+            Some(crate::app::GripPopup { handle, grip_id: id, anchor: iced::Point::ORIGIN, items, selected: index, pinned: true });
+        let _ = app.update(Message::Grip(GripMsg::MenuPick(index)));
+        assert!(app.tabs[i].active_grip.is_some());
+        crate::app::hatch_tab_tests::click(&mut app, at.0, at.1);
+        assert!(app.tabs[i].active_grip.is_none(), "one click sets it");
+        let now = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(handle) {
+            Some(EntityType::Spline(s)) => (s.begin_tangent, s.end_tangent, s.fit_points.clone()),
+            other => panic!("{other:?}"),
+        };
+        let near = |a: Vector3, b: Vector3| (a.x - b.x).abs() + (a.y - b.y).abs() + (a.z - b.z).abs() < 1e-2;
+        let (s, e, fit) = now(&app);
+        assert!(near(s, start) && near(e, end), "{s:?} {e:?}");
+        assert_eq!(fit, points);
+        let _ = app.run_command_line("U");
+        assert_eq!(now(&app).0, Vector3::ZERO);
+        assert_eq!(now(&app).1, Vector3::ZERO);
+    }
 }

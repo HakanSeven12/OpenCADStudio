@@ -128,7 +128,7 @@ fn two_squares() -> (OpenCADStudio, Vec<document::Handle>) {
     (app, squares.to_vec())
 }
 
-fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
+pub(in crate::app) fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
     let i = app.active_tab;
     let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
     let at = app.tabs[i]

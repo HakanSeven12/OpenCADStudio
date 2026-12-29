@@ -606,8 +606,19 @@ impl OpenCADStudio {
             }
             return Task::none();
         }
-        // The pattern's origin follows the cursor to the next click.
-        if matches!(item.action, GripMenuAction::OriginPoint) {
+        // The pattern's origin, or the tangent at the end of a spline,
+        // follows the cursor to the next click.
+        let followed = match (item.action, self.tabs[i].scene.session.document.get_entity(popup.handle)) {
+            (GripMenuAction::OriginPoint, _) => {
+                Some((crate::entities::hatch::ORIGIN_GRIP, "Specify new hatch origin point:"))
+            }
+            (GripMenuAction::TangentDirection, Some(document::EntityType::Spline(spline))) => {
+                crate::entities::spline::tangent_grip(spline, popup.grip_id)
+                    .map(|grip| (grip, "Specify tangent direction:"))
+            }
+            _ => None,
+        };
+        if let Some((grip_id, prompt)) = followed {
             if let Some(world) = self.tabs[i]
                 .selected_grip_handles
                 .iter()
@@ -615,14 +626,9 @@ impl OpenCADStudio {
                 .find(|(owner, g)| **owner == popup.handle && g.id == popup.grip_id)
                 .map(|(_, g)| g.world)
             {
-                self.tabs[i].active_grip = Some(GripEdit::single(
-                    popup.handle,
-                    crate::entities::hatch::ORIGIN_GRIP,
-                    false,
-                    world,
-                ));
-                self.command_line
-                    .push_info("Specify new hatch origin point:");
+                self.tabs[i].active_grip =
+                    Some(GripEdit::single(popup.handle, grip_id, false, world));
+                self.command_line.push_info(prompt);
                 self.sync_dyn_fields();
             }
             return Task::none();

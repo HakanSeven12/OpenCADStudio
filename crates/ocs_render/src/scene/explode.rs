@@ -2271,9 +2271,9 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         annotative_picture_scale(dim, doc),
     ) {
         // Apply the text colour / lineweight (DIMCLRT) onto the entity.
-        let tc = dim_common(&base.common, met.dimclrt, -2);
+        let mut tc = dim_common(&base.common, met.dimclrt, -2);
         tent.common_mut().color = tc.color;
-        tent.common_mut().color_name = tc.color_name;
+        tent.common_mut().color_name = tc.color_name.take();
         tent.common_mut().color_book_handle = tc.color_book_handle;
         tent.common_mut().line_weight = tc.line_weight;
         // The live-render text entity carries the dimension's dictionary;

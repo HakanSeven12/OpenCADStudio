@@ -1896,6 +1896,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONMODES",
         "VPCONTROL",
         "OSNAPZ",
+        "HATCHOSNAP",
         "GEOMARKERVISIBILITY",
         "PROJMODE",
         "DYNDIGRIP",

@@ -50,6 +50,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_linetype_3d_pline,
     },
     AppVar {
+        names: &["HATCHOSNAP"],
+        run: setvar_hatch_osnap,
+    },
+    AppVar {
         names: &["LWDEFAULT"],
         run: setvar_lwdefault,
     },
@@ -527,6 +531,31 @@ fn setvar_linetype_3d_pline(
     };
     app.set_linetype_3d_pline(mode);
     Ok((format!("LINETYPE3DPLINE = {mode}"), true))
+}
+
+/// HATCHOSNAP controls snapping to hatch pattern strokes in every drawing.
+fn setvar_hatch_osnap(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let current = app.prefs.hatch_osnap;
+    let Some(value) = value else {
+        return Ok((format!("HATCHOSNAP = {}", u8::from(current)), false));
+    };
+    let on = parse_bool(value).ok_or_else(|| "SETVAR: HATCHOSNAP requires 0 or 1.".to_owned())?;
+    if current != on {
+        app.prefs.hatch_osnap = on;
+        app.sync_display_options();
+        app.snapper.clear_tracking();
+        app.snapper.end_cycle();
+        for tab in &mut app.tabs {
+            tab.snap_result = None;
+            tab.scene.bump_geometry();
+        }
+    }
+    Ok((format!("HATCHOSNAP = {}", u8::from(on)), true))
 }
 
 /// The widths a lineweight can have, in hundredths of a millimetre.

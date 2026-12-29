@@ -3407,6 +3407,7 @@ pub struct DisplayOptions {
     pub xref: i32,
     pub refedit: i32,
     pub field_display: bool,
+    pub hatch_osnap: bool,
     /// OLEHIDE: which OLE objects the views leave out (see
     /// `ole2frame::hidden`).
     pub ole_hide: i16,
@@ -3426,7 +3427,7 @@ pub struct DisplayOptions {
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: 0, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, hatch_osnap: false, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: 0, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
     }
 }
 

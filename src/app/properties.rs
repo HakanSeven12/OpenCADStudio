@@ -8128,20 +8128,31 @@ pub(crate) fn property_layer_names_ordered<'a>(
     doc: &document::Document,
     order: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
-    let mut rest: Vec<String> = doc
-        .layers
-        .iter()
-        .map(|l| l.name.clone())
-        .filter(|name| !name.starts_with('*'))
-        .collect();
+    // On a drawing with many xrefs, looking up each manager row by
+    // scanning the remaining names made every layout switch quadratic.
+    // Use the live table so renamed or newly hidden layers cannot linger.
+    let mut rest = std::collections::HashMap::with_capacity(doc.layers.len());
+    for layer in doc.layers.iter().filter(|l| !l.name.starts_with('*')) {
+        *rest.entry(layer.name.as_str()).or_insert(0usize) += 1;
+    }
     let mut out = Vec::with_capacity(rest.len());
     for name in order {
-        if let Some(pos) = rest.iter().position(|n| n == name) {
-            out.push(rest.swap_remove(pos));
+        if let Some(left) = rest.get_mut(name) {
+            if *left > 0 {
+                out.push(name.to_owned());
+                *left -= 1;
+            }
         }
     }
-    rest.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
-    out.extend(rest);
+    let mut tail: Vec<_> = rest
+        .into_iter()
+        .filter(|(_, count)| *count != 0)
+        .map(|(name, count)| (name.to_lowercase(), name, count))
+        .collect();
+    tail.sort_unstable();
+    for (_, name, count) in tail {
+        out.extend((0..count).map(|_| name.to_owned()));
+    }
     out
 }
 
@@ -8233,6 +8244,19 @@ mod layer_order_tests {
             doc.layers.add(document::tables::Layer::new(*name)).unwrap();
         }
         doc
+    }
+
+    #[test]
+    fn stale_and_repeated_manager_rows_do_not_change_the_layer_list() {
+        let doc = doc_with(&["Road|Z", "Road|a", "Walls", "*SYSTEM"]);
+        let names = property_layer_names_ordered(
+            &doc,
+            ["gone", "walls", "Road|Z", "Road|Z", "*SYSTEM", "Walls"],
+        );
+        assert_eq!(&names[..2], ["Road|Z", "Walls"]);
+        let mut expected = property_layer_names_ordered(&doc, []);
+        expected.retain(|name| name != "Road|Z" && name != "Walls");
+        assert_eq!(&names[2..], expected);
     }
 
     #[test]

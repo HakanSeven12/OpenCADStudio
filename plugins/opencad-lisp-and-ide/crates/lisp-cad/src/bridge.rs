@@ -279,6 +279,11 @@ pub trait CadBridge: Send + Sync {
         Err("blocks cannot be made in this host".into())
     }
 
+    /// Explode a block reference (`INSERT`) into newly created entities in the same space.
+    fn explode_insert(&mut self, _handle: u64) -> Result<Vec<u64>, String> {
+        Err("exploding block references is not available in this host".into())
+    }
+
     fn block_delete(&mut self, _name: &str) -> Result<(), String> {
         Err("blocks cannot be deleted in this host".into())
     }

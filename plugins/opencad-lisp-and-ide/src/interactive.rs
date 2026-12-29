@@ -487,6 +487,9 @@ pub struct InteractiveCoordinator {
     pub gr_track_cursor: AtomicBool,
     /// The worker's last answer was a cursor move, which the host awaits no step for.
     answered_move: AtomicBool,
+    /// Temporary block names created only in `doc_snapshot` during unhosted cursor moves
+    /// in this interactive session (cleared automatically when the session ends).
+    snapshot_only_blocks: Mutex<std::collections::HashSet<String>>,
     /// How long one host event waits for the worker to reach its next input prompt (ms).
     step_timeout_ms: std::sync::atomic::AtomicU64,
 }
@@ -533,12 +536,69 @@ impl InteractiveCoordinator {
             gr_frame: AtomicU64::new(0),
             gr_track_cursor: AtomicBool::new(false),
             answered_move: AtomicBool::new(false),
+            snapshot_only_blocks: Mutex::new(std::collections::HashSet::new()),
             step_timeout_ms: std::sync::atomic::AtomicU64::new(DEFAULT_STEP_TIMEOUT_MS),
         }
     }
 
     pub fn set_step_timeout(&self, d: Duration) {
         self.step_timeout_ms.store(d.as_millis() as u64, Ordering::SeqCst);
+    }
+
+    pub fn is_answered_move(&self) -> bool {
+        self.answered_move.load(Ordering::SeqCst)
+    }
+
+    pub fn is_snapshot_only_block(&self, name: &str) -> bool {
+        self.snapshot_only_blocks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(&name.to_ascii_uppercase())
+    }
+
+    pub fn mark_snapshot_only_block(&self, name: &str) {
+        self.snapshot_only_blocks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(name.to_ascii_uppercase());
+    }
+
+    pub fn take_snapshot_only_block(&self, name: &str) -> bool {
+        self.snapshot_only_blocks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&name.to_ascii_uppercase())
+    }
+
+    fn is_snapshot_only_insert(&self, ent: &EntityType) -> bool {
+        matches!(ent, EntityType::Insert(ins) if self.is_snapshot_only_block(&ins.block_name))
+    }
+
+    /// Drain pending entities that can be committed to the host. Inserts of
+    /// snapshot-only temporary blocks are never sent to the host: they are kept
+    /// alive for preview while the session continues (`drop_snapshot_only == false`)
+    /// and discarded when the session ends (`drop_snapshot_only == true`).
+    fn drain_committable_entities(&self, drop_snapshot_only: bool) -> Vec<EntityType> {
+        let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
+        let mut keep = Vec::new();
+        let mut commit = Vec::new();
+        for ent in std::mem::take(&mut *entities) {
+            if self.is_snapshot_only_insert(&ent) {
+                if !drop_snapshot_only {
+                    keep.push(ent);
+                }
+            } else {
+                commit.push(ent);
+            }
+        }
+        *entities = keep;
+        if let Ok(mut idx) = self.pending_index.lock() {
+            idx.clear();
+            for (i, e) in entities.iter().enumerate() {
+                idx.insert(e.common().handle, i);
+            }
+        }
+        commit
     }
 
     pub fn push_gr_vector(&self, wire: PreviewWire) {
@@ -1042,40 +1102,10 @@ impl InteractiveCoordinator {
 
         match res {
             Ok(WorkerInteractiveState::WaitingForInput) => {
-                // Keep pending preview entities alive across `grread` keyboard options
-                // (e.g. +/-/O/R/M) so `gr_entity_wires` continues rendering them, and
-                // never commit inserts of snapshot-only temporary blocks mid-command.
-                let in_gr_read = self
-                    .mode
-                    .lock()
-                    .ok()
-                    .is_some_and(|m| *m == InteractionMode::GrRead);
-                if in_gr_read {
-                    dbg_trace("wait_for_step: keeping pending entities during GrRead");
-                    return CommandStep::NeedPoint;
-                }
-                let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
-                let mut keep = Vec::new();
-                let mut commit = Vec::new();
-                for ent in std::mem::take(&mut *entities) {
-                    let is_temp_insert = matches!(
-                        &ent,
-                        EntityType::Insert(ins)
-                            if crate::rust_lisp::block_objects::is_snapshot_only(&ins.block_name)
-                    );
-                    if is_temp_insert {
-                        keep.push(ent);
-                    } else {
-                        commit.push(ent);
-                    }
-                }
-                *entities = keep;
-                if let Ok(mut idx) = self.pending_index.lock() {
-                    idx.clear();
-                    for (i, e) in entities.iter().enumerate() {
-                        idx.insert(e.common().handle, i);
-                    }
-                }
+                // Hold back only inserts of snapshot-only temporary blocks so live
+                // previews stay visible across `grread` options and sub-prompts while
+                // real entities still commit on each wait.
+                let mut commit = self.drain_committable_entities(false);
                 if commit.len() > 1 {
                     dbg_trace(&format!("wait_for_step: returning CommitMany({})", commit.len()));
                     CommandStep::CommitMany(commit)
@@ -1100,8 +1130,7 @@ impl InteractiveCoordinator {
                 if self.get_error().is_some() {
                     return CommandStep::Cancel;
                 }
-                let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
-                let list = std::mem::take(&mut *entities);
+                let list = self.drain_committable_entities(true);
                 if list.len() > 1 {
                     CommandStep::CommitManyAndEnd(list)
                 } else if let Some(first) = list.into_iter().next() {
@@ -1118,8 +1147,7 @@ impl InteractiveCoordinator {
         if self.get_error().is_some() {
             return CommandStep::Cancel;
         }
-        let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
-        let list = std::mem::take(&mut *entities);
+        let list = self.drain_committable_entities(true);
         if list.len() > 1 {
             dbg_trace(&format!("wait_for_step: returning CommitManyAndEnd({})", list.len()));
             CommandStep::CommitManyAndEnd(list)
@@ -2589,5 +2617,81 @@ mod tests {
         let (k1, k2) = handle.join().unwrap();
         assert!(matches!(k1, Some(lisp_cad::GrReadEvent::Key(77))));
         assert!(matches!(k2, Some(lisp_cad::GrReadEvent::Key(43))));
+    }
+
+    #[test]
+    fn snapshot_only_block_not_deleted_does_not_leak_or_commit_and_grread_commits_real_entities() {
+        use ocs_plugin_api::host::codec::entities::{Insert, Line};
+        use ocs_plugin_api::host::codec::types::Vector3;
+
+        // Session 1: creates a snapshot-only temporary block "$TMP_LEAK", places both a real
+        // LINE and an INSERT of "$TMP_LEAK" during grread, and exits WITHOUT deleting the block.
+        let (bridge1, _cmd1) = LispInteractiveBridge::new(
+            String::new(),
+            InteractionMode::GrRead,
+            100,
+            None,
+        );
+        let worker1 = Arc::clone(&bridge1);
+        let h1 = std::thread::spawn(move || {
+            let _ = worker1.gr_read(true);
+            worker1.coordinator.mark_snapshot_only_block("$TMP_LEAK");
+            worker1.add_pending_entity(EntityType::Insert(Box::new(Insert::new(
+                "$TMP_LEAK",
+                Vector3::new(0.0, 0.0, 0.0),
+            ))));
+            worker1.add_pending_entity(EntityType::Line(Line::from_coords(
+                0.0, 0.0, 0.0, 5.0, 0.0, 0.0,
+            )));
+            let _ = worker1.gr_read(true);
+            // Ends without calling vla-Delete on "$TMP_LEAK" or removing its pending insert.
+            worker1.finish();
+        });
+
+        assert!(matches!(bridge1.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        // On the next wait in grread, the real LINE must commit right away while the
+        // snapshot-only INSERT stays held back for preview.
+        match bridge1.coordinator.handle_text_input("A") {
+            CommandStep::Commit(EntityType::Line(_)) => {}
+            other => panic!("expected real LINE to commit on grread wait, got {other:?}"),
+        }
+        // When the routine finishes without deleting "$TMP_LEAK", its held-back insert must
+        // be dropped (never sent to the host).
+        match bridge1.coordinator.handle_text_input("B") {
+            CommandStep::Done => {}
+            other => panic!("expected Done without committing snapshot-only insert, got {other:?}"),
+        }
+        h1.join().unwrap();
+
+        // Session 2: a later routine using the same block name "$TMP_LEAK" as a real block
+        // must NOT inherit the old session's snapshot-only state.
+        let (bridge2, _cmd2) = LispInteractiveBridge::new(
+            String::new(),
+            InteractionMode::GrRead,
+            200,
+            None,
+        );
+        assert!(
+            !bridge2.coordinator.is_snapshot_only_block("$TMP_LEAK"),
+            "snapshot-only block name leaked into a new interactive session"
+        );
+        let worker2 = Arc::clone(&bridge2);
+        let h2 = std::thread::spawn(move || {
+            let _ = worker2.gr_read(true);
+            worker2.add_pending_entity(EntityType::Insert(Box::new(Insert::new(
+                "$TMP_LEAK",
+                Vector3::new(1.0, 2.0, 0.0),
+            ))));
+            worker2.finish();
+        });
+
+        assert!(matches!(bridge2.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        match bridge2.coordinator.handle_text_input("X") {
+            CommandStep::CommitAndEnd(EntityType::Insert(ins)) => {
+                assert_eq!(ins.block_name, "$TMP_LEAK");
+            }
+            other => panic!("expected real block insert to commit in session 2, got {other:?}"),
+        }
+        h2.join().unwrap();
     }
 }

@@ -661,6 +661,12 @@ impl HostApi for DebugHost {
                 use ocs_plugin_api::host::codec::entities::{Block, BlockEnd};
                 use ocs_plugin_api::host::EntityType;
                 let doc = self.ensure_doc();
+                if name.trim().is_empty() {
+                    return Err("a block name cannot be empty".into());
+                }
+                if name.starts_with('*') {
+                    return Err("a block name cannot start with '*'".into());
+                }
                 if doc.block_records.get(&name).is_some() {
                     return Err(format!("block {name:?} already exists"));
                 }

@@ -10,6 +10,7 @@ ribbon: Home tab › Layers panel; View tab › Palettes panel
 
 ## Notes
 - The **Layers** button on the ribbon opens the palette or reveals it if collapsed. Click it again to close the palette. The command only opens it.
+- In Clean Screen, `LAYERS` shows the manager while the other panels stay hidden. If its separate window has collapsed to the title bar, `LAYERS` expands it and keeps auto-hide on.
 - The palette lists every layer with its name, status, on, freeze, lock, plot, color, linetype, lineweight, transparency and description. Click a cell to change that property.
 - Use **New** to add a layer, **Set Current** to make the selected layer current, and **Delete** to remove it. **Rename** changes a layer's name.
 - A click on a row selects it, and Ctrl or Shift adds more. **Ctrl+A** (**Cmd+A** on Mac) selects all layers that match the search and filter, including rows outside the visible area. In a text field the shortcut selects the text.

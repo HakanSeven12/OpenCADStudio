@@ -75,11 +75,14 @@ fn circle_waiting_for_radius() -> OpenCADStudio {
 #[test]
 fn d_at_a_circles_grip_asks_for_the_diameter() {
     use crate::command::DynRole;
-    let role = |app: &OpenCADStudio| app.tabs[app.active_tab].dyn_fields.first().map(|f| f.role);
+    let role = |app: &OpenCADStudio| {
+        let tab = &app.tabs[app.active_tab];
+        tab.dyn_fields.get(tab.dyn_active).map(|f| f.role)
+    };
     let mut app = circle_waiting_for_radius();
     app.prefs.dyn_input = true;
     app.sync_dyn_fields();
-    assert_eq!(role(&app), Some(DynRole::Radius));
+    assert_eq!(role(&app), Some(DynRole::LengthChange));
     type_line(&mut app, "d");
     assert_eq!(role(&app), Some(DynRole::Diameter));
     let i = app.active_tab;
@@ -103,17 +106,14 @@ fn d_at_a_circles_grip_asks_for_the_diameter() {
 }
 
 /// A circle's grip takes the change of its radius first, the radius after Tab;
-/// after D both are of the diameter, and the diameter is in focus.
+/// after D both are of the diameter, and the diameter is in focus. The mouse
+/// has not moved since the click.
 #[test]
 fn a_circles_grip_takes_the_change_or_the_size() {
     use crate::command::DynRole;
     let hot = || {
         let mut app = circle_waiting_for_radius();
         app.prefs.dyn_input = true;
-        let i = app.active_tab;
-        let handle = app.tabs[i].active_grip.as_ref().unwrap().handle;
-        let circle = app.tabs[i].scene.session.document.get_entity(handle).unwrap().clone();
-        app.grip_edit.grip_originals = vec![(handle, circle)];
         app.sync_dyn_fields();
         app
     };

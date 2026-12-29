@@ -6838,7 +6838,7 @@ impl Scene {
                     wires.push(stub);
                     continue;
                 }
-                let (edges, _) = set.geometry_edges();
+                let (edges, _) = set.outline_edges();
                 if edges.len() < 2 {
                     continue;
                 }
@@ -9268,7 +9268,7 @@ impl OutlineDetail {
         set: &crate::scene::model::mesh_model::MeshLodSet,
         step: Option<i32>,
     ) -> Arc<Vec<[f64; 3]>> {
-        let (edges, edges_low) = set.geometry_edges();
+        let (edges, edges_low) = set.outline_edges();
         let key = (edges.as_ptr() as usize, step);
         if let Some(found) = self.edges.get(&key) {
             return Arc::clone(found);
@@ -9310,7 +9310,7 @@ fn moved_edge_outline(
 ) -> Option<WireModel> {
     let source = set.instance_source.as_ref()?;
     let (delta, linear) = placement(set.instance_transform.as_ref()?)?;
-    if source.edge_verts.len() < 2 {
+    if set.outline_edges().0.len() < 2 {
         return None;
     }
     let prototype = prototypes

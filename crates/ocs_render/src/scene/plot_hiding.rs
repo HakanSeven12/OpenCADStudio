@@ -1249,7 +1249,7 @@ fn faces_of_mesh(set: &MeshLodSet, faces: &mut Vec<Face>) {
     });
     let smooth = mesh.normals.len() == mesh.verts.len();
     // Only a solid has edges of its own.
-    let loose = set.geometry_edges().0.len() < 2;
+    let loose = !set.has_edges();
     for face in mesh.indices.as_chunks::<3>().0 {
         let corners = face.map(vertex);
         let stray = match smooth {

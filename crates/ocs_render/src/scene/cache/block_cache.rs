@@ -827,12 +827,8 @@ impl BlockCache {
         polygon: &[[f64; 2]],
         translation: [f64; 3],
     ) -> u64 {
-        let mut shape = Vec::with_capacity(polygon.len() * 2);
-        for point in polygon {
-            shape.push(quantize_clip_coord(point[0] - translation[0]));
-            shape.push(quantize_clip_coord(point[1] - translation[1]));
-        }
-        self.source_id_of(source_id, shape)
+        let clip = crate::scene::pick::xclip::Clip::on_plan(polygon);
+        self.clipped_source_id(source_id, &clip, translation)
     }
 
     /// [`Self::clip_source_id`] for a boundary that may look any way.
@@ -842,15 +838,8 @@ impl BlockCache {
         clip: &crate::scene::pick::xclip::Clip,
         translation: [f64; 3],
     ) -> u64 {
-        let translation = glam::DVec3::from(translation);
-        match (clip.plan_outline(), clip.turn()) {
-            (Some(outline), _) => self.clip_source_id(source_id, outline, translation.to_array()),
-            (None, turn) => {
-                let from = clip.ring().iter().map(|at| *at - translation);
-                let shape = from.chain(turn.into_iter().flatten()).flat_map(|at| at.to_array());
-                self.source_id_of(source_id, shape.map(quantize_clip_coord).collect())
-            }
-        }
+        let shape = clip.shape_from(translation.into());
+        self.source_id_of(source_id, shape.into_iter().map(quantize_clip_coord).collect())
     }
 
     fn source_id_of(&self, source_id: u64, shape: Vec<i64>) -> u64 {
@@ -2066,8 +2055,7 @@ fn build_nested_ref(
         anno_scale,
         scale_policy,
     );
-    let clip = crate::scene::pick::xclip::insert_spatial_filter(doc, nested_ins)
-        .map(|filter| crate::scene::pick::xclip::Clip::of(filter, &xform));
+    let clip = crate::scene::pick::xclip::Clip::of_reference(doc, nested_ins, &xform);
     let plot_l0 = crate::scene::view::render::is_effective_layer_zero(&nested_ins.common.layer);
     let layer_rec = doc.layers.get(&nested_ins.common.layer);
     let plot_visible = layer_rec.map(|layer| layer.is_plottable).unwrap_or(true);
@@ -3087,10 +3075,9 @@ pub(in crate::scene) fn expand_insert_with_clip(
     // A cached prototype or an array must remain whole for the other
     // placements. Only the single-use root can clip during expansion.
     let mut grouped = clip
-        .and_then(|clip| clip.plan_outline())
-        .filter(|poly| {
+        .filter(|clip| {
             !cfg!(target_arch = "wasm32")
-                && poly.len() >= 3
+                && clip.is_area()
                 && is_xref
                 && defn.has_nested
                 && defn.subs.len() >= 8192
@@ -3098,7 +3085,7 @@ pub(in crate::scene) fn expand_insert_with_clip(
                 && offsets.len() == 1
                 && !crate::scene::Scene::low_memory_viewing()
         })
-        .map(|poly| (poly, ClipGroups::default()));
+        .map(|clip| (clip, ClipGroups::default()));
     expand_defn(
         defn,
         &xform,
@@ -3110,11 +3097,11 @@ pub(in crate::scene) fn expand_insert_with_clip(
         (0.0, 1.0),
         grouped.as_mut().map(|(_, groups)| groups),
     );
-    if let Some((polygon, groups)) = grouped {
+    if let Some((clip, groups)) = grouped {
         let extra = std::mem::take(&mut batches.extra_wires);
         let mut wires = batches.finalize(&name, selected, bg_color);
-        crate::scene::pick::xclip::clip_wires(&mut wires, polygon);
-        let clipped = groups.finish(&ins.block_name, polygon, extra);
+        clip.clip_wires(&mut wires);
+        let clipped = groups.finish(&ins.block_name, clip, extra);
         append_extra_wires(&mut wires, clipped, &name, selected);
         return Some(wires);
     }
@@ -4036,8 +4023,11 @@ struct ClipGroup<'a> {
 }
 
 impl ClipGroup<'_> {
-    fn clipped(self, root: &str, polygon: &[[f64; 2]]) -> std::vec::IntoIter<Box<[WireModel]>> {
-        use crate::scene::pick::xclip::clip_wires;
+    fn clipped(
+        self,
+        root: &str,
+        clip: &crate::scene::pick::xclip::Clip,
+    ) -> std::vec::IntoIter<Box<[WireModel]>> {
         let mut path = vec![root.to_owned(), self.name];
         let mut first = nested_wires(
             self.defn,
@@ -4058,7 +4048,7 @@ impl ClipGroup<'_> {
                 self.range.0,
             )
         });
-        clip_wires(&mut first, polygon);
+        clip.clip_wires(&mut first);
         // A retain can leave a mostly empty vector with the capacity of
         // the entire reference. Only hold the survivors until the merge.
         results.push(first.into_boxed_slice());
@@ -4067,7 +4057,7 @@ impl ClipGroup<'_> {
             let place = |&(translation, depth): &([f64; 3], f32)| {
                 let mut copy = Vec::new();
                 source.append(&mut copy, translation, depth);
-                clip_wires(&mut copy, polygon);
+                clip.clip_wires(&mut copy);
                 copy.into_boxed_slice()
             };
             // One symbol can account for most of a site's placements. Let
@@ -4089,14 +4079,18 @@ impl ClipGroup<'_> {
 }
 
 impl ClipGroups<'_> {
-    fn finish(self, root: &str, polygon: &[[f64; 2]], extra: Vec<WireModel>) -> Vec<WireModel> {
+    fn finish(
+        self,
+        root: &str,
+        clip: &crate::scene::pick::xclip::Clip,
+        extra: Vec<WireModel>,
+    ) -> Vec<WireModel> {
         use crate::par::prelude::*;
-        use crate::scene::pick::xclip::clip_wires;
         drop(self.keys);
         let mut groups: Vec<_> = self
             .groups
             .into_par_iter()
-            .map(|group| group.clipped(root, polygon))
+            .map(|group| group.clipped(root, clip))
             .collect();
         let mut out = Vec::new();
         let mut plain = extra.into_iter();
@@ -4104,7 +4098,7 @@ impl ClipGroups<'_> {
         for (position, group) in self.order {
             if position > at {
                 let mut run: Vec<_> = plain.by_ref().take(position - at).collect();
-                clip_wires(&mut run, polygon);
+                clip.clip_wires(&mut run);
                 out.extend(run);
                 at = position;
             }
@@ -4116,7 +4110,7 @@ impl ClipGroups<'_> {
             );
         }
         let mut tail: Vec<_> = plain.collect();
-        clip_wires(&mut tail, polygon);
+        clip.clip_wires(&mut tail);
         out.extend(tail);
         out
     }

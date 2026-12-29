@@ -598,6 +598,7 @@ async fn load_web_bytes(
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
     crate::entities::mtext::settle_linked_columns(&mut doc);
+    crate::entities::inverted_clip::mend_inverted_clips(&mut doc);
     take_back_civil_proxies(&mut doc);
     fix_current_style_names(&mut doc);
     crate::entities::field::local_header_dates(&mut doc);

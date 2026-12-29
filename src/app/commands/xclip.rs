@@ -1,7 +1,7 @@
 //! XCLIP's edits on block references, as one undo step.
 
 use super::*;
-use crate::modules::insert::xclip::XclipAction;
+use crate::modules::insert::xclip::{ClipPlane, XclipAction};
 use crate::scene::pick::xclip as clip;
 
 impl OpenCADStudio {
@@ -15,7 +15,8 @@ impl OpenCADStudio {
         insert: document::Handle,
         plane: crate::command::WorkingPlane,
     ) -> ([f64; 2], [f64; 2]) {
-        let document = &self.tabs[i].scene.session.document;
+        let scene = &self.tabs[i].scene;
+        let document = &scene.session.document;
         let Some(document::EntityType::Insert(ins)) = document.get_entity(insert) else {
             return ([0.0; 2], [0.0; 2]);
         };
@@ -26,7 +27,9 @@ impl OpenCADStudio {
         };
         let (mut lo, mut hi) = (glam::DVec2::MAX, glam::DVec2::MIN);
         for e in document.entities_in_block(&ins.block_name) {
-            let (a, b) = crate::scene::convert::tess::entity_bounds_in(document, e);
+            let (a, b) = scene
+                .block_solid_bounds(e.common().handle)
+                .unwrap_or_else(|| crate::scene::convert::tess::entity_bounds_in(document, e));
             for corner in 0..8 {
                 let [x, y, z] = [0, 1, 2].map(|axis| [a, b][corner >> axis & 1][axis]);
                 let at = place(x, y, z);
@@ -46,10 +49,7 @@ impl OpenCADStudio {
         inserts: Vec<document::Handle>,
         action: XclipAction,
     ) {
-        if let XclipAction::Depth { rejected: true, .. } = action {
-            self.command_line
-                .push_error(crate::modules::insert::xclip::DEPTH_REJECTED);
-        }
+        let mut rejected = matches!(action, XclipAction::Depth { rejected: true, .. });
         self.push_undo_snapshot(i, "XCLIP");
         let plane = match &action {
             XclipAction::New { plane, .. } => *plane,
@@ -75,7 +75,23 @@ impl OpenCADStudio {
                     clip::remove_insert_clip(doc, *insert);
                 }
                 XclipAction::Depth { front, back, .. } => {
-                    clip::set_insert_clip_depth(doc, *insert, *front, *back);
+                    let from_boundary = |plane: ClipPlane| match plane {
+                        ClipPlane::At(distance) => distance,
+                        ClipPlane::Through(at) => {
+                            clip::depth_at(doc, *insert, at).unwrap_or(at.z)
+                        }
+                    };
+                    let [front, back] =
+                        [front, back].map(|plane| plane.map(|plane| plane.map(from_boundary)));
+                    // A front plane behind the back one is not applied; the back
+                    // plane is cleared and the old front one kept.
+                    let behind = matches!(
+                        (front, back),
+                        (Some(Some(front)), Some(Some(back))) if front < back
+                    );
+                    rejected |= behind;
+                    let (front, back) = if behind { (None, Some(None)) } else { (front, back) };
+                    clip::set_insert_clip_depth(doc, *insert, front, back);
                 }
                 XclipAction::New { boundary, inverted, .. } => {
                     clip::set_insert_clip_on(doc, *insert, plane, boundary, *inverted, extents[n]);
@@ -110,6 +126,10 @@ impl OpenCADStudio {
         }
         for pl in polylines {
             scene.add_entity(pl);
+        }
+        if rejected {
+            self.command_line
+                .push_error(crate::modules::insert::xclip::DEPTH_REJECTED);
         }
         let changes: Vec<_> = inserts
             .iter()

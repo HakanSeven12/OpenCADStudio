@@ -15,7 +15,7 @@ related: CLIP, XATTACH, XREF, VPCLIP
 |---|---|
 | **New boundary** (`N`) | Draws a new clip boundary. |
 | **ON** / **OFF** | Turns an existing clip on or off without removing it. |
-| **Clipdepth** (`C`) | Sets front and back clipping planes. At `Specify front clip point or [Distance/Remove]:` and then the back prompt, pick a point (its height above the boundary is used), type **Distance** (`D`) to enter a distance from the boundary, or **Remove** (`R`) to clear that plane. |
+| **Clipdepth** (`C`) | Sets a front and a back clipping plane, parallel to the boundary. What lies in front of the first or behind the second is hidden. At `Specify front clip point or [Distance/Remove]:` and then the back prompt, pick a point the plane goes through, type **Distance** (`D`) to enter a distance from the boundary (negative behind it), or **Remove** (`R`) to clear that plane. |
 | **Delete** (`D`) | Removes the clip boundary. |
 | **generate Polyline** (`P`) | Draws a polyline along the existing clip boundary. |
 | **Rectangular** (`R`) | Boundary from two corners. |
@@ -26,6 +26,10 @@ related: CLIP, XATTACH, XREF, VPCLIP
 ## Notes
 - **ON**, **OFF**, **Clipdepth**, **Delete** and **generate Polyline** need a reference that already has a clip; otherwise you see `No clip boundary found.`
 - A front plane that lies behind the back plane is not applied.
+- Distances are measured from the work plane the boundary was drawn on, or from the polyline it was taken from.
+- Solids are clipped too, and stay open where they are cut.
+- A line that runs exactly along a rectangular boundary shows. Along a polygonal or an inverted one it is hidden.
+- An inverted clip hides only what is inside its boundary, also when the block gains objects farther out later.
 - A new boundary lies on the current work plane and cuts straight through it. To clip a block that stands upright, such as a facade, put the [`UCS`](UCS-Command) on it first.
 - The ribbon's **Clip** tool runs [`CLIP`](CLIP-Command), which hands a selected block reference to `XCLIP`.
 - [`XCLIPFRAME`](XCLIPFRAME-System-Variable) controls whether clip boundaries are shown.

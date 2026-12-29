@@ -202,6 +202,30 @@ impl SilhouetteSource {
         SilhouetteSource { sides, cones: cones_of(&triangles), triangles, precision: self.precision }
     }
 
+    /// What is left of this source where a cut takes parts of the mesh away: `sides` gives what
+    /// it leaves of a segment, and `faces` of a triangle, each corner with its normal.
+    pub fn cut(
+        &self,
+        sides: impl Fn([[f64; 3]; 2]) -> Vec<[[f64; 3]; 2]>,
+        faces: impl Fn([([f64; 3], [f64; 3]); 3]) -> Vec<[([f64; 3], [f64; 3]); 3]>,
+    ) -> SilhouetteSource {
+        let left = |side: &Side| {
+            let normals = side.normals;
+            sides(side.positions).into_iter().map(move |positions| Side { positions, normals })
+        };
+        let parts = |t: &Smooth| {
+            let parts = faces([0, 1, 2].map(|k| (t.positions[k], t.normals[k])));
+            parts.into_iter().map(|part| Smooth { positions: part.map(|c| c.0), normals: part.map(|c| c.1) })
+        };
+        let triangles: Vec<Smooth> = self.triangles.iter().flat_map(parts).collect();
+        SilhouetteSource {
+            sides: self.sides.iter().flat_map(left).collect(),
+            cones: cones_of(&triangles),
+            triangles,
+            precision: self.precision,
+        }
+    }
+
     /// The outline seen along `view`, as segment end pairs.
     pub fn outline(&self, view: [f64; 3]) -> Vec<[f64; 3]> {
         self.outline_pieces(view).into_iter().flat_map(|(ends, _)| ends).collect()

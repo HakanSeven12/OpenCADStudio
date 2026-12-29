@@ -190,10 +190,20 @@ pub enum HatchPattern {
         invert: bool,
         /// 0 = centred, 1 = shifted towards the upper-left light source.
         shift: f32,
-        /// The frame to shade in when the boundary is only the part of the
-        /// fill a viewport shows; `None` takes it from the boundary.
-        frame: Option<GradientBox>,
+        /// What to shade across when the boundary is only the part of the fill
+        /// that a viewport or a clipped block shows; `None` is the boundary.
+        frame: Option<GradientArea>,
     },
+}
+
+/// What a gradient is shaded across, whatever part of its fill shows.
+#[derive(Clone, Debug)]
+pub enum GradientArea {
+    /// The frame itself, where the boundary lies.
+    Frame(GradientBox),
+    /// The outline of the whole fill, from `world_origin` and with its heights, before
+    /// a clipped block cut it; non-finite points separate its paths.
+    Outline(Arc<Vec<[f64; 3]>>),
 }
 
 /// GPU-side separator between disconnected boundary sub-loops. A finite
@@ -541,12 +551,13 @@ impl HatchModel {
         angle_deg: f32,
         shift: f32,
     ) -> Option<ocs_geom::geom2d::GradientFrame> {
-        let boundary: Vec<[f64; 2]> = self
-            .drawn_outline()
-            .iter()
-            .filter(|point| point[0].is_finite() && point[1].is_finite())
-            .map(|point| [point[0] as f64, point[1] as f64])
-            .collect();
+        let boundary: Vec<[f64; 2]> = match self.gradient_outline() {
+            Some(whole) => self.in_drawn_frame(whole),
+            None => {
+                let outline = self.drawn_outline();
+                outline.iter().map(|point| point.map(f64::from)).collect()
+            }
+        };
         ocs_geom::geom2d::gradient_frame(
             &boundary,
             (angle_deg as f64).to_radians(),
@@ -558,19 +569,21 @@ impl HatchModel {
     /// The frame a gradient at `angle_deg` is shaded in; `None` for a
     /// boundary without area along or across the angle.
     pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
-        if let HatchPattern::Gradient { frame: Some(frame), .. } = self.pattern {
-            return Some(frame);
+        if let HatchPattern::Gradient { frame: Some(GradientArea::Frame(frame)), .. } = &self.pattern {
+            return Some(*frame);
         }
         let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
         let mut u = [f64::INFINITY, f64::NEG_INFINITY];
         let mut w = u;
         let mut x = u;
         let mut y = u;
-        for point in self.boundary.iter() {
-            if !(point[0].is_finite() && point[1].is_finite()) {
+        let whole = self.gradient_outline().map(|whole| whole.as_slice()).unwrap_or_default();
+        let whole = whole.iter().map(|at| [at[0], at[1]]);
+        let own = (whole.len() == 0).then(|| self.boundary.iter().map(|point| point.map(f64::from)));
+        for [px, py] in whole.chain(own.into_iter().flatten()) {
+            if !(px.is_finite() && py.is_finite()) {
                 continue;
             }
-            let (px, py) = (point[0] as f64, point[1] as f64);
             let (pu, pw) = (px * cos + py * sin, -px * sin + py * cos);
             for (range, value) in [(&mut u, pu), (&mut w, pw), (&mut x, px), (&mut y, py)] {
                 range[0] = range[0].min(value);
@@ -603,8 +616,54 @@ impl HatchModel {
         let kept = self.gradient_box(turned);
         if let HatchPattern::Gradient { angle_deg, frame, .. } = &mut self.pattern {
             *angle_deg = turned;
-            *frame = kept;
+            *frame = kept.map(GradientArea::Frame);
         }
+    }
+
+    /// Keeps the whole outline a gradient runs across, for a clipped block to cut the
+    /// boundary without moving the colours.
+    pub fn keep_gradient_outline(&mut self) {
+        if !matches!(self.pattern, HatchPattern::Gradient { frame: None, .. }) {
+            return;
+        }
+        let outline = Arc::new(self.world_outline());
+        if let HatchPattern::Gradient { frame, .. } = &mut self.pattern {
+            *frame = Some(GradientArea::Outline(outline));
+        }
+    }
+
+    fn gradient_outline(&self) -> Option<&Arc<Vec<[f64; 3]>>> {
+        match &self.pattern {
+            HatchPattern::Gradient { frame: Some(GradientArea::Outline(whole)), .. } => Some(whole),
+            _ => None,
+        }
+    }
+
+    /// Takes out the outline [`Self::keep_gradient_outline`] kept, as points of the
+    /// drawing.
+    pub fn take_gradient_outline(&mut self) -> Option<Vec<[f64; 3]>> {
+        let [x, y] = self.world_origin;
+        let whole = self.gradient_outline()?.iter().map(|at| [at[0] + x, at[1] + y, at[2]]);
+        let whole = whole.collect();
+        if let HatchPattern::Gradient { frame, .. } = &mut self.pattern {
+            *frame = None;
+        }
+        Some(whole)
+    }
+
+    /// Points given from `world_origin` in the frame the fill is drawn in
+    /// ([`Self::drawn_outline`]).
+    fn in_drawn_frame(&self, points: &[[f64; 3]]) -> Vec<[f64; 2]> {
+        let Some((plane, _, anchor)) = self.plane_frame() else {
+            return points.iter().map(|at| [at[0], at[1]]).collect();
+        };
+        let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
+        let [x, y] = self.world_origin;
+        let in_plane = |at: &[f64; 3]| {
+            let [u, v] = plane.project([at[0] + x, at[1] + y, at[2]])?;
+            Some([u - anchor[0], v - anchor[1]])
+        };
+        points.iter().filter_map(in_plane).collect()
     }
 
     /// Indexed local-space fill mesh with even-odd loop containment.

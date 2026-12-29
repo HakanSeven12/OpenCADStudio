@@ -229,10 +229,11 @@ pub struct InstanceContext {
     pub root_handle: Handle,
     pub parent_insert: Handle,
     pub insert_path: Vec<Insert>,
-    /// The outlines, in x and y, of the clipped blocks it is in whose boundary looks
-    /// straight down.
-    pub clips: Vec<Vec<[f64; 2]>>,
-    /// The boundaries of the others: of blocks that stand upright or on a slope.
+    /// The boundaries of the clipped blocks it is in that look straight down: they are
+    /// their outlines in x and y.
+    pub clips: Vec<crate::scene::pick::xclip::Clip>,
+    /// The boundaries of the others: of blocks that stand upright or on a slope, or that
+    /// are clipped in depth.
     pub turned_clips: Vec<crate::scene::pick::xclip::Clip>,
     pub block_style: Option<BlockStyle>,
     pub depth_base: f32,
@@ -568,13 +569,12 @@ impl<'a> RenderSceneGraph<'a> {
             context.depth_scale = depth_scale;
             context.nesting_depth += 1;
             context.scale_policy = scale_policy;
-            if let Some(filter) =
-                crate::scene::pick::xclip::insert_spatial_filter(self.document, insert)
+            if let Some(clip) =
+                crate::scene::pick::xclip::Clip::of_reference(self.document, insert, &transform)
             {
-                let clip = crate::scene::pick::xclip::Clip::of(filter, &transform);
-                match clip.plan_outline().map(<[_]>::to_vec) {
+                match clip.plan_outline() {
                     _ if !clip.is_area() => {}
-                    Some(outline) => context.clips.push(outline),
+                    Some(_) => context.clips.push(clip),
                     None => context.turned_clips.push(clip),
                 }
             }

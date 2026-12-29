@@ -2806,7 +2806,7 @@ impl Pipeline {
                         let matrix = &transform.matrix.m;
                         (
                             true,
-                            source.handle.value(),
+                            source.key(),
                             [
                                 matrix[0][0].to_bits(),
                                 matrix[0][1].to_bits(),
@@ -5382,9 +5382,9 @@ impl Pipeline {
                             pass.draw(0..c.wire_vertex_count, 0..c.instance_count);
                         }
                         // ACIS solid B-rep feature edges (LineList, non-indexed).
-                        if c.edge_vertex_count != 0 {
+                        if c.painted_edge_count() != 0 {
                             pass.set_vertex_buffer(0, c.edge_vertex_buffer.slice(..));
-                            pass.draw(0..c.edge_vertex_count, 0..c.instance_count);
+                            pass.draw(0..c.painted_edge_count(), 0..c.instance_count);
                         }
                     }
                     // Silhouettes take the edge colour, like the edges above;
@@ -5412,9 +5412,9 @@ impl Pipeline {
                                 pass.set_vertex_buffer(0, c.wire_vertex_buffer.slice(..));
                                 pass.draw(0..c.wire_vertex_count, 0..c.instance_count);
                             }
-                            if c.edge_vertex_count != 0 {
+                            if c.painted_edge_count() != 0 {
                                 pass.set_vertex_buffer(0, c.edge_vertex_buffer.slice(..));
-                                pass.draw(0..c.edge_vertex_count, 0..c.instance_count);
+                                pass.draw(0..c.painted_edge_count(), 0..c.instance_count);
                             }
                         }
                     }
@@ -5548,9 +5548,9 @@ impl Pipeline {
                                 pass.set_vertex_buffer(0, c.wire_vertex_buffer.slice(..));
                                 pass.draw(0..c.wire_vertex_count, 0..c.instance_count);
                             }
-                            if c.edge_vertex_count != 0 {
+                            if c.painted_edge_count() != 0 {
                                 pass.set_vertex_buffer(0, c.edge_vertex_buffer.slice(..));
-                                pass.draw(0..c.edge_vertex_count, 0..c.instance_count);
+                                pass.draw(0..c.painted_edge_count(), 0..c.instance_count);
                             }
                         }
                         pass.set_pipeline(&self.silhouette_black_pipeline);

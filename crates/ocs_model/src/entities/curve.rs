@@ -476,19 +476,65 @@ pub fn lwpolyline_world_xy(polyline: &LwPolylineEnt) -> Option<LwPolylineEnt> {
     Some(world)
 }
 
-/// Normalizes only LWPOLYLINE entities; other types pass through unchanged.
+/// A circle, arc or ellipse whose plane faces straight down (left by
+/// mirroring, and common in imported drawings), read as the same curve facing
+/// up; `None` for any other. Plan-view code reads a centre, the angles and an
+/// ellipse's parameters as XY values, which holds only for a +Z normal. The
+/// curve, its height and the way its thickness goes stay as they are.
+fn curve_facing_up(entity: &EntityType) -> Option<EntityType> {
+    use std::f64::consts::{PI, TAU};
+    let down = |normal: &Vector3| normal.z < 0.0 && normal.x.hypot(normal.y) < 1e-6;
+    let up = Vector3::new(0.0, 0.0, 1.0);
+    // The own axes of a -Z normal: X = -world X, Y = world Y.
+    let turned = |center: &Vector3| Vector3::new(-center.x, center.y, -center.z);
+    match entity {
+        EntityType::Circle(circle) if down(&circle.normal) => {
+            let mut circle = circle.clone();
+            circle.center = turned(&circle.center);
+            circle.thickness = -circle.thickness;
+            circle.normal = up;
+            Some(EntityType::Circle(circle))
+        }
+        EntityType::Arc(arc) if down(&arc.normal) => {
+            let mut arc = arc.clone();
+            let (start, end) = (arc.start_angle, arc.end_angle);
+            arc.center = turned(&arc.center);
+            arc.thickness = -arc.thickness;
+            arc.start_angle = (PI - end).rem_euclid(TAU);
+            arc.end_angle = (PI - start).rem_euclid(TAU);
+            arc.normal = up;
+            Some(EntityType::Arc(arc))
+        }
+        // An ellipse holds its centre and major axis in world values; only the
+        // way round changes.
+        EntityType::Ellipse(ellipse) if down(&ellipse.normal) => {
+            let mut ellipse = ellipse.clone();
+            let (start, end) = (ellipse.start_parameter, ellipse.end_parameter);
+            if (end - start).abs() < TAU - 1e-9 {
+                ellipse.start_parameter = (-end).rem_euclid(TAU);
+                ellipse.end_parameter = (-start).rem_euclid(TAU);
+            }
+            ellipse.normal = up;
+            Some(EntityType::Ellipse(ellipse))
+        }
+        _ => None,
+    }
+}
+
+/// An entity as plan-view code reads it: an LWPOLYLINE in world XY, a circle,
+/// arc or ellipse facing up. Other types pass through unchanged.
 pub fn entity_with_lwpolyline_world_xy(entity: &EntityType) -> EntityType {
     match entity {
         EntityType::LwPolyline(polyline) => lwpolyline_world_xy(polyline)
             .map(EntityType::LwPolyline)
             .unwrap_or_else(|| entity.clone()),
-        _ => entity.clone(),
+        _ => curve_facing_up(entity).unwrap_or_else(|| entity.clone()),
     }
 }
 
 /// Owned counterpart to [`entity_with_lwpolyline_world_xy`].
 ///
-/// Modify commands already own their entity list. Keep non-polyline entities
+/// Modify commands already own their entity list. Keep the other entities
 /// in place instead of cloning the entire drawing a second time while
 /// normalizing the small subset that needs it.
 pub fn entity_with_lwpolyline_world_xy_owned(entity: EntityType) -> EntityType {
@@ -496,7 +542,7 @@ pub fn entity_with_lwpolyline_world_xy_owned(entity: EntityType) -> EntityType {
         EntityType::LwPolyline(polyline) => lwpolyline_world_xy(&polyline)
             .map(EntityType::LwPolyline)
             .unwrap_or(EntityType::LwPolyline(polyline)),
-        entity => entity,
+        entity => curve_facing_up(&entity).unwrap_or(entity),
     }
 }
 
@@ -713,6 +759,66 @@ mod tests {
 
     fn v3(x: f64, y: f64, z: f64) -> Vector3 {
         Vector3::new(x, y, z)
+    }
+
+    /// A curve facing down keeps its place, its extent and the way its
+    /// thickness goes when plan-view code reads it facing up.
+    #[test]
+    fn a_curve_facing_down_reads_as_the_same_curve_facing_up() {
+        let down = v3(0.0, 0.0, -1.0);
+        let mut circle = CircleEnt::new();
+        circle.normal = down;
+        circle.center = v3(-3.0, 1.0, -2.0);
+        circle.radius = 10.0;
+        circle.thickness = 4.0;
+        let mut arc = ArcEnt::new();
+        arc.normal = down;
+        arc.center = v3(-3.0, 1.0, -2.0);
+        arc.radius = 10.0;
+        arc.thickness = 4.0;
+        arc.start_angle = 20f64.to_radians();
+        arc.end_angle = 100f64.to_radians();
+        let mut ellipse = EllipseEnt::new();
+        ellipse.normal = down;
+        ellipse.center = v3(2.0, 1.0, 5.0);
+        ellipse.major_axis = v3(8.0, 3.0, 0.0);
+        ellipse.minor_axis_ratio = 0.4;
+        ellipse.start_parameter = 0.5;
+        ellipse.end_parameter = 2.0;
+
+        let points = |entity: &EntityType, back: bool| -> Vec<[f64; 3]> {
+            let curve = entity_curve(entity).unwrap();
+            (0..=20)
+                .map(|k| k as f64 / 20.0)
+                .map(|t| curve.point_at(if back { 1.0 - t } else { t }))
+                .collect()
+        };
+        for (before, thickness) in [
+            (EntityType::Arc(arc), Some(-4.0)),
+            (EntityType::Ellipse(Box::new(ellipse)), None),
+        ] {
+            let after = entity_with_lwpolyline_world_xy(&before);
+            // The same curve, run the other way round.
+            for (a, b) in points(&before, false).iter().zip(points(&after, true)) {
+                for axis in 0..3 {
+                    assert!((a[axis] - b[axis]).abs() < 1e-9, "{a:?} {b:?}");
+                }
+            }
+            match after {
+                EntityType::Arc(arc) => {
+                    assert_eq!((arc.normal.z, Some(arc.thickness)), (1.0, thickness));
+                }
+                EntityType::Ellipse(ellipse) => assert_eq!(ellipse.normal.z, 1.0),
+                other => panic!("{other:?}"),
+            }
+        }
+        let EntityType::Circle(circle) =
+            entity_with_lwpolyline_world_xy_owned(EntityType::Circle(circle))
+        else {
+            panic!("a circle stays a circle");
+        };
+        assert_eq!((circle.center.x, circle.center.y, circle.center.z), (3.0, 1.0, 2.0));
+        assert_eq!((circle.normal.z, circle.thickness), (1.0, -4.0));
     }
 
     /// Every point the curve reports, against a direct evaluation of the

@@ -92,6 +92,34 @@ pub fn two_line_frame(
     best.map(|(start, end, _)| (vertex, start, end))
 }
 
+/// The angle a three-point dimension with its arc at `arc_point` measures, as
+/// the directions it runs between, counter-clockwise: from the first ray to
+/// the second when the arc lies there, otherwise from the second round to the
+/// first (`true`). A straight and a reflex angle are measured as well, up to a
+/// whole turn. `None` for rays in the same direction, or a point at the vertex.
+pub fn three_point_sweep(
+    vertex: DVec3,
+    first: DVec3,
+    second: DVec3,
+    arc_point: DVec3,
+) -> Option<(f64, f64, bool)> {
+    const TURN: f64 = std::f64::consts::TAU;
+    let direction = |point: DVec3| {
+        let ray = (point - vertex).truncate();
+        (ray.length_squared() >= 1.0e-18).then(|| ray.y.atan2(ray.x))
+    };
+    let (start, end, at) = (direction(first)?, direction(second)?, direction(arc_point)?);
+    let sweep = (end - start).rem_euclid(TURN);
+    if !(1.0e-9..=TURN - 1.0e-9).contains(&sweep) {
+        return None;
+    }
+    Some(if (at - start).rem_euclid(TURN) <= sweep + 1.0e-9 {
+        (start, start + sweep, false)
+    } else {
+        (end, end + TURN - sweep, true)
+    })
+}
+
 pub fn v3(point: DVec3) -> Vector3 {
     Vector3::new(point.x, point.y, point.z)
 }

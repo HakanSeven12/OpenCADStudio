@@ -188,6 +188,7 @@
 ## Fixes
 
 - **Paste between drawings with a different UCS:** `PASTECLIP` and `PASTEBLOCK` place the objects along the axes of the current UCS, as they lay in the UCS they were copied in; the preview shows it. `PASTEBLOCK` no longer turns objects in a drawing whose UCS is turned. `PASTEORIG` keeps the world coordinates (#6235).
+- `DIMANGULAR` measures angles above 180° for an arc, a circle and three points, and a straight angle of 180°. The arc was drawn on the outer side while its text gave the smaller angle (#6242).
 - **Hatch grip:** the fill follows the cursor for **Hatch Angle** and **Hatch Scale** in the menu of a hatch's middle grip, not only after the click (#6176).
 - **Properties on the ribbon:** the plot style and transparency lists have an icon and a tooltip with their name (#6168).
 - **Authoring Palettes:** the tabs Actions and Parameter Sets, the parameter sets and the tooltips can be translated; the names are translated in all languages (#6234).

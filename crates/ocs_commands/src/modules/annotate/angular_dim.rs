@@ -14,7 +14,7 @@ use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use glam::DVec3;
 pub use crate::entities::dimension::build::angular::{
-    angular_three_point_entity, angular_two_line_entity, two_line_frame, v3,
+    angular_three_point_entity, angular_two_line_entity, three_point_sweep, two_line_frame, v3,
 };
 use crate::command::result::DocumentEdit;
 
@@ -144,7 +144,7 @@ impl AngularDimensionCommand {
         // The arc is drawn level with the vertex, whatever height the pick had.
         let picked_text = self.plane.to_local(arc_point).with_z(vertex.z);
         let arc_point = locked_arc_point(vertex, picked_text, self.quadrant_lock);
-        if two_line_frame(vertex, first, vertex, second, arc_point).is_none() {
+        if three_point_sweep(vertex, first, second, arc_point).is_none() {
             return CmdResult::NeedPoint;
         }
         let mut dim = DimensionAngular3Pt::new(v3(vertex), v3(first), v3(second));
@@ -303,13 +303,13 @@ impl AngularDimensionCommand {
                 vertex,
                 first,
                 second,
-            } => two_line_frame(
+            } => three_point_sweep(
                 self.plane.to_local(vertex),
                 self.plane.to_local(first),
-                self.plane.to_local(vertex),
                 self.plane.to_local(second),
                 point,
-            ),
+            )
+            .map(|(start, end, _)| (start, end)),
             Step::ArcPoint2 {
                 first_start,
                 first_end,
@@ -321,10 +321,11 @@ impl AngularDimensionCommand {
                 self.plane.to_local(second_start),
                 self.plane.to_local(second_end),
                 point,
-            ),
+            )
+            .map(|(_, start, end)| (start, end)),
             _ => None,
         };
-        if let Some((_, start, end)) = frame {
+        if let Some((start, end)) = frame {
             self.quadrant_lock = Some((start, end));
             true
         } else {
@@ -438,14 +439,8 @@ impl CadCommand for AngularDimensionCommand {
                 }
                 let first_local = self.plane.vector_to_local(first - vertex);
                 let second_local = self.plane.vector_to_local(point - vertex);
-                if line_line(
-                    [0.0, 0.0],
-                    [first_local.x, first_local.y],
-                    [0.0, 0.0],
-                    [second_local.x, second_local.y],
-                )
-                .is_none()
-                {
+                // Two rays the same way have no angle; opposite ones have a straight one.
+                if first_local.truncate().angle_to(second_local.truncate()).abs() <= 1.0e-9 {
                     return CmdResult::NeedPoint;
                 }
                 self.step = Step::ArcPoint3 {
@@ -1231,10 +1226,11 @@ fn point_angle_in_frame(vertex: DVec3, point: DVec3, frame: (f64, f64)) -> bool 
 }
 
 fn angular_preview(vertex: DVec3, first: DVec3, second: DVec3, arc_point: DVec3) -> Vec<DVec3> {
-    let Some((_, start, end)) = two_line_frame(vertex, first, vertex, second, arc_point) else {
+    let Some((start, end, other_way)) = three_point_sweep(vertex, first, second, arc_point) else {
         return vec![vertex, first, nan(), vertex, second];
     };
-    angular_preview_with_frame(vertex, first, second, arc_point, start, end)
+    let (from, to) = if other_way { (second, first) } else { (first, second) };
+    angular_preview_with_frame(vertex, from, to, arc_point, start, end)
 }
 
 fn two_line_preview(

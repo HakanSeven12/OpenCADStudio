@@ -89,3 +89,64 @@ fn an_unreadable_text_angle_is_refused_and_asked_again() {
         assert_ne!(command.prompt(), format!("{name}  Specify text angle:"));
     }
 }
+
+/// DIMANGULAR of an arc or of three points measures the side the cursor is
+/// on: the angle, or the rest of the turn (#6242).
+mod reflex_angles {
+    use document::entities::{Arc, Dimension};
+    use document::types::Vector3;
+    use document::{EntityType, Handle};
+    use glam::DVec3;
+
+    use crate::command::result::DocumentEdit;
+    use crate::command::{CadCommand, CmdResult};
+    use crate::modules::annotate::angular_dim::AngularDimensionCommand;
+
+    fn at(degrees: f64, radius: f64) -> DVec3 {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        DVec3::new(3.0 + radius * cos, 1.0 + radius * sin, 0.0)
+    }
+
+    fn placed(mut command: AngularDimensionCommand, cursor: f64) -> f64 {
+        assert!(command.on_mouse_move(at(cursor, 12.0)).is_some());
+        let CmdResult::Edit(DocumentEdit::CommitDimension { entity, .. }) = command.on_point(at(cursor, 12.0)) else {
+            panic!("placed at {cursor}: no dimension");
+        };
+        let EntityType::Dimension(dimension) = entity else { panic!("not a dimension") };
+        let Dimension::Angular3Pt(value) = &*dimension else { panic!("not a three-point one") };
+        let stored = value.base.actual_measurement.to_degrees();
+        assert!((stored - dimension.measurement()).abs() < 1e-9);
+        stored
+    }
+
+    #[test]
+    fn an_arc_over_half_a_turn_is_measured_whole() {
+        for (span, cursor, wanted) in [
+            (248.257, 120.0, 248.257),
+            (248.257, 310.0, 111.743),
+            (180.0, 90.0, 180.0),
+            (180.0, 270.0, 180.0),
+            (60.0, 30.0, 60.0),
+            (60.0, 200.0, 300.0),
+        ] {
+            let arc = Arc::from_center_radius_angles(Vector3::new(3.0, 1.0, 0.0), 5.0, 0.0, f64::to_radians(span));
+            let mut command = AngularDimensionCommand::new();
+            command.pick_injection_mut().unwrap().inject_picked_entity(EntityType::Arc(arc));
+            command.on_entity_pick(Handle::new(1), at(10.0, 5.0));
+            let value = placed(command, cursor);
+            assert!((value - wanted).abs() < 1e-6, "arc of {span} at {cursor}: {value}, not {wanted}");
+        }
+    }
+
+    #[test]
+    fn three_points_measure_the_side_of_the_cursor() {
+        for (second, cursor, wanted) in [(111.743, 50.0, 111.743), (111.743, 240.0, 248.257), (180.0, 270.0, 180.0)] {
+            let mut command = AngularDimensionCommand::new();
+            for point in [at(0.0, 0.0), at(0.0, 5.0), at(second, 7.0)] {
+                command.on_point(point);
+            }
+            let value = placed(command, cursor);
+            assert!((value - wanted).abs() < 1e-6, "{second} at {cursor}: {value}, not {wanted}");
+        }
+    }
+}

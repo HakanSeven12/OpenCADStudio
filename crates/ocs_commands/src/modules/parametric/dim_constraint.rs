@@ -323,28 +323,13 @@ impl DimConstraintCommand {
     /// round (a semicircle measures 180, a reflex angle is allowed).
     fn ray_frame(vertex: DVec3, first: DVec3, second: DVec3, location: DVec3) -> Option<(f64, u8)> {
         use crate::scene::parametric_constraints::angle_sector;
-        let tau = std::f64::consts::TAU;
-        let r1 = first - vertex;
-        let r2 = second - vertex;
-        let at = location - vertex;
-        if r1.length_squared() < 1.0e-18
-            || r2.length_squared() < 1.0e-18
-            || at.length_squared() < 1.0e-18
-        {
-            return None;
-        }
-        let a1 = r1.y.atan2(r1.x);
-        let a2 = r2.y.atan2(r2.x);
-        let t = at.y.atan2(at.x);
-        let sweep = (a2 - a1).rem_euclid(tau);
-        if sweep < 1.0e-9 {
-            return None;
-        }
-        if (t - a1).rem_euclid(tau) <= sweep + 1.0e-9 {
-            Some((sweep.to_degrees(), angle_sector::PARALLEL_COUNTERCLOCKWISE))
+        let (start, end, other_way) = angular::three_point_sweep(vertex, first, second, location)?;
+        let sector = if other_way {
+            angle_sector::PARALLEL_CLOCKWISE
         } else {
-            Some(((tau - sweep).to_degrees(), angle_sector::PARALLEL_CLOCKWISE))
-        }
+            angle_sector::PARALLEL_COUNTERCLOCKWISE
+        };
+        Some(((end - start).to_degrees(), sector))
     }
 
     fn build_angular(&self, name: String, expression: String) -> Option<CmdResult> {

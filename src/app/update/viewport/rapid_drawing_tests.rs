@@ -1782,3 +1782,53 @@ fn a_typed_rotation_angle_does_not_depend_on_the_cursor() {
         }
     }
 }
+
+/// Object snap tracking lines a point up with the middle of a line and with
+/// the end of a line parallel to the one being drawn (#6258).
+#[test]
+fn tracking_aligns_with_a_midpoint_and_with_the_end_of_a_parallel_line() {
+    use crate::snap::SnapType;
+    use document::{entities::Line, types::Vector3, EntityType};
+    for (snap, acquired, polar) in [
+        (SnapType::Midpoint, glam::DVec3::new(10.0, 40.0, 0.0), true),
+        (SnapType::Endpoint, glam::DVec3::new(10.0, 20.0, 0.0), true),
+        (SnapType::Midpoint, glam::DVec3::new(10.0, 40.0, 0.0), false),
+        (SnapType::Endpoint, glam::DVec3::new(10.0, 20.0, 0.0), false),
+    ] {
+        let mut app = drawing_app("LINE");
+        let i = app.active_tab;
+        app.tabs[i].scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(10.0, 20.0, 0.0),
+            Vector3::new(10.0, 60.0, 0.0),
+        )));
+        app.snapper.snap_enabled = true;
+        app.snapper.enabled = [snap].into_iter().collect();
+        app.snapper.otrack_enabled = true;
+        app.prefs.polar = polar;
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Escape));
+        let _ = app.run_command_line("ZOOM W -20,-20 100,70");
+        let _ = app.run_command_line_streaming("LINE 70,0", false);
+        assert!(app.tabs[i].active_cmd.is_some() && app.point_input.last_point.is_some());
+        let at = screen(&app, acquired);
+        move_to(&mut app, at);
+        move_to(&mut app, at);
+        for _ in 0..6 {
+            if let Some(dwell) = app.snap_ui.snap_dwell.as_mut() {
+                dwell.last_move_at = Instant::now() - std::time::Duration::from_millis(100);
+            }
+            if app.snapper.dwell_since.is_some() {
+                app.snapper.dwell_since = Some(Instant::now() - std::time::Duration::from_millis(300));
+            }
+            let _ = app.update(Message::Snap(SnapMsg::DwellTick));
+        }
+        assert_eq!(app.snapper.tracking_points.len(), 1);
+        // A little off the point above the start and level with the acquired one.
+        let near = screen(&app, glam::DVec3::new(70.0, acquired.y, 0.0));
+        app.snap_ui.snap_dwell = None;
+        move_to(&mut app, Point::new(near.x + 2.0, near.y + 3.0));
+        let found = app.tabs[i].last_cursor_world;
+        assert!((found.y - acquired.y).abs() < 1e-9, "{snap:?} {found}");
+        // With polar tracking the point also stays above the start.
+        assert_eq!((found.x - 70.0).abs() < 1e-9, polar, "{snap:?} {found}");
+    }
+}

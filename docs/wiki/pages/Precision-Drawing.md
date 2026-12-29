@@ -86,7 +86,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 | <img src="images/icons/osnap/node.svg" width="20" alt=""> | Node | `NOD` | A point object, or a dimension definition point. |
 | <img src="images/icons/osnap/quadrant.svg" width="20" alt=""> | Quadrant | `QUA` | The 0°, 90°, 180° and 270° points of a circle or arc. |
 | <img src="images/icons/osnap/intersection.svg" width="20" alt=""> | Intersection | `INT` | Where two objects cross. |
-| <img src="images/icons/osnap/extension.svg" width="20" alt=""> | Extension | `EXT` | Along the imaginary extension of a line or arc. |
+| <img src="images/icons/osnap/extension.svg" width="20" alt=""> | Extension | `EXT` | Along the imaginary extension of a line or arc, past its end. To line up with a midpoint, or level with the end of a parallel line, use object snap tracking (**F11**). |
 | <img src="images/icons/osnap/insertion.svg" width="20" alt=""> | Insertion | `INS` | The insertion point of a block, text or attribute. |
 | <img src="images/icons/osnap/perpendicular.svg" width="20" alt=""> | Perpendicular | `PER` | The foot of a perpendicular to an object. |
 | <img src="images/icons/osnap/tangent.svg" width="20" alt=""> | Tangent | `TAN` | The tangent point on a circle or arc. |

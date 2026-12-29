@@ -8712,16 +8712,7 @@ impl CadBridge for OpenCadRustBridge {
                 Ok(DxfValue::Point(p)) => p,
                 _ => [0.0, 1.0, 0.0],
             };
-            let ucs_z = [
-                ucs_x[1] * ucs_y[2] - ucs_x[2] * ucs_y[1],
-                ucs_x[2] * ucs_y[0] - ucs_x[0] * ucs_y[2],
-                ucs_x[0] * ucs_y[1] - ucs_x[1] * ucs_y[0],
-            ];
-            let pick_pt = [
-                ucs_org[0] + pick_pt_ucs[0] * ucs_x[0] + pick_pt_ucs[1] * ucs_y[0] + pick_pt_ucs[2] * ucs_z[0],
-                ucs_org[1] + pick_pt_ucs[0] * ucs_x[1] + pick_pt_ucs[1] * ucs_y[1] + pick_pt_ucs[2] * ucs_z[1],
-                ucs_org[2] + pick_pt_ucs[0] * ucs_x[2] + pick_pt_ucs[1] * ucs_y[2] + pick_pt_ucs[2] * ucs_z[2],
-            ];
+            let pick_pt = ucs_point_to_world(pick_pt_ucs, ucs_org, ucs_x, ucs_y);
             let active_tab = match self.get_var("CTAB") {
                 Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
                 _ => "Model".to_string(),
@@ -12139,6 +12130,16 @@ fn insert_transform_matrix(
         [0.0, 0.0, sz, tz],
         [0.0, 0.0, 0.0, 1.0],
     ]
+}
+
+/// A point of the UCS with this origin and these axes, in the world.
+fn ucs_point_to_world(p: [f64; 3], origin: [f64; 3], x: [f64; 3], y: [f64; 3]) -> [f64; 3] {
+    let z = [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+    ];
+    std::array::from_fn(|i| origin[i] + p[0] * x[i] + p[1] * y[i] + p[2] * z[i])
 }
 
 fn hit_test_insert(
@@ -17685,6 +17686,43 @@ mod ssget_early_filter_tests {
             out.contains("BULGE_HIT=1"),
             "expected nentselp to hit large-radius elevated bulged polyline: {out}"
         );
+    }
+
+    /// A 3D polyline and an ellipse that lie above the pick point are hit in plan, as a
+    /// line is, and a large ellipse is not missed between two chords.
+    #[test]
+    fn nentselp_hits_raised_and_large_curves() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq pl (entmakex '((0 . "POLYLINE") (100 . "AcDbEntity") (100 . "AcDb3dPolyline")
+                                   (10 0.0 0.0 0.0) (70 . 8))))
+              (entmake '((0 . "VERTEX") (10 0.0 0.0 40.0) (70 . 32)))
+              (entmake '((0 . "VERTEX") (10 100.0 0.0 60.0) (70 . 32)))
+              (entmake '((0 . "SEQEND")))
+              (setq el (entmakex '((0 . "ELLIPSE") (100 . "AcDbEntity") (100 . "AcDbEllipse")
+                                   (10 0.0 50000.0 30.0) (11 20000.0 0.0 0.0) (40 . 1.0)
+                                   (41 . 0.0) (42 . 6.283185307179586))))
+              (setq a (nentselp '(50.0 0.5 0.0)))
+              (setq u (/ pi 64.0))
+              (setq b (nentselp (list (* 20000.0 (cos u)) (+ 50000.0 (* 20000.0 (sin u))) 0.0)))
+              (princ (strcat "PL=" (if a (cdr (assoc 0 (entget (car a)))) "none")
+                             " EL=" (if (and b (equal (car b) el)) "1" "0"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("PL=POLYLINE EL=1") || out.contains("PL=VERTEX EL=1"), "{out}");
+    }
+
+    // The UCS variables are shared by all tests, so the change of place is tried on its own.
+    #[test]
+    fn a_ucs_point_is_placed_in_the_world() {
+        let place = |p| super::ucs_point_to_world(p, [1000.0, 0.0, 5.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]);
+        assert_eq!(place([50.0, 0.0, 0.0]), [1000.0, 50.0, 5.0]);
+        assert_eq!(place([0.0, 20.0, 3.0]), [980.0, 0.0, 8.0]);
     }
 
     #[test]

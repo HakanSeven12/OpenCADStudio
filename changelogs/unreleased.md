@@ -162,6 +162,7 @@
 - **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).
 - **Plugins:** a click in a plugin's own command no longer waits half a second when the plugin asked the program for something just before (#6140).
 - **VBA project:** a drawing that holds a VBA project keeps it when it is saved as a DWG of 2004 or later (hakanaktt/acadrust#1974).
+- **LISP:** `nentselp` with a point finds polylines and ellipses too, also in a turned or moved UCS. `entget` lists the groups of an `LWPOLYLINE` in the usual order, with the thickness (39) always there (#6209).
 - **LISP:** `vla-GetInterfaceObject` gives `AutoCAD.AcCmColor` objects, and entities have `TrueColor`, with the name of a color book. `vla-put-Color` works on an entity with a true color: it had no effect there (#6207).
 - **LISP:** when an interactive routine ends, its changes are in the drawing at once. The program could stop at "LSPFLUSH is running …", or refuse the changes with `SCRIPTCOMMANDS` 0 (#6201).
 - **LISP:** `princ` shows its text at once while a routine asks for input. `entmake` and `entmod` skip `nil` in their list, `entsel` sets `ERRNO` to 52 on Enter, `UNDOCTL` tells of an open undo group, and `ssget` finds flat splines drawn here by their planar flag (#6201).

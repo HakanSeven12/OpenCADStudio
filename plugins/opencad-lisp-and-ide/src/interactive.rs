@@ -234,21 +234,6 @@ pub fn entity_preview_wires(
     }
 }
 
-fn dist_to_segment_3d(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
-    let dx = b[0] - a[0];
-    let dy = b[1] - a[1];
-    let dz = b[2] - a[2];
-    let len_sq = dx * dx + dy * dy + dz * dz;
-    if len_sq < 1e-12 {
-        return ((p[0] - a[0]).powi(2) + (p[1] - a[1]).powi(2) + (p[2] - a[2]).powi(2)).sqrt();
-    }
-    let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy + (p[2] - a[2]) * dz) / len_sq).clamp(0.0, 1.0);
-    let qx = a[0] + t * dx;
-    let qy = a[1] + t * dy;
-    let qz = a[2] + t * dz;
-    ((p[0] - qx).powi(2) + (p[1] - qy).powi(2) + (p[2] - qz).powi(2)).sqrt()
-}
-
 /// Convert a WCS point into the OCS defined by extrusion vector `normal` (arbitrary axis algorithm).
 fn wcs_to_ocs_pt(pt: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
     let nlen = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
@@ -409,14 +394,14 @@ pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
             }
             if n == 1 {
                 let v = p.vertices[0].position;
-                return dist_to_segment_3d(pt, [v.x, v.y, v.z], [v.x, v.y, v.z]);
+                return (px - v.x).hypot(py - v.y);
             }
             let segments = if p.is_closed() { n } else { n - 1 };
             let mut best = f64::MAX;
             for i in 0..segments {
                 let a = p.vertices[i].position;
                 let b = p.vertices[(i + 1) % n].position;
-                best = best.min(dist_to_segment_3d(pt, [a.x, a.y, a.z], [b.x, b.y, b.z]));
+                best = best.min(dist_to_segment(px, py, a.x, a.y, b.x, b.y));
             }
             best
         }
@@ -440,20 +425,22 @@ pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
             } else {
                 raw_sweep
             };
-            let steps = 64usize;
+            // The chords stay within 0.01 units of the curve, so a large ellipse is
+            // not missed between them.
+            let r = (maj[0] * maj[0] + maj[1] * maj[1] + maj[2] * maj[2]).sqrt();
+            let steps = ((sweep * (r / 0.08).sqrt()).ceil() as usize).clamp(64, 8192);
             let eval_pt = |t: f64| {
                 let (s, co) = t.sin_cos();
                 [
                     c[0] + co * maj[0] + s * min_axis[0],
                     c[1] + co * maj[1] + s * min_axis[1],
-                    c[2] + co * maj[2] + s * min_axis[2],
                 ]
             };
             let mut prev = eval_pt(e.start_parameter);
             let mut best = f64::MAX;
             for i in 1..=steps {
                 let next = eval_pt(e.start_parameter + sweep * (i as f64 / steps as f64));
-                best = best.min(dist_to_segment_3d(pt, prev, next));
+                best = best.min(dist_to_segment(px, py, prev[0], prev[1], next[0], next[1]));
                 prev = next;
             }
             best

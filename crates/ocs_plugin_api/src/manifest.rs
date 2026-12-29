@@ -673,6 +673,8 @@
 /// It also appends `person_only` to `DialogDef` and `PanelDef` (#6229): the
 /// controls the automation API refuses to its clients. An older host ignores
 /// it, so a plugin that relies on it declares v115.
+/// And it appends `DialogDef::fit_window` (#6260): a dialog that follows another
+/// one gets a window of its own size. An older host keeps the size it had.
 ///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
 pub const API_VERSION: u32 = 115;

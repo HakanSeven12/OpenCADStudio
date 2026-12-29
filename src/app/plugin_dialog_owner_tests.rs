@@ -244,3 +244,130 @@ fn a_press_beside_a_blocking_dialog_only_brings_it_forward() {
     let messages = press(&asking(true));
     assert!(messages.iter().any(raise) && messages.iter().all(raise), "{messages:?}");
 }
+
+/// Shows a dialog with `rows[0]` fields, then one with `rows[1]`, and so on:
+/// at a tick, a button or OK.
+struct Steps {
+    rows: Vec<usize>,
+    at: usize,
+    fit_window: bool,
+}
+
+impl Steps {
+    fn dialog(&self) -> DialogDef {
+        let next = DialogControl::Button {
+            id: "next".into(),
+            label: "Next".into(),
+            action: None,
+            align_h: None,
+            width: None,
+        };
+        let dialog = DialogDef::new("Steps").with_control(next).fit_window(self.fit_window);
+        (0..self.rows[self.at]).fold(dialog, |dialog, row| {
+            let (id, label) = (format!("row{row}"), "Row".to_string());
+            dialog.with_control(DialogControl::Text { id, label, default: String::new() })
+        })
+    }
+}
+
+impl InteractiveCommand for Steps {
+    fn prompt(&self) -> String {
+        "Steps".into()
+    }
+
+    fn on_point(&mut self, _: [f64; 3]) -> CommandStep {
+        CommandStep::NeedPoint
+    }
+
+    fn modal_dialog(&self) -> Option<DialogDef> {
+        Some(self.dialog())
+    }
+
+    fn on_dialog_action(&mut self, _: DialogEvent) -> DialogActionResponse {
+        self.at += 1;
+        DialogActionResponse::ReplaceDialog(Box::new(self.dialog()))
+    }
+
+    fn on_dialog_response(&mut self, _: DialogResponse) -> CommandStep {
+        self.at += 1;
+        CommandStep::NeedPoint
+    }
+}
+
+/// The heights of the dialog's window at each step of [`Steps`], as the main
+/// window measures them.
+#[cfg(not(target_arch = "wasm32"))]
+fn step_heights(fit_window: bool, steps: Vec<(usize, PluginDialogMsg)>, first: usize) -> Vec<f32> {
+    use crate::app::ModalKind::PluginDialog;
+    use crate::ui::messages::{ModalMsg, ToolWindowFrameMsg};
+    let height = |app: &mut OpenCADStudio| {
+        let mut main = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            app.win_size,
+            app.with_tool_windows(iced::widget::Space::new().into()),
+        );
+        main.snapshot(&iced::Theme::Dark).unwrap();
+        let sizes = main.into_messages().filter(|msg| match msg {
+            Message::ToolWindow(PluginDialog, msg) => {
+                matches!(**msg, Message::Modal(ModalMsg::ContentResized(_)))
+            }
+            Message::ToolWindowFrame(ToolWindowFrameMsg::Fitted(PluginDialog, _)) => true,
+            _ => false,
+        });
+        for size in sizes.collect::<Vec<_>>() {
+            let _ = app.update_root(size);
+        }
+        assert_eq!(app.windows.os_windows.len(), 1, "one window for every step");
+        app.windows.os_windows[0].placement.h
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    app.windows.main_window = Some(iced::window::Id::unique());
+    app.win_size = (1200.0, 800.0);
+    let rows = std::iter::once(first).chain(steps.iter().map(|(rows, _)| *rows)).collect();
+    let command = Steps { rows, at: 0, fit_window };
+    HostSession::new(&mut app, 0).start_interactive(Box::new(command));
+    let _ = app.update_root(Message::Noop);
+    let mut heights = vec![height(&mut app)];
+    for (rows, answer) in steps {
+        let answer = Box::new(Message::PluginDialog(answer));
+        let _ = app.update_root(Message::ToolWindow(PluginDialog, answer));
+        let state = app.plugins.plugin_dialog_state.as_ref().expect("the next dialog");
+        assert_eq!(state.def.rows.len(), rows + 1);
+        assert!(state.of_command, "it still goes with its command");
+        heights.push(height(&mut app));
+    }
+    heights
+}
+
+/// A dialog that follows another one with `fit_window` gets a window of its
+/// own size, larger or smaller; without it the window keeps its size (#6260).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_dialog_that_follows_another_fits_the_window_when_it_asks() {
+    let steps = || {
+        vec![
+            (8, PluginDialogMsg::ButtonClick("next".into(), None)),
+            (2, PluginDialogMsg::TextChange("row0".into(), "a".into())),
+            (6, PluginDialogMsg::Submit),
+        ]
+    };
+    let kept = step_heights(false, steps(), 1);
+    assert!(kept.iter().all(|height| *height == kept[0]), "{kept:?}");
+    let fitted = step_heights(true, steps(), 1);
+    assert_eq!(fitted[0], kept[0], "the first dialog opens at its own size");
+    let row = (fitted[1] - fitted[0]) / 7.0;
+    assert!(row > 10.0, "{fitted:?}");
+    let own = [1.0, 8.0, 2.0, 6.0].map(|rows| fitted[0] + (rows - 1.0) * row);
+    assert!(fitted.iter().zip(own).all(|(height, own)| (height - own).abs() < 1.5), "{fitted:?}");
+}
+
+/// A step taller than the main window gets a window just inside it, which
+/// scrolls, as when it opens by itself.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_fitted_dialog_stays_smaller_than_the_main_window() {
+    let steps = vec![(60, PluginDialogMsg::Submit)];
+    let fitted = step_heights(true, steps, 1);
+    assert!(fitted[1] > 600.0 && fitted[1] < 800.0, "{fitted:?}");
+}

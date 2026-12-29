@@ -221,6 +221,14 @@ nobody can use the control.
 - An older host ignores it and lets a client use the control. Declare API v115 when
   you rely on it.
 
+## A dialog that follows another one (API v115)
+
+A dialog shown with `DialogActionResponse::ReplaceDialog`, or as the next one of the
+same answer, comes in the window of the last and keeps that window's size.
+`DialogDef::fit_window(true)` gives the window the new dialog's own size. Set it for a
+new page, not for the same dialog with other rows: a size the user dragged is lost. An
+older host ignores it.
+
 ## A field marked as wrong or missing (API v103)
 
 `DialogValue::Invalid(true)` draws a red border around a text, number, date,

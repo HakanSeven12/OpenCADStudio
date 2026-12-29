@@ -1029,26 +1029,7 @@ impl OpenCADStudio {
             .scene
             .replace_selection(rustc_hash::FxHashSet::default());
         self.tabs[i].scene.previews.preview_wires = vec![];
-        // Reopen in whichever space the file was saved in — the CTAB
-        // tab name when recorded, else the $TILEMODE model/paper flag —
-        // instead of always landing in Model.
-        {
-            let names = self.tabs[i].scene.layout_names();
-            let saved = crate::io::saved_active_layout(&self.tabs[i].scene.session.document)
-                .and_then(|n| names.iter().find(|x| x.eq_ignore_ascii_case(&n)).cloned());
-            self.tabs[i].scene.session.current_layout = match saved {
-                Some(n) => n,
-                None if self.tabs[i].scene.session.document.header.show_model_space => "Model".to_string(),
-                // Paper was active but no CTAB — fall back to the first
-                // paper layout (names[0] is always "Model").
-                None => names
-                    .into_iter()
-                    .nth(1)
-                    .unwrap_or_else(|| "Model".to_string()),
-            };
-            self.tabs[i].scene.load_current_layout_state();
-            self.tabs[i].refresh_active_ucs();
-        }
+        self.open_saved_layout(i);
         // A layout saved with a model viewport entered reopens inside it,
         // with that viewport's UCS (#1670).
         let enter_viewport_task = self.tabs[i]
@@ -1189,6 +1170,28 @@ impl OpenCADStudio {
             sheet_set_task,
             enter_viewport_task,
         ])
+    }
+
+    /// Reopen in whichever space the file was saved in — the CTAB
+    /// tab name when recorded, else the $TILEMODE model/paper flag —
+    /// instead of always landing in Model.
+    pub(in crate::app) fn open_saved_layout(&mut self, i: usize) {
+        let tab = &mut self.tabs[i];
+        let names = tab.scene.layout_names();
+        let saved = crate::io::saved_active_layout(&tab.scene.session.document)
+            .and_then(|n| names.iter().find(|x| x.eq_ignore_ascii_case(&n)).cloned());
+        tab.scene.session.current_layout = match saved {
+            Some(n) => n,
+            None if tab.scene.session.document.header.show_model_space => "Model".to_string(),
+            // Paper was active but no CTAB — fall back to the first
+            // paper layout (names[0] is always "Model").
+            None => names
+                .into_iter()
+                .nth(1)
+                .unwrap_or_else(|| "Model".to_string()),
+        };
+        tab.scene.load_current_layout_state();
+        tab.refresh_active_ucs();
     }
 
     /// A drawing referencing fonts this machine lacks offers to fetch them

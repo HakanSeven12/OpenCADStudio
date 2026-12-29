@@ -265,6 +265,10 @@ mod viewport_areas;
 #[cfg(test)]
 mod viewport_areas_tests;
 mod xclip;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod upright_clip_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod frame_in_block_tests;
 mod xref_attach;
 
 // `DrawOrderRefCommand` lives in the `view` family file but is referenced by

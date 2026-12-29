@@ -128,6 +128,8 @@ pub struct ImageModel {
     /// read again; what is drawn is cut by each (`shown_triangles`). A plot has
     /// them in [`PlotImage::clips`](crate::scene::project::PlotImage).
     pub cuts: Vec<Vec<[f64; 2]>>,
+    /// The boundaries of the others: of blocks that stand upright or on a slope.
+    pub turned_cuts: Vec<crate::scene::pick::xclip::Clip>,
     /// Magnified pixels stay square (raster images); otherwise they blend
     /// (PDF pages, OLE pictures).
     pub pixelated: bool,
@@ -252,6 +254,7 @@ impl ImageModel {
             backdrop: false,
             verts: quad_verts(&corners, &corners_low),
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             pixelated: false,
             use_alpha: false,
             atlas: None,
@@ -319,6 +322,7 @@ impl ImageModel {
             backdrop: false,
             verts: Vec::new(),
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             pixelated: true,
             use_alpha: img
                 .flags
@@ -961,6 +965,7 @@ impl ImageModel {
             backdrop: false,
             verts,
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             pixelated: false,
             use_alpha: true,
             atlas: None,
@@ -1373,6 +1378,7 @@ impl ImageModel {
                 backdrop: false,
                 verts,
                 cuts: Vec::new(),
+                turned_cuts: Vec::new(),
                 pixelated: false,
                 use_alpha: true,
                 atlas: None,

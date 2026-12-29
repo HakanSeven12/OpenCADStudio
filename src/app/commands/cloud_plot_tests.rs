@@ -164,6 +164,19 @@ fn line_in(content: &PlotContent, line: Handle) -> (DVec2, f32) {
     )
 }
 
+/// Where a plan draws the middle of each patch. The line in the first may be hidden
+/// under a face: the patches are the corners of a square.
+fn patches_in(content: &PlotContent, lines: &[Handle; 4]) -> [DVec2; 4] {
+    let [b, c, d] = [1, 2, 3].map(|patch| line_in(content, lines[patch]).0);
+    [b + d - c, b, c, d]
+}
+
+/// Whether a plot has a line at all.
+fn plots(content: &PlotContent, line: Handle) -> bool {
+    let name = line.value().to_string();
+    content.wires.iter().any(|wire| wire.name == name)
+}
+
 /// What the pictures of a plot show at a place of its content, in the order they
 /// are drawn: the colour, and their place in the draw order.
 fn pictures_at(content: &PlotContent, at: DVec2) -> Vec<([u8; 3], f32)> {
@@ -470,8 +483,10 @@ fn a_solid_hides_the_points_behind_it_and_none_before_it() {
         add_box(app, 1, 45.0);
     });
     let check_solids = |content: &PlotContent, hides: bool, of: &str| {
-        let at = |patch: usize| pictures_at(content, line_in(content, lines[patch]).0);
+        let places = patches_in(content, &lines);
+        let at = |patch: usize| pictures_at(content, places[patch]);
         assert_eq!(shows(&at(0), 0), !hides, "{of}, under a box: {:?}", at(0));
+        assert_eq!(plots(content, lines[0]), !hides, "{of}, the line under a box");
         assert!(shows(&at(1), 1), "{of}, over a box: {:?}", at(1));
         assert!(shows(&at(2), 2), "{of}, beside the boxes: {:?}", at(2));
         let faces = content
@@ -513,8 +528,7 @@ fn a_solid_hides_the_points_behind_it_and_none_before_it() {
     }
 }
 
-/// The same of 3D faces, which a plot fills in the hidden style as well, also in a
-/// block. One that is seen through hides nothing.
+/// The same of 3D faces, also in a block. One that is seen through hides nothing.
 #[test]
 fn a_3d_face_hides_the_points_behind_it_and_none_before_it() {
     if !gpu_available() {
@@ -562,8 +576,10 @@ fn a_3d_face_hides_the_points_behind_it_and_none_before_it() {
             .zip(["hidden", "shaded", "a hidden viewport"])
         {
             let of = format!("{of}, in a block: {in_block}");
-            let at = |patch: usize| pictures_at(content, line_in(content, lines[patch]).0);
+            let places = patches_in(content, &lines);
+            let at = |patch: usize| pictures_at(content, places[patch]);
             assert!(!shows(&at(0), 0), "{of}, under a face: {:?}", at(0));
+            assert!(!plots(content, lines[0]), "{of}, the line under a face");
             assert!(
                 shows(&at(1), 1) && shows(&at(2), 2),
                 "{of}: {:?} {:?}",

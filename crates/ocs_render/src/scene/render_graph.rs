@@ -229,7 +229,11 @@ pub struct InstanceContext {
     pub root_handle: Handle,
     pub parent_insert: Handle,
     pub insert_path: Vec<Insert>,
+    /// The outlines, in x and y, of the clipped blocks it is in whose boundary looks
+    /// straight down.
     pub clips: Vec<Vec<[f64; 2]>>,
+    /// The boundaries of the others: of blocks that stand upright or on a slope.
+    pub turned_clips: Vec<crate::scene::pick::xclip::Clip>,
     pub block_style: Option<BlockStyle>,
     pub depth_base: f32,
     pub depth_scale: f32,
@@ -249,6 +253,7 @@ impl InstanceContext {
             parent_insert: Handle::NULL,
             insert_path: Vec::new(),
             clips: Vec::new(),
+            turned_clips: Vec::new(),
             block_style: None,
             depth_base,
             depth_scale: 1.0,
@@ -566,10 +571,11 @@ impl<'a> RenderSceneGraph<'a> {
             if let Some(filter) =
                 crate::scene::pick::xclip::insert_spatial_filter(self.document, insert)
             {
-                let polygon =
-                    crate::scene::pick::xclip::world_clip_polygon_for_transform(filter, &transform);
-                if polygon.len() >= 3 {
-                    context.clips.push(polygon);
+                let clip = crate::scene::pick::xclip::Clip::of(filter, &transform);
+                match clip.plan_outline().map(<[_]>::to_vec) {
+                    _ if !clip.is_area() => {}
+                    Some(outline) => context.clips.push(outline),
+                    None => context.turned_clips.push(clip),
                 }
             }
             let mut stack = context

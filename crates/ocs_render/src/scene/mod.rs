@@ -55,6 +55,7 @@ pub mod parts;
 pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;
+mod plot_hiding;
 mod raised;
 pub mod raster_reseed;
 #[cfg(not(target_arch = "wasm32"))]
@@ -135,6 +136,8 @@ mod resident_patch_shorter_runs_tests;
 mod solid_box_select_tests;
 #[cfg(test)]
 mod hidden_plot_outline_tests;
+#[cfg(test)]
+mod hidden_plot_tests;
 #[cfg(test)]
 mod solid_highlight_outline_tests;
 #[cfg(test)]
@@ -9094,7 +9097,8 @@ impl Scene {
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
             let flags = view::render::render_mode_flags(mode);
             for wire in wires.iter_mut().filter(|wire| wire.fill_is_3d) {
-                if !flags.face3d_fill && !flags.mesh_fill {
+                // In Hidden a face hides what is behind it and is empty itself.
+                if (!flags.face3d_fill && !flags.mesh_fill) || flags.hidden_line {
                     wire.fill_tris.clear();
                     wire.fill_tris_low.clear();
                 }
@@ -9114,8 +9118,19 @@ impl Scene {
                     let mut wires =
                         crate::scene::model::instance_model::expand_stubs(&wires).into_owned();
                     let meshes = self.meshes_arc();
-                    wires.extend(self.mesh_plot_wires(&meshes, [0.0, 0.0, 1.0], None, Some(mode)));
+                    let above = [0.0, 0.0, 1.0];
+                    let sight = plot_hiding::Sight::along(above);
+                    let mut hiding = self.hiding_in(sight, &meshes, &wires, Some(mode));
+                    let edges =
+                        self.mesh_wires_behind(&meshes, above, None, Some(mode), hiding.as_ref());
                     project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
+                    if let Some(hiding) = &mut hiding {
+                        hiding.pattern_scale = self.model_pattern_scale();
+                        // As a plot takes them; a part of an arc is no longer one.
+                        wires.iter_mut().for_each(|wire| wire.resample_plot_curve(None));
+                        hiding.cut_wires(&mut wires, |name| self.band_looks(name));
+                    }
+                    wires.extend(edges);
                     wires
                 }
             };
@@ -10280,7 +10295,8 @@ impl Scene {
             false,
             |mut image, context, _| {
                 image.cuts = image.cuts_among(&context.clips);
-                image
+                image.turned_cuts = image.turned_cuts_among(&context.turned_clips);
+                Some(image)
             },
         )
     }
@@ -10318,20 +10334,23 @@ impl Scene {
             all_visible,
             viewport,
             plotting,
-            |image, context, entity| crate::scene::project::PlotImage {
-                clips: image.cuts_among(&context.clips),
-                image,
-                raster_fade: match entity {
-                    EntityType::RasterImage(raster) => raster.fade.min(100),
-                    _ => 0,
-                },
-                region_adjustments: match entity {
-                    EntityType::RasterImage(raster) if self.is_region_image(raster) => {
-                        Some([raster.brightness, raster.contrast])
-                    }
-                    _ => None,
-                },
-                underlay_page: plotting.then(|| self.underlay_page(entity)).flatten(),
+            |mut image, context, entity| {
+                let turned = image.turned_cuts_among(&context.turned_clips);
+                turned.iter().all(|clip| image.cut_by_clip(clip)).then(|| crate::scene::project::PlotImage {
+                    clips: image.cuts_among(&context.clips),
+                    image,
+                    raster_fade: match entity {
+                        EntityType::RasterImage(raster) => raster.fade.min(100),
+                        _ => 0,
+                    },
+                    region_adjustments: match entity {
+                        EntityType::RasterImage(raster) if self.is_region_image(raster) => {
+                            Some([raster.brightness, raster.contrast])
+                        }
+                        _ => None,
+                    },
+                    underlay_page: plotting.then(|| self.underlay_page(entity)).flatten(),
+                })
             },
         )
     }
@@ -10430,7 +10449,7 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
         plotting: bool,
-        mut collect: impl FnMut(ImageModel, &render_graph::InstanceContext, &EntityType) -> T,
+        mut collect: impl FnMut(ImageModel, &render_graph::InstanceContext, &EntityType) -> Option<T>,
     ) -> Vec<T> {
         if self.models.images.is_empty() {
             return Vec::new();
@@ -10613,7 +10632,7 @@ impl Scene {
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
                 placed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
-                models.push(collect(placed, context, entity));
+                models.extend(collect(placed, context, entity));
             },
         );
         models
@@ -13081,18 +13100,10 @@ impl Scene {
                                 return;
                             };
                             model.effective_layer = Some(Arc::from(layer));
-                            for clip in &context.clips {
-                                let clipped = pick::xclip::clip_hatch_boundary(
-                                    &model.boundary,
-                                    model.world_origin,
-                                    clip,
-                                );
-                                if clipped.is_empty() {
-                                    return;
-                                }
-                                model.boundary = Arc::new(clipped);
+                            let (clips, turned) = (&context.clips, &context.turned_clips);
+                            if pick::xclip::clip_hatch(&mut model, clips, turned) {
+                                fills.push(model);
                             }
-                            fills.push(model);
                         },
                     );
                 }

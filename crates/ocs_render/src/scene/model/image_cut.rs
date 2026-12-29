@@ -1,9 +1,10 @@
 //! What the clipped blocks a picture is in leave of it. Their outlines are closed
 //! rings on the ground plane that cut straight down, as they cut the lines and
-//! the fills of the block.
+//! the fills of the block. Those of a block that stands upright or on a slope cut
+//! the way they look.
 
 use super::image_model::{ImageModel, ImageQuadVertex};
-use crate::scene::pick::xclip::box_lies_inside;
+use crate::scene::pick::xclip::{box_lies_inside, Clip};
 use crate::scene::{split_f64, split_sum};
 use glam::{DVec2, DVec3};
 
@@ -24,11 +25,25 @@ impl ImageModel {
         clips.iter().filter(cuts).cloned().collect()
     }
 
-    /// Its triangles, less what `cuts` take away.
+    /// Those of `clips`, which do not look straight down, that cut this picture.
+    pub(in crate::scene) fn turned_cuts_among(&self, clips: &[Clip]) -> Vec<Clip> {
+        let corners = [0, 1, 2, 3].map(|k| self.corner(k));
+        clips.iter().filter(|clip| !clip.holds(corners)).cloned().collect()
+    }
+
+    /// Whether a clipped block it is in cuts it.
+    pub(in crate::scene) fn is_cut(&self) -> bool {
+        !self.cuts.is_empty() || !self.turned_cuts.is_empty()
+    }
+
+    /// Its triangles, less what `cuts` and `turned_cuts` take away.
     pub(in crate::scene) fn shown_triangles(&self) -> Vec<ImageQuadVertex> {
         let mut shown = self.verts.clone();
         for outline in &self.cuts {
-            shown = inside_outline(&shown, outline);
+            shown = inside_outline(&shown, outline, DVec3::truncate);
+        }
+        for clip in &self.turned_cuts {
+            shown = inside_outline(&shown, clip.outline(), |at| clip.place(at).truncate());
         }
         shown
     }
@@ -51,7 +66,13 @@ impl ImageModel {
 
     /// Takes away what is outside `outline`.
     pub(in crate::scene) fn cut_by(&mut self, outline: &[[f64; 2]]) {
-        self.verts = inside_outline(&self.verts, outline);
+        self.verts = inside_outline(&self.verts, outline, DVec3::truncate);
+    }
+
+    /// Takes away what `clip` does not let show; `false` when that is all of it.
+    pub(in crate::scene) fn cut_by_clip(&mut self, clip: &Clip) -> bool {
+        self.verts = inside_outline(&self.verts, clip.outline(), |at| clip.place(at).truncate());
+        !self.verts.is_empty()
     }
 }
 
@@ -71,9 +92,14 @@ fn has_width(ring: &[[f64; 2]]) -> bool {
     })
 }
 
-/// The part of `triangles` inside `outline`. By the even-odd rule: the outline of
-/// a block with a part cut out of it goes around that part too.
-fn inside_outline(triangles: &[ImageQuadVertex], outline: &[[f64; 2]]) -> Vec<ImageQuadVertex> {
+/// The part of `triangles` inside `outline`, among whose points `seen` puts those of
+/// the drawing. By the even-odd rule: the outline of a block with a part cut out of it
+/// goes around that part too.
+fn inside_outline(
+    triangles: &[ImageQuadVertex],
+    outline: &[[f64; 2]],
+    seen: impl Fn(DVec3) -> DVec2,
+) -> Vec<ImageQuadVertex> {
     let mut inside = Vec::new();
     let Some(&[x0, y0]) = outline.first() else {
         return inside;
@@ -89,8 +115,8 @@ fn inside_outline(triangles: &[ImageQuadVertex], outline: &[[f64; 2]]) -> Vec<Im
         .map(|piece| piece.map(|index| points[index]))
         .collect();
     let place = |vertex: &ImageQuadVertex| {
-        let [x, y, _] = split_sum(vertex.pos, vertex.pos_low);
-        [x - x0, y - y0]
+        let at = seen(split_sum(vertex.pos, vertex.pos_low).into());
+        [at.x - x0, at.y - y0]
     };
     let apart = |a: &[[f64; 2]; 3], b: &[[f64; 2]; 3]| {
         (0..2).any(|axis| {
@@ -243,6 +269,53 @@ mod tests {
         let bow_tie = ring(&[[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]]);
         let cuts = [square(5.0, 95.0), with_a_part_cut_out(), beside, bow_tie];
         assert_eq!(model.cuts_among(&cuts), cuts);
+    }
+
+    /// The boundary of a block that stands upright cuts the way it looks, and every
+    /// point of what is left keeps its pixel.
+    #[test]
+    fn the_boundary_of_an_upright_block_cuts_an_upright_picture() {
+        use document::types::{Matrix4, Transform};
+        let mut model = picture();
+        // Its x stays and its y goes up, on the plane of the front.
+        let stand = |high: &mut [f32; 3], low: &mut [f32; 3]| {
+            let [x, y, _] = split_sum(*high, *low);
+            (*high, *low) = split_f64([x, N, y - N]);
+        };
+        model.corners.iter_mut().zip(&mut model.corners_low).for_each(|(high, low)| stand(high, low));
+        model.verts.iter_mut().for_each(|vertex| stand(&mut vertex.pos, &mut vertex.pos_low));
+        let front = Transform::from_matrix(Matrix4 {
+            m: [[1.0, 0.0, 0.0, E], [0.0, 0.0, -1.0, N], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        });
+        let square = |low: f64, high: f64| {
+            let ring = [[low, low], [high, low], [high, high], [low, high]];
+            Clip::on_plan(&ring).transformed(&front)
+        };
+        model.turned_cuts = model.turned_cuts_among(&[square(-5.0, 105.0), square(-9.0, 50.0)]);
+        assert_eq!(model.turned_cuts.len(), 1, "the one around it all does not cut");
+        assert!(model.is_cut());
+        let shown = model.shown_triangles();
+        let place = |vertex: &ImageQuadVertex| {
+            let [x, y, z] = split_sum(vertex.pos, vertex.pos_low);
+            assert!((y - N).abs() < 1e-6, "{y}");
+            DVec2::new(x - E, z)
+        };
+        let area: f64 = shown
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|triangle| {
+                let [a, b, c] = triangle.each_ref().map(place);
+                (b - a).perp_dot(c - a).abs() / 2.0
+            })
+            .sum();
+        assert!((area - 2500.0).abs() < 0.01, "a quarter of it, {area}");
+        for vertex in &shown {
+            let at = place(vertex);
+            let pixel = DVec2::new(at.x / 100.0, 1.0 - at.y / 100.0);
+            let found = DVec2::from(vertex.uv.map(f64::from));
+            assert!(found.abs_diff_eq(pixel, 1e-6), "{vertex:?} at {pixel:?}");
+        }
     }
 
     /// The outline lies on the plane of the picture, whatever its height and slope.

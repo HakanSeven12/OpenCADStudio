@@ -6,21 +6,295 @@
 //! drawn. This module resolves the filter, builds the world-space boundary
 //! polygon, and clips the expanded block [`WireModel`]s to it.
 //!
-//! Geometry is assumed planar in the boundary's +Z plane — the standard XCLIP
-//! case. The clip is performed in 2D (XY) after the INSERT transform has been
-//! applied, matching the space the block wires are already emitted in.
+//! The boundary is drawn on a plane and cuts straight through it, however far a
+//! thing lies before or behind. On a plan that is 2D (XY), after the INSERT
+//! transform has been applied, matching the space the block wires are already
+//! emitted in; the boundary of a block that stands upright or on a slope turns
+//! with it, and cuts along its own direction ([`Clip`]).
 
 use document::entities::Insert;
 use document::objects::{ObjectType, SpatialFilter};
 use document::types::{Handle, Transform, Vector3};
 use document::Document;
+use glam::DVec3;
 use ocs_geom::geom2d::{contains, Curve, Line, Tolerance};
 
+use crate::entities::transform::WorkingPlane;
 use crate::scene::model::wire_model::{
-    decode_pattern_station_map, encode_pattern_stations, pattern_station_values, WireModel,
+    decode_pattern_station_map, encode_pattern_stations, pattern_station_values,
+    SearchableTextRun, WireModel,
 };
 
 const NAN3: [f32; 3] = [f32::NAN, f32::NAN, f32::NAN];
+
+/// A boundary that leans from straight down by less than this (the sine of the
+/// angle) looks straight down.
+const LOOKS_DOWN: f64 = 1e-6;
+
+/// What the boundary of a clipped block lets show: all that lies within its outline,
+/// seen the way the boundary looks, near or far.
+#[derive(Clone, Debug)]
+pub struct Clip {
+    /// The outline in space, and the way the boundary looks.
+    ring: Vec<DVec3>,
+    axis: DVec3,
+    /// Right, up and towards who looks at a boundary that does not look straight
+    /// down.
+    turn: Option<[DVec3; 3]>,
+    /// The outline along the first two of `turn`, or in x and y without it.
+    outline: Vec<[f64; 2]>,
+}
+
+impl Clip {
+    fn new(ring: Vec<DVec3>, axis: DVec3) -> Self {
+        let towards = axis.normalize_or(DVec3::Z);
+        let leans = towards.truncate().length() > LOOKS_DOWN;
+        let turn = leans.then(|| {
+            // Right is level, as on the face of a wall.
+            let right = DVec3::Z.cross(towards).normalize();
+            [right, towards.cross(right), towards]
+        });
+        let mut clip = Self { ring, axis, turn, outline: Vec::new() };
+        clip.outline = clip.ring.iter().map(|at| clip.place(*at).truncate().to_array()).collect();
+        clip
+    }
+
+    /// A boundary drawn on the plan.
+    pub fn on_plan(outline: &[[f64; 2]]) -> Self {
+        Self::new(outline.iter().map(|&[x, y]| DVec3::new(x, y, 0.0)).collect(), DVec3::Z)
+    }
+
+    /// The boundary `filter` keeps for the block that `xform` places.
+    ///
+    /// Boundary points are stored in the clip boundary's coordinate system. The
+    /// clip boundary transform maps block-reference points into that system, so
+    /// its inverse brings the vertices back; the `inverse_block_transform` maps
+    /// them into the block's coordinate system, then the INSERT transform maps
+    /// that to world — `world = T_insert · M⁻¹ · B⁻¹ · vert`. Clips made on the plan,
+    /// here or by the reference product, store `B` as the identity; those made on
+    /// another plane keep that plane there, and other writers the insert's rotation.
+    /// (For a clip made against the current insert, `M⁻¹` is the insert's own
+    /// inverse and the two transforms cancel, leaving the vertices in WCS; when the
+    /// insert was later rescaled the stored `M⁻¹` still places the clip correctly.)
+    /// Two points describe a rectangle (opposite corners); three or more an
+    /// explicit polygon. The filter's `inverse_block_transform` is used as stored:
+    /// the codec decodes the on-disk column-major 4x3 layout into row-major
+    /// `Matrix4`.
+    pub fn of(filter: &SpatialFilter, xform: &Transform) -> Self {
+        let from_boundary =
+            crate::scene::inverse_affine(&Transform::from_matrix(filter.clip_bound_transform))
+                .unwrap_or_else(Transform::identity);
+        let place = |x: f64, y: f64, z: f64| {
+            let reference = from_boundary.apply(Vector3::new(x, y, z));
+            let at = xform.apply(filter.inverse_block_transform.transform_point(reference));
+            DVec3::new(at.x, at.y, at.z)
+        };
+        let points: Vec<[f64; 2]> = match &filter.boundary_points[..] {
+            [a, b] => vec![[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]],
+            points => points.iter().map(|p| [p.x, p.y]).collect(),
+        };
+        let ring = points.into_iter().map(|[x, y]| place(x, y, 0.0)).collect();
+        Self::new(ring, place(0.0, 0.0, 1.0) - place(0.0, 0.0, 0.0))
+    }
+
+    /// The outline in x and y, when the boundary looks straight down.
+    pub fn plan_outline(&self) -> Option<&[[f64; 2]]> {
+        self.turn.is_none().then_some(self.outline.as_slice())
+    }
+
+    /// The outline in space.
+    pub fn ring(&self) -> &[DVec3] {
+        &self.ring
+    }
+
+    /// The outline as a closed polyline in the plane it was drawn on.
+    pub fn polyline(&self) -> document::entities::LwPolyline {
+        let plane = WorkingPlane::of_normal(if self.turn.is_some() { self.axis } else { DVec3::Z });
+        let points: Vec<DVec3> = self.ring.iter().map(|at| plane.to_local(*at)).collect();
+        let vertex = |at: &DVec3| document::types::Vector2::new(at.x, at.y);
+        let mut polyline =
+            document::entities::LwPolyline::from_points(points.iter().map(vertex).collect());
+        polyline.is_closed = true;
+        polyline.normal = Vector3::new(plane.z.x, plane.z.y, plane.z.z);
+        polyline.elevation = points.first().map_or(0.0, |at| at.z);
+        polyline
+    }
+
+    /// Right, up and towards who looks at it, for a boundary that does not look
+    /// straight down.
+    pub fn turn(&self) -> Option<[DVec3; 3]> {
+        self.turn
+    }
+
+    /// Where it cuts a plane, in the coordinates of that; `None` when it runs along it.
+    pub(in crate::scene) fn outline_on(&self, plane: &WorkingPlane) -> Option<Vec<[f64; 2]>> {
+        let along = plane.vector_to_local(self.axis);
+        if along.z.abs() <= LOOKS_DOWN * along.length() {
+            return None;
+        }
+        let on_plane = |at: &DVec3| {
+            let at = plane.to_local(*at);
+            (at - along * (at.z / along.z)).truncate().to_array()
+        };
+        Some(self.ring.iter().map(on_plane).collect())
+    }
+
+    /// Its outline as it sees it: its points lie among those of [`Self::place`].
+    pub(in crate::scene) fn outline(&self) -> &[[f64; 2]] {
+        &self.outline
+    }
+
+    /// Whether the box around `points`, as it sees them, lies inside its outline, clear
+    /// of the edges.
+    pub(in crate::scene) fn holds(&self, points: impl IntoIterator<Item = DVec3>) -> bool {
+        let none = (glam::DVec2::INFINITY, glam::DVec2::NEG_INFINITY);
+        let (lo, hi) = points
+            .into_iter()
+            .map(|at| self.place(at).truncate())
+            .fold(none, |(lo, hi), at| (lo.min(at), hi.max(at)));
+        lo.x <= hi.x && box_lies_inside(lo.to_array(), hi.to_array(), &self.outline)
+    }
+
+    /// Whether it has an area to show anything in.
+    pub fn is_area(&self) -> bool {
+        self.outline.len() >= 3
+    }
+
+    /// The boundary of a block in a block that `xform` places.
+    pub fn transformed(&self, xform: &Transform) -> Self {
+        let placed = |at: DVec3| {
+            let at = xform.apply(Vector3::new(at.x, at.y, at.z));
+            DVec3::new(at.x, at.y, at.z)
+        };
+        let axis = xform.apply_rotation(Vector3::new(self.axis.x, self.axis.y, self.axis.z));
+        let ring = self.ring.iter().map(|at| placed(*at)).collect();
+        Self::new(ring, DVec3::new(axis.x, axis.y, axis.z))
+    }
+
+    /// The same boundary, `by` further.
+    pub fn moved(&self, by: DVec3) -> Self {
+        Self::new(self.ring.iter().map(|at| *at + by).collect(), self.axis)
+    }
+
+    /// A point of the drawing as the boundary sees it: right, up and how near.
+    pub(in crate::scene) fn place(&self, at: DVec3) -> DVec3 {
+        self.turn.map_or(at, |turn| DVec3::from(turn.map(|axis| at.dot(axis))))
+    }
+
+    /// The point of the drawing that [`Self::place`] puts there.
+    fn point_at(&self, placed: DVec3) -> DVec3 {
+        self.turn.map_or(placed, |[right, up, towards]| {
+            right * placed.x + up * placed.y + towards * placed.z
+        })
+    }
+
+    /// The point the geometry is measured from while it is cut, as the boundary sees
+    /// it: single precision reaches that far.
+    fn origin(&self) -> DVec3 {
+        let first = self.place(self.ring[0]);
+        if self.turn.is_some() { first } else { first.with_z(0.0) }
+    }
+
+    fn outline_from(&self, origin: DVec3) -> Vec<[f32; 2]> {
+        let from = |&[x, y]: &[f64; 2]| [(x - origin.x) as f32, (y - origin.y) as f32];
+        self.outline.iter().map(from).collect()
+    }
+
+    /// The parts of closed rings of the drawing that show, each in the plane its ring
+    /// lies in.
+    fn cut_rings(&self, rings: impl IntoIterator<Item = Vec<DVec3>>) -> Vec<Vec<DVec3>> {
+        let origin = self.origin();
+        let pieces = convex_pieces(&self.outline_from(origin));
+        let mut left = Vec::new();
+        for ring in rings {
+            let ring: Vec<[f32; 3]> =
+                ring.iter().map(|at| (self.place(*at) - origin).as_vec3().to_array()).collect();
+            for piece in &pieces {
+                let part = sutherland_hodgman(&ring, piece);
+                if part.len() >= 3 {
+                    let point = |at: &[f32; 3]| self.point_at(glam::Vec3::from(*at).as_dvec3() + origin);
+                    left.push(part.iter().map(point).collect());
+                }
+            }
+        }
+        left
+    }
+
+    /// Cuts the outline of a fill, which is given in the plane it lies in; NaN
+    /// separates its rings.
+    pub(in crate::scene) fn cut_in_plane(
+        &self,
+        plane: &crate::scene::model::hatch_model::FillPlane,
+        outline: &[[f32; 2]],
+    ) -> Vec<[f32; 2]> {
+        let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
+        let rings = outline.split(|at| !at[0].is_finite() || !at[1].is_finite()).map(|ring| {
+            ring.iter().map(|at| DVec3::from(plane.point_at(at.map(f64::from)))).collect()
+        });
+        let mut left: Vec<[f32; 2]> = Vec::new();
+        for ring in self.cut_rings(rings) {
+            let ring: Option<Vec<_>> = ring.iter().map(|at| plane.project(at.to_array())).collect();
+            let Some(ring) = ring else {
+                continue;
+            };
+            if !left.is_empty() {
+                left.push([f32::NAN; 2]);
+            }
+            left.extend(ring.into_iter().map(|at| at.map(|v| v as f32)));
+        }
+        left
+    }
+
+    /// Cuts a hatch in the plane it lies in; `false` when nothing of it shows.
+    pub(in crate::scene) fn cut_hatch(
+        &self,
+        hatch: &mut crate::scene::model::hatch_model::HatchModel,
+    ) -> bool {
+        let [x, y] = hatch.world_origin;
+        // One without a plane lies on the ground.
+        let ground = crate::scene::model::hatch_model::FillPlane {
+            origin: [x, y, 0.0],
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+        };
+        let (plane, outline) = match (hatch.fill_plane, &hatch.fill_plane_boundary) {
+            (Some(plane), Some(outline)) => (plane, std::sync::Arc::clone(outline)),
+            _ => (ground, std::sync::Arc::clone(&hatch.boundary)),
+        };
+        let left = self.cut_in_plane(&plane, &outline);
+        let above = outline_from_above(&plane, [x, y], &left);
+        hatch.boundary_wcs = None;
+        if hatch.fill_plane.is_some() {
+            hatch.set_cut_outline(above, left);
+        } else {
+            hatch.boundary = std::sync::Arc::new(above);
+        }
+        !hatch.boundary.is_empty()
+    }
+
+    /// Clips every wire in `wires`. Polylines are split into NaN-separated inside
+    /// runs; fill triangles are clipped against the polygon; snap / key vertices
+    /// outside the boundary are dropped. Wires left with no geometry are removed.
+    pub fn clip_wires(&self, wires: &mut Vec<WireModel>) {
+        if self.is_area() {
+            clip_all(wires, self);
+        }
+    }
+}
+
+/// The outline of a fill given in its plane, seen from above: from `origin`.
+pub(in crate::scene) fn outline_from_above(
+    plane: &crate::scene::model::hatch_model::FillPlane,
+    origin: [f64; 2],
+    outline: &[[f32; 2]],
+) -> Vec<[f32; 2]> {
+    let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
+    let above = |at: &[f32; 2]| {
+        let [x, y, _] = plane.point_at(at.map(f64::from));
+        [(x - origin[0]) as f32, (y - origin[1]) as f32]
+    };
+    outline.iter().map(above).collect()
+}
 
 /// Resolve the extension dictionary handle for an object or entity, checking the entity's
 /// field, document lookup tables, and owned Dictionary / DictionaryWithDefault objects.
@@ -126,11 +400,7 @@ pub fn inverted_boundary(doc: &Document, filter: &SpatialFilter) -> Option<Vec<[
 /// The inverted boundary drawn as the XCLIP frame and generated polyline,
 /// else the stored one; rectangles as four corners (WCS through the stored
 /// transforms).
-pub fn clip_outline_world(
-    doc: &Document,
-    filter: &SpatialFilter,
-    xform: &Transform,
-) -> Vec<[f64; 2]> {
+pub fn clip_outline_world(doc: &Document, filter: &SpatialFilter, xform: &Transform) -> Clip {
     match inverted_boundary(doc, filter) {
         Some(points) => {
             let mut outline = filter.clone();
@@ -138,9 +408,9 @@ pub fn clip_outline_world(
                 .iter()
                 .map(|p| document::types::Vector2::new(p[0], p[1]))
                 .collect();
-            world_clip_polygon_for_transform(&outline, xform)
+            Clip::of(&outline, xform)
         }
-        None => world_clip_polygon_for_transform(filter, xform),
+        None => Clip::of(filter, xform),
     }
 }
 
@@ -250,6 +520,19 @@ pub fn set_insert_clip(
     inverted: bool,
     extents: ([f64; 2], [f64; 2]),
 ) -> bool {
+    set_insert_clip_on(doc, insert, WorkingPlane::default(), boundary, inverted, extents)
+}
+
+/// [`set_insert_clip`] with `boundary` and `extents` in the coordinates of `plane`,
+/// which the boundary is drawn on and looks out of.
+pub fn set_insert_clip_on(
+    doc: &mut Document,
+    insert: Handle,
+    plane: WorkingPlane,
+    boundary: &[[f64; 2]],
+    inverted: bool,
+    extents: ([f64; 2], [f64; 2]),
+) -> bool {
     use document::objects::{Dictionary, XRecord, XRecordEntry, XRecordValue};
     use document::types::{Matrix4, Vector2};
     let Some(document::EntityType::Insert(ins)) = doc.get_entity(insert) else {
@@ -332,6 +615,17 @@ pub fn set_insert_clip(
     filter.boundary_points = stored.iter().map(|p| Vector2::new(p[0], p[1])).collect();
     filter.inverse_block_transform = inverse;
     filter.clip_bound_transform = Matrix4::identity();
+    if !plane.is_identity() {
+        // A quarter turn leaves a trace of rounding, which would tell the matrix apart
+        // from the normal and the origin kept beside it.
+        let exact = |v: f64| if (v - v.round()).abs() < 1e-12 { v.round() } else { v };
+        let axes = [plane.x, plane.y, plane.z].map(|axis| DVec3::from(axis.to_array().map(exact)));
+        let row = |axis: DVec3| [axis.x, axis.y, axis.z, -axis.dot(plane.origin)];
+        let [x, y, z] = axes.map(row);
+        filter.clip_bound_transform = Matrix4 { m: [x, y, z, [0.0, 0.0, 0.0, 1.0]] };
+        let vector = |at: DVec3| Vector3::new(at.x, at.y, at.z);
+        (filter.normal, filter.origin) = (vector(axes[2]), vector(plane.origin));
+    }
     doc.objects
         .insert(spatial, ObjectType::SpatialFilter(Box::new(filter)));
     match doc.objects.get_mut(&acad_filter) {
@@ -376,55 +670,15 @@ fn dict_entry(doc: &Document, dict: Handle, key: &str) -> Option<Handle> {
         .map(|(_, h)| *h)
 }
 
-/// Build the clip boundary as a closed world-space ring in the same f32 XY
-/// space as the emitted wires (i.e. with `world_offset` already subtracted).
-///
-/// Boundary points are stored in the clip boundary's coordinate system. The
-/// clip boundary transform maps block-reference points into that system, so
-/// its inverse brings the vertices back; the `inverse_block_transform` maps
-/// them into the block's coordinate system, then the INSERT transform maps
-/// that to world — `world = T_insert · M⁻¹ · B⁻¹ · vert`. Clips made here or
-/// by the reference product store `B` as the identity; other writers keep the
-/// insert's rotation there.
-/// (For a clip made against the current insert, `M⁻¹` is the insert's own
-/// inverse and the two transforms cancel, leaving the vertices in WCS; when the
-/// insert was later rescaled the stored `M⁻¹` still places the clip correctly.)
-/// Two points describe a rectangle (opposite corners); three or more an
-/// explicit polygon.
-/// Build the clip boundary in absolute f64 world coordinates so clipping at
-/// large coordinate values remains precise.
+/// The clip boundary in the x and y of the drawing (see [`Clip::of`]).
 #[cfg(test)]
 fn world_clip_polygon_f64(sf: &SpatialFilter, ins: &Insert) -> Vec<[f64; 2]> {
     world_clip_polygon_for_transform(sf, &ins.get_transform())
 }
 
-/// Build the clip boundary with the exact transform used by the corresponding
-/// block instance. Callers that resolve block base points or parent instances
-/// pass their composed transform here so geometry and clipping share one space.
-///
-/// The filter's `inverse_block_transform` is used as stored: the codec decodes
-/// the on-disk column-major 4x3 layout into row-major `Matrix4`.
+/// The clip boundary of the block that `xform` places, in the x and y of the drawing.
 pub fn world_clip_polygon_for_transform(sf: &SpatialFilter, xform: &Transform) -> Vec<[f64; 2]> {
-    let inv_block = &sf.inverse_block_transform;
-    let from_boundary =
-        crate::scene::inverse_affine(&Transform::from_matrix(sf.clip_bound_transform))
-            .unwrap_or_else(Transform::identity);
-    let local: Vec<[f64; 2]> = if sf.boundary_points.len() == 2 {
-        let a = sf.boundary_points[0];
-        let b = sf.boundary_points[1];
-        vec![[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]]
-    } else {
-        sf.boundary_points.iter().map(|p| [p.x, p.y]).collect()
-    };
-    local
-        .into_iter()
-        .map(|[x, y]| {
-            let reference = from_boundary.apply(Vector3::new(x, y, 0.0));
-            let block = inv_block.transform_point(reference);
-            let w = xform.apply(block);
-            [w.x, w.y]
-        })
-        .collect()
+    Clip::of(sf, xform).ring.iter().map(|at| [at.x, at.y]).collect()
 }
 
 /// Clip every wire in `wires` to the boundary `poly` (a closed ring in f32 XY,
@@ -432,9 +686,10 @@ pub fn world_clip_polygon_for_transform(sf: &SpatialFilter, xform: &Transform) -
 /// runs; fill triangles are clipped against the polygon; snap / key vertices
 /// outside the boundary are dropped. Wires left with no geometry are removed.
 pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
-    if poly.len() < 3 {
-        return;
-    }
+    Clip::on_plan(poly).clip_wires(wires);
+}
+
+fn clip_all(wires: &mut Vec<WireModel>, clip: &Clip) {
     // A large clipped reference may stand for millions of wires, most of
     // which disappear at the boundary. Expand and clip one batch at a time
     // instead of keeping every translated copy alive until the final retain.
@@ -451,7 +706,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
                 .into_par_iter()
                 .chunks(BATCH)
                 .flat_map_iter(|mut batch| {
-                    clip_serial(&mut batch, poly);
+                    clip_serial(&mut batch, clip);
                     batch
                 })
                 .collect();
@@ -459,15 +714,15 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             // Without copies, clip in place and compact the input once.
             wires
                 .par_chunks_mut(BATCH)
-                .for_each(|batch| clip_materialized(batch, poly));
+                .for_each(|batch| clip_materialized(batch, clip));
             wires.retain(has_clipped_geometry);
         }
         return;
     }
-    clip_serial(wires, poly);
+    clip_serial(wires, clip);
 }
 
-fn clip_serial(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
+fn clip_serial(wires: &mut Vec<WireModel>, clip: &Clip) {
     // A repeated block copy arrives as a stub over the shared prototype with no
     // points of its own; it has to become real geometry before it can be cut,
     // or the clipped copy shows nothing at all.
@@ -476,7 +731,7 @@ fn clip_serial(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     {
         *wires = expanded;
     }
-    clip_materialized(wires, poly);
+    clip_materialized(wires, clip);
     wires.retain(has_clipped_geometry);
 }
 
@@ -484,18 +739,18 @@ fn has_clipped_geometry(wire: &WireModel) -> bool {
     !wire.points.is_empty() || !wire.fill_tris.is_empty() || !wire.text_verts.is_empty()
 }
 
-fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
+fn clip_materialized(wires: &mut [WireModel], clip: &Clip) {
     // Clip in a frame relative to the boundary's first vertex: the wire points
     // arrive as absolute coordinates (double-single high+low), which at UTM
     // scale are ~5.7e6 and lose ~0.5 m in f32. Subtracting the f64 reference
     // makes every coordinate small, so the f32 Sutherland–Hodgman math is exact;
     // the reference is added back afterwards and re-split into the high/low pair
     // the relative-to-eye renderer expects.
-    let (rx, ry) = (poly[0][0], poly[0][1]);
-    let lpoly: Vec<[f32; 2]> = poly
-        .iter()
-        .map(|&[x, y]| [(x - rx) as f32, (y - ry) as f32])
-        .collect();
+    let origin = clip.origin();
+    let poly = clip.outline.as_slice();
+    let lpoly = clip.outline_from(origin);
+    let local = |at: [f64; 3]| (clip.place(at.into()) - origin).as_vec3().to_array();
+    let world = |at: [f32; 3]| clip.point_at(glam::Vec3::from(at).as_dvec3() + origin).to_array();
     let bounds = ClipBounds::new(poly);
     let boundary: Vec<Curve> = poly
         .iter()
@@ -513,11 +768,16 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         ]
     };
 
+    let shows = |at: [f64; 3]| {
+        let [x, y, _] = local(at);
+        point_in_poly(x, y, &lpoly)
+    };
+
     for w in wires.iter_mut() {
         // A wire the boundary does not touch keeps its geometry as it is, and
         // with it the curve a circle or an arc is drawn from. One that is cut
         // becomes a plain polyline, so take fine enough points first.
-        let untouched = match wire_position(w, poly, bounds.as_ref()) {
+        let untouched = match wire_position(w, clip, bounds.as_ref()) {
             ClipPosition::Outside => {
                 // The caller compacts the batch in draw order. Do not detach
                 // the prototype's shared point storage just to clear it.
@@ -531,11 +791,8 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
             w.resample_plot_curve(None);
         }
         let keep_marker = w.point_marker.as_deref().copied().map(|marker| {
-            contains(
-                &boundary,
-                [marker.origin.x, marker.origin.y],
-                Tolerance::default(),
-            )
+            let at = clip.place(marker.origin);
+            contains(&boundary, [at.x, at.y], Tolerance::default())
         });
         if keep_marker == Some(false) {
             w.points.clear();
@@ -544,15 +801,14 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
             w.point_marker = None;
         } else if keep_marker.is_none() && !untouched && !w.points.is_empty() {
             // Absolute → local f32 (NaN separators preserved).
-            let local: Vec<[f32; 3]> = (0..w.points.len())
+            let points: Vec<[f32; 3]> = (0..w.points.len())
                 .map(|i| {
                     let hi = w.points[i];
                     if !hi[0].is_finite() || !hi[1].is_finite() {
                         return NAN3;
                     }
                     let lo = w.points_low.get(i).unwrap_or([0.0; 3]);
-                    let a = abs(hi, lo);
-                    [(a[0] - rx) as f32, (a[1] - ry) as f32, a[2] as f32]
+                    local(abs(hi, lo))
                 })
                 .collect();
             let station_data = pattern_station_values(&w.pattern_stations, w.points.len());
@@ -563,7 +819,7 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
             let taper_data = has_taper.then_some(w.taper_widths.as_slice());
             let (clipped, clipped_stations, clipped_segments, clipped_taper_widths) =
                 clip_polyline_stationed(
-                    &local,
+                    &points,
                     &lpoly,
                     station_data.map(|(stations, _)| stations),
                     station_map
@@ -580,9 +836,7 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
                     lo.push([0.0; 3]);
                     continue;
                 }
-                let (hx, lx) = split_ds(p[0] as f64 + rx);
-                let (hy, ly) = split_ds(p[1] as f64 + ry);
-                let (hz, lz) = split_ds(p[2] as f64);
+                let [(hx, lx), (hy, ly), (hz, lz)] = world(p).map(split_ds);
                 hi.push([hx, hy, hz]);
                 lo.push([lx, ly, lz]);
             }
@@ -609,21 +863,18 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
             w.clear_tangent_geometry();
         }
         if !untouched && !w.fill_tris.is_empty() {
-            let local: Vec<[f32; 3]> = (0..w.fill_tris.len())
+            let corners: Vec<[f32; 3]> = (0..w.fill_tris.len())
                 .map(|i| {
                     let hi = w.fill_tris[i];
                     let lo = w.fill_tris_low.get(i).copied().unwrap_or([0.0; 3]);
-                    let a = abs(hi, lo);
-                    [(a[0] - rx) as f32, (a[1] - ry) as f32, a[2] as f32]
+                    local(abs(hi, lo))
                 })
                 .collect();
-            let clipped = clip_triangles(&local, &lpoly);
+            let clipped = clip_triangles(&corners, &lpoly);
             let mut hi = Vec::with_capacity(clipped.len());
             let mut lo = Vec::with_capacity(clipped.len());
             for p in clipped {
-                let (hx, lx) = split_ds(p[0] as f64 + rx);
-                let (hy, ly) = split_ds(p[1] as f64 + ry);
-                let (hz, lz) = split_ds(p[2] as f64);
+                let [(hx, lx), (hy, ly), (hz, lz)] = world(p).map(split_ds);
                 hi.push([hx, hy, hz]);
                 lo.push([lx, ly, lz]);
             }
@@ -636,16 +887,17 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         // it — the stroke path clips per-segment, but per-glyph reads cleanly.
         if !untouched && !w.text_verts.is_empty() {
             let mut kept = Vec::with_capacity(w.text_verts.len());
+            let mut stays = Vec::with_capacity(w.text_verts.len() / 4);
             for quad in w.text_verts.chunks_exact(4) {
-                let n = quad.len() as f64;
-                let (mut cx, mut cy) = (0.0f64, 0.0f64);
-                for v in quad {
-                    cx += v.pos[0] as f64 + v.pos_low[0] as f64;
-                    cy += v.pos[1] as f64 + v.pos_low[1] as f64;
-                }
-                if point_in_poly((cx / n - rx) as f32, (cy / n - ry) as f32, &lpoly) {
+                let corners = quad.iter().map(|v| DVec3::from(abs(v.pos, v.pos_low)));
+                let middle = corners.sum::<DVec3>() / quad.len() as f64;
+                stays.push(shows(middle.to_array()));
+                if stays.last() == Some(&true) {
                     kept.extend_from_slice(quad);
                 }
+            }
+            if stays.contains(&false) && !w.searchable_text.is_empty() {
+                w.searchable_text = runs_left(w, &stays);
             }
             w.text_verts = kept;
         }
@@ -654,20 +906,17 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         if !has_clipped_geometry(w) {
             continue;
         }
-        w.key_vertices
-            .retain(|v| point_in_poly((v[0] - rx) as f32, (v[1] - ry) as f32, &lpoly));
+        w.key_vertices.retain(|v| shows(*v));
         trim_clipped(&mut w.key_vertices);
         if let Some(p) = w.implicit_node_snap() {
-            if !point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly) {
+            if !shows(p.to_array()) {
                 w.node_snap_from_dot = false;
             }
         }
         if !w.snap_pts.is_empty() {
             let geom = w.geom_mut();
             if let Some(extras) = geom.extras.as_deref_mut() {
-                extras
-                    .snap_pts
-                    .retain(|(p, _)| point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly));
+                extras.snap_pts.retain(|(p, _)| shows(p.to_array()));
                 trim_clipped(&mut extras.snap_pts);
                 if extras.is_empty() {
                     geom.extras = None;
@@ -698,6 +947,58 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         }
         w.aabb = bb;
     }
+}
+
+/// The runs of a text some of whose glyph quads are cut off (`stays` tells for each):
+/// what a writer of text would write of it. A text whose letters are not drawn one
+/// by one, in the order they are written, keeps its runs.
+pub(in crate::scene) fn runs_left(wire: &WireModel, stays: &[bool]) -> Vec<SearchableTextRun> {
+    let quads: Vec<_> = wire.text_verts.as_chunks::<4>().0.iter().zip(stays).collect();
+    // A bar under or over the letters is a corner of the atlas, stretched.
+    let glyphs: Vec<_> = quads.into_iter().filter(|(quad, _)| quad[0].uv != quad[2].uv).collect();
+    let letters = |run: &SearchableTextRun| -> Vec<usize> {
+        run.text.char_indices().filter(|(_, c)| !c.is_whitespace()).map(|(at, _)| at).collect()
+    };
+    let written: usize = wire.searchable_text.iter().map(|run| letters(run).len()).sum();
+    // Hebrew and Arabic run the other way, and the scripts up to Thai join letters.
+    let one_by_one = |run: &SearchableTextRun| {
+        !run.text.chars().any(|c| matches!(c, '\u{590}'..='\u{109F}' | '\u{FB1D}'..='\u{FEFC}'))
+    };
+    if written != glyphs.len() || !wire.searchable_text.iter().all(one_by_one) {
+        return wire.searchable_text.clone();
+    }
+    let corner = |quad: &[crate::display::text_vertex::TextVertex; 4], i: usize| {
+        DVec3::from(quad[i].pos.map(f64::from)) + DVec3::from(quad[i].pos_low.map(f64::from))
+    };
+    let mut left = Vec::new();
+    let mut rest = glyphs.as_slice();
+    for run in &wire.searchable_text {
+        let letters = letters(run);
+        let (own, others) = rest.split_at(letters.len());
+        rest = others;
+        if own.iter().all(|(_, stays)| **stays) {
+            left.push(run.clone());
+            continue;
+        }
+        let mut first = 0;
+        for part in own.split(|(_, stays)| !**stays) {
+            let last = first + part.len();
+            if let [(start, _), ..] = part {
+                let (end, _) = part[part.len() - 1];
+                let along = (corner(start, 1) - corner(start, 0)).normalize_or_zero();
+                let further = (corner(start, 0) - corner(own[0].0, 0)).dot(along);
+                let ends = letters.get(last).copied().unwrap_or(run.text.len());
+                left.push(SearchableTextRun {
+                    text: run.text[letters[first]..ends].trim_end().to_string(),
+                    origin: (DVec3::from(run.origin) + along * further).to_array(),
+                    adv_width: (corner(end, 1) - corner(start, 0)).dot(along) as f32,
+                    ..run.clone()
+                });
+            }
+            first = last + 1;
+        }
+    }
+    left
 }
 
 fn trim_clipped<T>(values: &mut Vec<T>) {
@@ -749,25 +1050,33 @@ impl ClipBounds {
 
     // Display chords alone cannot reject an arc. Include every curve
     // resample_plot_curve can add, even when the displayed run is coarse.
-    fn misses_stroke(&self, wire: &WireModel, mut lo: [f64; 2], mut hi: [f64; 2]) -> bool {
+    // `clip` tells where the boundary these are the bounds of sees a point.
+    fn misses_stroke(
+        &self,
+        wire: &WireModel,
+        clip: &Clip,
+        mut lo: [f64; 2],
+        mut hi: [f64; 2],
+    ) -> bool {
         use crate::display::wire_model::TangentGeom;
         if !self.disjoint(lo, hi) {
             return false;
         }
         for curve in &wire.tangent_geoms {
-            let (x, y, r) = match *curve {
+            let (center, r) = match *curve {
                 TangentGeom::Line { .. } => continue,
                 TangentGeom::Circle { center, radius } => {
-                    (center[0] as f64, center[1] as f64, radius.abs() as f64)
+                    (center.map(f64::from), radius.abs() as f64)
                 }
                 // Even for non-orthogonal axes each normalized axis
                 // contributes at most one radius in either coordinate.
                 TangentGeom::Arc { center, radius, .. }
                 | TangentGeom::PlanarCircle { center, radius, .. } => {
-                    (center[0], center[1], 2. * radius.abs())
+                    (center, 2. * radius.abs())
                 }
                 TangentGeom::PlanarEllipse { .. } => return false,
             };
+            let DVec3 { x, y, .. } = clip.place(center.into());
             if !(x.is_finite() && y.is_finite() && r.is_finite()) {
                 return false;
             }
@@ -778,11 +1087,16 @@ impl ClipBounds {
     }
 }
 
-fn wire_position(wire: &WireModel, poly: &[[f64; 2]], bounds: Option<&ClipBounds>) -> ClipPosition {
+/// Where all that `wire` draws lies beside the outline of `clip`, whose bounds are
+/// `bounds`. Judged by the box around the wire, so `Cut` may also mean "near an edge".
+fn wire_position(wire: &WireModel, clip: &Clip, bounds: Option<&ClipBounds>) -> ClipPosition {
+    let poly = clip.outline.as_slice();
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     let mut add = |high: [f32; 3], low: [f32; 3]| {
+        let at = DVec3::from(high.map(f64::from)) + DVec3::from(low.map(f64::from));
+        let at = clip.place(at);
         for axis in 0..2 {
-            let v = high[axis] as f64 + low[axis] as f64;
+            let v = at[axis];
             if v.is_finite() {
                 lo[axis] = lo[axis].min(v);
                 hi[axis] = hi[axis].max(v);
@@ -814,7 +1128,7 @@ fn wire_position(wire: &WireModel, poly: &[[f64; 2]], bounds: Option<&ClipBounds
     if wire.point_marker.is_none()
         && wire.fill_tris.is_empty()
         && wire.text_verts.is_empty()
-        && bounds.is_some_and(|b| b.misses_stroke(wire, lo, hi))
+        && bounds.is_some_and(|b| b.misses_stroke(wire, clip, lo, hi))
     {
         return ClipPosition::Outside;
     }
@@ -870,19 +1184,18 @@ fn split_ds(v: f64) -> (f32, f32) {
 /// clipped INSERT: it rides the insert's resolved colour / line weight and is
 /// deliberately NOT clipped — it *is* the boundary.
 pub fn frame_wire(
-    poly: &[[f64; 2]],
+    ring: &[DVec3],
     name: String,
     color: [f32; 4],
     selected: bool,
     line_weight_px: f32,
 ) -> WireModel {
-    let mut hi = Vec::with_capacity(poly.len() + 1);
-    let mut lo = Vec::with_capacity(poly.len() + 1);
-    for &[x, y] in poly.iter().chain(std::iter::once(&poly[0])) {
-        let (hx, lx) = split_ds(x);
-        let (hy, ly) = split_ds(y);
-        hi.push([hx, hy, 0.0]);
-        lo.push([lx, ly, 0.0]);
+    let mut hi = Vec::with_capacity(ring.len() + 1);
+    let mut lo = Vec::with_capacity(ring.len() + 1);
+    for at in ring.iter().chain(std::iter::once(&ring[0])) {
+        let [(hx, lx), (hy, ly), (hz, lz)] = at.to_array().map(split_ds);
+        hi.push([hx, hy, hz]);
+        lo.push([lx, ly, lz]);
     }
     WireModel {
         name: name.into(),
@@ -957,6 +1270,56 @@ pub fn clip_hatch_boundary(
         }
     }
     out
+}
+
+/// Cuts a hatch to what shows of it through the clipped blocks it is in: `outlines`
+/// in x and y, and the boundaries that do not look straight down. `false` when
+/// nothing does.
+pub(in crate::scene) fn clip_hatch(
+    hatch: &mut crate::scene::model::hatch_model::HatchModel,
+    outlines: &[Vec<[f64; 2]>],
+    turned: &[Clip],
+) -> bool {
+    use std::sync::Arc;
+    let level = hatch.lies_level();
+    for outline in outlines {
+        if !level {
+            // Seen from above it may have no area: it is cut in its own plane.
+            if !Clip::on_plan(outline).cut_hatch(hatch) {
+                return false;
+            }
+            continue;
+        }
+        let clipped = clip_hatch_boundary(&hatch.boundary, hatch.world_origin, outline);
+        if clipped.is_empty() {
+            return false;
+        }
+        hatch.boundary = Arc::new(clipped);
+    }
+    if level && !outlines.is_empty() {
+        // The plane-local outline is a second copy of the boundary
+        // that viewport plotting prefers; rebuild it from the
+        // clipped outline or the XCLIP is lost there. (#1508)
+        hatch.fill_plane_boundary = hatch.fill_plane.map(|plane| {
+            let origin = DVec3::from_array(plane.origin);
+            let (x_axis, y_axis) =
+                (DVec3::from_array(plane.x_axis), DVec3::from_array(plane.y_axis));
+            let in_plane = |&[x, y]: &[f32; 2]| {
+                if x.is_nan() || y.is_nan() {
+                    return [f32::NAN, f32::NAN];
+                }
+                let world = DVec3::new(
+                    hatch.world_origin[0] + x as f64,
+                    hatch.world_origin[1] + y as f64,
+                    origin.z,
+                );
+                let local = world - origin;
+                [local.dot(x_axis) as f32, local.dot(y_axis) as f32]
+            };
+            Arc::new(hatch.boundary.iter().map(in_plane).collect())
+        });
+    }
+    turned.iter().all(|clip| clip.cut_hatch(hatch))
 }
 
 fn is_convex_2d(poly: &[[f32; 2]]) -> bool {
@@ -1481,6 +1844,48 @@ mod tests {
         assert!(pts.iter().any(|p| (p[0] - 10.0).abs() < 1e-3));
     }
 
+    /// The pattern of a fill on a slope stays where it was once its block is cut: in its
+    /// own plane, as the screen and a sheet draw it, and laid out on the plan.
+    #[test]
+    fn a_cut_leaves_the_pattern_of_a_sloping_fill_in_place() {
+        use crate::scene::model::hatch_model::HatchModel;
+        use document::entities::{BoundaryEdge, BoundaryPath, Hatch, HatchPatternLine, PolylineEdge};
+        use document::types::Vector2;
+        let corners = [[0.0, 0.0], [20.0, 0.0], [20.0, 12.0], [0.0, 12.0]];
+        let corners = corners.map(|[x, y]| Vector2::new(x, y)).to_vec();
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners, true)));
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.paths.push(path);
+        hatch.pattern.name = "LINES".into();
+        hatch.pattern.lines = vec![HatchPatternLine {
+            angle: 0.0,
+            base_point: Vector2::new(0.0, 0.3),
+            offset: Vector2::new(0.0, 0.7),
+            dash_lengths: Vec::new(),
+        }];
+        let half = 0.5_f64.sqrt();
+        hatch.normal = Vector3::new(0.0, -half, half);
+        let whole = crate::scene::Scene::hatch_model_from_dxf(&hatch, [1.0; 4]).expect("a fill");
+        let mut cut = whole.clone();
+        // From above the fill is 8.5 deep.
+        let outline = vec![[5.0, 2.0], [15.0, 2.0], [15.0, 7.5], [5.0, 7.5]];
+        assert!(clip_hatch(&mut cut, &[outline], &[]));
+        let lines = |fill: &HatchModel| -> [Vec<f64>; 2] {
+            let in_space = fill.pattern_strokes_in_space().iter().map(|[a, _]| a[2]).collect();
+            let on_the_plan = fill.pattern_segments_for_plot().iter().map(|[a, _]| a[1]).collect();
+            [in_space, on_the_plan]
+        };
+        for (left, all) in lines(&cut).iter().zip(&lines(&whole)) {
+            assert!(left.len() > 3 && left.len() < all.len(), "{left:?} of {all:?}");
+            for at in left {
+                let stays = all.iter().any(|line| (line - at).abs() < 1e-4);
+                assert!(stays, "{at} is no line of {all:?}");
+            }
+        }
+    }
+
     #[test]
     fn hatch_boundary_clipped_kept_and_dropped() {
         let clip: Vec<[f64; 2]> = square().iter().map(|p| p.map(f64::from)).collect(); // 0..10
@@ -1649,8 +2054,8 @@ mod tests {
     fn outside_test_includes_curves_and_high_precision_points() {
         let x = 6_000_000.;
         let poly = [[x, 0.], [x + 1., 0.], [x + 1., 1.], [x, 1.]];
-        let bounds = ClipBounds::new(&poly);
-        let position = |wire: &WireModel| wire_position(wire, &poly, bounds.as_ref());
+        let (clip, bounds) = (Clip::on_plan(&poly), ClipBounds::new(&poly));
+        let position = |wire: &WireModel| wire_position(wire, &clip, bounds.as_ref());
         let line = |a, b| {
             WireModel::solid_f64(
                 "1".into(),
@@ -1733,7 +2138,7 @@ mod tests {
                 input[i] = wire;
             }
             let mut expected = input.clone();
-            clip_serial(&mut expected, &poly);
+            clip_serial(&mut expected, &Clip::on_plan(&poly));
             clip_wires(&mut input, &poly);
             assert_eq!(input.len(), if copies { 10 } else { 5 });
             assert_eq!(input.len(), expected.len());

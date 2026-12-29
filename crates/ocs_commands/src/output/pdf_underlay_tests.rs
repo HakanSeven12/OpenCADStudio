@@ -69,6 +69,7 @@ fn underlay(path: &str) -> PlotImage {
             pixelated: false,
             use_alpha: true,
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             atlas: None,
         },
         clips: Vec::new(),

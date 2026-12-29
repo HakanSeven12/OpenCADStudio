@@ -150,6 +150,7 @@ fn image() -> PlotImage {
                 })
                 .collect(),
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             pixelated: true,
             use_alpha: true,
             atlas: None,

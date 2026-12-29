@@ -20,7 +20,7 @@ use document::types::Handle;
 use document::EntityType;
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::modules::insert::pdf_clip::{lwpolyline_world_points, PdfClipCommand};
 use crate::modules::layout::mview::MviewCommand;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -70,6 +70,8 @@ pub struct XclipCommand {
     picked: Option<EntityType>,
     /// The front plane answered: a distance, or `None` for Remove.
     front: Option<f64>,
+    /// The plane a new boundary is drawn on.
+    plane: WorkingPlane,
 }
 
 pub const DEPTH_REJECTED: &str =
@@ -85,6 +87,7 @@ impl XclipCommand {
             points: Vec::new(),
             picked: None,
             front: None,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -122,10 +125,29 @@ impl XclipCommand {
     }
 
     fn new_boundary(&self, world: Vec<DVec3>) -> CmdResult {
+        self.boundary_on(self.plane, world)
+    }
+
+    fn boundary_on(&self, plane: WorkingPlane, world: Vec<DVec3>) -> CmdResult {
+        let plane = Self::plane_through(plane, &world);
         self.act(XclipAction::New {
-            boundary: world.iter().map(|p| [p.x, p.y]).collect(),
+            plane,
+            boundary: world.iter().map(|p| plane.to_local(*p).truncate().to_array()).collect(),
             inverted: self.inverted,
         })
+    }
+
+    /// The plane a boundary is kept in: `plane` at the height of its first point, however
+    /// high the others were picked. On a plan that is the drawing's.
+    fn plane_through(plane: WorkingPlane, points: &[DVec3]) -> WorkingPlane {
+        let Some(&first) = points.first() else {
+            return WorkingPlane::default();
+        };
+        if plane.x.abs_diff_eq(DVec3::X, 1e-9) && plane.y.abs_diff_eq(DVec3::Y, 1e-9) {
+            return WorkingPlane::default();
+        }
+        // Its point nearest the origin of the drawing.
+        WorkingPlane { origin: plane.z * first.dot(plane.z), ..plane }
     }
 
     fn option(&mut self, text: &str) -> CmdResult {
@@ -243,14 +265,20 @@ impl XclipCommand {
         }
     }
 
-    fn rectangle(a: DVec3, b: DVec3) -> Vec<DVec3> {
-        vec![a, DVec3::new(b.x, a.y, a.z), b, DVec3::new(a.x, b.y, a.z)]
+    fn rectangle(&self, a: DVec3, b: DVec3) -> Vec<DVec3> {
+        let [from, to] = [a, b].map(|p| self.plane.to_local(p));
+        let corner = |x, y| self.plane.to_world(DVec3::new(x, y, from.z));
+        vec![a, corner(to.x, from.y), b, corner(from.x, to.y)]
     }
 }
 
 impl CadCommand for XclipCommand {
     fn name(&self) -> &'static str {
         "XCLIP"
+    }
+
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
     }
 
     fn prompt(&self) -> String {
@@ -327,7 +355,11 @@ impl CadCommand for XclipCommand {
     fn on_entity_pick(&mut self, _handle: Handle, _pt: DVec3) -> CmdResult {
         match self.picked.take() {
             Some(EntityType::LwPolyline(pl)) if pl.is_closed && pl.vertices.len() >= 3 => {
-                self.new_boundary(lwpolyline_world_points(&pl))
+                // One that lies on another plane than the current keeps its own.
+                let normal = DVec3::new(pl.normal.x, pl.normal.y, pl.normal.z).normalize_or(DVec3::Z);
+                let here = normal.cross(self.plane.z).length() < 1e-6;
+                let plane = if here { self.plane } else { WorkingPlane::of_normal(normal) };
+                self.boundary_on(plane, lwpolyline_world_points(&pl))
             }
             _ => CmdResult::ReportError("Invalid object selected.".to_string()),
         }
@@ -395,7 +427,7 @@ impl CadCommand for XclipCommand {
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
         let ring: Vec<DVec3> = match self.step {
-            Step::RectSecond => Self::rectangle(self.points[0], pt),
+            Step::RectSecond => self.rectangle(self.points[0], pt),
             Step::PolyPoints if !self.points.is_empty() => {
                 let mut ring = self.points.clone();
                 ring.push(pt);
@@ -484,6 +516,11 @@ impl ClipCommand {
 impl CadCommand for ClipCommand {
     fn name(&self) -> &'static str {
         self.inner.as_ref().map_or("CLIP", |c| c.name())
+    }
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        if let Some(c) = self.inner.as_mut() {
+            c.set_working_plane(plane);
+        }
     }
     fn prompt(&self) -> String {
         self.inner

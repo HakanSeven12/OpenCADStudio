@@ -219,9 +219,23 @@ fn clipped(curve: Curve, boundary: &[Curve]) -> Vec<Curve> {
 }
 
 /// The parts of `curve`, in `plane`'s local frame, inside every clip
-/// boundary (world XY points) of the reference it is drawn through.
-fn clip_to(curve: Curve, clips: &[Vec<[f64; 2]>], plane: &WorkingPlane) -> Vec<Curve> {
+/// boundary (world XY points, or one that does not look straight down) of the
+/// reference it is drawn through.
+fn clip_to(curve: Curve, context: &render_graph::InstanceContext, plane: &WorkingPlane) -> Vec<Curve> {
+    let (clips, turned) = (&context.clips, &context.turned_clips);
+    let inside = |pieces: Vec<Curve>, points: &[[f64; 2]]| {
+        let next = points.iter().cycle().skip(1);
+        let edge = |(a, b): (&[f64; 2], &[f64; 2])| Curve::Line(Line { start: *a, end: *b });
+        let boundary: Vec<Curve> = points.iter().zip(next).map(edge).collect();
+        pieces.into_iter().flat_map(|curve| clipped(curve, &boundary)).collect::<Vec<_>>()
+    };
     let mut pieces = vec![curve];
+    for clip in turned {
+        let Some(points) = clip.outline_on(plane) else {
+            return Vec::new();
+        };
+        pieces = inside(pieces, &points);
+    }
     for clip in clips {
         let determinant = plane.x.x * plane.y.y - plane.x.y * plane.y.x;
         if determinant.abs() < 1e-12 {
@@ -238,16 +252,7 @@ fn clip_to(curve: Curve, clips: &[Vec<[f64; 2]>], plane: &WorkingPlane) -> Vec<C
                 ]
             })
             .collect::<Vec<_>>();
-        let boundary = points
-            .iter()
-            .zip(points.iter().cycle().skip(1))
-            .take(points.len())
-            .map(|(a, b)| Curve::Line(Line { start: *a, end: *b }))
-            .collect::<Vec<_>>();
-        pieces = pieces
-            .into_iter()
-            .flat_map(|curve| clipped(curve, &boundary))
-            .collect();
+        pieces = inside(pieces, &points);
     }
     pieces
 }
@@ -297,7 +302,7 @@ impl Targets {
                         for pair in local.windows(2) {
                             if pair.iter().all(|p| p.z.abs() < 1e-7) {
                                 let line = Curve::Line(Line { start: [pair[0].x, pair[0].y], end: [pair[1].x, pair[1].y] });
-                                curves.extend(clip_to(line, &context.clips, &plane));
+                                curves.extend(clip_to(line, context, &plane));
                             }
                         }
                     }
@@ -356,7 +361,7 @@ impl Targets {
                     }) else {
                         continue;
                     };
-                    curves.extend(clip_to(curve, &context.clips, &plane));
+                    curves.extend(clip_to(curve, context, &plane));
                 }
             },
         );

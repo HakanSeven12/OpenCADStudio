@@ -44,6 +44,22 @@ impl ArcSelection {
         })
     }
 
+    /// The same piece of the arc on a plane that faces the way `normal` does,
+    /// and whether that turned it over.
+    fn facing(self, normal: DVec3) -> (Self, bool) {
+        use std::f64::consts::PI;
+        if !self.source.faces_away_from(normal.to_array()) {
+            return (self, false);
+        }
+        let turned = Self {
+            source: self.source.turned_over(),
+            start_angle: PI - self.end_angle,
+            end_angle: PI - self.start_angle,
+            ..self
+        };
+        (turned, true)
+    }
+
     fn sweep(self) -> f64 {
         positive_sweep(self.start_angle, self.end_angle)
     }
@@ -165,6 +181,8 @@ pub struct ArcLengthDimensionCommand {
     source_handle: Option<Handle>,
     text: DimensionText,
     leader_enabled: bool,
+    /// The working plane: the dimension is read from its side.
+    plane: WorkingPlane,
 }
 
 impl Default for ArcLengthDimensionCommand {
@@ -181,6 +199,7 @@ impl ArcLengthDimensionCommand {
             source_handle: None,
             text: DimensionText::default(),
             leader_enabled: false,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -195,7 +214,8 @@ impl ArcLengthDimensionCommand {
         }
     }
 
-    fn commit_dimension(&self, selection: ArcSelection, point: DVec3) -> CmdResult {
+    fn commit_dimension(&self, picked_arc: ArcSelection, point: DVec3) -> CmdResult {
+        let (selection, turned) = picked_arc.facing(self.plane.z);
         let plane = selection.plane();
         let center = plane.to_local(selection.center());
         let first = plane.to_local(selection.point_at(selection.start_angle));
@@ -246,7 +266,14 @@ impl ArcLengthDimensionCommand {
 
         let association = self.source_handle.map_or_else(
             || DimensionAssociationInput::Explicit(Vec::new()),
-            |handle| DimensionAssociationInput::Explicit(selection.association_sources(handle)),
+            |handle| {
+                // The parameters are the arc's own; only the ends swap.
+                let mut sources = picked_arc.association_sources(handle);
+                if turned {
+                    sources.swap(1, 2);
+                }
+                DimensionAssociationInput::Explicit(sources)
+            },
         );
         CmdResult::Edit(DocumentEdit::CommitDimension {
             entity: plane.place_entity(EntityType::Dimension(Box::new(Dimension::Arc(dimension)))),
@@ -258,7 +285,9 @@ impl ArcLengthDimensionCommand {
 }
 
 impl CadCommand for ArcLengthDimensionCommand {
-    fn set_working_plane(&mut self, _plane: WorkingPlane) {}
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+    }
 
     fn name(&self) -> &'static str {
         "DIMARC"

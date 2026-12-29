@@ -32,6 +32,8 @@ pub struct RadialDimensionCommand {
     text: DimensionText,
     picked_entity: Option<EntityType>,
     source_handle: Option<Handle>,
+    /// The working plane: the dimension is read from its side.
+    plane: WorkingPlane,
 }
 
 impl RadialDimensionCommand {
@@ -50,6 +52,7 @@ impl RadialDimensionCommand {
             text: DimensionText::default(),
             picked_entity: None,
             source_handle: None,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -69,6 +72,7 @@ impl RadialDimensionCommand {
             Kind::Radius => radial_dimension_entity,
             Kind::Diameter => super::diameter_dim::diameter_dimension_entity,
         };
+        let source = source.facing(self.plane.z.to_array());
         build(source, world, self.text.value.clone(), self.text.angle)
     }
 }
@@ -105,7 +109,9 @@ pub fn radial_dimension_entity(
 }
 
 impl CadCommand for RadialDimensionCommand {
-    fn set_working_plane(&mut self, _plane: WorkingPlane) {}
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+    }
 
     fn name(&self) -> &'static str {
         match self.kind {

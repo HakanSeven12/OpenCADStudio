@@ -492,9 +492,15 @@ impl Face {
     }
 
     /// Whether `ch` is a no-break space and this font draws its blank for it: a
-    /// typeface may have one of another width, a stroke font never (measured).
+    /// typeface may have one of another width, a stroke font never (measured),
+    /// unless it keeps a letter there: Persian SHX fonts have the joined ن at
+    /// that position (#6252).
     pub fn has_as_its_blank(&self, ch: char) -> bool {
-        ch == '\u{A0}' && (!self.is_typeface() || self.lacks(ch))
+        ch == '\u{A0}'
+            && match self.is_typeface() {
+                true => self.lacks(ch),
+                false => self.own_glyph(ch).is_none_or(|glyph| glyph.strokes.is_empty()),
+            }
     }
 
     /// The TrueType face [`glyph`](Self::glyph) takes `ch`'s outline from, or
@@ -1092,6 +1098,22 @@ mod tests {
             let lines = |text| lff::tessellate_text_ex([0.0; 2], 9.0, 0.0, 1.0, 0.0, name, text);
             assert_eq!(lines("A\u{A0}B"), lines("A B"), "{name}");
         }
+    }
+
+    /// A Persian SHX font keeps the joined ن at the position of the no-break
+    /// space (#6252).
+    #[test]
+    fn a_letter_at_the_no_break_space_of_an_shx_font_is_drawn() {
+        let path = std::env::temp_dir().join(format!("ocs-letter-at-a0-{}.shx", std::process::id()));
+        std::fs::write(&path, shx::tests::synthetic_shapes(&[0x41, 0xA0])).unwrap();
+        let name = Face::with_code_page(path.to_str().unwrap(), "ANSI_1256");
+        let face = Face::resolve(&name);
+        let strokes = |ch| face.glyph(ch).expect("a letter").strokes.clone();
+        assert!(!strokes('A').is_empty());
+        assert_eq!(strokes('\u{A0}'), strokes('A'));
+        let lines = |text| lff::tessellate_text_ex([0.0; 2], 9.0, 0.0, 1.0, 0.0, &name, text);
+        assert_eq!(lines("A\u{A0}A"), lines("AAA"));
+        let _ = std::fs::remove_file(path);
     }
 
     /// That of a typeface that is nowhere is blank too, and as wide as its space.

@@ -780,14 +780,6 @@ fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document,
         }
     };
     draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
-    draw(out, SURFACE_BOUNDARY, 2, &|surface| {
-        Arc::new(chains(
-            engine_tin_of(surface)
-                .boundary()
-                .into_iter()
-                .map(|run| run.into_iter().map(|p| [p.x, p.y, p.z]).collect()),
-        ))
-    });
     if let Some((minor, major)) = contour_intervals(document, &handles) {
         // Less detail: the contours the model view's scale leaves.
         let minor = if is_reduced(data) { less_detail_interval(minor, less_detail_step(data, view_scale())) } else { minor };
@@ -805,6 +797,16 @@ fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document,
         draw(out, SURFACE_MAJOR_CONTOUR, tag(3, major) ^ minor.to_bits(), &|s| Arc::new(contours(s, true)));
         draw(out, SURFACE_MINOR_CONTOUR, tag(4, minor) ^ major.to_bits(), &|s| Arc::new(contours(s, false)));
     }
+    // The border over the triangles and the contours: a contour along the
+    // border (a plane's edge at a contour elevation) stays under it.
+    draw(out, SURFACE_BOUNDARY, 2, &|surface| {
+        Arc::new(chains(
+            engine_tin_of(surface)
+                .boundary()
+                .into_iter()
+                .map(|run| run.into_iter().map(|p| [p.x, p.y, p.z]).collect()),
+        ))
+    });
     // Elevations: each analysis range filled in its colour. A surface whose
     // analysis never ran keeps no ranges and draws none, as in Civil 3D.
     if let Some(style) = component(document, components, SURFACE_ELEVATIONS) {

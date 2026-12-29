@@ -762,6 +762,24 @@ fn thomas_solve(a: &[f64], b: &[f64], c: &[f64], d: &mut [f64]) {
 }
 
 pub const SPLINE_MODE_GRIP_ID: usize = usize::MAX - 1;
+/// The start and end tangent, set with the cursor from the fit point there
+/// ([`tangent_grip`]); no grips of their own.
+const START_TANGENT_GRIP: usize = usize::MAX - 6;
+const END_TANGENT_GRIP: usize = usize::MAX - 7;
+
+/// The grip that turns the tangent at the fit point `grip_id`: only the
+/// first and the last one of an open spline have a tangent.
+pub fn tangent_grip(spline: &Spline, grip_id: usize) -> Option<usize> {
+    let open = !spline.flags.closed && !spline.flags.periodic;
+    if !open || !shows_fit_points(spline) || spline.fit_points.len() < 2 {
+        return None;
+    }
+    match grip_id {
+        0 => Some(START_TANGENT_GRIP),
+        id if id + 1 == spline.fit_points.len() => Some(END_TANGENT_GRIP),
+        _ => None,
+    }
+}
 
 fn control_vertices(spline: &Spline) -> Vec<document::types::Vector3> {
     if !uses_fit_method(spline) {
@@ -1325,6 +1343,19 @@ fn apply_grip(spline: &mut Spline, grip_id: usize, apply: GripApply) {
     {
         return;
     }
+    if matches!(grip_id, START_TANGENT_GRIP | END_TANGENT_GRIP) {
+        // From the end point to the cursor, as SPLINE's Tangency takes it.
+        let start = grip_id == START_TANGENT_GRIP;
+        let end = if start { spline.fit_points.first() } else { spline.fit_points.last() };
+        if let (Some(end), GripApply::Absolute(p)) = (end, apply) {
+            if let Some(dir) = (p - glam::DVec3::new(end.x, end.y, end.z)).try_normalize() {
+                let tangent = if start { &mut spline.begin_tangent } else { &mut spline.end_tangent };
+                *tangent = document::types::Vector3::new(dir.x, dir.y, dir.z);
+                spline.flags.planar = crate::entities::curve::spline_is_planar(spline);
+            }
+        }
+        return;
+    }
     let target = if editing_fit {
         spline.fit_points.get_mut(grip_id)
     } else {
@@ -1420,10 +1451,17 @@ impl crate::entities::traits::Grippable for Spline {
                 .collect()
             };
         }
-        vec![GripMenuItem {
+        let mut items = vec![GripMenuItem {
             label: "Stretch",
             action: GripMenuAction::Stretch,
-        }]
+        }];
+        if tangent_grip(self, grip_id).is_some() {
+            items.push(GripMenuItem {
+                label: "Tangent Direction",
+                action: GripMenuAction::TangentDirection,
+            });
+        }
+        items
     }
     fn apply_grip_menu(
         &mut self,

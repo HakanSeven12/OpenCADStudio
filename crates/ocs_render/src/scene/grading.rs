@@ -2569,6 +2569,9 @@ pub fn set_group_surfaces(
     base: Option<Handle>,
     tessellation: (f64, f64),
 ) -> Result<(), String> {
+    // A group whose record keeps its automatic surface keeps its volume
+    // base surface in the record too.
+    let recorded = record_surface(document, group).filter(|_| surface.is_none());
     let kind_on = |document: &Document, h: Handle| {
         document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {
             Some(XDataValue::String(k)) => Some(k.clone()),
@@ -2586,11 +2589,15 @@ pub fn set_group_surfaces(
     }
     if let Some(b) = base {
         engine_tin(document, b).ok_or("the base is not a surface")?;
-        if surface.is_none() && kind_on(document, b).is_some_and(|k| k != GROUP_BASE) {
+        if surface.is_none() && (recorded == Some(b) || kind_on(document, b).is_some_and(|k| k != GROUP_BASE)) {
             return Err("the base surface is the surface of a grading group".into());
         }
     }
-    // Unlink what the group had.
+    if recorded.is_some() && base != record_base(document, group) {
+        c3d::create::set_grading_group_base(document, group, base).map_err(tie::refused)?;
+    }
+    // Unlink what the group had: a link left behind would speak before the
+    // record.
     let linked: Vec<(Handle, Vec<XDataValue>)> = document
         .entities()
         .filter_map(|e| Some((e.common().handle, values_of(e)?.to_vec())))
@@ -2606,6 +2613,10 @@ pub fn set_group_surfaces(
             }
             _ => {}
         }
+    }
+    if recorded.is_some() {
+        // The base is not one of the surface's definitions.
+        return Ok(());
     }
     match (surface, base) {
         (Some(s), b) => {

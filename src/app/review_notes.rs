@@ -111,14 +111,15 @@ impl OpenCADStudio {
     }
 
     /// The note the card is for, with its entries and status: one note
-    /// selected, no command running and the dialog closed. A drawing with no
-    /// note block is answered before the selection is read.
+    /// selected, no command running and the dialog closed. Check the block
+    /// table only if the selection is a single visible insert.
     pub(in crate::app) fn review_note_card_content(
         &self,
         i: usize,
     ) -> Option<(Handle, Vec<EntryView>, bool)> {
         let tab = &self.tabs[i];
-        notes::note_block(&tab.scene.session.document)?;
+        // This runs on every pan and zoom. Only a selected insert needs
+        // the block table scan, which review_note_insert already performs.
         if tab.is_start
             || tab.active_cmd.is_some()
             || !self.command_line.input.is_empty()

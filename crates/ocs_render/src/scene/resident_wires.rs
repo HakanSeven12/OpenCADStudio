@@ -60,6 +60,64 @@ pub(super) struct ModelViewWires {
 /// working view is protected even when its own data exceeds this amount.
 pub const IDLE_CPU_VIEW_BUDGET: usize = 256 << 20;
 
+/// One byte count for the last layout switch. A weak reference neither
+/// keeps the wires alive nor lets a different allocation reuse its address.
+/// A patch that takes the Vec out of its Arc or calls Arc::make_mut
+/// invalidates that identity, even when the edited run has the same length.
+pub(super) struct IdleWireCharge {
+    inputs: Vec<(bool, std::sync::Weak<Vec<WireModel>>)>,
+    bytes: usize,
+}
+
+impl IdleWireCharge {
+    fn get<'a, I>(
+        last: &mut Option<Self>,
+        sources: impl Fn() -> I,
+        measure: impl FnOnce() -> usize,
+    ) -> usize
+    where
+        I: Iterator<Item = (bool, &'a Arc<Vec<WireModel>>)>,
+    {
+        // The flag distinguishes a model base (only shared geometry
+        // matters) from a set or owned memo run charged to the idle view.
+        if let Some(old) = last {
+            let previous = old.inputs.iter().map(|(base, list)| (*base, list.as_ptr()));
+            if previous.eq(sources().map(|(base, list)| (base, Arc::as_ptr(list)))) {
+                return old.bytes;
+            }
+        }
+        let bytes = measure();
+        // Bound bookkeeping even for a memo with one list per entity.
+        const LIMIT: usize = 1024;
+        let inputs: Vec<_> = sources()
+            .take(LIMIT + 1)
+            .map(|(base, list)| (base, Arc::downgrade(list)))
+            .collect();
+        *last = (inputs.len() <= LIMIT).then_some(Self { inputs, bytes });
+        bytes
+    }
+}
+
+#[test]
+fn idle_wire_count_follows_roles_replacements_and_in_place_edits() {
+    let mut last = None;
+    let mut list = Arc::new(vec![WireModel::default()]);
+    let mut cost = |list: &Arc<Vec<WireModel>>, base, value| {
+        IdleWireCharge::get(&mut last, || std::iter::once((base, list)), || value)
+    };
+    assert_eq!(cost(&list, true, 0), 0);
+    assert_eq!(cost(&list, false, 10), 10);
+    assert_eq!(cost(&list, false, 20), 10);
+    Arc::make_mut(&mut list)[0].name = "edited".into();
+    assert_eq!(cost(&list, false, 30), 30);
+    let weak = Arc::downgrade(&list);
+    drop(list);
+    assert!(weak.upgrade().is_none());
+    let replacement = Arc::new(vec![WireModel::default()]);
+    assert_eq!(cost(&replacement, false, 40), 40);
+    assert_eq!(IdleWireCharge::get(&mut last, std::iter::empty, || 0), 0);
+}
+
 /// What the views of one drawing may hold while memory is not short: a sixth
 /// of the machine as long as a quarter of it is free, else nothing beyond the
 /// fixed budgets. The fixed ones alone gave up the Model's or a viewport's
@@ -243,48 +301,63 @@ impl Scene {
         let model = self.model_space_block_handle();
         let kept = |set: &ResidentWireSet| beside_model && Self::is_model_base(set, model);
         let sets = t.resident_wire_sets.borrow();
-        let mut seen: HashSet<usize> = HashSet::default();
-        for set in sets.values().filter(|set| kept(set)) {
-            seen.extend(set.wires.iter().map(|wire| Arc::as_ptr(&wire.geom) as usize));
-        }
-        let mut charge = |wires: &[WireModel]| -> usize {
-            wires
-                .iter()
-                .map(|wire| {
-                    let geom = wire.geom.estimated_bytes();
-                    let own = wire.estimated_resident_bytes().saturating_sub(geom);
-                    own + if seen.insert(Arc::as_ptr(&wire.geom) as usize) { geom } else { 0 }
-                })
-                .sum()
-        };
-        let mut bytes = 0;
-        for set in sets.values().filter(|set| !kept(set)) {
-            bytes += charge(&set.wires)
-                + set.points.heap_bytes()
-                + set.layout.as_ref().map_or(0, |layout| {
-                    layout.order.capacity() * std::mem::size_of::<Handle>()
-                    + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
-                        + layout.ranges.heap_bytes()
-                        + layout.vacant.heap_bytes()
-                });
-        }
-        drop(sets);
-        bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
-        bytes += t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>();
-        bytes += self.hidden_cloud_wire_bytes();
         let keep_memo = beside_model && self.memo_rides_on_model_base(model);
         let resident = t.resident_tess_memo.borrow();
         let culled = t.tess_memo.borrow();
         let parked = t.parked_resident_memo.borrow();
-        let resident = (!keep_memo).then_some(&*resident);
-        for table in resident.into_iter().chain([&*culled]).chain(parked.iter().map(|memo| &memo.memo)) {
-            bytes += table.heap_bytes();
-            for run in table.values() {
-                if let MemoRun::Owned(wires) = run {
-                    bytes += charge(wires);
-                }
+        let tables = || {
+            (!keep_memo)
+                .then_some(&*resident)
+                .into_iter()
+                .chain([&*culled])
+                .chain(parked.iter().map(|memo| &memo.memo))
+        };
+        let sources = || {
+            sets.values().map(|set| (kept(set), &set.wires)).chain(
+                tables().flat_map(|table| table.values()).filter_map(|run| match run {
+                    MemoRun::Owned(wires) => Some((false, wires)),
+                    _ => None,
+                }),
+            )
+        };
+        let charge = || {
+            let mut seen: HashSet<usize> = HashSet::default();
+            for (_, wires) in sources().filter(|(base, _)| *base) {
+                seen.extend(wires.iter().map(|wire| Arc::as_ptr(&wire.geom) as usize));
             }
+            sources()
+                .filter(|(base, _)| !base)
+                .flat_map(|(_, wires)| wires.iter())
+                .map(|wire| {
+                    let bytes = wire.estimated_resident_bytes();
+                    if seen.insert(Arc::as_ptr(&wire.geom) as usize) {
+                        bytes
+                    } else {
+                        bytes.saturating_sub(wire.geom.estimated_bytes())
+                    }
+                })
+                .sum::<usize>()
+        };
+        let mut bytes = if beside_model {
+            IdleWireCharge::get(&mut t.idle_wire_charge.borrow_mut(), sources, charge)
+        } else {
+            charge()
+        };
+        // These can change independently of the wires, including while a
+        // background pick index finishes. Always measure them afresh.
+        for set in sets.values().filter(|set| !kept(set)) {
+            bytes += set.points.heap_bytes()
+                + set.layout.as_ref().map_or(0, |layout| {
+                    layout.order.capacity() * std::mem::size_of::<Handle>()
+                        + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
+                        + layout.ranges.heap_bytes()
+                        + layout.vacant.heap_bytes()
+                });
         }
+        bytes += tables().map(|table| table.heap_bytes()).sum::<usize>();
+        bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
+        bytes += t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>();
+        bytes += self.hidden_cloud_wire_bytes();
         bytes + self.interaction_cache_bytes() + self.gathered_text_bytes()
     }
 
@@ -974,7 +1047,11 @@ impl Scene {
         // The plain sum first: counting shared geometry once walks every
         // retained wire, which only a sheet past the budget pays. The
         // model every view draws is not idle: the next layout shows it.
-        if self.retained_view_bytes() <= IDLE_CPU_VIEW_BUDGET {
+        // The resident sizes alone may already answer this. Counting
+        // every owned memo run again would defeat the shared-wire shortcut.
+        if self.wire_cache_bytes() <= IDLE_CPU_VIEW_BUDGET
+            && self.retained_view_bytes() <= IDLE_CPU_VIEW_BUDGET
+        {
             return;
         }
         let idle = self.idle_view_bytes_beside_model();

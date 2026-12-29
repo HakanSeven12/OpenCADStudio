@@ -111,6 +111,7 @@
 
 ## Speed
 
+- **Layouts with large pictures:** a viewport loads only the large pictures near its view, as the Model tab does, and going back and forth between Model and a layout no longer counts the lines of the whole drawing each time (#6224).
 - **First drawing:** its window shows sooner after the start of the program. The shaders are made ready while the Start page is up, except with OpenGL (#6177).
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
 - **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
@@ -154,6 +155,7 @@
 
 ## Grading
 
+- **Grading Group Properties** keeps a volume base surface that was turned off or changed for a group that comes with a drawing: it is written to the group's own record. The old one came back at the next read (#6223).
 - **Create Gradings** shows the volume base surface of the group you pick or make as its target surface, also for a group that comes with a drawing (#6218).
 - A save says how many gradings it wrote as blocks because their records could not be written (#6219).
 - An error in a grading window shows right above its buttons. On a long page it stood at the end of the scrolled part, out of sight (#6220).
@@ -255,3 +257,5 @@
 - `XCLIP` cuts blocks that **stand upright** or on a slope, such as a facade: put the `UCS` on the block and draw the boundary there. Nothing was left of such a block before. With a turned `UCS` on the plan, a rectangle now follows its axes (#6215).
 - `IMAGEFRAME`, `WIPEOUTFRAME` and `FRAME` reach pictures and masks inside blocks at once, without a `REGEN` (#6215).
 - An **SVG** has only the letters that show of a text cut by `XCLIP` (#6215).
+- **Tangent at the end of a spline:** hover over the first or last fit point of an open spline and choose **Tangent Direction**; the curve follows the cursor until you click.
+- The border of a **surface** draws over its triangles and contours. A contour along the border lightened it (#6221).

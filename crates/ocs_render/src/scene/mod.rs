@@ -10525,7 +10525,7 @@ impl Scene {
                     && self
                         .session.document
                         .layers
-                        .get(&entity.common().layer)
+                        .get(&context.effective_layer(&entity.common().layer))
                         .is_some_and(|layer| !layer.is_plottable)
                 {
                     return false;

@@ -244,6 +244,17 @@ impl Scene {
                 .is_none_or(|layer| layer.is_plottable)
     }
 
+    /// Whether a mesh plots: its object, the reference for a solid in a block,
+    /// and the layer the solid itself is on.
+    pub(in crate::scene) fn mesh_set_plots(&self, set: &crate::scene::model::mesh_model::MeshLodSet) -> bool {
+        set.entity_handle().is_none_or(|object| self.object_plots(object))
+            && set
+                .effective_layer
+                .as_deref()
+                .and_then(|layer| self.session.document.layers.get(layer))
+                .is_none_or(|layer| layer.is_plottable)
+    }
+
     /// The corners of the boxes of the clouds that the Model tab plots.
     pub fn plotted_cloud_corners(&self) -> Vec<glam::DVec3> {
         let mut corners = Vec::new();

@@ -862,11 +862,10 @@ impl Scene {
         if !flags.mesh_fill {
             return None;
         }
-        let plots = |object: Option<Handle>| object.is_none_or(|object| self.object_plots(object));
         let opaque = |alpha: f32| alpha >= 0.999;
         let solid = |set: &&Arc<MeshLodSet>| {
             let seen_through = set.display_color().is_some_and(|color| !opaque(color[3]));
-            plots(set.entity_handle()) && (flags.hidden_line || !seen_through)
+            self.mesh_set_plots(set) && (flags.hidden_line || !seen_through)
         };
         let revealed = !self.session.visibility.revealed.is_empty();
         let face = |wire: &&WireModel| {
@@ -1430,12 +1429,8 @@ impl Scene {
                 wire.line_weight_px = set.edge_weight_px.unwrap_or_else(|| {
                     view::render::render_style_for_viewport(&self.session.document, entity, viewport).3
                 });
-                wire.plot_visible = self
-                    .session.document
-                    .layers
-                    .get(&entity.common().layer)
-                    .is_none_or(|layer| layer.is_plottable);
             }
+            wire.plot_visible = self.mesh_set_plots(set);
             wires.push(wire);
         }
         wires
@@ -1460,15 +1455,8 @@ impl Scene {
             let Some(mesh) = set.geometry_lods().first() else {
                 continue;
             };
-            if let Some(entity) = self.session.document.get_entity(handle) {
-                let plotted = self
-                    .session.document
-                    .layers
-                    .get(&entity.common().layer)
-                    .is_none_or(|layer| layer.is_plottable);
-                if !plotted {
-                    continue;
-                }
+            if !self.mesh_set_plots(set) {
+                continue;
             }
             let depth = depths.get(&handle.value()).map_or(0.0, |d| d[0]);
             if owner.is_none_or(|(d, _)| depth < d) {

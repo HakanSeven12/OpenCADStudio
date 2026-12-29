@@ -104,14 +104,7 @@ impl crate::scene::Scene {
             if points.is_empty() {
                 continue;
             }
-            let entity = self.session.document.get_entity(handle);
-            let plot_visible = entity.is_none_or(|entity| {
-                self.session
-                    .document
-                    .layers
-                    .get(&entity.common().layer)
-                    .is_none_or(|layer| layer.is_plottable)
-            });
+            let plot_visible = self.mesh_set_plots(set);
             sources.push(PlotEdgeSource {
                 handle,
                 points,

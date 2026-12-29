@@ -85,3 +85,48 @@ fn a_frame_in_a_block_follows_its_setting_at_once(#[case] kind: &str, #[case] ne
     let hidden = frame(&mut app, block);
     assert!(!hidden.0 && !hidden.1, "{kind} 0 again: {hidden:?}");
 }
+
+/// The circles and arcs of a block on a layer that does not plot stay out of
+/// the plot like its lines, in the block itself and in one within it (#6241).
+#[rstest]
+#[case::in_the_block(false)]
+#[case::two_deep(true)]
+fn a_block_on_a_layer_that_does_not_plot_leaves_nothing_in_the_plot(#[case] nested: bool) {
+    use document::entities::{Arc, Circle, Line};
+    let mut app = new_app();
+    let scene = scene(&mut app);
+    let mut layer = document::tables::Layer::new("SCREEN");
+    layer.is_plottable = false;
+    scene.session.document.layers.add(layer).expect("the layer");
+    let parts = vec![
+        EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0)),
+        EntityType::Circle(Circle::from_center_radius(Vector3::ZERO, 2.0)),
+        EntityType::Arc(Arc::from_center_radius_angles(Vector3::ZERO, 4.0, 0.0, 1.0)),
+    ];
+    scene.define_block_raw("PARTS", Vector3::ZERO, parts);
+    let mut block = "PARTS";
+    if nested {
+        let inner = EntityType::Insert(Box::new(Insert::new("PARTS", Vector3::ZERO)));
+        scene.define_block_raw("AROUND", Vector3::ZERO, vec![inner]);
+        block = "AROUND";
+    }
+    let mut place = |layer: &str| {
+        let mut insert = Insert::new(block, Vector3::ZERO);
+        insert.common.layer = layer.into();
+        scene.add_entity(EntityType::Insert(Box::new(insert)))
+    };
+    let (silent, plotted) = (place("SCREEN"), place("0"));
+    scene.rebuild_derived_caches();
+    let wires = scene.entity_wires();
+    let of = |handle: Handle| {
+        let name = handle.value().to_string();
+        wires
+            .iter()
+            .filter(move |wire| wire.name == name && wire.display_visible)
+            .map(|wire| wire.plot_visible)
+            .collect::<Vec<_>>()
+    };
+    let (silent, plotted) = (of(silent), of(plotted));
+    assert!(silent.len() >= 3 && silent.iter().all(|plots| !plots), "{silent:?}");
+    assert!(plotted.len() >= 3 && plotted.iter().all(|plots| *plots), "{plotted:?}");
+}

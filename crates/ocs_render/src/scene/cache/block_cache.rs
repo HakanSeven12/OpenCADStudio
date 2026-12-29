@@ -5264,6 +5264,10 @@ fn emit_wire(
         lw.taper_widths.iter().map(|width| width * scale).collect()
     };
 
+    // For every way below to put the member out: the analytical one left the
+    // reference's layer out, so circles and arcs plotted alone (#6241).
+    let plot_visible = ctx.plot_visible && lw.plot_visible && (!lw.plot_l0 || ctx.l0_plottable);
+
     // Analytical GPU circle / arc / ellipse fast path:
     // If this LocalWire is a pure analytical curve (single tangent geometry, no fills/text/pick),
     // and transforms cleanly with accum_xform into an analytical curve, emit it as a standalone
@@ -5368,7 +5372,7 @@ fn emit_wire(
                     display_visible: !lw.snap_only && (!lw.hide_unselected || ctx.selected),
                     snap_only: lw.snap_only,
                     region_boundary_click: lw.region_boundary_click,
-                    plot_visible: lw.plot_visible,
+                    plot_visible,
                     dash_closure: lw.dash_closure,
                     color,
                     selected: ctx.selected,
@@ -5490,7 +5494,6 @@ fn emit_wire(
     // moves rebuild instance batches and exposed this mismatch in model,
     // paper-space and PDF output.
     let mut local_depth = Some(d_range.0 + lw.local_rank * d_range.1);
-    let plot_visible = ctx.plot_visible && lw.plot_visible && (!lw.plot_l0 || ctx.l0_plottable);
 
     // Batched wires share one dash distance, which runs on across the NaN
     // joins only for plinegen wires. PLINEGEN is about a wire's own breaks;

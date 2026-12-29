@@ -664,8 +664,12 @@
 /// a halo in the background's colour, so that they read over a photo. Nothing is
 /// appended to the wire; an older host answers `InvalidRequest`.
 ///
+/// v114 appends `DialogDef::pointer`, `PanelDef::pointer` and
+/// `DialogValue::PreviewPoints` (wire tag 21, #6013): a `Sketch` or an `Svg`
+/// reports clicks and drags.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 113;
+pub const API_VERSION: u32 = 114;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

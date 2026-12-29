@@ -7019,6 +7019,129 @@ mod tests {
         assert!(app.control_state()["command"].is_null());
     }
 
+    /// A client clicks and drags in the previews of a dialog that take it, and
+    /// the plugin answers with another picture (API v114).
+    #[test]
+    fn a_preview_is_clicked_and_dragged_by_a_client() {
+        use crate::command::{CadCommand, CmdResult, DialogCommand};
+        use ocs_plugin_api::dialog::{
+            DialogActionResponse, DialogControl, DialogDef, DialogEvent, DialogValue, PointerUse,
+            SketchItem,
+        };
+        type Events = std::sync::Arc<std::sync::Mutex<Vec<DialogEvent>>>;
+        struct Own(Events);
+        impl CadCommand for Own {
+            fn name(&self) -> &'static str {
+                "PREVIEWTEST"
+            }
+            fn prompt(&self) -> String {
+                "Preview".into()
+            }
+            fn on_point(&mut self, _: glam::DVec3) -> CmdResult {
+                CmdResult::Cancel
+            }
+            fn on_enter(&mut self) -> CmdResult {
+                CmdResult::Cancel
+            }
+            fn dialog_command(&self) -> Option<&dyn DialogCommand> {
+                Some(self)
+            }
+            fn dialog_command_mut(&mut self) -> Option<&mut dyn DialogCommand> {
+                Some(self)
+            }
+        }
+        impl DialogCommand for Own {
+            fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
+                let id = event.control_id.clone();
+                self.0.lock().unwrap().push(event);
+                DialogActionResponse::UpdateValues([(id, DialogValue::Sketch(vec![mark()]))].into())
+            }
+        }
+        fn mark() -> SketchItem {
+            SketchItem::Line {
+                from: [0.0; 2],
+                to: [9.0; 2],
+                color: None,
+            }
+        }
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let events = Events::default();
+        let i = app.active_tab;
+        app.tabs[i].active_cmd = Some(Box::new(Own(events.clone())));
+        app.control.owner = Some((app.tabs[i].id, "test".into()));
+        let ids = ["none", "click", "drag", "live", "off", "hidden"];
+        let def = ids.into_iter().fold(DialogDef::new("Preview"), |def, id| {
+            let items = Vec::new();
+            def.with_control(DialogControl::Sketch {
+                id: id.into(),
+                width: 90.0,
+                height: 90.0,
+                items,
+            })
+        });
+        app.open_plugin_dialog(
+            def.pointer("click", PointerUse::Click)
+                .pointer("drag", PointerUse::Drag)
+                .pointer("live", PointerUse::Live)
+                .pointer("off", PointerUse::Live)
+                .pointer("hidden", PointerUse::Live)
+                .hidden("hidden")
+                .disabled("off"),
+        );
+        let mut act = |value: &str| {
+            let reply = request(
+                &mut app,
+                json!({"op":"action","name":"plugin_dialog","value":value}),
+            );
+            let heard: Vec<_> = std::mem::take(&mut *events.lock().unwrap())
+                .into_iter()
+                .map(|event| (event.control_id, event.action, event.value))
+                .collect();
+            (reply, heard)
+        };
+        let told = |id: &str, action: &str, points: &[[f32; 2]]| {
+            let points = Some(DialogValue::PreviewPoints(points.to_vec()));
+            (id.to_owned(), action.to_owned(), points)
+        };
+        for id in ["click", "drag", "live"] {
+            let (reply, heard) = act(&format!("{id}=10,20.5"));
+            assert_eq!(reply["ok"], true, "{reply}");
+            assert_eq!(heard, [told(id, "click", &[[10.0, 20.5]])]);
+        }
+        let points = [[10.0, 20.0], [-5.0, 40.0]];
+        assert_eq!(act("drag=10,20>-5,40").1, [told("drag", "drop", &points)]);
+        let both = [told("live", "drag", &points), told("live", "drop", &points)];
+        assert_eq!(act("live=10,20>-5,40").1, both);
+        for wrong in [
+            "none=1,1",
+            "off=1,1",
+            "hidden=1,1",
+            "click=1,1>2,2",
+            "live=a,b",
+            "live=1",
+            "live=1,nan",
+            "live=1,1>2",
+        ] {
+            let (reply, heard) = act(wrong);
+            assert_eq!(reply["code"], "invalid_value", "{wrong}: {reply}");
+            assert!(heard.is_empty(), "{wrong}");
+        }
+        // An event that waited while the plugin opened another window.
+        let late = |id: &str| {
+            use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
+            let points = Some(DialogValue::PreviewPoints(points.to_vec()));
+            Message::PluginDialog(D::ControlEvent(id.into(), "drop".into(), points))
+        };
+        let _ = app.update(late("gone"));
+        assert!(events.lock().unwrap().is_empty());
+        let _ = app.update(late("live"));
+        assert_eq!(events.lock().unwrap().len(), 1);
+        let dialog = app.plugins.plugin_dialog_state.as_ref().expect("open");
+        assert_eq!(dialog.sketches.get("live"), Some(&vec![mark()]));
+        assert_eq!(dialog.sketches.get("none"), None);
+    }
+
     /// #3450 B2: the bridge reads and fills an open plugin dialog and
     /// confirms it. A6: a plugin greys a ribbon button out and shows status
     /// text.

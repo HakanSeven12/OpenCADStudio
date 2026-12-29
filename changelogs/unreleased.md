@@ -188,6 +188,7 @@
 - A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
 - A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
+- A map in a dialog that replaces another one with the same map asks for its pictures again. It stayed grey until you moved it (#6263).
 
 ## Polar tracking
 
@@ -200,6 +201,7 @@
 
 ## Fixes
 
+- **Circle grips:** the box for how much the radius changes is there right after the click on the grip, with **Tab** for the radius itself. It only came after `D` or `R` (#6129).
 - **Automation:** in `--serve`, a plain `open` shows a drawing on the layout it was saved on, with its view and entered viewport, as the window does. A script that needs model space says so with `CTAB Model` (#6256).
 - **`EXTRIM` trims only what crosses the boundary:** Objects that lie wholly on the clicked side stay now; the new option **Erase uncut objects** removes them too, as before. Cut polylines, ellipses and splines keep their type, arcs, color and layer instead of becoming white polylines of many short lines, and rays and construction lines are trimmed as well (#6254).
 - **MCP:** a layout made by `layout_create` with `viewport: false` gets no viewport from `page_setup_set`, a plot or its first opening either (#6249).

@@ -2343,6 +2343,7 @@ pub(crate) use crate::ui::window::xref_manager::XrefUi;
 pub(crate) struct CleanScreenSaved {
     /// Properties opened on top of clean screen (Ctrl+1 while it is on).
     clean_screen_properties: bool,
+    clean_screen_layers: bool,
     clean_screen_parameters_manager: bool,
     clean_screen_authoring_palettes: bool,
     clean_screen_tool_palettes: bool,
@@ -3921,6 +3922,7 @@ impl OpenCADStudio {
             }),
             clean_screen_saved: CleanScreenSaved {
                 clean_screen_properties: false,
+                clean_screen_layers: false,
                 clean_screen_parameters_manager: false,
                 clean_screen_authoring_palettes: false,
                 clean_screen_tool_palettes: false,

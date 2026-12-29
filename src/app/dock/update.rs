@@ -774,9 +774,8 @@ impl OpenCADStudio {
                     PanelId::SheetSetManager => self.show_sheet_set_manager(true),
                     PanelId::Files => self.set_files_palette(true),
                     PanelId::Layers => {
-                        self.sync_ribbon_layers();
-                        self.panels_shown.show_layers = true;
-                        self.save_config();
+                        self.open_layers_pallet();
+                        return task;
                     }
                     // The walk session is the pallet's state, so opening from
                     // a collapsed tab starts a walk exactly like LAYWALK does.
@@ -918,6 +917,7 @@ impl OpenCADStudio {
                 self.tabs[self.active_tab].properties.open_choice = None;
             }
             PanelId::Layers => {
+                self.clean_screen_saved.clean_screen_layers = false;
                 self.panels_shown.show_layers = false;
                 self.ribbon.deactivate_tool_if("LAYERS");
                 self.save_config();
@@ -997,6 +997,7 @@ impl OpenCADStudio {
     pub(crate) fn open_layers_pallet(&mut self) {
         use crate::ui::dock::PanelId;
         self.sync_ribbon_layers();
+        self.clean_screen_saved.clean_screen_layers = self.clean_screen_saved.clean_screen;
         self.panels_shown.show_layers = true;
         if self.dock_ui.dock.is_placed(PanelId::Layers) {
             self.dock_ui.dock.raise_float(PanelId::Layers);
@@ -1029,6 +1030,7 @@ impl OpenCADStudio {
         if self.clean_screen_saved.clean_screen {
             let reopened = match id {
                 PanelId::Properties => self.clean_screen_saved.clean_screen_properties,
+                PanelId::Layers => self.clean_screen_saved.clean_screen_layers,
                 PanelId::ParametersManager => self.clean_screen_saved.clean_screen_parameters_manager,
                 PanelId::AuthoringPalettes => self.clean_screen_saved.clean_screen_authoring_palettes,
                 PanelId::ToolPalettes => self.clean_screen_saved.clean_screen_tool_palettes,

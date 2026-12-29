@@ -129,6 +129,13 @@ fn two_squares() -> (OpenCADStudio, Vec<document::Handle>) {
 }
 
 pub(in crate::app) fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
+    hover(app, x, y);
+    let _ = app.on_viewport_left_press();
+    let _ = app.on_viewport_left_release();
+    app.sync_hatch_ribbon(false);
+}
+
+fn hover(app: &mut OpenCADStudio, x: f64, y: f64) {
     let i = app.active_tab;
     let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
     let at = app.tabs[i]
@@ -139,9 +146,6 @@ pub(in crate::app) fn click(app: &mut OpenCADStudio, x: f64, y: f64) {
         .project(glam::DVec3::new(x, y, 0.0), bounds)
         .expect("in view");
     let _ = app.on_viewport_move(iced::Point::new(at.x, at.y));
-    let _ = app.on_viewport_left_press();
-    let _ = app.on_viewport_left_release();
-    app.sync_hatch_ribbon(false);
 }
 
 fn hatches(app: &OpenCADStudio) -> Vec<document::entities::Hatch> {
@@ -291,6 +295,17 @@ fn the_middle_grip_of_a_hatch_sets_origin_angle_and_scale_with_the_cursor() {
         });
         let _ = app.on_grip_menu_pick(index);
         assert!(app.tabs[i].active_grip.is_some(), "{action:?}");
+        // The fill drawn while the cursor moves is the one a click makes.
+        let families = |app: &OpenCADStudio| -> Vec<String> {
+            let fills = &app.tabs[i].scene.previews.preview_hatches;
+            fills.iter().map(|fill| format!("{:?} {:?}", fill.pattern, (fill.angle_offset, fill.scale))).collect()
+        };
+        hover(&mut app, 6.0, 7.0);
+        let first = families(&app);
+        hover(&mut app, at[0], at[1]);
+        let shown = families(&app);
+        assert_eq!((first.len(), shown.len()), (1, 1), "{action:?}: one fill follows");
+        assert_ne!(first, shown, "{action:?}: it changes with the cursor");
         click(&mut app, at[0], at[1]);
         assert!(app.tabs[i].active_grip.is_none(), "{action:?}: one click sets it");
         let after = hatches(&app)[0].clone();

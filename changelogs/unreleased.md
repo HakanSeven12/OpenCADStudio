@@ -184,6 +184,9 @@
 
 ## Fixes
 
+- **Hatch grip:** the fill follows the cursor for **Hatch Angle** and **Hatch Scale** in the menu of a hatch's middle grip, not only after the click (#6176).
+- **Properties on the ribbon:** the plot style and transparency lists have an icon and a tooltip with their name (#6168).
+- **Authoring Palettes:** the tabs Actions and Parameter Sets, the parameter sets and the tooltips can be translated; the names are translated in all languages (#6234).
 - **Ctrl+V of a copied command:** one line such as `>UCS Z 90` goes to the command line and waits for Enter. It was placed in the drawing as text (#6217).
 - **Gradings of a Civil drawing:** a grading that was not changed is saved exactly as it was read, and a changed one keeps its handles, its place in the drawing order and its criteria copy. Each save wrote it anew at the end of the drawing, so labels and references to it were lost (#6213).
 - **Text in many fonts:** a drawing with thousands of different letters, such as a Korean, Chinese or Japanese one in several TrueType fonts, shows all of them. After about 2500, each new letter was left out and only its room in the line was kept (#3385).

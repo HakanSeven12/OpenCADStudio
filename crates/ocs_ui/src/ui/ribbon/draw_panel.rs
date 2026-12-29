@@ -698,42 +698,39 @@ pub(super) fn extra_special<'a>(
 /// Plot style and transparency of the selected objects, or of new ones: the
 /// same rows, and the same change, as in the Properties palette.
 fn property_lists<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
-    let named = |name: String, list| {
-        column![
-            text(name)
-                .size(ui_text::UI)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(chrome::muted(theme)),
-                }),
-            list,
-        ]
-        .spacing(2)
-    };
-    column![
-        named(t!("Plot style").into_owned(), plot_style_list(ribbon)),
-        named(t!("Transparency").into_owned(), transparency_list(ribbon)),
-    ]
-    .spacing(4)
-    .into()
+    column![plot_style_list(ribbon), transparency_list(ribbon)]
+        .spacing(4)
+        .into()
 }
 
 /// The plot style list, grey in a drawing that plots by colour.
 pub(super) fn plot_style_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
     let (current, styles) = &ribbon.plot_style;
-    property_list("plot_style", current, styles.clone())
+    property_list(
+        t!("Plot style").into_owned(),
+        include_bytes!("../../../../../assets/icons/plot_styles.svg"),
+        "plot_style",
+        current,
+        styles.clone(),
+    )
 }
 
 /// The transparency list.
 pub(super) fn transparency_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
     property_list(
+        t!("Transparency").into_owned(),
+        include_bytes!("../../../../../assets/icons/attributes/transparency.svg"),
         "transparency",
         &ribbon.transparency,
         crate::entities::properties::transparency_options(),
     )
 }
 
-/// One of them, grey when there is nothing to choose.
+/// One of them behind its icon, with its name as the tooltip; grey when
+/// there is nothing to choose.
 fn property_list<'a>(
+    name: String,
+    icon: &'static [u8],
     field: &'static str,
     current: &str,
     options: Vec<String>,
@@ -748,16 +745,18 @@ fn property_list<'a>(
     .placeholder(VARIES_LABEL)
     .text_size(ui_text::UI)
     .width(Fill);
-    if fixed {
-        crate::ui::kit::tooltip(
-            list,
-            t!("Plot style is locked to color in Color-Dependent (CTB) mode").into_owned(),
-            tooltip::Position::Bottom,
-        )
+    let (tip, icon, list): (_, Element<'a, Message>, Element<'a, Message>) = if fixed {
+        let why = t!("Plot style is locked to color in Color-Dependent (CTB) mode");
+        (format!("{name}\n{why}"), icons::semantic_disabled(icon, CELL_ICON), list.into())
     } else {
-        list.on_select(move |value| Message::Prop(PropMsg::GeomChoiceChanged { field, value }))
-            .into()
-    }
+        let change = move |value| Message::Prop(PropMsg::GeomChoiceChanged { field, value });
+        (name, icons::semantic(icon, CELL_ICON), list.on_select(change).into())
+    };
+    crate::ui::kit::tooltip(
+        row![icon, list].spacing(PAD).align_y(iced::Center),
+        tip,
+        tooltip::Position::Bottom,
+    )
 }
 
 /// The name of a tool group, upper case, with a hairline after it.

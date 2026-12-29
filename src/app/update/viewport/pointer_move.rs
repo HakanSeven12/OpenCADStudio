@@ -1306,6 +1306,8 @@ impl OpenCADStudio {
                                 *current = candidate;
                             }
                         }
+                        // A fill is drawn from a model of its own.
+                        self.tabs[i].scene.refresh_fill_model(grip.handle);
                     }
                 }
             }

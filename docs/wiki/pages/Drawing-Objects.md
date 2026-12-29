@@ -1,6 +1,6 @@
 # Drawing Objects
 
-The drawing tools are on the **Draw** tab, in the **Draw** panel. Every tool is also a command; the alias is in brackets. Prompts show the options of each step in square brackets: type the capital letters of an option, or click it in the command line.
+The drawing tools are on the **Home** tab, in the **Draw** panel. Every tool is also a command; the alias is in brackets. Prompts show the options of each step in square brackets: type the capital letters of an option, or click it in the command line.
 
 Use [object snaps and typed coordinates](Precision-Drawing) to place points exactly.
 
@@ -106,4 +106,4 @@ Hatching, solid fills and gradients have a page of their own: [Hatches and Fills
 
 ## Object properties while you draw
 
-New objects get the current layer, colour, linetype, lineweight and transparency shown in the **Properties** panel of the Draw tab. Set them before you draw, or change the objects afterwards; see [Layers and Object Properties](Layers-and-Properties).
+New objects get the current layer, colour, linetype, lineweight and transparency shown in the **Properties** panel of the Home tab. Set them before you draw, or change the objects afterwards; see [Layers and Object Properties](Layers-and-Properties).

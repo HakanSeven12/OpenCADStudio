@@ -1,11 +1,12 @@
 ---
 summary: Shows an aerial photo or a road map behind the drawing in the current viewport.
 related: GEOGRAPHICLOCATION, GEOMAPMODE
+ribbon: Insert tab › Location panel
 ---
 
 ## Usage
 1. Give the drawing a place with `GEOGRAPHICLOCATION`, or let a plugin do so.
-2. Run `GEOMAP` and choose **Aerial**, **Road**, **Hybrid** or **oFf**, or use **Online Map** in the Edit menu.
+2. Run `GEOMAP` and choose **Aerial**, **Road**, **Hybrid** or **oFf**, or use **Online Map** in the Tools menu or in the **Location** group of the **Insert** tab.
 
 ## Notes
 - The map comes from a loaded plugin. Without a plugin that offers this map for the place of the drawing, the command says so; the map shows as soon as one offers it.

@@ -9,6 +9,7 @@ The window has the same parts in the desktop program and in the web app:
 | Application menu | Top-left button | New, open, save, export, recent drawings, plot, close. |
 | Quick Access Toolbar | Beside the application menu | The commands you use all the time, plus the current layer and window switching. |
 | Ribbon | Under the title bar | Every tool, arranged in tabs and panels. |
+| Menu bar and toolbars | Under the title bar, at the edges or floating | The classic way to reach the tools, shown by the classic workspaces. |
 | Drawing tabs | Above the drawing | One tab per open drawing. Ctrl+Tab and Ctrl+Shift+Tab move between them. |
 | Drawing area | Centre | The drawing, the cursor, the ViewCube and the UCS icon. |
 | Layout tabs | Under the drawing | **Model** and one tab per sheet layout. |
@@ -27,19 +28,30 @@ The ribbon groups the tools in tabs; [Ribbon Reference](Ribbon-Reference) lists 
 | **Model** | Create · Boolean · Edges |
 | **Insert** | Block · Block Definition · Reference · Import · Data · Linking & Extraction · Content |
 | **Annotate** | Text · Dimensions · Centerlines · Leaders · Tables · Markup · Annotation Scaling |
-| **View** | Viewport Tools · Navigate · Model Viewports · Preset · Palettes · Interface · Plot |
+| **View** | Viewport Tools · Navigate · Model Viewports · Preset · Palettes · Interface |
 | **Manage** | Customization · Cleanup · Application |
+| **Output** | Plot · Export |
 | **Layout** | Viewport · Plot (shown while a sheet layout is active) |
 
 Some tabs appear only when they apply: **Block Editor** while you edit a block, **Table Cell** while table cells are selected.
 
 **Tooltips.** Hold the pointer over a ribbon or Quick Access button to see its name, a one-line description of what it does and the command it runs. The tooltips of the common solid and modify tools (Sweep, Loft, Slice, Trim, Fillet and others) also play a short preview of the command. **Options › Display › Animated Previews in Command Tooltips** turns the previews off.
 
-**Keyboard access.** Press and release **Alt**: every tab and Quick Access button shows a key tip. Type a tab's letters to open it, then a button's letters to run it. **Esc** goes back one level.
+**Keyboard access.** Press and release **Alt**: every tab and Quick Access button shows a key tip. Type a tab's letters to open it, then a button's letters to run it. **Esc** goes back one level. With the menu bar on, the letter of each menu is underlined instead: type it to open the menu. In the open menu, type the underlined letter of an item, or use the arrow keys and Enter.
 
-**Search.** The search box finds any command on the ribbon, the menus or the Quick Access Toolbar by name and runs it as its button would.
+**Search.** The search box finds any command on the ribbon, the menus or the Quick Access Toolbar by name and runs it as its button would. Commands that have no button or menu item, such as `BURST`, come last under **Command List**, with their toolbox.
 
 To hide the ribbon, use `RIBBONCLOSE`; `RIBBON` brings it back. `CLEANSCREEN` (**Ctrl+0**) hides the ribbon and the palettes together.
+
+## Toolbars and workspaces
+
+A **workspace** decides what the window shows: the ribbon, the menu bar and which toolbars. Switch with the workspace control on the status bar or with [`WSCURRENT`](WSCURRENT-Command); the classic workspaces show the menu bar and toolbars instead of the ribbon.
+
+**Toolbars** dock in rows along any edge of the drawing area, or float. Drag a toolbar by its grip to move it; drop it near an edge to dock it, anywhere else to float it. A button with a small triangle is a **flyout**: hold it to open its list, and the tool you pick becomes its button. Some toolbars carry **controls**, such as the layer, colour or linetype list.
+
+Right-click any toolbar to show or hide toolbars, choose the **button size**, lock the toolbars in place, or open **Customize…**. Holding **Ctrl** while dragging moves a locked toolbar. [`TOOLBAR`](TOOLBAR-Command) does the same from the command line, and the [`LOCKUI`](LOCKUI-System-Variable) and [`TOOLBUTTONSIZE`](TOOLBUTTONSIZE-System-Variable) system variables keep the lock and the size.
+
+[`CUI`](CUI-Command) opens the Customize window: change toolbars, menus, the Quick Access Toolbar, the right-click menu and workspaces. [`CUILOAD`](CUILOAD-Command) adds a partial customization file, for example one shared by a colleague, and [`CUIUNLOAD`](CUIUNLOAD-Command) takes it out again.
 
 ## The command line
 
@@ -65,14 +77,14 @@ The status bar shows the cursor coordinates and buttons for the drafting aids. C
 
 | | Button | Key |
 |---|---|---|
-| <img src="images/icons/status/ortho.svg" width="20" alt=""> | Ortho Mode | F8 |
+| <img src="images/icons/status/status_ortho.svg" width="20" alt=""> | Ortho Mode | F8 |
 | <img src="images/icons/status/polar.svg" width="20" alt=""> | Polar Tracking | F10 |
 | <img src="images/icons/status/osnap.svg" width="20" alt=""> | Object Snap | F3 |
 | <img src="images/icons/status/otrack.svg" width="20" alt=""> | Object Snap Tracking | F11 |
 | <img src="images/icons/status/dyn.svg" width="20" alt=""> | Dynamic Input | F12 |
 | <img src="images/icons/status/ducs.svg" width="20" alt=""> | Dynamic UCS | F6 |
 | <img src="images/icons/status/lwt.svg" width="20" alt=""> | Show Lineweight | |
-| <img src="images/icons/status/transparency.svg" width="20" alt=""> | Show Transparency | |
+| <img src="images/icons/status/status_transparency.svg" width="20" alt=""> | Show Transparency | |
 | <img src="images/icons/status/selcycle.svg" width="20" alt=""> | Selection Cycling | Ctrl+W |
 | <img src="images/icons/status/filter.svg" width="20" alt=""> | Selection Filtering | |
 | <img src="images/icons/status/quickprops.svg" width="20" alt=""> | Quick Properties | |

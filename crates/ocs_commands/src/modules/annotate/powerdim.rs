@@ -9,19 +9,7 @@ use glam::DVec3;
 use super::iso_fit::{Display, Zone};
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdOption, CmdResult, DimensionEditOperation, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::{t, tf};
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/power_dimension.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "POWERDIM",
-        label: "ISO Fit",
-        icon: ICON,
-        event: ModuleEvent::Command("POWERDIM".to_string()),
-    }
-}
 
 enum Step {
     Select,

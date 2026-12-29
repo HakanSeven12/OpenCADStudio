@@ -6,19 +6,8 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::centerline::{construct_line, picked_source, CenterLineSettings};
 use crate::command::result::DocumentEdit;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "CENTERLINE",
-        label: "Centerline",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/centerline.svg")),
-        event: ModuleEvent::Command("CENTERLINE".to_owned()),
-    }
-}
 
 /// Whether `text` is a typed point: at a pick prompt it selects the object
 /// there rather than naming something.

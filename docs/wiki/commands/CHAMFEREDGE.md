@@ -1,7 +1,7 @@
 ---
 summary: Bevels selected edges of a 3D solid by two distances.
 related: FILLETEDGE, CHAMFER, SOLIDCHAMFER
-ribbon: Model tab › Edges panel
+ribbon: Solid tab › Solid Editing panel (Fillet Edge drop-down)
 ---
 
 ## Usage

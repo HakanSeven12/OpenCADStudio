@@ -1,7 +1,7 @@
 ---
 summary: Makes the layer of an object you pick the current layer.
 related: LAYERS, LAYCUR, LAYER, LAYMATCH
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

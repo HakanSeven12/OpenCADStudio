@@ -1,6 +1,7 @@
 ---
 summary: Moves every object on the layers you choose onto a target layer, then deletes the emptied layers.
 related: LAYTRANS, LAYDEL, LAYMATCH, LAYERS, PURGE
+ribbon: Home tab › Layers panel (expanded)
 ---
 
 ## Usage

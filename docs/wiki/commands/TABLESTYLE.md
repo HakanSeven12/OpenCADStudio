@@ -1,7 +1,7 @@
 ---
 summary: Opens the table style manager, where you create, edit, rename and delete table styles.
 related: TABLE, CTABLESTYLE, STYLE
-ribbon: Annotate tab › Tables panel
+ribbon: Annotate tab › Tables panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage

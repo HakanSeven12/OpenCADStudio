@@ -1,6 +1,7 @@
 ---
 summary: Translates the drawing's layers onto the layers of another drawing or standards file, moving every object across.
 related: LAYMRG, LAYERS, LAYERSTATE, PURGE
+ribbon: Manage tab › CAD Standards panel
 ---
 
 ## Usage

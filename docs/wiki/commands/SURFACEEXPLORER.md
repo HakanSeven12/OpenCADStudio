@@ -4,7 +4,7 @@ related: CREATECOMPOSITESURFACE, CREATESURFACE, SURFACEINTERSECT, SURFACETIE
 ---
 
 ## Usage
-`SURFACEEXPLORER` opens the **Surface Explorer** panel (also on the Civil tab, Surfaces panel, and on the View list of panels). It docks like the other panels and shows the drawing in front: switch drawing tabs and it follows.
+`SURFACEEXPLORER` opens the **Surface Explorer** panel (also on the Home tab of the Civil workspace, Palettes panel, and on the View list of panels). It docks like the other panels and shows the drawing in front: switch drawing tabs and it follows.
 
 Every surface of the drawing is listed by name. Under each composite are its sources in order, the first one at the top; a composite made from another composite shows that one's sources under it in turn. Under a difference (volume) surface are its **Base** and **Comparison** surfaces. A source deleted since the composite was last made shows as *(deleted)*.
 

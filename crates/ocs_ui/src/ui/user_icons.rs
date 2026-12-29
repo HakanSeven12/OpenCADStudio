@@ -7,7 +7,6 @@ use iced::{ContentFit, Element, Length};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-use super::user_commands::UserCommand;
 
 /// The file types a picture may have.
 pub const TYPES: &[&str] = &["svg", "png", "bmp"];
@@ -232,25 +231,6 @@ pub fn load_sizes(file: &str) -> Option<Sizes> {
     Read::from_bytes(&bytes(file)?).ok().map(Sizes::new)
 }
 
-/// Delete the copies `before` used that `after` no longer does.
-pub fn drop_unused(before: &[UserCommand], after: &[UserCommand]) {
-    fn files(commands: &[UserCommand]) -> impl Iterator<Item = &String> {
-        commands
-            .iter()
-            .filter_map(|command| command.icon.as_ref())
-    }
-    let Some(folder) = folder() else {
-        return;
-    };
-    for file in files(before) {
-        if !files(after).any(|kept| kept == file) {
-            if let Some(path) = path_of(&folder, file) {
-                let _ = std::fs::remove_file(path);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -262,14 +242,6 @@ pub(crate) mod tests {
             .write_to(&mut bytes, format)
             .unwrap();
         bytes.into_inner()
-    }
-
-    fn with(icon: &str) -> UserCommand {
-        UserCommand {
-            name: "A".into(),
-            icon: Some(icon.to_string()),
-            ..Default::default()
-        }
     }
 
     /// A large picture is drawn from a copy made smaller with a good filter,
@@ -302,14 +274,6 @@ pub(crate) mod tests {
         assert!(other.ends_with(".bmp"));
         assert_ne!(first, other);
         assert!(load(&first).is_some() && load(&other).is_some());
-
-        // Used twice, it goes with the last one.
-        let both = [with(&first), with(&first)];
-        drop_unused(&both, &both[..1]);
-        assert!(load(&first).is_some());
-        drop_unused(&both[..1], &[]);
-        assert!(load(&first).is_none());
-        assert!(load(&other).is_some());
     }
 
     #[test]

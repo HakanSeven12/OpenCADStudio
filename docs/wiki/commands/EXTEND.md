@@ -1,7 +1,7 @@
 ---
 summary: Extends lines, arcs, open polylines and other open curves to meet boundary edges.
 related: TRIM, EXTRIM, FILLET, LENGTHEN
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

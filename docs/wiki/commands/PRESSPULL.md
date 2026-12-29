@@ -1,7 +1,7 @@
 ---
 summary: Pulls or pushes a bounded area, a planar curve or a planar solid face to create or change 3D solids and surfaces.
 related: EXTRUDE, UNION, SUBTRACT, REGION
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Solids panel
 ---
 
 ## Usage

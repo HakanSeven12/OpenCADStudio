@@ -543,7 +543,14 @@ impl OpenCADStudio {
                 crate::plugin::try_dispatch(self, i, &line);
             }
         }
-        task
+        // A macro waiting at a pause goes on after the user's input.
+        if std::mem::take(&mut self.scripts.waits_for_user) {
+            task.chain(Task::done(Message::Script(
+                crate::ui::messages::ScriptMsg::Pump,
+            )))
+        } else {
+            task
+        }
     }
 
     /// Resolve the cell under `click` on table `handle` (or any table in the drawing

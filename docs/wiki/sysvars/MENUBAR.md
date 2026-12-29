@@ -1,7 +1,7 @@
 ---
 summary: Shows or hides the menu bar.
 type: On/Off (0/1)
-saved: Program settings
+saved: Workspace
 default: 0 (hidden)
 related: RIBBON
 ---
@@ -14,3 +14,4 @@ related: RIBBON
 
 ## Notes
 - The Options dialog and the Quick Access Toolbar menu have the same switch.
+- The current workspace keeps the choice in your customization file (see WSAUTOSAVE); another workspace can show or hide the menu bar on its own.

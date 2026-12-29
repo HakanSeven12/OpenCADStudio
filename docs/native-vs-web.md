@@ -18,6 +18,7 @@ browser can't provide. This page lists the differences.
 | Parallelism | Multi-threaded (rayon) | Main thread + one Web Worker (DWG/DXF parse, hashing, save/autosave serialization) |
 | GPU backend | Vulkan / DX12 / Metal (wgpu) | WebGL2 (the backend is pinned to OpenGL) |
 | Update check / external links | `ureq`, `open` | skipped / `window.open` |
+| Customization (CUI) | `user.cui` and partial files in the settings folder | Kept in the browser's local storage; `CUILOAD` picks a file and stores its text |
 | External plugins | Native packages + Plugin Manager | **No** — native libraries cannot run in a browser |
 
 ## Details
@@ -73,6 +74,15 @@ text, images) draws normally.
   bytes are not currently retained on the web.
 - There is no persistent filesystem path on the web, so a name-only path stands
   in for document tracking.
+
+### Customization files — web: browser storage
+The desktop keeps the user's customization (`user.cui`) and each loaded
+partial file in the settings folder. The web keeps the same XML text in the
+browser's local storage, so it stays for that browser only. `CUILOAD` without
+a path opens the browser picker and reads the picked file's bytes, as
+`CUIIMPORT` does; a typed path cannot be read on the web. `CUIEXPORT`
+downloads its file there, and pictures of the user's own are not kept. A partial
+file is limited to 1 MB there, and to 8 MB on the desktop.
 
 ### Windowing — web: single window, in-canvas modals
 The desktop uses `iced::daemon` and opens secondary OS windows for every

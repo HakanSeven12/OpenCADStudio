@@ -22,14 +22,10 @@ use document::{Document, EntityType};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
-use crate::modules::IconKind;
 use crate::scene::model::pdf_password;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../assets/icons/underlay_layers.svg"));
 
 /// Units the Unit option offers: keyword, the name the prompt shows.
 const UNITS: [(&str, &str); 9] = [

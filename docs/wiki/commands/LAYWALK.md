@@ -1,7 +1,7 @@
 ---
 summary: Opens the Layer Walk palette, where you pick layers in a list and see only the objects on them.
 related: LAYERS, LAYISO, LAYERSTATE, LAYOFF
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

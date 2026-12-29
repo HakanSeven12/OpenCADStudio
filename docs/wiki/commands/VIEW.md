@@ -1,6 +1,7 @@
 ---
 summary: Saves the current view under a name, and restores, lists or deletes named views.
 related: VPORTS, PLAN, RENAME, UCS, VISUALSTYLES
+ribbon: View tab › Named Views panel
 ---
 ## Usage
 1. At `VIEW [List / Save / Restore / Delete]:`, type an option.

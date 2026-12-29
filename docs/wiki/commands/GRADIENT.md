@@ -1,7 +1,7 @@
 ---
 summary: Fills enclosed areas or selected closed objects with a one-color or two-color gradient.
 related: HATCH, HATCHEDIT, BOUNDARY, HATCHTOBACK
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

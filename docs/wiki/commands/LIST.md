@@ -1,6 +1,7 @@
 ---
 summary: Shows the type, handle, layer, color, linetype and main geometry of the selected objects on the command line.
 related: ID, DIST, AREA, PROPERTIES, DBLIST
+ribbon: Home tab › Properties panel (expanded)
 ---
 
 ## Usage

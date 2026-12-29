@@ -31,10 +31,10 @@ Click a cell to select it; Shift+click or drag selects a range. While cells are 
 | <img src="images/icons/table_row_delete.svg" width="20" alt=""> | Delete rows |
 | <img src="images/icons/table_col_left.svg" width="20" alt=""> <img src="images/icons/table_col_right.svg" width="20" alt=""> | Insert a column to the left or right |
 | <img src="images/icons/table_col_delete.svg" width="20" alt=""> | Delete columns |
-| <img src="images/icons/table_merge.svg" width="20" alt=""> <img src="images/icons/table_unmerge.svg" width="20" alt=""> | Merge or unmerge cells |
+| <img src="images/icons/table_merge.svg" width="20" alt=""> <img src="images/icons/table_unmerge.svg" width="20" alt=""> | Merge the cells into one, or each row or column into one cell; unmerge cells |
 | <img src="images/icons/table_cell_borders.svg" width="20" alt=""> | Cell borders |
 | <img src="images/icons/table_align_mc.svg" width="20" alt=""> | Cell alignment (nine positions) |
-| <img src="images/icons/table_cell_lock.svg" width="20" alt=""> | Lock content or format |
+| <img src="images/icons/table_cell_lock.svg" width="20" alt=""> | Lock the content, the format or both, or unlock the cells |
 | <img src="images/icons/table_cell_format.svg" width="20" alt=""> | Data format: number, currency, date, percentage and more |
 | <img src="images/icons/table_cell_contents.svg" width="20" alt=""> | Insert a block or a field |
 | <img src="images/icons/table_cell_formula.svg" width="20" alt=""> | Insert a formula |

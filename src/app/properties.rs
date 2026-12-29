@@ -4153,13 +4153,10 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
 
         let i = self.active_tab;
         self.ribbon.property_style_selection = None;
-        self.ribbon.property_selection_active = false;
         if self.tabs[i].is_start {
             return;
         }
         let handles = self.property_target_handles(i);
-        self.ribbon.property_selection_active =
-            !handles.is_empty() || self.has_property_selection(i);
         let doc = &self.tabs[i].scene.session.document;
         let mut styles = handles.into_iter().map(|handle| {
             let entity = doc.get_entity(handle)?;
@@ -7565,7 +7562,7 @@ mod new_object_appearance_tests {
         }
         let pick = |app: &mut OpenCADStudio, key, name: &str| {
             let name = name.to_string();
-            let _ = app.update(Message::Ribbon(RibbonMsg::PropertyStyleChanged { key, name }));
+            let _ = app.update(Message::Ribbon(RibbonMsg::StyleChanged { key, name }));
         };
         let current = |app: &OpenCADStudio| {
             app.tabs[i].scene.session.document.header.current_text_style_name.clone()
@@ -7592,7 +7589,7 @@ mod new_object_appearance_tests {
         app.refresh_properties();
         let shown = |app: &OpenCADStudio| app.ribbon.property_style_selection.clone();
         assert_eq!(shown(&app), Some((StyleKey::TextStyle, VARIES_LABEL.to_string())));
-        // A list for another kind of object changes nothing.
+        // A list for another kind of object leaves the selected ones alone.
         pick(&mut app, StyleKey::DimStyle, "Standard");
         pick(&mut app, StyleKey::TextStyle, "Notes");
         assert_eq!(styles(&app), ["Notes", "Notes"]);

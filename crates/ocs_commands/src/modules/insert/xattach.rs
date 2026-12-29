@@ -20,20 +20,10 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::io::xref_model::{normalize_lexical, Pathtype};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::Scene;
 pub use crate::command::requests::XrefAttachRequest;
 use crate::command::result::DocumentEdit;
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "XATTACH",
-        label: "Attach XREF",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/insert.svg")),
-        event: ModuleEvent::Command("XATTACH".to_string()),
-    }
-}
 
 /// Placement values fixed before the command starts; `None` = on-screen.
 #[derive(Debug, Clone, Copy, Default)]

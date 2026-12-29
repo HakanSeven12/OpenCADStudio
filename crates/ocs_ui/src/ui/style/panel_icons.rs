@@ -20,6 +20,18 @@ pub const TERMINAL: &[u8] =
 pub const KEYBOARD: &[u8] = icon!(
     r#"<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>"#
 );
+pub const LAYOUT: &[u8] = icon!(
+    r#"<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>"#
+);
+pub const TOOLBAR: &[u8] = icon!(
+    r#"<rect width="20" height="12" x="2" y="6" rx="2"/><path d="M12 12h.01"/><path d="M17 12h.01"/><path d="M7 12h.01"/>"#
+);
+pub const ZAP: &[u8] = icon!(
+    r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
+);
+pub const MENU: &[u8] = icon!(
+    r#"<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>"#
+);
 pub const TRANSFER: &[u8] = icon!(
     r#"<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>"#
 );
@@ -73,7 +85,6 @@ pub const EXTERNAL: &[u8] = icon!(
 );
 pub const MINUS: &[u8] = icon!(r#"<path d="M5 12h14"/>"#);
 pub const CHEVRON_RIGHT: &[u8] = icon!(r#"<path d="m9 18 6-6-6-6"/>"#);
-pub const CHEVRON_LEFT: &[u8] = icon!(r#"<path d="m15 18-6-6 6-6"/>"#);
 pub const ALIAS: &[u8] = icon!(
     r#"<path d="M4 7h10"/><path d="M4 12h6"/><path d="m15 15 3 3 3-3"/><path d="M18 18V8a3 3 0 0 0-3-3"/>"#
 );

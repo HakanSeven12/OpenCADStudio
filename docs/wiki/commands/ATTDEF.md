@@ -1,7 +1,7 @@
 ---
 summary: Creates an attribute definition: a tag, prompt and default value that becomes a fill-in text field when the definition is part of a block.
 related: BLOCK, ATTEDIT, ATTMAN, ATTSYNC, ATTDISP, INSERT
-ribbon: Insert tab › Block Definition panel; Draw tab › Block panel (slide-out); Block Editor tab › Action Parameters panel
+ribbon: Insert tab › Block Definition panel; Home tab › Block panel (slide-out); Block Editor tab › Action Parameters panel
 ---
 
 ## Usage

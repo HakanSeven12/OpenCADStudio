@@ -9,6 +9,9 @@
 /// A 1 px line: edges, grid lines, dividers. For sizes that count a line
 /// in; a line as drawn is [`line`].
 pub const LINE: f32 = 1.0;
+/// The outline round what is picked in a preview, and its corners.
+pub const PICK_OUTLINE: f32 = 2.0;
+pub const PICK_RADIUS: f32 = 3.0;
 
 /// A drawn line (an edge, a grid line, a border, a divider): one physical
 /// pixel at any scale, as the ribbon's hairlines, so it stays thin at
@@ -16,6 +19,10 @@ pub const LINE: f32 = 1.0;
 pub fn line() -> f32 {
     crate::ui::icons::hairline()
 }
+
+/// A dashed outline's dashes and the gaps between them (a drop spot).
+pub const DASH: f32 = 4.0;
+pub const DASH_GAP: f32 = 3.0;
 
 // ── Palette strip ─────────────────────────────────────────────────────────
 
@@ -86,6 +93,10 @@ pub const GRID_INSET_L: f32 = 8.0;
 pub const GRID_INSET_R: f32 = 10.0;
 /// Width of the scrollbar gutter.
 pub const SCROLLBAR_W: f32 = 10.0;
+/// Gap between a list's rows and a scroll bar that sits beside them
+/// (`panel_look::side_bar`): the room the Customize columns leave right
+/// of the bar, so it sits in the middle.
+pub const SCROLL_SIDE_GAP: f32 = CUI_COLUMN_PAD[1];
 /// Width of the scrollbar thumb, centred in the gutter.
 pub const SCROLL_THUMB_W: f32 = 6.0;
 /// Horizontal padding of text in a grid cell.
@@ -155,6 +166,30 @@ pub const MENU_PAD_Y: f32 = 0.0;
 pub const MENU_SEPARATOR_H: f32 = 7.0;
 /// Width of a menu.
 pub const MENU_W: f32 = 220.0;
+
+// ── Menus in a window's look (the Customize window's) ────────────────────
+
+/// Height of an item.
+pub const MENU_ITEM_H_WINDOW: f32 = 28.0;
+/// Height of a group caption ("MAIN FILE").
+pub const MENU_HEADING_H_WINDOW: f32 = 24.0;
+/// Height of a separator (a 1 px line in it).
+pub const MENU_SEPARATOR_H_WINDOW: f32 = 9.0;
+/// How far a separator's line stays from the rows' edges.
+pub const MENU_SEP_INSET: f32 = 6.0;
+/// The frame's padding round its rows.
+pub const MENU_PAD_WINDOW: f32 = 4.0;
+/// Rounding of the frame and of a lit row.
+pub const MENU_RADIUS_WINDOW: f32 = 8.0;
+pub const MENU_ROW_RADIUS: f32 = 5.0;
+/// A row's room before its icon column and after its label.
+pub const MENU_ROW_PAD_L: f32 = 8.0;
+pub const MENU_ROW_PAD_R: f32 = 12.0;
+/// The icon column (icons and ticks) and the gap after it.
+pub const MENU_ICON_COL: f32 = 16.0;
+pub const MENU_ICON_GAP: f32 = 8.0;
+/// The narrowest a menu in a window's look gets.
+pub const MENU_MIN_W_WINDOW: f32 = 140.0;
 /// A dropdown option's side padding, and the frame's padding around a
 /// dropdown list.
 pub const DROPDOWN_ITEM_PAD_X: f32 = 6.0;
@@ -170,6 +205,13 @@ const _: () = {
 // ── Windows: popovers and dialogs (`kit::form`, mockup B) ─────────────────
 
 /// Width of a popover.
+/// The height a long list that builds only its rows in view assumes is
+/// visible before it has reported its own (the Customize window's Command
+/// List).
+pub const LIST_FIRST_VIEW_H: f32 = 480.0;
+/// The height of a form's list to pick one entry from (the Customize
+/// window's New Object Menu).
+pub const FORM_PICK_LIST_H: f32 = 220.0;
 pub const FORM_W: f32 = 290.0;
 /// Height of a row, a section bar and a choice field.
 pub const FORM_ROW_H: f32 = 18.0;
@@ -203,6 +245,10 @@ pub const FORM_BODY_PAD_LEFT: f32 = 8.0;
 pub const FORM_SHADOW_Y: f32 = 3.0;
 pub const FORM_SHADOW_BLUR: f32 = 10.0;
 pub const FORM_SHADOW_ALPHA: f32 = 0.35;
+/// The deeper drop shadow of the active dialog over the drawing.
+pub const TOOL_SHADOW_Y: f32 = 8.0;
+pub const TOOL_SHADOW_BLUR: f32 = 24.0;
+pub const TOOL_SHADOW_ALPHA: f32 = 0.55;
 /// Text inset in a choice field, and the size of its caret.
 pub const FORM_SELECT_TEXT_X: f32 = 2.0;
 pub const FORM_CARET: f32 = 9.0;
@@ -262,3 +308,26 @@ mod tests {
         }
     }
 }
+
+/// The Customize window's columns: the tree's and the Command List's
+/// widths (the properties take the rest).
+pub const CUI_TREE_W: f32 = 290.0;
+pub const CUI_LIST_W: f32 = 270.0;
+/// The room inside each column of the Customize window's surface: left
+/// and top, right and bottom.
+pub const CUI_COLUMN_PAD: [f32; 2] = [8.0, 6.0];
+/// The Customize preview: the room round it for its shadow, and how wide
+/// it fades out at its edges.
+pub const CUI_SHADOW_ROOM: f32 = 12.0;
+pub const CUI_FADE_W: f32 = 72.0;
+
+/// A row of a tree with indent guides: its height and corners, the indent
+/// per level and the width of a fold caret's cell.
+pub const TREE_ROW_H: f32 = 28.0;
+pub const TREE_ROW_RADIUS: f32 = 6.0;
+pub const TREE_INDENT: f32 = 16.0;
+pub const TREE_CARET_W: f32 = 18.0;
+/// The ⋯ button at such a row's end: its side, corners and icon.
+pub const MORE_BUTTON: f32 = 22.0;
+pub const MORE_RADIUS: f32 = 4.0;
+pub const MORE_ICON: f32 = 14.0;

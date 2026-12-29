@@ -12,22 +12,11 @@ use document::types::Vector3;
 use document::EntityType;
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
-
-#[allow(dead_code)] // ribbon definition ready for wiring; command works via the command line
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SOLID2D",
-        label: "2D Solid",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/line.svg")),
-        event: ModuleEvent::Command("SOLID2D".to_string()),
-    }
-}
 
 // ── Command implementation ────────────────────────────────────────────────
 

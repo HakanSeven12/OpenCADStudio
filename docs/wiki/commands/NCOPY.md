@@ -1,7 +1,7 @@
 ---
 summary: Copies objects that are nested inside block references or xrefs into the current drawing, without exploding the reference.
 related: NCOPYALL, COPY, EXPLODE, BURST, XREF
-ribbon: Draw tab › Modify panel (slide-out)
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

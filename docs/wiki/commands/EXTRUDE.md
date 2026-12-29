@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid or surface by extruding closed or open 2D profiles.
 related: PRESSPULL, REVOLVE, SWEEP, LOFT, THICKEN, CREATESKETCH
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Solids panel
 ---
 
 ## Usage

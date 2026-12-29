@@ -62,4 +62,4 @@ A layout has its own units, taken from its page setup: millimetres or inches. Th
 
 ## The Layout tab
 
-While a layout is active, the **Layout** tab shows on the ribbon with the Viewport tools (create, clip, lock, scale) and the Plot tools.
+While a layout is active, the **Layout** tab shows on the ribbon with the Layout Viewports tools (insert a view, create, clip, lock, and layers and scale in the slide-out), Drawing Views and the Plot tools.

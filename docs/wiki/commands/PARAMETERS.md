@@ -1,7 +1,7 @@
 ---
 summary: Opens the Parameters Manager, where you create and edit named parameters and their formulas.
 related: PARAMETERSCLOSE, DCLINEAR, DELCONSTRAINT, PROPERTIES
-ribbon: Parametric tab › Manage panel; Block Editor tab › Action Parameters panel
+ribbon: Parametric tab › Manage panel; Block Editor tab › Manage panel
 ---
 
 ## Usage

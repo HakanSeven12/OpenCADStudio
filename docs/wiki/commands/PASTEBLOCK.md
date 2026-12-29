@@ -1,7 +1,7 @@
 ---
 summary: Pastes the copied objects as one new block and places a reference to it at a point you pick.
 related: PASTECLIP, PASTEORIG, COPYCLIP, BLOCK, INSERT, EXPLODE
-ribbon: Draw tab › Clipboard panel
+ribbon: Home tab › Clipboard panel
 ---
 
 ## Usage

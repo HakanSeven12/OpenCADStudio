@@ -602,6 +602,7 @@ pub fn column_menu_items(columns: [bool; 6]) -> Vec<crate::ui::kit::menu::Item> 
         on_press: None,
         tip: None,
         shortcut: None,
+        danger: false,
     }];
     for column in Column::ALL {
         items.push(

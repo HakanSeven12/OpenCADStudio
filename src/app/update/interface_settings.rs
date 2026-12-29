@@ -6,10 +6,10 @@ use iced::Task;
 use crate::app::settings::MenuBarPosition;
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::interface_settings::{InterfaceMsg, Snapshot, INTERFACE_SETTINGS_ID};
-use crate::ui::ribbon::RibbonLayout;
-use crate::ui::window::options::OptionsMsg;
-use crate::ui::ribbon::RibbonMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::ribbon::RibbonLayout;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::window::options::OptionsMsg;
 
 /// The theme names the popover offers: every built-in theme, then Custom.
 /// Built once; the list does not change while the app runs.
@@ -46,8 +46,7 @@ impl OpenCADStudio {
                 }
             }
             InterfaceMsg::List(list) => self.interface_settings.open_list = list,
-            InterfaceMsg::ToolbarTab(id) => self.interface_settings.toolbar_tab = Some(id),
-            InterfaceMsg::Layout(toolbar) => self.set_interface_layout(toolbar),
+            InterfaceMsg::Layout(toolbar) => return self.set_interface_layout(toolbar),
             InterfaceMsg::Theme(name) => {
                 return self.update(Message::Options(OptionsMsg::ThemeChanged(name)))
             }
@@ -94,34 +93,22 @@ impl OpenCADStudio {
             InterfaceMsg::PanelTitles(on) => self.edit_ribbon_layout(|layout| {
                 layout.show_panel_titles = on;
             }),
-            InterfaceMsg::Centered(on) => return self.update(Message::Ribbon(RibbonMsg::CenteredChanged(on))),
+            InterfaceMsg::Centered(on) => {
+                return self.update(Message::Ribbon(RibbonMsg::CenteredChanged(on)))
+            }
             InterfaceMsg::WheelTabs(on) => {
                 return self.update(Message::Ribbon(RibbonMsg::WheelTabsChanged(on)));
             }
-            InterfaceMsg::Toolbar {
-                module,
-                title,
-                show,
-            } => {
-                let origin = self.toolbar_origin();
-                if self.ribbon.show_toolbar(module, title, show, origin) {
-                    self.save_config();
-                }
-            }
-            InterfaceMsg::ToolbarTitleSide(side) => {
-                if self.ribbon.set_toolbar_titles_side(side) {
-                    self.save_config();
-                }
-            }
-            InterfaceMsg::ResetToolbars => {
-                let origin = self.toolbar_origin();
-                self.ribbon.reset_toolbars(origin);
-                self.save_config();
-            }
-            InterfaceMsg::Options => {
+            // Customize…: the Customize window, on the ribbon's panels or
+            // the toolbars, as the layout shows.
+            InterfaceMsg::Customize => {
                 self.ribbon.close_dropdown();
-                self.prefs.options_tab = crate::ui::window::options::OptionsTab::Display;
-                return self.update(Message::Options(OptionsMsg::Open));
+                let node = if self.prefs.ribbon_closed {
+                    crate::ui::window::cui_editor::Node::Toolbars
+                } else {
+                    crate::ui::window::cui_editor::Node::RibbonPanels
+                };
+                return self.open_customize_at(node);
             }
         }
         Task::none()
@@ -139,24 +126,72 @@ impl OpenCADStudio {
         if layout != *self.ribbon.layout() {
             self.ribbon.set_layout(layout);
             self.save_config();
+            self.keep_qat_place();
         }
     }
 
-    /// The Toolbar layout (`toolbar`) or the Ribbon layout. Toolbar closes
-    /// the ribbon and shows the menu bar; each layout keeps its own floating
-    /// toolbars, and the first time Toolbar shows the default ones. RIBBON
-    /// and RIBBONCLOSE only open or close the ribbon.
-    pub(in crate::app) fn set_interface_layout(&mut self, toolbar: bool) {
+    /// The Toolbar layout (`toolbar`) or the Ribbon layout: a switch to the
+    /// partner of the current workspace. RIBBON and RIBBONCLOSE only open or
+    /// close the ribbon.
+    pub(in crate::app) fn set_interface_layout(&mut self, toolbar: bool) -> Task<Message> {
+        let shown = match self.layout_partner(toolbar) {
+            Some(partner) => {
+                let from = self.workspace_name();
+                let shown = self.switch_workspace(&partner);
+                self.prefs.workspace_switched = Some((from, partner));
+                shown
+            }
+            None => Task::none(),
+        };
         self.prefs.ribbon_closed = toolbar;
         self.ribbon.closed = toolbar;
-        // Also when the ribbon was already closed (RIBBONCLOSE): the sets
-        // follow the layout, and Toolbar the first time gets its defaults.
-        let origin = self.toolbar_origin();
-        self.ribbon.switch_toolbar_set(toolbar, origin);
         if toolbar {
             self.prefs.show_menu_bar = true;
         }
         self.persist_settings_if_changed();
+        shown
+    }
+
+    /// The workspace the layout switch goes to: the one it came from last,
+    /// else the partner that comes with OCS, else Classic or All
+    /// Tools. `None` while the current one has that layout itself.
+    fn layout_partner(&self, toolbar: bool) -> Option<String> {
+        use crate::ui::cui::{Workspace, CLASSIC_WORKSPACE, RIBBON_WORKSPACE, WORKSPACE_PARTNERS};
+        let resolved = self.cui.resolved();
+        let name = self.workspace_name();
+        let current = resolved.workspace(&name)?;
+        let ribbon_shows = current.ribbon.value().unwrap_or(!self.prefs.ribbon_closed);
+        if ribbon_shows != toolbar {
+            return None;
+        }
+        // One that has the other layout, or leaves it as it is.
+        let fits = |w: &&Workspace| {
+            !w.name.eq_ignore_ascii_case(&name) && w.ribbon.value() != Some(toolbar)
+        };
+        let came_from = self
+            .prefs
+            .workspace_switched
+            .as_ref()
+            .filter(|(_, to)| to.eq_ignore_ascii_case(&name))
+            .and_then(|(from, _)| resolved.workspace(from));
+        let own = WORKSPACE_PARTNERS.iter().find_map(|(ribbon, classic)| {
+            let (here, there) = if toolbar {
+                (ribbon, classic)
+            } else {
+                (classic, ribbon)
+            };
+            current.uid().eq_ignore_ascii_case(here).then_some(*there)
+        });
+        let last = if toolbar {
+            CLASSIC_WORKSPACE
+        } else {
+            RIBBON_WORKSPACE
+        };
+        came_from
+            .filter(fits)
+            .or_else(|| own.and_then(|id| resolved.workspace_by_id(id)).filter(fits))
+            .or_else(|| resolved.workspace_by_id(last).filter(fits))
+            .map(|w| w.name.clone())
     }
 
     /// What the popover shows.
@@ -166,23 +201,10 @@ impl OpenCADStudio {
         let is_start = self.tabs[self.active_tab].is_start;
         let menus_fall_back = self.prefs.menu_bar_position == MenuBarPosition::TitleBar
             && self.draws_title_bar()
-            && !self
-                .ribbon
-                .menus_fit_title_bar(self.prefs.ribbon_closed || self.clean_screen_saved.clean_screen, is_start);
-        // The panels of the tab picked above them (Home at first).
-        let toolbar_tabs = self.ribbon.toolbar_tabs();
-        let toolbar_tab = self
-            .interface_settings
-            .toolbar_tab
-            .filter(|id| toolbar_tabs.iter().any(|(tab, _)| tab == id))
-            .unwrap_or("draw");
-        let toolbars = self
-            .ribbon
-            .toolbars()
-            .into_iter()
-            .filter(|(module, _, _)| *module == toolbar_tab)
-            .collect();
-        let floating = &layout.floating;
+            && !self.ribbon.menus_fit_title_bar(
+                self.prefs.ribbon_closed || self.clean_screen_saved.clean_screen,
+                is_start,
+            );
         Snapshot {
             toolbar_layout,
             themes: theme_names().to_vec(),
@@ -201,11 +223,6 @@ impl OpenCADStudio {
             panel_titles: layout.show_panel_titles,
             centered: layout.centered,
             wheel_tabs: layout.wheel_switches_tabs,
-            toolbar_tabs,
-            toolbar_tab,
-            toolbars,
-            toolbar_titles_side: !floating.is_empty()
-                && floating.iter().all(|panel| panel.extras_right),
         }
     }
 }
@@ -218,31 +235,6 @@ mod tests {
 
     fn app() -> OpenCADStudio {
         OpenCADStudio::new_for_test()
-    }
-
-    fn shown_toolbars(app: &OpenCADStudio) -> Vec<&'static str> {
-        app.ribbon
-            .toolbars()
-            .into_iter()
-            .filter(|(_, _, shown)| *shown)
-            .map(|(_, title, _)| title)
-            .collect()
-    }
-
-    /// Toolbars lists the panels of the tab picked above them, Home first.
-    #[test]
-    fn toolbars_list_the_panels_of_the_picked_tab() {
-        let mut app = app();
-        let tabs = |snap: &Snapshot| -> Vec<&'static str> {
-            snap.toolbars.iter().map(|(module, _, _)| *module).collect()
-        };
-        let snap = app.interface_snapshot();
-        assert!(snap.toolbar_tabs.iter().any(|(id, _)| *id == "annotate"));
-        assert!(!tabs(&snap).is_empty() && tabs(&snap).iter().all(|m| *m == "draw"));
-        let _ = app.update(Message::Interface(M::ToolbarTab("annotate")));
-        let snap = app.interface_snapshot();
-        assert_eq!(snap.toolbar_tab, "annotate");
-        assert!(!tabs(&snap).is_empty() && tabs(&snap).iter().all(|m| *m == "annotate"));
     }
 
     #[test]
@@ -275,75 +267,54 @@ mod tests {
         assert!(!app.interface_settings_open());
     }
 
+    /// The Toolbar layout is the classic workspace with its toolbars.
     #[test]
-    fn the_toolbar_layout_seeds_once_and_each_layout_keeps_its_toolbars() {
+    fn the_toolbar_layout_shows_the_classic_toolbars() {
         let mut app = app();
-        app.ribbon.set_window_size((1600.0, 1000.0));
+        app.automation_op(r#"{"op":"new"}"#);
         let _ = app.update(Message::Interface(M::Layout(true)));
         assert!(app.prefs.ribbon_closed);
         assert!(app.prefs.show_menu_bar);
-        assert_eq!(
-            shown_toolbars(&app),
-            ["Draw", "Modify", "Layers", "Properties"]
-        );
-        assert!(app.ribbon.layout().toolbar_layout_seeded);
-
-        // Move one, go to Ribbon and back: it is where it was left.
-        let mut layout = app.ribbon.layout().clone();
-        layout.floating[0].x = 321.0;
-        app.ribbon.set_layout(layout);
+        assert_eq!(app.workspace_name(), "Classic");
+        assert!(app.toolbar_layout().is_shown("TB_Draw"));
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert!(!app.prefs.ribbon_closed);
-        assert!(shown_toolbars(&app).is_empty());
-        let _ = app.update(Message::Interface(M::Layout(true)));
-        assert_eq!(app.ribbon.layout().floating[0].x, 321.0);
-
-        // Closing every toolbar does not bring the defaults back.
-        for title in ["Draw", "Modify", "Layers", "Properties"] {
-            let _ = app.update(Message::Interface(M::Toolbar {
-                module: "draw",
-                title,
-                show: false,
-            }));
-        }
-        let _ = app.update(Message::Interface(M::Layout(false)));
-        let _ = app.update(Message::Interface(M::Layout(true)));
-        assert!(shown_toolbars(&app).is_empty());
-
-        // Reset toolbars does, with their titles at the bottom.
-        let _ = app.update(Message::Interface(M::ToolbarTitleSide(true)));
-        let _ = app.update(Message::Interface(M::ResetToolbars));
-        assert_eq!(shown_toolbars(&app).len(), 4);
-        assert!(app
-            .ribbon
-            .layout()
-            .floating
-            .iter()
-            .all(|panel| !panel.extras_right));
+        assert_eq!(app.workspace_name(), "All Tools");
     }
 
+    /// The layout switch goes to the partner of the workspace in use and
+    /// back to the one it came from.
     #[test]
-    fn toolbar_after_ribbonclose_still_gets_its_defaults_and_keeps_the_sets_apart() {
+    fn the_layout_switch_goes_to_the_partner_and_back() {
+        let _file = crate::app::update::customization_file_lock();
         let mut app = app();
-        app.ribbon.set_window_size((1600.0, 1000.0));
         app.automation_op(r#"{"op":"new"}"#);
-        // A panel floats in the Ribbon layout, then RIBBONCLOSE.
-        let origin = app.toolbar_origin();
-        assert!(app.ribbon.show_toolbar("draw", "Block", true, origin));
-        let _ = app.run_command_line("RIBBONCLOSE");
-        assert!(app.prefs.ribbon_closed);
-
-        // Toolbar: its own defaults, the Ribbon layout's panel set aside.
-        let _ = app.run_command_line("WSCURRENT CLASSIC");
-        assert_eq!(
-            shown_toolbars(&app),
-            ["Draw", "Modify", "Layers", "Properties"]
-        );
-        // Ribbon brings the Ribbon layout's panel back.
-        let _ = app.update(Message::Interface(M::Layout(false)));
-        assert_eq!(shown_toolbars(&app), ["Block"]);
+        for (ribbon, classic) in [
+            ("3D Modeling", "3D Modeling Classic"),
+            ("Civil", "Civil Classic"),
+            ("3D Basics", "3D Modeling Classic"),
+        ] {
+            let _ = app.switch_workspace(ribbon);
+            let _ = app.update(Message::Interface(M::Layout(true)));
+            assert_eq!(app.workspace_name(), classic);
+            assert!(app.prefs.ribbon_closed);
+            let _ = app.update(Message::Interface(M::Layout(false)));
+            assert_eq!(app.workspace_name(), ribbon);
+            assert!(!app.prefs.ribbon_closed);
+        }
+        // One of the user's own: Classic, and back.
+        let mut user = app.cui.user().clone();
+        let mut mine = app.cui.resolved().workspace("Civil").unwrap().clone();
+        mine.name = "Mine".into();
+        mine.id = "wsMine".into();
+        user.workspaces.push(mine);
+        app.cui.set_user(user);
+        let _ = app.switch_workspace("Mine");
         let _ = app.update(Message::Interface(M::Layout(true)));
-        assert_eq!(shown_toolbars(&app).len(), 4);
+        assert_eq!(app.workspace_name(), "Classic");
+        let _ = app.update(Message::Interface(M::Layout(false)));
+        assert_eq!(app.workspace_name(), "Mine");
+        let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
     #[test]
@@ -355,37 +326,18 @@ mod tests {
     }
 
     #[test]
-    fn docked_toolbars_stay_with_their_layout_and_reset_undocks_them() {
-        use crate::ui::ribbon::ToolbarEdge;
-        let mut app = app();
-        app.ribbon.set_window_size((1600.0, 1000.0));
-        let _ = app.update(Message::Interface(M::Layout(true)));
-        assert!(app.ribbon.dock_toolbar("draw", "Draw", ToolbarEdge::Left));
-        assert_eq!(app.ribbon.layout().docked.len(), 1);
-
-        // The Ribbon layout has none docked; back on Toolbar it is there.
-        let _ = app.update(Message::Interface(M::Layout(false)));
-        assert!(app.ribbon.layout().docked.is_empty());
-        let _ = app.update(Message::Interface(M::Layout(true)));
-        assert_eq!(app.ribbon.layout().docked.len(), 1);
-
-        // Reset toolbars: the defaults float again, nothing docked.
-        let _ = app.update(Message::Interface(M::ResetToolbars));
-        assert!(app.ribbon.layout().docked.is_empty());
-        assert_eq!(app.ribbon.layout().floating.len(), 4);
-    }
-
-    #[test]
     fn the_toolbar_layout_keeps_the_quick_access_place_for_the_ribbon() {
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
         let mut app = app();
+        // Each workspace has a place of its own, saved as it is left.
+        app.prefs.ws_autosave = true;
         let _ = app.update(Message::Interface(M::QatPosition(QatPosition::BelowRibbon)));
         let _ = app.update(Message::Interface(M::Layout(true)));
         assert_eq!(
             app.ribbon.qat_placement(app.prefs.ribbon_closed),
             Some(QatPosition::TitleBar)
         );
-        let snap = app.interface_snapshot();
-        assert_eq!(snap.qat_position, QatPosition::BelowRibbon);
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert_eq!(
             app.ribbon.qat_placement(app.prefs.ribbon_closed),
@@ -393,6 +345,7 @@ mod tests {
         );
         let _ = app.update(Message::Interface(M::QatShown(false)));
         assert_eq!(app.ribbon.qat_placement(false), None);
+        let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
     #[test]
@@ -444,7 +397,6 @@ mod tests {
                 Some(crate::ui::interface_settings::List::Theme),
                 Some(crate::ui::interface_settings::List::QatPosition),
                 Some(crate::ui::interface_settings::List::MinimizeTo),
-                Some(crate::ui::interface_settings::List::ToolbarTitle),
             ] {
                 app.interface_settings.open_list = list;
                 std::hint::black_box(crate::ui::interface_settings::view(

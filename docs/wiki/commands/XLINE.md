@@ -1,7 +1,7 @@
 ---
 summary: Creates construction lines that run to infinity in both directions.
 related: RAY, LINE, OFFSET
-ribbon: Draw tab › Draw panel (slide-out, Construction Line)
+ribbon: Home tab › Draw panel (slide-out, Construction Line)
 ---
 
 ## Usage

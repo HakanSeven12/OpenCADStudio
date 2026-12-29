@@ -5,8 +5,8 @@
 //! every size come from mockup B of Interface Settings; the sizes are the
 //! `kit_metrics::FORM_*` constants.
 
-use crate::ui::message::Message;
 use crate::ui::dropdown_list::DropdownList;
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
 use iced::widget::button as btn;
 use iced::widget::{checkbox, column, container, mouse_area, text as label, Space};
@@ -20,6 +20,54 @@ pub fn popover<'a>(
     on_close: Message,
     body: impl Into<Element<'a, Message>>,
     footer: Option<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    popover_w(title, on_close, body, footer, km::FORM_W, None)
+}
+
+/// A [`popover`] `width` px wide, for a form with more to show; a press on
+/// its head sends `grab` (a popover that moves).
+pub fn popover_w<'a>(
+    title: impl Into<String>,
+    on_close: Message,
+    body: impl Into<Element<'a, Message>>,
+    footer: Option<Element<'a, Message>>,
+    width: f32,
+    grab: Option<Message>,
+) -> Element<'a, Message> {
+    let body = container(body).width(Length::Fill).padding(body_padding());
+    // The dark hairline runs round the outside, under the head and over
+    // the footer; nothing else inside is outlined.
+    let mut content = column![head(title, on_close, grab), hline(), body];
+    if let Some(footer) = footer {
+        content = content.push(hline()).push(footer);
+    }
+    // Inset by the outline, so the head's and footer's own backgrounds do
+    // not paint over it.
+    let framed = container(content)
+        .width(Length::Fixed(width))
+        .padding(km::line())
+        .style(frame_style);
+    mouse_area(framed).on_press(Message::Noop).into()
+}
+
+/// A window's head: `title` at the left on the darker grey of the
+/// ribbon's panel-title strip, and a close button that sends `on_close`.
+/// A press on the title sends `grab` (a window that moves).
+pub fn head<'a>(
+    title: impl Into<String>,
+    on_close: Message,
+    grab: Option<Message>,
+) -> Element<'a, Message> {
+    head_active(title, on_close, grab, true)
+}
+
+/// [`head`] of a window that is `active` or not: an inactive window's head
+/// is the main title bar's darker grey.
+pub fn head_active<'a>(
+    title: impl Into<String>,
+    on_close: Message,
+    grab: Option<Message>,
+    active: bool,
 ) -> Element<'a, Message> {
     let close = btn(container(crate::ui::icons::tinted(
         crate::ui::icons::CLOSE,
@@ -37,69 +85,107 @@ pub fn popover<'a>(
         text_color: chrome::text(theme),
         ..Default::default()
     });
-    let head = container(
-        iced::widget::row![
-            label(title.into())
-                .size(text::UI)
-                .line_height(text::line())
-                .font(super::SEMIBOLD)
-                .wrapping(iced::widget::text::Wrapping::None)
-                .width(Length::Fill),
-            close,
-        ]
-        .align_y(iced::Center),
-    )
-    .height(Length::Fixed(km::TITLE_H))
-    .padding(
-        Padding::ZERO
-            .left(km::FORM_TITLE_X)
-            .right(km::FORM_HEAD_PAD_RIGHT),
-    )
-    .align_y(iced::Center)
-    // Head and footer: the darker grey of the ribbon's panel-title strip.
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(chrome::title_bar(theme))),
-        text_color: Some(chrome::text(theme)),
-        ..Default::default()
-    });
-    let body = container(body).width(Length::Fill).padding(Padding {
+    let title: Element<'a, Message> = label(title.into())
+        .size(text::UI)
+        .line_height(text::line())
+        .font(super::SEMIBOLD)
+        .wrapping(iced::widget::text::Wrapping::None)
+        .width(Length::Fill)
+        .into();
+    let title: Element<'a, Message> = match grab {
+        Some(grab) => mouse_area(container(title).center_y(Length::Fill).width(Length::Fill))
+            .on_press(grab)
+            .interaction(iced::mouse::Interaction::Grab)
+            .into(),
+        None => title,
+    };
+    container(iced::widget::row![title, close].align_y(iced::Center))
+        .height(Length::Fixed(km::TITLE_H))
+        .padding(
+            Padding::ZERO
+                .left(km::FORM_TITLE_X)
+                .right(km::FORM_HEAD_PAD_RIGHT),
+        )
+        .align_y(iced::Center)
+        // Head and footer: the darker grey of the ribbon's panel-title strip.
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome_band(theme, active))),
+            text_color: Some(chrome::text(theme)),
+            ..Default::default()
+        })
+        .into()
+}
+
+/// The head's and footer's grey: the ribbon's panel-title strip while the
+/// window is active, the main title bar's darker grey while it is not.
+pub fn chrome_band(theme: &Theme, active: bool) -> Color {
+    if active {
+        chrome::title_bar(theme)
+    } else {
+        chrome::bar(theme)
+    }
+}
+
+/// The room round a window's body, inside its frame.
+pub fn body_padding() -> Padding {
+    Padding {
         top: km::FORM_BODY_PAD_TOP,
         right: km::FORM_BODY_PAD_RIGHT,
         bottom: km::FORM_BODY_PAD_BOTTOM,
         left: km::FORM_BODY_PAD_LEFT,
-    });
-    // The dark hairline runs round the outside, under the head and over
-    // the footer; nothing else inside is outlined.
-    let mut content = column![head, hline(), body];
-    if let Some(footer) = footer {
-        content = content.push(hline()).push(footer);
     }
-    // Inset by the outline, so the head's and footer's own backgrounds do
-    // not paint over it.
-    let framed = container(content)
-        .width(Length::Fixed(km::FORM_W))
-        .padding(km::line())
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(chrome::surface(theme))),
-            text_color: Some(chrome::text(theme)),
-            // The dark hairline, as under the ribbon.
-            border: Border {
-                color: chrome::edge(theme),
-                width: km::line(),
-                radius: 0.0.into(),
-            },
-            shadow: Shadow {
-                color: Color::BLACK.scale_alpha(km::FORM_SHADOW_ALPHA),
-                offset: Vector::new(0.0, km::FORM_SHADOW_Y),
-                blur_radius: km::FORM_SHADOW_BLUR,
-            },
-            ..Default::default()
-        });
-    mouse_area(framed).on_press(Message::Noop).into()
 }
 
-/// The 1 px line under a popover's head.
-fn hline<'a>() -> Element<'a, Message> {
+/// A window's frame: the surface in the dark hairline, as under the
+/// ribbon, with a drop shadow.
+pub fn frame_style(theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(chrome::surface(theme))),
+        text_color: Some(chrome::text(theme)),
+        border: Border {
+            color: chrome::edge(theme),
+            width: km::line(),
+            radius: 0.0.into(),
+        },
+        shadow: Shadow {
+            color: Color::BLACK.scale_alpha(km::FORM_SHADOW_ALPHA),
+            offset: Vector::new(0.0, km::FORM_SHADOW_Y),
+            blur_radius: km::FORM_SHADOW_BLUR,
+        },
+        ..Default::default()
+    }
+}
+
+/// [`frame_style`] of a dialog over the drawing that is `active` or not:
+/// the active one stands higher, its shadow deeper; the others lie flatter.
+pub fn tool_frame_style(active: bool) -> impl Fn(&Theme) -> container::Style {
+    move |theme| {
+        let (y, blur, alpha) = if active {
+            (
+                km::TOOL_SHADOW_Y,
+                km::TOOL_SHADOW_BLUR,
+                km::TOOL_SHADOW_ALPHA,
+            )
+        } else {
+            (
+                km::FORM_SHADOW_Y,
+                km::FORM_SHADOW_BLUR,
+                km::FORM_SHADOW_ALPHA,
+            )
+        };
+        container::Style {
+            shadow: Shadow {
+                color: Color::BLACK.scale_alpha(alpha),
+                offset: Vector::new(0.0, y),
+                blur_radius: blur,
+            },
+            ..frame_style(theme)
+        }
+    }
+}
+
+/// The 1 px line under a window's head and over its footer.
+pub fn hline<'a>() -> Element<'a, Message> {
     container(Space::new().width(Length::Fill).height(km::line()))
         .style(|theme: &Theme| container::Style {
             background: Some(Background::Color(chrome::edge(theme))),
@@ -171,26 +257,20 @@ fn halves<'a>(left: Element<'a, Message>, right: Element<'a, Message>) -> Elemen
     .into()
 }
 
-/// `items` (usually [`check`]s) in two columns, filled row by row, each
-/// row `km::FORM_ROW_GAP` from the next: a long list of switches at half
-/// its height. An odd last item leaves the right half empty.
-pub fn two_columns<'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let mut rows = Vec::with_capacity(items.len().div_ceil(2));
-    let mut items = items.into_iter();
-    while let Some(left) = items.next() {
-        let right = items.next().unwrap_or_else(|| Space::new().into());
-        rows.push(halves(left, right));
-    }
-    iced::widget::Column::with_children(rows)
-        .spacing(km::FORM_ROW_GAP)
-        .into()
-}
-
 /// A row: `label` in the left half, `km::FORM_LABEL_X` in, and `control` in
 /// the right half.
 pub fn row<'a>(name: impl Into<String>, control: Element<'a, Message>) -> Element<'a, Message> {
     let name =
         container(row_label(name.into(), true)).padding(Padding::ZERO.left(km::FORM_LABEL_X));
+    halves(name.into(), control)
+}
+
+/// A [`row`] with a name of its own making (a coloured one).
+pub fn row_named<'a>(
+    name: Element<'a, Message>,
+    control: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let name = container(name).padding(Padding::ZERO.left(km::FORM_LABEL_X));
     halves(name.into(), control)
 }
 
@@ -266,26 +346,93 @@ pub fn check<'a>(
     .into()
 }
 
+/// A choice of several: a round button, filled with a dot while
+/// `selected`; a press on it or its name sends `on_select`. Laid out as a
+/// [`check`] row.
+pub fn radio<'a>(
+    name: impl Into<String>,
+    selected: bool,
+    on_select: Message,
+) -> Element<'a, Message> {
+    let dot = iced::widget::radio("", (), selected.then_some(()), {
+        let on_select = on_select.clone();
+        move |_| on_select
+    })
+    .size(km::FORM_CHECK)
+    .spacing(0)
+    .style(radio_style);
+    let name =
+        mouse_area(container(row_label(name.into(), true)).width(Length::Fill)).on_press(on_select);
+    container(
+        iced::widget::row![dot, name]
+            .spacing(km::FORM_CHECK_GAP)
+            .align_y(iced::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(km::FORM_ROW_H))
+    .padding(Padding::ZERO.left(km::FORM_LABEL_X))
+    .align_y(iced::Center)
+    .into()
+}
+
+/// A radio button in the check box's colours: the accent ring and dot
+/// when picked, the field's edge when not.
+fn radio_style(theme: &Theme, status: iced::widget::radio::Status) -> iced::widget::radio::Style {
+    use iced::widget::radio::Status;
+    let (selected, hovered) = match status {
+        Status::Active { is_selected } => (is_selected, false),
+        Status::Hovered { is_selected } => (is_selected, true),
+    };
+    iced::widget::radio::Style {
+        background: Background::Color(if hovered && !selected {
+            chrome::hover(theme)
+        } else {
+            chrome::surface(theme)
+        }),
+        dot_color: chrome::accent(theme),
+        border_width: km::line(),
+        border_color: if selected || hovered {
+            chrome::accent(theme)
+        } else {
+            chrome::muted(theme)
+        },
+        text_color: None,
+        focus_ring: None,
+    }
+}
+
 /// A three-state check box (no label): checked, cleared, or mixed
 /// (`None`, a dash in the checked box's colours) for a parent whose
 /// children are partly checked. A press sends `on_press`.
 pub fn tri_check<'a>(state: Option<bool>, on_press: Message) -> Element<'a, Message> {
     match state {
         Some(checked) => check_box(checked, Some(on_press)),
-        None => btn(
-            container(crate::ui::icons::tinted(crate::ui::icons::MINUS, km::FORM_CHECK - 2.0, chrome::on_accent)).center(Length::Fill),
-        )
+        None => btn(container(crate::ui::icons::tinted(
+            crate::ui::icons::MINUS,
+            km::FORM_CHECK - 2.0,
+            chrome::on_accent,
+        ))
+        .center(Length::Fill))
         .on_press(on_press)
         .padding(0)
         .width(Length::Fixed(km::FORM_CHECK))
         .height(Length::Fixed(km::FORM_CHECK))
         .style(|theme: &Theme, status| {
-            let s = check_style(theme, match status {
-                btn::Status::Hovered | btn::Status::Pressed => checkbox::Status::Hovered { is_checked: true },
-                btn::Status::Disabled => checkbox::Status::Disabled { is_checked: true },
-                btn::Status::Active => checkbox::Status::Active { is_checked: true },
-            });
-            btn::Style { background: Some(s.background), border: s.border, ..Default::default() }
+            let s = check_style(
+                theme,
+                match status {
+                    btn::Status::Hovered | btn::Status::Pressed => {
+                        checkbox::Status::Hovered { is_checked: true }
+                    }
+                    btn::Status::Disabled => checkbox::Status::Disabled { is_checked: true },
+                    btn::Status::Active => checkbox::Status::Active { is_checked: true },
+                },
+            );
+            btn::Style {
+                background: Some(s.background),
+                border: s.border,
+                ..Default::default()
+            }
         })
         .into(),
     }
@@ -460,10 +607,29 @@ pub fn hint<'a>(note: impl Into<String>, warn: bool) -> Element<'a, Message> {
 /// A footer: `buttons` at its right, on the darker grey of the ribbon's
 /// panel-title strip (`chrome::title_bar`).
 pub fn footer<'a>(buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
-    let mut content = iced::widget::row![Space::new().width(Length::Fill)]
+    footer_split(Vec::new(), buttons)
+}
+
+/// A footer with `left` buttons at its left and `right` ones at its right.
+pub fn footer_split<'a>(
+    left: Vec<Element<'a, Message>>,
+    right: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    footer_split_active(left, right, true)
+}
+
+/// [`footer_split`] of a window that is `active` or not (see
+/// [`head_active`]).
+pub fn footer_split_active<'a>(
+    left: Vec<Element<'a, Message>>,
+    right: Vec<Element<'a, Message>>,
+    active: bool,
+) -> Element<'a, Message> {
+    let mut content = iced::widget::row(left)
         .spacing(km::FORM_TILE_GAP)
-        .align_y(iced::Center);
-    for button in buttons {
+        .align_y(iced::Center)
+        .push(Space::new().width(Length::Fill));
+    for button in right {
         content = content.push(button);
     }
     container(content)
@@ -474,8 +640,8 @@ pub fn footer<'a>(buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
             right: km::FORM_FOOTER_PAD_RIGHT,
             left: km::FORM_FOOTER_PAD_LEFT,
         })
-        .style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(chrome::title_bar(theme))),
+        .style(move |theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome_band(theme, active))),
             text_color: Some(chrome::text(theme)),
             ..Default::default()
         })
@@ -484,6 +650,15 @@ pub fn footer<'a>(buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
 
 /// A text button with a border: transparent, lit under the pointer.
 pub fn button<'a>(caption: impl Into<String>, on_press: Message) -> Element<'a, Message> {
+    button_enabled(caption, on_press, true)
+}
+
+/// [`button`], greyed and still when `enabled` is off.
+pub fn button_enabled<'a>(
+    caption: impl Into<String>,
+    on_press: Message,
+    enabled: bool,
+) -> Element<'a, Message> {
     iced::widget::button(
         container(
             label(caption.into())
@@ -492,18 +667,22 @@ pub fn button<'a>(caption: impl Into<String>, on_press: Message) -> Element<'a, 
         )
         .center_y(Length::Fill),
     )
-    .on_press(on_press)
+    .on_press_maybe(enabled.then_some(on_press))
     .height(Length::Fixed(km::FORM_BUTTON_H))
     .padding(
         Padding::ZERO
             .left(km::FORM_BUTTON_PAD_X)
             .right(km::FORM_BUTTON_PAD_X),
     )
-    .style(|theme: &Theme, status| {
+    .style(move |theme: &Theme, status| {
         let hovered = matches!(status, btn::Status::Hovered | btn::Status::Pressed);
         btn::Style {
             background: hovered.then(|| Background::Color(chrome::hover(theme))),
-            text_color: chrome::text(theme),
+            text_color: if enabled {
+                chrome::text(theme)
+            } else {
+                chrome::muted(theme)
+            },
             border: Border {
                 color: chrome::border(theme),
                 width: km::line(),

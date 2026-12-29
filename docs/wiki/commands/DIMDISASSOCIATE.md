@@ -1,6 +1,7 @@
 ---
 summary: Removes the association between dimensions and the objects they measure.
 related: DIMREASSOCIATE, DIMEDIT
+ribbon: Annotate tab › Dimensions panel (slide-out)
 ---
 
 ## Usage

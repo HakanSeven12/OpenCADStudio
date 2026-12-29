@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects to the clipboard and removes them from the drawing.
 related: COPYCLIP, COPYBASE, CUTBASE, PASTECLIP
-ribbon: Draw tab › Clipboard panel
+ribbon: Home tab › Clipboard panel
 ---
 
 ## Usage

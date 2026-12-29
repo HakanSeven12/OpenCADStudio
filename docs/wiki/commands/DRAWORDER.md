@@ -1,7 +1,7 @@
 ---
 summary: Changes which overlapping objects are drawn on top: bring them to the front, send them to the back, or put them above or under other objects.
 related: HATCHTOBACK, TEXTTOFRONT
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

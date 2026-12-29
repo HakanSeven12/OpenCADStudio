@@ -76,7 +76,7 @@ The bundled OpenCAD LISP plugin loads and runs LISP routines (`.lsp` files) in t
 | `LSPDIR` | Shows where the scripts folder is. |
 | `LSPERR` | Shows the last LISP error. |
 
-A routine defined with `(defun c:NAME () ...)` becomes the command `NAME`: type it at the command line like any other command.
+A routine defined with `(defun c:NAME () ...)` becomes the command `NAME`: type it at the command line like any other command. In [`CUI`](CUI-Command) you can put it, or an expression such as `(load "C:/lisp/my.lsp")`, on the ribbon, a toolbar or in a menu. In a menu the command is grey until its file is loaded.
 
 At a `getreal` or `getint` prompt the answer takes arithmetic (`=2*4`), read as at any number prompt; `getint` still wants a whole number. A keyword set with `initget` is read as typed.
 

@@ -1,7 +1,7 @@
 ---
 summary: Writes selected objects, a block definition or the whole drawing to a new drawing file.
 related: BLOCK, -BLOCK, INSERT, XATTACH
-ribbon: Insert tab › Block Definition panel (Create Block drop-down › Write Block)
+ribbon: Insert tab › Block Definition panel (Create Block drop-down › Write Block); Home tab › Block panel (expanded)
 web: In the web app the new drawing is downloaded by the browser.
 ---
 

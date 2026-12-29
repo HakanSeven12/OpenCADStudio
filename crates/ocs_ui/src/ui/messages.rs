@@ -164,23 +164,6 @@ pub enum LayerImportMsg {
     Close,
 }
 
-/// The right-click menu editor's actions.
-#[derive(Debug, Clone)]
-pub enum ContextMenuEditMsg {
-    /// Show or hide the row with this key.
-    Toggle(String),
-    Draft(String),
-    /// Add the typed command.
-    Add,
-    /// Add a suggested command, as (command, label).
-    AddCommand(String, String),
-    Remove(usize),
-    /// Move a user command up (`true`) or down.
-    Move(usize, bool),
-    /// Leave the editor.
-    Done,
-}
-
 /// Keyboard navigation inside the open right-click context menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextMenuNav {
@@ -204,7 +187,6 @@ pub enum ModalKind {
     /// The Layer Manager's Import layers: a floating window.
     LayerImport,
     About,
-    Shortcuts,
     PluginManager,
     PluginConsent,
     UpdateNotice,
@@ -214,11 +196,12 @@ pub enum ModalKind {
     ViewTemplates,
     LayerTranslator,
     DrawingUnits,
-    /// PLANSHEETS: the settings of a set of plan sheets.
+    /// PARTSLISTEDIT: the rows and columns of a parts list.
     PartsList,
+    /// PLANSHEETS: the settings of a set of plan sheets.
     PlanSheets,
-    /// Customize User Interface (CUI): the user's ribbon panels.
-    RibbonCustomize,
+    /// The Customize window (CUI): toolbars, menus, the QAT.
+    Cui,
     BlockDefinition,
     PdfAttach,
     PointCloudAttach,
@@ -402,7 +385,6 @@ pub enum ModalKind {
     PointStyle,
     AttributeEditor,
     LayerDeleteWarning,
-    Aliases,
     NamedParameters,
     BlockEditorSettings,
     VisualStyles,
@@ -903,8 +885,6 @@ impl ModalKind {
         use ModalKind as K;
         match self {
             K::About
-            | K::Shortcuts
-            | K::Aliases
             | K::PluginManager
             | K::PluginConsent
             | K::Options
@@ -1590,8 +1570,6 @@ pub enum SnapMsg {
     OverrideTemporaryTracking,
     /// Snap Overrides ▸ None: the next pick ignores object snaps.
     OverrideNone,
-    /// Close the one-shot snap override menu without picking.
-    OverrideClose,
     MarkerColorChanged(String),
     /// Change the object-snap marker size in pixels (1–20, SNAPMARKERSIZE).
     MarkerSizeChanged(u8),
@@ -2069,12 +2047,13 @@ pub enum StatusBarMsg {
     CloseStatusBarMenu,
     /// Show/hide a single status-bar pill.
     ToggleStatusPill(crate::ui::statusbar::statusbar_config::StatusPill),
+    /// Show or hide the workspace's name beside the Workspace Switching
+    /// gear.
+    ToggleWorkspaceLabel,
     /// Toggle whether entity transparency is shown on screen.
     ToggleTransparencyDisplay,
     /// Toggle the Quick Properties floating panel.
     ToggleQuickProperties,
-    /// Show or hide the current workspace's name on the status bar (#4930).
-    ToggleWorkspaceLabel,
     /// Toggle selection cycling for overlapping objects.
     ToggleSelectionCycling,
     /// Toggle press-and-drag lasso selection (PICKAUTO bit 4).
@@ -2386,8 +2365,9 @@ pub enum HistoryMsg {
 pub enum ToolWindowFrameMsg {
     /// A tool dialog's title bar was pressed: start moving it.
     Grab(ModalKind),
-    /// A tool dialog's resize grip was pressed.
-    ResizeGrab(ModalKind),
+    /// A tool dialog's resize grip, or an edge or corner of its frame, was
+    /// pressed: the side that follows the pointer.
+    ResizeGrab(ModalKind, iced::window::Direction),
     DragMove(iced::Point),
     DragRelease,
     /// A press on a tool dialog's frame: bring it to the front.
@@ -2636,21 +2616,14 @@ pub enum PlatformMsg {
     UiFontDetected(Option<crate::sys::ui_font::SystemUiFont>),
 }
 
-/// The keyboard shortcuts panel and its list exports: the messages it sends the application.
+/// The keyboard shortcuts page: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum ShortcutsPanelMsg {
     /// The end of a CUIIMPORT read: the file, and its shortcuts or why it
     /// cannot be read.
     ShortcutsFileRead(String, Result<Vec<(String, String)>, String>),
-    // ── Keyboard Shortcut Editor ────────────────────────────────────────
+    /// Open the Keyboard shortcuts page.
     Open,
-    #[allow(dead_code)]
-    Close,
-    /// Export the shortcut (`false`) or alias (`true`) list to a spreadsheet.
-    KeyListExport(bool),
-    /// The file the export goes to (none when the picker was cancelled),
-    /// with the rows to write.
-    KeyListExportTo(Option<std::path::PathBuf>, Vec<Vec<String>>),
 }
 
 /// The application's windows: opened, resized, asked to close, drawn again: the messages it sends the application.

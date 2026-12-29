@@ -1,6 +1,7 @@
 ---
 summary: Pastes the clipboard in a format you choose: as objects, as a block, as multiline text, as a table, as a table linked to its spreadsheet file, or as an image linked to a file or stored in the drawing.
 related: PASTECLIP, PASTEBLOCK, COPYCLIP, MTEXT, TABLE, DATALINK, DATALINKUPDATE, IMAGEATTACH, IMAGEEMBED
+ribbon: Home tab › Clipboard panel (Paste drop-down)
 ---
 
 ## Usage

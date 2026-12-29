@@ -731,7 +731,7 @@ pub const LAYOUT_GROUPS: &[(&str, &[Option<Entry>])] = &[
             RULE,
             e("Delete Sub-entity", tool_icon!("deletesub"), "DELETESUB"),
             RULE,
-            e("Parcel Union", tool_icon!("union"), "UNION"),
+            e("Parcel Union", tool_icon!("parcel_union"), "UNION"),
             e("Dissolve Parcel Union", tool_icon!("dissolve"), "DISSOLVE"),
         ],
     ),
@@ -1881,8 +1881,8 @@ pub fn view_layout_panel<'a>(state: &'a ParcelLayoutTools, width: f32, chrome: c
         tool("Create Parcels - Layout", crate::ui::icons::GEAR, false, Some(ParcelDialogMsg::Tool("CREATE"))),
         tool("Pick Sub-entity", tool_icon!("picksub"), state.current == Some("PICKSUB"), Some(ParcelDialogMsg::Tool("PICKSUB"))),
         tool("Sub-entity Editor", tool_icon!("subeditor"), state.parameters_open, Some(ParcelDialogMsg::Tool("SUBEDITOR"))),
-        tool("Undo", tool_icon!("undo"), false, (state.undo > 0).then_some(ParcelDialogMsg::Undo)),
-        tool("Redo", tool_icon!("redo"), false, (state.redo > 0).then_some(ParcelDialogMsg::Redo)),
+        tool("Undo", tool_icon!("parcel_undo"), false, (state.undo > 0).then_some(ParcelDialogMsg::Undo)),
+        tool("Redo", tool_icon!("parcel_redo"), false, (state.redo > 0).then_some(ParcelDialogMsg::Redo)),
     ];
     kit::palette(title_bar, column![kit::scroll_area(list), kit::footer(kit::footer_text(status)), tool_pallet::tools_bar(tools, 60.0)], width)
 }

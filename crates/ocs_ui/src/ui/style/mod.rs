@@ -15,6 +15,7 @@ pub mod plotstyle;
 pub mod point_style;
 pub mod readable;
 pub mod ribbon_metrics;
+pub mod toolbar_metrics;
 pub mod scale_manager;
 pub mod settings;
 pub mod start_metrics;

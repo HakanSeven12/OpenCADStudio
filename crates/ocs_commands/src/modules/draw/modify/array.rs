@@ -55,7 +55,6 @@ use crate::scene::model::wire_model::WireModel;
 // ── Dropdown constants ─────────────────────────────────────────────────────
 
 pub const DROPDOWN_ID: &str = "array_type";
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/array_rect.svg"));
 
 pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     (

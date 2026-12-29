@@ -9,21 +9,11 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, EntityTransform};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "COPY",
-        label: "Copy",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/copy.svg")),
-        event: ModuleEvent::Command("COPY".to_string()),
-    }
-}
 
 // ── Command implementation ─────────────────────────────────────────────────
 

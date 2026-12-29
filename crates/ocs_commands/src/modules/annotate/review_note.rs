@@ -4,10 +4,6 @@
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-pub const ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../assets/icons/reviewnote.svg"));
 
 /// What the host runs with the picked world point.
 pub const POINT_PICKED: &str = "REVIEWNOTE_POINT_PICKED";
@@ -16,15 +12,6 @@ pub const RESOLVED: &str = "REVIEWNOTE_RESOLVED";
 /// What the host runs, with the size, to give every note in the space the
 /// marker size typed at the Size keyword.
 pub const SIZE: &str = "REVIEWNOTE_SIZE";
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "REVIEWNOTE",
-        label: "Review Note",
-        icon: ICON,
-        event: ModuleEvent::Command("REVIEWNOTE".to_string()),
-    }
-}
 
 /// Asks for the place of a new note. With the Size keyword it asks for the
 /// marker size of the notes in this space instead.

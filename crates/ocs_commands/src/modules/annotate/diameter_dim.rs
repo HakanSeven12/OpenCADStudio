@@ -4,19 +4,7 @@ use glam::DVec3;
 
 use super::radius_dim::{dvec, v3, RadialDimensionCommand};
 use crate::command::WorkingPlane;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 pub use crate::entities::dimension::build::radial::diameter_constraint_entity;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_diameter.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMDIAMETER",
-        label: "Diameter",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMDIAMETER".to_string()),
-    }
-}
 
 /// A diameter dimension of `source` with its text at `world`.
 pub fn diameter_dimension_entity(

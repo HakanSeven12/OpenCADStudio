@@ -1,7 +1,7 @@
 ---
 summary: Rounds the edges of a 3D solid with a fillet of a set radius.
 related: CHAMFEREDGE, FILLET, SHELL, UNION
-ribbon: Model tab › Edges panel
+ribbon: Solid tab › Solid Editing panel
 ---
 
 ## Usage

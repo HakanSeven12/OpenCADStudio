@@ -74,6 +74,11 @@ pub fn hover_border(theme: &Theme) -> Color {
     step(theme, 0.199)
 }
 
+/// The indent guide of the picked row's branch.
+pub fn guide_lit(theme: &Theme) -> Color {
+    step(theme, 0.33)
+}
+
 /// Section labels, shortcut text.
 pub fn muted(theme: &Theme) -> Color {
     super::readable::at_least_muted(token(theme, 0.652), theme)
@@ -115,6 +120,19 @@ pub fn danger(theme: &Theme) -> Color {
 /// A caution: a choice that does not hold for now.
 pub fn warning(theme: &Theme) -> Color {
     theme.palette().warning.base.color
+}
+
+/// The soft shadow under something that stands free over the page (the
+/// Customize window's ribbon panels): stronger in a dark theme.
+pub fn shadow(theme: &Theme) -> iced::Shadow {
+    iced::Shadow {
+        color: Color {
+            a: if is_dark(theme) { 0.35 } else { 0.12 },
+            ..Color::BLACK
+        },
+        offset: iced::Vector::new(0.0, 6.0),
+        blur_radius: 18.0,
+    }
 }
 
 /// Whether the theme is a dark one (light text on a dark background).
@@ -177,6 +195,12 @@ pub fn strip_divider(theme: &Theme) -> Color {
 /// surface.
 pub fn row_selected(theme: &Theme) -> Color {
     mix(surface(theme), accent(theme), 0.38)
+}
+
+/// A selected row in a window that is not the active one: the accent
+/// toned down, as the desktop shows an inactive window's selection.
+pub fn row_selected_inactive(theme: &Theme) -> Color {
+    mix(surface(theme), accent(theme), 0.16)
 }
 
 /// Inactive drawing tab.

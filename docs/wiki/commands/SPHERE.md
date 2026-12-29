@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid sphere.
 related: BOX, CYLINDER, CONE, TORUS, SHELL
-ribbon: Model tab › Create panel (Box drop-down)
+ribbon: Solid tab › Primitive panel
 ---
 
 ## Usage

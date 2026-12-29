@@ -9,20 +9,8 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, SelectionEntity};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_space.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMSPACE",
-        label: "Dim Space",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMSPACE".to_string()),
-    }
-}
 
 enum Step {
     PickBase,

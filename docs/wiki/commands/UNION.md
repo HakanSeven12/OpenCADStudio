@@ -1,7 +1,7 @@
 ---
 summary: Joins two or more 3D solids, regions or surfaces into one object.
 related: SUBTRACT, INTERSECT, REGION, SOLIDEDIT
-ribbon: Model tab › Boolean panel
+ribbon: Solid tab › Boolean panel
 ---
 ## Usage
 1. Select the objects to join and press Enter. If you selected two or more suitable objects before you start, the command runs at once.

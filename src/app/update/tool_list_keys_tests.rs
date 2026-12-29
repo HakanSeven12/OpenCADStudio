@@ -1,16 +1,13 @@
 //! Up and Down in the lists of Find and Replace, the Plugin Manager, Point
-//! Group Properties, Customize User Interface, Check Spelling and the
-//! surface list, after a click in the list.
+//! Group Properties, Check Spelling, the surface list and Customize User
+//! Interface, after a click in the list.
 
 use crate::app::{ArrowKey, Message, ModalKind, OpenCADStudio};
 use crate::ui::list_keys::ListKeys;
 use crate::ui::window::find_replace::{self, FindMsg, FindNotice, FindScope};
 use crate::ui::window::point_group::{self, ListCol, PgTab, PointGroupMsg, PointGroupWindow};
-use crate::ui::window::ribbon_customize::{self, Doomed, List, Msg as CustomizeMsg};
-use crate::ui::window::shortcuts::{ShortcutField, ShortcutMsg};
 use crate::ui::window::spell_dialog::{self, SpellMsg, SpellState};
 use crate::ui::window::surface_list::{SurfaceList, SurfaceListMsg};
-use crate::ui::window::user_command_editor as own;
 
 fn press(app: &mut OpenCADStudio, direction: ArrowKey) {
     let _ = app.update(Message::ArrowKeyPressed {
@@ -459,200 +456,6 @@ fn a_scrolled_point_list_keeps_the_error_on_show() {
     assert!(group(&mut app).error.is_some());
 }
 
-// ── Customize User Interface ──
-
-fn customize(app: &mut OpenCADStudio, msg: CustomizeMsg) {
-    let _ = app.update(Message::RibbonCustomize(msg));
-}
-
-fn window(app: &OpenCADStudio) -> &ribbon_customize::State {
-    app.menus.ribbon_customize.as_ref().unwrap()
-}
-
-/// The window with `count` panels `Panel 0`, ..., each with the commands
-/// LINE, CIRCLE and ARC.
-fn customize_app(count: usize) -> OpenCADStudio {
-    let mut app = new_app();
-    app.ribbon.set_custom_panels(
-        (0..count)
-            .map(|n| crate::ui::ribbon::CustomPanel {
-                title: format!("Panel {n}"),
-                commands: ["LINE", "CIRCLE", "ARC"].map(String::from).to_vec(),
-            })
-            .collect(),
-    );
-    let _ = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::CustomizeOpen));
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Show(false)));
-    app
-}
-
-#[test]
-fn the_arrows_step_through_the_panels_and_a_panels_commands() {
-    let mut app = customize_app(3);
-    down(&mut app);
-    assert_eq!(window(&app).selected, Some(0), "no click in the list yet");
-    click(&mut app, "Panel 1");
-    assert_eq!(window(&app).selected, Some(1));
-    for _ in 0..3 {
-        down(&mut app);
-    }
-    assert_eq!(window(&app).selected, Some(2), "the last panel: Down stops");
-
-    // A click in the commands moves the keys there.
-    customize(&mut app, CustomizeMsg::SelectCommand(1));
-    down(&mut app);
-    down(&mut app);
-    assert_eq!(window(&app).command, Some(2), "the last command");
-    for _ in 0..4 {
-        up(&mut app);
-    }
-    assert_eq!(window(&app).command, Some(0), "the first command");
-    assert_eq!(window(&app).selected, Some(2), "the panel stays");
-
-    customize(&mut app, CustomizeMsg::Title("Mine".into()));
-    down(&mut app);
-    assert_eq!(window(&app).command, Some(0), "typed: not the list's key");
-
-    customize(&mut app, CustomizeMsg::Select(2));
-    up(&mut app);
-    assert_eq!(window(&app).selected, Some(1));
-    assert_eq!(
-        window(&app).command,
-        None,
-        "another panel: no command is picked, as after a click"
-    );
-    customize(&mut app, CustomizeMsg::AskDelete(Doomed::Panel));
-    up(&mut app);
-    assert_eq!(window(&app).selected, Some(1), "the popup is over the list");
-    customize(&mut app, CustomizeMsg::KeepIt);
-    up(&mut app);
-    assert_eq!(window(&app).selected, Some(0));
-}
-
-#[test]
-fn the_arrows_step_through_the_commands_the_search_shows() {
-    let mut app = customize_app(1);
-    for name in ["MARKA", "SPOTB", "MARKC"] {
-        customize(&mut app, CustomizeMsg::Own(own::Msg::New));
-        customize(&mut app, CustomizeMsg::Own(own::Msg::Name(name.into())));
-    }
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Show(true)));
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Filter("mark".into())));
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Select(0)));
-    down(&mut app);
-    assert_eq!(window(&app).own.selected, Some(2), "SPOTB is hidden");
-    assert_eq!(window(&app).own.name, "MARKC", "the fields follow");
-    down(&mut app);
-    assert_eq!(window(&app).own.selected, Some(2));
-    up(&mut app);
-    up(&mut app);
-    assert_eq!(window(&app).own.selected, Some(0));
-    for typed in [
-        own::Msg::Filter(String::new()),
-        own::Msg::Label("Mark".into()),
-        own::Msg::Tooltip("Marks".into()),
-    ] {
-        customize(&mut app, CustomizeMsg::Own(own::Msg::Select(0)));
-        customize(&mut app, CustomizeMsg::Own(typed));
-        down(&mut app);
-        assert_eq!(window(&app).own.selected, Some(0), "typed");
-    }
-}
-
-fn shortcuts_app() -> OpenCADStudio {
-    let mut app = customize_app(1);
-    customize(&mut app, CustomizeMsg::Shortcuts);
-    app.shortcut_editor.shortcut_editor_rows = [("F2", "LINE"), ("F4", "ARC"), ("F6", "PLINE")]
-        .map(|(key, command)| (key.to_string(), command.to_string()))
-        .to_vec();
-    app
-}
-
-#[test]
-fn the_arrows_step_through_the_shortcuts_the_search_shows() {
-    let mut app = shortcuts_app();
-    let keys = Message::Shortcut;
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, None, "no click in the list yet");
-    let _ = app.update(keys(ShortcutMsg::EditorFilter("line".into())));
-    customize(&mut app, CustomizeMsg::SelectKey(0));
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(2), "ARC is hidden");
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(2));
-    up(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(0));
-    let _ = app.update(keys(ShortcutMsg::EditorInput {
-        idx: 0,
-        field: ShortcutField::Command,
-        value: "LINE".into(),
-    }));
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(0), "typed in a command");
-}
-
-#[test]
-fn an_arrow_belongs_to_the_shortcut_being_captured() {
-    let mut app = shortcuts_app();
-    customize(&mut app, CustomizeMsg::SelectKey(0));
-    let _ = app.update(Message::Shortcut(ShortcutMsg::CaptureStart(0)));
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(0));
-    let _ = app.update(Message::Shortcut(ShortcutMsg::CaptureClear));
-    let _ = app.update(Message::Shortcut(ShortcutMsg::EditorResetAsk));
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(0), "the question is open");
-    let _ = app.update(Message::Shortcut(ShortcutMsg::EditorResetDeny));
-    down(&mut app);
-    assert_eq!(window(&app).keys_selected, Some(1));
-}
-
-#[test]
-fn the_keys_stay_with_the_page_they_were_given_on() {
-    let mut app = customize_app(3);
-    customize(&mut app, CustomizeMsg::Select(0));
-    // SHORTCUTS brings its page up in the open window.
-    app.open_cui_keys_page();
-    down(&mut app);
-    assert_eq!(window(&app).selected, Some(0));
-    assert_eq!(window(&app).keys_selected, None);
-}
-
-#[test]
-fn the_lists_of_customize_scroll_to_the_reached_row() {
-    let keys = |list: List| move |app: &OpenCADStudio| window(app).list_keys[list as usize];
-    let id = |list: List| iced::widget::Id::new(list.id());
-
-    let mut app = customize_app(60);
-    customize(&mut app, CustomizeMsg::Select(0));
-    assert_scrolls(&mut app, id(List::Panels), keys(List::Panels));
-
-    let mut panels = app.ribbon.custom_panels().to_vec();
-    panels[0].commands = vec!["LINE".into(); 60];
-    app.ribbon.set_custom_panels(panels);
-    customize(&mut app, CustomizeMsg::SelectCommand(0));
-    assert_scrolls(&mut app, id(List::PanelCommands), keys(List::PanelCommands));
-
-    app.ribbon.set_user_commands(
-        (0..60)
-            .map(|n| crate::ui::user_commands::UserCommand {
-                name: format!("MARK{n}"),
-                ..Default::default()
-            })
-            .collect(),
-    );
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Show(true)));
-    customize(&mut app, CustomizeMsg::Own(own::Msg::Select(0)));
-    assert_scrolls(&mut app, id(List::MyCommands), keys(List::MyCommands));
-
-    customize(&mut app, CustomizeMsg::Shortcuts);
-    app.shortcut_editor.shortcut_editor_rows = (0..60)
-        .map(|n| (format!("CTRL+F{n}"), "LINE".to_string()))
-        .collect();
-    customize(&mut app, CustomizeMsg::SelectKey(0));
-    assert_scrolls(&mut app, id(List::Shortcuts), keys(List::Shortcuts));
-}
-
 // ── The Plugin Manager ──
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -728,4 +531,55 @@ mod plugins {
         down(&mut app);
         assert_eq!(selected(&app), Some("owner/trees"), "typed");
     }
+}
+
+/// Customize User Interface: after a click in the tree, Down picks the row
+/// under the picked one and Up the one above, as a click would; typing in
+/// the search takes the keys away. The Command List steps the same way.
+#[test]
+fn customize_lists_step_after_a_click() {
+    use crate::ui::window::cui_editor::{KeyList, Msg};
+    let _file = crate::app::update::customization_file_lock();
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.open_customize(Some("TB_Draw".into()));
+    let cui = |m: Msg| Message::Cui(crate::ui::cui::Msg::Editor(m));
+    let picked = |app: &OpenCADStudio| {
+        let state = app.cui_editor.as_ref().expect("open");
+        (state.toolbar.clone(), state.item)
+    };
+    let _ = app.update_cui_editor(Msg::Keyed(
+        KeyList::Tree,
+        Box::new(cui(Msg::SelectToolbar("TB_Draw".into()))),
+    ));
+    frame(&mut app, |_| {});
+    let at = picked(&app);
+    assert_eq!(at, (Some("TB_Draw".to_string()), None));
+    down(&mut app);
+    assert_ne!(picked(&app), at, "Down picks the next row");
+    frame(&mut app, |_| {});
+    up(&mut app);
+    assert_eq!(picked(&app), at, "Up picks the toolbar again");
+
+    let _ = app.update_cui_editor(Msg::Search("li".into()));
+    frame(&mut app, |_| {});
+    down(&mut app);
+    assert_eq!(picked(&app), at, "typing takes the keys away");
+
+    let _ = app.update_cui_editor(Msg::Search(String::new()));
+    let group = crate::ui::window::cui_editor::TreeTarget::FileGroup(None);
+    let _ = app.update_cui_editor(Msg::Keyed(
+        KeyList::Commands,
+        Box::new(cui(Msg::PickTools(group.clone()))),
+    ));
+    frame(&mut app, |_| {});
+    let tools = |app: &OpenCADStudio| {
+        let state = app.cui_editor.as_ref().expect("open");
+        (state.tools_pick.clone(), state.command_pick.clone())
+    };
+    let first = tools(&app);
+    assert_eq!(first.0, Some(group));
+    down(&mut app);
+    assert_ne!(tools(&app), first, "Down steps the Command List");
+    let _ = app.update_cui_editor(Msg::Close);
 }

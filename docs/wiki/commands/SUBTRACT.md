@@ -1,7 +1,7 @@
 ---
 summary: Removes the volume of one set of solids, regions, surfaces or meshes from another set.
 related: UNION, INTERSECT
-ribbon: Model tab › Boolean panel
+ribbon: Solid tab › Boolean panel
 ---
 
 ## Usage

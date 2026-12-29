@@ -290,6 +290,84 @@ impl PanelId {
         PanelId::GradingElevationEditor,
     ];
 
+    /// The name a customization file's workspace knows the panel by: the
+    /// common name where other programs have the same panel, else its own
+    /// name in capitals. `None` for a plugin's panel.
+    pub fn cui_id(self) -> Option<&'static str> {
+        Some(match self {
+            PanelId::Properties => "PROPERTIES",
+            PanelId::GraphicAttributes => "GRAPHICATTRIBUTES",
+            PanelId::BlockPalette => "LIBRARY",
+            PanelId::AuthoringPalettes => "AUTHORINGPALETTES",
+            PanelId::ToolPalettes => "TOOLPALETTES",
+            PanelId::ParametersManager => "PARAMETERSMANAGER",
+            PanelId::ExternalReferences => "ATTACHMENTS",
+            PanelId::Browser => "STRUCTURE",
+            PanelId::NodeGraph => "NODEGRAPH",
+            PanelId::PointCloudManager => "POINTCLOUDMANAGER",
+            PanelId::Count => "COUNT",
+            PanelId::GeometryCleanup => "GEOMETRYCLEANUP",
+            PanelId::NamedSelections => "NAMEDSELECTIONS",
+            PanelId::Keynotes => "KEYNOTES",
+            PanelId::BricscadVisibility => "VISIBILITYSTATES",
+            PanelId::SheetSetManager => "SHEETSETS",
+            PanelId::Files => "FILES",
+            PanelId::Layers => "LAYERS",
+            PanelId::Laywalk => "LAYWALK",
+            PanelId::QuickCalc => "CALCULATOR",
+            PanelId::CommandHistory => "COMMANDHISTORY",
+            PanelId::Assistant => "ASSISTANT",
+            PanelId::CreatePoints => "CREATEPOINTS",
+            PanelId::TraverseEditor => "TRAVERSEEDITOR",
+            PanelId::ParcelLayoutTools => "PARCELLAYOUTTOOLS",
+            PanelId::ParcelLayoutParameters => "PARCELLAYOUTPARAMETERS",
+            PanelId::QuickProfile => "QUICKPROFILE",
+            PanelId::CloudAlign => "POINTCLOUDALIGN",
+            PanelId::CloudAdjust => "POINTCLOUDADJUST",
+            PanelId::CloudCompare => "POINTCLOUDCOMPARE",
+            PanelId::CloudWeed => "POINTCLOUDWEED",
+            PanelId::GradingTools => "GRADINGTOOLS",
+            PanelId::GradingVolumeTools => "GRADINGVOLUMETOOLS",
+            PanelId::GradingEditor => "GRADINGEDITOR",
+            PanelId::GradingElevationEditor => "GRADINGELEVATIONEDITOR",
+            PanelId::SurfaceExplorer => "SURFACEEXPLORER",
+            PanelId::DesignCenter => "DESIGNCENTER",
+            PanelId::Plugin(_) => return None,
+        })
+    }
+
+    /// Whether the panel opens and closes with a command's session (a
+    /// layer walk, a point or parcel tool), so a workspace places it but
+    /// does not open or close it.
+    pub fn opened_by_its_command(self) -> bool {
+        matches!(
+            self,
+            PanelId::Laywalk
+                | PanelId::CreatePoints
+                | PanelId::TraverseEditor
+                | PanelId::ParcelLayoutTools
+                | PanelId::ParcelLayoutParameters
+                | PanelId::QuickProfile
+                | PanelId::CloudAlign
+                | PanelId::CloudAdjust
+                | PanelId::CloudCompare
+                | PanelId::CloudWeed
+                | PanelId::GradingTools
+                | PanelId::GradingVolumeTools
+                | PanelId::GradingEditor
+                | PanelId::GradingElevationEditor
+        )
+    }
+
+    /// The panel a workspace's `ClassName` names, if OCS has it.
+    pub fn from_cui_id(id: &str) -> Option<PanelId> {
+        Self::ALL.into_iter().find(|panel| {
+            panel
+                .cui_id()
+                .is_some_and(|known| known.eq_ignore_ascii_case(id.trim()))
+        })
+    }
+
     /// Localized-friendly display name used by the collapsed/edge chrome.
     pub fn title(self) -> &'static str {
         match self {
@@ -373,7 +451,7 @@ impl PanelId {
             PanelId::TraverseEditor => include_bytes!("../../../../assets/icons/civil/traverse/editor.svg"),
             PanelId::ParcelLayoutTools => include_bytes!("../../../../assets/icons/civil/parcel.svg"),
             PanelId::ParcelLayoutParameters => include_bytes!("../../../../assets/icons/civil/parcel/subeditor.svg"),
-            PanelId::GradingTools => include_bytes!("../../../../assets/icons/civil/grading.svg"),
+            PanelId::GradingTools => include_bytes!("../../../../assets/icons/civil/grading_create.svg"),
             PanelId::GradingVolumeTools => include_bytes!("../../../../assets/icons/civil/surfaces/boundedvolume.svg"),
             PanelId::GradingEditor => include_bytes!("../../../../assets/icons/civil/gradinggroup.svg"),
             PanelId::GradingElevationEditor => include_bytes!("../../../../assets/icons/civil/editfeatureline.svg"),
@@ -387,7 +465,7 @@ impl PanelId {
         match self {
             PanelId::Properties => 250.0,
             PanelId::GraphicAttributes => 250.0,
-            PanelId::BlockPalette => 260.0,
+            PanelId::BlockPalette => 360.0,
             PanelId::ToolPalettes => 260.0,
             PanelId::AuthoringPalettes => 260.0,
             PanelId::ParametersManager => 420.0,
@@ -578,6 +656,11 @@ where
     }
     groups.retain(|g| !g.panels.is_empty());
     Ok(groups)
+}
+
+/// The id a floating panel reports its frame's bounds under.
+pub fn float_bounds_id(id: PanelId) -> String {
+    format!("dock-float:{id:?}")
 }
 
 /// A panel floating over the workspace, in workspace-local pixels.
@@ -867,7 +950,59 @@ impl Default for DockState {
     }
 }
 
+/// The fields of [`DockState`] that say where the pallets are, which a
+/// workspace keeps.
+pub const LAYOUT_FIELDS: [&str; 6] = [
+    "left",
+    "right",
+    "shown",
+    "folded",
+    "auto_hide",
+    "floating",
+];
+
 impl DockState {
+    /// The default layout with this one's plugin panels where they are:
+    /// what the settings keep, since a workspace does not name them. `None`
+    /// while no plugin panel has a place.
+    pub fn with_plugin_places_only(&self) -> Option<DockState> {
+        let is_plugin = |id: &PanelId| matches!(id, PanelId::Plugin(_));
+        let mut out = DockState::default();
+        let mut any = false;
+        for side in [DockSide::Left, DockSide::Right] {
+            for (index, group) in self.groups(side).iter().enumerate() {
+                let (panels, weights): (Vec<PanelId>, Vec<f32>) = group
+                    .panels
+                    .iter()
+                    .zip(&group.weights)
+                    .filter(|(id, _)| is_plugin(id))
+                    .map(|(id, weight)| (*id, *weight))
+                    .unzip();
+                if panels.is_empty() {
+                    continue;
+                }
+                any = true;
+                let groups = out.groups_mut(side);
+                let index = index.min(groups.len());
+                groups.insert(
+                    index,
+                    DockGroup {
+                        panels,
+                        weights,
+                        width: group.width,
+                    },
+                );
+            }
+        }
+        out.floating = self
+            .floating
+            .iter()
+            .filter(|float| is_plugin(&float.id))
+            .cloned()
+            .collect();
+        (any || !out.floating.is_empty()).then_some(out)
+    }
+
     /// The groups on `side`, in icon-strip order.
     pub fn groups(&self, side: DockSide) -> &[DockGroup] {
         match side {
@@ -1106,6 +1241,17 @@ impl DockState {
         }
     }
 
+    /// Make `side` auto-hide, or not. Returns whether it changed.
+    pub fn set_edge_auto_hide(&mut self, side: DockSide, on: bool) -> bool {
+        let slot = match side {
+            DockSide::Left => &mut self.auto_hide.0,
+            DockSide::Right => &mut self.auto_hide.1,
+        };
+        let changed = *slot != on;
+        *slot = on;
+        changed
+    }
+
     /// Flip auto-hide where `id` is: its whole edge when docked, the pallet
     /// itself when floating. Returns the new state.
     pub fn toggle_auto_hide(&mut self, id: PanelId) -> bool {
@@ -1220,6 +1366,34 @@ impl DockState {
         if shown > gi || (shown == gi && shown > 0 && shown >= self.groups(side).len()) {
             self.show_group(side, shown - 1);
         }
+    }
+
+    /// Put `groups` first on `side`, in order: their pallets leave where
+    /// they are (another group, the other side, floating); the side's
+    /// other groups follow. A pallet in a window of its own stays there.
+    /// The first group shows.
+    pub fn place_groups(&mut self, side: DockSide, groups: Vec<DockGroup>) {
+        let mut placed = Vec::new();
+        for mut group in groups {
+            let (panels, weights): (Vec<PanelId>, Vec<f32>) = group
+                .panels
+                .iter()
+                .zip(&group.weights)
+                .filter(|(id, _)| !self.is_separate(**id))
+                .map(|(id, w)| (*id, *w))
+                .unzip();
+            for id in &panels {
+                self.detach(*id);
+            }
+            if panels.is_empty() {
+                continue;
+            }
+            group.panels = panels;
+            group.weights = weights;
+            placed.push(group);
+        }
+        self.groups_mut(side).splice(0..0, placed);
+        self.show_group(side, 0);
     }
 
     /// Dock `id` as a new group of its own on `side` at insertion `index`
@@ -1618,6 +1792,11 @@ pub const DOCK_FLOAT_BAR_W: f32 =
 /// Width of an edge's vertical icon strip: its light part and the 1 px
 /// edge line on the palette side.
 pub const DOCK_STRIP_W: f32 = crate::ui::style::kit_metrics::STRIP_W;
+
+/// The tint over the place a dragged palette or toolbar will dock.
+pub fn drop_tint(theme: &iced::Theme) -> iced::Color {
+    crate::ui::style::chrome::lit(theme).scale_alpha(0.35)
+}
 /// Height of one pallet icon in the strip.
 pub const STRIP_CELL_H: f32 = crate::ui::style::kit_metrics::STRIP_CELL_H;
 /// Size of a pallet icon in the strip.
@@ -2157,7 +2336,7 @@ mod tests {
     /// opens them (`modules::registry` tests those icons).
     #[test]
     fn palette_tabs_show_the_icon_of_their_command() {
-        use crate::modules::registry::command_icon;
+        use crate::ui::command_table::command_icon;
         assert_eq!(
             Some(PanelId::AuthoringPalettes.icon()),
             command_icon("BAUTHORPALETTE")
@@ -2205,7 +2384,7 @@ mod tests {
         state.ensure_settings();
         assert_eq!(state.width(PanelId::Properties, 1600.0), 250.0);
         assert_eq!(state.width(PanelId::GraphicAttributes, 1600.0), 250.0);
-        assert_eq!(state.width(PanelId::BlockPalette, 1600.0), 260.0);
+        assert_eq!(state.width(PanelId::BlockPalette, 1600.0), 360.0);
         assert!(!state.auto_collapse(PanelId::Properties));
     }
 
@@ -2403,7 +2582,7 @@ mod tests {
         assert_eq!(state.group_width(DockSide::Left, 0), 333.0);
         // Pallet widths are untouched; other groups keep theirs.
         assert_eq!(state.settings(PanelId::Properties).width, 250.0);
-        assert_eq!(state.group_width(DockSide::Right, 0), 260.0);
+        assert_eq!(state.group_width(DockSide::Right, 0), 360.0);
         state.set_group_width(DockSide::Left, 0, 5000.0);
         assert_eq!(state.group_width(DockSide::Left, 0), DOCK_MAX_W);
         state.set_group_width(DockSide::Left, 0, 10.0);

@@ -1,7 +1,7 @@
 ---
 summary: Draws a smooth spline through fit points or from control vertices.
 related: SPLINECV, SPLINEDIT, SPLINEFIT, PEDIT
-ribbon: Draw tab › Draw panel (slide-out)
+ribbon: Home tab › Draw panel (slide-out)
 ---
 
 ## Usage

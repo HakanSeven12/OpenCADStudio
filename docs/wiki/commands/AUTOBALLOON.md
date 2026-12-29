@@ -1,6 +1,7 @@
 ---
 summary: Numbers the parts a layout viewport shows, with a balloon and a leader for each, by the item numbers of PARTSLIST.
 related: PARTSLIST, PARTSLISTEDIT, MLEADER, MLEADERALIGN, STEPIN
+ribbon: Annotate tab › Parts panel
 ---
 
 ## Usage

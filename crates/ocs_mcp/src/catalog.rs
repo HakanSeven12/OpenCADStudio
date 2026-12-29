@@ -320,6 +320,7 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 /// `layout_create` gained `viewport`; `save_verified` became a batch step; `layout` reaches `blocks`;
 /// `response_detail: summary` counts a single operation's changes (#5332, #5335).
+/// The read ops gained `cui`: the loaded customization files.
 /// `page_setup_set` gained `transparency`.
 /// `tx_begin`/`tx_commit`/`tx_rollback` and `checkpoint_save`/`checkpoint_restore`/`checkpoint_discard`
 /// joined execute; `checkpoint_list` joined read. `batch` gained `atomic` (one held undo
@@ -328,11 +329,10 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `submit` presses Enter in a text field.
 /// `clip` joined execute (#5916).
 #[cfg(test)]
-pub(crate) const TOOL_SCHEMA_DIGEST: &str = "dd59fcd1814dda0e90e76db5ab94299c3d8fbac3b85bb125f4fb526a2856a838";
-
+pub(crate) const TOOL_SCHEMA_DIGEST: &str =
+    "8308fd3c4902b1982e22100dca7ce5e1d98337adfb901a942afb7f69b1171f35";
 
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Plugin panels: ocs_panels, ocs_panel_action. ocs_read/ocs_execute: advanced work, explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id; reuse one, query uncertain outcomes, never replay a mutation with a new id. Read capabilities/record_schema before unfamiliar ops; entity_schema for creation, validate to preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery, audit target format/version, then save_verified/ocs_save_verified to an absolute path. Announce bridge build on connect/change. Batches: response_detail summary; bindings reuse results; atomic:true + require/expect is all-or-nothing (one undo step or rollback); tx_begin/tx_commit/tx_rollback and checkpoint_* give held transactions/checkpoints. Guides: cad://guides/{name} or ocs_read op guide (workflow, architecture, capture, plugin-panels, batch-bindings). Architecture guide before floorplan work; capture guide before screenshots.";
-
 
 pub(crate) const READ_OPS: &[&str] = &[
     "state",
@@ -378,6 +378,7 @@ pub(crate) const READ_OPS: &[&str] = &[
     "keytips",
     "design_center",
     "plugins",
+    "cui",
     "capture",
     "compare_captures",
     "plugin_panels",

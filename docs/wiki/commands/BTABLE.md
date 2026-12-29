@@ -1,6 +1,7 @@
 ---
 summary: Opens the Block Properties Table of the dynamic block that is open in the Block Editor.
 related: BPARAMETER, BLOOKUPTABLE, BEDIT, BSAVE
+ribbon: Block Editor tab › Dimensional panel
 ---
 
 ## Usage

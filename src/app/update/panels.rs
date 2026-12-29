@@ -1,20 +1,20 @@
 //! How the application handles the panels: palettes shown, keyboard shortcuts, the status bar, the command history, tabs, drawing tabs, layouts and the Layout Manager, the ribbon and its key tips.
 
 use super::*;
+use crate::app::{Message, OpenCADStudio};
+use crate::ui::command_line::{CommandHistoryMsg, HistoryObject};
+use crate::ui::messages::DocTabMsg;
+use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::ShortcutsPanelMsg;
 use crate::ui::messages::StatusBarMsg;
-use crate::ui::properties::PropMsg;
-use crate::ui::command_line::{CommandHistoryMsg, HistoryObject};
 use crate::ui::messages::TabMsg;
-use crate::ui::messages::LayoutMsg;
-use crate::ui::messages::DocTabMsg;
-use crate::ui::window::layer_state_manager::LayerStateMsg;
+use crate::ui::properties::PropMsg;
 use crate::ui::ribbon::RibbonMsg;
-use iced::Task;
-use crate::app::{Message, OpenCADStudio};
 use crate::ui::ribbon::{KeyTipInput, KeyTipStep};
+use crate::ui::window::layer_state_manager::LayerStateMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
+use iced::Task;
 
 // ── panels ──
 // How the application handles `PanelsMsg`, the messages of `crate::ui::messages`.
@@ -24,7 +24,8 @@ impl OpenCADStudio {
         match msg {
             PanelsMsg::ToggleRenderModeMenu(mode) => {
                 self.render_menu.render_mode_menu_open = !self.render_menu.render_mode_menu_open;
-                self.render_menu.render_mode_preview = self.render_menu.render_mode_menu_open.then_some(mode);
+                self.render_menu.render_mode_preview =
+                    self.render_menu.render_mode_menu_open.then_some(mode);
                 Task::none()
             }
             PanelsMsg::ToggleLayers => {
@@ -108,7 +109,8 @@ impl OpenCADStudio {
             }
             PanelsMsg::ToggleLayoutTabs => {
                 self.panels_shown.show_layout_tabs ^= true;
-                self.ribbon.set_layout_tabs(self.panels_shown.show_layout_tabs);
+                self.ribbon
+                    .set_layout_tabs(self.panels_shown.show_layout_tabs);
                 self.save_config();
                 Task::none()
             }
@@ -149,7 +151,9 @@ impl OpenCADStudio {
                 {
                     self.ribbon.close_dropdown();
                 } else {
-                    if id == crate::modules::insert::insert_block::GALLERY_ID
+                    // By its own id, or on a panel drawn from the CUI.
+                    if self.ribbon.list_name_in_cui(&id)
+                        == crate::modules::insert::insert_block::GALLERY_ID
                         && self.ribbon.open_dropdown.as_deref() != Some(id.as_str())
                     {
                         if self.block_palette_stale() {
@@ -190,7 +194,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PanelsMsg::CloseRibbonDropdown => {
-                self.ribbon.close_dropdown();
+                self.ribbon.close_inner_dropdown();
                 Task::none()
             }
             PanelsMsg::ShowViewCubeChanged(show) => {
@@ -205,11 +209,11 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i]
                     .scene
-                    .session.set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
+                    .session
+                    .set_active_vport_ucs_icon(show, self.prefs.ucs_icon_at_origin);
                 self.persist_settings_if_changed();
                 Task::none()
             }
-
 
             // ISOLINES is baked into solid meshes, so rebuild once on release.
             PanelsMsg::ShowHistChanged(mode) => {
@@ -237,85 +241,8 @@ impl OpenCADStudio {
             // ── Keyboard Shortcuts Panel ──────────────────────────────────────
             // The keys are a page of Customize User Interface now (Options'
             // button and the shortcut command lead there).
-            ShortcutsPanelMsg::Open if !cfg!(test) => {
-                self.open_cui_keys_page();
-                Task::none()
-            }
             ShortcutsPanelMsg::Open => {
-                let mut rows: Vec<(String, String)> = self
-                    .shortcut_editor.shortcut_bindings
-                    .iter()
-                    .map(|(key, command)| (key.clone(), command.clone()))
-                    .collect();
-                rows.sort_by(|a, b| a.0.cmp(&b.0));
-                self.shortcut_editor.shortcut_editor_rows = rows;
-                self.shortcut_editor.shortcut_filter.clear();
-                self.shortcut_editor.shortcut_capture_row = None;
-                self.shortcut_editor.shortcut_pending_add = false;
-                self.shortcut_editor.shortcut_suggest = None;
-                self.shortcut_editor.shortcut_reset_confirm = false;
-                self.shortcut_editor.shortcut_close_confirm = false;
-                self.active_modal = Some(super::super::ModalKind::Shortcuts);
-                Task::none()
-            }
-            ShortcutsPanelMsg::Close => {
-                if !self.shortcut_editor.shortcut_close_confirm && self.shortcut_editor_dirty() {
-                    self.shortcut_editor.shortcut_close_confirm = true;
-                    return Task::none();
-                }
-                self.shortcut_editor.shortcut_close_confirm = false;
-                self.close_active_modal();
-                Task::none()
-            }
-            ShortcutsPanelMsg::KeyListExport(aliases) => {
-                let (header, rows, name) = if aliases {
-                    (
-                        [crate::t!("Alias"), crate::t!("Command")],
-                        &self.alias_editor.alias_editor_rows,
-                        "aliases",
-                    )
-                } else {
-                    (
-                        [crate::t!("Key"), crate::t!("Command")],
-                        &self.shortcut_editor.shortcut_editor_rows,
-                        "shortcuts",
-                    )
-                };
-                let table: Vec<Vec<String>> =
-                    std::iter::once(header.map(|h| h.into_owned()).to_vec())
-                        .chain(rows.iter().map(|(a, b)| vec![a.clone(), b.clone()]))
-                        .collect();
-                #[cfg(target_arch = "wasm32")]
-                {
-                    // The web build downloads it as a workbook.
-                    let path = std::path::PathBuf::from(format!("{name}.xlsx"));
-                    return Task::done(Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(Some(path), table)));
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                Task::perform(
-                    async move {
-                        let path = crate::sys::file_dialog()
-                            .set_file_name(format!("{name}.xlsx"))
-                            .add_filter("Excel (*.xlsx)", &["xlsx"])
-                            .add_filter("CSV (*.csv)", &["csv"])
-                            .add_filter("Text (*.txt)", &["txt"])
-                            .save_file()
-                            .await
-                            .map(|handle| crate::sys::handle_path(&handle));
-                        (path, table)
-                    },
-                    |(path, table)| Message::ShortcutsPanel(ShortcutsPanelMsg::KeyListExportTo(path, table)),
-                )
-            }
-            ShortcutsPanelMsg::KeyListExportTo(path, table) => {
-                if let Some(path) = path {
-                    match crate::app::annotation_data::write_extraction_file(&path, &table) {
-                        Ok(()) => self
-                            .command_line
-                            .push_info(crate::tf!("Exported: {}", path.display()).as_ref()),
-                        Err(error) => self.command_line.push_error(&error),
-                    }
-                }
+                self.open_cui_keys_page();
                 Task::none()
             }
         }
@@ -570,7 +497,8 @@ impl OpenCADStudio {
                 Task::none()
             }
             StatusBarMsg::ToggleAnnotationAutoAdd => {
-                self.anno_scale.annotation_auto_scale = match self.anno_scale.annotation_auto_scale {
+                self.anno_scale.annotation_auto_scale = match self.anno_scale.annotation_auto_scale
+                {
                     0 => 4,
                     value => -value,
                 };
@@ -618,6 +546,12 @@ impl OpenCADStudio {
                 self.status_ui.statusbar_menu_open = false;
                 Task::none()
             }
+            StatusBarMsg::ToggleWorkspaceLabel => {
+                let config = &mut self.status_ui.statusbar_config;
+                config.workspace_label = !config.workspace_label;
+                self.save_config();
+                Task::none()
+            }
             StatusBarMsg::ToggleStatusPill(pill) => {
                 // Keep the menu open so several pills can be toggled in a row.
                 self.status_ui.statusbar_config.toggle(pill);
@@ -630,11 +564,6 @@ impl OpenCADStudio {
                     // No retessellate — the wire shader reads the flag from uniforms.
                     self.tabs[i].scene.display_settings.transparency_display ^= true;
                 }
-                Task::none()
-            }
-            StatusBarMsg::ToggleWorkspaceLabel => {
-                self.prefs.workspace_label ^= true;
-                self.save_config();
                 Task::none()
             }
             StatusBarMsg::ToggleQuickProperties => {
@@ -674,7 +603,11 @@ impl OpenCADStudio {
                 Task::none()
             }
             StatusBarMsg::ToggleSelectionFilterType(name) => {
-                let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
+                let f = &mut self.tabs[self.active_tab]
+                    .scene
+                    .session
+                    .selection_set
+                    .selection_filter;
                 if !f.remove(&name) {
                     f.insert(name);
                 }
@@ -691,14 +624,26 @@ impl OpenCADStudio {
             StatusBarMsg::SetLinearFormat(code) => {
                 self.status_ui.units_popup_open = false;
                 let i = self.active_tab;
-                if self.tabs[i].scene.session.document.header.linear_unit_format == code {
+                if self.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .header
+                    .linear_unit_format
+                    == code
+                {
                     return Task::none();
                 }
                 // Every displayed length is written through this, so the whole
                 // drawing re-reads at once — no geometry moves, only the way it
                 // is written down.
                 self.push_undo_snapshot(i, "LUNITS");
-                self.tabs[i].scene.session.document.header.linear_unit_format = code;
+                self.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .header
+                    .linear_unit_format = code;
                 self.tabs[i].scene.unit_format_changed();
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -739,7 +684,12 @@ impl OpenCADStudio {
                 // whatever the unit, so a metric unit alone still shows inches
                 // while drawing (#3683).
                 let metric = matches!(code, 4..=7 | 12..=17);
-                let lunits = self.tabs[i].scene.session.document.header.linear_unit_format;
+                let lunits = self.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .header
+                    .linear_unit_format;
                 if metric && matches!(lunits, 3 | 4) {
                     self.command_line.push_output(
                         crate::t!(
@@ -765,15 +715,16 @@ impl OpenCADStudio {
             }
             StatusBarMsg::ToggleSnapPopup => {
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings) {
-                    if !self.drafting_settings.drafting_settings_close_confirm && self.drafting_settings_dirty() {
+                    if !self.drafting_settings.drafting_settings_close_confirm
+                        && self.drafting_settings_dirty()
+                    {
                         self.drafting_settings.drafting_settings_close_confirm = true;
                         return Task::none();
                     }
                     self.close_active_modal();
                     self.snap_ui.snap_popup_open = false;
                 } else {
-                    let st =
-                        crate::app::drafting_settings::drafting_settings_from_app(self);
+                    let st = crate::app::drafting_settings::drafting_settings_from_app(self);
                     self.drafting_settings.drafting_settings_saved = Some(st.clone());
                     self.drafting_settings.drafting_settings_state = Some(st);
                     self.drafting_settings.drafting_settings_close_confirm = false;
@@ -1105,7 +1056,8 @@ impl OpenCADStudio {
                 // is per-tab while the panels are app-global.
                 self.close_quad();
                 self.tab_counter += 1;
-                let new_tab = super::super::tab_document::DocumentTab::new_drawing(self.tab_counter);
+                let new_tab =
+                    super::super::tab_document::DocumentTab::new_drawing(self.tab_counter);
                 self.tabs.push(new_tab);
                 self.active_tab = self.tabs.len() - 1;
                 let idx = self.active_tab;
@@ -1141,7 +1093,8 @@ impl OpenCADStudio {
                 self.tabs[idx].scene.fit_all_with_limits();
                 // The opening view is not an edit.
                 self.tabs[idx].scene.sync_camera_to_document();
-                self.tabs[idx].last_synced_camera_gen = self.tabs[idx].scene.epochs.camera_generation;
+                self.tabs[idx].last_synced_camera_gen =
+                    self.tabs[idx].scene.epochs.camera_generation;
                 Task::none()
             }
             TabMsg::Switch(idx) => {
@@ -1216,10 +1169,12 @@ impl OpenCADStudio {
                         self.close_active_modal();
                     } else if self.active_modal == Some(super::super::ModalKind::LayerStateEditor) {
                         self.close_active_modal();
-                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateManager) {
+                    } else if self.active_modal == Some(super::super::ModalKind::LayerStateManager)
+                    {
                         let mut names: Vec<String> = self.tabs[idx]
                             .scene
-                            .session.document
+                            .session
+                            .document
                             .layer_states()
                             .into_iter()
                             .map(|state| state.name)
@@ -1303,16 +1258,14 @@ impl OpenCADStudio {
                 }
                 let at = crate::sys::screen_cursor().map(|p| {
                     let scale = crate::ui::icons::scale_factor();
-                    iced::Point::new(
-                        p.x / scale - grab_offset.x,
-                        p.y / scale - grab_offset.y,
-                    )
+                    iced::Point::new(p.x / scale - grab_offset.x, p.y / scale - grab_offset.y)
                 });
                 self.detach_tab(tab_id, at)
             }
             TabMsg::Close(tab_id) => {
                 if self
-                    .table_edit_ui.table_cell_editor
+                    .table_edit_ui
+                    .table_cell_editor
                     .as_ref()
                     .is_some_and(|cell| cell.tab_id == tab_id)
                 {
@@ -1346,7 +1299,8 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.doc_tabs_ui.hovered_doc_tab = index;
-                self.doc_tabs_ui.doc_tab_hover_gen = self.doc_tabs_ui.doc_tab_hover_gen.wrapping_add(1);
+                self.doc_tabs_ui.doc_tab_hover_gen =
+                    self.doc_tabs_ui.doc_tab_hover_gen.wrapping_add(1);
                 // Another tab's rest closes the open list; leaving for the
                 // list itself keeps it.
                 if index.is_some() && index != self.doc_tabs_ui.doc_tab_layouts {
@@ -1650,7 +1604,9 @@ impl OpenCADStudio {
             // A key tip, a search hit or `ribbon_press` reach a greyed tool
             // too; it does nothing, as its button does.
             RibbonMsg::ToolClick { tool_id, .. }
-                if self.tabs[self.active_tab].plugin_disabled_tools.contains(&tool_id) =>
+                if self.tabs[self.active_tab]
+                    .plugin_disabled_tools
+                    .contains(&tool_id) =>
             {
                 Task::none()
             }
@@ -1686,7 +1642,9 @@ impl OpenCADStudio {
                 // TEXTSIZE is a length in the drawing's unit (`2.5mm`, `=5/2`).
                 match crate::entities::common::parse_typed_length(&self.ribbon.text_height) {
                     Some(height) if height.is_finite() && height > 0.0 => {
-                        if (self.tabs[i].scene.session.document.header.text_height - height).abs() > 1e-12 {
+                        if (self.tabs[i].scene.session.document.header.text_height - height).abs()
+                            > 1e-12
+                        {
                             self.tabs[i].scene.session.document.header.text_height = height;
                             self.tabs[i].dirty = true;
                         }
@@ -1698,9 +1656,10 @@ impl OpenCADStudio {
                 self.sync_frame_dropdown();
                 Task::none()
             }
-            RibbonMsg::TextHeightFocus => iced::widget::operation::focus(
-                iced::widget::Id::new(crate::ui::ribbon::widgets::TEXT_HEIGHT_ID),
-            ),
+            RibbonMsg::TextHeightFocus => iced::widget::operation::focus(iced::widget::Id::new(
+                crate::ui::ribbon::widgets::TEXT_HEIGHT_ID,
+            )),
+            RibbonMsg::OpenMenuBarMenu(index) => self.open_menu_bar_index(index),
             RibbonMsg::DimLayer(layer) => {
                 self.ribbon.close_dropdown();
                 let value = if layer.is_empty() {
@@ -1752,48 +1711,59 @@ impl OpenCADStudio {
             }
             RibbonMsg::LinetypeChanged(lt) => self.on_ribbon_linetype_changed(lt),
             RibbonMsg::LineweightChanged(lw) => self.on_ribbon_lineweight_changed(lw),
-            RibbonMsg::StyleChanged { key, name } => self.on_ribbon_style_changed(key, name),
-            RibbonMsg::PropertyStyleChanged { key, name } => {
+            RibbonMsg::StyleChanged { key, name } => {
                 self.ribbon.close_dropdown();
                 if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
                     self.refresh_properties();
                 }
                 self.sync_ribbon_property_styles();
-                if !self.ribbon.property_selection_active {
+                let selected = self.ribbon.property_style_selection.as_ref();
+                if !selected.is_some_and(|(selected, _)| *selected == key) {
                     return self.on_ribbon_style_changed(key, name);
-                }
-                if !self
-                    .ribbon
-                    .property_style_selection
-                    .as_ref()
-                    .is_some_and(|(selected, _)| *selected == key)
-                {
-                    return Task::none();
                 }
                 let field = match key {
                     crate::modules::StyleKey::TextStyle => "style",
                     crate::modules::StyleKey::DimStyle => "style_name",
                     crate::modules::StyleKey::MLeaderStyle => "mleader_style",
+                    // No selection sets the table style list.
                     crate::modules::StyleKey::TableStyle => return Task::none(),
                 };
                 self.on_prop_geom_choice_changed(field, name)
             }
+            // The Customize window on the ribbon's panels, the user's panel
+            // on show picked.
             RibbonMsg::CustomizeOpen => {
-                // Already open (from Options, ALIASEDIT, the ribbon): it
-                // comes forward as it was left.
-                if self.menus.ribbon_customize.is_some()
-                    && self.focus_dialog(crate::app::ModalKind::RibbonCustomize)
-                {
-                    return Task::none();
+                let panel = self.ribbon.active_user_panel();
+                let task =
+                    self.open_customize_at(crate::ui::window::cui_editor::Node::RibbonPanels);
+                if let Some(alias) = panel {
+                    let _ = self.update_cui_editor(crate::ui::window::cui_editor::Msg::Ribbon(
+                        crate::ui::window::cui_editor::ribbon::RibbonEdit::Select(
+                            crate::ui::window::cui_editor::TreeTarget::RibbonPanel(alias),
+                        ),
+                    ));
+                    // Picked as a press on its row would, but no button is
+                    // down: no drag starts.
+                    if let Some(state) = self.cui_editor.as_mut() {
+                        state.drag = None;
+                    }
                 }
-                let selected = (!self.ribbon.custom_panels().is_empty()).then_some(0);
-                let own = self.reopened_command_editor();
-                self.menus.ribbon_customize = Some(crate::ui::window::ribbon_customize::State {
-                    selected,
-                    own,
-                    ..Default::default()
+                task
+            }
+            RibbonMsg::MyToolsToggle(command) => {
+                let title = crate::tr!("cui", "new-panel-title", n = 1);
+                self.edit_cui(|user, resolved| {
+                    crate::ui::cui::edit_ribbon::toggle_my_tools(user, resolved, &command, &title)
                 });
-                self.active_modal = Some(crate::app::ModalKind::RibbonCustomize);
+                Task::none()
+            }
+            RibbonMsg::MyToolsControl(kind) => {
+                let title = crate::tr!("cui", "new-panel-title", n = 1);
+                self.edit_cui(|user, resolved| {
+                    crate::ui::cui::edit_ribbon::toggle_my_tools_control(
+                        user, resolved, kind, &title,
+                    )
+                });
                 Task::none()
             }
             RibbonMsg::VisibleChanged(shown) => {
@@ -1837,7 +1807,7 @@ impl OpenCADStudio {
                 if self.tabs[i].is_start
                     || self.active_modal.is_some()
                     || self.clean_screen_saved.clean_screen
-                    || self.prefs.ribbon_closed
+                    || (self.prefs.ribbon_closed && !self.prefs.show_menu_bar)
                     || self.tabs[i].active_cmd.is_some()
                     || self.tabs[i].suspended_cmd.is_some()
                     || self.control.get_point.is_some()
@@ -1851,7 +1821,9 @@ impl OpenCADStudio {
                 )
                 .then(|count| {
                     if count.focused.is_none() {
-                        return Task::done(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open { refocus: false })));
+                        return Task::done(Message::Ribbon(RibbonMsg::KeyTip(KeyTipInput::Open {
+                            refocus: false,
+                        })));
                     }
                     iced::widget::operation::is_focused(iced::widget::Id::new(
                         crate::ui::command_line::CMD_INPUT_ID,
@@ -1867,7 +1839,11 @@ impl OpenCADStudio {
             }
             KeyTipInput::Open { .. } if self.tabs[self.active_tab].is_start => Task::none(),
             KeyTipInput::Open { refocus } => {
-                self.ribbon.show_keytips(refocus);
+                self.ribbon.show_keytips_on(
+                    refocus,
+                    !self.prefs.ribbon_closed,
+                    self.prefs.show_menu_bar,
+                );
                 // Typed codes must not reach the command line.
                 if refocus {
                     self.unfocus_widgets()

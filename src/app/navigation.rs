@@ -320,7 +320,6 @@ impl OpenCADStudio {
 }
 
 pub(super) fn actions() -> Vec<Action> {
-    use crate::modules::IconKind;
     use std::collections::BTreeMap;
     let mut names = crate::app::commands::command_names().to_vec();
     names.extend([
@@ -363,14 +362,11 @@ pub(super) fn actions() -> Vec<Action> {
             )
         })
         .collect();
-    for (command, (label, icon)) in crate::modules::registry::ribbon_commands() {
-        if let Some(action) = actions.get_mut(command.as_str()) {
-            action.label = crate::t!(*label).into_owned();
+    for (command, action) in &mut actions {
+        if let Some(name) = crate::ui::command_table::command_name(command) {
+            action.label = crate::t!(&name).into_owned();
             action.description = format!("{} ({command})", action.label);
-            action.icon = match icon {
-                IconKind::Svg(bytes) => Some(*bytes),
-                IconKind::Glyph(_) => None,
-            };
+            action.icon = crate::ui::command_table::canvas_icon(command);
         }
     }
     actions.into_values().collect()

@@ -1,5 +1,7 @@
 pub mod color_select;
+pub mod command_table;
 pub mod command_line;
+pub mod cui;
 pub mod dock;
 pub mod drop_down_fit;
 pub mod dropdown_list;
@@ -27,15 +29,20 @@ pub mod prefs;
 pub mod popup;
 pub mod properties;
 pub mod read_only;
+pub mod redraw_through;
+pub mod menu_keys;
 pub mod ribbon;
+pub mod runnable;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod screen_scale;
 pub mod side_toolbar;
+pub mod snap;
 pub mod statusbar;
 pub mod style;
 pub mod text_util;
 pub mod title_bar;
 pub mod tool_pallet;
+pub mod toolbars;
 pub mod user_commands;
 pub mod user_icons;
 mod virtual_rows;

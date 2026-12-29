@@ -450,263 +450,36 @@ impl OpenCADStudio {
 }
 
 impl OpenCADStudio {
-    /// An edit in Customize User Interface: the user's panels change and the
-    /// My Tools tab follows at once.
-    pub(in crate::app) fn on_ribbon_customize(
-        &mut self,
-        msg: crate::ui::window::ribbon_customize::Msg,
-    ) -> Task<Message> {
-        use crate::ui::window::ribbon_customize::Msg as M;
-        if let Some(state) = self.menus.ribbon_customize.as_mut() {
-            state.follow_keys(&msg);
-        }
-        // Going to the Panels or My commands page leaves Keyboard shortcuts.
-        if matches!(
-            msg,
-            M::Own(crate::ui::window::user_command_editor::Msg::Show(_)) | M::EditCommand(_)
-        ) {
-            if let Some(state) = self.menus.ribbon_customize.as_mut() {
-                state.keys = false;
-                state.aliases = false;
-            }
-        }
-        // A delete runs once its popup is answered yes; any answer closes it.
-        if let Some(state) = self.menus.ribbon_customize.as_mut() {
-            match msg {
-                M::AskDelete(doomed) => {
-                    state.ask_delete = Some(doomed);
-                    return Task::none();
-                }
-                M::KeepIt => {
-                    state.ask_delete = None;
-                    return Task::none();
-                }
-                M::DeletePanel | M::Own(crate::ui::window::user_command_editor::Msg::Delete) => {
-                    state.ask_delete = None;
-                }
-                _ => {}
-            }
-        }
-        let msg = match msg {
-            M::Own(msg) => return self.on_user_command_edit(msg),
-            M::Shortcuts => {
-                self.open_cui_keys();
-                return Task::none();
-            }
-            M::Aliases => {
-                self.open_cui_aliases();
-                return Task::none();
-            }
-            M::ListScrolled(list, view) => {
-                if let Some(state) = self.menus.ribbon_customize.as_mut() {
-                    state.keys_mut(list).view = Some(view);
-                }
-                return Task::none();
-            }
-            M::SelectKey(row) => {
-                if let Some(state) = self.menus.ribbon_customize.as_mut() {
-                    state.keys_selected = Some(row);
-                }
-                return Task::none();
-            }
-            // A user's command picked on a panel opens on My commands.
-            M::EditCommand(name) => {
-                use crate::ui::window::user_command_editor::Msg as OwnMsg;
-                let Some(index) = self
-                    .ribbon
-                    .user_commands()
-                    .iter()
-                    .position(|command| command.name.eq_ignore_ascii_case(name.trim()))
-                else {
-                    return Task::none();
-                };
-                let _ = self.on_user_command_edit(OwnMsg::Filter(String::new()));
-                let _ = self.on_user_command_edit(OwnMsg::Show(true));
-                return self.on_user_command_edit(OwnMsg::Select(index));
-            }
-            M::Review(msg) => return self.on_import_review(msg),
-            M::Transfer(msg) => return self.on_cui_transfer(msg),
-            M::Export => {
-                self.open_cui_export();
-                return Task::none();
-            }
-            M::Import => return super::cui_transfer::pick_import(),
-            M::Imported(result) => {
-                let picked = result.map(|read| read.map(|text| (String::new(), text)));
-                return self.on_cui_transfer(
-                    crate::ui::window::cui_transfer::Msg::Picked(picked),
-                );
-            }
-            msg => msg,
-        };
-        let Some(state) = self.menus.ribbon_customize.as_mut() else {
-            return Task::none();
-        };
-        let mut panels = self.ribbon.custom_panels().to_vec();
-        let selected = state.selected.filter(|index| *index < panels.len());
-        match msg {
-            M::Select(index) => {
-                if state.selected != Some(index) {
-                    state.command = None;
-                    state.preview_offset = 0;
-                }
-                state.selected = Some(index);
-            }
-            M::PreviewShift(step) => {
-                let n = selected.and_then(|index| panels.get(index)).map_or(0, |p| p.commands.len());
-                state.preview_offset = if step < 0 {
-                    state.preview_offset.saturating_sub(1)
-                } else {
-                    (state.preview_offset + 1).min(n.saturating_sub(1))
-                };
-                return Task::none();
-            }
-            M::SelectCommand(index) => state.command = Some(index),
-            M::NewPanel => {
-                let title = (1..)
-                    .map(|n| crate::tr!("ribbon-customize", "default-title", n = n))
-                    .find(|title| !panels.iter().any(|panel| panel.title == *title))
-                    .unwrap_or_default();
-                panels.push(crate::ui::ribbon::CustomPanel {
-                    title,
-                    commands: Vec::new(),
-                });
-                state.selected = Some(panels.len() - 1);
-                state.command = None;
-            }
-            M::DeletePanel => {
-                if let Some(index) = selected {
-                    panels.remove(index);
-                    state.command = None;
-                    state.selected = (!panels.is_empty()).then(|| index.min(panels.len() - 1));
-                }
-            }
-            M::MovePanel(up) => {
-                if let Some(index) = selected {
-                    let other = if up {
-                        index.checked_sub(1)
-                    } else {
-                        Some(index + 1)
-                    };
-                    if let Some(other) = other.filter(|other| *other < panels.len()) {
-                        panels.swap(index, other);
-                        state.selected = Some(other);
-                    }
-                }
-            }
-            M::Title(title) => {
-                if let Some(panel) = selected.and_then(|index| panels.get_mut(index)) {
-                    panel.title = title;
-                }
-            }
-            M::Draft(text) => {
-                state.draft = text;
-                state.suggestions_hidden = false;
-                return Task::none();
-            }
-            M::HideSuggestions => {
-                state.suggestions_hidden = true;
-                return Task::none();
-            }
-            M::AddCommand => {
-                let typed = state.draft.trim().to_uppercase();
-                state.draft.clear();
-                if let (Some(panel), false) = (
-                    selected.and_then(|index| panels.get_mut(index)),
-                    typed.is_empty(),
-                ) {
-                    let command = self.resolve_alias(&typed).unwrap_or(typed);
-                    panel.commands.push(command);
-                }
-            }
-            M::PickSuggestion(name) => {
-                state.draft = name;
-                return self.on_ribbon_customize(M::AddCommand);
-            }
-            M::RemoveCommand => {
-                if let (Some(panel), Some(at)) =
-                    (selected.and_then(|index| panels.get_mut(index)), state.command)
-                {
-                    if at < panel.commands.len() {
-                        panel.commands.remove(at);
-                        // The next row (or the new last one) stays picked.
-                        state.command = (!panel.commands.is_empty())
-                            .then(|| at.min(panel.commands.len() - 1));
-                    }
-                }
-            }
-            M::MoveCommand(up) => {
-                if let (Some(panel), Some(at)) =
-                    (selected.and_then(|index| panels.get_mut(index)), state.command)
-                {
-                    let other = if up { at.checked_sub(1) } else { Some(at + 1) };
-                    if let Some(other) = other.filter(|other| *other < panel.commands.len()) {
-                        panel.commands.swap(at, other);
-                        state.command = Some(other);
-                    }
-                }
-            }
-            M::Own(_)
-            | M::Review(_)
-            | M::EditCommand(_)
-            | M::Transfer(_)
-            | M::Shortcuts
-            | M::Aliases
-            | M::SelectKey(_)
-            | M::ListScrolled(..)
-            | M::AskDelete(_)
-            | M::KeepIt => return Task::none(),
-            // Handled above.
-            M::Export | M::Import | M::Imported(_) => return Task::none(),
-            M::Exported(result) => {
-                match result {
-                    Some(Ok(path)) => self.command_line.push_info(
-                        crate::tr!("ribbon-customize", "exported", path = path).as_ref(),
-                    ),
-                    Some(Err(error)) => self.command_line.push_error(
-                        crate::tr!("ribbon-customize", "export-failed", error = error).as_ref(),
-                    ),
-                    None => {}
-                }
-                return Task::none();
-            }
-        }
-        self.ribbon.set_custom_panels(panels);
-        self.save_config();
-        Task::none()
-    }
-}
-
-impl OpenCADStudio {
     /// Customize User Interface, opened (or brought forward) on its
-    /// Keyboard shortcuts page: where Options and the old Keyboard
-    /// Shortcuts window lead now.
+    /// Keyboard Shortcuts: where Options and the old Keyboard Shortcuts
+    /// window lead now.
     pub(in crate::app) fn open_cui_keys_page(&mut self) {
         self.open_cui();
-        self.open_cui_keys();
+        self.show_cui_keys();
     }
 
-    /// Customize User Interface on its Command aliases page (ALIASEDIT).
+    /// Customize User Interface on its Command Aliases (ALIASEDIT).
     pub(in crate::app) fn open_cui_aliases_page(&mut self) {
         self.open_cui();
-        self.open_cui_aliases();
+        self.show_cui_aliases();
     }
 
     /// Customize User Interface, opened or brought forward as it is.
-    fn open_cui(&mut self) {
-        let _ = self.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::CustomizeOpen));
+    pub(in crate::app) fn open_cui(&mut self) {
+        if self.cui_editor.is_none() {
+            let _ = self.open_customize(None);
+        }
     }
 
-    /// Command aliases inside Customize User Interface: the first visit
+    /// The Command Aliases of Customize User Interface: the first visit
     /// loads the aliases in use into the editor's rows; later visits keep
     /// the rows as they were left.
-    fn open_cui_aliases(&mut self) {
-        let Some(state) = self.menus.ribbon_customize.as_mut() else {
+    pub(in crate::app) fn show_cui_aliases(&mut self) {
+        let Some(state) = self.cui_editor.as_mut() else {
             return;
         };
-        state.aliases = true;
-        state.keys = false;
-        state.own.shown = false;
+        state.node = crate::ui::window::cui_editor::Node::Aliases;
+        state.command_pick = None;
         if std::mem::replace(&mut state.aliases_loaded, true) {
             return;
         }
@@ -722,16 +495,15 @@ impl OpenCADStudio {
         };
     }
 
-    /// Keyboard shortcuts inside Customize User Interface: the first visit
+    /// The Keyboard Shortcuts of Customize User Interface: the first visit
     /// loads the saved keys into the editor's rows; later visits keep the
     /// rows as they were left.
-    fn open_cui_keys(&mut self) {
-        let Some(state) = self.menus.ribbon_customize.as_mut() else {
+    pub(in crate::app) fn show_cui_keys(&mut self) {
+        let Some(state) = self.cui_editor.as_mut() else {
             return;
         };
-        state.keys = true;
-        state.aliases = false;
-        state.own.shown = false;
+        state.node = crate::ui::window::cui_editor::Node::Keyboard;
+        state.command_pick = None;
         if std::mem::replace(&mut state.keys_loaded, true) {
             return;
         }
@@ -750,17 +522,43 @@ impl OpenCADStudio {
         editor.shortcut_pending_add = false;
         editor.shortcut_suggest = None;
         editor.shortcut_reset_confirm = false;
-        editor.shortcut_close_confirm = false;
     }
-}
 
-impl OpenCADStudio {
-    /// Where new toolbars line up: past the left dock, under the menu bar
-    /// and the drawing tabs.
-    pub(in crate::app) fn toolbar_origin(&self) -> iced::Point {
-        let left = self.dock_column_width(crate::app::config::DockSide::Left)
-            + self.dock_strip_width(crate::app::config::DockSide::Left);
-        iced::Point::new(left + 8.0, 74.0)
+    /// Read the rows of the keys and aliases pages again, where they were
+    /// read before: what is in effect changed under them.
+    pub(in crate::app) fn reload_cui_keys_and_aliases(&mut self) {
+        let Some(state) = self.cui_editor.as_mut() else {
+            return;
+        };
+        let (node, picked) = (state.node, state.command_pick.clone());
+        let keys = std::mem::take(&mut state.keys_loaded);
+        let aliases = std::mem::take(&mut state.aliases_loaded);
+        if keys {
+            self.show_cui_keys();
+        }
+        if aliases {
+            self.show_cui_aliases();
+        }
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.node = node;
+            state.command_pick = picked;
+        }
+    }
+
+    /// Customize User Interface keeps what its Keyboard Shortcuts and
+    /// Command Aliases show (on Apply, OK and closing): they save as they
+    /// go, a half-typed new row left out.
+    pub(in crate::app) fn keep_cui_keys_and_aliases(&mut self) {
+        let Some(state) = self.cui_editor.as_ref() else {
+            return;
+        };
+        let (keys, aliases) = (state.keys_loaded, state.aliases_loaded);
+        if keys && self.shortcut_editor_dirty() {
+            self.finish_shortcut_editor();
+        }
+        if aliases && self.alias_editor_dirty() {
+            self.apply_alias_editor_rows();
+        }
     }
 }
 
@@ -837,147 +635,6 @@ impl OpenCADStudio {
     }
 }
 
-#[cfg(test)]
-mod ribbon_customize_suggestion_tests {
-    use crate::app::OpenCADStudio;
-    use crate::ui::window::ribbon_customize::{suggestions, Msg, State};
-
-    fn app_with_panel() -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        app.ribbon
-            .set_custom_panels(vec![crate::ui::ribbon::CustomPanel {
-                title: "Mine".into(),
-                commands: Vec::new(),
-            }]);
-        app.menus.ribbon_customize = Some(State {
-            selected: Some(0),
-            ..State::default()
-        });
-        app
-    }
-
-    #[test]
-    fn suggestions_rank_prefix_before_substring_and_are_capped() {
-        let none = rustc_hash::FxHashMap::default();
-        let found = suggestions("lin", crate::app::commands::command_names(), &[], &none);
-        assert!(!found.is_empty() && found.len() <= 6);
-        assert!(found.contains(&"LINE".to_owned()));
-        let first_substring = found.iter().position(|n| !n.starts_with("LIN"));
-        let last_prefix = found.iter().rposition(|n| n.starts_with("LIN"));
-        if let (Some(sub), Some(pre)) = (first_substring, last_prefix) {
-            assert!(pre < sub, "prefix matches come first: {found:?}");
-        }
-        // Substring match: typed text found inside a name.
-        assert!(
-            suggestions("ayer", crate::app::commands::command_names(), &[], &none)
-                .iter()
-                .any(|n| n.contains("AYER"))
-        );
-        assert!(suggestions("", crate::app::commands::command_names(), &[], &none).is_empty());
-        assert!(
-            suggestions("QQQQZZ", crate::app::commands::command_names(), &[], &none).is_empty()
-        );
-    }
-
-    #[test]
-    fn suggestions_include_plugin_commands() {
-        let none = rustc_hash::FxHashMap::default();
-        let found = suggestions(
-            "zzplug",
-            crate::app::commands::command_names(),
-            &["ZzPlugCmd".to_owned()],
-            &none,
-        );
-        assert_eq!(found, vec!["ZZPLUGCMD".to_owned()]);
-    }
-
-    #[test]
-    fn picking_a_suggestion_goes_through_the_add_path() {
-        let mut app = app_with_panel();
-        let _ = app.on_ribbon_customize(Msg::PickSuggestion("LINE".to_owned()));
-        assert_eq!(app.ribbon.custom_panels()[0].commands, vec!["LINE"]);
-        assert!(app.menus.ribbon_customize.as_ref().unwrap().draft.is_empty());
-        // The add path resolves an alias to its command, as typing it would.
-        app.command_aliases
-            .insert("QQ".to_owned(), "CIRCLE".to_owned());
-        let _ = app.on_ribbon_customize(Msg::PickSuggestion("QQ".to_owned()));
-        assert_eq!(
-            app.ribbon.custom_panels()[0].commands,
-            vec!["LINE", "CIRCLE"]
-        );
-    }
-
-    /// The customize window as it is drawn: where the label is, when any of
-    /// it shows.
-    fn shown(app: &OpenCADStudio, label: &str) -> Option<iced::Rectangle> {
-        let mut ui = iced_test::Simulator::with_size(
-            iced::Settings::default(),
-            iced::Size::new(1280.0, 900.0),
-            app.view_main(),
-        );
-        ui.find(label.to_string())
-            .ok()
-            .and_then(|found| found.visible_bounds())
-    }
-
-    fn open_window_with_draft(draft: &str) -> (OpenCADStudio, Vec<String>) {
-        let mut app = app_with_panel();
-        app.active_modal = Some(crate::app::ModalKind::RibbonCustomize);
-        let _ = app.on_ribbon_customize(Msg::Draft(draft.to_owned()));
-        let wanted = suggestions(
-            draft,
-            app.command_line.command_names,
-            &app.command_line.dynamic_commands,
-            &app.command_aliases,
-        );
-        (app, wanted)
-    }
-
-    /// The window is sized before anything is typed, so the rows must fit in
-    /// the size it has then: every row shows, above the Close row, and the
-    /// Close row stays where it was with an empty box.
-    #[test]
-    fn suggestion_rows_show_without_growing_the_window() {
-        let (empty, none) = open_window_with_draft("");
-        assert!(none.is_empty());
-        let close_before = shown(&empty, "Close").expect("Close shows with an empty box");
-
-        let (typed, wanted) = open_window_with_draft("lin");
-        assert_eq!(wanted.len(), 6, "a full list: {wanted:?}");
-        let close_after = shown(&typed, "Close").expect("Close still shows with the rows");
-        assert_eq!(
-            close_after, close_before,
-            "the rows must not move the Close row"
-        );
-        for name in &wanted {
-            let row = shown(&typed, name).unwrap_or_else(|| panic!("{name} does not show"));
-            assert!(
-                row.height > 10.0 && row.y + row.height <= close_after.y,
-                "{name} {row:?} is cut off or under the Close row {close_after:?}"
-            );
-        }
-    }
-
-    /// A click on a row in the drawn window adds that command.
-    #[test]
-    fn clicking_a_suggestion_row_adds_the_command() {
-        let (mut app, wanted) = open_window_with_draft("lin");
-        let last = wanted.last().expect("a suggestion").clone();
-        let messages: Vec<_> = {
-            let mut ui = iced_test::Simulator::with_size(
-                iced::Settings::default(),
-                iced::Size::new(1280.0, 900.0),
-                app.view_main(),
-            );
-            ui.click(last.clone()).expect("the last row can be clicked");
-            ui.into_messages().collect()
-        };
-        for message in messages {
-            let _ = app.update(message);
-        }
-        assert_eq!(app.ribbon.custom_panels()[0].commands, vec![last]);
-    }
-}
 
 inventory::submit!(crate::command::CommandStart::new(&["EDCONSTRAINT"], || {
     Box::new(crate::modules::parametric::EqualDistanceConstraintCommand::new())

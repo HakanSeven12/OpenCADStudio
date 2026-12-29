@@ -1,7 +1,7 @@
 ---
 summary: Moves, rotates and optionally scales objects by matching one, two or three pairs of source and destination points.
 related: 3DALIGN, MOVE, ROTATE, ALIGNLEFT
-ribbon: Draw tab › Modify panel (slide-out)
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

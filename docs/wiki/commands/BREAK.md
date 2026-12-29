@@ -1,7 +1,7 @@
 ---
 summary: Removes the part of an object between two points, or splits it at one point.
 related: BREAKATPOINT, TRIM, JOIN, LENGTHEN
-ribbon: Draw tab › Modify panel (expanded)
+ribbon: Home tab › Modify panel (expanded)
 ---
 
 ## Usage

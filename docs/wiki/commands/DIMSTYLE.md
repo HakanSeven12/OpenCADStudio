@@ -1,7 +1,7 @@
 ---
 summary: Opens the Dimension Style Manager, where you create, edit, compare and set the current dimension style.
 related: DIMOVERRIDE, DIMLINEAR, STYLE, MLEADERSTYLE
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage
@@ -31,7 +31,7 @@ The buttons above the list:
 - Double-click a style name to rename it.
 - **Compare with** lists the tab sections in which the selected style differs from another style.
 - Styles from external references are shown but cannot be edited.
-- The corner arrow of the Annotate tab's Dimensions panel opens this dialog. The style list in the same panel sets the current style.
+- The corner arrow of the Annotate tab's Dimensions panel opens this dialog. The style list in the same panel sets the current style, or the style of the dimensions you have selected.
 - The **Update** button in the Dimensions panel runs `-DIMSTYLE` with **Apply**.
 
 ## Command-line form

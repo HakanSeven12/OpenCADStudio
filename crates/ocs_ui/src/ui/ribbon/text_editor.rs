@@ -10,13 +10,13 @@ use document::types::Color as AcadColor;
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Element, Fill, Length, Theme};
 
-use crate::ui::message::Message;
 use crate::t;
 use crate::ui::font_picker::{FontChoice, FontPickerEvent};
-use crate::ui::style::text as ui_text;
-use crate::ui::ribbon::RibbonMsg;
-use crate::ui::messages::MTextMsg;
+use crate::ui::message::Message;
 use crate::ui::messages::ColorWindowMsg;
+use crate::ui::messages::MTextMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::style::text as ui_text;
 
 /// What the tab shows of the open editor.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -130,11 +130,23 @@ fn number_box<'a>(
         .into()
 }
 
-/// What the panel `key` shows after its own buttons: the style list and
-/// height box on Style, the font, colour and layer lists on Formatting.
+/// The text editor's lists a CUI control stands for: the style gallery, the
+/// height box, or the font, colour and layer lists. Nothing while no text is
+/// being edited.
+pub(super) fn control<'a>(kind: crate::ui::cui::ControlKind) -> Option<Element<'a, Message>> {
+    use crate::ui::cui::ControlKind;
+    match kind {
+        ControlKind::TextStyleGallery => with(style_controls),
+        ControlKind::TextHeight => with(height_control),
+        ControlKind::TextFormatLists => with(format_lists),
+        ControlKind::TextFormat => format_more(),
+        _ => None,
+    }
+}
+
+/// What the panel `key` shows after its own buttons.
 pub(super) fn trail<'a>(key: &str) -> Option<Element<'a, Message>> {
     match key {
-        "text_editor/Style" => with(style_controls),
         "text_editor/Formatting" => with(format_lists),
         _ => None,
     }
@@ -208,9 +220,17 @@ fn style_gallery<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     .into()
 }
 
+/// The style gallery as high as the panel's rows.
 fn style_controls<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
-    let list = style_gallery(state);
-    let height = crate::ui::kit::tooltip(
+    container(style_gallery(state))
+        .padding([2, 4])
+        .center_y(Length::Fixed(super::widgets::LARGE_H))
+        .into()
+}
+
+/// The height of the text being edited.
+fn height_control<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
+    crate::ui::kit::tooltip(
         number_box(
             t!("Height").into_owned(),
             &state.height,
@@ -220,11 +240,7 @@ fn style_controls<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
         ),
         t!("Text Height").into_owned(),
         iced::widget::tooltip::Position::Bottom,
-    );
-    container(row![list, height].spacing(6).align_y(iced::Center))
-        .padding([2, 4])
-        .height(Fill)
-        .into()
+    )
 }
 
 fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
@@ -233,32 +249,37 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     if !state.font.is_empty() && !names.contains(&state.font) {
         names.insert(0, state.font.clone());
     }
-    let font = crate::ui::dropdown_list::pick_list(
-        (!state.font.is_empty()).then(|| state.font.clone()),
+    let font = super::widgets::text_list(
         names,
-        |value| value.to_string(),
-    )
-    .on_select(move |name| {
-        let choice = fonts
-            .iter()
-            .find(|font| font.label() == name.as_str())
-            .cloned()
-            .unwrap_or_else(|| FontChoice::of_name(&name));
-        Message::MText(MTextMsg::FontPicker(FontPickerEvent::Pick(choice)))
-    })
-    .text_size(ui_text::UI)
-    .width(LIST_W);
+        (!state.font.is_empty()).then(|| state.font.clone()),
+        String::new(),
+        LIST_W,
+        Some(Box::new(move |name| {
+            let choice = fonts
+                .iter()
+                .find(|font| font.label() == name.as_str())
+                .cloned()
+                .unwrap_or_else(|| FontChoice::of_name(&name));
+            Message::MText(MTextMsg::FontPicker(FontPickerEvent::Pick(choice)))
+        })),
+    );
     let color = container(crate::ui::color_select::color_selector(
         state.color,
         state.color_open,
         crate::ui::color_select::ColorExtras {
             by_layer: true,
             by_block: false,
+            ribbon: true,
             ..Default::default()
         },
         |v0| Message::MText(MTextMsg::ColorChanged(v0)),
-        Message::MText(MTextMsg::ColorPickerToggle(crate::ui::messages::MTextColorList::Ribbon)),
-        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(crate::ui::messages::ColorPickTarget::MText, state.color)),
+        Message::MText(MTextMsg::ColorPickerToggle(
+            crate::ui::messages::MTextColorList::Ribbon,
+        )),
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+            crate::ui::messages::ColorPickTarget::MText,
+            state.color,
+        )),
     ))
     .width(LIST_W);
     let mut layers = vec![t!("Use Current").into_owned()];
@@ -269,16 +290,19 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     } else {
         state.layer.clone()
     };
-    let layer = crate::ui::dropdown_list::pick_list(Some(shown), layers, |value| value.to_string())
-        .on_select(move |name| {
+    let layer = super::widgets::text_list(
+        layers,
+        Some(shown),
+        String::new(),
+        LIST_W,
+        Some(Box::new(move |name| {
             Message::Ribbon(RibbonMsg::TextLayer(if name == use_current {
                 String::new()
             } else {
                 name
             }))
-        })
-        .text_size(ui_text::UI)
-        .width(LIST_W);
+        })),
+    );
     let tip = |control: Element<'a, Message>, name: &str| -> Element<'a, Message> {
         crate::ui::kit::tooltip(
             control,
@@ -288,13 +312,13 @@ fn format_lists<'a>(state: &TextEditorRibbon) -> Element<'a, Message> {
     };
     container(
         column![
-            tip(font.into(), "Font"),
+            tip(font, "Font"),
             tip(color.into(), "Color"),
-            tip(layer.into(), "Layer"),
+            tip(layer, "Layer"),
         ]
-        .spacing(4),
+        .spacing(super::widgets::ROW_GAP),
     )
-    .padding([2, 4])
+    .padding([0, 4])
     .height(Fill)
     .into()
 }

@@ -1,11 +1,11 @@
 //! Host-side extras of ribbon panels: the "more tools" slide-out under a
-//! panel's title and the panel's dialog launcher. Plugins describe panels with
-//! the plain `RibbonGroup`; everything here is keyed by the panel key the host
-//! derives from it, so the plugin API stays unchanged.
+//! panel's title and the panel's dialog launcher, keyed by the panel key the
+//! host derives from a `RibbonGroup`, so the plugin API stays unchanged.
+//!
+//! Only the kinds live here; the extras of the panels that come with OCS are
+//! read from the shipped customization file (`ocs_ui::ui::ribbon::extras`).
 
-use std::sync::OnceLock;
-
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
+use crate::modules::{IconKind, RibbonItem, ToolDef};
 
 /// The stable key of the panel `title` on the tab of module `module_id`.
 pub fn panel_key(module_id: &str, title: &str) -> String {
@@ -19,7 +19,7 @@ pub enum Layout {
     Grid,
     /// The icon buttons, then the xref fading switch and amount.
     Reference,
-    /// The icon buttons, then the transparency and the plot style.
+    /// The plot style and the transparency, then the icon buttons.
     Properties,
     /// The icon buttons, then the list of layers new text goes on.
     TextLayer,
@@ -30,11 +30,13 @@ pub enum Layout {
     CenterLayer,
 }
 
-/// A slide-out tool, with the submenu its arrow opens (empty for a plain
-/// button).
+/// A slide-out tool: a plain button, or a split button as the panels have.
 pub struct MoreTool {
+    /// The button, or the first tool of the split button's list.
     pub tool: ToolDef,
-    pub options: &'static [(&'static str, &'static str)],
+    pub split: Option<RibbonItem>,
+    /// Shows its name after its picture (a small button with text).
+    pub labelled: bool,
 }
 
 impl MoreTool {
@@ -42,12 +44,40 @@ impl MoreTool {
         self.tool.id
     }
 
-    /// Whether the slide-out lights this tool: it or one of its submenu
-    /// options runs.
+    /// The tools in its list, the first one included; none for a button.
+    pub fn list(&self) -> &[(&'static str, &'static str, IconKind)] {
+        match &self.split {
+            Some(
+                RibbonItem::Dropdown { items, .. }
+                | RibbonItem::LabeledDropdown { items, .. }
+                | RibbonItem::LargeDropdown { items, .. },
+            ) => items,
+            _ => &[],
+        }
+    }
+
+    /// The dropdown id of its list.
+    pub fn list_id(&self) -> Option<&'static str> {
+        match &self.split {
+            Some(
+                RibbonItem::Dropdown { id, .. }
+                | RibbonItem::LabeledDropdown { id, .. }
+                | RibbonItem::LargeDropdown { id, .. },
+            ) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// Every command it runs: the button's, or the list's.
+    pub fn commands(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let own = self.split.is_none().then(|| self.command());
+        own.into_iter()
+            .chain(self.list().iter().map(|(cmd, _, _)| *cmd))
+    }
+
+    /// Whether the slide-out lights this tool: it or one in its list runs.
     pub fn is_active(&self, active_tool: Option<&str>) -> bool {
-        active_tool.is_some_and(|active| {
-            self.command() == active || self.options.iter().any(|(cmd, _)| *cmd == active)
-        })
+        active_tool.is_some_and(|active| self.commands().any(|cmd| cmd == active))
     }
 }
 
@@ -91,7 +121,13 @@ impl PanelExtras {
     /// Whether the panel has a slide-out: tools, or a list of its own.
     pub fn has_slide_out(&self) -> bool {
         self.tools().next().is_some()
-            || matches!(self.layout, Layout::CenterLayer | Layout::TextEditorFormat)
+            || matches!(
+                self.layout,
+                Layout::Properties
+                    | Layout::TextLayer
+                    | Layout::CenterLayer
+                    | Layout::TextEditorFormat
+            )
     }
 }
 
@@ -110,594 +146,5 @@ pub const LEADER_LAUNCHER: &str = "LEADER_LAUNCHER";
 /// Annotate > Tables: the corner arrow to the table styles.
 pub const TABLE_LAUNCHER: &str = "TABLE_LAUNCHER";
 
-pub const PROPERTIES_ID: &str = "properties_extension";
-pub const DRAW_ID: &str = "draw_extension";
-pub const MODIFY_ID: &str = "modify_extension";
 pub const REFERENCE_ID: &str = "reference_extension";
-pub const TEXT_ID: &str = "text_extension";
-pub const DIMENSIONS_ID: &str = "dimensions_extension";
 pub const CENTERLINES_ID: &str = "centerlines_extension";
-
-fn split(
-    command: &'static str,
-    label: &'static str,
-    icon: &'static [u8],
-    options: &'static [(&'static str, &'static str)],
-) -> MoreTool {
-    MoreTool {
-        tool: ToolDef {
-            id: command,
-            label,
-            icon: IconKind::Svg(icon),
-            event: ModuleEvent::Command(command.to_string()),
-        },
-        options,
-    }
-}
-
-fn tool(command: &'static str, label: &'static str, icon: &'static [u8]) -> MoreTool {
-    split(command, label, icon, &[])
-}
-
-/// A panel's dialog launcher: the command it runs, what its tooltip calls
-/// the dialog, and its key tip anchor.
-type Dialog = (&'static str, &'static str, &'static str);
-
-/// One slide-out with a single tool group named after the panel.
-fn extras(
-    title: &'static str,
-    id: &'static str,
-    layout: Layout,
-    dialog: Option<Dialog>,
-    tools: Vec<MoreTool>,
-) -> PanelExtras {
-    PanelExtras {
-        more: vec![MoreGroup { title, tools }],
-        dialog: dialog.map(|(command, _, _)| command),
-        dialog_label: dialog.map_or("", |(_, label, _)| label),
-        launcher: dialog.map_or("", |(_, _, anchor)| anchor),
-        key: "",
-        id,
-        layout,
-    }
-}
-
-/// A panel with only a dialog launcher.
-fn launcher_only(id: &'static str, dialog: Dialog) -> PanelExtras {
-    extras("", id, Layout::Grid, Some(dialog), Vec::new())
-}
-
-fn draw_tools() -> Vec<MoreTool> {
-    vec![
-        tool(
-            "SPLINE",
-            "Spline Fit",
-            include_bytes!("../../../../../assets/icons/spline.svg"),
-        ),
-        tool(
-            "SPLINECV",
-            "Spline CV",
-            include_bytes!("../../../../../assets/icons/spline_cv.svg"),
-        ),
-        tool(
-            "XLINE",
-            "Construction Line",
-            include_bytes!("../../../../../assets/icons/xline.svg"),
-        ),
-        tool(
-            "RAY",
-            "Ray",
-            include_bytes!("../../../../../assets/icons/ray.svg"),
-        ),
-        tool(
-            "DIVIDE",
-            "Divide",
-            include_bytes!("../../../../../assets/icons/divide.svg"),
-        ),
-        tool(
-            "MEASURE",
-            "Measure",
-            include_bytes!("../../../../../assets/icons/measure.svg"),
-        ),
-        tool(
-            "REGION",
-            "Region",
-            include_bytes!("../../../../../assets/icons/region.svg"),
-        ),
-        tool(
-            "BOUNDARY",
-            "Boundary",
-            include_bytes!("../../../../../assets/icons/boundary.svg"),
-        ),
-        tool(
-            "HELIX",
-            "Helix",
-            include_bytes!("../../../../../assets/icons/helix.svg"),
-        ),
-        tool(
-            "DONUT",
-            "Donut",
-            include_bytes!("../../../../../assets/icons/donut.svg"),
-        ),
-        split(
-            "MULTIPOINT",
-            "Multiple Points",
-            include_bytes!("../../../../../assets/icons/multipoint.svg"),
-            &[
-                ("POINT", "Single Point"),
-                ("MULTIPOINT", "Multiple Points"),
-                ("DDPTYPE", "Point Style"),
-            ],
-        ),
-    ]
-}
-
-fn modify_tools() -> Vec<MoreTool> {
-    vec![
-        tool(
-            "SETBYLAYER",
-            "Set to ByLayer",
-            include_bytes!("../../../../../assets/icons/modify_setbylayer.svg"),
-        ),
-        tool(
-            "LENGTHEN",
-            "Lengthen",
-            include_bytes!("../../../../../assets/icons/modify_lengthen.svg"),
-        ),
-        tool(
-            "PEDIT",
-            "Edit Polyline",
-            include_bytes!("../../../../../assets/icons/modify_pedit.svg"),
-        ),
-        tool(
-            "SPLINEDIT",
-            "Edit Spline",
-            include_bytes!("../../../../../assets/icons/modify_splinedit.svg"),
-        ),
-        tool(
-            "HATCHEDIT",
-            "Edit Hatch",
-            include_bytes!("../../../../../assets/icons/modify_hatchedit.svg"),
-        ),
-        tool(
-            "ALIGN",
-            "Align",
-            include_bytes!("../../../../../assets/icons/modify_align.svg"),
-        ),
-        // ALIGNLEFT/ALIGNHCENTER/ALIGNRIGHT/ALIGNTOP/ALIGNVCENTER/ALIGNBOTTOM:
-        // one-shot bounding-box alignment of the current selection — distinct
-        // from "ALIGN" above (point-picked 3D placement). No point prompts, so
-        // each is a plain one-click tool rather than a dropdown submenu,
-        // matching this panel's existing flat-list convention.
-        tool(
-            "ALIGNLEFT",
-            "Align Left",
-            include_bytes!("../../../../../assets/icons/align_left.svg"),
-        ),
-        tool(
-            "ALIGNHCENTER",
-            "Align Horizontal Centers",
-            include_bytes!("../../../../../assets/icons/align_hcenter.svg"),
-        ),
-        tool(
-            "ALIGNRIGHT",
-            "Align Right",
-            include_bytes!("../../../../../assets/icons/align_right.svg"),
-        ),
-        tool(
-            "ALIGNTOP",
-            "Align Top",
-            include_bytes!("../../../../../assets/icons/align_top.svg"),
-        ),
-        tool(
-            "ALIGNVCENTER",
-            "Align Vertical Centers",
-            include_bytes!("../../../../../assets/icons/align_vcenter.svg"),
-        ),
-        tool(
-            "ALIGNBOTTOM",
-            "Align Bottom",
-            include_bytes!("../../../../../assets/icons/align_bottom.svg"),
-        ),
-        tool(
-            "BREAK",
-            "Break",
-            include_bytes!("../../../../../assets/icons/modify_break.svg"),
-        ),
-        tool(
-            "BREAKATPOINT",
-            "Break at Point",
-            include_bytes!("../../../../../assets/icons/modify_breakatpoint.svg"),
-        ),
-        tool(
-            "JOIN",
-            "Join",
-            include_bytes!("../../../../../assets/icons/modify_join.svg"),
-        ),
-        tool(
-            "REVERSE",
-            "Reverse",
-            include_bytes!("../../../../../assets/icons/modify_reverse.svg"),
-        ),
-        tool(
-            "NCOPY",
-            "Copy Nested Objects",
-            include_bytes!("../../../../../assets/icons/modify_ncopy.svg"),
-        ),
-        split(
-            "DRAWORDER_FRONT",
-            "Draw Order",
-            include_bytes!("../../../../../assets/icons/modify_draworder.svg"),
-            &[
-                ("DRAWORDER_FRONT", "Bring to Front"),
-                ("DRAWORDER_BACK", "Send to Back"),
-                ("DRAWORDER_ABOVE", "Bring Above Objects"),
-                ("DRAWORDER_UNDER", "Send Under Objects"),
-            ],
-        ),
-    ]
-}
-
-fn build() -> Vec<(&'static str, PanelExtras)> {
-    let attdef = || {
-        tool(
-            "ATTDEF",
-            "Define Attributes",
-            include_bytes!("../../../../../assets/icons/attdef.svg"),
-        )
-    };
-    let attman = || {
-        tool(
-            "ATTMAN",
-            "Manage Attributes",
-            include_bytes!("../../../../../assets/icons/attman.svg"),
-        )
-    };
-    let attsync = || {
-        tool(
-            "ATTSYNC",
-            "Synchronize",
-            include_bytes!("../../../../../assets/icons/attsync.svg"),
-        )
-    };
-    let base = || {
-        tool(
-            "BASE",
-            "Set Base Point",
-            include_bytes!("../../../../../assets/icons/base_point.svg"),
-        )
-    };
-    let wblock = || {
-        tool(
-            "WBLOCK",
-            "Write Block",
-            include_bytes!("../../../../../assets/icons/blocks/insert.svg"),
-        )
-    };
-    vec![
-        (
-            "draw/Draw",
-            extras("Draw", DRAW_ID, Layout::Grid, None, draw_tools()),
-        ),
-        (
-            "draw/Modify",
-            extras("Modify", MODIFY_ID, Layout::Grid, None, modify_tools()),
-        ),
-        (
-            "draw/Block",
-            extras(
-                "Block",
-                "home_block_extension",
-                Layout::Grid,
-                None,
-                vec![wblock(), attdef(), attman(), attsync(), base()],
-            ),
-        ),
-        // List, then the transparency and the plot style of the selected
-        // objects, or of new ones.
-        (
-            "draw/Properties",
-            extras(
-                "Properties",
-                PROPERTIES_ID,
-                Layout::Properties,
-                None,
-                vec![tool("LIST", "List", crate::icon_assets::LIST)],
-            ),
-        ),
-        (
-            "insert/Block Definition",
-            extras(
-                "Block Definition",
-                "block_definition_extension",
-                Layout::Grid,
-                None,
-                vec![base(), attsync()],
-            ),
-        ),
-        // Edit Reference, then the xref fading switch and amount; the corner
-        // launcher opens the External References palette.
-        (
-            "insert/Reference",
-            extras(
-                "Reference",
-                REFERENCE_ID,
-                Layout::Reference,
-                Some(("EXTERNALREFERENCES", "External References", XREF_LAUNCHER)),
-                vec![tool(
-                    "REFEDIT",
-                    "Edit Reference",
-                    include_bytes!("../../../../../assets/icons/edit_block.svg"),
-                )],
-            ),
-        ),
-        (
-            "insert/Import",
-            extras(
-                "Import",
-                "import_extension",
-                Layout::Grid,
-                None,
-                vec![tool(
-                    "LANDXMLIMPORT",
-                    "Land XML",
-                    include_bytes!("../../../../../assets/icons/landxml.svg"),
-                )],
-            ),
-        ),
-        // Scale, then the layer new text goes on (TEXTLAYER).
-        (
-            "annotate/Text",
-            extras(
-                "Text",
-                TEXT_ID,
-                Layout::TextLayer,
-                Some(("STYLE", "Text Style", TEXT_LAUNCHER)),
-                vec![tool(
-                    "SCALETEXT",
-                    "Scale",
-                    include_bytes!("../../../../../assets/icons/scale.svg"),
-                )],
-            ),
-        ),
-        (
-            "annotate/Dimensions",
-            extras(
-                "Dimensions",
-                DIMENSIONS_ID,
-                Layout::Grid,
-                Some(("DIMSTYLE", "Dimension Style", DIMENSION_LAUNCHER)),
-                dimension_tools(),
-            ),
-        ),
-        // The layer new centre marks and lines go on (CENTERLAYER).
-        (
-            "annotate/Centerlines",
-            extras(
-                "Centerlines",
-                CENTERLINES_ID,
-                Layout::CenterLayer,
-                None,
-                Vec::new(),
-            ),
-        ),
-        (
-            "annotate/Leaders",
-            launcher_only(
-                "leaders_extension",
-                ("MLEADERSTYLE", "Multileader Style", LEADER_LAUNCHER),
-            ),
-        ),
-        (
-            "annotate/Tables",
-            launcher_only(
-                "tables_extension",
-                ("TABLESTYLE", "Table Style", TABLE_LAUNCHER),
-            ),
-        ),
-        // Text Editor: oblique, tracking and width under Formatting; Combine
-        // Paragraphs and the Paragraph window under Paragraph; the spelling
-        // settings under Spell Check.
-        (
-            "text_editor/Formatting",
-            extras(
-                "Formatting",
-                "mted_format_extension",
-                Layout::TextEditorFormat,
-                None,
-                Vec::new(),
-            ),
-        ),
-        (
-            "text_editor/Paragraph",
-            extras(
-                "Paragraph",
-                "mted_paragraph_extension",
-                Layout::Grid,
-                Some(("_MTED PARAGRAPH", "Paragraph", MTED_PARAGRAPH_LAUNCHER)),
-                vec![tool(
-                    "_MTED COMBINE",
-                    "Combine Paragraphs",
-                    include_bytes!("../../../../../assets/icons/mt_align_justify.svg"),
-                )],
-            ),
-        ),
-        (
-            "text_editor/Spell Check",
-            launcher_only(
-                "mted_spell_extension",
-                (
-                    "_MTED SPELLSETTINGS",
-                    "Check Spelling Settings",
-                    MTED_SPELL_LAUNCHER,
-                ),
-            ),
-        ),
-    ]
-}
-
-fn dimension_tools() -> Vec<MoreTool> {
-    vec![
-        tool(
-            "TOLERANCE",
-            "Tolerance",
-            include_bytes!("../../../../../assets/icons/tolerance.svg"),
-        ),
-        tool(
-            "DIMEDIT;O",
-            "Oblique",
-            include_bytes!("../../../../../assets/icons/dim_edit.svg"),
-        ),
-        tool(
-            "DIMTEDIT_ANGLE",
-            "Text Angle",
-            include_bytes!("../../../../../assets/icons/dim_tedit.svg"),
-        ),
-        tool(
-            "DIMTEDIT_LEFT",
-            "Left Justify",
-            include_bytes!("../../../../../assets/icons/align_left.svg"),
-        ),
-        tool(
-            "DIMTEDIT_CENTER",
-            "Center Justify",
-            include_bytes!("../../../../../assets/icons/align_hcenter.svg"),
-        ),
-        tool(
-            "DIMTEDIT_RIGHT",
-            "Right Justify",
-            include_bytes!("../../../../../assets/icons/align_right.svg"),
-        ),
-        tool(
-            "DIMOVERRIDE",
-            "Override",
-            include_bytes!("../../../../../assets/icons/dim_style.svg"),
-        ),
-    ]
-}
-
-fn registry() -> &'static [(&'static str, PanelExtras)] {
-    static REGISTRY: OnceLock<Vec<(&'static str, PanelExtras)>> = OnceLock::new();
-    REGISTRY.get_or_init(|| {
-        build()
-            .into_iter()
-            .map(|(key, mut extras)| {
-                extras.key = key;
-                (key, extras)
-            })
-            .collect()
-    })
-}
-
-/// The extras of the panel `key`, if it has any.
-pub fn for_panel(key: &str) -> Option<&'static PanelExtras> {
-    registry()
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, extras)| extras)
-}
-
-/// Every panel's extras.
-pub fn all() -> impl Iterator<Item = &'static PanelExtras> {
-    registry().iter().map(|(_, extras)| extras)
-}
-
-/// Command, label and icon of every slide-out tool and its submenu options.
-pub fn tools() -> impl Iterator<Item = (&'static str, &'static str, &'static [u8])> {
-    all().flat_map(PanelExtras::tools).flat_map(|tool| {
-        let icon = match tool.tool.icon {
-            IconKind::Svg(icon) => Some(icon),
-            IconKind::Glyph(_) => None,
-        };
-        icon.into_iter().flat_map(move |icon| {
-            std::iter::once((tool.command(), tool.tool.label, icon)).chain(
-                tool.options
-                    .iter()
-                    .map(move |(cmd, label)| (*cmd, *label, icon)),
-            )
-        })
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_key_names_a_core_panel() {
-        let modules = crate::modules::registry::all_modules();
-        let keys: Vec<String> = modules
-            .iter()
-            .flat_map(|module| {
-                module
-                    .ribbon_groups()
-                    .iter()
-                    .map(|group| panel_key(module.id(), group.title))
-            })
-            .collect();
-        for (key, _) in registry() {
-            assert!(keys.iter().any(|k| k == key), "{key} is not a ribbon panel");
-        }
-    }
-
-    #[test]
-    fn every_entry_knows_its_key_and_title() {
-        let draw = for_panel("draw/Draw").unwrap();
-        assert_eq!(draw.key, "draw/Draw");
-        assert_eq!(draw.title(), "Draw");
-        assert_eq!(
-            for_panel("insert/Block Definition").unwrap().title(),
-            "Block Definition"
-        );
-    }
-
-    #[test]
-    fn home_block_has_a_slide_out_and_insert_block_does_not() {
-        assert!(for_panel("draw/Block").is_some());
-        assert!(for_panel("insert/Block").is_none());
-    }
-
-    #[test]
-    fn slide_out_ids_are_unique() {
-        let ids: Vec<_> = all().map(|e| e.id).collect();
-        for (i, id) in ids.iter().enumerate() {
-            assert!(!ids[..i].contains(id), "{id} is used twice");
-        }
-    }
-
-    #[test]
-    fn split_tools_follow_plain_tools() {
-        for extras in all() {
-            let tools: Vec<_> = extras.tools().collect();
-            let first_split = tools
-                .iter()
-                .position(|tool| !tool.options.is_empty())
-                .unwrap_or(tools.len());
-            assert!(tools[first_split..]
-                .iter()
-                .all(|tool| !tool.options.is_empty()));
-        }
-    }
-
-    /// `tools()` lists each split tool's submenu options too, with the
-    /// tool's icon, so command search and the QAT show them with it.
-    #[test]
-    fn tools_lists_submenu_options_with_the_icon_of_their_tool() {
-        let listed: Vec<_> = tools().collect();
-        let mut options = 0;
-        for tool in all().flat_map(PanelExtras::tools) {
-            let IconKind::Svg(icon) = tool.tool.icon else {
-                continue;
-            };
-            for (command, label) in tool.options {
-                options += 1;
-                assert!(
-                    listed.contains(&(*command, *label, icon)),
-                    "{command} is not listed with the icon of {}",
-                    tool.command()
-                );
-            }
-        }
-        assert!(options > 0, "no split tool has submenu options");
-    }
-}

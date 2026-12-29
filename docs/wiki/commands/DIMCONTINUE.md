@@ -1,7 +1,7 @@
 ---
 summary: Creates a chain of dimensions, each starting at the second extension line of the one before.
 related: DIMBASELINE, DIMLINEAR, DIMANGULAR, DIMORDINATE, DIMSPACE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

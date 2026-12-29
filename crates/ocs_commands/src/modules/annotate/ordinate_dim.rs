@@ -8,19 +8,9 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionPreview, InputKind,
     WorkingPlane,
 };
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::DocumentEdit;
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMORDINATE",
-        label: "Ordinate",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_ordinate.svg")),
-        event: ModuleEvent::Command("DIMORDINATE".to_string()),
-    }
-}
 
 enum Step {
     FeaturePoint,

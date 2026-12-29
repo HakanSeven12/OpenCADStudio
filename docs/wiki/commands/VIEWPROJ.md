@@ -1,7 +1,7 @@
 ---
 summary: Places projected views (orthographic or isometric) of an existing drawing view.
 related: VIEWBASE, VIEWSECTION, VIEWUPDATE
-ribbon: Model tab › Drawing Views panel
+ribbon: Layout tab › Drawing Views panel
 ---
 
 ## Usage

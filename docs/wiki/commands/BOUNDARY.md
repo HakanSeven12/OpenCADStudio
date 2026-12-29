@@ -1,7 +1,7 @@
 ---
 summary: Creates a closed polyline or a region from the area around a point you pick inside it.
 related: HATCH, REGION
-ribbon: Draw tab › Draw panel (expanded)
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

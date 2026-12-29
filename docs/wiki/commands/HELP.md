@@ -1,6 +1,7 @@
 ---
 summary: Opens the wiki help in your web browser, at the page of the running command or of the name you type.
 related: ABOUT
+ribbon: Manage tab › Application panel
 ---
 
 ## Usage

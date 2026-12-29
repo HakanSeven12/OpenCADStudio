@@ -1,7 +1,7 @@
 ---
 summary: Creates a parallel copy of a line, arc, circle, ellipse, polyline, spline, ray or construction line at a set distance or through a point.
 related: COPY, JOIN, FILLET
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

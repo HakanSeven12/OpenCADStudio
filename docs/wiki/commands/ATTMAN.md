@@ -1,7 +1,7 @@
 ---
 summary: Opens the Block Attribute Manager, where you edit, reorder, remove and synchronize the attribute definitions of a block.
 related: ATTDEF, ATTSYNC, ATTREDEF, ATTEDIT, BEDIT
-ribbon: Insert tab › Block Definition panel; Draw tab › Block panel (slide-out)
+ribbon: Insert tab › Block Definition panel; Home tab › Block panel (slide-out)
 ---
 
 ## Usage

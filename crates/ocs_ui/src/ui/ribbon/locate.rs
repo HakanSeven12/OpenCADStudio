@@ -94,17 +94,17 @@ fn item_face(item: &RibbonItem, want: &str) -> Option<(&'static str, IconKind)> 
             label,
             icon,
             items,
-            ..
+            default,
         }
         | RibbonItem::LargeDropdown {
             id,
             label,
             icon,
             items,
-            ..
+            default,
         } => {
             if id.eq_ignore_ascii_case(want) {
-                return Some((label, *icon));
+                return Some((dropdown_name(label, items, default), *icon));
             }
             dropdown_item_face(items, want)
         }
@@ -121,12 +121,57 @@ fn dropdown_item_face(
         .map(|(_, label, icon)| (*label, *icon))
 }
 
+/// The list `item` is, if it is one: its id, name and picture.
+pub(crate) fn list_face(item: &RibbonItem) -> Option<(&'static str, (&'static str, IconKind))> {
+    match item {
+        RibbonItem::Dropdown {
+            id,
+            icon,
+            items,
+            default,
+        } => Some((id, (dropdown_name("", items, default), *icon))),
+        RibbonItem::LabeledDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+        }
+        | RibbonItem::LargeDropdown {
+            id,
+            label,
+            icon,
+            items,
+            default,
+        } => Some((id, (dropdown_name(label, items, default), *icon))),
+        _ => None,
+    }
+}
+
+/// The name of a dropdown: its text, or its default item's when its face
+/// follows the choice and it has none.
+fn dropdown_name(
+    text: &'static str,
+    items: &[(&'static str, &'static str, IconKind)],
+    default: &str,
+) -> &'static str {
+    if !text.is_empty() && text != ocs_plugin_api::ribbon::FOLLOW_CHOSEN {
+        return text;
+    }
+    items
+        .iter()
+        .find(|(cmd, _, _)| *cmd == default)
+        .or(items.first())
+        .map_or("", |(_, label, _)| *label)
+}
+
 impl Ribbon {
     /// The label and icon of the ribbon button that runs the command line
     /// (or opens the dropdown) `want`, on any tab, shown or not: its own
     /// tools, dropdown items and slide-out tools.
     pub(super) fn ribbon_face(&self, want: &str) -> Option<(&'static str, IconKind)> {
-        let want = want.trim();
+        // The ribbon runs its macros without the cancels in front.
+        let want = crate::ui::cui::xml::plain_line(want);
         self.modules.iter().find_map(|module| {
             module.ribbon_groups().iter().find_map(|group| {
                 group
@@ -136,17 +181,29 @@ impl Ribbon {
                     .or_else(|| {
                         let key = extras::panel_key(module.id(), group.title);
                         extras::for_panel(&key)?.tools().find_map(|more| {
-                            if more.command().eq_ignore_ascii_case(want) {
-                                return Some((more.tool.label, more.tool.icon));
+                            if let Some(split) = &more.split {
+                                return item_face(split, want);
                             }
-                            more.options
-                                .iter()
-                                .find(|(cmd, _)| cmd.eq_ignore_ascii_case(want))
-                                .map(|(_, label)| (*label, more.tool.icon))
+                            more.command()
+                                .eq_ignore_ascii_case(want)
+                                .then_some((more.tool.label, more.tool.icon))
                         })
                     })
             })
         })
+    }
+
+    /// The items of every tab's panels, then the split buttons in the
+    /// slide-outs.
+    fn all_items(&self) -> impl Iterator<Item = &RibbonItem> {
+        let slide_outs = extras::all()
+            .flat_map(|panel| panel.tools())
+            .filter_map(|tool| tool.split.as_ref());
+        self.modules
+            .iter()
+            .flat_map(|module| module.ribbon_groups())
+            .flat_map(|group| &group.tools)
+            .chain(slide_outs)
     }
 
     /// The ribbon dropdown `id` (ignoring case), on any tab: its id, label,
@@ -162,43 +219,65 @@ impl Ribbon {
         &'static str,
     )> {
         let id = id.trim();
-        self.modules.iter().find_map(|module| {
-            module
-                .ribbon_groups()
-                .iter()
-                .flat_map(|group| &group.tools)
-                .find_map(|item| match item {
-                    RibbonItem::Dropdown {
-                        id: dd,
-                        items,
-                        default,
-                        ..
-                    } if dd.eq_ignore_ascii_case(id) => {
-                        let label = items
-                            .iter()
-                            .find(|(cmd, _, _)| cmd == default)
-                            .map_or(*dd, |(_, label, _)| *label);
-                        Some((*dd, label, items.as_slice(), *default))
-                    }
-                    RibbonItem::LabeledDropdown {
-                        id: dd,
-                        label,
-                        items,
-                        default,
-                        ..
-                    }
-                    | RibbonItem::LargeDropdown {
-                        id: dd,
-                        label,
-                        items,
-                        default,
-                        ..
-                    } if dd.eq_ignore_ascii_case(id) => {
-                        Some((*dd, *label, items.as_slice(), *default))
-                    }
-                    _ => None,
-                })
+        self.all_items().find_map(|item| match item {
+            RibbonItem::Dropdown {
+                id: dd,
+                items,
+                default,
+                ..
+            } if dd.eq_ignore_ascii_case(id) => {
+                let label = items
+                    .iter()
+                    .find(|(cmd, _, _)| cmd == default)
+                    .map_or(*dd, |(_, label, _)| *label);
+                Some((*dd, label, items.as_slice(), *default))
+            }
+            RibbonItem::LabeledDropdown {
+                id: dd,
+                label,
+                items,
+                default,
+                ..
+            }
+            | RibbonItem::LargeDropdown {
+                id: dd,
+                label,
+                items,
+                default,
+                ..
+            } if dd.eq_ignore_ascii_case(id) => {
+                let name = dropdown_name(label, items, default);
+                Some((*dd, name, items.as_slice(), *default))
+            }
+            _ => None,
         })
+    }
+
+    /// The item of the ribbon list `id` (ignoring case), on any tab.
+    pub(super) fn list_item(&self, id: &str) -> Option<&RibbonItem> {
+        let id = id.trim();
+        self.all_items()
+            .find(|item| list_face(item).is_some_and(|(own, _)| own.eq_ignore_ascii_case(id)))
+    }
+
+    /// Whether `line` is no command but a list of the ribbon.
+    pub fn is_list(&self, line: &str) -> bool {
+        self.ribbon_dropdown(line).is_some()
+    }
+
+    /// The command the face of the ribbon list `line` runs, for a place
+    /// that holds the list but shows it as a plain button. `None` for a
+    /// line that is a command itself, as `CIRCLE` is beside its list.
+    pub fn list_command(&self, line: &str) -> Option<&'static str> {
+        if crate::ui::runnable::is_command(line) {
+            return None;
+        }
+        let (_, _, items, default) = self.ribbon_dropdown(line)?;
+        if default.is_empty() {
+            items.first().map(|(command, _, _)| *command)
+        } else {
+            Some(default)
+        }
     }
 
     /// Every button of every tab, with the index of the tab it is on. The
@@ -297,100 +376,113 @@ mod tests {
         }
     }
 
-    /// Home: OFFSET (button id differs from its command), a CIRCLE dropdown,
-    /// LAYERS (a non-command event). View: ZOOM EXTENTS and a second OFFSET.
+    /// Two tabs of a plugin after the shipped ones, with commands the
+    /// shipped ribbon does not have. Home: TOFFSET (button id differs from
+    /// its command), a TCIRCLE dropdown, TLAYERS (a non-command event).
+    /// View: TZOOM EXTENTS and a second TOFFSET. Home is on show.
     fn ribbon() -> Ribbon {
-        let mut layers = tool("LAYERS", "");
+        let mut layers = tool("TLAYERS", "");
         layers.event = ModuleEvent::ToggleLayers;
         let home = TestTab {
-            id: "home",
+            id: "test_home",
             groups: vec![RibbonGroup {
                 title: "Modify",
                 tools: vec![
-                    RibbonItem::LargeTool(tool("OFFSET_TOOL", "OFFSET")),
+                    RibbonItem::LargeTool(tool("TOFFSET_TOOL", "TOFFSET")),
                     RibbonItem::Dropdown {
-                        id: "circle_dd",
+                        id: "tcircle_dd",
                         icon: IconKind::Glyph("o"),
                         items: vec![
-                            ("CIRCLE", "Center, Radius", IconKind::Glyph("o")),
-                            ("CIRCLE_2P", "2-Point", IconKind::Glyph("o")),
+                            ("TCIRCLE", "Center, Radius", IconKind::Glyph("o")),
+                            ("TCIRCLE_2P", "2-Point", IconKind::Glyph("o")),
                         ],
-                        default: "CIRCLE",
+                        default: "TCIRCLE",
                     },
                     RibbonItem::Tool(layers),
                 ],
             }],
         };
         let view = TestTab {
-            id: "view",
+            id: "test_view",
             groups: vec![RibbonGroup {
                 title: "Navigate",
                 tools: vec![
-                    RibbonItem::Tool(tool("ZOOM_EXTENTS", "ZOOM EXTENTS")),
-                    RibbonItem::Tool(tool("OFFSET_VIEW", "OFFSET")),
+                    RibbonItem::Tool(tool("TZOOM_EXTENTS", "TZOOM EXTENTS")),
+                    RibbonItem::Tool(tool("TOFFSET_VIEW", "TOFFSET")),
                 ],
             }],
         };
-        let mut ribbon = Ribbon::default();
-        ribbon.set_modules(vec![Box::new(home), Box::new(view)]);
+        let mut ribbon = Ribbon::with_modules(vec![Box::new(home), Box::new(view)]);
+        ribbon.select(tab(&ribbon, "test_home"));
         ribbon
+    }
+
+    /// The index of tab `id`.
+    fn tab(ribbon: &Ribbon, id: &str) -> usize {
+        ribbon
+            .modules
+            .iter()
+            .position(|module| module.id() == id)
+            .unwrap_or_else(|| panic!("{id} on the ribbon"))
     }
 
     #[test]
     fn a_command_lights_the_button_that_runs_it_not_one_named_like_it() {
         let mut r = ribbon();
-        r.show_command("OFFSET");
-        assert_eq!(r.active_tool.as_deref(), Some("OFFSET_TOOL"));
+        r.show_command("TOFFSET");
+        assert_eq!(r.active_tool.as_deref(), Some("TOFFSET_TOOL"));
         assert_eq!(r.tab_holding_active_tool(), None);
     }
 
     #[test]
     fn a_dropdown_item_is_keyed_on_its_command_so_the_dropdown_lights() {
         let mut r = ribbon();
-        r.show_command("circle_2p");
-        assert_eq!(r.active_tool.as_deref(), Some("CIRCLE_2P"));
+        r.show_command("tcircle_2p");
+        assert_eq!(r.active_tool.as_deref(), Some("TCIRCLE_2P"));
     }
 
     #[test]
     fn a_button_on_another_tab_lights_that_tab() {
         let mut r = ribbon();
-        r.show_command("ZOOM EXTENTS");
-        assert_eq!(r.active_tool.as_deref(), Some("ZOOM_EXTENTS"));
-        assert_eq!(r.tab_holding_active_tool(), Some(1));
-        r.select(1);
+        let view = tab(&r, "test_view");
+        r.show_command("TZOOM EXTENTS");
+        assert_eq!(r.active_tool.as_deref(), Some("TZOOM_EXTENTS"));
+        assert_eq!(r.tab_holding_active_tool(), Some(view));
+        r.select(view);
         assert_eq!(r.tab_holding_active_tool(), None);
     }
 
     #[test]
     fn a_command_on_two_tabs_prefers_the_tab_on_show_then_the_clicked_one() {
         let mut r = ribbon();
-        r.select(1);
-        r.show_command("OFFSET");
-        assert_eq!(r.active_tool.as_deref(), Some("OFFSET_VIEW"));
+        let (home, view) = (tab(&r, "test_home"), tab(&r, "test_view"));
+        r.select(view);
+        r.show_command("TOFFSET");
+        assert_eq!(r.active_tool.as_deref(), Some("TOFFSET_VIEW"));
         // A clicked button keeps its highlight when its command dispatches,
         // even though another button for the same command comes first.
-        r.select(0);
-        r.activate_tool("OFFSET_VIEW");
-        r.show_command("OFFSET");
-        assert_eq!(r.active_tool.as_deref(), Some("OFFSET_VIEW"));
+        r.select(home);
+        r.activate_tool("TOFFSET_VIEW");
+        r.show_command("TOFFSET");
+        assert_eq!(r.active_tool.as_deref(), Some("TOFFSET_VIEW"));
     }
 
     #[test]
     fn arguments_fall_back_to_the_bare_verb() {
         let mut r = ribbon();
-        r.show_command("OFFSET 5");
-        assert_eq!(r.active_tool.as_deref(), Some("OFFSET_TOOL"));
+        r.show_command("TOFFSET 5");
+        assert_eq!(r.active_tool.as_deref(), Some("TOFFSET_TOOL"));
     }
 
     #[test]
     fn a_command_without_a_button_clears_the_previous_highlight() {
         let mut r = ribbon();
-        r.show_command("OFFSET");
-        r.show_command("DIST");
+        r.show_command("TOFFSET");
+        r.show_command("TNOBUTTON");
         assert_eq!(r.active_tool, None);
         assert_eq!(r.tab_holding_active_tool(), None);
         // A non-command button has no command line to match.
-        r.show_command("LAYERS");
+        r.show_command("TLAYERS");
         assert_eq!(r.active_tool, None);
     }
 

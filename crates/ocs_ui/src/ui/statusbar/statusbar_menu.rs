@@ -31,6 +31,52 @@ pub fn customization_entries(
     fit(items, width, max_height, Entry::stay)
 }
 
+/// The Workspace Switching gear's menu: the workspaces, the current one
+/// marked; Save Current As…, Workspace Settings…, Customize…; and whether
+/// the bar shows the workspace's name.
+pub fn workspace_entries<'a>(
+    workspaces: &[crate::ui::cui::SwitchItem],
+    current: &str,
+    label_shown: bool,
+) -> Vec<Entry<'a>> {
+    use crate::ui::kit::menu::{entry, Item, Mark};
+    let mut out: Vec<Entry<'a>> = workspaces
+        .iter()
+        .map(|ws| {
+            if ws.is_separator() {
+                return Entry::stay(entry(Item::Separator));
+            }
+            let row = Item::new(
+                ws.title.clone(),
+                Message::MenuCommand(format!("WSCURRENT {}", ws.name)),
+            )
+            .mark(Mark::Radio(ws.name.eq_ignore_ascii_case(current)));
+            let row = if ws.description.is_empty() {
+                row
+            } else {
+                row.tip(ws.description.clone())
+            };
+            Entry::close(entry(row))
+        })
+        .collect();
+    out.push(Entry::stay(entry(Item::Separator)));
+    for (label, command) in crate::ui::ribbon::workspace_actions() {
+        out.push(Entry::close(entry(Item::new(
+            format!("{label}\u{2026}"),
+            Message::MenuCommand(command.to_string()),
+        ))));
+    }
+    out.push(Entry::stay(entry(Item::Separator)));
+    out.push(Entry::stay(entry(
+        Item::new(
+            crate::tr!("toolbar", "workspace-show-label"),
+            Message::StatusBar(StatusBarMsg::ToggleWorkspaceLabel),
+        )
+        .mark(Mark::Check(label_shown)),
+    )));
+    out
+}
+
 /// `items` as menu rows `width` wide, each made an entry by `entry`; past
 /// `max_height` they scroll inside one entry with a scrollbar, which keeps
 /// the menu open (a press on the scrollbar must not close it).

@@ -1325,6 +1325,7 @@ impl OpenCADStudio {
                 | "cad_extract_block_instances"
                 | "keytips"
                 | "plugins"
+                | "cui"
                 | "plugin_panels"
                 | "plugin_ops"
                 | "plugin_commands"

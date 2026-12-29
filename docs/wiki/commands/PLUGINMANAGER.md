@@ -2,6 +2,7 @@
 summary: Opens the Plugin Manager, where you install, enable, disable, update and remove plugins.
 related: PLUGINS, OPTIONS
 web: Not available in the web app; it shows a notice with a link to download the desktop app.
+ribbon: Manage tab › Applications panel
 ---
 
 ## Usage

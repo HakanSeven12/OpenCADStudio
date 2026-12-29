@@ -1,22 +1,9 @@
-//! KEYNOTE: the ribbon button of the Keynotes palette, and the step that
-//! asks where a legend goes. The host does the rest
+//! KEYNOTE: the step that asks where a legend goes. The host does the rest
 //! (`app::commands::keynotes`).
 
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/keynote.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "KEYNOTE",
-        label: "Keynotes",
-        icon: ICON,
-        event: ModuleEvent::Command("KEYNOTE".to_string()),
-    }
-}
 
 /// Asks for the upper left corner of a legend.
 pub struct KeynoteLegendCommand;

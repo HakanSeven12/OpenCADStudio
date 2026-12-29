@@ -216,11 +216,15 @@ impl OpenCADStudio {
         }
         // Named, so a pallet window's drag can find where the workspace is
         // in the main window (`workspace_origin`).
-        container(capture)
-            .id(iced::widget::Id::new(super::DOCK_WORKSPACE_ID))
-            .width(Fill)
-            .height(Fill)
-            .into()
+        // Reported too, so a pallet snaps to floating toolbars.
+        crate::ui::wrap_bar::PosReport::new(
+            super::DOCK_WORKSPACE_ID,
+            container(capture)
+                .id(iced::widget::Id::new(super::DOCK_WORKSPACE_ID))
+                .width(Fill)
+                .height(Fill),
+        )
+        .into()
     }
 
     /// The point cloud pallets that cannot open on `tab`, with the reason
@@ -1003,6 +1007,7 @@ impl OpenCADStudio {
                 // Double-click docks it against the edge its title bar faces.
                 double_click: Message::Dock(DockMsg::DockTo(f.id, side)),
             },
+            true,
         );
         let content: Element<'_, Message> = if hidden {
             bar
@@ -1052,7 +1057,18 @@ impl OpenCADStudio {
             Message::Dock(DockMsg::Hover(f.id)),
             Message::Dock(DockMsg::HoverExit),
         );
-        place_at(panel, x, y)
+        // Reported, so floating toolbars snap to it.
+        let panel = crate::ui::wrap_bar::PosReport::owned(crate::ui::dock::float_bounds_id(f.id), panel);
+        place_at(panel.into(), x, y)
+    }
+
+    /// The frame floating panel `f` draws in, in workspace pixels.
+    pub(super) fn dock_float_bounds(&self, f: crate::ui::dock::FloatPanel) -> iced::Rectangle {
+        let frame = self.dock_float_frame(f);
+        iced::Rectangle::new(
+            iced::Point::new(frame.x, frame.y),
+            iced::Size::new(frame.width(f), f.h),
+        )
     }
 
     /// Where floating panel `f` draws.
@@ -1134,6 +1150,12 @@ impl OpenCADStudio {
         ))
     }
 
+    /// Whether pallet window `window` has the focus.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn pallet_window_active(&self, window: iced::window::Id) -> bool {
+        self.windows.focused_window == Some(window)
+    }
+
     /// The title bar of pallet `panel`'s window of its own `window`: the bar
     /// a floating pallet has, on the left. A press drags the window (back
     /// into the main window to dock or float there), a double-click floats
@@ -1156,6 +1178,7 @@ impl OpenCADStudio {
                 menu: Message::Dock(DockMsg::WindowMenu(Some(window))),
                 double_click: Message::Dock(DockMsg::WindowBarDoubleClick(window)),
             },
+            self.pallet_window_active(window),
         );
         container(bar)
             .id(iced::widget::Id::new(super::PALLET_WINDOW_BAR_ID))
@@ -1225,9 +1248,7 @@ impl OpenCADStudio {
                 .width(Length::Fixed(w + strip))
                 .height(Fill)
                 .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(
-                        crate::ui::style::chrome::lit(theme).scale_alpha(0.35),
-                    )),
+                    background: Some(Background::Color(crate::ui::dock::drop_tint(theme))),
                     ..Default::default()
                 });
             container(band)
@@ -1509,6 +1530,7 @@ fn floating_title_bar(
     on_left: bool,
     hovered: bool,
     actions: BarActions,
+    active: bool,
 ) -> Element<'static, Message> {
     use crate::ui::dock::DockMsg;
     use crate::ui::style::{chrome, kit_metrics as km};
@@ -1556,10 +1578,11 @@ fn floating_title_bar(
         .align_x(iced::Center)
         .width(Length::Fixed(km::FLOAT_BAR_W))
         .height(Fill);
-    // In the ribbon's title-strip colour, with a 1 px dark line against
-    // the panel.
-    let bar = container(bar).style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(chrome::title_bar(theme))),
+    // In the ribbon's title-strip colour (the main title bar's darker grey
+    // while its window is not active), with a 1 px dark line against the
+    // panel.
+    let bar = container(bar).style(move |theme: &Theme| container::Style {
+        background: Some(Background::Color(crate::ui::kit::form::chrome_band(theme, active))),
         ..Default::default()
     });
     let line = container(Space::new().width(km::line()).height(Fill)).style(|theme: &Theme| {

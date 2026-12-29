@@ -1,19 +1,7 @@
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdOption, CmdResult, EntityPickOptions, PickInjection};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use document::Handle;
 use glam::DVec3;
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "LAYOFF",
-        label: "Layer Off",
-        icon: IconKind::Svg(include_bytes!(
-            "../../../../../../assets/icons/layers/layoff.svg"
-        )),
-        event: ModuleEvent::Command("LAYOFF".to_string()),
-    }
-}
 
 /// LAYOFF's one-at-a-time mode. Each pick is a document edit and the
 /// command remains active until Enter or Escape.

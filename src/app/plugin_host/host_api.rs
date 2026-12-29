@@ -551,11 +551,13 @@ impl HostApi for HostSession<'_> {
         if let Some(ref c) = cmd_opt {
             let cu = c.to_uppercase();
             if !self.app.command_line.dynamic_commands.contains(&cu) {
+                crate::ui::runnable::register(&cu);
                 self.app.command_line.dynamic_commands.push(cu);
             }
         }
         let id_u = id.to_uppercase();
         if !self.app.command_line.dynamic_commands.contains(&id_u) {
+            crate::ui::runnable::register(&id_u);
             self.app.command_line.dynamic_commands.push(id_u);
         }
 
@@ -569,6 +571,7 @@ impl HostApi for HostSession<'_> {
             line.registered_commands.push(name.clone());
         }
         if !line.dynamic_commands.contains(&name) {
+            crate::ui::runnable::register(&name);
             line.dynamic_commands.push(name);
         }
     }
@@ -578,6 +581,7 @@ impl HostApi for HostSession<'_> {
         let line = &mut self.app.command_line;
         line.registered_commands.retain(|cmd| *cmd != name);
         line.dynamic_commands.retain(|cmd| *cmd != name);
+        crate::ui::runnable::unregister(&name);
     }
 
     fn update_panel(

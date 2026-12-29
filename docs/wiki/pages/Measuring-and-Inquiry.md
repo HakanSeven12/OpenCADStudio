@@ -4,7 +4,7 @@ Measuring tools report on the drawing without adding anything to it. Results app
 
 ## Measure
 
-The **Measure** list on the Draw tab has the four everyday measurements; `MEASUREGEOM` (`MEA`) offers them all, plus Quick.
+The **Measure** list on the Home tab has the four everyday measurements; `MEASUREGEOM` (`MEA`) offers them all, plus Quick.
 
 | | Tool | Command | Measures |
 |---|---|---|---|

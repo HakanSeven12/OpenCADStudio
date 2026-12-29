@@ -1,6 +1,7 @@
 ---
 summary: Adds leader lines to, or removes leader lines from, an existing multileader.
 related: MLEADER, AIMLEADEREDITADD, AIMLEADEREDITREMOVE, MLEADERALIGN
+ribbon: Annotate tab › Leaders panel (slide-out)
 ---
 
 ## Usage

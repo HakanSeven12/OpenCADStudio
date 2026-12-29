@@ -16,22 +16,12 @@ use ocs_geom::geom2d::{self, Curve as KernelCurve};
 
 use crate::command::{CadCommand, CmdResult, DynField, EntityTransform, WorkingPlane};
 use crate::modules::draw::defaults;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
 const TAU: f64 = std::f64::consts::TAU;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "ROTATE",
-        label: "Rotate",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/rotate.svg")),
-        event: ModuleEvent::Command("ROTATE".to_string()),
-    }
-}
 
 // ── Command implementation ─────────────────────────────────────────────────
 

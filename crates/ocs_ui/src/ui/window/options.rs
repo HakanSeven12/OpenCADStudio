@@ -5,7 +5,7 @@ pub mod spacemouse;
 use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
 use crate::ui::message::Message;
 use crate::ui::prefs::UiThemeConfig;
-use crate::ui::prefs::{CursorType, QAT_LAYER_WIDTH_MAX, QAT_LAYER_WIDTH_MIN};
+use crate::ui::prefs::CursorType;
 use crate::ui::prefs::RightClickMode;
 use crate::ui::style::panel_look as pl;
 use crate::ui::style::settings::{
@@ -105,8 +105,6 @@ pub struct AppPrefs {
     pub savetime_min: i32,
     /// ISAVEBAK: keep a `.bak` when overwriting.
     pub backup_on_save: bool,
-    /// The width of the Quick Access Toolbar's layer list.
-    pub qat_layer_width: u16,
     /// Offer to download missing `.shx` fonts when a drawing opens.
     pub check_missing_fonts: bool,
     pub check_updates_at_startup: bool,
@@ -1108,7 +1106,7 @@ pub fn view_window<'a>(
             .restores(OptionsSection::Lineweight),
             Section::new(
                 crate::t!("Window Elements"),
-                vec![
+                [
                     Setting::new(
                         crate::t!("Show the menu bar (MENUBAR)"),
                         switch(prefs.show_menu_bar).on_toggle(|v0| Message::Options(OptionsMsg::MenuBarChanged(v0))),
@@ -1140,18 +1138,6 @@ pub fn view_window<'a>(
                         .width(CONTROL_WIDTH),
                     ),
                     Setting::new(
-                        crate::tr!("interface-settings", "qat-layer-width"),
-                        slider_value(
-                            slider(
-                                QAT_LAYER_WIDTH_MIN..=QAT_LAYER_WIDTH_MAX,
-                                prefs.qat_layer_width.clamp(QAT_LAYER_WIDTH_MIN, QAT_LAYER_WIDTH_MAX),
-                                |v0| Message::Options(OptionsMsg::QatLayerWidthChanged(v0)),
-                            ).style(crate::ui::style::panel_look::slider_style)
-                            .step(10u16),
-                            format!("{} px", prefs.qat_layer_width),
-                        ),
-                    ),
-                    Setting::new(
                         crate::tr!("interface-settings", "show-status-bar"),
                         switch(prefs.show_status_bar)
                             .on_toggle(|v0| Message::Options(OptionsMsg::StatusBarChanged(v0))),
@@ -1171,7 +1157,9 @@ pub fn view_window<'a>(
                         switch(prefs.animated_tips)
                             .on_toggle(|v0| Message::Ribbon(RibbonMsg::AnimatedTipsChanged(v0))),
                     ),
-                ],
+                ]
+                .into_iter()
+                .collect(),
             )
             .restores(OptionsSection::WindowElements),
             Section::new(
@@ -2863,8 +2851,6 @@ pub enum OptionsMsg {
     GraphicsLegacyGlToggled(bool),
     /// Set CURSORSIZE from the Display-page slider.
     CursorSizeChanged(i32),
-    /// The width of the layer list in the Quick Access Toolbar.
-    QatLayerWidthChanged(u16),
     /// Set PICKBOX from the Selection-page slider.
     PickBoxChanged(i32),
     /// Set APERTURE (object-snap capture radius) from the Selection-page slider.

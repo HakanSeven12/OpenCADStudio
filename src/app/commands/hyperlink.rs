@@ -583,7 +583,7 @@ mod paste_as_hyperlink_tests {
 
     #[test]
     fn paste_as_hyperlink_is_a_registered_command() {
-        assert!(crate::ui::menu_bar::implemented("PASTEASHYPERLINK"));
+        assert!(crate::ui::runnable::runs("PASTEASHYPERLINK"));
     }
 
     #[test]

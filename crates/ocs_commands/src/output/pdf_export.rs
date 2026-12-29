@@ -3260,6 +3260,9 @@ fn emit_wire_fills(
         if wire.fill_tris.is_empty() {
             continue;
         }
+        // A face of a shaded view has the tones of its light. A plot style is for the
+        // colours the objects are drawn in.
+        let plot_style = plot_style.filter(|_| !wire.fill_is_3d);
         let styled_pattern = plot_style.and_then(|table| {
             (wire.aci > 0 || table.is_stb)
                 .then(|| table.aci_entries.get(wire.aci as usize))
@@ -3348,7 +3351,7 @@ fn emit_wire_fills(
                     screening = table.resolve_style_screening(wire.aci);
                 }
             }
-            if !color_overridden {
+            if !color_overridden && !wire.fill_is_3d {
                 [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
@@ -6032,6 +6035,22 @@ mod tests {
             !styled.contains("1.0 0.0 0.0 rg") && !styled.contains("1.0 0.0 0.0 RG"),
             "STB Normal (black) must recolor the wire"
         );
+    }
+
+    /// A face of a shaded view keeps the tones of its light. A black and white plot style
+    /// made one black shape of a solid.
+    #[test]
+    fn a_plot_style_leaves_the_faces_of_a_shaded_view_alone() {
+        let mut black = PlotStyleTable::identity("black.ctb");
+        black.aci_entries[5].color = Some([0; 3]);
+        for of_a_view in [true, false] {
+            let mut face = WireModel::solid("1".into(), Vec::new(), [0.25, 0.5, 0.75, 1.0], false);
+            face.fill_tris = vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]];
+            (face.aci, face.fill_is_3d) = (5, of_a_view);
+            let page = test_page(vec![PlotWire { wire: face, draw_depth: 0.0 }]);
+            let drawn = pdf_stream_text(&render_pdf_bytes(&[page], Some(&black)).unwrap());
+            assert_eq!(drawn.contains("0.25 0.5 0.75 rg"), of_a_view, "{drawn}");
+        }
     }
 
     #[test]

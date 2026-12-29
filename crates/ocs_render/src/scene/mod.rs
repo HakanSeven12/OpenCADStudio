@@ -9148,8 +9148,14 @@ impl Scene {
                     let above = [0.0, 0.0, 1.0];
                     let sight = plot_hiding::Sight::along(above);
                     let mut hiding = self.hiding_in(sight, &meshes, &wires, Some(mode));
-                    let edges =
-                        self.mesh_wires_behind(&meshes, above, None, Some(mode), hiding.as_ref());
+                    let edges = self.mesh_wires_behind(
+                        &meshes,
+                        &mut wires,
+                        sight,
+                        None,
+                        Some(mode),
+                        hiding.as_ref(),
+                    );
                     project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
                     if let Some(hiding) = &mut hiding {
                         hiding.pattern_scale = self.model_pattern_scale();
@@ -9199,16 +9205,13 @@ impl Scene {
     }
 
     /// Where each wire lies in the order of a plot. The edges of a solid or
-    /// mesh take the place of their object, as in the 2-D wireframe; with its
-    /// faces filled the object keeps to the order its faces were sorted in.
+    /// mesh take the place of their object, as in the 2-D wireframe. The faces
+    /// a shaded view fills lie under all the rest, in the order they come in:
+    /// what is behind them is out of the plot already. Not so behind a 3D face
+    /// that is seen through, which has the place of its object.
     pub fn plot_wire_depths(&self, wires: &[WireModel]) -> Vec<f32> {
         let depths = self.draw_depth_map();
         let solids = self.solid_draw_order();
-        let filled: HashSet<&str> = wires
-            .iter()
-            .filter(|wire| !wire.fill_tris.is_empty())
-            .map(|wire| &*wire.name)
-            .collect();
         let in_order = |wire: &WireModel| {
             Self::handle_from_wire_name(&wire.name)
                 .is_some_and(|handle| depths.contains_key(&handle.value()))
@@ -9216,7 +9219,11 @@ impl Scene {
         wires
             .iter()
             .map(|wire| {
-                let by = if in_order(wire) || filled.contains(&*wire.name) { &depths } else { &solids };
+                let face = wire.fill_is_3d && !wire.fill_tris.is_empty();
+                if face && wire.color[3] >= plot_hiding::OPAQUE {
+                    return 0.0;
+                }
+                let by = if face || in_order(wire) { &depths } else { &solids };
                 pipeline::wire_gpu::wire_draw_depth(wire, by.as_ref())
             })
             .collect()

@@ -256,7 +256,6 @@ impl Scene {
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {
                 let meshes = self.meshes_in_view(vp, &cam_frame, viewport);
-                let view = (cam_frame.rotation * glam::Vec3::Z).as_dvec3().to_array();
                 let sight = sight_of(vp, &cam_frame, f64::from(scale), tab.is_some());
                 let hiding = self.hiding_in(sight, &meshes, &model_wires, shade).map(|mut hiding| {
                     hiding.window = page_outline(plot_clip.as_ref().unwrap_or(&border), tab.is_some());
@@ -266,7 +265,9 @@ impl Scene {
                     };
                     hiding
                 });
-                let mesh_wires = self.mesh_wires_behind(&meshes, view, viewport, shade, hiding.as_ref());
+                let faces = model_wires.to_mut();
+                let mesh_wires =
+                    self.mesh_wires_behind(&meshes, faces, sight, viewport, shade, hiding.as_ref());
                 // Curves are resampled for what this viewport can show: a
                 // sagitta of PLOT_SAGITTA_OF_VIEWPORT of its paper size, in
                 // model units. Independent of the paper unit (mm or inch).
@@ -848,8 +849,8 @@ impl Scene {
 
     /// The faces that hide what lies behind them in a view that plots in `shade`:
     /// those of `meshes` and the 3D faces among `wires`, but for the objects that do
-    /// not plot. As on the screen, a 3D face one sees through hides nothing, and a
-    /// solid one sees through only in Hidden. `None` in the wireframes, and without a
+    /// not plot. As on the screen, a 3D face one sees through hides nothing, and that of
+    /// a solid only in Hidden. `None` in the wireframes, and without a
     /// face. The copies that stand for the same block (`stubbable`) have none.
     pub(super) fn hiding_in(
         &self,
@@ -862,11 +863,8 @@ impl Scene {
         if !flags.mesh_fill {
             return None;
         }
-        let opaque = |alpha: f32| alpha >= 0.999;
-        let solid = |set: &&Arc<MeshLodSet>| {
-            let seen_through = set.display_color().is_some_and(|color| !opaque(color[3]));
-            self.mesh_set_plots(set) && (flags.hidden_line || !seen_through)
-        };
+        let opaque = |alpha: f32| alpha >= super::plot_hiding::OPAQUE;
+        let solid = |set: &&Arc<MeshLodSet>| self.mesh_set_plots(set);
         let revealed = !self.session.visibility.revealed.is_empty();
         let face = |wire: &&WireModel| {
             let handle = || Self::handle_from_wire_name(&wire.name);
@@ -875,7 +873,8 @@ impl Scene {
                 && opaque(wire.color[3])
                 && !(revealed && handle().is_some_and(|handle| self.reveal_only(handle)))
         };
-        Hiding::new(sight, meshes.iter().filter(solid), wires.iter().filter(face))
+        let (meshes, wires) = (meshes.iter().filter(solid), wires.iter().filter(face));
+        Hiding::new(sight, meshes, flags.hidden_line, wires)
     }
 
     /// What the Model tab makes of a unit of a linetype pattern in a plot.
@@ -1372,16 +1371,19 @@ impl Scene {
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
     ) -> Vec<WireModel> {
-        let hiding = self.hiding_in(Sight::along(view), meshes, &[], shade);
-        self.mesh_wires_behind(meshes, view, viewport, shade, hiding.as_ref())
+        let sight = Sight::along(view);
+        let hiding = self.hiding_in(sight, meshes, &[], shade);
+        self.mesh_wires_behind(meshes, &mut [], sight, viewport, shade, hiding.as_ref())
     }
 
     /// [`Self::mesh_plot_wires`] without what `hiding` hides of them, which are the
-    /// faces of the view they are part of in the modes that fill faces.
+    /// faces of the view they are part of in the modes that fill faces. A shaded one
+    /// fills them, and the 3D faces of `wires` among them.
     pub(super) fn mesh_wires_behind(
         &self,
         meshes: &[Arc<MeshLodSet>],
-        view: [f64; 3],
+        wires: &mut [WireModel],
+        sight: Sight,
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
         hiding: Option<&Hiding>,
@@ -1391,14 +1393,14 @@ impl Scene {
         // shows them.
         let shaded = flags.is_some_and(|f| f.mesh_fill && !f.hidden_line);
         let edges = !shaded || flags.is_some_and(|f| f.show_3d_edges);
-        let mut wires = if shaded {
-            self.mesh_plot_faces(meshes, view)
-        } else {
-            Vec::new()
+        let mut drawn = match shaded {
+            true => self.shaded_faces(sight, meshes, wires),
+            false => Vec::new(),
         };
         if !edges {
-            return wires;
+            return drawn;
         }
+        let view = sight.axes[2].to_array();
         for set in meshes {
             let Some(handle) = set.entity_handle() else {
                 continue;
@@ -1431,107 +1433,9 @@ impl Scene {
                 });
             }
             wire.plot_visible = self.mesh_set_plots(set);
-            wires.push(wire);
+            drawn.push(wire);
         }
-        wires
-    }
-
-    /// The faces of every plotted mesh as filled triangles, in the light the
-    /// screen shows them in and ordered far to near, so nearer faces paint
-    /// over farther ones. Each triangle is its own wire (one
-    /// colour per wire); all carry the depth of the lowest mesh in draw
-    /// order, so they sort together under the edges.
-    fn mesh_plot_faces(&self, meshes: &[Arc<MeshLodSet>], view: [f64; 3]) -> Vec<WireModel> {
-        use document::types::Vector3;
-        let w = glam::DVec3::from(view).normalize_or(glam::DVec3::Z);
-        let depths = self.draw_depth_map();
-        let mut owner: Option<(f32, Handle)> = None;
-        let mut faces: Vec<(f64, [glam::DVec3; 3], usize)> = Vec::new();
-        let mut styles: Vec<([f32; 4], Option<std::sync::Arc<str>>)> = Vec::new();
-        for set in meshes {
-            let Some(handle) = set.entity_handle() else {
-                continue;
-            };
-            let Some(mesh) = set.geometry_lods().first() else {
-                continue;
-            };
-            if !self.mesh_set_plots(set) {
-                continue;
-            }
-            let depth = depths.get(&handle.value()).map_or(0.0, |d| d[0]);
-            if owner.is_none_or(|(d, _)| depth < d) {
-                owner = Some((depth, handle));
-            }
-            let style = styles.len();
-            styles.push((
-                set.display_color().unwrap_or([0.7, 0.7, 0.7, 1.0]),
-                set.effective_layer.clone(),
-            ));
-            let vertex = |i: u32| {
-                let i = i as usize;
-                let low = mesh.verts_low.get(i).copied().unwrap_or([0.0; 3]);
-                let p: [f64; 3] = std::array::from_fn(|k| mesh.verts[i][k] as f64 + low[k] as f64);
-                let p = set.instance_transform.map_or(p, |xform| {
-                    let q = xform.apply(Vector3::new(p[0], p[1], p[2]));
-                    [q.x, q.y, q.z]
-                });
-                glam::DVec3::from(p)
-            };
-            for tri in mesh.indices.chunks_exact(3) {
-                let corners = [vertex(tri[0]), vertex(tri[1]), vertex(tri[2])];
-                if !corners.iter().all(|c| c.is_finite()) {
-                    continue;
-                }
-                let center = (corners[0] + corners[1] + corners[2]) / 3.0;
-                faces.push((center.dot(w), corners, style));
-            }
-        }
-        let Some((_, owner)) = owner else {
-            return Vec::new();
-        };
-        faces.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let name = owner.value().to_string();
-        let head = Self::view_rotation64(Vector3::new(w.x, w.y, w.z), 0.0);
-        let lights = view::render::DEFAULT_LIGHTS
-            .map(|(from, strength)| (head * from.as_dvec3().normalize(), f64::from(strength)));
-        faces
-            .into_iter()
-            .filter_map(|(_, corners, style)| {
-                let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
-                let normal = normal.try_normalize()?;
-                let toward_eye = if normal.dot(w) < 0.0 { -normal } else { normal };
-                let direct = |(from, strength): &(glam::DVec3, f64)| {
-                    toward_eye.dot(*from).max(0.0) * strength
-                };
-                let direct = lights.iter().map(direct).sum::<f64>() as f32;
-                let (color, layer) = &styles[style];
-                // Colour 7 is white in the light and black out of it. No tone may
-                // end as either, which a sheet swaps for the other.
-                let neutral = color[..3] == [1.0; 3] || color[..3] == [0.0; 3];
-                let tone = |c: f32| match neutral {
-                    true => direct,
-                    false => c * (view::render::DEFAULT_AMBIENT + direct),
-                };
-                let [r, g, b, alpha] = *color;
-                let [r, g, b] = [r, g, b].map(|c| tone(c).clamp(0.001, 0.999));
-                let shaded = [r, g, b, alpha];
-                let mut wire = WireModel::solid(name.clone(), Vec::new(), shaded, false);
-                let mut high = Vec::with_capacity(3);
-                let mut low = Vec::with_capacity(3);
-                for c in corners {
-                    let split = c.to_array().map(WireModel::split_ds);
-                    high.push(split.map(|(h, _)| h));
-                    low.push(split.map(|(_, l)| l));
-                }
-                if !high.is_empty() {
-                    wire.fill_tris = high;
-                    wire.fill_tris_low = low;
-                }
-                wire.fill_is_3d = true;
-                wire.set_effective_layer(layer.clone());
-                Some(wire)
-            })
-            .collect()
+        drawn
     }
 }
 

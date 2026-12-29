@@ -11,6 +11,8 @@ ribbon: Home tab › Clipboard panel
 
 The objects are placed relative to their base point: the lower-left corner of the copied objects, or the base point you picked with `COPYBASE` or `CUTBASE`.
 
+They follow the UCS: what lay along the X axis of the UCS it was copied in lies along the X axis of the current UCS. To keep the world coordinates, use [`PASTEORIG`](PASTEORIG-Command).
+
 ## Notes
 - Press Enter or Esc at the prompt to cancel without pasting.
 - When nothing was copied inside the program, the command reads the system clipboard instead:

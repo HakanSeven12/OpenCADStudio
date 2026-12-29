@@ -1735,7 +1735,7 @@ impl Scene {
         name: &str,
         base: glam::DVec3,
     ) -> Result<Vec<Handle>, String> {
-        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, base, true, false)?;
+        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, &EntityTransform::Translate(-base), true, false)?;
         Ok(handles)
     }
 
@@ -1748,7 +1748,7 @@ impl Scene {
         name: &str,
         base: glam::DVec3,
     ) -> Result<Vec<Handle>, String> {
-        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, base, true, true)?;
+        let (_, handles) = self.define_block_from_owned_entities_with_bump(entities, name, &EntityTransform::Translate(-base), true, true)?;
         Ok(handles)
     }
 
@@ -1756,16 +1756,16 @@ impl Scene {
         &mut self,
         entities: Vec<EntityType>,
         name: &str,
-        base: glam::DVec3,
+        local: &EntityTransform,
     ) -> Result<(Handle, Vec<Handle>), String> {
-        self.define_block_from_owned_entities_with_bump(entities, name, base, false, false)
+        self.define_block_from_owned_entities_with_bump(entities, name, local, false, false)
     }
 
     fn define_block_from_owned_entities_with_bump(
         &mut self,
         entities: Vec<EntityType>,
         name: &str,
-        base: glam::DVec3,
+        local: &EntityTransform,
         bump: bool,
         defer_solids: bool,
     ) -> Result<(Handle, Vec<Handle>), String> {
@@ -1784,10 +1784,9 @@ impl Scene {
         }
 
         let br_handle = self.session.add_block_record(name, document::types::Vector3::ZERO)?;
-        let local = EntityTransform::Translate(-base);
         let mut entity_handles = Vec::with_capacity(entities.len());
         for mut entity in entities {
-            crate::entities::dispatch::apply_transform(&mut entity, &local);
+            crate::entities::dispatch::apply_transform(&mut entity, local);
             let mut entity = crate::scene::explode::normalize_entity_for_block(entity);
             // An OLE frame's picture is sized by whether its owner is in view.
             entity.common_mut().owner_handle = br_handle;

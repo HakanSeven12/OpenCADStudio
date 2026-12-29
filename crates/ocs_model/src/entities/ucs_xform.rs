@@ -83,6 +83,21 @@ impl UcsXform {
         glam::DVec3::new(v.dot(self.x), v.dot(self.y), v.dot(self.z))
     }
 
+    /// The turn that brings this UCS's axes onto those of `other`: its axis
+    /// and angle in WCS, `None` when they point the same way. The origins do
+    /// not matter.
+    pub fn turn_to(&self, other: &Self) -> Option<(glam::DVec3, f64)> {
+        const LEAST: f64 = 1e-10;
+        if self.z.distance(other.z) < LEAST {
+            let angle = self.x.cross(other.x).dot(self.z).atan2(self.x.dot(other.x));
+            return (angle.abs() > LEAST).then_some((self.z, angle));
+        }
+        let from = glam::DMat3::from_cols(self.x, self.y, self.z);
+        let to = glam::DMat3::from_cols(other.x, other.y, other.z);
+        let (axis, angle) = glam::DQuat::from_mat3(&(to * from.transpose())).to_axis_angle();
+        (angle.abs() > LEAST).then_some((axis, angle))
+    }
+
     /// `(origin, x, y, z)` axes in WCS — for drawing the UCS icon.
     pub fn axes(&self) -> (glam::DVec3, glam::DVec3, glam::DVec3, glam::DVec3) {
         (self.origin, self.x, self.y, self.z)

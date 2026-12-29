@@ -197,6 +197,8 @@ impl OpenCADStudio {
                 glam::DVec3::new(bounds.min.x, bounds.min.y, bounds.min.z)
             });
         self.copied.clipboard_base = base;
+        // Such a drawing is written in the axes of the UCS it was copied in.
+        self.copied.clipboard_ucs = crate::app::helpers::UcsXform::identity();
         self.copied.clipboard = entities;
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = None;
@@ -204,6 +206,19 @@ impl OpenCADStudio {
         self.copied.own_copy = crate::app::system_clipboard::OwnCopy::now();
         self.copied.table_cells = None;
         true
+    }
+
+    /// The copied objects as the wires a paste shows at the cursor, turned
+    /// about their base point.
+    fn clipboard_wires(
+        &self,
+        i: usize,
+        turn: Option<(glam::DVec3, f64)>,
+    ) -> Vec<crate::scene::model::wire_model::WireModel> {
+        let wires = self.tabs[i].scene.wires_for_entities(&self.copied.clipboard);
+        let Some((axis, angle)) = turn else { return wires };
+        let base = self.copied.clipboard_base;
+        wires.iter().map(|wire| wire.rotated_about_axis(base, axis, angle)).collect()
     }
 
     pub(in crate::app) fn copy_entities_to_clipboard(
@@ -222,6 +237,7 @@ impl OpenCADStudio {
         );
         let count = entities.len();
         self.copied.clipboard_base = base;
+        self.copied.clipboard_ucs = self.tabs[i].ucs_xform();
         self.copied.clipboard = entities;
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
@@ -1194,9 +1210,10 @@ fn start_copyclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         app.command_line.push_info(&cmd.prompt());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
     } else {
-        let base = super::super::helpers::entities_lower_left_by_bbox(
+        let base = super::super::helpers::entities_lower_left_in_ucs(
             &app.tabs[i].scene.session.document,
             &handles,
+            &app.tabs[i].ucs_xform(),
         );
         let count = app.copy_entities_to_clipboard(i, &handles, base);
         app.command_line
@@ -1250,9 +1267,10 @@ fn start_cutclip(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         app.command_line.push_info(&cmd.prompt());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
     } else {
-        let base = super::super::helpers::entities_lower_left_by_bbox(
+        let base = super::super::helpers::entities_lower_left_in_ucs(
             &app.tabs[i].scene.session.document,
             &handles,
+            &app.tabs[i].ucs_xform(),
         );
         let (count, svg) = app.cut_entities_to_clipboard(i, &handles, base, "CUTCLIP");
         app.command_line
@@ -1377,9 +1395,16 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 e.common_mut().xdictionary_handle = Some(root);
             }
         }
+        // The block has the axes of the UCS the objects were copied in, as
+        // BLOCK gives it; its reference is placed along the current one.
+        let turn = app.copied.clipboard_ucs.turn_to(&crate::app::helpers::UcsXform::identity());
+        let local = match turn {
+            Some(_) => crate::command::EntityTransform::Affine(app.copied.clipboard_ucs.to_ucs_transform_at(base)),
+            None => crate::command::EntityTransform::Translate(-base),
+        };
         match app.tabs[i]
             .scene
-            .define_block_from_owned_entities_unbumped(entities, &name, base)
+            .define_block_from_owned_entities_unbumped(entities, &name, &local)
         {
             Ok((br_handle, entity_handles)) => {
                 let remaps: Vec<_> = ext_roots
@@ -1400,10 +1425,10 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                         source,
                         target,
                     );
-                    crate::scene::annotative::translate_annotation_contexts(
+                    crate::scene::annotative::transform_annotation_contexts(
                         &mut scene.session.document,
                         target,
-                        -base,
+                        &local,
                     );
                 }
                 use crate::entities::arch::{settle_copies, Copy};
@@ -1413,7 +1438,7 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     &mut scene.session.document,
                     &deps.toolset,
                     &toolset_copies,
-                    Some(&crate::command::EntityTransform::Translate(-base)),
+                    Some(&local),
                     crate::scene::block_authoring::new_guid,
                 );
                 let changes: Vec<(document::Handle, crate::scene::ChangeKind)> =
@@ -1432,7 +1457,7 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 // clipboard lower-left corner as the block's base). The
                 // clipboard wires rubber-band under the cursor.
                 app.tabs[i].dirty = true;
-                let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);
+                let wires = app.clipboard_wires(i, turn);
                 use crate::modules::insert::insert_block::InsertBlockCommand;
                 let cmd = InsertBlockCommand::new_for_block(name, wires, base);
                 app.command_line.push_info(&cmd.prompt());
@@ -2441,7 +2466,8 @@ fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         }
         return Some(app.read_system_clipboard_for_paste());
     } else {
-        let wires = app.tabs[i].scene.wires_for_entities(&app.copied.clipboard);
+        let turn = app.copied.clipboard_ucs.turn_to(&app.tabs[i].ucs_xform());
+        let wires = app.clipboard_wires(i, turn);
         let base = app.copied.clipboard_base;
         use crate::modules::draw::clipboard::paste::PasteCommand;
         // The ghost anchor is a display-only offset; the precise

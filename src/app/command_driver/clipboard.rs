@@ -292,13 +292,20 @@ impl OpenCADStudio {
             let delta = base_pt - self.copied.clipboard_base;
             let translate = crate::command::EntityTransform::Translate(delta);
             let count = self.copied.clipboard.len();
-            let pending = if self.paste_clipboard_delta_safe(i) {
+            let turn = self.copied.clipboard_ucs.turn_to(&self.tabs[i].ucs_xform());
+            let pending = if turn.is_none() && self.paste_clipboard_delta_safe(i) {
                 self.begin_undo(i, "PASTECLIP", count, true)
             } else {
                 self.push_undo_snapshot(i, "PASTECLIP");
                 None
             };
             let by_index = self.finalize_paste(i, Some(translate));
+            // Copied in another UCS: along the axes of this one (#6235).
+            if let Some((axis, angle_rad)) = turn {
+                let pasted: Vec<Handle> = by_index.iter().copied().filter(|h| !h.is_null()).collect();
+                let turn = crate::command::EntityTransform::Rotate { center: base_pt, axis, angle_rad };
+                self.tabs[i].scene.turn_pasted(&pasted, &turn);
+            }
             self.tabs[i].scene.session.deselect_all();
             for h in by_index.iter().copied().filter(|h| !h.is_null()) {
                 self.tabs[i].scene.select_entity(h, false);

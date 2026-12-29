@@ -127,6 +127,9 @@ mod block_field_travel_tests;
 #[cfg(test)]
 mod paste_block_undo_tests;
 
+#[cfg(test)]
+mod paste_ucs_tests;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delobj_tests {
     use super::super::*;

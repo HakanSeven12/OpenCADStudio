@@ -997,7 +997,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
         .define_block_from_owned_entities_unbumped(
             vec![line("Inside", 1.0)],
             "CELL",
-            glam::DVec3::ZERO,
+            &crate::scene::EntityTransform::Translate(glam::DVec3::ZERO),
         )
         .expect("block");
     scene.add_entity(EntityType::Insert(Box::new(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0)))));

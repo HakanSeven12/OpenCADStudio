@@ -182,7 +182,18 @@ impl Scene {
     pub fn transform_entities(&mut self, handles: &[Handle], t: &EntityTransform) {
         // Never transform objects on a locked layer (defense-in-depth: the pick
         // path already excludes them, but programmatic callers may not).
-        let can_move = |h: &Handle| !self.is_layer_locked(*h) && !self.session.stays_put(*h, t);
+        self.transform_entities_on(handles, t, false);
+    }
+
+    /// Turns objects a paste has just added, also those that came onto a
+    /// locked layer: they are not finished yet.
+    pub fn turn_pasted(&mut self, handles: &[Handle], t: &EntityTransform) {
+        self.transform_entities_on(handles, t, true);
+    }
+
+    fn transform_entities_on(&mut self, handles: &[Handle], t: &EntityTransform, locked_too: bool) {
+        let can_move =
+            |h: &Handle| (locked_too || !self.is_layer_locked(*h)) && !self.session.stays_put(*h, t);
         let mut handles: Vec<Handle> =
             self.without_sheet_viewports(handles).into_iter().filter(can_move).collect();
         // An object takes its tags along.

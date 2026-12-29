@@ -255,7 +255,7 @@ pub(super) fn axis_lock_apply(pt: glam::DVec3, base: glam::DVec3, dir: glam::DVe
 // ── Clipboard / selection helpers ──────────────────────────────────────────
 
 pub(crate) use crate::scene::bounds::{
-    block_definition_bounds, entities_lower_left_by_bbox, insert_world_bounds,
+    block_definition_bounds, entities_lower_left_by_bbox, entities_lower_left_in_ucs, insert_world_bounds,
 };
 
 /// Generate the next available auto group name ("*A1", "*A2", …).

@@ -1675,7 +1675,7 @@ fn place_converted(
             .map(|e| placed_dimension_text(&scene.session.document, fix(e)))
             .collect();
         if let Ok((record, handles)) =
-            scene.define_block_from_owned_entities_unbumped(entities, target, glam::DVec3::ZERO)
+            scene.define_block_from_owned_entities_unbumped(entities, target, &crate::command::EntityTransform::Translate(glam::DVec3::ZERO))
         {
             scene.bind_outline_hatches(&handles);
             added.extend(handles.into_iter().map(|h| (h, crate::scene::ChangeKind::Added)));

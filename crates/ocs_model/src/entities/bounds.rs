@@ -20,11 +20,40 @@ pub fn entities_lower_left_by_bbox(
     doc: &document::Document,
     handles: &[document::Handle],
 ) -> glam::DVec3 {
+    lower_left(doc, handles, None)
+}
+
+/// [`entities_lower_left_by_bbox`] with the box along the axes of `ucs`: the
+/// corner (in WCS) that looks lower left to someone working in that UCS.
+pub fn entities_lower_left_in_ucs(
+    doc: &document::Document,
+    handles: &[document::Handle],
+    ucs: &crate::entities::ucs_xform::UcsXform,
+) -> glam::DVec3 {
+    let world = crate::entities::ucs_xform::UcsXform::identity();
+    let Some((axis, angle_rad)) = ucs.turn_to(&world) else {
+        return entities_lower_left_by_bbox(doc, handles);
+    };
+    let turn = crate::entities::transform::EntityTransform::Rotate { center: glam::DVec3::ZERO, axis, angle_rad };
+    ucs.vec_to_wcs(lower_left(doc, handles, Some(&turn)))
+}
+
+fn lower_left(
+    doc: &document::Document,
+    handles: &[document::Handle],
+    turn: Option<&crate::entities::transform::EntityTransform>,
+) -> glam::DVec3 {
     let mut blocks = rustc_hash::FxHashMap::default();
     let mut min = glam::DVec3::splat(f64::INFINITY);
     let mut any = false;
     for &h in handles {
         let Some(e) = doc.get_entity(h) else { continue };
+        let turned = turn.map(|turn| {
+            let mut e = e.clone();
+            crate::entities::dispatch::apply_transform(&mut e, turn);
+            e
+        });
+        let e = turned.as_ref().unwrap_or(e);
         let bb = match e {
             document::EntityType::Insert(insert) => insert_bounds(doc, insert, &mut blocks, 0)
                 .unwrap_or_else(|| e.as_entity().bounding_box()),

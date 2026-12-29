@@ -122,6 +122,7 @@
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
+- **Dimensions and multileaders:** an arrowhead made from a block of your own shows the colors of its parts, such as a magenta stroke in a tick. The whole arrowhead took the color of the dimension line. `EXPLODE` and saved files keep the colors too, and they plot with their own pens (#4367).
 - **Annotative blocks:** the text in a tag changes its size with the frame around it when the annotation scale changes. A scale added to a block gives it, and its text, the size for that scale; the block kept the size it had (#4367).
 - **Balloons (multileaders with a block):** drawn where the drawing stores them, and the leader ends where it meets the block, also for a triangle or a turned box. `MLEADERCOLLECT` puts the balloons where you pick, and a balloon that loses its leader stays (#6146).
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).

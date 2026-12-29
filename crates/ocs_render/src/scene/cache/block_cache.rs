@@ -2339,7 +2339,7 @@ fn tessellate_sub_local(
         // the base colour — folding an explicit segment into the inherited
         // colour would collapse colour-split geometry to one colour. (PR #301,
         // Kevin Griffin — extended to SDF text per-vertex in emit_wire.)
-        let wire_on_base_color = wire.color == sub_color;
+        let wire_on_base_color = wire.color == sub_color && geom.element_color.is_none();
         // Only a polyline walks a band, with the widths of its whole path.
         // Hidden reference geometry is never drawn, so it has no linetype to
         // walk.
@@ -2373,7 +2373,11 @@ fn tessellate_sub_local(
                 (color, aci, pattern_length, pattern)
             }
             None if is_proxy => (wire.color, wire.aci, own_pattern.0, own_pattern.1),
-            None => (wire.color, aci, pat_len, pat),
+            // A member of an arrow block in a colour of its own.
+            None => {
+                let own = geom.element_color.map(|own| tessellate::own_colour_index(&own));
+                (wire.color, own.unwrap_or(aci), pat_len, pat)
+            }
         };
         // A preview primitive with a linetype or lineweight of its own keeps
         // it; only one drawn in the object's own inherits from the INSERT.

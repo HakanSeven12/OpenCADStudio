@@ -829,23 +829,23 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     // After the leader come the members of its arrow block that keep a
     // colour of their own.
     let mut out = Vec::new();
-    for (i, wire) in wires.iter().enumerate() {
+    for wire in &wires {
         let mut common = common.clone();
-        if i > 0 {
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            common.color = if wire.aci != 0 {
-                document::types::Color::Index(wire.aci)
-            } else {
-                document::types::Color::Rgb {
-                    r: byte(wire.color[0]),
-                    g: byte(wire.color[1]),
-                    b: byte(wire.color[2]),
-                }
-            };
+        if let Some(own) = wire.element_color {
+            common = in_own_colour(&common, own);
         }
         out.extend(explode_leader_wire(wire, common, Default::default()));
     }
     out
+}
+
+/// `common` in a colour that a member of an arrow block has of its own.
+fn in_own_colour(common: &EntityCommon, colour: document::types::Color) -> EntityCommon {
+    let mut common = common.clone();
+    common.color = colour;
+    common.color_name = None;
+    common.color_book_handle = None;
+    common
 }
 
 fn explode_multileader(
@@ -928,7 +928,13 @@ fn explode_multileader(
     // first pass already drew. A leader of type None draws neither, so only
     // its content explodes.
     geometry.context.arrowhead_size = ml.context.arrowhead_size;
-    let arrows = tessellate(&geometry).into_iter().next();
+    let with_arrows = tessellate(&geometry);
+    for wire in &with_arrows {
+        if let Some(own) = wire.element_color {
+            pieces.extend(explode_leader_wire(wire, in_own_colour(&common, own), plane));
+        }
+    }
+    let arrows = with_arrows.into_iter().next();
     if let (Some(path), Some(mut model)) = (models.first(), arrows) {
         type Run = Vec<([f32; 3], [f32; 3])>;
         let runs = |points: &[[f32; 3]], low: &crate::display::point_residuals::PointResiduals| -> Vec<Run> {
@@ -1924,8 +1930,8 @@ fn dim_geom_entities(
             .collect()
     };
     // A filled arrowhead is its SOLID; its outline would draw it twice.
-    let fill_edge = |a: [f32; 3], b: [f32; 3]| {
-        geometry.arrow_fill.chunks_exact(3).any(|triangle| {
+    let fill_edge = |fill: &[[f32; 3]], a: [f32; 3], b: [f32; 3]| {
+        fill.chunks_exact(3).any(|triangle| {
             let corner = |p: [f32; 3]| triangle.iter().any(|q| same_point(*q, p));
             corner(a) && corner(b)
         })
@@ -1950,7 +1956,7 @@ fn dim_geom_entities(
         dim_lines.clear();
     }
     let mut arrow_lines = segments(&geometry.arrow_lines);
-    arrow_lines.retain(|(a, b)| !fill_edge(*a, *b));
+    arrow_lines.retain(|(a, b)| !fill_edge(&geometry.arrow_fill, *a, *b));
     for (pieces, common) in [
         (segments(first), first_ext_common),
         (segments(second), second_ext_common),
@@ -1964,15 +1970,27 @@ fn dim_geom_entities(
             entities.push(dim_seg(point(a), point(b), common));
         }
     }
-    for triangle in geometry.arrow_fill.chunks_exact(3) {
-        let mut solid = document::entities::Solid::triangle(
-            point(triangle[0]),
-            point(triangle[1]),
-            point(triangle[2]),
-        );
-        solid.common = dim_common.clone();
-        solid.common.handle = Handle::NULL;
-        entities.push(EntityType::Solid(solid));
+    let solids = |fill: &[[f32; 3]], common: &EntityCommon| -> Vec<EntityType> {
+        fill.chunks_exact(3)
+            .map(|triangle| {
+                let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(point);
+                let mut solid = document::entities::Solid::triangle(a, b, c);
+                solid.common = common.clone();
+                solid.common.handle = Handle::NULL;
+                EntityType::Solid(solid)
+            })
+            .collect()
+    };
+    entities.extend(solids(&geometry.arrow_fill, dim_common));
+    // The members of a custom arrow block keep a colour of their own.
+    for part in &geometry.arrow_parts {
+        let common = in_own_colour(&arrow_common, part.color);
+        for (a, b) in segments(&part.lines) {
+            if !fill_edge(&part.fill, a, b) {
+                entities.push(dim_seg(point(a), point(b), &common));
+            }
+        }
+        entities.extend(solids(&part.fill, &common));
     }
     entities
 }
@@ -3643,6 +3661,64 @@ mod tests {
             arrows.iter().all(|arrow| arrow.x > 0.0 && arrow.x < 1.0),
             "the arrowheads stay between the extension lines: {arrows:?}"
         );
+    }
+
+    /// A tick block with a stroke in a colour of its own keeps that colour on
+    /// the screen, in the plot pen and in the saved picture (#4367).
+    #[test]
+    fn a_dimension_arrow_block_keeps_the_colours_of_its_members() {
+        use document::types::Color;
+        let mut doc = imperial_dimension_document();
+        let stroke = |colour, x: f64, y: f64| {
+            let mut line = LineEnt::from_coords(-x, -y, 0.0, x, y, 0.0);
+            line.common.color = colour;
+            EntityType::Line(line)
+        };
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "TICK",
+            Vector3::ZERO,
+            &[stroke(Color::Index(6), 0.25, 0.25), stroke(Color::ByBlock, 0.0, 0.5)],
+        );
+        let tick = doc.block_records.get("TICK").unwrap().handle;
+        doc.dim_styles.get_mut("Standard").unwrap().dimblk = tick;
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(9.0, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let entity = doc.get_entity(handle).unwrap().clone();
+        let wires = crate::scene::convert::tess::tessellate_entity(
+            &doc,
+            &Default::default(),
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            1.0,
+            None,
+            &entity,
+            None,
+            None,
+            None,
+            None,
+            &Default::default(),
+            Default::default(),
+        );
+        let own: Vec<_> = wires.iter().filter(|wire| wire.aci == 6).collect();
+        assert_eq!(own.len(), 2, "one stroke at each end in its own pen");
+        assert!(own.iter().all(|wire| wire.color[..3] == [1.0, 0.0, 1.0]));
+
+        let EntityType::Dimension(dimension) = &entity else { unreachable!() };
+        let pieces = explode_dimension(dimension, &doc);
+        let slanted: Vec<_> = pieces
+            .iter()
+            .filter_map(|piece| match piece {
+                EntityType::Line(line) if (line.end.x - line.start.x).abs() > 1e-6
+                    && (line.end.y - line.start.y).abs() > 1e-6 => Some(line.common.color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slanted, [Color::Index(6); 2]);
     }
 
     #[test]

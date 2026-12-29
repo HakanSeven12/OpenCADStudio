@@ -256,7 +256,8 @@ impl MultiLeaderFrameTess for MultiLeader {
         std::ops::Range<usize>,
     ) {
         use crate::scene::convert::tessellate::{
-            append_arrow, arrow_from_block, color_or_inherit, ArrowKind, DimGeom,
+            append_arrow, arrow_from_block, color_or_inherit, own_colour_arrow_wires, ArrowKind,
+            DimGeom,
         };
         use crate::display::wire_model::{SnapHint, TangentGeom, WireModel};
         use glam::Vec3;
@@ -348,6 +349,7 @@ impl MultiLeaderFrameTess for MultiLeader {
         let mut arrow_fill: Vec<[f32; 3]> = Vec::new();
         // The frame of a filled arrowhead: a wire of its own, without weight.
         let mut fill_edges: Vec<[f32; 3]> = Vec::new();
+        let mut arrow_parts = Vec::new();
         let mut arrow_bases: Vec<(Vec3, Vec3)> = Vec::new();
         let mut first = true;
 
@@ -458,6 +460,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         fill_edges.extend(edges);
                     }
                     arrow_fill.extend(arrow_geom.arrow_fill);
+                    arrow_parts.extend(arrow_geom.arrow_parts);
                     arrow_bases.extend(arrow_geom.arrow_bases);
                 }
             }
@@ -550,6 +553,15 @@ impl MultiLeaderFrameTess for MultiLeader {
                 ..Default::default()
             });
         }
+
+        wires.extend(own_colour_arrow_wires(
+            &arrow_parts,
+            &name,
+            selected,
+            leader_lw_px,
+            line_color[3],
+            &|p| p.map(f64::from),
+        ));
 
         let world_start = wires.len();
         let host = document::EntityType::MultiLeader(Box::new(world.clone()));

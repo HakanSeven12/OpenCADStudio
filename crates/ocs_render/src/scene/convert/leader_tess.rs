@@ -85,7 +85,7 @@ impl LeaderTess for Leader {
     ) -> Vec<crate::display::wire_model::WireModel> {
         use crate::entities::dim_override as dov;
         use crate::display::dim_geom::{append_arrow, ArrowKind, DimGeom};
-        use crate::scene::convert::tessellate::arrow_from_block_by_colour;
+        use crate::scene::convert::tessellate::{arrow_from_block, own_colour_arrow_wires};
         use crate::display::wire_model::WireModel;
         let xd = &self.common.extended_data;
         // Dim-line colour: a per-object ACAD_DSTYLE override (code 176, an ACI
@@ -176,16 +176,13 @@ impl LeaderTess for Leader {
                 (None, None) => (self.text_height as f32).max(1.0) * anno_scale,
             };
             let arrow_blk = dov::handle(xd, dov::DIMLDRBLK).or_else(|| style.map(|s| s.dimldrblk));
-            let (arrow, parts) = match arrow_blk {
-                Some(h) => arrow_from_block_by_colour(document, h, arrow_size.max(0.001)),
-                None => (
-                    ArrowKind::Triangle {
-                        size: arrow_size.max(0.001),
-                        filled: true,
-                        size_mul: 1.0,
-                    },
-                    Vec::new(),
-                ),
+            let arrow = match arrow_blk {
+                Some(h) => arrow_from_block(document, h, arrow_size.max(0.001)),
+                None => ArrowKind::Triangle {
+                    size: arrow_size.max(0.001),
+                    filled: true,
+                    size_mul: 1.0,
+                },
             };
 
             let tip = &verts[0];
@@ -235,39 +232,14 @@ impl LeaderTess for Leader {
                 }
                 fill_edges.extend(edges.iter().map(&lift));
                 fill_tris.extend(arrow_geom.arrow_fill.iter().map(&lift));
-                for (part_colour, part) in &parts {
-                    let mut part_geom = DimGeom::new();
-                    append_arrow(&mut part_geom, Vec3::ZERO, dir, part);
-                    let lines: Vec<[f64; 3]> = part_geom.dim_lines.iter().map(&lift).collect();
-                    let fill: Vec<[f64; 3]> = part_geom.arrow_fill.iter().map(&lift).collect();
-                    let (points, points_low) =
-                        crate::scene::convert::tessellate::points_to_ds(lines);
-                    let (fill_tris, fill_tris_low) =
-                        crate::scene::convert::tessellate::points_to_ds(fill);
-                    let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(part_colour);
-                    coloured.push(WireModel {
-                        name: name.clone().into(),
-                        color: if selected { WireModel::SELECTED } else { [r, g, b, color[3]] },
-                        selected,
-                        line_weight_px,
-                        aci: match part_colour {
-                            document::types::Color::Index(index) => *index,
-                            _ => 0,
-                        },
-                        geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
-                            points: points.into(),
-                            points_low: points_low.into(),
-                            extras: crate::display::wire_model::WireExtras {
-                                fill_tris,
-                                fill_tris_low,
-                                ..Default::default()
-                            }
-                            .into_optional(),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    });
-                }
+                coloured = own_colour_arrow_wires(
+                    &arrow_geom.arrow_parts,
+                    &name,
+                    selected,
+                    line_weight_px,
+                    color[3],
+                    &lift,
+                );
                 // The leader ends at a closed arrowhead's base, not under it.
                 let trim = !crate::display::dim_geom::keeps_lines_to_tip();
                 if let Some((_, base)) = arrow_geom.arrow_bases.first().filter(|_| trim) {

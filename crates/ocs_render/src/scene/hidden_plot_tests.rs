@@ -1137,8 +1137,8 @@ fn a_fill_past_the_eye_is_cut_before_it() {
             [-4.0, 0.5, 20.0],
         ],
     );
-    let hiding =
-        Hiding::new(sight, std::iter::empty::<&std::sync::Arc<_>>(), [&face]).expect("a face");
+    let no_meshes = std::iter::empty::<&std::sync::Arc<_>>();
+    let hiding = Hiding::new(sight, no_meshes, false, [&face]).expect("a face");
     let mut wires = vec![slope];
     hiding.cut_wires(&mut wires, &document::Document::new());
     let corners: Vec<DVec3> = wires.iter().flat_map(fill_corners).collect();

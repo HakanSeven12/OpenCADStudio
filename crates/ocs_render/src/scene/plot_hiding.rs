@@ -19,6 +19,10 @@ use ocs_geom::geom2d::{
 use parry3d_f64::partitioning::{Bvh, BvhBuildStrategy, TraversalAction};
 use std::sync::Arc;
 
+mod numbered_boxes;
+mod painting;
+mod shaded;
+
 type Ring = Vec<[f64; 2]>;
 
 /// A face turned from the eye by all but this (the sine of the angle) is seen on
@@ -28,6 +32,9 @@ const ON_EDGE: f64 = 1e-6;
 /// Beside something this many times as large a length is nothing: a crack between two
 /// faces that meet, or how far a line drawn on a face strays from it.
 const NOTHING_BESIDE: f64 = 1e-5;
+
+/// Nothing shows through a face with an alpha of this at least.
+pub(super) const OPAQUE: f32 = 0.999;
 
 /// How exact a place is, beside how far from the origin it lies: places are kept as
 /// two numbers in single precision.
@@ -62,15 +69,11 @@ pub(super) struct Sight {
 }
 
 impl Sight {
-    /// The whole drawing in its own units, seen along `view`. From above, a point
-    /// shows at its own x and y.
+    /// The whole drawing in its own units, seen along `view` with its z upwards. From
+    /// above, a point shows at its own x and y.
     pub(super) fn along(view: [f64; 3]) -> Self {
         let eye = DVec3::from(view).normalize_or(DVec3::Z);
-        let right = if eye == DVec3::Z {
-            DVec3::X
-        } else {
-            eye.any_orthonormal_vector()
-        };
+        let right = DVec3::Z.cross(eye).normalize_or(DVec3::X);
         Self {
             target: DVec3::ZERO,
             middle: DVec2::ZERO,
@@ -117,6 +120,24 @@ impl Sight {
         let from = from / self.eye.map_or(1.0, |eye| (eye + from.z) / eye);
         let [right, up, eye] = self.axes;
         self.target + right * from.x + up * from.y + eye * from.z
+    }
+
+    /// Triangles without what of them lies beside or behind the eye of a perspective,
+    /// which has no place on the page.
+    fn before_the_eye(&self, corners: Vec<DVec3>) -> Vec<DVec3> {
+        let nearest = self.depths[1];
+        if self.eye.is_none() || corners.iter().all(|at| self.depth(*at) <= nearest) {
+            return corners;
+        }
+        let mut left = Vec::with_capacity(corners.len());
+        for triangle in corners.as_chunks::<3>().0 {
+            let deep = triangle.map(|at| (at, self.depth(at)));
+            let part = clip_polygon_to_depth(&deep, f64::NEG_INFINITY, nearest);
+            for i in 1..part.len().saturating_sub(1) {
+                left.extend([part[0], part[i], part[i + 1]]);
+            }
+        }
+        left
     }
 
     /// A ring of the drawing on the page: what is in sight of it.
@@ -186,6 +207,8 @@ impl Flat {
 
 /// A face that hides what lies behind it, on the page.
 struct Cover {
+    /// Which of the faces of the drawing it is.
+    of: usize,
     /// Anticlockwise there.
     corners: [DVec3; 3],
     face: Flat,
@@ -324,8 +347,8 @@ impl Run {
 pub(super) struct Hiding {
     sight: Sight,
     covers: Vec<Cover>,
-    /// The covers by their boxes on the page.
-    tree: Bvh,
+    /// The covers by their boxes on the page, once it is asked for.
+    tree: std::sync::OnceLock<Bvh>,
     /// A length that does not show on the page.
     nothing: f64,
     /// A length that is nothing even beside that one: about how exact a place is.
@@ -337,16 +360,21 @@ pub(super) struct Hiding {
 }
 
 impl Hiding {
-    /// The faces of `meshes`, and the 3D faces `wires` fill, as `sight` shows them.
-    /// `None` without a face.
+    /// The faces of `meshes`, those that are seen through only with `all`, and the 3D
+    /// faces `wires` fill, as `sight` shows them. `None` without a face.
     pub(super) fn new<'a>(
         sight: Sight,
         meshes: impl IntoIterator<Item = &'a Arc<MeshLodSet>>,
+        all: bool,
         wires: impl IntoIterator<Item = &'a WireModel>,
     ) -> Option<Self> {
         let mut faces: Vec<Face> = Vec::new();
         for set in meshes {
-            faces_of_mesh(set, &mut faces);
+            let mut own = Vec::new();
+            faces_of_mesh(set, &mut own);
+            let hides = |triangle: usize| all || set.face_look(triangle).1[3] >= OPAQUE;
+            let own = own.into_iter().enumerate();
+            faces.extend(own.filter(|(triangle, _)| hides(*triangle)).map(|(_, face)| face));
         }
         for wire in wires {
             let corners = (0..wire.fill_tris.len()).map(|i| fill_corner(wire, i));
@@ -357,11 +385,17 @@ impl Hiding {
                 loose: true,
             }));
         }
-        faces.retain(|face| face.corners.iter().all(|corner| corner.is_finite()));
+        Self::of(sight, &faces)
+    }
+
+    /// `faces` as `sight` shows them.
+    fn of(sight: Sight, faces: &[Face]) -> Option<Self> {
+        let finite = |face: &Face| face.corners.iter().all(|corner| corner.is_finite());
         // Not by the size of it all: one solid lost near the origin, in a drawing at the
         // coordinates of a survey, would make tens of metres nothing.
-        let corners = faces.iter().flat_map(|face| &face.corners);
+        let corners = faces.iter().filter(|face| finite(face));
         let far = corners
+            .flat_map(|face| &face.corners)
             .map(|corner| corner.abs().max_element())
             .fold(0.0, f64::max);
         let shows = sight.reach.map(|reach| reach * PLOT_SAGITTA_OF_VIEWPORT);
@@ -369,7 +403,7 @@ impl Hiding {
         let nothing = shows.unwrap_or(0.0).max(10.0 * fine);
 
         let mut covers = Vec::with_capacity(faces.len());
-        for of in &faces {
+        for (index, of) in faces.iter().enumerate().filter(|(_, face)| finite(face)) {
             let placed = sight.place_ring(&of.corners);
             let drawn_on_it = if of.loose { drawn_on(&of.corners) } else { 0.0 };
             for i in 1..placed.len().saturating_sub(1) {
@@ -382,6 +416,7 @@ impl Hiding {
                 let near = shows.unwrap_or_else(|| longest_side(&corners) * NOTHING_BESIDE);
                 let slack = (2.0 * of.stray * sight.scale).max(nothing).max(near);
                 covers.push(Cover {
+                    of: index,
                     corners,
                     face,
                     slack,
@@ -392,26 +427,32 @@ impl Hiding {
         if covers.is_empty() {
             return None;
         }
-        let boxes: Vec<_> = covers
-            .iter()
-            .map(|cover| {
-                let [a, b, c] = cover.corners;
-                let vector = |at: DVec3| parry3d_f64::math::Vector::new(at.x, at.y, at.z);
-                parry3d_f64::bounding_volume::Aabb::new(
-                    vector(a.min(b).min(c)),
-                    vector(a.max(b).max(c)),
-                )
-            })
-            .collect();
-        let tree = Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes);
         Some(Self {
             sight,
             covers,
-            tree,
+            tree: std::sync::OnceLock::new(),
             nothing,
             fine,
             window: None,
             pattern_scale: 1.0,
+        })
+    }
+
+    fn tree(&self) -> &Bvh {
+        self.tree.get_or_init(|| {
+            let boxes: Vec<_> = self
+                .covers
+                .iter()
+                .map(|cover| {
+                    let [a, b, c] = cover.corners;
+                    let vector = |at: DVec3| parry3d_f64::math::Vector::new(at.x, at.y, at.z);
+                    parry3d_f64::bounding_volume::Aabb::new(
+                        vector(a.min(b).min(c)),
+                        vector(a.max(b).max(c)),
+                    )
+                })
+                .collect();
+            Bvh::from_leaves(BvhBuildStrategy::Binned, &boxes)
         })
     }
 
@@ -423,7 +464,7 @@ impl Hiding {
         meets: impl Fn(DVec2, DVec2) -> bool,
         mut each: impl FnMut(&Cover),
     ) {
-        self.tree.traverse(|node| {
+        self.tree().traverse(|node| {
             let (lo, hi) = (node.mins(), node.maxs());
             if hi.z <= depth || !meets(DVec2::new(lo.x, lo.y), DVec2::new(hi.x, hi.y)) {
                 return TraversalAction::Prune;
@@ -590,18 +631,21 @@ impl Hiding {
         pieces
     }
 
+    /// Whether what a ring goes round is wide enough to show.
+    fn shows(&self, ring: &[[f64; 2]]) -> bool {
+        let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+        let around: f64 = sides
+            .map(|(a, b)| DVec2::from(*a).distance(DVec2::from(*b)))
+            .sum();
+        // No wider than this, or than a crack between two faces as long as it. A wide
+        // line may be very long.
+        let least = self.nothing.max(0.05 * around * NOTHING_BESIDE);
+        signed_area(ring).abs() > 0.5 * around * least
+    }
+
     /// Without the rings too narrow to show.
     fn that_show(&self, mut rings: Vec<Ring>) -> Vec<Ring> {
-        rings.retain(|ring| {
-            let sides = ring.iter().zip(ring.iter().cycle().skip(1));
-            let around: f64 = sides
-                .map(|(a, b)| DVec2::from(*a).distance(DVec2::from(*b)))
-                .sum();
-            // No wider than this, or than a crack between two faces as long as it. A wide
-            // line may be very long.
-            let least = self.nothing.max(0.05 * around * NOTHING_BESIDE);
-            signed_area(ring).abs() > 0.5 * around * least
-        });
+        rings.retain(|ring| self.shows(ring));
         rings
     }
 
@@ -614,15 +658,19 @@ impl Hiding {
         flat: &Flat,
         beside: impl Fn(&Cover) -> bool,
     ) -> Option<Vec<Ring>> {
-        let pieces = self.before(flat, box_of_rings(parts)?, beside);
+        self.cut_by(parts, &self.before(flat, box_of_rings(parts)?, beside))
+    }
+
+    /// [`Self::cut`] by what lies before `parts`, as pieces of the page.
+    fn cut_by(&self, parts: &[Ring], pieces: &[Ring]) -> Option<Vec<Ring>> {
         if pieces.is_empty() {
             return None;
         }
         let area = joined_areas(parts);
-        if self.that_show(area_within(&area, &pieces)).is_empty() {
+        if self.that_show(area_within(&area, pieces)).is_empty() {
             return None;
         }
-        Some(self.that_show(area_without(&area, &pieces)))
+        Some(self.that_show(area_without(&area, pieces)))
     }
 
     /// The faces that show before a fill, as pieces of the page.
@@ -804,7 +852,7 @@ impl Hiding {
         let corners: Vec<DVec3> = (0..wire.fill_tris.len())
             .map(|i| fill_corner(wire, i))
             .collect();
-        let corners = self.before_the_eye(corners);
+        let corners = self.sight.before_the_eye(corners);
         let triangles: Vec<[DVec3; 3]> = corners
             .as_chunks::<3>()
             .0
@@ -842,24 +890,6 @@ impl Hiding {
             .chain(cut)
             .collect();
         set_fill(wire, &points);
-    }
-
-    /// Triangles without what of them lies beside or behind the eye of a perspective,
-    /// which has no place on the page.
-    fn before_the_eye(&self, corners: Vec<DVec3>) -> Vec<DVec3> {
-        let nearest = self.sight.depths[1];
-        if self.sight.eye.is_none() || corners.iter().all(|at| self.sight.depth(*at) <= nearest) {
-            return corners;
-        }
-        let mut left = Vec::with_capacity(corners.len());
-        for triangle in corners.as_chunks::<3>().0 {
-            let deep = triangle.map(|at| (at, self.sight.depth(at)));
-            let part = clip_polygon_to_depth(&deep, f64::NEG_INFINITY, nearest);
-            for i in 1..part.len().saturating_sub(1) {
-                left.extend([part[0], part[i], part[i + 1]]);
-            }
-        }
-        left
     }
 
     /// A text that shows in part becomes a wire of its own, with the outline of what

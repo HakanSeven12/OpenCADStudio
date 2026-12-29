@@ -2625,31 +2625,9 @@ pub fn build_mesh_batch_filtered(
             let style = |handles: &[Option<document::Handle>],
                          colors: &[Option<[f32; 4]>],
                          triangle: usize| {
-                let material = if has_face_materials {
-                    handles
-                        .get(triangle)
-                        .copied()
-                        .flatten()
-                        .and_then(|handle| set.face_materials.get(&handle))
-                        .or(set.material.as_ref())
-                } else {
-                    set.material.as_ref()
-                };
-                let base_color = material.map_or(display_color, |material| material.diffuse);
-                let base_color = if has_face_colors {
-                    colors
-                        .get(triangle)
-                        .copied()
-                        .flatten()
-                        .unwrap_or(base_color)
-                } else {
-                    base_color
-                };
-                let color = set
-                    .visual_style
-                    .as_ref()
-                    .map_or(base_color, |style| style.face_color(base_color));
-                (material, color)
+                let handles = if has_face_materials { handles } else { &[] };
+                let colors = if has_face_colors { colors } else { &[] };
+                set.triangle_look(handles, colors, triangle)
             };
             for (triangle, indices) in mesh.indices.chunks_exact(3).enumerate() {
                 let (material, color) = style(

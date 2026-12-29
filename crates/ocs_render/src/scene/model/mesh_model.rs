@@ -596,6 +596,40 @@ impl MeshLodSet {
                 .map(|mesh| mesh.color)
         })
     }
+
+    /// The material and the colour a triangle shows, by the lists that name them for each
+    /// triangle of a mesh, or of a display level of it.
+    pub fn triangle_look(
+        &self,
+        materials: &[Option<document::Handle>],
+        colors: &[Option<[f32; 4]>],
+        triangle: usize,
+    ) -> (Option<&super::material_model::MeshMaterial>, [f32; 4]) {
+        let material = materials
+            .get(triangle)
+            .copied()
+            .flatten()
+            .and_then(|handle| self.face_materials.get(&handle))
+            .or(self.material.as_ref());
+        let color = colors.get(triangle).copied().flatten().unwrap_or_else(|| {
+            let of_the_object = || self.display_color().unwrap_or([0.7, 0.7, 0.7, 1.0]);
+            material.map_or_else(of_the_object, |material| material.diffuse)
+        });
+        let style = self.visual_style.as_ref();
+        (material, style.map_or(color, |style| style.face_color(color)))
+    }
+
+    /// [`Self::triangle_look`] of a triangle of the whole mesh.
+    pub fn face_look(
+        &self,
+        triangle: usize,
+    ) -> (Option<&super::material_model::MeshMaterial>, [f32; 4]) {
+        let (materials, colors) = self.geometry_lods().first().map_or_else(
+            || (&[][..], &[][..]),
+            |mesh| (&mesh.triangle_material_handles[..], &mesh.triangle_colors[..]),
+        );
+        self.triangle_look(materials, colors, triangle)
+    }
 }
 
 /// Meshes below this many triangles keep a single LOD: simplifying them

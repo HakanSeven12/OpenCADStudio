@@ -130,6 +130,9 @@ impl Default for ViewportLightingSettings {
 pub(in crate::scene) const DEFAULT_LIGHTS: [(glam::Vec3, f32); 2] =
     [(glam::Vec3::new(0.5, 0.8, 0.6), 0.55), (glam::Vec3::new(-0.7, 0.3, 0.4), 0.4)];
 pub(in crate::scene) const DEFAULT_AMBIENT: f32 = 0.3;
+/// What the screen leaves of the colour of a 3D face in a shaded view, so that its edges
+/// show on it (`face3d.wgsl`).
+pub(in crate::scene) const FACE3D_SHADE: f32 = 0.45;
 
 // ── GPU primitive ─────────────────────────────────────────────────────────
 

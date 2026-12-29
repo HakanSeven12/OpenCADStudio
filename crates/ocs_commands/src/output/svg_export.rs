@@ -768,7 +768,8 @@ fn emit_wire_fills(
         .is_some_and(|adapt| adapt.canvas_color)
     {
         [r, g, b] = [1.0, 1.0, 1.0];
-    } else {
+    } else if !wire.fill_is_3d {
+        // A face of a shaded view keeps the tones of its light.
         let mut screening = 1.0;
         let mut color_overridden = false;
         if let Some(table) = plot_style {
@@ -2771,6 +2772,28 @@ mod tests {
         // y-flipped: the triangle 10,10 50,10 50,50 of the sheet.
         assert!(svg.contains("M 10 90 L 50 90 L 50 50 Z"), "{svg}");
         assert!(svg.contains("<g clip-path=\"url(#img-clip-"), "{svg}");
+    }
+
+    /// A face of a shaded view keeps the tones of its light, whatever a plot style makes of
+    /// the colour of its object.
+    #[test]
+    fn a_plot_style_leaves_the_faces_of_a_shaded_view_alone() {
+        let mut black = PlotStyleTable::identity("black.ctb");
+        black.aci_entries[5].color = Some([0; 3]);
+        let drawn = |of_a_view: bool| {
+            let mut face = WireModel::default();
+            face.color = [0.2, 0.4, 0.8, 1.0];
+            face.fill_tris = vec![[10.0, 10.0, 0.0], [50.0, 10.0, 0.0], [50.0, 50.0, 0.0]];
+            (face.aci, face.fill_is_3d) = (5, of_a_view);
+            let content = crate::output::plot::PlotContent {
+                wires: std::sync::Arc::new(vec![PlotWire { wire: face, draw_depth: 0.0 }]),
+                ..Default::default()
+            };
+            build_svg(&page_with(content, 100.0, 100.0), Some(&black)).expect("builds")
+        };
+        let (face, fill) = (drawn(true), drawn(false));
+        assert!(face.to_lowercase().contains("#3366cc"), "{face}");
+        assert!(!fill.to_lowercase().contains("#3366cc"), "{fill}");
     }
 
     #[test]

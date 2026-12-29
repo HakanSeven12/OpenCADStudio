@@ -743,6 +743,9 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
         .is_some_and(|adapt| adapt.canvas_color)
     {
         [r, g, b] = [1.0, 1.0, 1.0];
+    } else if wire.fill_is_3d {
+        // A face of a shaded view keeps the tones of its light.
+        [r, g, b] = plotted_color([r, g, b], a, 1.0, context.options);
     } else {
         let mut screening = 1.0;
         let mut color_overridden = false;
@@ -2540,6 +2543,24 @@ mod tests {
             "{}",
             filled_area(&sheet)
         );
+    }
+
+    /// A face of a shaded view keeps the tones of its light, whatever a plot style makes of
+    /// the colour of its object.
+    #[test]
+    fn a_plot_style_leaves_the_faces_of_a_shaded_view_alone() {
+        let mut black = PlotStyleTable::identity("black.ctb");
+        black.aci_entries[5].color = Some([0; 3]);
+        for (of_a_view, color) in [(true, [51, 102, 204]), (false, [0; 3])] {
+            let mut face = WireModel::default();
+            face.color = [0.2, 0.4, 0.8, 1.0];
+            face.fill_tris = vec![[5.0, 5.0, 0.0], [25.0, 5.0, 0.0], [5.0, 15.0, 0.0]];
+            (face.aci, face.fill_is_3d) = (5, of_a_view);
+            let mut page = page(wires(vec![face]), 297.0, 210.0);
+            page.plot_style = Some(black.clone());
+            let filled: Vec<_> = read(&page).paths.iter().filter_map(|path| path.fill).collect();
+            assert_eq!(filled, [color]);
+        }
     }
 
     #[test]

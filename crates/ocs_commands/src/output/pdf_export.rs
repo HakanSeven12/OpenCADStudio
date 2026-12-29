@@ -2162,7 +2162,7 @@ fn append_pdf_page(
         let mut item_state_open = false;
         // The viewport clip in force: consecutive objects of one viewport
         // share one `q clip W* n … Q` instead of each restating the clip.
-        let mut open_clip: Option<std::sync::Arc<[[f32; 2]]>> = None;
+        let mut open_clip: Option<std::sync::Arc<[[f64; 2]]>> = None;
         // An item of a block reference with object data is its own
         // marked-content sequence, inside the layer run and the viewport
         // clip, so a viewer finds the reference's properties under it.
@@ -2251,8 +2251,8 @@ fn append_pdf_page(
                     .iter()
                     .map(|&[x, y]| {
                         [
-                            ((f64::from(x) + ox) * f64::from(MM_TO_PT)) as f32,
-                            ((f64::from(y) + oy) * f64::from(MM_TO_PT)) as f32,
+                            ((x + ox) * f64::from(MM_TO_PT)) as f32,
+                            ((y + oy) * f64::from(MM_TO_PT)) as f32,
                         ]
                     })
                     .collect();
@@ -5603,11 +5603,11 @@ mod tests {
     /// or no clip ends it.
     #[test]
     fn a_viewport_clip_is_written_once_for_its_objects() {
-        let clip: std::sync::Arc<[[f32; 2]]> =
+        let clip: std::sync::Arc<[[f64; 2]]> =
             std::sync::Arc::from(vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]]);
-        let other: std::sync::Arc<[[f32; 2]]> =
+        let other: std::sync::Arc<[[f64; 2]]> =
             std::sync::Arc::from(vec![[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]]);
-        let wire = |y: f32, depth: f32, ring: Option<&std::sync::Arc<[[f32; 2]]>>| {
+        let wire = |y: f32, depth: f32, ring: Option<&std::sync::Arc<[[f64; 2]]>>| {
             let mut wire = WireModel::solid(
                 "126".into(),
                 vec![[10.0, y, 0.0], [30.0, y, 0.0]],

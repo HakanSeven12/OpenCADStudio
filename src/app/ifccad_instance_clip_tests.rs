@@ -55,6 +55,7 @@ fn clip_action_undo_redo_and_native_save_agree_with_dependent_wires() {
         i,
         vec![handle],
         XclipAction::New {
+            plane: Default::default(),
             boundary: vec![[0., -1.], [2., 1.]],
             inverted: false,
         },

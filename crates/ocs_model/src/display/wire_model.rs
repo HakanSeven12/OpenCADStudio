@@ -908,7 +908,7 @@ pub struct WireExtras {
     /// Paper-space clip ring for a wire projected through a nonrectangular
     /// viewport for plotting. It clips the rendered ink, including pen caps
     /// and text, without cutting the path or changing its dash phase.
-    pub plot_clip: Option<std::sync::Arc<[[f32; 2]]>>,
+    pub plot_clip: Option<std::sync::Arc<[[f64; 2]]>>,
     /// Pre-triangulated solid fill: flat vertex list, 3 per triangle (world-offset applied).
     /// Non-empty only for PolyfaceMesh / PolygonMesh entities.
     pub fill_tris: Vec<[f32; 3]>,

@@ -110,8 +110,10 @@ pub enum XclipAction {
     Enable(bool),
     Delete,
     Polyline,
-    /// Boundary in WCS (two points = rectangle corners).
+    /// Boundary in the coordinates of `plane`, those of the drawing for one drawn on
+    /// a plan (two points = rectangle corners).
     New {
+        plane: crate::command::WorkingPlane,
         boundary: Vec<[f64; 2]>,
         inverted: bool,
     },

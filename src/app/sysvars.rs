@@ -4110,7 +4110,14 @@ fn setvar_frame(
                             })
                             .collect();
                         if !changes.is_empty() {
-                            app.tabs[i].scene.bump_entities(&changes);
+                            // One in a block is drawn by the references of the
+                            // block, from the lines kept of it.
+                            app.tabs[i].scene.bump_entities_with_block_deps(
+                                &changes,
+                                &[],
+                                &[],
+                                false,
+                            );
                         }
                         app.tabs[i].dirty = true;
                         // IMAGEFRAME (and FRAME, which sets it) also lands in

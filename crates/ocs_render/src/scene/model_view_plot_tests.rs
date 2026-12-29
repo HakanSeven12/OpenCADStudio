@@ -188,7 +188,7 @@ fn the_model_tab_plots_as_a_viewport_with_its_view() {
         fill.boundary.iter().copied().filter(|p| p[0].is_finite()).collect::<Vec<_>>()
     };
     let rings = |fills: &[HatchModel]| sorted(fills.iter().map(ring).collect());
-    let (got_lines, got_fills, ..) = model.tab_view_fills(&camera);
+    let (got_lines, got_fills, ..) = model.tab_view_fills(&camera, None);
     let (want_lines, want_fills, ..) = sheet.viewport_plot_fills();
     assert_alike(&patterns(&got_lines), &patterns(&want_lines), "patterns");
     assert_alike(&rings(&got_fills), &rings(&want_fills), "fills");
@@ -285,7 +285,7 @@ fn what_passes_the_eye_plots_as_far_as_it_is_seen() {
         assert!(at.iter().any(|at| at[1] > 0.0), "{at:?}");
         assert!(at.iter().any(|at| at[1] < -20.0), "{at:?}");
     }
-    let (lines, fills, ..) = scene.tab_view_fills(&camera);
+    let (lines, fills, ..) = scene.tab_view_fills(&camera, None);
     assert_eq!((lines.len(), fills.len()), (1, 1));
     let low = |points: Vec<[f32; 2]>| points.iter().fold(0.0f32, |low, at| low.min(at[1]));
     assert!(low(places(&lines[0].0)) < -20.0);

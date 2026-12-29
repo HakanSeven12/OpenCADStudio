@@ -298,3 +298,4 @@
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).
 - `OSOPTIONS` 2 lets object snaps find the strokes of **hatch patterns**: their ends, midpoints, crossings and nearest points. With 3, the default, they are left out as before. *([@emrahoksak](https://github.com/emrahoksak))*
 - The joined letter **ن** in the middle of a word shows again in text with Persian SHX fonts such as Sade and Naskhd. It was left blank (#6252).
+- `TEXT` shows a frame with the size and the angle of the text while it asks for the height and the rotation, so a click there does not turn the text unseen (#6255).

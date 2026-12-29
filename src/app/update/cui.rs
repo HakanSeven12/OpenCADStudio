@@ -53,6 +53,7 @@ impl OpenCADStudio {
         self.migrate_user_commands();
         self.migrate_ribbon_panels();
         self.migrate_shortcut_keys();
+        self.migrate_mouse();
         self.migrate_saved_workspaces();
         self.cui_changed();
         // The workspace in use shows as the customization keeps it (its

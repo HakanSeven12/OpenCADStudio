@@ -23,7 +23,7 @@ For a plan too large for one sheet, run [`PLANSHEETS`](PLANSHEETS-Command) in mo
 
 To set what a viewport shows:
 
-1. Double-click inside the viewport to work in model space through it (`MSPACE`). Its border becomes thick.
+1. Double-click inside the viewport to work in model space through it (`MSPACE`). Its border becomes thick. A double-click on the border itself maximizes the viewport (`VPMAX`).
 2. Pan and zoom to the area you want.
 3. Set the scale from the status bar list or in Properties (**Standard scale**, or a custom scale).
 4. Double-click outside the viewport to go back to paper space (`PSPACE`).

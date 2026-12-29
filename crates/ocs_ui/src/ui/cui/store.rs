@@ -121,6 +121,8 @@ pub fn holds_changes(user: &CuiFile) -> bool {
         && user.ribbon_tabs.is_empty()
         && user.tab_rules.is_empty()
         && user.accelerators.is_empty()
+        && user.double_clicks.is_empty()
+        && user.mouse_buttons.is_empty()
         && user.extra.is_empty())
 }
 

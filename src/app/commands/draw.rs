@@ -506,6 +506,7 @@ impl OpenCADStudio {
             alias_editor_rows: rows,
             ..Default::default()
         };
+        self.cui_aliases_read();
     }
 
     /// The Keyboard Shortcuts of Customize User Interface: the first visit
@@ -535,10 +536,12 @@ impl OpenCADStudio {
         editor.shortcut_pending_add = false;
         editor.shortcut_suggest = None;
         editor.shortcut_reset_confirm = false;
+        self.cui_keys_read();
     }
 
     /// Read the rows of the keys and aliases pages again, where they were
-    /// read before: what is in effect changed under them.
+    /// read before: what is in effect changed under them. The search and
+    /// the sorting stay.
     pub(in crate::app) fn reload_cui_keys_and_aliases(&mut self) {
         let Some(state) = self.cui_editor.as_mut() else {
             return;
@@ -547,30 +550,21 @@ impl OpenCADStudio {
         let keys = std::mem::take(&mut state.keys_loaded);
         let aliases = std::mem::take(&mut state.aliases_loaded);
         if keys {
+            let filter = std::mem::take(&mut self.shortcut_editor.shortcut_filter);
             self.show_cui_keys();
+            self.shortcut_editor.shortcut_filter = filter;
         }
         if aliases {
+            let filter = std::mem::take(&mut self.alias_editor.alias_filter);
+            let sort = self.alias_editor.alias_sort;
             self.show_cui_aliases();
+            self.alias_editor.alias_filter = filter;
+            self.alias_editor.alias_sort = sort;
+            self.alias_editor.sort_rows();
         }
         if let Some(state) = self.cui_editor.as_mut() {
             state.node = node;
             state.command_pick = picked;
-        }
-    }
-
-    /// Customize User Interface keeps what its Keyboard Shortcuts and
-    /// Command Aliases show (on Apply, OK and closing): they save as they
-    /// go, a half-typed new row left out.
-    pub(in crate::app) fn keep_cui_keys_and_aliases(&mut self) {
-        let Some(state) = self.cui_editor.as_ref() else {
-            return;
-        };
-        let (keys, aliases) = (state.keys_loaded, state.aliases_loaded);
-        if keys && self.shortcut_editor_dirty() {
-            self.finish_shortcut_editor();
-        }
-        if aliases && self.alias_editor_dirty() {
-            self.apply_alias_editor_rows();
         }
     }
 }

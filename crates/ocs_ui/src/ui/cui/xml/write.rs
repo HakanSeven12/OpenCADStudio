@@ -15,6 +15,7 @@ use crate::ui::cui::{
 enum Home {
     Header,
     Accelerators,
+    DoubleClicks,
     PopMenus,
     Toolbars,
     Ribbon,
@@ -25,6 +26,7 @@ fn home(raw: &str) -> Home {
     match tag_of(raw) {
         "CommonConfiguration" | "LSPFiles" => Home::Header,
         "MenuAccelerator" => Home::Accelerators,
+        "DoubleClickAction" => Home::DoubleClicks,
         "PopMenu" => Home::PopMenus,
         "Toolbar" => Home::Toolbars,
         tag if tag.starts_with("Ribbon") && !tag.ends_with("Root") => Home::Ribbon,
@@ -90,6 +92,8 @@ pub fn write(file: &CuiFile) -> String {
         close(&mut out, 3, "ToolbarRoot");
     }
     write_ribbon(&mut out, &file, &kept(Home::Ribbon), 3);
+    write_mouse_buttons(&mut out, &file, 3);
+    write_double_clicks(&mut out, &file, &kept(Home::DoubleClicks), 3);
     write_kept(&mut out, &kept(Home::MenuRoot), 3);
     close(&mut out, 2, "MenuRoot");
     close(&mut out, 1, "MenuGroup");
@@ -519,6 +523,73 @@ fn write_accelerators(out: &mut String, file: &CuiFile, kept: &[String], depth: 
     }
     write_kept(out, kept, depth + 1);
     close(out, depth, "AcceleratorRoot");
+}
+
+/// The `UID` attribute of an element that has an ID.
+fn uid_attr(uid: &str) -> Vec<(&'static str, String)> {
+    if uid.is_empty() {
+        Vec::new()
+    } else {
+        vec![("UID", uid.to_string())]
+    }
+}
+
+/// What the mouse buttons run: a group per set of keys, the right button
+/// first. A button the file says nothing of is a blank one, marked so.
+fn write_mouse_buttons(out: &mut String, file: &CuiFile, depth: usize) {
+    if file.mouse_buttons.is_empty() {
+        return;
+    }
+    open(out, depth, "MouseButtonRoot", &[], false);
+    for group in &file.mouse_buttons {
+        open(out, depth + 1, "ButtonGroup", &uid_attr(&group.uid), false);
+        text_element(out, depth + 2, "Alias", &group.alias);
+        for slot in &group.slots {
+            let mut attrs = uid_attr(&slot.uid);
+            let command = slot.command.trim();
+            if command.is_empty() {
+                attrs.push(("BlankLine", "true".to_string()));
+                if slot.inherit {
+                    attrs.push(("OcsInherit", "true".to_string()));
+                }
+                open(out, depth + 2, "ButtonItem", &attrs, true);
+                continue;
+            }
+            open(out, depth + 2, "ButtonItem", &attrs, false);
+            write_macro_ref(out, command, depth + 3);
+            close(out, depth + 2, "ButtonItem");
+        }
+        close(out, depth + 1, "ButtonGroup");
+    }
+    close(out, depth, "MouseButtonRoot");
+}
+
+/// What a double-click runs, by kind of object. One without a command does
+/// nothing.
+fn write_double_clicks(out: &mut String, file: &CuiFile, kept: &[String], depth: usize) {
+    use crate::ui::cui::mouse;
+    if file.double_clicks.is_empty() && kept.is_empty() {
+        return;
+    }
+    open(out, depth, "DoubleClickRoot", &[], false);
+    for action in &file.double_clicks {
+        let mut attrs = vec![("DxfName", mouse::file_kind(&action.kind).to_string())];
+        attrs.extend(uid_attr(&action.uid));
+        open(out, depth + 1, "DoubleClickAction", &attrs, false);
+        let name = action.name.trim();
+        let name = if name.is_empty() {
+            mouse::kind_name(&action.kind)
+        } else {
+            name
+        };
+        text_element(out, depth + 2, "Name", name);
+        if !action.command.trim().is_empty() {
+            write_macro_ref(out, action.command.trim(), depth + 2);
+        }
+        close(out, depth + 1, "DoubleClickAction");
+    }
+    write_kept(out, kept, depth + 1);
+    close(out, depth, "DoubleClickRoot");
 }
 
 /// The pull-down menus (`POP1`…), their submenus, the right-click menus,

@@ -81,7 +81,6 @@ pub enum OptionsSection {
     Annotation,
     RightClick,
     Quad,
-    BlockEdit,
     ReviewNotes,
     InsertionScale,
     Hatch,
@@ -411,8 +410,6 @@ pub fn view_window<'a>(
     drawing_prefs: DrawingPrefs,
     folders: Folders,
     qnew_template: &'a str,
-    double_click_block_refedit: bool,
-    double_click_block_attedit: bool,
     review_note_name: &'a str,
     cursor_type: CursorType,
     crosshair_color: Option<[u8; 3]>,
@@ -2048,24 +2045,6 @@ pub fn view_window<'a>(
             )
             .restores(OptionsSection::Quad),
             Section::new(
-                crate::t!("Block Edit"),
-                vec![
-                    Setting::new(
-                        crate::t!("Double-click to edit block in-place (REFEDIT)"),
-                        switch(double_click_block_refedit)
-                            .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockRefeditChanged(v0))),
-                    )
-                    .var("REFEDIT"),
-                    Setting::new(
-                        crate::t!("Double-click attributed blocks to edit attributes (ATTEDIT)"),
-                        switch(double_click_block_attedit)
-                            .on_toggle(|v0| Message::Options(OptionsMsg::DoubleClickBlockAtteditChanged(v0))),
-                    )
-                    .var("ATTEDIT"),
-                ],
-            )
-            .restores(OptionsSection::BlockEdit),
-            Section::new(
                 crate::tr!("review-note-dialog", "options-section"),
                 vec![Setting::new(
                     crate::tr!("review-note-dialog", "options-name"),
@@ -2855,10 +2834,6 @@ pub enum OptionsMsg {
     PickBoxChanged(i32),
     /// Set APERTURE (object-snap capture radius) from the Selection-page slider.
     ApertureChanged(i32),
-    /// Choose whether double-clicking a block starts BEDIT or REFEDIT.
-    DoubleClickBlockRefeditChanged(bool),
-    /// Choose whether double-clicking a block with attributes starts ATTEDIT.
-    DoubleClickBlockAtteditChanged(bool),
     ReviewNoteNameChanged(String),
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),

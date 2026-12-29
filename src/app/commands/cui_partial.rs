@@ -48,7 +48,9 @@ impl OpenCADStudio {
     /// changed meanwhile, or to a place that is asked for when it is not
     /// known or cannot be written. `then` follows once it is saved.
     pub(in crate::app) fn save_partial_file(&mut self, group: &str, then: Then) -> Task<Message> {
-        self.ready_partial(group);
+        if !self.ready_partial(group) {
+            return Task::none();
+        }
         let origin = self.cui.origins().get(&group.to_ascii_lowercase());
         let known = origin.and_then(|origin| {
             let path = origin.path.clone().filter(|path| writable_kind(path))?;
@@ -69,7 +71,9 @@ impl OpenCADStudio {
     /// Save partial file as…: to a file they pick (the browser downloads
     /// it).
     pub(in crate::app) fn save_partial_as(&mut self, group: &str, then: Then) -> Task<Message> {
-        self.ready_partial(group);
+        if !self.ready_partial(group) {
+            return Task::none();
+        }
         let origin = self.cui.origins().get(&group.to_ascii_lowercase());
         let path = origin.and_then(|origin| origin.path.clone());
         let name = save_name(path.as_deref(), group);
@@ -117,7 +121,9 @@ impl OpenCADStudio {
         then: Then,
     ) -> Task<Message> {
         // Edits made while the place was asked for go along too.
-        self.ready_partial(group);
+        if !self.ready_partial(group) {
+            return Task::none();
+        }
         let Some(text) = self.partial_text(group) else {
             return Task::none();
         };
@@ -170,9 +176,12 @@ impl OpenCADStudio {
 
     /// The open changes of the Customize window in effect, and what an
     /// earlier version kept of `group` in the user's file in the partial
-    /// file: as it is to be saved.
-    fn ready_partial(&mut self, group: &str) {
-        self.apply_open_customize();
+    /// file: as it is to be saved. Not when the changes cannot be applied
+    /// (the window says why).
+    fn ready_partial(&mut self, group: &str) -> bool {
+        if !self.apply_open_customize() {
+            return false;
+        }
         let mut user = self.cui.user().clone();
         let mut partials = self.cui.partials().to_vec();
         cui::partial::settle_older(
@@ -189,6 +198,7 @@ impl OpenCADStudio {
             self.save_cui_partials();
             self.show_applied_cui();
         }
+        true
     }
 
     /// The text of the partial file of `group`: with the pictures its
@@ -382,6 +392,8 @@ impl OpenCADStudio {
             What::Menu(_) | What::ShortcutMenu(_) => TreeTarget::Menu((taken.alias, Vec::new())),
             What::Tab(_) => TreeTarget::RibbonTab(taken.alias),
             What::Panel(_) => TreeTarget::RibbonPanel(taken.alias),
+            What::DoubleClick(_) => TreeTarget::DoubleClick(taken.alias),
+            What::MouseButton(_, button) => TreeTarget::MouseButton(taken.alias, *button),
             What::Workspace { .. } => {
                 let list = self.cui.resolved().switch_list();
                 let at = list.iter().position(|entry| entry.name == taken.alias);

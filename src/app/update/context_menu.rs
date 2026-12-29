@@ -1551,7 +1551,7 @@ impl OpenCADStudio {
 
 /// The kind of object `entity` is, as an object menu's alias names it
 /// (`LINE`, `LWPOLYLINE`, `BLOCKREF`, `XREF`, `ACAD_TABLE`, …).
-fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
+pub(super) fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
     use document::entities::{
         CenterLineAssociation, CenterMarkAssociation, ExtendedEntityData, SurfaceKind, UnderlayType,
     };
@@ -1605,7 +1605,7 @@ fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'sta
 /// The kind of associative array the block reference `insert` shows, as an
 /// object menu's alias names it. It searches the drawing's objects, so it
 /// is asked for one reference, not for each of a selection.
-fn array_kind(doc: &document::Document, insert: Handle) -> Option<&'static str> {
+pub(super) fn array_kind(doc: &document::Document, insert: Handle) -> Option<&'static str> {
     use crate::scene::assoc_array::{array_of_insert, ArrayKind};
     Some(match array_of_insert(doc, insert)?.kind {
         ArrayKind::Rectangular => "ARRAY",

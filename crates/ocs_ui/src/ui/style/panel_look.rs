@@ -1330,11 +1330,12 @@ pub fn choice<'a, M: Clone + 'a>(
 /// [`choice`] of `options` (value, label), `current` the chosen one, as
 /// wide as its place.
 pub fn choice_of<'a, T: Clone + PartialEq + 'a, M: Clone + 'a>(
-    options: Vec<(T, String)>,
+    options: impl std::borrow::Borrow<[(T, String)]> + 'a,
     current: &T,
     f: impl Fn(T) -> M + 'a,
 ) -> Element<'a, M> {
-    let shown = options.iter().find(|(value, _)| value == current).cloned();
+    let listed: &[(T, String)] = options.borrow();
+    let shown = listed.iter().find(|(value, _)| value == current).cloned();
     crate::ui::dropdown_list::pick_list(shown, options, |(_, label)| label.clone())
         .on_select(move |(value, _)| f(value))
         .text_size(CHOICE_TEXT)

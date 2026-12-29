@@ -37,7 +37,7 @@ fn groups() -> [(String, &'static [Tab]); 2] {
         ),
         (
             crate::tr!("cui", "group-input"),
-            &[Tab::Keyboard, Tab::Aliases],
+            &[Tab::Mouse, Tab::Keyboard, Tab::Aliases],
         ),
     ]
 }

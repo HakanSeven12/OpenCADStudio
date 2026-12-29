@@ -38,6 +38,10 @@ pub enum What {
     ShortcutMenu(String),
     Tab(String),
     Panel(String),
+    /// What a double-click on an object of that kind runs.
+    DoubleClick(String),
+    /// What a button of a group (`AUX2`) runs.
+    MouseButton(String, usize),
     /// Workspace `name`, copied as `title`.
     Workspace {
         name: String,
@@ -271,6 +275,71 @@ fn titles(one: &CuiFile, root: Option<&Element>) -> Vec<String> {
     out
 }
 
+/// Put a double-click action or mouse button in the partial file of
+/// `group`, in place of the one it has. The user's own action for a kind
+/// OCS has none for moves; any other is copied.
+fn take_mouse(
+    mut files: Files<'_>,
+    main: &CuiFile,
+    resolved: &CuiFile,
+    what: &What,
+    group: &str,
+) -> Result<Taken, EditError> {
+    use super::mouse;
+    fn again<'b>(files: &'b mut Files<'_>) -> Files<'b> {
+        Files {
+            user: &mut *files.user,
+            partials: &mut *files.partials,
+        }
+    }
+    let alias = match what {
+        What::DoubleClick(id) => {
+            let from = owner(files.partials, id);
+            let action = match from {
+                Some(at) => {
+                    let one = super::merge::prefixed(&files.partials[at]);
+                    let kind = plain_id(id, std::iter::once(one.group.as_str()));
+                    one.double_click(kind).cloned()
+                }
+                None => resolved.double_click(id).cloned(),
+            }
+            .ok_or(EditError::Missing)?;
+            let alias = group_alias(group, &action.kind);
+            mouse::set_double_click(again(&mut files), resolved, &alias, |new| {
+                new.name = action.name.clone();
+                new.command = action.command.clone();
+            })?;
+            if from.is_none() && main.double_click(&action.kind).is_none() {
+                files
+                    .user
+                    .double_clicks
+                    .retain(|d| !same(&d.kind, &action.kind));
+            }
+            alias
+        }
+        What::MouseButton(id, button) => {
+            let slot = match owner(files.partials, id) {
+                Some(at) => {
+                    let one = super::merge::prefixed(&files.partials[at]);
+                    let own = plain_id(id, std::iter::once(one.group.as_str()));
+                    one.mouse_button(own, *button).cloned()
+                }
+                None => resolved.mouse_button(id, *button).cloned(),
+            };
+            let groups = files.partials.iter().map(|p| p.group.as_str());
+            let alias = group_alias(group, plain_id(id, groups));
+            let command = slot.map(|slot| slot.command).unwrap_or_default();
+            mouse::set_mouse_button(files, resolved, &alias, *button, &command)?;
+            alias
+        }
+        _ => return Err(EditError::Missing),
+    };
+    Ok(Taken {
+        alias,
+        ..Taken::default()
+    })
+}
+
 /// Put `what` in the partial file of `group`: see the module's text.
 pub fn take(
     files: Files<'_>,
@@ -279,6 +348,9 @@ pub fn take(
     what: &What,
     group: &str,
 ) -> Result<Taken, EditError> {
+    if matches!(what, What::DoubleClick(_) | What::MouseButton(..)) {
+        return take_mouse(files, main, resolved, what, group);
+    }
     let Files { user, partials } = files;
     let at = partials
         .iter()
@@ -305,6 +377,8 @@ pub fn take(
                 .push(workspace_copy(resolved, partials, name, title)?);
             None
         }
+        // Handled above.
+        What::DoubleClick(_) | What::MouseButton(..) => return Err(EditError::Missing),
     };
     if let Some((kind, alias)) = &root {
         let my_tools = *kind == Kind::Tab && same(alias, MY_TOOLS);
@@ -525,7 +599,9 @@ pub fn take(
                 command::PlaceAt::Toolbar(alias, _) => (Kind::Toolbar, alias.clone()),
                 command::PlaceAt::Panel(alias, ..) => (Kind::Panel, alias.clone()),
                 command::PlaceAt::Menu(alias, _) => (Kind::Menu, alias.clone()),
-                command::PlaceAt::Qat(_) => (Kind::Toolbar, String::new()),
+                command::PlaceAt::Qat(_)
+                | command::PlaceAt::DoubleClick(_)
+                | command::PlaceAt::MouseButton(..) => (Kind::Toolbar, String::new()),
             };
             let on_switch = resolved.workspaces.iter().flat_map(|w| &w.on_switch);
             let moved_menu = |at: &Element| moves_menu && at.0 == Kind::Menu && same(&at.1, &alias);

@@ -809,6 +809,11 @@ impl OpenCADStudio {
             self.resolve_user_select(false);
             return Task::none();
         }
+        // Esc closes the toolbars' right-click menu, which stays open while
+        // one ticks toolbars.
+        if self.toolbars_ui.menu.take().is_some() {
+            return Task::none();
+        }
         // Esc closes the Interface Settings popover (a list of it first).
         if self.interface_settings_open() {
             if self.interface_settings.open_list.take().is_none() {

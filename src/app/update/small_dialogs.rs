@@ -1605,31 +1605,9 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_alias(&mut self, msg: AliasMsg) -> Task<Message> {
         let task = self.update_alias_effect(msg);
-        self.autosave_cui_aliases();
-        task
-    }
-
-    /// Customize User Interface saves as it goes: the alias rows are applied
-    /// once nothing is half done (a new row without alias or command waits,
-    /// an alias used twice waits until one of them changes).
-    fn autosave_cui_aliases(&mut self) {
-        if !self.dialog_open(super::super::ModalKind::Cui)
-            || !self
-                .cui_editor
-                .as_ref()
-                .is_some_and(|state| state.aliases_loaded)
-        {
-            return;
-        }
+        // A new row with an alias and a command is a row like the others.
         self.finish_pending_alias_add();
-        let mut seen = rustc_hash::FxHashSet::default();
-        let twice = self.alias_editor.alias_editor_rows.iter().any(|(alias, _)| {
-            let alias = alias.trim().to_uppercase();
-            !alias.is_empty() && !seen.insert(alias)
-        });
-        if !twice && self.alias_editor_dirty() {
-            self.apply_alias_editor_rows();
-        }
+        task
     }
 
     fn update_alias_effect(&mut self, msg: AliasMsg) -> Task<Message> {
@@ -1710,9 +1688,6 @@ impl OpenCADStudio {
             }
             AliasEffect::ResetToDefaults => {
                 self.reset_aliases_to_defaults();
-                self.command_line.push_info(
-                    crate::tf!("{} alias(es) applied.", self.command_aliases.len()).as_ref(),
-                );
                 Task::none()
             }
         }
@@ -1733,35 +1708,7 @@ impl OpenCADStudio {
                 state.list_keys = None;
             }
         }
-        let task = self.update_shortcut_effect(msg);
-        self.autosave_cui_keys();
-        task
-    }
-
-    /// Customize User Interface saves as it goes: a finished keys table is
-    /// applied at once. A draft row, a key being captured or a key used
-    /// twice waits (the footer says so) until it is resolved.
-    fn autosave_cui_keys(&mut self) {
-        let editor = &self.shortcut_editor;
-        if !self.dialog_open(super::super::ModalKind::Cui)
-            || !self
-                .cui_editor
-                .as_ref()
-                .is_some_and(|state| state.keys_loaded)
-            || editor.shortcut_pending_add
-            || editor.shortcut_capture_row.is_some()
-            || !self.shortcut_editor_dirty()
-        {
-            return;
-        }
-        let mut seen = rustc_hash::FxHashSet::default();
-        let twice = editor.shortcut_editor_rows.iter().any(|(key, _)| {
-            let key = crate::ui::window::shortcuts::normalize_key(key);
-            !key.is_empty() && !seen.insert(key)
-        });
-        if !twice {
-            self.apply_shortcut_editor_rows();
-        }
+        self.update_shortcut_effect(msg)
     }
 
     fn update_shortcut_effect(&mut self, msg: ShortcutMsg) -> Task<Message> {
@@ -1786,9 +1733,6 @@ impl OpenCADStudio {
             }
             ShortcutEffect::ResetToDefaults => {
                 self.reset_shortcuts_to_defaults();
-                self.command_line.push_info(
-                    crate::tf!("{} shortcut(s) applied.", self.shortcut_editor.shortcut_bindings.len()).as_ref(),
-                );
                 Task::none()
             }
             ShortcutEffect::Pressed(key) => {

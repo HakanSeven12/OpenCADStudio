@@ -538,40 +538,12 @@ impl OpenCADStudio {
         self.command_aliases = map;
     }
 
-    /// Commit the alias-editor working rows to the table (Apply button): build a
-    /// map from the rows, dropping incomplete ones, and persist + sync. Leaves
-    /// the editor open so the user can keep editing.
-    pub(super) fn apply_alias_editor_rows(&mut self) {
-        let map: FxHashMap<String, String> = self
-            .alias_editor.alias_editor_rows
-            .iter()
-            .filter(|(a, c)| !a.trim().is_empty() && !c.trim().is_empty())
-            .map(|(a, c)| (a.trim().to_uppercase(), c.trim().to_uppercase()))
-            .collect();
-        self.set_command_aliases(map);
-    }
-
-    /// Reset the working rows and live table to the shipped defaults.
+    /// Reset the working rows to the shipped defaults; Apply puts them in
+    /// effect.
     pub(super) fn reset_aliases_to_defaults(&mut self) {
         self.alias_editor.alias_editor_rows = default_alias_rows();
         self.alias_editor.alias_pending_add = false;
         self.alias_editor.alias_reset_confirm = false;
-        self.apply_alias_editor_rows();
-    }
-
-    /// True when the working rows differ from the live table — the editor
-    /// has un-applied changes a close would discard.
-    pub(super) fn alias_editor_dirty(&self) -> bool {
-        let rows: FxHashMap<String, String> = self
-            .alias_editor.alias_editor_rows
-            .iter()
-            .filter_map(|(alias, command)| {
-                let alias = alias.trim().to_uppercase();
-                let command = command.trim().to_uppercase();
-                (!alias.is_empty() && !command.is_empty()).then_some((alias, command))
-            })
-            .collect();
-        rows != self.command_aliases
     }
 
     /// A pending add finishes once its draft row (row 0) has both an alias

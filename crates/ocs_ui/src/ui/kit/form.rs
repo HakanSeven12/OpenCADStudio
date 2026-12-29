@@ -586,6 +586,22 @@ pub fn tiles<'a, T: Copy + PartialEq + 'a>(
 /// or in the theme's warning colour when `warn`. It wraps rather than being
 /// cut.
 pub fn hint<'a>(note: impl Into<String>, warn: bool) -> Element<'a, Message> {
+    note_at(note, warn, km::FORM_CHECK_LABEL_X)
+}
+
+/// A [`hint`] in line with the edge of the cards and lists above and under
+/// it.
+pub fn note<'a>(note: impl Into<String>, warn: bool) -> Element<'a, Message> {
+    note_at(note, warn, 0.0)
+}
+
+/// A [`hint`] in line with the labels of the rows ([`row`]) and the boxes of
+/// the choices ([`check`], [`radio`]) above and under it.
+pub fn label_note<'a>(note: impl Into<String>, warn: bool) -> Element<'a, Message> {
+    note_at(note, warn, km::FORM_LABEL_X)
+}
+
+fn note_at<'a>(note: impl Into<String>, warn: bool, left: f32) -> Element<'a, Message> {
     container(
         label(note.into())
             .size(text::UI)
@@ -599,7 +615,7 @@ pub fn hint<'a>(note: impl Into<String>, warn: bool) -> Element<'a, Message> {
             }),
     )
     .width(Length::Fill)
-    .padding(Padding::ZERO.left(km::FORM_CHECK_LABEL_X))
+    .padding(Padding::ZERO.left(left))
     .align_y(iced::Center)
     .into()
 }

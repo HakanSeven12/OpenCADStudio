@@ -229,6 +229,9 @@ impl OpenCADStudio {
                     Some(command) => command.to_string(),
                     None => line,
                 };
+                if crate::ui::cui::mouse::opens_snap_menu(&line) {
+                    return self.run_action("SNAPMENU");
+                }
                 // A macro of a customization file types its entries one by
                 // one (`^C^C_LINE;\;\;;`); one that types a single
                 // command runs as that command line. A `$M=` macro is what

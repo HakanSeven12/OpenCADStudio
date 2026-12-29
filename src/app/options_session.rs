@@ -309,7 +309,6 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
         S::Quad => reset!(settings: quad, quad_on_hover, quad_on_select, quad_on_right_click,
             quad_suppress_hover_when_selection, quad_width, quad_command_launch,
             quad_hover_delay_ms),
-        S::BlockEdit => reset!(settings: double_click_block_refedit, double_click_block_attedit),
         S::ReviewNotes => reset!(settings: review_note_name),
         S::InsertionScale => reset!(settings: insunits_def_source, insunits_def_target),
         S::Hatch => reset!(settings: hatch_associative),

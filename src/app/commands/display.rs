@@ -1116,6 +1116,20 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_osnap
 ));
 
+/// SNAPMENU opens the menu of object snaps for the next point at the cursor.
+fn start_snapmenu(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(app.run_action("SNAPMENU"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["SNAPMENU"],
+    start_snapmenu
+));
+
 /// UNITS — length and angle formats, plus the insertion unit. The
 /// status-bar button covers the length format alone; everything else
 /// about how this drawing writes numbers is here.

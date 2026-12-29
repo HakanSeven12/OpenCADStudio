@@ -2693,6 +2693,9 @@ impl OpenCADStudio {
         // building the panel, and syncing the ribbon.
         let t_all = crate::perf::enabled().then(iced::time::Instant::now);
         let i = self.active_tab;
+        if self.quick_properties_for.is_some() && !self.quick_properties_shown(i) {
+            self.quick_properties_for = None;
+        }
         if !crate::entities::object_data::cache_is_prepared(&self.tabs[i].scene.caches.object_data_cache) {
             self.tabs[i].scene.caches.object_data_cache =
                 crate::entities::object_data::build_cache(&self.tabs[i].scene.session.document);

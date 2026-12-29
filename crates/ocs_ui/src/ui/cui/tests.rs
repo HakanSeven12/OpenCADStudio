@@ -234,6 +234,8 @@ fn sample() -> CuiFile {
             panels: vec!["my-draw".into()],
             ..ribbon::RibbonTabDef::default()
         }],
+        double_clicks: Vec::new(),
+        mouse_buttons: Vec::new(),
         // A key with a letter, a named key, and one taken away.
         accelerators: vec![
             Accelerator {
@@ -1183,7 +1185,7 @@ mod commands {
                     };
                     tool.clone()
                 }
-                PlaceAt::Qat(_) => continue,
+                PlaceAt::Qat(_) | PlaceAt::DoubleClick(_) | PlaceAt::MouseButton(..) => continue,
             };
             assert!(tool.cmd.eq_ignore_ascii_case("union"), "{place:?}");
         }

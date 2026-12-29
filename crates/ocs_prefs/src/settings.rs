@@ -440,10 +440,14 @@ pub struct UserSettings {
     /// The ribbon's layer list shows the layers of the Layer manager's
     /// chosen tree node only (#2610 LM-25).
     pub ribbon_layers_follow_filter: bool,
-    /// When true, double-clicking a block reference starts REFEDIT instead of BEDIT.
-    pub double_click_block_refedit: bool,
-    /// When true, double-clicking a block with attributes opens ATTEDIT.
-    pub double_click_block_attedit: bool,
+    /// Of older settings, until it moved into the customization file: a
+    /// double-click on a block started REFEDIT instead of BEDIT.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_click_block_refedit: Option<bool>,
+    /// As `double_click_block_refedit`: one on a block with attributes
+    /// opened the attribute editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_click_block_attedit: Option<bool>,
     /// The author name on review note entries; empty means the computer's
     /// user name.
     pub review_note_name: String,
@@ -1237,8 +1241,8 @@ impl Default for UserSettings {
             osnap_z_in_plan: false,
             proj_mode: 1,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
-            double_click_block_refedit: false,
-            double_click_block_attedit: true,
+            double_click_block_refedit: None,
+            double_click_block_attedit: None,
             review_note_name: String::new(),
             hide_resolved_review_notes: false,
             right_click_mode: RightClickMode::ShortcutMenu,
@@ -1833,8 +1837,6 @@ impl UserSettings {
         match msg {
             M::CursorSizeChanged(value) => self.cursor_size = value.clamp(1, 100),
             M::PickBoxChanged(value) => self.pick_box = value.clamp(0, 50),
-            M::DoubleClickBlockRefeditChanged(on) => self.double_click_block_refedit = on,
-            M::DoubleClickBlockAtteditChanged(on) => self.double_click_block_attedit = on,
             M::ReviewNoteNameChanged(name) => self.review_note_name = name,
             M::CursorTypeChanged(value) => self.cursor_type = value,
             M::QnewTemplateChanged(path) => self.qnew_template = path,

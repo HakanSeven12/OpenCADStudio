@@ -45,6 +45,12 @@ pub fn renamed(file: &CuiFile, to: &Renames) -> CuiFile {
     for accelerator in &mut out.accelerators {
         name(&to.commands, &mut accelerator.command);
     }
+    for action in &mut out.double_clicks {
+        name(&to.commands, &mut action.command);
+    }
+    for slot in out.mouse_buttons.iter_mut().flat_map(|g| &mut g.slots) {
+        name(&to.commands, &mut slot.command);
+    }
     for toolbar in &mut out.toolbars {
         name(&to.toolbars, &mut toolbar.alias);
     }

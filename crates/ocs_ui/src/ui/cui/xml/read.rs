@@ -216,6 +216,28 @@ impl<'a, 'input> Reader<'a, 'input> {
                         .filter(|c| c.has_tag_name("MenuAccelerator")),
                 ),
                 "RibbonRoot" => self.ribbon_root(root, file)?,
+                "DoubleClickRoot" => {
+                    for action in elements(root) {
+                        match double_click(action) {
+                            Some(action) => {
+                                crate::ui::cui::mouse::put_double_click(
+                                    &mut file.double_clicks,
+                                    action,
+                                );
+                            }
+                            None => file.extra.push(self.raw(action)),
+                        }
+                    }
+                }
+                "MouseButtonRoot" => {
+                    for group in elements(root) {
+                        if group.has_tag_name("ButtonGroup") {
+                            file.mouse_buttons.push(button_group(group));
+                        } else {
+                            file.extra.push(self.raw(group));
+                        }
+                    }
+                }
                 _ => file.extra.push(self.raw(root)),
             }
         }
@@ -941,6 +963,49 @@ fn macro_ref(node: Node<'_, '_>) -> Option<String> {
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .map(str::to_string)
+}
+
+/// A `DoubleClickAction`; `None` for anything else. The kind's own name
+/// counts as none, so it shows in the user's language.
+fn double_click(node: Node<'_, '_>) -> Option<crate::ui::cui::mouse::DoubleClick> {
+    use crate::ui::cui::mouse;
+    if !node.has_tag_name("DoubleClickAction") {
+        return None;
+    }
+    let kind = mouse::kind_from_file(attr(node, "DxfName"));
+    if kind.is_empty() {
+        return None;
+    }
+    let mut name = child_text(node, "Name").trim().to_string();
+    if name.eq_ignore_ascii_case(mouse::kind_name(&kind)) {
+        name.clear();
+    }
+    Some(mouse::DoubleClick {
+        name,
+        command: macro_ref(node).unwrap_or_default(),
+        uid: attr(node, "UID").to_string(),
+        kind,
+    })
+}
+
+/// A `ButtonGroup`: a button without a command is an empty place.
+fn button_group(node: Node<'_, '_>) -> crate::ui::cui::mouse::ButtonGroup {
+    use crate::ui::cui::mouse;
+    mouse::ButtonGroup {
+        alias: child_text(node, "Alias").trim().to_string(),
+        uid: attr(node, "UID").to_string(),
+        slots: elements(node)
+            .filter(|item| item.has_tag_name("ButtonItem"))
+            .map(|item| {
+                let command = macro_ref(item).unwrap_or_default();
+                mouse::ButtonSlot {
+                    inherit: command.is_empty() && attr(item, "OcsInherit") == "true",
+                    command,
+                    uid: attr(item, "UID").to_string(),
+                }
+            })
+            .collect(),
+    }
 }
 
 /// A toolbar button or menu item: its command and its own text (`label`

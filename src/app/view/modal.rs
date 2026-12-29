@@ -343,6 +343,7 @@ impl OpenCADStudio {
             } else {
                 Vec::new()
             },
+            mbutton_pan: self.prefs.mbutton_pan,
             current_workspace: self.workspace_name(),
             changed: self.cui_draft_changed(),
             active: self.tool_active(super::super::ModalKind::Cui),
@@ -620,8 +621,6 @@ impl OpenCADStudio {
                             }
                         },
                         &self.prefs.qnew_template,
-                        self.prefs.double_click_block_refedit,
-                        self.prefs.double_click_block_attedit,
                         &self.prefs.review_note_name,
                         self.prefs.cursor_type,
                         self.prefs.crosshair_color,
@@ -2575,7 +2574,6 @@ impl OpenCADStudio {
             duplicate_conflicts,
             unknown_commands,
             selected,
-            dirty: self.shortcut_editor_dirty(),
         }
     }
 
@@ -2594,7 +2592,6 @@ impl OpenCADStudio {
             duplicate_conflicts,
             unknown_commands,
             import_report: &self.alias_editor.alias_import_report,
-            dirty: self.alias_editor_dirty(),
             sort: self.alias_editor.alias_sort,
         }
     }

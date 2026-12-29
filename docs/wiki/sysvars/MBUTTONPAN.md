@@ -9,7 +9,7 @@ related: ZOOMWHEEL, SNAPMENU
 ## Values
 | Value | Meaning |
 |---|---|
-| 0 | Pressing the middle button opens the object snap shortcut menu at the cursor |
+| 0 | Pressing the middle button runs the command it has on the **Mouse** page of [`CUI`](CUI-Command): at first the object snap menu at the cursor |
 | 1 | Holding and dragging the middle button pans the view |
 
 ## Notes

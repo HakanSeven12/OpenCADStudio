@@ -22,6 +22,17 @@ use super::rename::{menu_ids, renamed, Renames};
 use super::{CuiFile, ToolbarItem, ToolboxIndex};
 use crate::ui::popup::context_menu::MenuCustomization;
 
+/// Which state of the customization a list was worked out for: equal only
+/// to its own copies.
+#[derive(Clone, Debug, Default)]
+pub struct Revision(std::sync::Arc<()>);
+
+impl PartialEq for Revision {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The customization files in effect, and what they resolve to.
 #[derive(Clone, Debug, Default)]
 pub struct Cui {
@@ -46,6 +57,11 @@ pub struct Cui {
     origins: BTreeMap<String, Origin>,
     /// The print of each partial file's text, in the order of `partials`.
     prints: Vec<String>,
+    /// What each partial file has a double-click and the mouse buttons run,
+    /// in effect or not: the Mouse page shows it under the file.
+    mouse: Vec<super::mouse::OfPartial>,
+    /// Another one after each change (see [`Self::revision`]).
+    revision: Revision,
 }
 
 /// Where a loaded partial file came from: OCS edits a copy of it.
@@ -85,6 +101,8 @@ impl Cui {
             kept_apart: Vec::new(),
             below_user: CuiFile::default(),
             shipped_tabs: Vec::new(),
+            mouse: Vec::new(),
+            revision: Revision::default(),
             origins: BTreeMap::new(),
             prints: Vec::new(),
         };
@@ -130,6 +148,12 @@ impl Cui {
         &self.toolboxes
     }
 
+    /// What no other state of the customization has: a list worked out for
+    /// it holds as long as it is the same.
+    pub fn revision(&self) -> Revision {
+        self.revision.clone()
+    }
+
     pub fn main(&self) -> &CuiFile {
         &self.main
     }
@@ -154,6 +178,14 @@ impl Cui {
 
     pub fn partials(&self) -> &[CuiFile] {
         &self.partials
+    }
+
+    /// What partial file `group` has a double-click and the mouse buttons
+    /// run, its commands by their names in effect.
+    pub fn mouse_of(&self, group: &str) -> Option<&super::mouse::OfPartial> {
+        self.mouse
+            .iter()
+            .find(|m| m.group.eq_ignore_ascii_case(group))
     }
 
     /// The groups of the partial files, in the order they were loaded.
@@ -370,6 +402,16 @@ impl Cui {
             .into_iter()
             .map(keyed)
             .collect();
+        self.mouse.clear();
+        // Ctrl+click is the right button itself on a Mac: it keeps the
+        // right-click menu.
+        if cfg!(target_os = "macos") {
+            super::mouse::drop_slot(
+                &mut out.mouse_buttons,
+                super::mouse::group_for(false, true),
+                super::mouse::RIGHT,
+            );
+        }
         for partial in &self.partials {
             let partial = prefixed(partial);
             put_commands(&mut out.commands, partial.commands);
@@ -396,6 +438,13 @@ impl Cui {
                 put(&mut out.ribbon_tabs, tab, |t| &t.alias);
             }
             free_keys(&mut out.accelerators, &partial.accelerators);
+            let mouse = super::mouse::OfPartial {
+                group: partial.group.clone(),
+                double_clicks: partial.double_clicks,
+                mouse_buttons: partial.mouse_buttons,
+            };
+            super::mouse::fill(&mut out, &mouse);
+            self.mouse.push(mouse);
             // A partial file's rule adds its tabs to the rule.
             for rule in partial.tab_rules {
                 match out.tab_rules.iter_mut().find(|r| r.rule == rule.rule) {
@@ -465,6 +514,7 @@ impl Cui {
             out.qat = user.qat;
         }
         keys_over(&mut out.accelerators, &user.accelerators);
+        super::mouse::lay_over(&mut out, user.double_clicks, user.mouse_buttons);
         out.accelerators.retain(|a| !a.key.is_empty());
         workspace_toolbars_by_alias(&mut out);
         out.shipped_tabs = self.shipped_tabs.clone();
@@ -476,6 +526,7 @@ impl Cui {
         command::resolve(&mut out);
         self.toolboxes = out.toolbox_index();
         self.resolved = out;
+        self.revision = Revision::default();
     }
 }
 

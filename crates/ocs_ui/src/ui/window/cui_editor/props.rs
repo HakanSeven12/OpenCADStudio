@@ -18,7 +18,7 @@ fn field<'a>(value: &str, on_input: impl Fn(String) -> Msg + 'a) -> Element<'a, 
 }
 
 /// [`field`] showing `hint` greyed while it is empty.
-fn hinted_field<'a>(
+pub(super) fn hinted_field<'a>(
     value: &str,
     hint: &str,
     on_input: impl Fn(String) -> Msg + 'a,
@@ -591,6 +591,7 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             None => parts.push(prop_note(crate::tr!("cui", "shortcut-menus-hint"), false)),
         },
         Node::Workspaces => parts.extend(super::workspaces::props(ctx)),
+        Node::MouseButtons | Node::DoubleClick => parts.extend(super::mouse::props(ctx)),
     }
     sections(parts)
 }
@@ -731,72 +732,124 @@ pub(super) fn element_id<'a>(id: &str) -> Prop<'a> {
     read_only(crate::tr!("cui", "prop-element-id"), id)
 }
 
-/// Where a command is used: each place by its name and kind; a double
-/// click on one opens it on its page, its item picked.
+/// A kind with more places than this shows its first [`PLACES_SHOWN`].
+const PLACES_MAX: usize = 5;
+const PLACES_SHOWN: usize = 3;
+
+/// Where a command is used: how often, and under it a quieter row for each
+/// kind of place with the places' names. A double click on one opens it on
+/// its page, its item picked.
 fn used_in<'a>(ctx: &Ctx<'a>, id: &str) -> Prop<'a> {
-    use crate::ui::cui::command::{uses_of, PlaceAt, PlaceKind};
-    use crate::ui::cui::ribbon::Part;
+    use crate::ui::cui::command::{uses_of, Place};
     let places = uses_of(ctx.cui, id);
+    let words = crate::tr!("cui", "used-in");
     if places.is_empty() {
-        return read_only(
-            crate::tr!("cui", "used-in"),
-            &crate::tr!("cui", "used-nowhere"),
-        );
+        return read_only(words, &crate::tr!("cui", "used-nowhere"));
     }
-    let chips: Vec<Element<'a, Message>> = places
-        .into_iter()
-        .map(|place| {
-            let label = match place.kind {
-                PlaceKind::Toolbar => crate::tr!("cui", "place-toolbar", name = place.title),
-                PlaceKind::Qat => place.title,
-                PlaceKind::RibbonPanel => crate::tr!("cui", "place-panel", name = place.title),
-                PlaceKind::Menu => crate::tr!("cui", "place-menu", name = place.title),
-                PlaceKind::ShortcutMenu => {
-                    let alias = match &place.at {
-                        PlaceAt::Menu(alias, _) => alias.as_str(),
-                        _ => "",
-                    };
-                    let name = ctx
-                        .cui
-                        .shortcut_menu(alias)
-                        .map_or(place.title, super::tree::shortcut_title);
-                    crate::tr!("cui", "place-shortcut-menu", name = name)
-                }
+    let line = |name: Element<'a, Message>, value: Element<'a, Message>| {
+        iced::widget::row![
+            container(name).width(Length::Fill),
+            container(value).width(Length::Fixed(ss::CONTROL_WIDTH)),
+        ]
+        .spacing(24)
+    };
+    let count = text(places.len().to_string()).size(13).color(pl::MUTED());
+    let head = line(text(words.clone()).size(13).into(), count.into());
+    let mut rows = iced::widget::column![head].spacing(6);
+    // The places come kind after kind.
+    let mut kinds: Vec<(String, Vec<Place>)> = Vec::new();
+    for place in places {
+        let kind = place_kind(place.kind);
+        match kinds.last_mut() {
+            Some((last, of)) if *last == kind => of.push(place),
+            _ => kinds.push((kind, vec![place])),
+        }
+    }
+    for (kind, places) in kinds {
+        let key = format!("used:{id}:{kind}");
+        let long = places.len() > PLACES_MAX;
+        let open = ctx.state.folded.contains(&key);
+        let hidden = if long && !open {
+            places.len() - PLACES_SHOWN
+        } else {
+            0
+        };
+        let shown = places.len() - hidden;
+        let mut chips: Vec<Element<'a, Message>> = places
+            .into_iter()
+            .take(shown)
+            .map(|place| place_chip(ctx, place))
+            .collect();
+        if long {
+            let label = if open {
+                crate::tr!("cui", "place-less")
+            } else {
+                format!("+{hidden}")
             };
-            let target = match place.at {
-                PlaceAt::Toolbar(alias, index) => TreeTarget::ToolbarItem(alias, index),
-                PlaceAt::Qat(index) => TreeTarget::QatItem(index),
-                PlaceAt::Panel(alias, path, index, entry) => TreeTarget::PanelPart(
-                    alias,
-                    match entry {
-                        Some(entry) => Part::Entry(path, index, entry),
-                        None => Part::Item(path, index),
-                    },
-                ),
-                PlaceAt::Menu(alias, path) => TreeTarget::Menu((alias, path)),
-            };
-            place_chip(label, target)
-        })
-        .collect();
-    prop_row(
-        crate::tr!("cui", "used-in"),
-        iced::widget::container(
-            iced::widget::Row::with_children(chips)
-                .spacing(km::FORM_TILE_GAP)
-                .wrap()
-                .vertical_spacing(km::FORM_TILE_GAP),
-        )
-        .width(Length::Fill)
-        .padding([2, 4])
-        .style(super::well_style)
-        .into(),
-    )
+            chips.push(quiet_link(label, msg(Msg::FoldTree(key))));
+        }
+        let name = container(text(kind).size(ui_text::UI).color(pl::MUTED()))
+            .padding(iced::Padding::ZERO.left(km::INDENT));
+        let chips = iced::widget::Row::with_children(chips)
+            .spacing(km::FORM_TILE_GAP)
+            .wrap()
+            .vertical_spacing(km::FORM_TILE_GAP);
+        rows = rows.push(line(name.into(), chips.into()));
+    }
+    Prop::Row(Setting::block(words, rows))
+}
+
+/// The name of a kind of place. The Quick Access Toolbar is a toolbar.
+fn place_kind(kind: crate::ui::cui::command::PlaceKind) -> String {
+    use crate::ui::cui::command::PlaceKind;
+    match kind {
+        PlaceKind::Toolbar | PlaceKind::Qat => crate::tr!("cui", "place-toolbar"),
+        PlaceKind::RibbonPanel => crate::tr!("cui", "place-panel"),
+        PlaceKind::Menu => crate::tr!("cui", "place-menu"),
+        PlaceKind::ShortcutMenu => crate::tr!("cui", "place-shortcut-menu"),
+        PlaceKind::DoubleClick => crate::tr!("cui", "place-double-click"),
+        PlaceKind::MouseButton => crate::tr!("cui", "place-mouse-button"),
+    }
+}
+
+/// Grey words that light up under the pointer; a press sends `on_press`.
+fn quiet_link<'a>(label: String, on_press: Message) -> Element<'a, Message> {
+    let words = |color: iced::Color| {
+        container(text(label.clone()).size(ui_text::UI).color(color)).padding([0, 4])
+    };
+    iced::widget::mouse_area(iced::widget::hover(words(pl::MUTED()), words(pl::TEXT())))
+        .on_press(on_press)
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
 }
 
 /// One place of [`used_in`]: lit under the pointer, opened by a double
 /// click.
-fn place_chip<'a>(label: String, target: TreeTarget) -> Element<'a, Message> {
+fn place_chip<'a>(ctx: &Ctx<'a>, place: crate::ui::cui::command::Place) -> Element<'a, Message> {
+    use crate::ui::cui::command::{PlaceAt, PlaceKind};
+    use crate::ui::cui::ribbon::Part;
     use crate::ui::style::chrome;
+    let label = match &place.at {
+        PlaceAt::Menu(alias, _) if place.kind == PlaceKind::ShortcutMenu => ctx
+            .cui
+            .shortcut_menu(alias)
+            .map_or(place.title, super::tree::shortcut_title),
+        _ => place.title,
+    };
+    let target = match place.at {
+        PlaceAt::Toolbar(alias, index) => TreeTarget::ToolbarItem(alias, index),
+        PlaceAt::Qat(index) => TreeTarget::QatItem(index),
+        PlaceAt::Panel(alias, path, index, entry) => TreeTarget::PanelPart(
+            alias,
+            match entry {
+                Some(entry) => Part::Entry(path, index, entry),
+                None => Part::Item(path, index),
+            },
+        ),
+        PlaceAt::Menu(alias, path) => TreeTarget::Menu((alias, path)),
+        PlaceAt::DoubleClick(kind) => TreeTarget::DoubleClick(kind),
+        PlaceAt::MouseButton(alias, button) => TreeTarget::MouseButton(alias, button),
+    };
     let chip = |lit: bool| {
         iced::widget::container(iced::widget::text(label.clone()).size(ui_text::UI))
             .padding([0, 6])

@@ -56,8 +56,11 @@ pub enum AliasMsg {
 #[derive(Debug, Clone, Default)]
 pub struct AliasEditor {
     /// Working buffer for the ALIASEDIT modal: `(alias, command)` rows being
-    /// edited. Seeded from `command_aliases` on open, committed back on close.
+    /// edited. Seeded from `command_aliases` on open, committed on Apply.
     pub alias_editor_rows: Vec<(String, String)>,
+    /// The aliases as the page read them: what the rows changed waits for
+    /// Apply.
+    pub alias_rows_base: std::collections::BTreeMap<String, String>,
     /// True while a freshly added (top) row is an unfinished draft: it exists
     /// only until its alias and command are filled (accept) or it is cancelled
     /// (Esc / ✕ / dialog close), so the list never keeps an empty row.
@@ -193,8 +196,6 @@ pub struct AliasView<'a> {
     pub unknown_commands: rustc_hash::FxHashSet<String>,
     /// What the last import did.
     pub import_report: &'a str,
-    /// The rows differ from the aliases in use.
-    pub dirty: bool,
     /// The column the rows are sorted by.
     pub sort: AliasField,
 }

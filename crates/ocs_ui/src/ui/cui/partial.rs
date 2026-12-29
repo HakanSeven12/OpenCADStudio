@@ -5,7 +5,8 @@
 //! The edits of `edit`, `edit_ribbon` and `edit_workspace` change the
 //! user's file: an element of a partial file is copied there first.
 //! [`settle`] takes such a copy out again and puts it in the partial file.
-//! What stays the user's: keyboard shortcuts, the tabs shown for a state,
+//! What stays the user's: keyboard shortcuts, the mouse page's own rows
+//! (a file's are edited in it, see `mouse`), the tabs shown for a state,
 //! the Quick Access Toolbar, the switch list, the workspace OCS starts in,
 //! and the layout a workspace was left in (WSAUTOSAVE).
 
@@ -367,6 +368,14 @@ pub(super) fn copy_own_commands(
     for id in one.workspaces.iter_mut().flat_map(|w| &mut w.on_switch) {
         if let Some(new) = on_switch.next() {
             *id = new;
+        }
+    }
+    let slots = one.mouse_buttons.iter_mut().flat_map(|g| &mut g.slots);
+    let commands = slots.map(|slot| &mut slot.command);
+    let commands = commands.chain(one.double_clicks.iter_mut().map(|d| &mut d.command));
+    for id in commands.filter(|id| !id.is_empty()) {
+        if let Some(own) = copy(id) {
+            *id = own;
         }
     }
     copied

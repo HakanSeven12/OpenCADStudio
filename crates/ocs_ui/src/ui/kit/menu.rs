@@ -776,16 +776,9 @@ pub fn with_submenus_nested<'a>(
         .padding(inset(km::MENU_PAD_Y))
         .style(frame_style);
     let side: Element<'a, Message> = match flyout {
-        // The submenu's first item level with its row, raised as far as it
-        // must to end within the menu (a taller pair would move the whole
-        // menu when the popup keeps it on screen) and within the room.
         Some((at, items)) => {
             let tall = height(&items);
-            let below = (main_h - tall).max(0.0);
-            let top = (at - km::MENU_PAD_Y - km::LINE)
-                .min(below)
-                .min(room - tall)
-                .max(0.0);
+            let top = flyout_top(at, main_h, tall, room);
             let nested = items.iter().any(|it| matches!(it, Item::Submenu { .. }));
             let list: Element<'a, Message> = if nested {
                 with_submenus_nested(items, closes, room - top)
@@ -834,40 +827,46 @@ pub fn rows_within(room: f32) -> usize {
         .max(3.0) as usize
 }
 
-/// A list longer than `max` rows (submenus' too) shows its first ones, a
-/// separator and a `more` submenu with the rest, which is cut the same way.
-pub fn with_more(items: Vec<Item>, max: usize, more: &str) -> Vec<Item> {
+/// A list longer than `max` rows shows its first ones, a separator and a
+/// `more` submenu with the rest.
+pub fn with_more(mut items: Vec<Item>, max: usize, more: &str) -> Vec<Item> {
     let max = max.max(3);
-    let mut items: Vec<Item> = items
-        .into_iter()
-        .map(|it| match it {
-            Item::Submenu {
-                label,
-                icon,
-                open,
-                on_open,
-                items,
-            } => Item::Submenu {
-                label,
-                icon,
-                open,
-                on_open,
-                items: with_more(items, max, more),
-            },
-            it => it,
-        })
-        .collect();
     if items.len() <= max {
         return items;
     }
     let rest = items.split_off(max - 2);
     items.push(Item::Separator);
-    items.push(Item::submenu(
-        more.to_string(),
-        Message::Noop,
-        with_more(rest, max, more),
-    ));
+    items.push(Item::submenu(more.to_string(), Message::Noop, rest));
     items
+}
+
+/// The submenus of `items`, at every depth, cut by [`with_more`] to the
+/// rows that fit where [`with_submenus_nested`] puts them; `room` is from
+/// the top of `items` to the bottom of the area.
+pub fn fit_submenus(items: &mut [Item], room: f32, more: &str) {
+    let main_h = height(items);
+    let mut at = km::MENU_PAD_Y + km::LINE;
+    for it in items {
+        let h = item_height(it, Look::Palette);
+        if let Item::Submenu { items, .. } = it {
+            *items = with_more(std::mem::take(items), rows_within(room), more);
+            let top = flyout_top(at, main_h, height(items), room);
+            fit_submenus(items, room - top, more);
+        }
+        at += h;
+    }
+}
+
+/// How far below its menu's top a submenu `tall` px high starts, whose row
+/// is `at` px down a menu `main_h` px high: its first item level with the
+/// row, raised as far as it must to end within the menu (a taller pair
+/// would move the whole menu when the popup keeps it on screen) and within
+/// `room`.
+fn flyout_top(at: f32, main_h: f32, tall: f32, room: f32) -> f32 {
+    (at - km::MENU_PAD_Y - km::LINE)
+        .min((main_h - tall).max(0.0))
+        .min(room - tall)
+        .max(0.0)
 }
 
 /// Each submenu of `items`, at every depth, opens with `on_open(level,

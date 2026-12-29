@@ -67,6 +67,16 @@ pub fn publish_loaded(modules: &[Box<dyn CadModule>]) {
     LOADED.set(out);
 }
 
+/// Make command line `line` of a loaded plugin known as `title`, until the
+/// next [`publish_loaded`]: one its tabs have no button for.
+pub fn publish_command(line: &str, title: &str) {
+    LOADED.with_borrow_mut(|loaded| {
+        loaded
+            .entry(line.to_ascii_uppercase())
+            .or_insert_with(|| (keep(title), IconKind::Glyph("")));
+    });
+}
+
 /// What a loaded plugin's tab has for the command line or list id `line`.
 fn loaded(line: &str) -> Option<Entry> {
     LOADED.with_borrow(|loaded| {

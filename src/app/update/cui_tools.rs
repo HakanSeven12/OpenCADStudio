@@ -59,6 +59,7 @@ impl OpenCADStudio {
                         state.qat_item = None;
                         state.ribbon_pick = None;
                         state.ws_pick = None;
+                        state.mouse_pick = None;
                     }
                     state.toolbox_draft = None;
                     state.tools_pick = Some(target);

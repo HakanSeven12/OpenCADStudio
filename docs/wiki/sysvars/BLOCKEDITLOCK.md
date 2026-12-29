@@ -14,4 +14,4 @@ related: BEDIT, BLOCKEDITOR
 
 ## Notes
 - While locked, [`BEDIT`](BEDIT-Command) refuses to open and says the Block Editor is locked.
-- While locked, double-clicking a block selects it and opens the Properties palette instead.
+- While locked, a double-click on a block that runs `BEDIT` (see **Mouse** in [`CUI`](CUI-Command)) selects it and opens the Properties palette instead.

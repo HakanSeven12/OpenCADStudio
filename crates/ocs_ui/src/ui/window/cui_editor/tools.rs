@@ -13,6 +13,7 @@ use crate::ui::cui::edit_command::is_edited;
 use crate::ui::cui::merge::without_group;
 use crate::ui::cui::CuiFile;
 use crate::ui::message::Message;
+use crate::ui::ribbon::plugin_tools::{PluginBox, PluginTool};
 use crate::ui::style::kit_metrics as km;
 
 /// The files the toolboxes come from: the shipped file and the loaded
@@ -108,7 +109,63 @@ pub fn pick_rows<'a>(ctx: &Ctx<'a>, picked: Option<&ToolDraft>) -> Vec<Element<'
             }
         }
     }
+    // The loaded plugins, a toolbox for each.
+    let plugins: Vec<&PluginBox> = plugins(ctx)
+        .iter()
+        .filter(|p| plugin_matching(p, &needle).next().is_some())
+        .collect();
+    if plugins.is_empty() {
+        return out;
+    }
+    let key = format!("{PLUGINS_KEY}-pick");
+    let open = searching || !state.open_toolboxes.contains(&key);
+    let title = crate::t!("Plugins");
+    out.push(ctx.row(title).fold(open, msg(Msg::FoldToolbox(key))).view());
+    for plugin in plugins.into_iter().filter(|_| open) {
+        let key = format!("{}-pick", plugin_key(&plugin.name));
+        let open = searching || state.open_toolboxes.contains(&key);
+        out.push(
+            ctx.row(plugin.name.clone())
+                .depth(1)
+                .fold(open, msg(Msg::FoldToolbox(key)))
+                .view(),
+        );
+        if open {
+            for tool in plugin_matching(plugin, &needle) {
+                tool_row(plugin_draft(tool), &plugin.name, 2, &mut out);
+            }
+        }
+    }
     out
+}
+
+/// A plugin's tool to drag. It has no picture of its own: it shows the one
+/// on the plugin's tab.
+fn plugin_draft(tool: &PluginTool) -> ToolDraft {
+    ToolDraft {
+        title: tool.title.clone(),
+        command: tool.command.clone(),
+        ..ToolDraft::default()
+    }
+}
+
+/// The tools of plugin `tools` the search's `needle` finds.
+fn plugin_matching<'p, 'n>(
+    tools: &'p PluginBox,
+    needle: &'n str,
+) -> impl Iterator<Item = &'p PluginTool> + use<'p, 'n> {
+    tools
+        .tools
+        .iter()
+        .filter(move |t| found(needle, &t.title) || found(needle, &t.command))
+}
+
+/// The key the Plugins group's fold is kept under in `State::folded`.
+const PLUGINS_KEY: &str = "\u{1}plugins";
+
+/// The key a plugin's toolbox is kept unfolded under.
+fn plugin_key(name: &str) -> String {
+    format!("{PLUGINS_KEY}\u{0}{}", name.to_lowercase())
 }
 
 /// The image a picked tool shows in the dialog: its own, else the name of
@@ -220,6 +277,14 @@ enum Entry<'b> {
     Command(&'b CommandDef),
     ControlsHead(bool),
     Control(crate::ui::cui::ControlKind),
+    PluginsHead(bool),
+    Plugin(&'b PluginBox, bool),
+    PluginTool(&'b PluginTool),
+}
+
+/// The loaded plugins with tools.
+fn plugins<'a>(ctx: &Ctx<'a>) -> &'a [PluginBox] {
+    ctx.ribbon.map_or(&[], |ribbon| ribbon.plugin_tools())
 }
 
 /// The partial file toolbox `name` (as resolved) belongs to.
@@ -240,9 +305,30 @@ pub fn toolbox_title(partials: &[String], name: &str) -> String {
 }
 
 /// The tree's rows from the top: the files, their toolboxes (those with
-/// matches while searching, unfolded) and tools, then All commands.
+/// matches while searching, unfolded) and tools, then the controls, then
+/// the loaded plugins, a toolbox for each.
 fn entries<'a: 'c, 'c>(ctx: &'c Ctx<'a>) -> Vec<Entry<'c>> {
-    entries_of(ctx.cui, ctx.boxes, &ctx.partials, ctx.state)
+    let mut out = entries_of(ctx.cui, ctx.boxes, &ctx.partials, ctx.state);
+    let state = ctx.state;
+    let needle = state.search.trim().to_lowercase();
+    let searching = !needle.is_empty();
+    let plugins: Vec<&PluginBox> = plugins(ctx)
+        .iter()
+        .filter(|p| plugin_matching(p, &needle).next().is_some())
+        .collect();
+    if plugins.is_empty() {
+        return out;
+    }
+    let open = searching || !state.folded.contains(PLUGINS_KEY);
+    out.push(Entry::PluginsHead(open));
+    for plugin in plugins.into_iter().filter(|_| open) {
+        let open = searching || state.open_toolboxes.contains(&plugin_key(&plugin.name));
+        out.push(Entry::Plugin(plugin, open));
+        if open {
+            out.extend(plugin_matching(plugin, &needle).map(Entry::PluginTool));
+        }
+    }
+    out
 }
 
 /// [`entries`] of the resolved file `cui` with its `toolboxes`, and partial
@@ -392,8 +478,27 @@ fn entry_press(entry: &Entry) -> Option<Message> {
         )))),
         Entry::Toolbox(name, _) => Some(msg(Msg::PickTools(TreeTarget::Toolbox(name.to_string())))),
         Entry::Command(command) => Some(msg(Msg::PickCommand(Some(command.id.clone())))),
-        Entry::ControlsHead(_) | Entry::Control(_) => None,
+        Entry::ControlsHead(_)
+        | Entry::Control(_)
+        | Entry::PluginsHead(_)
+        | Entry::Plugin(..)
+        | Entry::PluginTool(_) => None,
     }
+}
+
+/// A plugin's tool in the Command List. Held, it may be dragged into the
+/// tree; a file has no such command, so it has no properties here.
+fn plugin_row<'a>(ctx: &Ctx<'a>, tool: &PluginTool, depth: u16) -> Element<'a, Message> {
+    let draft = plugin_draft(tool);
+    ctx.row(tool.title.clone())
+        .depth(depth)
+        .caret_room()
+        .icon(crate::ui::icons::tool(draft_picture(&draft), km::ROW_ICON))
+        .active(ctx.active)
+        .on_press(msg(Msg::DragTool(draft.clone())))
+        .on_double_click(msg(Msg::AddTool(draft)))
+        .no_step()
+        .view()
 }
 
 /// The Command List's rows: only the rows in view are built.
@@ -420,16 +525,20 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             .into(),
     );
     let depth = |entry: &Entry| match entry {
-        Entry::Group(..) | Entry::ControlsHead(_) => 0,
-        Entry::Toolbox(..) | Entry::Control(_) => 1,
-        Entry::Command(_) => 2,
+        Entry::Group(..) | Entry::ControlsHead(_) | Entry::PluginsHead(_) => 0,
+        Entry::Toolbox(..) | Entry::Control(_) | Entry::Plugin(..) => 1,
+        Entry::Command(_) | Entry::PluginTool(_) => 2,
     };
     let lit = |entry: &Entry| match entry {
         Entry::Group(group, _) => picked(TreeTarget::FileGroup(group.map(str::to_string))),
         Entry::Toolbox(name, _) => {
             matches!(&state.tools_pick, Some(TreeTarget::Toolbox(picked)) if picked == name)
         }
-        Entry::ControlsHead(_) | Entry::Control(_) => false,
+        Entry::ControlsHead(_)
+        | Entry::Control(_)
+        | Entry::PluginsHead(_)
+        | Entry::Plugin(..)
+        | Entry::PluginTool(_) => false,
         Entry::Command(command) => match &state.command_pick {
             Some(picked) => *picked == command.id,
             None => state.command_shown.as_deref() == Some(command.id.as_str()),
@@ -488,6 +597,17 @@ pub fn list<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
                 .on_press(msg(Msg::DragControl(*kind)))
                 .no_step()
                 .view(),
+            Entry::PluginsHead(open) => ctx
+                .row(crate::t!("Plugins"))
+                .depth(depth(entry))
+                .fold(*open, msg(Msg::FoldTree(PLUGINS_KEY.to_string())))
+                .view(),
+            Entry::Plugin(plugin, open) => ctx
+                .row(plugin.name.clone())
+                .depth(depth(entry))
+                .fold(*open, msg(Msg::FoldToolbox(plugin_key(&plugin.name))))
+                .view(),
+            Entry::PluginTool(tool) => plugin_row(ctx, tool, depth(entry)),
             Entry::Command(command) => {
                 let mut title = command.shown_name();
                 if is_edited(ctx.user, ctx.base, &command.id) {

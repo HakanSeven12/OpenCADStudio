@@ -678,6 +678,8 @@ impl OpenCADStudio {
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
         let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
+        let tools = crate::plugin::plugin_tools(&self.plugin_ui.disabled_plugins);
+        self.ribbon.set_plugin_tools(tools);
         // The workspaces list the plugins' tabs as they are now. At start
         // the customization file is read later, and learns them then.
         if self.cui.has_shipped_tabs() {
@@ -1050,6 +1052,16 @@ impl OpenCADStudio {
             if !known.contains(&key) {
                 self.shortcut_editor.shortcut_bindings.entry(key).or_insert(action);
             }
+        }
+        // The settings had a key for Ctrl+right-click; taken out there, the
+        // button is cleared as it moves into the customization file (see
+        // `migrate_mouse`). Shift+right-click opened the snap menu anyway.
+        let ctrl_right = "CTRL+RIGHTCLICK";
+        if known.contains(ctrl_right) {
+            self.shortcut_editor
+                .shortcut_bindings
+                .entry(ctrl_right.to_string())
+                .or_default();
         }
         // Cmd+W was selection cycling before it closed the drawing (#4113);
         // a table still holding that old default moves it to Ctrl+W.

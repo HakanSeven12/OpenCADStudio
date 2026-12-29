@@ -41,7 +41,7 @@ Every ribbon panel can also be shown as a floating toolbar.
 | `>TOOLBAR <name>` | Shows or hides that toolbar. |
 | `>TOOLBAR <name> Show` / `Hide` | Shows or hides it explicitly. |
 
-**View › Toolbars** and **Tools › Toolbars** in the menu bar, and a right-click where toolbars dock, list the toolbars too: OCS's own and yours under **OCS**, those of each customization file you loaded under that file's name. Click one to show or hide it.
+**View › Toolbars** and **Tools › Toolbars** in the menu bar, and a right-click where toolbars dock, list the toolbars too: OCS's own and yours under **OCS**, those of each customization file you loaded under that file's name. Click one to show or hide it. The right-click menu stays open when you tick a toolbar, a palette or a lock, so you can tick several; click beside it or press Esc to close it.
 
 Drag a toolbar by its handle to move it.
 

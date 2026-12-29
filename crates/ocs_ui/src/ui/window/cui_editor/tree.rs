@@ -382,7 +382,9 @@ fn file_among<'p>(
             | Node::Menus
             | Node::ShortcutMenus
             | Node::RibbonTabs
-            | Node::RibbonPanels => {
+            | Node::RibbonPanels
+            | Node::MouseButtons
+            | Node::DoubleClick => {
                 crate::ui::cui::merge::without_group(&partial.group, key).is_some()
             }
             // One with a name in use shows under another: by its ID.
@@ -460,6 +462,7 @@ fn nothing_picked(ctx: &Ctx<'_>, node: Node) -> bool {
         && ctx.state.menu.is_none()
         && ctx.state.ribbon_pick.is_none()
         && ctx.state.ws_pick.is_none()
+        && ctx.state.mouse_pick.is_none()
         && ctx.state.tools_pick.is_none()
 }
 
@@ -481,6 +484,8 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                     | Node::RibbonTabs
                     | Node::RibbonPanels
                     | Node::Workspaces
+                    | Node::MouseButtons
+                    | Node::DoubleClick
             )
         });
         if !holds {
@@ -545,11 +550,8 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
                 continue;
             }
         }
-        // The Ribbon tab shows its tabs and its panels at once: a panel is
-        // dragged onto a tab.
-        if ctx.state.node != node && node.tab() != super::Tab::Ribbon {
-            continue;
-        }
+        // A page of two nodes shows both at once: a panel is dragged onto a
+        // tab.
         match node {
             // Pages of rows of their own, without a tree.
             Node::Keyboard | Node::Aliases => {}
@@ -608,6 +610,9 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
             }
             Node::RibbonTabs | Node::RibbonPanels => {
                 super::ribbon::tree_rows(ctx, node, group, rows);
+            }
+            Node::MouseButtons | Node::DoubleClick => {
+                super::mouse::tree_rows(ctx, node, group, rows);
             }
             Node::Qat => {}
         }

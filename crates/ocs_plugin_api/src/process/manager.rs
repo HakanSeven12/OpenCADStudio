@@ -581,6 +581,27 @@ impl PluginManager {
         out
     }
 
+    /// Each alive, non-disabled plugin with its ribbon modules, sorted as
+    /// [`Self::ribbon_modules`]: the process and its modules.
+    pub fn plugin_modules<F: Fn(&str) -> bool>(
+        &self,
+        is_disabled: F,
+    ) -> Vec<(Arc<PluginProcess>, Vec<SharedCadModule>)> {
+        let mut out: Vec<_> = self
+            .plugins
+            .iter()
+            .filter(|p| !is_disabled(p.process.id()) && p.process.is_alive())
+            .map(|p| {
+                let modules = std::iter::once(&p.module)
+                    .chain(&p.tabs)
+                    .chain(p.declared_tab.iter());
+                (Arc::clone(&p.process), modules.cloned().collect())
+            })
+            .collect();
+        out.sort_by_key(|(process, _): &(Arc<PluginProcess>, _)| process.manifest().ribbon_order);
+        out
+    }
+
     /// The contextual tabs (API v27) of alive, non-disabled plugins, as
     /// `(ribbon module id, rule)`.
     pub fn contextual_tabs<F: Fn(&str) -> bool>(

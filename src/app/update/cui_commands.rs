@@ -92,6 +92,7 @@ impl OpenCADStudio {
             | Msg::SelectQat(_)
             | Msg::Node(_)
             | Msg::Tab(_)
+            | Msg::Mouse(crate::ui::window::cui_editor::mouse::MouseEdit::Select(_))
             | Msg::Ribbon(crate::ui::window::cui_editor::ribbon::RibbonEdit::Select(_)) => {
                 if let Some(state) = self.cui_editor.as_mut() {
                     state.command_pick = None;
@@ -227,6 +228,15 @@ impl OpenCADStudio {
                 }
                 _ => None,
             },
+            // The command a double-click or button of the Mouse page runs.
+            Node::MouseButtons | Node::DoubleClick => {
+                let target = state.mouse_pick.as_ref()?;
+                let id = crate::ui::window::cui_editor::mouse::command_of(&self.cui, target)?;
+                Some(Tool {
+                    cmd: id,
+                    ..Tool::default()
+                })
+            }
             Node::Keyboard | Node::Aliases => None,
         }
     }
@@ -266,7 +276,11 @@ impl OpenCADStudio {
                 self.edit_cui(|user, resolved| edit::replace_qat(user, resolved, index, item));
             }
             Node::RibbonTabs | Node::RibbonPanels => self.edit_picked_tool(change, None),
-            Node::Workspaces | Node::Keyboard | Node::Aliases => {}
+            Node::Workspaces
+            | Node::MouseButtons
+            | Node::DoubleClick
+            | Node::Keyboard
+            | Node::Aliases => {}
         }
     }
 }
@@ -349,7 +363,9 @@ impl OpenCADStudio {
                 };
                 let mut back = draft.back.take().map(|back| *back);
                 if let Some(
-                    Dialog::Tool { draft: tool, .. } | Dialog::NewTool { draft: tool, .. },
+                    Dialog::Tool { draft: tool, .. }
+                    | Dialog::NewTool { draft: tool, .. }
+                    | Dialog::Mouse { draft: tool, .. },
                 ) = back.as_mut()
                 {
                     let attr =
@@ -665,7 +681,7 @@ mod tests {
                         .open_ribbon
                         .contains(&crate::ui::window::cui_editor::ribbon::panel_key(alias)));
                 }
-                PlaceAt::Qat(_) => {}
+                PlaceAt::Qat(_) | PlaceAt::DoubleClick(_) | PlaceAt::MouseButton(..) => {}
             }
         }
     }

@@ -604,6 +604,7 @@ impl OpenCADStudio {
             }
             StatusBarMsg::ToggleQuickProperties => {
                 self.prefs.quick_properties ^= true;
+                self.quick_properties_for = None;
                 // The Quick Properties copy of the row, and its list, go with
                 // the panel.
                 self.tabs[self.active_tab].properties.open_block_picker = None;

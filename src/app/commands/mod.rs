@@ -1453,6 +1453,7 @@ pub fn is_transparent(cmd: &str) -> bool {
                 | "SNAP"
                 | "POLAR"
                 | "OSNAP"
+                | "SNAPMENU"
                 | "DSETTINGS"
                 | "DRAFTINGSETTINGS"
                 | "BAUTHORPALETTE"
@@ -1589,6 +1590,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "ISODRAFT",
         "ISOPLANE",
         "OSNAP",
+        "SNAPMENU",
         "POLAR",
         "QUICKPROPERTIES",
         "SNAP",

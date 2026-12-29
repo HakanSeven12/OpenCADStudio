@@ -2464,6 +2464,11 @@ impl Scene {
     /// (hatched) frame actually renders after the cursor stops, even when no
     /// input event would otherwise trigger a redraw. Read-only (no side effect).
     pub fn is_settling(&self) -> bool {
+        // A floating viewport has its own camera. Its movement need not
+        // change the sheet camera generation observed by navigating_lod.
+        if self.view_state.plan_preview_at.get().is_some_and(|t| t.elapsed().as_millis() < 500) {
+            return true;
+        }
         self.view_state.nav_changed_at
             .get()
             .is_some_and(|t| t.elapsed().as_millis() < Self::NAV_SETTLE_MS + 130)

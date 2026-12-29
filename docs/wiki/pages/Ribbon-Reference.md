@@ -4,11 +4,11 @@ Every ribbon tab and panel, in the order they appear, with the commands on it. C
 
 Tabs that appear only in context: **Block Editor** (while editing a block), **Text Editor** (while editing text), **Table Cell** (while table cells are selected), **Image** (while only images are selected) and **Hatch** (while making or editing a hatch). Plugins can add tabs of their own, and `CUI` adds a **My Tools** tab with your own panels.
 
-Which tabs show depends on the [workspace](Workspaces-and-Toolbars): Solid, Surface and Mesh are in 3D Modeling, Modify and Analyze are in Civil. Right-click the ribbon and pick **Show Tabs** to add one to the workspace you are in.
+Which tabs show depends on the [workspace](Workspaces-and-Toolbars): All Tools, the one OCS starts in, has every tab; of the others, Solid, Surface and Mesh are in 3D Modeling, Modify and Analyze are in Civil. Right-click the ribbon and pick **Show Tabs** to add one to the workspace you are in.
 
 ## Home
 
-The Home tab of Drafting & Annotation. The 3D and Civil workspaces have a Home tab of their own, below.
+The Home tab of All Tools and Drafting & Annotation. The 3D and Civil workspaces have a Home tab of their own, below.
 
 ![Home tab](images/screens/ribbon-draw.png)
 
@@ -97,6 +97,10 @@ The panels these tabs have beside their usual ones:
 | Annotate | Labels & Tables | Labels list ([`ADDALIGNMENTLABELGROUP`](ADDALIGNMENTLABELGROUP-Command), [`ADDPROFILELABELGROUP`](ADDPROFILELABELGROUP-Command), [`ADDSECTIONBAND`](ADDSECTIONBAND-Command), [`ADDSEGMENTLABEL`](ADDSEGMENTLABEL-Command), [`ADDPARCELSEGMENTLABEL`](ADDPARCELSEGMENTLABEL-Command), [`SURVEYLABEL`](SURVEYLABEL-Command), [`ADDNETWORKPARTPLANLABEL`](ADDNETWORKPARTPLANLABEL-Command), [`ADDSPANNINGPIPEPLANLABEL`](ADDSPANNINGPIPEPLANLABEL-Command), [`ADDNETWORKPARTPROFLABEL`](ADDNETWORKPARTPROFLABEL-Command)) · Tables list ([`ADDPOINTTABLE`](ADDPOINTTABLE-Command), [`ADDPARCELTABLE`](ADDPARCELTABLE-Command)) · [`TOPOGRID`](TOPOGRID-Command) |
 | Output | Plan Production | [`PLANSHEETS`](PLANSHEETS-Command) · [`SECTIONSHEETS`](SECTIONSHEETS-Command) |
 | Output | Machine Control | [`MCEXPORT`](MCEXPORT-Command) |
+
+## Civil
+
+In All Tools, beside the Modify and Analyze tabs of the Civil workspace. It holds the panels that workspace has on its other tabs: Palettes, Create Ground Data, Create Design and Profile & Section Views from Home, Ground Data from Insert, Labels & Tables from Annotate, and Plan Production and Machine Control from Output.
 
 ## Parametric
 

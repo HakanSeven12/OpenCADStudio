@@ -405,7 +405,7 @@ pub struct UserSettings {
     #[serde(default)]
     pub layout_in_cui: bool,
     /// WSCURRENT: the current workspace of the customization file. Empty:
-    /// Drafting & Annotation, or Classic while the ribbon is closed (older
+    /// All Tools, or Classic while the ribbon is closed (older
     /// settings).
     pub workspace: String,
     /// The last switch between the Ribbon and the Toolbar layout: the

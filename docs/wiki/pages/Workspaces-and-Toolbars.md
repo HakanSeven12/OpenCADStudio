@@ -2,11 +2,12 @@
 
 ## Workspaces
 
-OCS comes with seven workspaces:
+OCS comes with eight workspaces:
 
 | Workspace | What you get |
 |---|---|
-| **Drafting & Annotation** | The ribbon with the tabs for 2D drawing, dimensions and text. The default. |
+| **All Tools** | The ribbon with every tab: 2D drawing, 3D models and civil engineering. The default at the first start. |
+| **Drafting & Annotation** | The ribbon with the tabs for 2D drawing, dimensions and text. |
 | **3D Basics** | The ribbon with the tabs for simple 3D models. |
 | **3D Modeling** | The ribbon with the tabs for 3D models, surfaces and meshes. |
 | **Civil** | The ribbon with the tabs for civil engineering. |
@@ -14,9 +15,9 @@ OCS comes with seven workspaces:
 | **3D Modeling Classic** | Menus and toolbars instead of the ribbon, for 3D models. |
 | **Civil Classic** | Menus and toolbars instead of the ribbon, for civil engineering. |
 
-Each ribbon workspace starts with a **Home** tab that holds what you use most in that kind of work.
+OCS starts in **All Tools**, so you see every tool first. When you know what you work on, pick one of the others: it shows only the tabs for that work, and starts with a **Home** tab that holds what you use most in it.
 
-**Ribbon** and **Toolbar** in Interface Settings switch between a workspace and its partner: Drafting & Annotation and Classic, 3D Modeling and 3D Modeling Classic, Civil and Civil Classic. 3D Basics goes to 3D Modeling Classic and back. From a workspace of your own, Toolbar goes to Classic and Ribbon to Drafting & Annotation, and the other one brings you back.
+**Ribbon** and **Toolbar** in Interface Settings switch between a workspace and its partner: All Tools or Drafting & Annotation and Classic, 3D Modeling and 3D Modeling Classic, Civil and Civil Classic. 3D Basics goes to 3D Modeling Classic and back. From a workspace of your own, Toolbar goes to Classic and Ribbon to All Tools, and the other one brings you back.
 
 Switch with the Workspace Switching gear in the status bar or the workspace list in the Quick Access Toolbar. Both also have **Save Current As…** ([`WSSAVE`](WSSAVE-Command)) to keep what is on screen as a workspace of your own, **Workspace Settings…** ([`WSSETTINGS`](WSSETTINGS-Command)) and **Customize…**.
 
@@ -48,7 +49,7 @@ Ribbon panels you docked at a side of the window in an earlier version are not c
 
 ## The menu bar
 
-`MENUBAR` set to 1 shows the classic menu bar (File, Edit, View, Insert, Format, Tools, Draw, Model, Dimension, Modify, Parametric, Express Tools, Civil, Window, Help) above the ribbon. The workspaces that come with OCS all show it. **Model**, for 3D work, is in 3D Basics, 3D Modeling and 3D Modeling Classic; **Civil** is in Civil and Civil Classic. [`WSSETTINGS`](WSSETTINGS-Command) adds a menu to another workspace. Press and release **Alt** to underline the letter of each menu; press that letter to open the menu, then the letter of an item to run it. The arrow keys, Enter and Esc work too.
+`MENUBAR` set to 1 shows the classic menu bar (File, Edit, View, Insert, Format, Tools, Draw, Model, Dimension, Modify, Parametric, Express Tools, Civil, Window, Help) above the ribbon. The workspaces that come with OCS all show it. **Model**, for 3D work, is in All Tools, 3D Basics, 3D Modeling and 3D Modeling Classic; **Civil** is in All Tools, Civil and Civil Classic. [`WSSETTINGS`](WSSETTINGS-Command) adds a menu to another workspace. Press and release **Alt** to underline the letter of each menu; press that letter to open the menu, then the letter of an item to run it. The arrow keys, Enter and Esc work too.
 
 ## Showing and hiding parts of the window
 

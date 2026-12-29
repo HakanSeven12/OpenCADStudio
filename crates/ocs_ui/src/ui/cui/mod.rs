@@ -892,14 +892,15 @@ pub fn save_filter() -> String {
     crate::tr!("cui", "file-filter", types = "*.cui".to_string())
 }
 
-/// The workspace of a new user, with the ribbon.
-pub const RIBBON_WORKSPACE: &str = "wsDraftingAnnotation";
+/// The workspace of a new user: the ribbon with every tab.
+pub const RIBBON_WORKSPACE: &str = "wsAllTools";
 /// Its partner with toolbars.
 pub const CLASSIC_WORKSPACE: &str = "wsClassic";
 /// The ribbon workspaces that come with OCS, each with the toolbar one the
 /// Interface Settings switch to and back from; a toolbar one goes back to
 /// the first that names it.
-pub const WORKSPACE_PARTNERS: [(&str, &str); 4] = [
+pub const WORKSPACE_PARTNERS: [(&str, &str); 5] = [
+    ("wsDraftingAnnotation", CLASSIC_WORKSPACE),
     (RIBBON_WORKSPACE, CLASSIC_WORKSPACE),
     ("ws3dModeling", "ws3dModelingClassic"),
     ("ws3dBasics", "ws3dModelingClassic"),
@@ -915,6 +916,7 @@ pub fn workspace_title(name: &str) -> String {
         .find(|w| w.name.eq_ignore_ascii_case(name))
         .map(|w| w.uid());
     let shipped = match id {
+        Some(RIBBON_WORKSPACE) => Some(crate::tr!("cui", "workspace-all-tools")),
         Some(CLASSIC_WORKSPACE) => Some(crate::tr!("cui", "workspace-classic")),
         Some("ws3dModelingClassic") => Some(crate::tr!("cui", "workspace-3d-modeling-classic")),
         Some("wsCivil") => Some(crate::tr!("cui", "workspace-civil")),

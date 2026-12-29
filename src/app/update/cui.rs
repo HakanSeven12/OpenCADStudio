@@ -43,13 +43,11 @@ impl OpenCADStudio {
     /// once any that cannot be read (the shipped file stands in).
     pub(in crate::app) fn load_customization(&mut self) {
         let loaded = crate::ui::cui::store::load();
-        // Older settings had every tab in their one ribbon workspace.
-        let from_older = !self.prefs.layout_in_cui && !self.prefs.ribbon_closed;
         self.cui = loaded.cui;
         self.publish_shipped_tabs();
         self.migrate_qat();
         self.migrate_qat_layer_width();
-        let ribbon_gone = self.leave_the_ribbon_workspace(from_older);
+        self.leave_the_ribbon_workspace();
         self.move_layout_into_workspace();
         self.migrate_context_menu();
         self.migrate_user_commands();
@@ -61,31 +59,23 @@ impl OpenCADStudio {
         // ribbon, menu bar, toolbars and panels); one that is gone, the one
         // in its place. Its On Switch commands do not run.
         let _ = self.set_workspace(&self.workspace_name());
-        if ribbon_gone {
-            let info = crate::tr!("cui", "ribbon-workspace-gone");
-            self.command_line.push_info(&info);
-        }
         for problem in loaded.problems {
             self.command_line
                 .push_error(&crate::tr!("cui", "read-failed", problem = problem));
         }
     }
 
-    /// OCS had a workspace "Ribbon" with every tab: who used it (or, with
-    /// settings `from_older` versions, none by name) goes on in Drafting &
-    /// Annotation. Whether that is so; a copy of the user's own stays.
-    fn leave_the_ribbon_workspace(&mut self, from_older: bool) -> bool {
-        let in_use = self.prefs.workspace.trim();
-        let named = in_use.eq_ignore_ascii_case("Ribbon");
+    /// OCS had a workspace "Ribbon" with every tab: who used it goes on in
+    /// All Tools. A workspace of the user's own with that name stays.
+    fn leave_the_ribbon_workspace(&mut self) {
+        let named = self.prefs.workspace.trim().eq_ignore_ascii_case("Ribbon");
         let resolved = self.cui.resolved();
-        if !(named || from_older && in_use.is_empty()) || resolved.workspace("Ribbon").is_some() {
-            return false;
+        if !named || resolved.workspace("Ribbon").is_some() {
+            return;
         }
-        let Some(next) = resolved.workspace_by_id(crate::ui::cui::RIBBON_WORKSPACE) else {
-            return false;
-        };
-        self.prefs.workspace = next.name.clone();
-        true
+        if let Some(next) = resolved.workspace_by_id(crate::ui::cui::RIBBON_WORKSPACE) {
+            self.prefs.workspace = next.name.clone();
+        }
     }
 
     /// At start: the workspace the customization marks as default, over
@@ -383,7 +373,7 @@ impl OpenCADStudio {
 
     /// The workspaces WSSAVE kept in the settings move into the user's
     /// customization file, once: each like Classic or, with the ribbon,
-    /// like Drafting & Annotation but with every tab, with the
+    /// like All Tools, with every tab but the
     /// ribbon tabs and panels it hid. One whose name is taken stays out.
     /// Not written, they stay for the next start.
     fn migrate_saved_workspaces(&mut self) {
@@ -419,7 +409,9 @@ impl OpenCADStudio {
             let like = resolved.workspace_by_id(like);
             let mut workspace = like.cloned().unwrap_or_default();
             // It had every tab and menu; those it hid are hidden below.
-            workspace.ribbon_tabs = None;
+            workspace.ribbon_tabs = resolved
+                .workspace_by_id(crate::ui::cui::RIBBON_WORKSPACE)
+                .and_then(|all| all.ribbon_tabs.clone());
             workspace.menus = None;
             workspace.id = new_workspace_id(name, |id| ids.contains(&id.to_ascii_lowercase()));
             workspace.name = name.to_string();

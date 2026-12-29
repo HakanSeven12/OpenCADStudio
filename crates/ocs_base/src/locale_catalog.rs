@@ -6360,6 +6360,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Workspace Settings…" => Some(("ui", "ws-settings")),
         "Display Workspace Label" => Some(("ui", "ws-display-label")),
         "Drafting & Annotation" => Some(("ui", "ws-drafting-annotation")),
+        "The ribbon with every tab: 2D drawing, 3D models and civil engineering." => Some(("cui-title", "ws-about-all-tools")),
         "The ribbon with the tabs for civil engineering." => Some(("cui-title", "ws-about-civil-ribbon")),
         "The ribbon with the tabs for 2D drawing, dimensions and text." => Some(("cui-title", "ws-about-drafting")),
         "The ribbon with the tabs for simple 3D models." => Some(("cui-title", "ws-about-3d-basics")),

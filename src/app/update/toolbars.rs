@@ -42,7 +42,7 @@ impl OpenCADStudio {
                     if self.prefs.ribbon_closed {
                         "Classic"
                     } else {
-                        "Drafting & Annotation"
+                        "All Tools"
                     }
                     .to_string()
                 },
@@ -898,7 +898,7 @@ mod tests {
         );
 
         let _ = app.dispatch_command("WSCURRENT R");
-        assert_eq!(app.workspace_name(), "Drafting & Annotation");
+        assert_eq!(app.workspace_name(), "All Tools");
         assert!(!app.prefs.ribbon_closed);
 
         let _ = app.dispatch_command("WSCURRENT nowhere");

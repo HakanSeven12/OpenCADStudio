@@ -268,7 +268,7 @@ fn the_ribbon_workspaces_show_their_tabs() {
     for (ribbon, classic) in crate::ui::cui::WORKSPACE_PARTNERS {
         let home = file.ribbon_tab(tabs(ribbon)[0]).expect(ribbon);
         assert_eq!(home.title, "Home", "{ribbon}");
-        if ribbon != "ws3dBasics" {
+        if !matches!(ribbon, "wsAllTools" | "ws3dBasics") {
             assert_eq!(tabs(ribbon), tabs(classic), "{ribbon}");
         }
     }
@@ -276,6 +276,35 @@ fn the_ribbon_workspaces_show_their_tabs() {
     assert!(tabs("ws3dModeling").contains(&"rtModel"));
     assert!(tabs("wsCivil").contains(&"rtModifyCivil"));
     assert!(!tabs("wsDraftingAnnotation").contains(&"rtModifyCivil"));
+    // All Tools leaves out no command another ribbon workspace has, but for
+    // the 3D forms of Move, Rotate, Mirror, Array and Align (in its menus,
+    // and Align on Home).
+    let forms_3d = ["3DMOVE", "3DROTATE", "3DMIRROR", "3DARRAY", "3DALIGN"];
+    let panels = |id: &str| -> std::collections::BTreeSet<&str> {
+        let tabs = tabs(id).into_iter().filter_map(|tab| file.ribbon_tab(tab));
+        tabs.flat_map(|tab| tab.panels.iter().map(String::as_str))
+            .collect()
+    };
+    let commands = |id: &str| -> std::collections::BTreeSet<String> {
+        let mut only = file.clone();
+        let shown = panels(id);
+        only.ribbon_panels
+            .retain(|panel| shown.contains(panel.alias.as_str()));
+        only.toolbars.clear();
+        only.menus.clear();
+        only.shortcut_menus.clear();
+        let mut out = std::collections::BTreeSet::new();
+        crate::ui::cui::command::for_each_tool(&mut only, &mut |tool| {
+            out.insert(tool.command.trim().to_uppercase());
+        });
+        out
+    };
+    let every = commands("wsAllTools");
+    for (ribbon, _) in crate::ui::cui::WORKSPACE_PARTNERS {
+        let mut missing: Vec<String> = commands(ribbon).difference(&every).cloned().collect();
+        missing.retain(|c| !forms_3d.iter().any(|m| c.contains(m)));
+        assert!(missing.is_empty(), "{ribbon}: {missing:?}");
+    }
 }
 
 #[test]
@@ -285,6 +314,7 @@ fn workspaces_name_known_toolbars() {
     assert_eq!(
         names,
         [
+            "All Tools",
             "Drafting & Annotation",
             "3D Basics",
             "3D Modeling",

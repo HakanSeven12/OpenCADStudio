@@ -718,6 +718,7 @@ pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
         "model" => crate::tr!("ribbon-tab", "solid"),
         "surface" => crate::tr!("ribbon-tab", "surface"),
         "mesh" => crate::tr!("ribbon-tab", "mesh"),
+        "civil" => crate::tr!("ribbon-tab", "civil"),
         "modify_civil" => crate::tr!("ribbon-tab", "modify"),
         "analyze_civil" => crate::tr!("ribbon-tab", "analyze"),
         "layout" => crate::tr!("ribbon-tab", "layout"),

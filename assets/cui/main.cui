@@ -6,6 +6,9 @@
     <WorkspaceRoot>
       <WorkspaceConfigRoot>
         <WorkspaceConfig Display="true">
+          <Name>All Tools</Name>
+        </WorkspaceConfig>
+        <WorkspaceConfig Display="true">
           <Name>Drafting &amp; Annotation</Name>
         </WorkspaceConfig>
         <WorkspaceConfig Display="true">
@@ -30,6 +33,60 @@
           <Name>Civil Classic</Name>
         </WorkspaceConfig>
       </WorkspaceConfigRoot>
+      <Workspace UID="wsAllTools" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
+        <Name>All Tools</Name>
+        <Description>The ribbon with every tab: 2D drawing, 3D models and civil engineering.</Description>
+        <WSPopRoot>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnFile"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnEdit"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnView"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnInsert"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnFormat"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnTools"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnDraw"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnModel"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnDimension"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnModify"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnParametric"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnExpress"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnCivil"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnWindow"/>
+          <WSPop Display="1" MenuGroup="OCS" pUID="mnHelp"/>
+        </WSPopRoot>
+        <WSESWRoot>
+          <WSESW Display="yes" ClassName="RIBBON"/>
+          <WSESW Display="yes" ClassName="PROPERTIES" Orientation="left" StackId="LDOCK" StackZOrder="0">
+            <Name>Properties</Name>
+          </WSESW>
+          <WSESW Display="no" ClassName="LIBRARY" Orientation="right" StackId="RDOCK" StackZOrder="0">
+            <Name>Block Palette</Name>
+          </WSESW>
+          <WSESW Display="no" ClassName="SURFACEEXPLORER">
+            <Name>Surface Explorer</Name>
+          </WSESW>
+          <WSESW Display="no" ClassName="STRUCTURE">
+            <Name>Browser</Name>
+          </WSESW>
+          <WSESWStack StackId="LDOCK" ActivePanel="PROPERTIES" Collapse="false"/>
+          <WSESWStack StackId="RDOCK" ActivePanel="LIBRARY" Collapse="false"/>
+        </WSESWRoot>
+        <WSRibbonRoot>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtDraw"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtInsert"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnnotate"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtParametric"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModel"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtSurface"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMesh"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtModifyCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtAnalyzeCivil"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtView"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtManage"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtOutput"/>
+          <WSRibbonTabSourceReference MenuGroup="OCS" TabId="rtMyTools"/>
+        </WSRibbonRoot>
+      </Workspace>
       <Workspace UID="wsDraftingAnnotation" MenuBar="on" ToolButtonSize="small" OcsQatPosition="title-bar">
         <Name>Drafting &amp; Annotation</Name>
         <Description>The ribbon with the tabs for 2D drawing, dimensions and text.</Description>
@@ -24362,6 +24419,17 @@
             <RibbonPanelSourceReference PanelId="rpOutputCivilPlanProduction"/>
             <RibbonPanelSourceReference PanelId="rpOutputPlot"/>
             <RibbonPanelSourceReference PanelId="rpOutputExport"/>
+            <RibbonPanelSourceReference PanelId="rpOutputCivilMachineControl"/>
+          </RibbonTabSource>
+          <RibbonTabSource UID="rtCivil" Text="Civil" KeyTip="CI">
+            <Name>Civil</Name>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilPalettes"/>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilGroundData"/>
+            <RibbonPanelSourceReference PanelId="rpInsertCivilGroundData"/>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilCreateDesign"/>
+            <RibbonPanelSourceReference PanelId="rpHomeCivilViews"/>
+            <RibbonPanelSourceReference PanelId="rpAnnotateCivilLabelsTables"/>
+            <RibbonPanelSourceReference PanelId="rpOutputCivilPlanProduction"/>
             <RibbonPanelSourceReference PanelId="rpOutputCivilMachineControl"/>
           </RibbonTabSource>
           <RibbonTabSource UID="rtParametric" Text="Parametric" KeyTip="PA">

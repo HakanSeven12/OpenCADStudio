@@ -153,8 +153,8 @@ impl OpenCADStudio {
     }
 
     /// The workspace the layout switch goes to: the one it came from last,
-    /// else the partner that comes with OCS, else Classic or Drafting &
-    /// Annotation. `None` while the current one has that layout itself.
+    /// else the partner that comes with OCS, else Classic or All
+    /// Tools. `None` while the current one has that layout itself.
     fn layout_partner(&self, toolbar: bool) -> Option<String> {
         use crate::ui::cui::{Workspace, CLASSIC_WORKSPACE, RIBBON_WORKSPACE, WORKSPACE_PARTNERS};
         let resolved = self.cui.resolved();
@@ -279,7 +279,7 @@ mod tests {
         assert!(app.toolbar_layout().is_shown("TB_Draw"));
         let _ = app.update(Message::Interface(M::Layout(false)));
         assert!(!app.prefs.ribbon_closed);
-        assert_eq!(app.workspace_name(), "Drafting & Annotation");
+        assert_eq!(app.workspace_name(), "All Tools");
     }
 
     /// The layout switch goes to the partner of the workspace in use and

@@ -372,7 +372,7 @@ mod tests {
         let ribbon = app
             .cui
             .resolved()
-            .workspace("Drafting & Annotation")
+            .workspace("All Tools")
             .cloned()
             .unwrap();
         assert!(app.ribbon_hidden_of(&ribbon).1.contains("draw/Modify"));

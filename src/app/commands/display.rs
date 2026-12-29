@@ -2454,7 +2454,7 @@ pub(super) fn start_wscurrent_args(
     let cmd = command_text;
     let value = cmd.trim_start_matches("WSCURRENT").trim().trim_matches('"');
     let wanted = match value.to_ascii_uppercase().as_str() {
-        // Short forms of Classic and of Drafting & Annotation (Ribbon).
+        // Short forms of Classic and of All Tools (Ribbon).
         "C" => workspace_named_by_id(app, crate::ui::cui::CLASSIC_WORKSPACE),
         "R" => workspace_named_by_id(app, crate::ui::cui::RIBBON_WORKSPACE),
         // The name of a workspace OCS had before.

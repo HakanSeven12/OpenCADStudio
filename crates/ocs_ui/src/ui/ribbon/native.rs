@@ -72,12 +72,12 @@ pub fn tab_module(alias: &str) -> Option<String> {
 }
 
 /// Whether tab `id` (its CUI ID or its module) is made for the 3D or the
-/// Civil workspaces, such as their Home tab: only a workspace that lists it
-/// shows it.
+/// Civil workspaces, such as their Home tab, or for All Tools (Civil): only
+/// a workspace that lists it shows it.
 pub fn is_workspace_tab(id: &str) -> bool {
     let module = tab_module(id);
     let module = module.as_deref().unwrap_or(id);
-    matches!(module, "home3d" | "home3d_basics") || module.ends_with("_civil")
+    matches!(module, "home3d" | "home3d_basics" | "civil") || module.ends_with("_civil")
 }
 
 /// The CUI's ID of panel `title` on the tab of `module`: `rpDrawModify`.

@@ -66,11 +66,15 @@ pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
 /// Says something of objects for as long as the drawing is open (API v112).
 /// Nothing of it is saved, so a plugin says it again after `DocumentOpened`.
 ///
-/// Each item is `{"clear"?: bool, "raised"?: [[handle, distance], ...]}`.
+/// Each item is `{"clear"?: bool, "raised"?: [[handle, distance], ...],
+/// "halo_layers"?: [name, ...]}`.
 /// `raised` names objects the plugin raised only to show them at their true
 /// height in 3D, and how far along Z: HATCH, GRADIENT and BOUNDARY take them as
 /// if they still lay where they were drawn. It is said once they are there, and
 /// counts for as long as they keep that height; the distance 0 takes it back.
+/// `halo_layers` (API v113) names the layers whose texts get a halo in the
+/// background's colour, on screen and on paper, so that they read over a photo;
+/// each list takes the place of the plugin's list before it.
 /// `clear` first forgets all the plugin said of this drawing. An applied item
 /// answers `{"unknown": [handles the drawing has no object for]}`.
 pub const OP_DRAWING_MARKS: &str = "drawing.marks@1";

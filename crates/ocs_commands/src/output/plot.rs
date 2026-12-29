@@ -951,6 +951,51 @@ pub fn taper_pieces(wire: &WireModel, view_h: f64) -> Vec<TaperPiece> {
     pieces
 }
 
+/// How far the halo of a plotted text reaches at most, in millimetres on the
+/// paper; around small text it reaches one glyph unit (a capital is 9). About
+/// what the text shader draws (`HALO_PX` in text_halo.wgsl).
+pub const HALO_MM: f64 = 0.5;
+
+/// The halo of one plotted glyph: a pen in the paper's colour along these
+/// lines, drawn before the glyphs, `reach` wider on both sides than what the
+/// glyph draws there.
+pub struct GlyphHalo {
+    pub lines: Vec<Vec<[f64; 2]>>,
+    /// The lines are the outline of a filled glyph, which has no pen.
+    pub outline: bool,
+    pub reach: f64,
+}
+
+/// `most`: [`HALO_MM`] in the units the quad is placed in.
+pub fn glyph_halo(
+    basis: &crate::scene::text::glyph_to_world::QuadBasis,
+    glyph: &crate::scene::text::sdf_atlas::GlyphExport,
+    most: f64,
+) -> GlyphHalo {
+    let outline = !glyph.fill_tris.is_empty();
+    let mut lines = if outline {
+        merged_outline(glyph.fill_tris.as_chunks::<3>().0.iter().map(|triangle| &triangle[..]))
+    } else {
+        glyph.strokes.iter().filter(|stroke| stroke.len() > 1).cloned().collect()
+    };
+    if outline {
+        for ring in &mut lines {
+            ring.extend(ring.first().copied());
+        }
+    }
+    GlyphHalo {
+        lines: lines.iter().map(|line| line.iter().map(|point| basis.world(point)).collect()).collect(),
+        outline,
+        reach: basis.glyph_unit().min(most),
+    }
+}
+
+/// The halo's colour around a text that plots in `text`: the paper's, or black
+/// when the text has about the colour of the paper.
+pub fn halo_tone(text: [f32; 3]) -> [f32; 3] {
+    [if text.iter().all(|channel| *channel > 0.9) { 0.0 } else { 1.0 }; 3]
+}
+
 /// The outline of an area given as pieces that meet along whole edges (the
 /// triangles of a fill, the quads of a band), as closed rings for a nonzero
 /// fill. Filled one by one, the pieces show a hairline of paper between them in

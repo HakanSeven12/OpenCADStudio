@@ -427,6 +427,8 @@ pub struct BlockCache {
     /// The annotation scale its annotative members were built at; the scene
     /// derives another scale's cache from it.
     pub scale_handle: Option<Handle>,
+    /// The layers whose texts have a halo.
+    pub text_halos: Arc<ocs_session::text_halos::HaloLayers>,
 }
 
 impl Default for BlockCache {
@@ -853,6 +855,7 @@ impl BlockCache {
             complex_possible: false,
             viewport: None,
             scale_handle: None,
+            text_halos: Default::default(),
         }
     }
 
@@ -1069,6 +1072,7 @@ impl BlockCache {
         let mut cache = Self::new();
         cache.complex_possible = self.complex_possible;
         cache.viewport = self.viewport;
+        cache.text_halos = Arc::clone(&self.text_halos);
         cache.prototypes_enabled = self.prototypes_enabled;
         cache.defns = self.defns.clone();
         // For the common small edit, scan `changed` case-insensitively in
@@ -3563,6 +3567,7 @@ struct BatchEntry {
     plot_visible: bool,
     hide_unselected: bool,
     follows_scale: bool,
+    text_halo: bool,
     /// Accumulated thickness-wall pick geometry, paired high/low like
     /// `fill_tris`. Pick-only — no GPU batch reads this.
     pick_tris: Vec<[f32; 3]>,
@@ -3792,6 +3797,7 @@ impl Batches {
                         pattern: b.pattern,
                         depth_override: b.local_depth,
                         follows_scale: b.follows_scale,
+                        text_halo: b.text_halo,
                         ..Default::default()
                     }
                     .into_optional(),
@@ -5586,6 +5592,7 @@ fn emit_wire(
     entry.dash_closure = dash_closure;
     entry.region_boundary_click = lw.region_boundary_click;
     entry.follows_scale = lw.follows_scale;
+    entry.text_halo = !lw.details().text_verts.is_empty() && ctx.cache.text_halos.has(&effective_layer);
     if let Some(data) = &transformed_stations {
         entry.pattern_station_pieces.clone_from(&data.pieces);
     }

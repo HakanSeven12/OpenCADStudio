@@ -4549,19 +4549,26 @@ fn emit_text(
                 physical / scale.max(1e-6)
             }
         };
+        // A CTB colour override wins over the white-sheet adaptation, exactly
+        // as in the wire pass — else a monochrome.ctb plot plots the lines
+        // black and leaves the text on its screen colour.
+        let color_of = |quad: &[crate::scene::pipeline::text_gpu::TextVertex; 4]| {
+            let rgb = ctb_color.unwrap_or_else(|| {
+                let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
+                object_to_paper(wire.aci, raw)
+            });
+            plotted_color(rgb, quad[0].color[3], screening, options)
+        };
+        if wire.text_halo() {
+            let most = crate::output::plot::HALO_MM / f64::from(scale.max(1e-6));
+            emit_text_halo(ops, verts, table, (ox, oy), most, stroke_pen, color_of);
+        }
         for quad in verts.as_chunks::<4>().0 {
             let a = quad[0].color[3];
             if a < 0.01 {
                 continue;
             }
-            // A CTB colour override wins over the white-sheet adaptation, exactly
-            // as in the wire pass — else a monochrome.ctb plot plots the lines
-            // black and leaves the text on its screen colour.
-            let rgb = ctb_color.unwrap_or_else(|| {
-                let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-                object_to_paper(wire.aci, raw)
-            });
-            let [r, g, b] = plotted_color(rgb, a, screening, options);
+            let [r, g, b] = color_of(quad);
 
             // Quad corners in world XY; `tl` carries uv = (uv_min.x, uv_min.y)
             // — the atlas tile key.
@@ -4678,6 +4685,54 @@ fn emit_text(
         }
     }
     embedded
+}
+
+/// The halos of a text's glyphs (`WireStyle::text_halo`), before any of them.
+fn emit_text_halo(
+    ops: &mut Vec<Op>,
+    verts: &[crate::scene::pipeline::text_gpu::TextVertex],
+    table: &std::collections::HashMap<u64, crate::scene::text::sdf_atlas::GlyphExport>,
+    (ox, oy): (f64, f64),
+    most: f64,
+    stroke_pen: f32,
+    color_of: impl Fn(&[crate::scene::pipeline::text_gpu::TextVertex; 4]) -> [f32; 3],
+) {
+    use crate::scene::text::glyph_to_world;
+
+    let mut state = None;
+    for quad in verts.as_chunks::<4>().0.iter().filter(|quad| quad[0].color[3] >= 0.01) {
+        let Some(glyph) = table.get(&glyph_to_world::quad_uv_key(quad)) else {
+            continue;
+        };
+        let Some(basis) = glyph_to_world::QuadBasis::of(quad, glyph) else {
+            continue;
+        };
+        let halo = crate::output::plot::glyph_halo(&basis, glyph, most);
+        let glyph_pen = match (halo.outline, glyph.bold) {
+            (true, _) => 0.0,
+            (false, true) => stroke_pen * 1.7,
+            (false, false) => stroke_pen,
+        };
+        let tone = crate::output::plot::halo_tone(color_of(quad));
+        let pen = glyph_pen + (2.0 * halo.reach) as f32 * MM_TO_PT;
+        if state != Some((tone, pen)) {
+            let [r, g, b] = tone;
+            ops.push(Op::SetOutlineColor {
+                col: Color::Rgb(Rgb { r, g, b, icc_profile: None }),
+            });
+            ops.push(Op::SetOutlineThickness { pt: Pt(pen) });
+            state = Some((tone, pen));
+        }
+        for line in halo.lines {
+            let points = line.into_iter().map(|[x, y]| LinePoint {
+                p: Point::new(Mm((x + ox) as f32), Mm((y + oy) as f32)),
+                bezier: false,
+            });
+            ops.push(Op::DrawLine {
+                line: Line { points: points.collect(), is_closed: false },
+            });
+        }
+    }
 }
 
 // ── Embedded TrueType text ─────────────────────────────────────────────────
@@ -6240,6 +6295,51 @@ mod tests {
         ops.iter()
             .filter(|op| matches!(op, Op::DrawLine { .. } | Op::DrawPolygon { .. }))
             .count()
+    }
+
+    // The halo of a text: paper around a coloured text, black around a white
+    // one, twice its reach wider than the pen. The text itself plots as ever.
+    #[test]
+    fn a_text_with_a_halo_plots_it_before_its_glyphs() {
+        let plotted = |halo: bool, rgb: [f32; 3], scale: f32| {
+            let mut wire = text_wire("L", [20.0, 20.0, 0.0]).wire;
+            wire.line_weight_px = 1.0;
+            wire.set_text_halo(halo);
+            for vertex in &mut wire.geom_mut().text_verts {
+                vertex.color = [rgb[0], rgb[1], rgb[2], 1.0];
+            }
+            let mut ops = Vec::new();
+            let options = PdfPlotOptions::default();
+            emit_text(&mut ops, &mut TextFonts::default(), &[wire], 0.0, 0.0, scale, None, options);
+            ops
+        };
+        let pens = |ops: &[Op], scale: f32| -> Vec<([f32; 3], f32)> {
+            let mut color = [0.0; 3];
+            ops.iter()
+                .filter_map(|op| match op {
+                    Op::SetOutlineColor { col: Color::Rgb(rgb) } => {
+                        color = [rgb.r, rgb.g, rgb.b];
+                        None
+                    }
+                    Op::SetOutlineThickness { pt } => Some((color, pt.0 * scale)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let red = [1.0, 0.0, 0.0];
+        // A letter 10 mm high has the most the halo reaches, one of 1 mm less.
+        for (scale, reach) in [(1.0, 0.5), (0.1, 1.0 / 9.0)] {
+            let (plain, haloed) = (plotted(false, red, scale), plotted(true, red, scale));
+            let ([(color, pen)], [(tone, wide), glyph]) = (&pens(&plain, scale)[..], &pens(&haloed, scale)[..]) else {
+                panic!("one pen, and one more for the halo");
+            };
+            assert_eq!((*color, *tone, *glyph), (red, [1.0; 3], (red, *pen)));
+            assert!((wide - pen - 2.0 * reach * MM_TO_PT).abs() < 0.05, "{wide} around {pen} at {scale}");
+            let glyphs = format!("{:?}", &plain[1..]);
+            assert!(format!("{haloed:?}").ends_with(&glyphs[1..]), "the glyphs changed");
+        }
+        let white = crate::scene::convert::tess_util::authored_rgb([1.0; 3]);
+        assert_eq!(pens(&plotted(true, white, 1.0), 1.0)[0].0, [0.0; 3]);
     }
 
     // Each glyph is one four-corner quad. Every quad of a stroke-font run is

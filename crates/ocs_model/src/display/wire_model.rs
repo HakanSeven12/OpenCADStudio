@@ -1269,6 +1269,9 @@ pub struct WireStyle {
     /// viewport scale it was expanded for. The rest of the reference holds
     /// still at another scale; only these wires are drawn again.
     pub follows_scale: bool,
+    /// Its text has a halo in the background's colour, so that it reads over
+    /// a photo (plugin API v113).
+    pub text_halo: bool,
 }
 
 impl WireStyle {
@@ -1281,6 +1284,7 @@ impl WireStyle {
             && self.pattern == [0.0; 8]
             && self.depth_override.is_none()
             && !self.follows_scale
+            && !self.text_halo
     }
 
     pub fn into_optional(self) -> Option<std::sync::Arc<Self>> {
@@ -1417,6 +1421,19 @@ impl WireModel {
     #[inline]
     pub fn follows_scale(&self) -> bool {
         self.style.as_deref().is_some_and(|s| s.follows_scale)
+    }
+
+    /// See [`WireStyle::text_halo`].
+    #[inline]
+    pub fn text_halo(&self) -> bool {
+        self.style.as_deref().is_some_and(|s| s.text_halo)
+    }
+
+    pub fn set_text_halo(&mut self, halo: bool) {
+        if halo != self.text_halo() {
+            self.style_mut().text_halo = halo;
+            self.compact_style();
+        }
     }
 
     #[inline]

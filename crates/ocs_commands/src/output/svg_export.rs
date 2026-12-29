@@ -18,7 +18,7 @@
 use std::path::Path;
 
 use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
-use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
+use crate::output::plot::{self, PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::WireModel;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
@@ -1124,6 +1124,55 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
     // overlapping glyphs when inline colors change within one text run.
     let mut paths = Vec::<(String, String)>::new();
 
+    let color_of = |quad: &[crate::scene::pipeline::text_gpu::TextVertex; 4]| {
+        let rgb = ctb_color.unwrap_or_else(|| {
+            let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
+            object_to_paper(wire.aci, raw)
+        });
+        screened_color(rgb, screening)
+    };
+    // The pen of the object's lines: the plot style's, else its own.
+    let pen_of = |glyph: &crate::scene::text::sdf_atlas::GlyphExport| {
+        let physical = if options.object_lineweights {
+            lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
+        } else {
+            0.0
+        }
+        .max(0.1 * PT_TO_MM);
+        let bold = if glyph.bold { 1.7 } else { 1.0 };
+        if options.scale_lineweights {
+            physical * bold * map_page.scale
+        } else {
+            physical * bold
+        }
+    };
+    if wire.text_halo() {
+        let quads = glyph_to_world::wire_quads(wire);
+        for quad in quads.filter(|quad| outline_visibility(quad[0].color[3]) == Some(true)) {
+            // A line under or through the text has none.
+            let Some(glyph) = context.glyphs.glyph(glyph_to_world::quad_uv_key(quad)) else {
+                continue;
+            };
+            let Some(basis) = glyph_to_world::QuadBasis::of(quad, glyph) else {
+                continue;
+            };
+            let halo = plot::glyph_halo(&basis, glyph, plot::HALO_MM / map_page.scale);
+            let pen = if halo.outline { 0.0 } else { pen_of(glyph) };
+            let style = format!(
+                "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"",
+                hex_color(plot::halo_tone(color_of(quad))),
+                fmt(pen + 2.0 * halo.reach * map_page.scale),
+            );
+            let d = outline_path(&mut paths, style);
+            for line in &halo.lines {
+                for (index, &[x, y]) in line.iter().enumerate() {
+                    let (x, y) = map_page.apply(x + context.ox, y + context.oy);
+                    d.push_str(&format!("{} {} {} ", if index == 0 { 'M' } else { 'L' }, fmt(x), fmt(y)));
+                }
+            }
+        }
+    }
+
     for quad in glyph_to_world::wire_quads(wire) {
         let a = quad[0].color[3];
         match outline_visibility(a) {
@@ -1131,11 +1180,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
             Some(false) => continue,
             Some(true) => {}
         }
-        let rgb = ctb_color.unwrap_or_else(|| {
-            let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-            object_to_paper(wire.aci, raw)
-        });
-        let color = screened_color(rgb, screening);
+        let color = color_of(quad);
         let opacity = svg_opacity(a, options.transparency);
         let fill_style = || {
             format!(
@@ -1174,23 +1219,10 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
                     ));
                 }
             } else {
-                // The pen of the object's lines: the plot style's, else its own.
-                let physical = if options.object_lineweights {
-                    lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
-                } else {
-                    0.0
-                }
-                .max(0.1 * PT_TO_MM);
-                let bold = if glyph.bold { 1.7 } else { 1.0 };
-                let width_mm = if options.scale_lineweights {
-                    physical * bold * map_page.scale
-                } else {
-                    physical * bold
-                };
                 let style = format!(
                     "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}",
                     hex_color(color),
-                    fmt(width_mm),
+                    fmt(pen_of(glyph)),
                     opacity,
                     non_scaling_stroke_attr(options)
                 );
@@ -1299,8 +1331,18 @@ fn emit_searchable_text(
         } else {
             ""
         };
+        let halo = if wire.text_halo() {
+            let unit_mm = f64::from(run.height) * map.scale / 9.0;
+            format!(
+                " stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"butt\" paint-order=\"stroke\"",
+                hex_color(plot::halo_tone([r, g, b])),
+                fmt(2.0 * unit_mm.min(plot::HALO_MM)),
+            )
+        } else {
+            String::new()
+        };
         out.push_str(&format!(
-            "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{rotate}{weight} fill=\"{}\" font-family=\"{}\"{opacity}>{text}</text>\n",
+            "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{rotate}{weight}{halo} fill=\"{}\" font-family=\"{}\"{opacity}>{text}</text>\n",
             fmt(sx),
             fmt(sy),
             fmt(size_mm),

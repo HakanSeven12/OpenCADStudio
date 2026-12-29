@@ -17565,4 +17565,30 @@ mod ssget_early_filter_tests {
         assert!(ok, "eval failed: {out}");
         assert!(out.contains("OK=1 CNT=4"), "unexpected output: {out}");
     }
+
+    #[test]
+    fn test_getinterfaceobject_accmcolor_nearest_aci_with_host_palette() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq o (vla-getinterfaceobject
+                        (vlax-get-acad-object)
+                        (strcat "autocad.accmcolor." (substr (getvar 'acadver) 1 2))))
+              (vla-setrgb o 255 255 0)
+              (setq c1 (vla-get-colorindex o))
+              (vla-put-colorindex o 5)
+              (setq rgb5 (list (vla-get-red o) (vla-get-green o) (vla-get-blue o)))
+              (vlax-release-object o)
+              (princ (strcat "C1=" (itoa c1) " RGB5=" (vl-princ-to-string rgb5))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("C1=2 RGB5=(0 0 255)"),
+            "unexpected AcCmColor output: {out}"
+        );
+    }
 }

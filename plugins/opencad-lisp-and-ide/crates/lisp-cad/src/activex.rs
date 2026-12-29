@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use lisp_core::{Env, LispError, Symbol, Value};
 
 use crate::activex_block;
+use crate::activex_color;
 use crate::activex_dim;
 use crate::activex_dynamic;
 use crate::activex_layouts;
@@ -75,6 +76,10 @@ pub fn mark_vla_alive(handle: u64) {
 }
 
 pub fn mark_vla_released(handle: u64) {
+    if activex_color::is_color(handle) {
+        activex_color::remove(handle);
+        return;
+    }
     let scope = current_scope();
     released_vla_map()
         .lock()
@@ -85,6 +90,9 @@ pub fn mark_vla_released(handle: u64) {
 }
 
 pub fn is_vla_released(handle: u64) -> bool {
+    if activex_color::is_color(handle) {
+        return !activex_color::exists(handle);
+    }
     let scope = current_scope();
     released_vla_map()
         .lock()
@@ -189,6 +197,7 @@ pub fn drop_scope(scope: u64) {
         .remove(&scope);
     crate::activex_prefs::drop_scope(scope);
     crate::activex_dynamic::drop_scope(scope);
+    crate::activex_color::drop_scope(scope);
 }
 
 pub fn intern_table_item(kind: TableItemKind, name: &str) -> u64 {
@@ -532,6 +541,7 @@ fn object_label(br: &dyn CadBridge, handle: u64) -> String {
         VLA_SUMMARY => "IAcadSummaryInfo".to_string(),
         _ if activex_dynamic::is_property(handle) => activex_dynamic::LABEL.to_string(),
         _ if activex_prefs::is_prefs(handle) => activex_prefs::label(handle).to_string(),
+        _ if activex_color::is_color(handle) => activex_color::LABEL.to_string(),
         _ => {
             if let Some(item) = lookup_table_item(handle) {
                 match item.kind {
@@ -683,6 +693,9 @@ fn vlax_get_property_inner(
             if activex_prefs::is_prefs(handle) {
                 return activex_prefs::get_property(handle, prop_upper);
             }
+            if activex_color::is_color(handle) {
+                return activex_color::get_property(handle, prop_upper);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 return get_table_item_property(br, &item, prop_upper);
             }
@@ -827,6 +840,12 @@ fn get_entity_property(
         "APPLICATION" => Ok(Value::VlaObject(VLA_APP)),
         "LAYER" => Ok(Value::Str(dxf_str(&records, 8).unwrap_or("0").to_string())),
         "COLOR" => Ok(Value::Int(dxf_i64(&records, 62).unwrap_or(256))),
+        "TRUECOLOR" => Ok(Value::VlaObject(activex_color::from_dxf(
+            br,
+            dxf_i64(&records, 62),
+            dxf_i64(&records, 420),
+            dxf_str(&records, 430),
+        ))),
         "LINETYPE" => Ok(Value::Str(
             dxf_str(&records, 6).unwrap_or("ByLayer").to_string(),
         )),
@@ -1046,6 +1065,9 @@ pub fn vlax_put_property(
     if activex_prefs::is_prefs(handle) {
         return activex_prefs::put_property(handle, prop_upper, val);
     }
+    if activex_color::is_color(handle) {
+        return activex_color::put_property(br, handle, prop_upper, val);
+    }
     if let Some(item) = lookup_table_item(handle) {
         if activex_items::has_property(&item.kind, prop_upper, true) {
             return activex_items::put_property(br, &item, prop_upper, val);
@@ -1159,6 +1181,38 @@ pub fn vlax_put_property(
         "COLOR" => {
             let new_color = val_to_f64(val)? as i64;
             set_dxf_code(&mut records, 62, DxfValue::Int(new_color));
+        }
+        "TRUECOLOR" => {
+            let color_handle = match val {
+                Value::VlaObject(h) if activex_color::is_color(*h) => *h,
+                other => {
+                    return Err(LispError::TypeError {
+                        expected: "IAcadAcCmColor object",
+                        actual: other.to_string(),
+                    })
+                }
+            };
+            let state = activex_color::snapshot(color_handle)
+                .ok_or_else(|| LispError::Cad("Color object no longer exists".into()))?;
+            if state.color_method == activex_color::AC_COLOR_METHOD_BY_RGB {
+                let packed = (i64::from(state.red) << 16)
+                    | (i64::from(state.green) << 8)
+                    | i64::from(state.blue);
+                set_dxf_code(&mut records, 62, DxfValue::Int(state.color_index));
+                set_dxf_code(&mut records, 420, DxfValue::Int(packed));
+                if !state.book_name.is_empty() && !state.color_name.is_empty() {
+                    set_dxf_code(
+                        &mut records,
+                        430,
+                        DxfValue::Str(format!("{}${}", state.book_name, state.color_name)),
+                    );
+                } else {
+                    records.retain(|(c, _)| *c != 430);
+                }
+            } else {
+                records.retain(|(c, _)| *c != 420 && *c != 430);
+                set_dxf_code(&mut records, 62, DxfValue::Int(state.color_index));
+            }
         }
         "LINETYPE" => {
             let lt = match val {
@@ -1501,6 +1555,31 @@ fn vlax_invoke_method_inner(
     let extra: Vec<Value> = extra.iter().map(crate::variants::com_plain).collect();
     let extra = &extra[..];
     match handle {
+        VLA_APP => match method_upper {
+            "GETINTERFACEOBJECT" => {
+                if extra.len() != 1 {
+                    return Err(LispError::WrongArgCount {
+                        expected: "1 (prog-id)",
+                        actual: extra.len(),
+                    });
+                }
+                let progid = match &extra[0] {
+                    Value::Str(s) => s.as_str(),
+                    other => {
+                        return Err(LispError::TypeError {
+                            expected: "string",
+                            actual: other.to_string(),
+                        })
+                    }
+                };
+                let h = activex_color::create_from_progid(progid)?;
+                Ok(Value::VlaObject(h))
+            }
+            _ => Err(LispError::Cad(format!(
+                "ActiveX method '{}' is not supported on IAcadApplication",
+                method_upper
+            ))),
+        },
         VLA_DOC => match method_upper {
             "SAVEAS" => activex_groups::save_as(br, extra),
             "STARTUNDOMARK" => {
@@ -1672,6 +1751,9 @@ fn vlax_invoke_method_inner(
         },
         VLA_GROUPS => activex_groups::collection_method(br, method_upper, extra),
         _ => {
+            if activex_color::is_color(handle) {
+                return activex_color::invoke(br, handle, method_upper, extra);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 if matches!(item.kind, TableItemKind::Block) {
                     return activex_block::invoke(br, handle, &item, method_upper, extra);
@@ -2625,6 +2707,9 @@ pub fn vlax_property_available_p(
             if activex_prefs::is_prefs(handle) {
                 return activex_prefs::has_property(handle, prop_upper, check_writable);
             }
+            if activex_color::is_color(handle) {
+                return activex_color::has_property(prop_upper, check_writable);
+            }
             if let Some(item) = lookup_table_item(handle) {
                 if activex_items::has_property(&item.kind, prop_upper, check_writable) {
                     return true;
@@ -2667,7 +2752,7 @@ pub fn vlax_property_available_p(
             );
             let common_rw = matches!(
                 prop_upper,
-                "LAYER" | "COLOR" | "LINETYPE" | "LINETYPESCALE" | "LINEWEIGHT" | "THICKNESS" | "VISIBLE" | "NORMAL"
+                "LAYER" | "COLOR" | "TRUECOLOR" | "LINETYPE" | "LINETYPESCALE" | "LINEWEIGHT" | "THICKNESS" | "VISIBLE" | "NORMAL"
             );
             let type_rw = match etype.as_str() {
                 "LINE" => matches!(prop_upper, "STARTPOINT" | "ENDPOINT"),
@@ -2740,7 +2825,8 @@ pub fn vlax_property_available_p(
 
 pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &str) -> bool {
     match handle {
-        VLA_APP | VLA_UTILITY => false,
+        VLA_APP => method_upper == "GETINTERFACEOBJECT",
+        VLA_UTILITY => false,
         VLA_SUMMARY => matches!(
             method_upper,
             "NUMCUSTOMINFO"
@@ -2783,6 +2869,9 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
                     TableItemKind::Group => activex_groups::has_method(method_upper),
                     _ => false,
                 };
+            }
+            if activex_color::is_color(handle) {
+                return activex_color::has_method(method_upper);
             }
             if is_synthetic_vla_handle(handle) {
                 return false;

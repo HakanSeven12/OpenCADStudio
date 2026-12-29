@@ -197,7 +197,7 @@ fn clipboard_block_previews_follow_cursor_after_cache_warmup() {
                 .collect();
             for _ in 0..3 {
                 let wires = scene.wires_for_entities(&entities);
-                let mut command = PasteCommand::new(wires, base.as_vec3());
+                let mut command = PasteCommand::new(wires, base);
                 for cursor in [DVec3::new(30.0, 20.0, 0.0), DVec3::new(-50.0, 10.0, 0.0)] {
                     let delta = cursor - base;
                     let expected: Vec<_> = starts
@@ -233,7 +233,7 @@ fn large_nested_clipboard_uses_a_complete_bounding_box_preview() {
     // before the paste command chooses its bounded-cost preview for >20k wires.
     let entity = scene.session.document.get_entity(handles[0]).unwrap().clone();
     let entities = vec![entity; 10_001];
-    let mut command = PasteCommand::new(scene.wires_for_entities(&entities), glam::Vec3::ZERO);
+    let mut command = PasteCommand::new(scene.wires_for_entities(&entities), DVec3::ZERO);
     let preview = command.on_preview_wires(DVec3::new(100.0, 80.0, 0.0));
     assert_eq!(preview.len(), 1);
     assert_eq!(preview[0].name, "preview_paste_bbox");
@@ -247,6 +247,10 @@ fn large_nested_clipboard_uses_a_complete_bounding_box_preview() {
             [100.0, 80.0, 0.0],
         ],
     );
+
+    let pick = DVec3::new(612_345.125, 5_123_456.125, 0.0);
+    let preview = command.on_preview_wires(pick);
+    assert!(preview[0].point_world(0, 100.0).abs_diff_eq(pick, 1e-6));
 }
 
 #[test]
@@ -368,7 +372,7 @@ fn repeated_block_previews_render_at_the_transformed_positions() {
                             .collect();
                         let wires = scene.wires_for_entities(&entities);
                         match mode {
-                            "PASTECLIP" => Box::new(PasteCommand::new(wires, glam::Vec3::ZERO)),
+                            "PASTECLIP" => Box::new(PasteCommand::new(wires, DVec3::ZERO)),
                             "PASTEBLOCK" => Box::new(InsertBlockCommand::new_for_block(
                                 "PastedBlock".into(),
                                 wires,

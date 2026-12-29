@@ -853,7 +853,7 @@ fn lock_button<'a>(locked: bool, on: Option<GradingDialogMsg>) -> Element<'a, Me
 }
 
 fn field<'a>(value: &str, on: Option<fn(String) -> GradingDialogMsg>) -> Element<'a, Message> {
-    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(field_style);
+    let mut input = text_input("", value).size(11).padding([4, 8]).width(Fill).style(crate::ui::style::form::dimmable_field_style);
     if let Some(on) = on {
         input = input.on_input(move |s| msg(on(s)));
     }
@@ -869,7 +869,8 @@ fn choice<'a>(current: String, options: Vec<String>, on: Option<fn(String) -> Gr
 }
 
 fn icon_button<'a>(icon: &'static [u8], m: Option<GradingDialogMsg>) -> Element<'a, Message> {
-    button(crate::ui::icons::themed(icon, 13.0)).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
+    let glyph = if m.is_some() { crate::ui::icons::themed(icon, 13.0) } else { crate::ui::icons::themed_disabled(icon, 13.0) };
+    button(glyph).on_press_maybe(m.map(msg)).style(button_style(false)).padding([3, 7]).into()
 }
 
 fn read_only<'a>(value: String) -> Element<'a, Message> {

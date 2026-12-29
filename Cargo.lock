@@ -136,9 +136,8 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.7.0"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=b896927cb45836517d05d1835247b0553ceaf4b2#b896927cb45836517d05d1835247b0553ceaf4b2"
+source = "git+https://github.com/ramox81/cadcodec.git?rev=c3fe6e74eeaeb5adc662743f4ececcb5760ea70c#c3fe6e74eeaeb5adc662743f4ececcb5760ea70c"
 dependencies = [
- "anyhow",
  "bitflags 2.13.2",
  "byteorder",
  "encoding_rs",
@@ -148,7 +147,6 @@ dependencies = [
  "itoa",
  "memchr",
  "memmap2",
- "nom 7.1.3",
  "oem_cp",
  "once_cell",
  "rayon",

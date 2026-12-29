@@ -813,20 +813,112 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
 /// tie's (a ring inside another one of the same grading its inside, as a
 /// closed grading's footprint inside its daylight).
 pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec<c3d::TinDefinition> {
-    let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
-        objects: 0,
-        polylines,
-        mid_ordinate: 1.0,
-        maximum_distance: 0.0,
-        weeding_distance: 0.0,
-        weeding_angle: 0.0,
-    };
-    let definition = |operation, name: &str| c3d::TinDefinition {
-        operation,
-        id: [0; 16],
-        texts: vec![name.into()],
-        sources: Vec::new(),
-    };
+    let (mut breaklines, areas) = lines_and_areas(tie, faces);
+    breaklines.retain(|l| l.len() >= 2);
+    if breaklines.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![definition(
+        c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, tin_lines(breaklines)),
+        "Tie strings",
+    )];
+    // The first area bounds the surface, its inside (a closed grading's)
+    // hidden; every other one shows in one boundary: a surface holds 31
+    // definitions, a group many gradings. A closed one shows as its ring
+    // alone, its outline run on round its inside and back (the inside test
+    // counts crossings), so its inside stays as it was and the faces show
+    // in any order, also one inside another's inside.
+    let boundary = |boundary_type, polylines: Vec<Vec<Vector3>>, name| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: tin_lines(polylines) }, name);
+    let mut areas = areas.into_iter();
+    if let Some((outer, hole)) = areas.next() {
+        out.push(boundary(c3d::TinBoundaryType::Outer, vec![outer], "Tie area"));
+        out.extend(hole.map(|hole| boundary(c3d::TinBoundaryType::Hide, vec![hole], "Tie hole")));
+    }
+    let shown: Vec<Vec<Vector3>> = areas.map(|(outer, hole)| hole.map_or_else(|| outer.clone(), |hole| ring_round(&outer, &hole))).collect();
+    if !shown.is_empty() {
+        out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
+    }
+    out
+}
+
+/// The definitions a grading group's surface keeps once it no longer
+/// follows the group (measured, the application's detached surface): each
+/// grading's end and corner projections (`legs`, given per grading with
+/// its other projections) and its other projections as two breaklines;
+/// then every area's rings as breaklines, the first area's outline as the
+/// outer boundary, its inside hidden, each other area shown in a boundary
+/// of its own, all non-destructive. Built again from these alone, the
+/// surface keeps its faces.
+pub fn detached_definitions(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>, projections: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>) -> Vec<c3d::TinDefinition> {
+    let (_, areas) = lines_and_areas(tie, faces);
+    let segments = |v: Vec<[Vector3; 2]>| v.into_iter().map(|[a, b]| vec![a, b]).collect::<Vec<_>>();
+    let mut out = Vec::new();
+    // A tie's own string: its first and last batter (open) are its legs.
+    let worked: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)> = tie
+        .strings
+        .iter()
+        .map(|s| {
+            let mut all: Vec<[Vector3; 2]> = s.batters.iter().map(|b| [b.base, b.daylight]).collect();
+            let legs = match (s.closed, all.len()) {
+                (false, 2..) => vec![all.remove(0), all.pop().unwrap()],
+                _ => Vec::new(),
+            };
+            (legs, all)
+        })
+        .collect();
+    for (legs, others) in worked.into_iter().chain(projections) {
+        let breaklines = |v, name| definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, tin_lines(segments(v))), name);
+        out.push(breaklines(legs, "Legs"));
+        out.push(breaklines(others, "Projection lines"));
+    }
+    let names: Vec<String> = (0..areas.len()).map(|k| if k == 0 { "Outer Boundary".into() } else { format!("Secondary Boundary: {}", k + 1) }).collect();
+    let line = |ring: &Vec<Vector3>, name: &str| definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, tin_lines(vec![ring.clone()])), name);
+    let boundary = |boundary_type, ring: &Vec<Vector3>, name: &str| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: true, lines: tin_lines(vec![ring.clone()]) }, name);
+    // Measured: each area shows as its outline alone (the application
+    // takes no outline run round its inside), then every inside is hidden.
+    let holes: Vec<(&Vec<Vector3>, String)> = areas.iter().filter_map(|a| a.1.as_ref()).enumerate().map(|(k, h)| (h, format!("Hole Hide: {}", k + 1))).collect();
+    out.extend(holes.iter().map(|(h, name)| line(h, name)));
+    for ((outer, _), name) in areas.iter().zip(&names) {
+        out.push(line(outer, name));
+    }
+    for (k, ((outer, _), name)) in areas.iter().zip(&names).enumerate() {
+        out.push(boundary(if k == 0 { c3d::TinBoundaryType::Outer } else { c3d::TinBoundaryType::Show }, outer, name));
+    }
+    out.extend(holes.iter().map(|(h, name)| boundary(c3d::TinBoundaryType::Hide, h, name)));
+    // An area lying in another's inside (a grading graded inside a closed
+    // footprint) shows again.
+    let within = |ring: &Vec<Vector3>| holes.iter().any(|(h, _)| !std::ptr::eq(*h, ring) && ring.iter().all(|p| inside_ring(h, *p)));
+    for ((outer, _), name) in areas.iter().zip(&names).skip(1).filter(|((outer, _), _)| within(outer)) {
+        out.push(boundary(c3d::TinBoundaryType::Show, outer, name));
+    }
+    out.retain(|d| match &d.operation {
+        c3d::TinOperation::Breaklines(_, l) => !l.polylines.is_empty(),
+        _ => true,
+    });
+    out
+}
+
+/// Measured: a detached surface keeps each line as an object whose source
+/// is gone (null), the line itself kept with the definition; the
+/// application refuses more than 31 definitions holding lines of their own.
+pub fn as_detached(d: &mut c3d::TinDefinition) {
+    if let c3d::TinOperation::Breaklines(_, l) | c3d::TinOperation::Boundary { lines: l, .. } = &mut d.operation {
+        l.objects = l.polylines.len() as u32;
+        d.sources = vec![0; l.polylines.len()];
+    }
+}
+
+fn tin_lines(polylines: Vec<Vec<Vector3>>) -> c3d::TinLines {
+    c3d::TinLines { objects: 0, polylines, mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 }
+}
+
+fn definition(operation: c3d::TinOperation, name: &str) -> c3d::TinDefinition {
+    c3d::TinDefinition { operation, id: [0; 16], texts: vec![name.into()], sources: Vec::new() }
+}
+
+/// The tie's strings and the faces' rings as breaklines, and the areas
+/// they bound, each an outline with the inside it leaves out.
+fn lines_and_areas(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> (Vec<Vec<Vector3>>, Vec<(Vec<Vector3>, Option<Vec<Vector3>>)>) {
     let mut breaklines = Vec::new();
     let mut areas: Vec<(Vec<Vector3>, Option<Vec<Vector3>>)> = Vec::new();
     for s in &tie.strings {
@@ -870,31 +962,7 @@ pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec
             areas.push((outer, hole));
         }
     }
-    breaklines.retain(|l| l.len() >= 2);
-    if breaklines.is_empty() {
-        return Vec::new();
-    }
-    let mut out = vec![definition(
-        c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)),
-        "Tie strings",
-    )];
-    // The first area bounds the surface, its inside (a closed grading's)
-    // hidden; every other one shows in one boundary: a surface holds 31
-    // definitions, a group many gradings. A closed one shows as its ring
-    // alone, its outline run on round its inside and back (the inside test
-    // counts crossings), so its inside stays as it was and the faces show
-    // in any order, also one inside another's inside.
-    let boundary = |boundary_type, polylines: Vec<Vec<Vector3>>, name| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(polylines) }, name);
-    let mut areas = areas.into_iter();
-    if let Some((outer, hole)) = areas.next() {
-        out.push(boundary(c3d::TinBoundaryType::Outer, vec![outer], "Tie area"));
-        out.extend(hole.map(|hole| boundary(c3d::TinBoundaryType::Hide, vec![hole], "Tie hole")));
-    }
-    let shown: Vec<Vec<Vector3>> = areas.map(|(outer, hole)| hole.map_or_else(|| outer.clone(), |hole| ring_round(&outer, &hole))).collect();
-    if !shown.is_empty() {
-        out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
-    }
-    out
+    (breaklines, areas)
 }
 
 /// Whether `p` is inside `ring` (crossings counted; on its outline counts).

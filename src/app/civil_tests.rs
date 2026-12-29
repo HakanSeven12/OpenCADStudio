@@ -362,7 +362,7 @@ fn grading_group_properties_renames_the_group() {
         assert_eq!(name(&app), "Basin");
     }
     // A refused value takes no undo entry away.
-    app.automation_op(r#"{"op":"undo"}"#);
+    app.undo_active_tab();
     assert_eq!(name(&app), "Pond");
 }
 
@@ -1845,4 +1845,24 @@ fn a_surface_profile_steps_at_a_corner_of_the_alignment() {
     follows_ground(&ground[0][corner + 1..], 40.0, 80.0, |s| plane(54.0, 10.0 + s));
     // What the record holds steps too.
     assert_eq!(arch_data(&app, profile).profile_surface_chain().len(), ground[0].len());
+}
+
+/// Right after it is made, a profile's labels have what they label: the
+/// record holds the ground that is drawn, around a curve and at a corner too.
+#[test]
+fn a_new_surface_profile_holds_the_ground_it_draws() {
+    let bulge = (std::f64::consts::PI / 8.0).tan();
+    for (offset, points) in [
+        (0.0, vec![([10.0, 50.0], 0.0), ([40.0, 50.0], bulge), ([70.0, 80.0], 0.0)]),
+        (4.0, vec![([10.0, 50.0], 0.0), ([50.0, 50.0], 0.0), ([50.0, 90.0], 0.0)]),
+    ] {
+        let (mut app, i) = app();
+        let surface = grid_surface(&mut app, "Ground", 10, plane);
+        let alignment = alignment_through(&mut app, &points);
+        let profile = surface_profile(&mut app, alignment, surface, offset);
+        let doc = &app.tabs[i].scene.session.document;
+        let data = arch_data(&app, profile);
+        assert!(data.profile_pvis().len() > 10);
+        assert!(cv::holds_its_ground(doc, profile.value()), "offset {offset}");
+    }
 }

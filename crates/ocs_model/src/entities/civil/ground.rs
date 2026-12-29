@@ -101,6 +101,16 @@ pub fn profile_runs(document: &document::Document, handle: u64) -> Vec<Vec<Vecto
     live_ground(document, handle).unwrap_or_else(|| arch_of(document, handle, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default())
 }
 
+/// Whether the elevations the profile `handle` holds lie on the ground it
+/// draws; one that does not follow its surface draws what it holds.
+pub fn holds_its_ground(document: &document::Document, handle: u64) -> bool {
+    let Some(runs) = live_ground(document, handle) else { return true };
+    let pvis = arch_of(document, handle, CivilKind::Profile).map(|p| p.profile_pvis()).unwrap_or_default();
+    // At a corner two points stand at one station.
+    let drawn = |v: Vector2| runs.iter().flatten().any(|p| (p.x - v.x).abs() <= SAME && (p.y - v.y).abs() <= SAME);
+    pvis.iter().all(|v| elevation_at(&runs, v.point.x).is_some_and(|z| (z - v.point.y).abs() <= SAME) || drawn(v.point))
+}
+
 /// What the profiles among `handles` that follow a surface are read from.
 pub(super) fn ground_sources(document: &document::Document, handles: &[u64]) -> Vec<u64> {
     let profiles = handles.iter().filter_map(|h| arch_of(document, *h, CivilKind::Profile));

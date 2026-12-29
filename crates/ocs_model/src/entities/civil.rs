@@ -24,7 +24,7 @@ use document::types::Vector2;
 mod ground;
 mod model;
 mod views;
-pub use ground::{follow_surface, ground_runs, profile_runs};
+pub use ground::{follow_surface, ground_runs, holds_its_ground, profile_runs};
 pub use views::view_sources;
 pub use model::{bodies, has_model, model, part_points};
 pub(super) use model::outline;
@@ -3816,8 +3816,7 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
             let pvis = profile.profile_pvis();
             // The group labels the elevations the profile holds: beside a
             // ground line that has moved off them they would be wrong.
-            let ground = handles.iter().find(|h| arch_of(document, **h, CivilKind::Profile).is_some()).and_then(|h| ground::live_ground(document, *h));
-            if ground.is_some_and(|runs| pvis.iter().any(|v| elevation_at(&runs, v.point.x).is_none_or(|z| (z - v.point.y).abs() > 1e-6))) {
+            if handles.iter().find(|h| arch_of(document, **h, CivilKind::Profile).is_some()).is_some_and(|h| !holds_its_ground(document, *h)) {
                 return None;
             }
             let shown = shown_stations(alignment_among(document, &profile.decode().handles));

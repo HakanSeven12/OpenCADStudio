@@ -1215,7 +1215,7 @@ mod tests {
             scene.session.document.layers.add(document::tables::Layer::new(layer)).unwrap();
             names.created.push((SymbolKind::Layer, layer.into()));
         }
-        let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
         for (name, layer) in [("Kept", "Host"), ("Unused", "Temp")] {
             let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
             line.common.layer = layer.into();
@@ -1246,7 +1246,7 @@ mod tests {
         let i = app.active_tab;
         let scene = &mut app.tabs[i].scene;
         let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
-        let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
         scene.define_block_raw("Site|Post", Vector3::ZERO, vec![line()]);
         scene.define_block_raw("Site", Vector3::ZERO, vec![line(), insert("Site|Post")]);
         let record = scene.session.document.block_records.get_mut("Site").unwrap();
@@ -1290,13 +1290,13 @@ mod tests {
         scene.define_block_raw(
             "Site",
             Vector3::ZERO,
-            vec![line(), EntityType::Insert(Insert::new("Site|Post", Vector3::ZERO))],
+            vec![line(), EntityType::Insert(Box::new(Insert::new("Site|Post", Vector3::ZERO)))],
         );
         let record = scene.session.document.block_records.get_mut("Site").unwrap();
         record.flags.is_xref = true;
         record.xref_path = "Site.dwg".into();
         let pos = Vector3::new(8.0, 3.0, 0.0);
-        let top = scene.add_entity(EntityType::Insert(Insert::new("Site", pos)));
+        let top = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", pos))));
         let _ = scene.entity_wires_arc();
         scene.select_entity(top, true);
 

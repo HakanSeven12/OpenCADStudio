@@ -46,10 +46,10 @@ mod placed_reference_visibility_property_tests {
         let hidden = block_visibility::add_state(doc, parameter, "WindowHidden", 0).unwrap();
         block_visibility::set_visible(doc, parameter, hidden, &[members[0]], false);
         let reference = doc
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "WINDOW",
                 Vector3::new(20.0, 0.0, 0.0),
-            )))
+            ))))
             .unwrap();
         app.tabs[i].dirty = false;
         app.tabs[i].scene.select_entity(reference, true);
@@ -180,7 +180,7 @@ mod placed_reference_lookup_property_tests {
         block_lookup::apply_table(doc, definition, lookup, table).unwrap();
 
         let reference = doc
-            .add_entity(EntityType::Insert(Insert::new("SCALEBLK", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("SCALEBLK", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].dirty = false;
         app.tabs[i].scene.select_entity(reference, true);

@@ -23,10 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         -50.0, 0.0, 0.0, 50.0, 0.0, 0.0,
     )))?;
     document.add_entity_to_layout(
-        EntityType::Text(Text::with_value(
+        EntityType::Text(Box::new(Text::with_value(
             "Sheet note",
             Vector3::new(20.0, 20.0, 0.0),
-        )),
+        ))),
         "Sheet",
     )?;
     let mut viewport = Viewport::new();

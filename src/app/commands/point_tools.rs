@@ -1266,7 +1266,7 @@ impl OpenCADStudio {
             d.insertion_point = document::types::Vector3::new(1.5, y, 0.0);
             d.height = 1.0;
             d.common.layer = layer.into();
-            entities.push(document::EntityType::AttributeDefinition(d));
+            entities.push(document::EntityType::AttributeDefinition(Box::new(d)));
         }
         scene.define_block_raw(name, document::types::Vector3::ZERO, entities);
     }
@@ -1329,7 +1329,7 @@ impl OpenCADStudio {
             document::entities::Entity::apply_transform(&mut a, &transform);
             insert.attributes.push(a);
         }
-        if let Ok(h) = scene.session.document.add_entity(document::EntityType::Insert(insert)) {
+        if let Ok(h) = scene.session.document.add_entity(document::EntityType::Insert(Box::new(insert))) {
             scene.bump_entities(&[(h, crate::scene::ChangeKind::Added)]);
         }
         self.tabs[i].dirty = true;

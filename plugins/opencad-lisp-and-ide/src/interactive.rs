@@ -2120,7 +2120,7 @@ mod tests {
             let mut ins = Insert::new("B", ocs_plugin_api::host::codec::types::Vector3::new(0.0, 0.0, 0.0));
             ins.attributes.push(AttributeEntity::new("N".into(), "1".into()));
             ins.attributes.push(AttributeEntity::new("P".into(), "5 kW".into()));
-            let h = bridge.add_pending_entity(EntityType::Insert(ins));
+            let h = bridge.add_pending_entity(EntityType::Insert(Box::new(ins)));
             assert!(seen.insert(h), "INSERT handle {h:x} used twice");
         }
         let list = bridge.coordinator.pending_entities.lock().unwrap().clone();
@@ -2305,7 +2305,7 @@ mod tests {
         doc.add_entity(EntityType::Arc(arc)).unwrap();
         let mut ins = Insert::new("B", Vector3::new(100.0, 50.0, 0.0));
         ins.set_x_scale(-1.0);
-        let pts = points(&EntityType::Insert(ins), Some(&doc));
+        let pts = points(&EntityType::Insert(Box::new(ins)), Some(&doc));
         assert!(near(&pts[0], 95.0, 50.0) && near(pts.last().unwrap(), 100.0, 55.0), "{pts:?}");
     }
 

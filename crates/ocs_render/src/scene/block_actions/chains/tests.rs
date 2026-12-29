@@ -58,13 +58,13 @@ fn fixture(
     set_targets(&mut doc, actions[0], vec![params[1].handle, params[1].grip]);
     set_targets(&mut doc, actions[1], vec![params[2].handle]);
     let first = doc
-        .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
         .unwrap();
     let second = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "ACTIONS",
             Vector3::UNIT_X * 50.,
-        )))
+        ))))
         .unwrap();
     (doc, definition, params, actions, first, second)
 }
@@ -409,7 +409,7 @@ fn block_move_point_chains_recover_previous_base_driven_reference_frames() {
         )
         .unwrap();
         let insert = doc
-            .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
             .unwrap();
         let child_parameter = all_parameters(&doc, definition)
             .into_iter()
@@ -685,13 +685,13 @@ fn block_named_order_composes_with_parameter_transport_on_shared_geometry() {
         };
         assert!(super::super::chain::set(&mut doc, definition, head, Some(tail)).unwrap());
         let first = doc
-            .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
             .unwrap();
         let second = doc
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "ACTIONS",
                 Vector3::UNIT_X * 50.,
-            )))
+            ))))
             .unwrap();
         let parameters = all_parameters(&doc, definition);
         let child_parameter = parameters
@@ -1129,13 +1129,13 @@ fn block_move_transports_linear_frame_without_reference_drift() {
         .is_err());
         assert_eq!(doc, before_cycle, "cycle rejection is atomic");
         let first = doc
-            .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
             .unwrap();
         let second = doc
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "ACTIONS",
                 Vector3::UNIT_X * 50.,
-            )))
+            ))))
             .unwrap();
         let mut base_only = doc.clone();
         instance::save_frame(
@@ -1286,13 +1286,13 @@ fn move_transports_flip_axis_and_preserves_state_across_repeated_edits() {
                 .unwrap();
             set_targets(&mut doc, move_action, vec![flip, flip_param.grip]);
             let first = doc
-                .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
                 .unwrap();
             let second = doc
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "ACTIONS",
                     Vector3::UNIT_X * 50.,
-                )))
+                ))))
                 .unwrap();
             let baseline = doc.clone();
             let eval = |doc: &Document, h, input| {

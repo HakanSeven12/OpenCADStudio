@@ -125,7 +125,7 @@ fn block_hatches_keep_placement_and_nonzero_child_layers() {
     for (layer, x) in [("FIRST", 0.0), ("SECOND", 100.0)] {
         let mut insert = Insert::new("HATCHES", Vector3::new(x, 0.0, 0.0));
         insert.common.layer = layer.into();
-        scene.add_entity(EntityType::Insert(insert));
+        scene.add_entity(EntityType::Insert(Box::new(insert)));
     }
     scene.populate_hatches_from_document();
     let mut layers: Vec<String> = scene

@@ -233,8 +233,8 @@ fn selected_cylinder() -> Scene {
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
     let mut scene = Scene::new();
-    scene.define_block_raw("PART", Vector3::ZERO, vec![EntityType::Solid3D(solid)]);
-    let reference = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::ZERO)));
+    scene.define_block_raw("PART", Vector3::ZERO, vec![EntityType::Solid3D(Box::new(solid))]);
+    let reference = scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", Vector3::ZERO))));
     scene.populate_meshes_from_document();
     scene.selection.borrow_mut().view.vp_size = (VIEW.width, VIEW.height);
     scene.fit_all();

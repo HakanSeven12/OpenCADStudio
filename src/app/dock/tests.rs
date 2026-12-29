@@ -1677,7 +1677,7 @@ pub(super) fn authoring_app() -> OpenCADStudio {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("AUTHOR", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("AUTHOR", Vector3::ZERO))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     app

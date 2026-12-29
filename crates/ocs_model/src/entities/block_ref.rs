@@ -298,7 +298,7 @@ pub fn entity_owned_block_uses(
     match entity {
         EntityType::Insert(insert) => vec![block_use(
             document,
-            insert.clone(),
+            insert.as_ref().clone(),
             BlockRole::Insert,
             BlockScalePolicy::FromInsert,
             true,

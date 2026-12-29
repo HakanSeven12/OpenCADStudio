@@ -126,11 +126,11 @@ fn arc_geom(scene: &Scene, handle: Handle) -> (Vector3, f64) {
 
 fn add_ellipse(scene: &mut Scene, cx: f64, cy: f64, major_axis: (f64, f64), ratio: f64) -> Handle {
     scene.add_entity(EntityType::Ellipse(
-        document::entities::Ellipse::from_center_axes(
+        Box::new(document::entities::Ellipse::from_center_axes(
             Vector3::new(cx, cy, 0.0),
             Vector3::new(major_axis.0, major_axis.1, 0.0),
             ratio,
-        ),
+        )),
     ))
 }
 
@@ -821,10 +821,10 @@ fn midpoint_constraint_supports_a_point_entity() {
 fn coincident_constraint_supports_a_block_insertion_point() {
     let mut scene = Scene::new();
     let line = add_line(&mut scene, 0.0, 0.0, 10.0, 4.0);
-    let insert = scene.add_entity(EntityType::Insert(document::entities::Insert::new(
+    let insert = scene.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
         "fixture",
         Vector3::new(30.0, 20.0, 0.0),
-    )));
+    ))));
     scene
         .parametric_constraint_set_mut(ParametricScope::ModelSpace)
         .add(

@@ -11,16 +11,16 @@ fn scoped_reference_preview_keeps_only_relevant_reference_object_trees() {
     scene.define_block_raw(
         "PREVIEW",
         Vector3::ZERO,
-        vec![EntityType::Insert(document::entities::Insert::new(
+        vec![EntityType::Insert(Box::new(document::entities::Insert::new(
             "nested", Vector3::ZERO,
-        ))],
+        )))],
     );
     let doc = &mut scene.session.document;
     let definition = doc.block_records.get("PREVIEW").unwrap().handle;
     let [target, other] = [Vector3::ZERO, Vector3::UNIT_X].map(|point| {
-        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+        doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "PREVIEW", point,
-        )))
+        ))))
         .unwrap()
     });
     let kept = doc.ensure_xrecord(target, "parameter cache");
@@ -184,16 +184,16 @@ fn block_actions_rotate_flip_saved_values_compose_copy_and_roundtrip() {
     create(&mut doc, def, Kind::Rotate, r, &[targets[0]], DVec3::ZERO).unwrap();
     create(&mut doc, def, Kind::Flip, f, &[targets[0]], DVec3::ZERO).unwrap();
     let a = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(30., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let baseline = doc.clone();
     doc = instance::evaluate(&doc, a, r, DVec3::new(0., 50., 0.))
@@ -285,10 +285,10 @@ fn block_actions_evaluate_stretch_with_relocated_flip_reflection_line() {
     .unwrap();
     create(&mut doc, def, Kind::Flip, flip, &targets, DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
 
     let flip_p = all_parameters(&doc, def)
@@ -630,10 +630,10 @@ fn rotate_after_move_uses_the_carried_center() {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let center = DVec3::new(2., 1., 0.);
     let moved = instance::evaluate_value(&doc, insert, position, Value::Point(center))
@@ -666,10 +666,10 @@ fn block_actions_saved_xy_polar_cache_metadata_and_rejections() {
         .unwrap();
         create(&mut doc, def, Kind::Move, p, &[handles[0]], DVec3::ZERO).unwrap();
         let a = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let original = doc.clone();
         let mut doc = instance::evaluate(&doc, a, p, DVec3::new(20., 18., 0.))
@@ -724,16 +724,16 @@ fn block_actions_saved_references_independent_absolute_and_roundtrip() {
     create(&mut doc, def, Kind::Scale, p, &[handles[1]], DVec3::ZERO).unwrap();
     create(&mut doc, def, Kind::Move, q, &[handles[0]], DVec3::ZERO).unwrap();
     let a = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(30., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let original = doc.clone();
     doc = instance::evaluate(&doc, a, q, DVec3::new(3., 4., 0.))
@@ -944,16 +944,16 @@ fn block_reset_restores_values_geometry_and_table_state_without_changing_other_r
     )
     .unwrap();
     let a = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(30., 0., 0.),
-        )))
+        ))))
         .unwrap();
     assert!(instance::reset(&doc, a).unwrap().is_none());
     let baseline = doc.clone();
@@ -1183,10 +1183,10 @@ fn polar_stretch_evaluates_test_block_and_saved_reference() {
 
     let mut source = baseline.clone();
     let insert = source
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "POLAR_STRETCH",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let changed = instance::evaluate(&source, insert, parameter, DVec3::new(0., 10., 0.))
         .unwrap()
@@ -1351,8 +1351,8 @@ fn block_actions_stretch_legacy_polyline_vertices_and_solid_corners() {
         "PLANAR_STRETCH",
         a,
         vec![
-            EntityType::Polyline2D(polyline),
-            EntityType::Solid(Solid::new(a, b, c, d)),
+            EntityType::Polyline2D(Box::new(polyline)),
+            EntityType::Solid(Box::new(Solid::new(a, b, c, d))),
         ],
     );
     let mut doc = scene.session.document;
@@ -1370,7 +1370,7 @@ fn block_actions_stretch_legacy_polyline_vertices_and_solid_corners() {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(Insert::new("PLANAR_STRETCH", a)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("PLANAR_STRETCH", a))))
         .unwrap();
     let result = instance::evaluate(&doc, insert, parameter, DVec3::new(20., 0., 0.))
         .unwrap()
@@ -1430,10 +1430,10 @@ fn block_actions_stretch_native_basepoint_binding_moves_the_reference_insertion_
         indexes: vec![0],
     });
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "STRETCH",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     for length in [18., 22., 10.] {
         doc = instance::evaluate(&doc, insert, parameter, DVec3::new(length, 0., 0.))
@@ -1468,16 +1468,16 @@ fn block_actions_stretch_native_basepoint_binding_moves_the_reference_insertion_
 fn block_actions_stretch_saved_reference_independence_copy_and_reopen() {
     let (mut doc, def, handles, p, _) = stretch_fixture();
     let a = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "STRETCH",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "STRETCH",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let original = doc.clone();
     doc = instance::evaluate(&doc, a, p, DVec3::new(18., 0., 0.))
@@ -1816,16 +1816,16 @@ fn block_actions_retarget_refresh_resets_old_targets_and_keeps_each_reference_va
     let p = linear(&mut doc, def);
     let a = create(&mut doc, def, Kind::Move, p, &targets[..1], DVec3::ZERO).unwrap();
     let first = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let second = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, first, p, DVec3::new(18., 0., 0.))
         .unwrap()
@@ -1926,10 +1926,10 @@ fn block_actions_topology_identity_reorder_add_delete_type_and_native_roundtrip(
     let p = linear(&mut doc, def);
     create(&mut doc, def, Kind::Move, p, &targets[..1], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, insert, p, DVec3::new(12., 0., 0.))
         .unwrap()
@@ -2013,10 +2013,10 @@ fn block_actions_topology_copy_tags_and_extension_dictionary_do_not_share() {
     let p = linear(&mut doc, def);
     create(&mut doc, def, Kind::Move, p, &targets[..1], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, insert, p, DVec3::new(12., 0., 0.))
         .unwrap()
@@ -2087,16 +2087,16 @@ fn block_actions_topology_preserves_visibility_choice_after_discriminator_delete
     visibility::set_visible(&mut doc, visibility, 1, &targets[1..], false);
     visibility::finish_editing(&mut doc, def);
     let first = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let second = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, first, p, DVec3::new(18., 0., 0.))
         .unwrap()
@@ -2143,10 +2143,10 @@ fn block_actions_topology_nested_insert_attribute_handles_remain_independent() {
     let p = linear(&mut doc, def);
     create(&mut doc, def, Kind::Move, p, &targets[..1], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, insert, p, DVec3::new(12., 0., 0.))
         .unwrap()
@@ -2169,7 +2169,7 @@ fn block_actions_topology_nested_insert_attribute_handles_remain_independent() {
     child.seqend_handle = Some(scene.session.document.allocate_handle());
     let source = scene
         .session.document
-        .add_entity(EntityType::Insert(child))
+        .add_entity(EntityType::Insert(Box::new(child)))
         .unwrap();
     let before = scene.session.document.clone();
     let doc = instance::refresh_after_edit(&before, &before, def).unwrap();
@@ -2448,16 +2448,16 @@ fn block_actions_array_saved_references_independent_copy_and_roundtrip() {
     create_array(&mut doc, def, p, &[targets[0]], DVec3::ZERO, 2.0, 1.0).unwrap();
 
     let a = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::new(100., 0., 0.),
-        )))
+        ))))
         .unwrap();
 
     // Evaluate A at distance 8.0 (3 clones + 1 base = 4 lines)
@@ -2630,10 +2630,10 @@ fn block_action_overrides_evaluate_and_roundtrip_without_accumulation() {
                 .clone();
             let mut source = reopened.clone();
             let reference = source
-                .add_entity(EntityType::Insert(document::entities::Insert::new(
+                .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                     name,
                     Vector3::ZERO,
-                )))
+                ))))
                 .unwrap();
             let changed =
                 instance::evaluate(&source, reference, parameter, DVec3::new(15., 0., 0.))
@@ -2684,13 +2684,13 @@ fn block_stretch_supports_curves_points_and_text_with_native_vertex_membership()
                 std::f64::consts::PI,
             )),
             EntityType::Circle(Circle::from_center_radius(Vector3::new(2., 0., 0.), 1.)),
-            EntityType::Ellipse(Ellipse::from_center_axes(
+            EntityType::Ellipse(Box::new(Ellipse::from_center_axes(
                 Vector3::new(2., 0., 0.),
                 Vector3::UNIT_X,
                 0.5,
-            )),
+            ))),
             EntityType::Point(Point::from_coords(2., 0., 0.)),
-            EntityType::Text(text),
+            EntityType::Text(Box::new(text)),
             EntityType::MText(Box::new(mtext)),
         ],
     );
@@ -3141,10 +3141,10 @@ fn polar_stretch_rotates_and_extends_separate_selections_with_native_overrides()
         }
         let mut source = reopened.clone();
         let insert = source
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "POLAR_GROUPS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let changed = instance::evaluate(&source, insert, parameter, DVec3::new(0., 15., 0.))
             .unwrap()
@@ -3241,16 +3241,16 @@ fn block_actions_independent_bases_evaluate_save_reset_and_isolate_references() 
         }
         assert!(options::set_base(&mut doc, Handle::NULL, action, false, None).is_err());
         let a = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let b = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::new(30., 0., 0.),
-            )))
+            ))))
             .unwrap();
         let end = if kind == Kind::Rotate {
             DVec3::new(0., 10., 0.)
@@ -3468,10 +3468,10 @@ fn block_parameters_without_grips_remain_evaluable_and_roundtrip() {
         assert_eq!(all_parameters(&doc, def).len(), 1);
         assert_eq!(all_parameters(&doc, def)[0].grip, Handle::NULL);
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let input = if flip {
             Value::Flip(true)
@@ -3771,10 +3771,10 @@ fn array_and_scale_use_the_authored_order_after_reload() {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     for (head, next, expected) in [
         (scale, array, [8., 18.]),
@@ -4133,10 +4133,10 @@ fn polar_stretch_and_move_follow_the_authored_order_after_reload() {
     let (mut doc, def, targets, parameter, polar) = polar_stretch_fixture();
     let movement = add_action(&mut doc, def, parameter, targets[0], Kind::Move);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "POLAR_STRETCH",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     for (head, next, expected_y) in [(polar, movement, 11.), (movement, polar, -9.)] {
         let mut authored = doc.clone();
@@ -4366,16 +4366,16 @@ fn flip_linear_frames_survive_reload_and_remain_reference_local() {
             .dependencies
             .extend([linear, move_action]);
         let first = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let other = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::UNIT_X * 40.,
-            )))
+            ))))
             .unwrap();
         let p = all_parameters(&doc, def)
             .into_iter()
@@ -4528,10 +4528,10 @@ fn flip_does_not_drop_unmanaged_parameter_targets() {
         .dependencies
         .push(linear);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let baseline = doc.clone();
     assert_eq!(
@@ -4569,10 +4569,10 @@ fn active_flip_transports_linked_parameter_and_action_frames() {
         .dependencies
         .extend([linear, move_action]);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let p = all_parameters(&doc, def)
         .into_iter()
@@ -4657,10 +4657,10 @@ fn single_flip_transports_relocated_linear_grip_offsets() {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let before = doc.clone();
     let flipped = instance::evaluate_value(&doc, insert, flip, Value::Flip(true))
@@ -4744,16 +4744,16 @@ fn flip_uses_active_axis_after_incoming_moves_without_losing_linear_edits() {
             .unwrap();
             action_object_mut(&mut doc, move_axis).dependencies = vec![flip];
             let first = doc
-                .add_entity(EntityType::Insert(document::entities::Insert::new(
+                .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                     "ACTIONS",
                     Vector3::ZERO,
-                )))
+                ))))
                 .unwrap();
             let other = doc
-                .add_entity(EntityType::Insert(document::entities::Insert::new(
+                .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                     "ACTIONS",
                     Vector3::UNIT_X * 40.,
-                )))
+                ))))
                 .unwrap();
             let child_p = all_parameters(&doc, def)
                 .into_iter()
@@ -4906,10 +4906,10 @@ fn linked_linear_flip_coexists_with_an_independent_geometry_flip() {
         )
         .unwrap();
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let p = all_parameters(&doc, def)
             .into_iter()
@@ -5019,10 +5019,10 @@ fn dependent_scale_accumulates_base_edits_and_survives_refresh() {
     let parameter = linear(&mut doc, def);
     let _scale = add_action(&mut doc, def, parameter, handles[1], Kind::Scale);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
 
     // Edit 1: Move base outward to -10, end remains 10 (dist=20, 2x scale)
@@ -5127,10 +5127,10 @@ fn moving_a_scale_frame_back_restores_its_pivot() {
         .id;
     action_object_mut(&mut doc, movement).action_ids = vec![id];
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let edit = |doc: &Document, x| {
         instance::evaluate_value(doc, insert, position, Value::Point(DVec3::new(x, 0., 0.)))
@@ -5158,10 +5158,10 @@ fn dependent_scale_ignores_move_transport_already_in_its_cached_base() {
         .id;
     action_object_mut(&mut doc, movement).action_ids = vec![scale_id];
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     // First move: end to (15,0). The saved scale cache then already
     // carries that transport, as if written at this state.
@@ -5231,10 +5231,10 @@ fn appdata_cache_class_tags_written_for_new_records() {
     .unwrap();
     create(&mut doc, def, Kind::Flip, flip, &[handles[0]], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let evaluated = instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(20., 0., 0.)))
         .unwrap()
@@ -5267,10 +5267,10 @@ fn block_reset_detaches_anonymous_representation_and_clears_caches() {
     let lin = linear(&mut doc, def);
     create(&mut doc, def, Kind::Move, lin, &[handles[0]], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let evaluated =
         instance::evaluate_value(&doc, insert, lin, Value::Point(DVec3::new(18., 0., 0.)))
@@ -5425,10 +5425,10 @@ fn block_constraint_parameter_evaluates_constraints_and_preserves_size_across_fl
     authoring::append_single(&mut doc, graph, slots, w_handle);
 
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "WIN",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
 
     // 1. Properties expose both W and Flip; has_action returns true for W.
@@ -5510,7 +5510,7 @@ fn a_stretch_carries_a_selected_parameter_and_its_actions_follow() {
     assert!(action.action.dependencies.contains(&second));
     assert_eq!(action.codes.len(), 1, "{:?}", action.codes);
     assert_eq!(action.codes[0].indexes, [0, 1]);
-    let insert = doc.add_entity(EntityType::Insert(document::entities::Insert::new("CHAIN", Vector3::ZERO))).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new("CHAIN", Vector3::ZERO)))).unwrap();
     let far_line = |doc: &Document| {
         let result = instance::evaluate(doc, insert, first, DVec3::new(13., 0., 0.)).unwrap().unwrap();
         let EntityType::Insert(reference) = result.get_entity(insert).unwrap() else { panic!() };

@@ -25,7 +25,7 @@ fn app_with_an_image(stem: &str) -> (OpenCADStudio, XrefRowId) {
     let mut image =
         document::entities::RasterImage::new(&path, document::types::Vector3::ZERO, 8.0, 8.0);
     image.definition_handle = Some(h);
-    doc.add_entity(document::EntityType::RasterImage(image))
+    doc.add_entity(document::EntityType::RasterImage(Box::new(image)))
         .unwrap();
     app.refresh_xref_manager();
     let row = app

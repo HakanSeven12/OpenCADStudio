@@ -137,7 +137,7 @@ fn live_section_rebuilds_an_uncached_persisted_solid() {
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
     let mut scene = Scene::new();
-    let handle = scene.add_entity(EntityType::Solid3D(solid));
+    let handle = scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     assert!(!scene.models.solid_models.contains_key(&handle));
 
     let clipped = scene

@@ -243,7 +243,7 @@ impl<'a> Walk<'a> {
     fn inserts(&self, record: &'a document::BlockRecord) -> Vec<&'a document::entities::Insert> {
         self.members(record)
             .filter_map(|member| match member {
-                EntityType::Insert(insert) => Some(insert),
+                EntityType::Insert(insert) => Some(insert.as_ref()),
                 _ => None,
             })
             .collect()

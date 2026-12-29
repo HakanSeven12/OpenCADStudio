@@ -689,7 +689,7 @@ mod upgrade_tests {
         xref::ensure_block_entities(doc, "IFC");
         let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
         view.set_on_insert(&mut insert);
-        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let mut infos = vec![];
         xref::merge_xref_reads(
             doc,

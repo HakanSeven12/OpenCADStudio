@@ -1963,7 +1963,7 @@ fn append_defn_entity(
                 EntityType::AttributeDefinition(ad) => {
                     let mut value = document::entities::AttributeEntity::from_definition(ad, None);
                     value.common = ad.common.clone();
-                    shown = EntityType::AttributeEntity(value);
+                    shown = EntityType::AttributeEntity(Box::new(value));
                     &shown
                 }
                 other => other,
@@ -6191,9 +6191,9 @@ mod compact_nested_tests {
         let mut row = Insert::new("LEAF", Vector3::ZERO);
         row.column_count = 2;
         row.column_spacing = 5.0;
-        add_owned(&mut doc, group, EntityType::Insert(row));
+        add_owned(&mut doc, group, EntityType::Insert(Box::new(row)));
         let root = add_block(&mut doc, "ROOT");
-        let at = |name, x, y| EntityType::Insert(Insert::new(name, Vector3::new(x, y, 0.0)));
+        let at = |name, x, y| EntityType::Insert(Box::new(Insert::new(name, Vector3::new(x, y, 0.0))));
         add_owned(&mut doc, root, at("GROUP", -50., 2.));
         add_owned(&mut doc, root, at("LEAF", 5., 8.));
         add_owned(&mut doc, root, at("GROUP", 0., 2.));
@@ -6203,7 +6203,7 @@ mod compact_nested_tests {
         let mut row = Insert::new("LEAF", Vector3::new(-124., 3., 0.));
         row.column_count = 132;
         row.column_spacing = 2.;
-        add_owned(&mut doc, root, EntityType::Insert(row));
+        add_owned(&mut doc, root, EntityType::Insert(Box::new(row)));
         add_owned(&mut doc, root, at("LEAF", 1., 8.));
         add_owned(
             &mut doc,
@@ -6215,7 +6215,7 @@ mod compact_nested_tests {
         );
         let x = 6_000_000.125;
         let mut insert = Insert::new("ROOT", Vector3::new(x, 0., 0.));
-        let handle = doc.add_entity(EntityType::Insert(insert.clone())).unwrap();
+        let handle = doc.add_entity(EntityType::Insert(Box::new(insert.clone()))).unwrap();
         let bg = [0., 0., 0., 1.];
         let cache = BlockCache::build(
             &doc,
@@ -6322,7 +6322,7 @@ mod compact_nested_tests {
             add_owned(
                 &mut document,
                 twig,
-                EntityType::Insert(Insert::new("LEAF", Vector3::new(x as f64 * 2.0, 0.0, 0.0))),
+                EntityType::Insert(Box::new(Insert::new("LEAF", Vector3::new(x as f64 * 2.0, 0.0, 0.0)))),
             );
         }
 
@@ -6331,13 +6331,13 @@ mod compact_nested_tests {
             add_owned(
                 &mut document,
                 root,
-                EntityType::Insert(Insert::new("TWIG", Vector3::new(x as f64 * 20.0, 0.0, 0.0))),
+                EntityType::Insert(Box::new(Insert::new("TWIG", Vector3::new(x as f64 * 20.0, 0.0, 0.0)))),
             );
         }
 
         let root_insert = Insert::new("ROOT", Vector3::ZERO);
         let root_handle = document
-            .add_entity(EntityType::Insert(root_insert.clone()))
+            .add_entity(EntityType::Insert(Box::new(root_insert.clone())))
             .unwrap();
         let cache = BlockCache::build(
             &document,
@@ -6410,9 +6410,9 @@ mod compact_nested_tests {
             EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0))),
         );
         let insert = Insert::new("XR", Vector3::ZERO);
-        let handle = document.add_entity(EntityType::Insert(insert.clone())).unwrap();
+        let handle = document.add_entity(EntityType::Insert(Box::new(insert.clone()))).unwrap();
         document
-            .add_entity(EntityType::Insert(Insert::new("XR", Vector3::new(5.0, 0.0, 0.0))))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("XR", Vector3::new(5.0, 0.0, 0.0)))))
             .unwrap();
         let black = [0.0, 0.0, 0.0, 1.0];
         let cache = BlockCache::build(&document, 1.0, None, true, black, None, &crate::scene::slot_table::DrawDepthMap::default(), Default::default());
@@ -6480,7 +6480,7 @@ mod compact_nested_tests {
         // Mirrored and scaled 5×, like the drawing's nested arrows.
         let insert = Insert::new("FLE", Vector3::ZERO).with_scale(-5.0, 5.0, 1.0);
         let handle = document
-            .add_entity(EntityType::Insert(insert.clone()))
+            .add_entity(EntityType::Insert(Box::new(insert.clone())))
             .unwrap();
         let cache = BlockCache::build(
             &document,
@@ -6656,7 +6656,7 @@ mod metrics_depth_tests {
             add_owned(
                 &mut document,
                 prev,
-                EntityType::Insert(Insert::new(&format!("B{i}"), Vector3::ZERO)),
+                EntityType::Insert(Box::new(Insert::new(&format!("B{i}"), Vector3::ZERO))),
             );
             prev = cur;
         }
@@ -6669,7 +6669,7 @@ mod metrics_depth_tests {
             )),
         );
         document
-            .add_entity(EntityType::Insert(Insert::new("B0", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("B0", Vector3::ZERO))))
             .unwrap();
 
         let cache = BlockCache::build(
@@ -6703,7 +6703,7 @@ mod metrics_depth_tests {
             add_owned(
                 &mut document,
                 prev,
-                EntityType::Insert(Insert::new(&format!("B{i}"), Vector3::ZERO)),
+                EntityType::Insert(Box::new(Insert::new(&format!("B{i}"), Vector3::ZERO))),
             );
             prev = cur;
         }
@@ -6716,7 +6716,7 @@ mod metrics_depth_tests {
             )),
         );
         document
-            .add_entity(EntityType::Insert(Insert::new("B0", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("B0", Vector3::ZERO))))
             .unwrap();
 
         let cache = BlockCache::build(
@@ -6749,12 +6749,12 @@ mod metrics_depth_tests {
         add_owned(
             &mut document,
             blk_a,
-            EntityType::Insert(Insert::new("CYC_B", Vector3::ZERO)),
+            EntityType::Insert(Box::new(Insert::new("CYC_B", Vector3::ZERO))),
         );
         add_owned(
             &mut document,
             blk_b,
-            EntityType::Insert(Insert::new("CYC_A", Vector3::ZERO)),
+            EntityType::Insert(Box::new(Insert::new("CYC_A", Vector3::ZERO))),
         );
         // Add a line in A so there is some actual geometry
         add_owned(
@@ -6768,7 +6768,7 @@ mod metrics_depth_tests {
 
         // Model space references CYC_A
         document
-            .add_entity(EntityType::Insert(Insert::new("CYC_A", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("CYC_A", Vector3::ZERO))))
             .unwrap();
 
         // Building the cache computes defns and metrics without hanging
@@ -6982,7 +6982,7 @@ mod stroke_run_tests {
             .collect();
         let insert = Insert::new("B", Vector3::ZERO);
         let handle = document
-            .add_entity(EntityType::Insert(insert.clone()))
+            .add_entity(EntityType::Insert(Box::new(insert.clone())))
             .unwrap();
         let cache = BlockCache::build(
             &document,
@@ -7231,7 +7231,7 @@ mod proxy_member_tests {
         block.handle = document.allocate_handle();
         let owner = block.handle;
         document.block_records.add(block).unwrap();
-        let mut entity = EntityType::Unknown(UnknownEntity::new("ACME_SHEET"));
+        let mut entity = EntityType::Unknown(Box::new(UnknownEntity::new("ACME_SHEET")));
         entity.common_mut().owner_handle = owner;
         entity.common_mut().color = AcadColor::ByBlock;
         entity.common_mut().invisible = invisible;
@@ -7243,7 +7243,7 @@ mod proxy_member_tests {
         insert.set_y_scale(scale);
         insert.set_z_scale(scale);
         insert.rotation = angle;
-        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let handle = document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let mut ranks = crate::scene::slot_table::DrawDepthMap::default();
         ranks.insert(member.value(), [0.0, 0.5]);
         let background = [0.0, 0.0, 0.0, 1.0];
@@ -7386,7 +7386,7 @@ mod inherited_text_color_tests {
         document.add_entity(text).unwrap();
         let mut insert = Insert::new("NOTE", Vector3::new(100.0, 0.0, 0.0));
         insert.common.color = AcadColor::Index(3);
-        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let handle = document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let cache = BlockCache::build(
             &document,
             1.0,
@@ -7444,7 +7444,7 @@ mod inherited_text_color_tests {
             );
             let mut text = Text::with_value("60", Vector3::new(0.0, 0.0, 0.0));
             text.common.color = AcadColor::ByBlock;
-            assert_eq!(glyph_colors(EntityType::Text(text), background), [GREEN]);
+            assert_eq!(glyph_colors(EntityType::Text(Box::new(text)), background), [GREEN]);
         }
     }
 
@@ -7475,9 +7475,9 @@ mod constant_attribute_tests {
         block.handle = document.allocate_handle();
         definition.common.owner_handle = block.handle;
         document.block_records.add(block).unwrap();
-        document.add_entity(EntityType::AttributeDefinition(definition)).unwrap();
+        document.add_entity(EntityType::AttributeDefinition(Box::new(definition))).unwrap();
         let insert = Insert::new("B", Vector3::ZERO);
-        document.add_entity(EntityType::Insert(insert)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let cache = BlockCache::build(
             &document,
             1.0,

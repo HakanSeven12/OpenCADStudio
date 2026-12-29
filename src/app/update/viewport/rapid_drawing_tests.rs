@@ -701,10 +701,10 @@ fn layoff_instant_turns_off_the_layer_that_shows_the_clicked_block_part() {
     let mut nested = Insert::new("Nested", Vector3::ZERO);
     nested.common.layer = "INNER".into();
     nested.common.owner_handle = blocks[0];
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
     let mut outer = Insert::new("Outer", Vector3::ZERO);
     outer.common.layer = "HOLDER".into();
-    let outer = app.tabs[i].scene.add_entity(EntityType::Insert(outer));
+    let outer = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(outer)));
     app.tabs[i]
         .scene
         .view_state
@@ -822,7 +822,7 @@ fn layoff_instant_turns_off_the_layer_that_shows_the_clicked_block_fill() {
     );
     let mut insert = Insert::new("Filled", Vector3::ZERO);
     insert.common.layer = "HOLDER".into();
-    scene.add_entity(EntityType::Insert(insert));
+    scene.add_entity(EntityType::Insert(Box::new(insert)));
     scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
         glam::DVec3::new(-5.0, -5.0, 0.0),
         glam::DVec3::new(65.0, 25.0, 0.0),

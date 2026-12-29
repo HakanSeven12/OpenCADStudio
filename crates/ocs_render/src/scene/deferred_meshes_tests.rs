@@ -131,7 +131,7 @@ fn a_waiting_solid_of_a_block_shows_in_its_references_once_installed() {
         Vector3::ZERO,
         vec![box_solid([0.0; 3], [1.0; 3]), box_solid([3.0; 3], [4.0; 3])],
     );
-    let reference = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::new(10.0, 0.0, 0.0))));
+    let reference = scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::new(10.0, 0.0, 0.0)))));
     let members: Vec<Handle> = scene
         .session
         .document
@@ -168,7 +168,7 @@ fn mesh_arrival_replays_only_the_solid_and_its_direct_and_nested_placements() {
 
     let mut scene = Scene::new();
     let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
-    let insert = |name: &str, x| EntityType::Insert(Insert::new(name, Vector3::new(x, 0.0, 0.0)));
+    let insert = |name: &str, x| EntityType::Insert(Box::new(Insert::new(name, Vector3::new(x, 0.0, 0.0))));
     let background = scene.add_entity(line());
     scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
     let other = scene.add_entity(insert("Other", 50.0));
@@ -333,7 +333,7 @@ fn scene_with_a_placed_cylinder(scale: f64) -> (Scene, Handle) {
     scene.session.document.header.model_space_extents_max = Vector3::new(1.0, 40.0, 1.0);
     scene.define_block_raw("PART", Vector3::ZERO, vec![solid]);
     scene.add_entity(EntityType::Insert(
-        Insert::new("PART", Vector3::ZERO).with_uniform_scale(scale),
+        Box::new(Insert::new("PART", Vector3::ZERO).with_uniform_scale(scale)),
     ));
     let member = scene
         .session
@@ -381,7 +381,7 @@ fn a_block_counts_at_the_largest_of_its_placements() {
     use document::entities::Insert;
     use document::types::Vector3;
     let insert = |name: &str, scale: f64| {
-        EntityType::Insert(Insert::new(name, Vector3::ZERO).with_uniform_scale(scale))
+        EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO).with_uniform_scale(scale)))
     };
     let mut scene = Scene::new();
     let unit = || box_solid([0.0; 3], [1.0; 3]);

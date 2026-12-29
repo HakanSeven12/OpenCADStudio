@@ -4127,7 +4127,7 @@ fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
     if !(a.height.is_finite() && a.height > 0.0) {
         return Err("entmake ATTDEF needs a height above 0 (group 40)".into());
     }
-    Ok(EntityType::AttributeDefinition(a))
+    Ok(EntityType::AttributeDefinition(Box::new(a)))
 }
 
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
@@ -4307,7 +4307,7 @@ fn attrib_for_host(
     }
     a.common.handle = Handle::new(attrib_handle);
     a.common.owner_handle = insert_handle;
-    Some(EntityType::AttributeEntity(a))
+    Some(EntityType::AttributeEntity(Box::new(a)))
 }
 
 /// Dimension measurement in DXF units: linear distance for linear/radial/arc/ordinate
@@ -5573,7 +5573,7 @@ impl OpenCadRustBridge {
                 let layer = self.current_layer();
                 match dxf_to_entity(elist, &layer, self.current_color)? {
                     EntityType::Insert(ins) => {
-                        self.pending_insert = Some(ins);
+                        self.pending_insert = Some(*ins);
                         self.pending_insert_xdata = xdata;
                     }
                     _ => return Err("entmake INSERT failed".into()),
@@ -5634,7 +5634,7 @@ impl OpenCadRustBridge {
                     .take()
                     .ok_or("entmake SEQEND without an open INSERT (66 . 1) or POLYLINE")?;
                 let xdata = self.pending_insert_xdata.take();
-                self.place_made_entity(EntityType::Insert(ins), xdata).map(Some)
+                self.place_made_entity(EntityType::Insert(Box::new(ins)), xdata).map(Some)
             }
             _ => {
                 if self.pending_insert.take().is_some() {
@@ -10451,7 +10451,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             text.common.color = col;
         }
-        Ok(EntityType::Text(text))
+        Ok(EntityType::Text(Box::new(text)))
     } else if etype.eq_ignore_ascii_case("MTEXT") {
         let mut mtext = MText::default();
         apply_elist_to_mtext(&mut mtext, elist);
@@ -10484,7 +10484,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             solid.common.color = col;
         }
-        Ok(EntityType::Solid(solid))
+        Ok(EntityType::Solid(Box::new(solid)))
     } else if etype.eq_ignore_ascii_case("INSERT") {
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut insert = Insert::new(&block_name, Vector3::new(pt[0], pt[1], pt[2]));
@@ -10499,7 +10499,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             insert.common.color = col;
         }
-        Ok(EntityType::Insert(insert))
+        Ok(EntityType::Insert(Box::new(insert)))
     } else if etype.eq_ignore_ascii_case("DIMENSION") {
         let mut dim = dimension_from_elist(elist)?;
         if !elist.iter().any(|(c, _)| *c == 3) {
@@ -10533,21 +10533,21 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             spline.common.color = col;
         }
-        Ok(EntityType::Spline(spline))
+        Ok(EntityType::Spline(Box::new(spline)))
     } else if etype.eq_ignore_ascii_case("ELLIPSE") {
         let mut e = ellipse::from_elist(elist)?;
         e.common.layer = layer;
         if let Some(col) = ent_color {
             e.common.color = col;
         }
-        Ok(EntityType::Ellipse(e))
+        Ok(EntityType::Ellipse(Box::new(e)))
     } else if etype.eq_ignore_ascii_case("WIPEOUT") {
         let mut wipeout = wipeout::from_elist(elist)?;
         wipeout.common.layer = layer;
         if let Some(col) = ent_color {
             wipeout.common.color = col;
         }
-        Ok(EntityType::Wipeout(wipeout))
+        Ok(EntityType::Wipeout(Box::new(wipeout)))
     } else if etype.eq_ignore_ascii_case("HATCH") {
         let mut hatch = hatch::from_elist(elist)?;
         hatch.common.layer = layer;
@@ -10575,7 +10575,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             face.common.color = col;
         }
-        Ok(EntityType::Face3D(face))
+        Ok(EntityType::Face3D(Box::new(face)))
     } else if etype.eq_ignore_ascii_case("LEADER") {
         let ds = current_dimstyle_from_host().unwrap_or_else(|| "Standard".into());
         let mut leader = dxf_entities::leader_from_elist(elist, &ds)?;
@@ -10583,7 +10583,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             leader.common.color = col;
         }
-        Ok(EntityType::Leader(leader))
+        Ok(EntityType::Leader(Box::new(leader)))
     } else if etype.eq_ignore_ascii_case("TOLERANCE") {
         let ds = current_dimstyle_from_host().unwrap_or_else(|| "Standard".into());
         let mut tol = dxf_entities::tolerance_from_elist(elist, &ds)?;
@@ -10591,7 +10591,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             tol.common.color = col;
         }
-        Ok(EntityType::Tolerance(tol))
+        Ok(EntityType::Tolerance(Box::new(tol)))
     } else if etype.eq_ignore_ascii_case("MULTILEADER") {
         let mut ml = mleader::from_elist(elist)?;
         ml.common.layer = layer;
@@ -10776,7 +10776,7 @@ fn attrib_chains(doc: &CadDocument) -> Vec<AttribChain> {
         let run: Vec<&ocs_plugin_api::host::codec::entities::AttributeEntity> = all[i + 1..]
             .iter()
             .map_while(|e| match e {
-                EntityType::AttributeEntity(a) => Some(a),
+                EntityType::AttributeEntity(a) => Some(a.as_ref()),
                 _ => None,
             })
             .collect();
@@ -15856,7 +15856,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
 
         let mut mock_host = crate::context::DebugHost::new(None);
         let ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
-        let ins_h = mock_host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = mock_host.add_entity(EntityType::Insert(Box::new(ins))).value();
         assert_ne!(ins_h, 0);
 
         let code = r#"
@@ -16291,7 +16291,7 @@ NEGF=empty"))
             a.text_style = "Standard".to_string();
             ins.attributes.push(a);
         }
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
         assert_ne!(ins_h, 0);
         let hex = |h: u64| format!("{:X}", h);
         let code = r#"
@@ -16334,11 +16334,11 @@ NEGF=empty"))
         nested.height = 2.5;
         nested.text_style = "Standard".to_string();
         ins.attributes.push(nested);
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
         let mut flat = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
         flat.height = 2.5;
         flat.text_style = "Standard".to_string();
-        let flat_h = host.add_entity(EntityType::AttributeEntity(flat)).value();
+        let flat_h = host.add_entity(EntityType::AttributeEntity(Box::new(flat))).value();
         assert_ne!(ins_h, 0);
         assert_ne!(flat_h, 0);
         let code = r#"
@@ -16384,8 +16384,8 @@ NEGF=empty"))
             a.insertion_point = Vector3::new(4.0, 5.0, 0.0);
             ins.attributes.push(a);
         }
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
-        host.add_entity(EntityType::Insert(Insert::new("PLAIN", Vector3::new(0.0, 0.0, 0.0))));
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
+        host.add_entity(EntityType::Insert(Box::new(Insert::new("PLAIN", Vector3::new(0.0, 0.0, 0.0)))));
         {
             let doc = host.document_mut();
             let mut original = BlockRecord::new("DOOR");
@@ -16465,7 +16465,7 @@ NEGF=empty"))
         a.height = 2.5;
         a.text_style = "Standard".to_string();
         ins.attributes.push(a);
-        host.add_entity(EntityType::Insert(ins));
+        host.add_entity(EntityType::Insert(Box::new(ins)));
         let code = r#"
           (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
           (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
@@ -16524,7 +16524,7 @@ NEGF=empty"))
         a.height = 2.5;
         a.text_style = "Standard".to_string();
         ins.attributes.push(a);
-        host.add_entity(EntityType::Insert(ins));
+        host.add_entity(EntityType::Insert(Box::new(ins)));
         let code = r#"
           (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
           (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
@@ -17195,15 +17195,15 @@ mod ssget_early_filter_tests {
                 let mut t = Text::new();
                 t.value = "T".into();
                 t.common.layer = layer.to_string();
-                host.add_entity(EntityType::Text(t));
+                host.add_entity(EntityType::Text(Box::new(t)));
                 let mut e = Ellipse::new();
                 e.common.layer = layer.to_string();
-                host.add_entity(EntityType::Ellipse(e.clone()));
+                host.add_entity(EntityType::Ellipse(Box::new(e.clone())));
                 e.start_parameter = 0.5;
-                host.add_entity(EntityType::Ellipse(e));
+                host.add_entity(EntityType::Ellipse(Box::new(e)));
                 let mut p = Polyline2D::new();
                 p.common.layer = layer.to_string();
-                host.add_entity(EntityType::Polyline2D(p));
+                host.add_entity(EntityType::Polyline2D(Box::new(p)));
             }
             let mut l = Line::new();
             l.common.owner_handle = Handle::new(paper);

@@ -2611,7 +2611,7 @@ mod ellipse_bounds_tests {
         el.minor_axis_ratio = 0.3;
         el.start_parameter = start;
         el.end_parameter = end;
-        document::EntityType::Ellipse(el)
+        document::EntityType::Ellipse(Box::new(el))
     }
 
     #[test]
@@ -3235,7 +3235,7 @@ pub(crate) mod proxy_text_tests {
         let mut blob = (8 + body.len() as u32).to_le_bytes().to_vec();
         blob.extend_from_slice(&(records.len() as u32).to_le_bytes());
         blob.extend(body);
-        let mut entity = EntityType::Unknown(document::entities::UnknownEntity::new("ACME_NOTE"));
+        let mut entity = EntityType::Unknown(Box::new(document::entities::UnknownEntity::new("ACME_NOTE")));
         entity.common_mut().handle = Handle::new(1);
         entity.common_mut().graphic_data = Some(blob);
         tessellate_entity(

@@ -31,7 +31,7 @@ fn manager() -> OpenCADStudio {
         let mut text = Text::with_value("A", Vector3::ZERO);
         text.style = "Notes".into();
         text.height = 2.5;
-        doc.add_entity(EntityType::Text(text)).unwrap();
+        doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
     }
     let mut mtext = MText::with_value("B", Vector3::ZERO);
     mtext.style = "notes".into();
@@ -40,7 +40,7 @@ fn manager() -> OpenCADStudio {
     attdef.text_style = "Notes".into();
     attdef.common.owner_handle = owner;
     let handle = doc
-        .add_entity(EntityType::AttributeDefinition(attdef))
+        .add_entity(EntityType::AttributeDefinition(Box::new(attdef)))
         .unwrap();
     add_to_block(&mut app, owner, handle);
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));

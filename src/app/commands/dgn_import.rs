@@ -1362,7 +1362,7 @@ impl OpenCADStudio {
         insert.common.linetype = "Continuous".to_string();
         self.tabs[i]
             .scene
-            .add_entity(document::EntityType::Insert(insert));
+            .add_entity(document::EntityType::Insert(Box::new(insert)));
         self.refresh_xref_manager();
     }
 }

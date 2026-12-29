@@ -1187,7 +1187,7 @@ impl OpenCADStudio {
                 text.common.invisible = true;
                 let handle = self.tabs[i]
                     .scene
-                    .add_entity(document::EntityType::Text(text));
+                    .add_entity(document::EntityType::Text(Box::new(text)));
                 crate::scene::view::dispatch::set_entity_xdata(
                     &mut self.tabs[i].scene.session.document,
                     handle,

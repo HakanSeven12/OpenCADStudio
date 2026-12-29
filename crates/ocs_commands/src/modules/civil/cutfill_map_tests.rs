@@ -341,7 +341,7 @@ fn an_uneven_tolerance_by_hand_in_every_row() {
 /// The legend's texts, one string a line, its columns left to right.
 fn legend_rows(map: &Drawn) -> Vec<String> {
     let mut texts: Vec<&Text> = map.entities.iter().filter_map(|(l, e)| match e {
-        EntityType::Text(t) if *l == LAYER_LEGEND => Some(t),
+        EntityType::Text(t) if *l == LAYER_LEGEND => Some(t.as_ref()),
         _ => None,
     }).collect();
     // The order they were written in, row by row.

@@ -45,14 +45,14 @@ fn drawing_with_a_text() -> (OpenCADStudio, Handle) {
     let i = app.active_tab;
     let [x, y] = start_of(&text, document(&mut app));
     text.insertion_point = Vector3::new(x, y, 0.0);
-    let handle = app.tabs[i].scene.add_entity(EntityType::Text(text));
+    let handle = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(text)));
     app.finish_pending_history(i);
     (app, handle)
 }
 
 fn text(app: &mut OpenCADStudio, handle: Handle) -> Text {
     match document(app).get_entity(handle) {
-        Some(EntityType::Text(t)) => t.clone(),
+        Some(EntityType::Text(t)) => t.as_ref().clone(),
         other => panic!("expected the text, got {other:?}"),
     }
 }
@@ -242,7 +242,7 @@ fn a_plugin_takes_the_start_along() {
     {
         let mut host = super::plugin_host::HostSession::new(&mut app, i);
         host.push_undo("EDIT");
-        assert!(host.update_entity(EntityType::Text(edited)));
+        assert!(host.update_entity(EntityType::Text(Box::new(edited))));
     }
     assert_eq!(text(&mut app, handle).value, "ABCDEFGHIJKL");
     assert_starts_with_its_letters(&mut app, handle, "a plugin");
@@ -325,7 +325,7 @@ fn drawing_with_a_block_of(number: AttributeDefinition) -> OpenCADStudio {
     app.tabs[i].scene.define_block_raw(
         "BUBBLE",
         Vector3::ZERO,
-        vec![EntityType::AttributeDefinition(number)],
+        vec![EntityType::AttributeDefinition(Box::new(number))],
     );
     app
 }
@@ -335,7 +335,7 @@ fn reference(app: &mut OpenCADStudio) -> Insert {
         EntityType::Insert(insert) => Some(insert.clone()),
         _ => None,
     });
-    reference.expect("the reference")
+    *reference.expect("the reference")
 }
 
 fn assert_attributes_start_with_their_letters(app: &mut OpenCADStudio, values: &[&str], way: &str) {
@@ -343,7 +343,7 @@ fn assert_attributes_start_with_their_letters(app: &mut OpenCADStudio, values: &
     let references: Vec<&Insert> = document
         .entities()
         .filter_map(|entity| match entity {
-            EntityType::Insert(insert) => Some(insert),
+            EntityType::Insert(insert) => Some(insert.as_ref()),
             _ => None,
         })
         .collect();

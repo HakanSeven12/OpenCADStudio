@@ -29,7 +29,7 @@ fn square(layer: &str, x: f64) -> EntityType {
 fn reference(scene: &mut Scene, block: &str, layer: &str, x: f64) -> Handle {
     let mut insert = Insert::new(block, Vector3::new(x, 0.0, 0.0));
     insert.common.layer = layer.to_string();
-    scene.add_entity(EntityType::Insert(insert))
+    scene.add_entity(EntityType::Insert(Box::new(insert)))
 }
 
 /// Red layers FREE and LOCKED (locked). Block FILL holds a fill on FREE; block
@@ -45,7 +45,7 @@ fn scene() -> Scene {
     scene.define_block_raw("FILL", Vector3::ZERO, vec![square("FREE", 0.0)]);
     let mut nested = Insert::new("FILL", Vector3::ZERO);
     nested.common.layer = "LOCKED".to_string();
-    scene.define_block_raw("NEST", Vector3::ZERO, vec![EntityType::Insert(nested)]);
+    scene.define_block_raw("NEST", Vector3::ZERO, vec![EntityType::Insert(Box::new(nested))]);
     scene
 }
 

@@ -34,7 +34,7 @@ fn app() -> (OpenCADStudio, usize, [String; 3]) {
         let mut record = ExtendedDataRecord::new("StringName");
         record.add_value(XDataValue::String(name.into()));
         p.common.extended_data.add_record(record);
-        doc.add_entity(EntityType::Polyline3D(p)).unwrap()
+        doc.add_entity(EntityType::Polyline3D(Box::new(p))).unwrap()
     };
     let mut app_id = document::tables::AppId::new("StringName");
     app_id.handle = doc.allocate_handle();
@@ -158,7 +158,7 @@ fn hard_corners_without_an_alignment_are_said() {
         let p = document::entities::Polyline3D::from_points(
             [(200.0, -10.0), (200.0, 0.0), (200.5, 0.5), (210.0, 0.5)].iter().map(|&(x, y)| Vector3::new(E + x, N + y, 10.0)).collect(),
         );
-        format!("{:X}", doc.add_entity(EntityType::Polyline3D(p)).unwrap().value())
+        format!("{:X}", doc.add_entity(EntityType::Polyline3D(Box::new(p))).unwrap().value())
     };
     let line = format!(r##"EXTENDGRADE START "#{chamfer}" GRADE -2 DISTANCE 3 SIDE RIGHT SPACING 1 NAME CHX"##);
     let _ = app.dispatch_command(&line);
@@ -311,7 +311,7 @@ fn make_the_try_out_drawing() {
         record.add_value(XDataValue::String(name.into()));
         p.common.extended_data.add_record(record);
         p.common.layer = "DESIGN".into();
-        doc.add_entity(EntityType::Polyline3D(p)).unwrap()
+        doc.add_entity(EntityType::Polyline3D(Box::new(p))).unwrap()
     };
     let mut app_id = document::tables::AppId::new("StringName");
     app_id.handle = doc.allocate_handle();

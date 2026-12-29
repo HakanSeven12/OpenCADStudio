@@ -155,7 +155,7 @@ fn find_app(count: usize) -> OpenCADStudio {
         text.insertion_point = document::types::Vector3::new(100.0 * n as f64, 0.0, 0.0);
         app.tabs[app.active_tab]
             .scene
-            .add_entity(document::EntityType::Text(text));
+            .add_entity(document::EntityType::Text(Box::new(text)));
     }
     let _ = app.open_find_replace();
     app.dialogs.find_replace.scope = FindScope::Space;

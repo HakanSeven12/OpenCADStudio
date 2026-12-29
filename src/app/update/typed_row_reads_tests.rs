@@ -112,7 +112,7 @@ fn a_leader_vertex_is_a_length_and_its_normal_a_factor() {
     let _app = millimetre_drawing();
     let mut leader = Leader::new();
     leader.vertices = vec![Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0)];
-    let mut entity = EntityType::Leader(leader);
+    let mut entity = EntityType::Leader(Box::new(leader));
     let apply = |entity: &mut EntityType, field: &str, value: &str| {
         crate::entities::dispatch::apply_geom_prop(entity, field, value);
     };

@@ -275,7 +275,7 @@ fn texts_plot_with_a_halo_on_the_layers_a_plugin_names() {
         let mut text = document::entities::Text::with_value(value, Vector3::new(1.0, 1.0, 0.0));
         text.height = 5.0;
         text.common.layer = layer.into();
-        EntityType::Text(text)
+        EntityType::Text(Box::new(text))
     };
     let scene = &mut app.tabs[i].scene;
     for layer in ["NUMBERS", "OTHER"] {
@@ -284,7 +284,7 @@ fn texts_plot_with_a_halo_on_the_layers_a_plugin_names() {
     scene.define_block_from_owned_entities(vec![text("12", "0")], "NUMBER", glam::DVec3::ZERO).unwrap();
     let mut number = document::entities::Insert::new("NUMBER", Vector3::new(0.0, 20.0, 0.0));
     number.common.layer = "NUMBERS".into();
-    scene.add_entities(vec![EntityType::Insert(number), text("34", "NUMBERS"), text("56", "OTHER")]);
+    scene.add_entities(vec![EntityType::Insert(Box::new(number)), text("34", "NUMBERS"), text("56", "OTHER")]);
 
     let folder = std::env::temp_dir().join(format!("ocs-text-halo-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

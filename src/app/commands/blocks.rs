@@ -3241,10 +3241,10 @@ mod tests {
             document::EntityType::Line(line)
         };
         let insert = |name: &str| {
-            document::EntityType::Insert(document::entities::Insert::new(
+            document::EntityType::Insert(Box::new(document::entities::Insert::new(
                 name.to_string(),
                 document::types::Vector3::ZERO,
-            ))
+            )))
         };
         let scene = &mut app.tabs[i].scene;
         scene.define_block_raw("Part", document::types::Vector3::ZERO, vec![line(1.0)]);
@@ -3588,7 +3588,7 @@ mod tests {
         app.tabs[i]
             .scene
             .session.document
-            .add_entity(document::EntityType::RasterImage(img))
+            .add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         let out = run_capture(&mut app, "XREF Overlay img.png");
         assert!(
@@ -3622,7 +3622,7 @@ mod tests {
         app.tabs[i]
             .scene
             .session.document
-            .add_entity(document::EntityType::RasterImage(img))
+            .add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         app.tabs[i].current_path = Some(std::path::PathBuf::from("C:/Drawings/host.dwg"));
         app.tabs[i].xref_unloaded.add(h.value());

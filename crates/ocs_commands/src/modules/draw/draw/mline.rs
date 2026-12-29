@@ -451,7 +451,7 @@ pub fn build_mline(
     mline.flags.set(MLineFlags::CLOSED, closed);
     crate::entities::mline::rebuild_mline_geometry(&mut mline);
     sync_mline_element_parameters(&mut mline, style);
-    EntityType::MLine(mline)
+    EntityType::MLine(Box::new(mline))
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["MLINE"] });

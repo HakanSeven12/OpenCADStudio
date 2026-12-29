@@ -12,7 +12,7 @@ fn add_sphere(scene: &mut Scene, center: [f64; 3], radius: f64) -> Handle {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-    scene.add_entity(EntityType::Solid3D(solid))
+    scene.add_entity(EntityType::Solid3D(Box::new(solid)))
 }
 
 /// The hidden-line plot wire of `solid` seen along `view`, as segments
@@ -117,18 +117,18 @@ fn a_solid_in_a_block_plots_with_the_weight_it_has() {
         solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
         solid.common.layer = solid_layer.into();
         solid.common.line_weight = solid_weight;
-        scene.define_block_raw("PART", Vector3::ZERO, vec![EntityType::Solid3D(solid)]);
+        scene.define_block_raw("PART", Vector3::ZERO, vec![EntityType::Solid3D(Box::new(solid))]);
         let mut block = "PART";
         if nested {
             let mut inner = Insert::new("PART", Vector3::ZERO);
             inner.common.line_weight = LineWeight::ByBlock;
-            scene.define_block_raw("GROUP", Vector3::ZERO, vec![EntityType::Insert(inner)]);
+            scene.define_block_raw("GROUP", Vector3::ZERO, vec![EntityType::Insert(Box::new(inner))]);
             block = "GROUP";
         }
         let mut reference = Insert::new(block, Vector3::ZERO);
         reference.common.layer = "THICK".into();
         reference.common.line_weight = reference_weight;
-        scene.add_entity(EntityType::Insert(reference));
+        scene.add_entity(EntityType::Insert(Box::new(reference)));
         scene.populate_meshes_from_document();
         plotted_weight(&scene)
     };

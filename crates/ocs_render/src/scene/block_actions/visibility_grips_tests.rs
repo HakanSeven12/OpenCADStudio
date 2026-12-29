@@ -34,10 +34,10 @@ fn two_states() -> (Document, Handle, Handle, Handle, Handle, Handle) {
     visibility::set_visible(&mut doc, states, 1, &targets[..1], false);
     visibility::finish_editing(&mut doc, def);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     doc = instance::evaluate(&doc, insert, first, DVec3::new(12., 0., 0.))
         .unwrap()

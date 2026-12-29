@@ -225,7 +225,7 @@ fn double_click_on_text_over_a_viewport_area_edits_the_text() {
     let i = app.active_tab;
     let text = document::entities::Text::with_value("A", Vector3::new(4900.0, -100.0, 0.0))
         .with_height(400.0);
-    let text = app.tabs[i].scene.add_entity(EntityType::Text(text));
+    let text = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(text)));
     double_click(&mut app, edge);
     assert!(
         app.text_inline

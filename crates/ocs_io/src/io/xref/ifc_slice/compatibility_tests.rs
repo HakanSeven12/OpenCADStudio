@@ -163,7 +163,7 @@ fn host_with_view(views: &[View]) -> (Document, Handle) {
     for view in views {
         let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
         view.set_on_insert(&mut insert);
-        doc.add_entity(EntityType::Insert(insert)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     }
     (doc, handle)
 }
@@ -313,10 +313,10 @@ fn nested_ifc_is_rejected_explicitly_instead_of_read_as_disguised_cad() {
     block.flags.is_xref = true;
     block.xref_path = "parent.dxf".into();
     host.block_records.add(block).unwrap();
-    host.add_entity(EntityType::Insert(document::entities::Insert::new(
+    host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
         "PARENT",
         Vector3::ZERO,
-    )))
+    ))))
     .unwrap();
     let result = super::super::resolve_xrefs_for_keys(
         &mut host,

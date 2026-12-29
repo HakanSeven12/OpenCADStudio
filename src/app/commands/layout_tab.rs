@@ -168,7 +168,7 @@ mod tests {
             .scene
             .session
             .document
-            .add_entity(document::EntityType::RasterImage(image))
+            .add_entity(document::EntityType::RasterImage(Box::new(image)))
             .expect("entity added");
         app.tabs[i].scene.bump_geometry();
         handle

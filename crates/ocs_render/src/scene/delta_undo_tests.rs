@@ -151,7 +151,7 @@ fn raster_add_records_only_its_image_definition_object() {
         10.0,
     );
     scene.begin_undo_recording();
-    let handle = scene.add_entity(EntityType::RasterImage(image));
+    let handle = scene.add_entity(EntityType::RasterImage(Box::new(image)));
     let rec = scene.session.take_undo_recording().unwrap();
     assert!(!rec.is_poisoned());
     let (entities, objects, _parametric_constraints, _named_parameters, _designations) =

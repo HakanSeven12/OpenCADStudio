@@ -1550,7 +1550,7 @@ mod tests {
         let (hidden_hex, frozen_hex, defpoints_hex, model_vp_center) = {
             let scene = &mut app.tabs[app.active_tab].scene;
             let wipeout_h = scene.add_entity(document::EntityType::Wipeout(
-                document::entities::Wipeout::polygonal(
+                Box::new(document::entities::Wipeout::polygonal(
                     &[
                         document::types::Vector2::new(60.0, 50.0),
                         document::types::Vector2::new(80.0, 50.0),
@@ -1558,7 +1558,7 @@ mod tests {
                         document::types::Vector2::new(60.0, 70.0),
                     ],
                     0.0,
-                ),
+                )),
             ));
             let _ = wipeout_h;
 

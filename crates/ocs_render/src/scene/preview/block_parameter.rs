@@ -315,7 +315,7 @@ impl Scene {
         .expect("alignment parameter");
 
         let insert = Insert::new("DynBenchBlock", Vector3::ZERO);
-        let insert_handle = scene.add_entity(EntityType::Insert(insert));
+        let insert_handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
         scene.dynamic_representation(insert_handle);
 
         (scene, insert_handle, stretch_param, flip_param)
@@ -383,7 +383,7 @@ impl Scene {
             scene.define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::new((b as f64) * 10.0, -50.0, 0.0));
             ins.common.handle = Handle::NULL;
-            scene.add_entity(EntityType::Insert(ins));
+            scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
 
         let mut vis_ents = Vec::with_capacity(entities_per_block);
@@ -417,7 +417,7 @@ impl Scene {
         block_visibility::finish_editing(&mut scene.session.document, def);
 
         let insert = Insert::new("VisBenchBlock", Vector3::ZERO);
-        let insert_handle = scene.add_entity(EntityType::Insert(insert));
+        let insert_handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
         // Warm up caches just like an open drawing in the viewport.
         let cam = scene.view_state.camera.borrow().clone();
         let _ = scene.model_tile_wires_arc(0, &cam, 1.0, 1.0);

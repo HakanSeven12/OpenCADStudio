@@ -739,7 +739,7 @@ mod curve_rebuild_tests {
     fn splines(app: &OpenCADStudio, i: usize) -> Vec<Spline> {
         (app.tabs[i].scene.session.document.entities())
             .filter_map(|e| match e {
-                EntityType::Spline(s) => Some(s.clone()),
+                EntityType::Spline(s) => Some(s.as_ref().clone()),
                 _ => None,
             })
             .collect()
@@ -750,7 +750,7 @@ mod curve_rebuild_tests {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        let handle: Handle = app.tabs[i].scene.add_entity(EntityType::Spline(dense_spline()));
+        let handle: Handle = app.tabs[i].scene.add_entity(EntityType::Spline(Box::new(dense_spline())));
         app.tabs[i].scene.replace_selection_exact(&[handle]);
 
         // Splines alone: the command asks a curve's count and degree.

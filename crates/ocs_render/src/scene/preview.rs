@@ -1005,7 +1005,7 @@ mod tests {
         let mut scene = Scene::new();
         scene.define_block_raw("Child", Vector3::ZERO, vec![line(2.0)]);
         let mut body: Vec<_> = (0..512).map(|i| line(i as f64)).collect();
-        body.insert(127, EntityType::Insert(Insert::new("Child", Vector3::new(700.0, 0.0, 0.0))));
+        body.insert(127, EntityType::Insert(Box::new(Insert::new("Child", Vector3::new(700.0, 0.0, 0.0)))));
         scene.define_block_raw("Site", Vector3::ZERO, body);
         scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref_overlay = true;
         let cold = scene.block_preview_wires("Site");
@@ -1036,7 +1036,7 @@ mod tests {
         scene.define_block_raw(
             "Site",
             Vector3::ZERO,
-            vec![EntityType::Insert(Insert::new("Child", Vector3::new(8.0, 0.0, 0.0)))],
+            vec![EntityType::Insert(Box::new(Insert::new("Child", Vector3::new(8.0, 0.0, 0.0))))],
         );
         scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
         let wires = scene.block_preview_wires("Site");
@@ -1132,7 +1132,7 @@ mod tests {
             let mut text = document::entities::Text::new();
             text.value = format!("T{i}");
             text.height = 2.5;
-            handles.push(s.add_entity(EntityType::Text(text)));
+            handles.push(s.add_entity(EntityType::Text(Box::new(text))));
         }
         let mut parts = (Vec::new(), Vec::new());
         let resolved = contexts_resolved(|| parts = s.mirror_preview_parts(&handles));

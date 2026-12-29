@@ -95,16 +95,16 @@ fn fixture(
     .unwrap();
     options::set_rotate_only(&mut doc, definition, action, &targets[2..3]).unwrap();
     let a = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "POLAR_FRAME",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let b = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "POLAR_FRAME",
             Vector3::new(100., 100., 0.),
-        )))
+        ))))
         .unwrap();
     (doc, definition, parameter, action, targets, a, b)
 }

@@ -53,8 +53,8 @@ fn nested_fixture() -> NestedFixture {
         "PARENT",
         Vector3::ZERO,
         vec![
-            EntityType::Insert(Insert::new("EDIT_ME", Vector3::UNIT_Y)),
-            EntityType::Insert(Insert::new("EDIT_ME", Vector3::UNIT_Y * 5.)),
+            EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::UNIT_Y))),
+            EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::UNIT_Y * 5.))),
             EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::UNIT_X)),
         ],
     );
@@ -75,7 +75,7 @@ fn nested_fixture() -> NestedFixture {
     )
     .unwrap();
     let parent = doc
-        .add_entity(EntityType::Insert(Insert::new("PARENT", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("PARENT", Vector3::ZERO))))
         .unwrap();
     *doc =
         actions::instance::evaluate_value(doc, parent, move_param, actions::Value::Point(DVec3::X))

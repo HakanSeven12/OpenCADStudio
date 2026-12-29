@@ -120,7 +120,7 @@ impl<'a> HostSession<'a> {
                     solid.common.layer = layer;
                 }
                 self.push_undo("Create solid");
-                let handle = self.add_entity(EntityType::Solid3D(solid));
+                let handle = self.add_entity(EntityType::Solid3D(Box::new(solid)));
                 if handle.is_null() {
                     return Err("the solid could not be added".into());
                 }
@@ -153,7 +153,7 @@ impl<'a> HostSession<'a> {
                 region.set_sat_document(&sat);
                 region.common.layer = layer;
                 self.commit_profile_result(
-                    EntityType::Region(region),
+                    EntityType::Region(Box::new(region)),
                     source,
                     delete_source,
                     "Create region",
@@ -221,7 +221,7 @@ impl<'a> HostSession<'a> {
                     solid.wires = model::edge_wires(&body);
                     solid.set_sat_document(&sat);
                     solid.common.layer = layer;
-                    EntityType::Solid3D(solid)
+                    EntityType::Solid3D(Box::new(solid))
                 } else {
                     // An open profile sweeps to a surface. The generic kind
                     // carries only the payload, as OCS does after a boolean.
@@ -281,7 +281,7 @@ impl<'a> HostSession<'a> {
                     solid.wires = model::edge_wires(&body);
                     solid.set_sat_document(&sat);
                     solid.common.layer = layer;
-                    EntityType::Solid3D(solid)
+                    EntityType::Solid3D(Box::new(solid))
                 } else {
                     let mut surface =
                         document::entities::Surface::new(document::entities::SurfaceKind::Generic);
@@ -360,7 +360,7 @@ impl<'a> HostSession<'a> {
                                which: &str|
                  -> Result<document::entities::Solid3D, String> {
                     match host.document().get_entity(handle) {
-                        Some(EntityType::Solid3D(solid)) => Ok(solid.clone()),
+                        Some(EntityType::Solid3D(solid)) => Ok(solid.as_ref().clone()),
                         Some(_) => Err(format!("the {which} operand must be a Solid3D")),
                         None => Err(format!("entity {handle:?} does not exist")),
                     }
@@ -405,7 +405,7 @@ impl<'a> HostSession<'a> {
                     solid.common.layer = layer;
                 }
                 self.push_undo("Boolean solids");
-                let handle = self.add_entity(EntityType::Solid3D(solid));
+                let handle = self.add_entity(EntityType::Solid3D(Box::new(solid)));
                 if handle.is_null() {
                     return Err("the result could not be added".into());
                 }

@@ -1824,7 +1824,7 @@ mod tests {
         doc.block_records.add(fixture_br).unwrap();
         let mut nested = Insert::new("Door", Vector3::new(2.0, 0.0, 0.0));
         nested.common.owner_handle = fixture_h;
-        doc.add_entity(EntityType::Insert(nested)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
         // Model space references the fixture so the import captures it.
         let model_br = doc
@@ -1841,7 +1841,7 @@ mod tests {
             .expect("fresh document has a model-space block record");
         let mut top = Insert::new("Fixture", Vector3::new(0.0, 0.0, 0.0));
         top.common.owner_handle = model_br;
-        doc.add_entity(EntityType::Insert(top)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(top))).unwrap();
 
         doc
     }
@@ -1882,7 +1882,7 @@ mod tests {
         doc.block_records.add(door2_br).unwrap();
         let mut mid = Insert::new("Door", Vector3::ZERO);
         mid.common.owner_handle = door2_h;
-        doc.add_entity(EntityType::Insert(mid)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(mid))).unwrap();
 
         let fixture_h = Handle::new(doc.next_handle());
         let mut fixture_br = BlockRecord::new("Fixture");
@@ -1890,7 +1890,7 @@ mod tests {
         doc.block_records.add(fixture_br).unwrap();
         let mut nested = Insert::new("Door (2)", Vector3::new(2.0, 0.0, 0.0));
         nested.common.owner_handle = fixture_h;
-        doc.add_entity(EntityType::Insert(nested)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
         let model_br = doc
             .objects
@@ -1906,7 +1906,7 @@ mod tests {
             .expect("fresh document has a model-space block record");
         let mut top = Insert::new("Fixture", Vector3::new(0.0, 0.0, 0.0));
         top.common.owner_handle = model_br;
-        doc.add_entity(EntityType::Insert(top)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(top))).unwrap();
 
         doc
     }
@@ -2184,7 +2184,7 @@ mod tests {
         ortho.xref_path = "maps/ortho.dwg".into();
         ortho.handle = scene.session.document.allocate_handle();
         scene.session.document.block_records.add(ortho).unwrap();
-        let placement = || EntityType::Insert(Insert::new("ORTHO", Vector3::ZERO));
+        let placement = || EntityType::Insert(Box::new(Insert::new("ORTHO", Vector3::ZERO)));
         let first = scene.add_entity_clone(placement());
         let line = scene.add_entity_clone(EntityType::Line(Line::new()));
         let second = scene.add_entity_clone(placement());
@@ -2335,7 +2335,7 @@ mod tests {
         let id = XrefRowId::of(record.handle.value(), &record.xref_path);
         doc.block_records.add(record).unwrap();
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new("PLAN", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new("PLAN", Vector3::ZERO))))
             .unwrap();
         app.refresh_xref_manager();
         let send = |app: &mut OpenCADStudio, msg| {
@@ -2701,7 +2701,7 @@ mod tests {
         app.tabs[i]
             .scene
             .session.document
-            .add_entity(document::EntityType::RasterImage(img))
+            .add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         app.tabs[i].current_path = Some(dir.join("host.dwg"));
         app.refresh_xref_manager();

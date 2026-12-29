@@ -49,7 +49,7 @@ fn sheet_over(views: &[(&[&str], f64)], model: impl FnOnce(&mut Scene)) -> Scene
         for column in 0..40 {
             let mut tree = Insert::new(&block, Vector3::new(f64::from(column) * 0.5, y + 2.0, 0.0));
             tree.common.layer = name.to_string();
-            scene.add_entity(EntityType::Insert(tree));
+            scene.add_entity(EntityType::Insert(Box::new(tree)));
         }
         let mut circle = Circle::from_center_radius(Vector3::new(5.0, y + 5.0, 0.0), 1.0);
         circle.common.layer = name.to_string();
@@ -170,7 +170,7 @@ fn add_a_definition_split_across_arenas(scene: &mut Scene) {
     for column in 0..2 {
         let mut comb = Insert::new("COMB", Vector3::new(f64::from(column) * 10.0, 25.0, 0.0));
         comb.common.layer = "KEEP".to_string();
-        scene.add_entity(EntityType::Insert(comb));
+        scene.add_entity(EntityType::Insert(Box::new(comb)));
     }
 }
 

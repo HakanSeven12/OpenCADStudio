@@ -1256,10 +1256,10 @@ mod tests {
         app.tabs[i].scene.define_block_raw(
             "PF_FOOTING",
             Vector3::ZERO,
-            vec![EntityType::Text(text_dims), EntityType::Text(text_tag)],
+            vec![EntityType::Text(Box::new(text_dims)), EntityType::Text(Box::new(text_tag))],
         );
         let pf_insert = Insert::new("PF_FOOTING", Vector3::new(120.0, 340.0, 0.0));
-        let pf_handle = app.tabs[i].scene.add_entity(EntityType::Insert(pf_insert));
+        let pf_handle = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(pf_insert)));
 
         // 2. Block with ATTDEF defaults + ATTRIB override on Insert
         let attdef_tag = AttributeDefinition::new(
@@ -1276,15 +1276,15 @@ mod tests {
             "COL_SCHED",
             Vector3::ZERO,
             vec![
-                EntityType::AttributeDefinition(attdef_tag),
-                EntityType::AttributeDefinition(attdef_dims),
+                EntityType::AttributeDefinition(Box::new(attdef_tag)),
+                EntityType::AttributeDefinition(Box::new(attdef_dims)),
             ],
         );
         let mut col_insert = Insert::new("COL_SCHED", Vector3::new(50.0, 60.0, 0.0));
         col_insert
             .attributes
             .push(AttributeEntity::new("TAG".to_string(), "P.12".to_string()));
-        let col_handle = app.tabs[i].scene.add_entity(EntityType::Insert(col_insert));
+        let col_handle = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(col_insert)));
 
         // 3. Unlinked internal anonymous block (*U99) — should be filtered out by default
         app.tabs[i].scene.define_block_raw(
@@ -1299,7 +1299,7 @@ mod tests {
         }
         app.tabs[i]
             .scene
-            .add_entity(EntityType::Insert(Insert::new("*U99", Vector3::ZERO)));
+            .add_entity(EntityType::Insert(Box::new(Insert::new("*U99", Vector3::ZERO))));
 
         // 4. Dynamic block with visibility states evaluated to an anonymous *U copy
         app.tabs[i].scene.define_block_raw(
@@ -1350,10 +1350,10 @@ mod tests {
         );
         crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.session.document, door_def);
 
-        let door_insert_h = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let door_insert_h = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "DOOR_DYN",
             Vector3::new(10.0, 20.0, 0.0),
-        )));
+        ))));
         let anon_copy = app.tabs[i]
             .scene
             .visibility_representation(door_insert_h)

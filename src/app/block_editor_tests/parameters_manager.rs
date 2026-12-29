@@ -1773,10 +1773,10 @@ fn manager_edit_refreshes_ordered_actions_and_transported_parameters_with_undo()
         let other = app.tabs[tab]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "EDIT_ME",
                 Vector3::UNIT_X * 50.,
-            )))
+            ))))
             .unwrap();
         begin(&mut app, insert);
         let definition = app.tabs[tab].active_block_edit_session().unwrap().br_handle;

@@ -132,7 +132,7 @@ fn polyline(points: Vec<ocs_tin::Vector3>, closed: bool, color: Option<Color>) -
     if let Some(c) = color {
         p.common.color = c;
     }
-    Some(EntityType::Polyline3D(p))
+    Some(EntityType::Polyline3D(Box::new(p)))
 }
 
 /// A contour run as a polyline at its elevation, as Civil 3D extracts

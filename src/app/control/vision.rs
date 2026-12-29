@@ -1057,10 +1057,10 @@ mod tests {
                 Vector3::new(20.0, 10.0, 0.0),
             ))],
         );
-        app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "GROUND_REF".to_string(),
             Vector3::new(-40.0, 0.0, 0.0),
-        )));
+        ))));
 
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         app.tabs[i].scene.fit_all();

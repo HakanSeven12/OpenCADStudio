@@ -67,10 +67,10 @@ fn insert_add_and_update_publish_targeted_deltas() {
 
     let mut s = Scene::new();
     let before_add = s.epochs.geometry_epoch;
-    let handle = s.add_entity(EntityType::Insert(Insert::new(
+    let handle = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "EXISTING_BLOCK",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     assert_eq!(
         as_map(s.replay_since(before_add)).unwrap().get(&handle),
         Some(&ChangeKind::Added),
@@ -101,10 +101,10 @@ fn dependency_categories_invalidate_only_affected_render_handles() {
         Vector3::new(10.0, 0.0, 0.0),
     )));
     let point = s.add_entity(EntityType::Point(Point::new()));
-    let text = s.add_entity(EntityType::Text(Text::with_value(
+    let text = s.add_entity(EntityType::Text(Box::new(Text::with_value(
         "plain",
         Vector3::new(0.0, 2.0, 0.0),
-    )));
+    ))));
     let mut annotative = MText::new();
     annotative.value = "annotative".to_string();
     annotative.is_annotative = true;
@@ -366,21 +366,21 @@ fn fills_masks_and_pictures_follow_a_respread_draw_order() {
     image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 40, 40, 255])).save(&file).unwrap();
 
     let mut scene = Scene::new();
-    let picture = scene.add_entity(EntityType::RasterImage(RasterImage::with_size(
+    let picture = scene.add_entity(EntityType::RasterImage(Box::new(RasterImage::with_size(
         file.to_str().unwrap(),
         Vector3::ZERO,
         16.0,
         16.0,
         10.0,
         10.0,
-    )));
+    ))));
     let mut hatch = Hatch::new();
     hatch.is_solid = true;
     let mut path = BoundaryPath::new();
     path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.clone(), true)));
     hatch.paths.push(path);
     let fill = scene.add_entity(EntityType::Hatch(Box::new(hatch)));
-    let mask = scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(&corners, 0.5)));
+    let mask = scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(&corners, 0.5))));
     let own_line = scene.add_entity(line(0.0));
     // As DRAWORDER leaves it: a few objects spread over the whole range.
     scene.bump_geometry_no_blocks();
@@ -992,7 +992,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
     let mut text = Text::new();
     text.value = "Parc. 12/3".to_string();
     text.common.layer = "Labels".to_string();
-    scene.add_entity(EntityType::Text(text));
+    scene.add_entity(EntityType::Text(Box::new(text)));
     scene
         .define_block_from_owned_entities_unbumped(
             vec![line("Inside", 1.0)],
@@ -1000,7 +1000,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
             glam::DVec3::ZERO,
         )
         .expect("block");
-    scene.add_entity(EntityType::Insert(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0))));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0)))));
     let document = scene.session.document.clone();
     let expected = {
         let mut other = Scene::new();
@@ -1459,10 +1459,10 @@ fn plain_geometry_keeps_insert_hatch_cache_warm() {
         "a line edit must not rescan and explode every block insert"
     );
 
-    let insert = s.add_entity(EntityType::Insert(Insert::new(
+    let insert = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "EXISTING_BLOCK",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     let after_insert = s.insert_hatches_for_click();
     assert!(!Arc::ptr_eq(&after_line, &after_insert));
 
@@ -1493,17 +1493,17 @@ fn added_insert_updates_insert_hatches_without_rebuilding_the_others() {
         Vector3::new(0.0, 0.0, 0.0),
         vec![EntityType::Hatch(Box::new(hatch))],
     );
-    let first = s.add_entity(EntityType::Insert(Insert::new(
+    let first = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "FILLED",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     let before = s.insert_hatches_for_click();
     assert_eq!(before.get(&first).map(Vec::len), Some(1));
 
-    let second = s.add_entity(EntityType::Insert(Insert::new(
+    let second = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "FILLED",
         Vector3::new(100.0, 0.0, 0.0),
-    )));
+    ))));
     let after = s.insert_hatches_for_click();
     let placed = after
         .get(&second)
@@ -1541,9 +1541,9 @@ fn the_edges_of_a_blocks_meshes_contrast_with_the_background() {
         mesh.common.color = color;
         let mut s = Scene::new();
         s.view_state.bg_color = if light { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
-        s.define_block_from_owned_entities(vec![EntityType::PolyfaceMesh(mesh)], "MESHED", glam::DVec3::ZERO)
+        s.define_block_from_owned_entities(vec![EntityType::PolyfaceMesh(Box::new(mesh))], "MESHED", glam::DVec3::ZERO)
             .unwrap();
-        s.add_entity(EntityType::Insert(Insert::new("MESHED", Vector3::ZERO)));
+        s.add_entity(EntityType::Insert(Box::new(Insert::new("MESHED", Vector3::ZERO))));
         let meshes = s.meshes_arc();
         let edge = meshes[0].edge_color.expect("an edge colour");
         assert_eq!(edge[..3], want, "{color:?}, light: {light}");
@@ -1562,12 +1562,12 @@ fn patched_mesh_models_match_a_full_rebuild() {
     mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
     let mut s = Scene::new();
     s.define_block_from_owned_entities(
-        vec![EntityType::PolyfaceMesh(mesh)],
+        vec![EntityType::PolyfaceMesh(Box::new(mesh))],
         "MESHED",
         glam::DVec3::ZERO,
     )
     .unwrap();
-    let at = |x: f64| EntityType::Insert(Insert::new("MESHED", Vector3::new(x, 0.0, 0.0)));
+    let at = |x: f64| EntityType::Insert(Box::new(Insert::new("MESHED", Vector3::new(x, 0.0, 0.0))));
     let first = s.add_entity(at(0.0));
     let second = s.add_entity(at(10.0));
     let before = s.meshes_arc();
@@ -1645,7 +1645,7 @@ fn patched_hatch_models_match_a_full_rebuild() {
         Vector3::new(0.0, 0.0, 0.0),
         vec![EntityType::Hatch(Box::new(hatch))],
     );
-    let at = |x: f64| EntityType::Insert(Insert::new("FILLED", Vector3::new(x, 0.0, 0.0)));
+    let at = |x: f64| EntityType::Insert(Box::new(Insert::new("FILLED", Vector3::new(x, 0.0, 0.0))));
     let first = s.add_entity(at(0.0));
     let second = s.add_entity(at(10.0));
     let before = s.hatch_models_arc();
@@ -1752,7 +1752,7 @@ fn plain_line_erase_keeps_unrelated_category_and_text_caches_warm() {
 #[test]
 fn erasing_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(broken_raster("erase")));
+    let image = s.add_entity(EntityType::RasterImage(Box::new(broken_raster("erase"))));
     let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
@@ -1769,7 +1769,7 @@ fn erasing_broken_raster_reference_invalidates_text_cache() {
 fn attaching_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
     let cached_epoch = s.epochs.geometry_epoch;
-    s.add_entity(EntityType::RasterImage(broken_raster("attach")));
+    s.add_entity(EntityType::RasterImage(Box::new(broken_raster("attach"))));
 
     assert!(
         !s.text_unchanged(cached_epoch),
@@ -1788,14 +1788,14 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
     use document::types::Vector3;
 
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(RasterImage::with_size(
+    let image = s.add_entity(EntityType::RasterImage(Box::new(RasterImage::with_size(
         "",
         Vector3::new(0.0, 0.0, 0.0),
         16.0,
         16.0,
         10.0,
         10.0,
-    )));
+    ))));
     let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
@@ -1811,7 +1811,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
 fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
     let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(broken_raster("gather")));
+    let image = s.add_entity(EntityType::RasterImage(Box::new(broken_raster("gather"))));
 
     let wires = s.entity_wires();
     let before = s.gather_text_verts(&wires, 1, 7, &depth_map);
@@ -1970,7 +1970,7 @@ fn refedit_reload_matches_a_full_refresh() {
 
     let mut scene = Scene::new();
     let line = |x| EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, 0.0, 0.0)));
-    let insert = |name, x| EntityType::Insert(Insert::new(name, Vector3::new(x, 0.0, 0.0)));
+    let insert = |name, x| EntityType::Insert(Box::new(Insert::new(name, Vector3::new(x, 0.0, 0.0))));
     scene.define_block_raw("Site2", Vector3::ZERO, vec![line(4.0)]);
     scene.define_block_raw("Site|Child", Vector3::ZERO, vec![line(1.0)]);
     scene.define_block_raw("Site", Vector3::ZERO, vec![insert("Site|Child", 0.0)]);
@@ -2031,7 +2031,7 @@ fn refedit_reload_drops_cached_geometry_when_a_surviving_depth_moves() {
     let mut scene = Scene::new();
     let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
     scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
-    let top = scene.add_entity(EntityType::Insert(Insert::new("Site", Vector3::ZERO)));
+    let top = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
     let _ = scene.entity_wires_arc();
     let generation = scene.draw_depth_generation();
     let first = scene.draw_depth_map()[&top.value()];
@@ -2051,7 +2051,7 @@ fn refedit_reload_uses_full_refresh_for_an_external_parent() {
 
     let mut scene = Scene::new();
     let line = EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
-    let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+    let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
     scene.define_block_raw("Site", Vector3::ZERO, vec![line]);
     scene.define_block_raw("Parent", Vector3::ZERO, vec![insert("Site")]);
     scene.add_entity(insert("Parent"));
@@ -2072,7 +2072,7 @@ fn refedit_checkout_keeps_existing_block_depths_and_admits_new_definitions() {
     // As in the host drawing, xref fading already keys the cache by background.
     scene.session.document.block_records.get_mut("Existing").unwrap().flags.is_xref = true;
     scene.display_settings.display_options.xref = 50;
-    let insert = scene.add_entity(EntityType::Insert(Insert::new("Existing", Vector3::ZERO)));
+    let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Existing", Vector3::ZERO))));
     scene.add_entities((0..100).map(|_| line()).collect());
     let original = scene.active_block_cache_arc();
     let generation = scene.draw_depth_generation();
@@ -2083,7 +2083,7 @@ fn refedit_checkout_keeps_existing_block_depths_and_admits_new_definitions() {
         &mut scene.session.document, "$0$Nested", Vector3::ZERO, &[line()],
     );
     let mut entities: Vec<_> = (0..3_999).map(|_| line()).collect();
-    entities.push(EntityType::Insert(Insert::new("$0$Nested", Vector3::ZERO)));
+    entities.push(EntityType::Insert(Box::new(Insert::new("$0$Nested", Vector3::ZERO))));
     let copies = scene.add_entities(entities);
     scene.set_refedit_hidden(Some(insert));
     scene.begin_refedit_display(copies.iter().copied().collect(), vec!["$0$Nested".into()]);
@@ -2111,10 +2111,10 @@ fn refedit_model_base_keeps_the_tile_annotation_context() {
     let mut scene = Scene::new();
     let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
     scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
-    let other = scene.add_entity(EntityType::Insert(Insert::new("Other", Vector3::ZERO)));
+    let other = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Other", Vector3::ZERO))));
     let mut label = Text::new();
     label.value = "Site".into();
-    let text = scene.add_entity(EntityType::Text(label));
+    let text = scene.add_entity(EntityType::Text(Box::new(label)));
     let doc = &mut scene.session.document;
     doc.header.current_annotation_scale = "1:50".into();
     let scale = ensure_scale_object(doc, &Scale::new("1:50", 1.0, 50.0));
@@ -2142,7 +2142,7 @@ fn refedit_discard_reuses_unedited_blocks_and_removes_working_depths() {
 
     let mut scene = Scene::new();
     let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
-    let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+    let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
     scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
     scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
     scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;

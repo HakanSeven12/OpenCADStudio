@@ -367,7 +367,7 @@ fn polyline(points: Vec<[f64; 3]>, closed: bool) -> EntityType {
     let mut line = document::entities::Polyline3D::new();
     line.vertices = points.into_iter().map(|p| document::entities::Vertex3DPolyline::new(document::types::Vector3::new(p[0], p[1], p[2]))).collect();
     line.flags.closed = closed;
-    EntityType::Polyline3D(line)
+    EntityType::Polyline3D(Box::new(line))
 }
 
 /// A piece's points, and whether it closes on itself (a kerb island).

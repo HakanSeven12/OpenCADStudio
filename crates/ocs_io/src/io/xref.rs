@@ -2581,7 +2581,7 @@ pub fn ensure_block_entities(doc: &mut Document, block_name: &str) {
         }
         block.common.handle = handle;
         block.common.owner_handle = owner;
-        let _ = doc.add_entity(EntityType::Block(block));
+        let _ = doc.add_entity(EntityType::Block(Box::new(block)));
         if let Some(br) = doc.block_records.get_mut(block_name) {
             br.block_entity_handle = handle;
         }
@@ -6161,7 +6161,7 @@ mod tests {
             .insert(image, ObjectType::ImageDefinition(def));
         let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 2., 2.);
         raster.definition_handle = Some(image);
-        media.add_entity(EntityType::RasterImage(raster)).unwrap();
+        media.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         let pdf = media.allocate_handle();
         let mut def = UnderlayDefinition::pdf("notes.pdf", "1");
         def.handle = pdf;
@@ -6182,10 +6182,10 @@ mod tests {
         let second = east.handle.value();
         host.block_records.add(east).unwrap();
         for name in ["WEST", "EAST"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let direct = host.allocate_handle();
@@ -6307,7 +6307,7 @@ mod tests {
         let path = "references/child/tile.tif";
         let mut image = RasterImage::new(path, Vector3::ZERO, 8.0, 8.0);
         image.definition_handle = Some(handle);
-        let mut entity = EntityType::RasterImage(image);
+        let mut entity = EntityType::RasterImage(Box::new(image));
         for prefix in ["CHILD", "PARENT"] {
             let mut host = Document::new();
             let mut naming = SymbolNaming::MergePipe {
@@ -6355,10 +6355,10 @@ mod tests {
         br.flags.is_xref = true;
         br.xref_path = dir.join("inner.dwg").to_string_lossy().into_owned();
         mid.block_records.add(br).unwrap();
-        mid.add_entity(EntityType::Insert(document::entities::Insert::new(
+        mid.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "INNER",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let bytes = crate::io::save_to_bytes(&mid, "dwg", mid.version).unwrap();
         std::fs::write(dir.join("mid.dwg"), &bytes).unwrap();
@@ -6386,10 +6386,10 @@ mod tests {
             host.block_records.add(record).unwrap();
         }
         for name in ["MID", "DIRECT"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let unloaded = [UnloadKey::Direct(parent)].into_iter().collect();
@@ -6434,10 +6434,10 @@ mod tests {
         copy.handle = host.allocate_handle();
         copy.xref_path = "C:/Users/other/Desktop/inner.dwg".into();
         host.block_records.add(copy).unwrap();
-        host.add_entity(EntityType::Insert(document::entities::Insert::new(
+        host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "MID",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let rows = collect_entries(&host, dir.path(), &Default::default());
         assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
@@ -6481,10 +6481,10 @@ mod tests {
         let (mid, _) = write_nested_fixture(base);
         let (mut outer, _) = xref_doc_with("MID", &mid.to_string_lossy());
         outer
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "MID",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let path = base.join("outer.dwg");
         std::fs::write(
@@ -6499,10 +6499,10 @@ mod tests {
         east.xref_path = path.to_string_lossy().into_owned();
         host.block_records.add(east).unwrap();
         for name in ["WEST", "EAST"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let all = collect_entries(&host, base, &Default::default());
@@ -6643,10 +6643,10 @@ mod tests {
         let dir = xref_tmpdir("deferred-nested");
         let (mid, inner) = write_nested_fixture(&dir);
         let (mut doc, _) = xref_doc_with("MID", &mid.to_string_lossy());
-        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+        doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "MID",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let mut alias = document::tables::BlockRecord::new("HOST_COPY");
         alias.handle = doc.allocate_handle();
@@ -6696,10 +6696,10 @@ mod tests {
                 .get(&scan_key)
                 .unwrap()
         ));
-        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+        doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "HOST_COPY",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let infos = super::resolve_xrefs_for_keys(&mut doc, &dir, &[key].into_iter().collect());
         assert_eq!(infos[0].status, XrefStatus::Loaded);
@@ -6731,7 +6731,7 @@ mod tests {
         let second = other.handle.value();
         doc.block_records.add(other).unwrap();
         for name in ["FIRST", "SECOND"] {
-            doc.add_entity(EntityType::Insert(document::entities::Insert::new(name, Vector3::ZERO))).unwrap();
+            doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(name, Vector3::ZERO)))).unwrap();
         }
         let count = |doc: &document::Document| doc.entities()
             .filter(|e| matches!(e, EntityType::Line(_))).count();
@@ -6807,7 +6807,7 @@ mod tests {
             8.0,
         );
         img.definition_handle = Some(img_h);
-        doc.add_entity(document::EntityType::RasterImage(img))
+        doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         // Unreferenced PDF definition → listed, never merged.
         let pdf_h = doc.allocate_handle();
@@ -7129,7 +7129,7 @@ mod tests {
             ensure_block_entities(&mut host, "WALLS");
             let mut insert = document::entities::Insert::new("WALLS", Vector3::ZERO);
             insert.common.owner_handle = host.header.model_space_block_handle;
-            let insert = host.add_entity(EntityType::Insert(insert)).unwrap();
+            let insert = host.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
             let mut fixture = Self {
                 dir,
                 path,
@@ -7345,7 +7345,7 @@ mod tests {
         placed.common.owner_handle = fixture.source.header.model_space_block_handle;
         let placed = fixture
             .source
-            .add_entity(EntityType::Insert(placed))
+            .add_entity(EntityType::Insert(Box::new(placed)))
             .unwrap();
         fixture.write_source();
         let keys: HashSet<_> = [fixture.br_handle].into_iter().collect();
@@ -7462,7 +7462,7 @@ mod tests {
     fn detach_erases_inserts_and_definition() {
         let (mut doc, key) = xref_doc_with("PLAN", "missing.dwg");
         let ins = document::entities::Insert::new("PLAN", document::types::Vector3::ZERO);
-        doc.add_entity(document::EntityType::Insert(ins)).unwrap();
+        doc.add_entity(document::EntityType::Insert(Box::new(ins))).unwrap();
         detach_reference(&mut doc, key).expect("detach");
         assert!(doc.block_records.get("PLAN").is_none());
         assert!(!doc.entities().any(|e| matches!(
@@ -7837,7 +7837,7 @@ mod tests {
                 let mut text = document::entities::Text::new();
                 text.style = "NOTE".to_string();
                 text.common.owner_handle = title_handle;
-                doc.add_entity(document::EntityType::Text(text)).unwrap();
+                doc.add_entity(document::EntityType::Text(Box::new(text))).unwrap();
                 // OTHER: not selected.
                 let mut other = document::tables::BlockRecord::new("OTHER");
                 other.handle = doc.allocate_handle();
@@ -7894,7 +7894,7 @@ mod tests {
             let insert =
                 document::entities::Insert::new("PLAN$0$TITLE", document::types::Vector3::ZERO);
             let handle = host
-                .add_entity(document::EntityType::Insert(insert))
+                .add_entity(document::EntityType::Insert(Box::new(insert)))
                 .expect("insert");
             assert!(host.get_entity(handle).is_some());
             std::fs::remove_dir_all(&dir).ok();
@@ -8126,7 +8126,7 @@ mod tests {
                 inner.common.owner_handle = door_h;
                 doc.add_entity(document::EntityType::Line(inner)).unwrap();
                 let ins = document::entities::Insert::new("DOOR", document::types::Vector3::ZERO);
-                doc.add_entity(document::EntityType::Insert(ins)).unwrap();
+                doc.add_entity(document::EntityType::Insert(Box::new(ins))).unwrap();
                 // Hatch (pattern names have no table — preserved verbatim).
                 let mut hatch = document::entities::Hatch::new();
                 hatch.pattern.name = "ANSI31".to_string();
@@ -8138,7 +8138,7 @@ mod tests {
                     .expect("add dimstyle");
                 let mut tol = document::entities::Tolerance::new();
                 tol.dimension_style_name = "ARCH".to_string();
-                doc.add_entity(document::EntityType::Tolerance(tol))
+                doc.add_entity(document::EntityType::Tolerance(Box::new(tol)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
@@ -8189,7 +8189,7 @@ mod tests {
                     .expect("add text style");
                 let mut text = document::entities::Text::new();
                 text.style = "NOTE".to_string();
-                doc.add_entity(document::EntityType::Text(text)).unwrap();
+                doc.add_entity(document::EntityType::Text(Box::new(text))).unwrap();
                 // Two foreign handles that cannot be remapped (plotstyle_flags
                 // set as a real writer would — otherwise the round-trip
                 // drops the handle).
@@ -8200,7 +8200,7 @@ mod tests {
                 let mut mline = document::entities::MLine::new();
                 mline.style_name = "STD".to_string();
                 mline.style_handle = Some(doc.allocate_handle());
-                doc.add_entity(document::EntityType::MLine(mline)).unwrap();
+                doc.add_entity(document::EntityType::MLine(Box::new(mline))).unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
             let outcome = bind_reference(&mut host, key, &dir, &dir).expect("bind");
@@ -8253,7 +8253,7 @@ mod tests {
                     8.0,
                 );
                 img.definition_handle = Some(h);
-                doc.add_entity(document::EntityType::RasterImage(img))
+                doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
@@ -8290,7 +8290,7 @@ mod tests {
                     8.0,
                 );
                 img.definition_handle = Some(h);
-                doc.add_entity(document::EntityType::RasterImage(img))
+                doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);

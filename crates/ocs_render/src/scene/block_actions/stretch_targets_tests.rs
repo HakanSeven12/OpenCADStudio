@@ -32,10 +32,10 @@ fn stretched(entity: EntityType, expected: &[i32]) -> EntityType {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "STRETCH_TEST",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let doc = DwgReader::from_stream(Cursor::new(DwgWriter::write_to_vec(&doc).unwrap()))
         .read()
@@ -71,7 +71,7 @@ fn stretch_leader_vertices() {
         Vector3::new(10., 9., 0.),
         Vector3::new(10., 10., 0.),
     ];
-    let EntityType::Leader(l) = stretched(EntityType::Leader(l), &[1, 2]) else {
+    let EntityType::Leader(l) = stretched(EntityType::Leader(Box::new(l)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(
@@ -91,7 +91,7 @@ fn stretch_3d_polyline_preserves_vertex_elevations() {
         Vector3::new(10., 3., 1.),
         Vector3::new(10., 4., 2.),
     ]);
-    let EntityType::Polyline3D(p) = stretched(EntityType::Polyline3D(p), &[1, 2]) else {
+    let EntityType::Polyline3D(p) = stretched(EntityType::Polyline3D(Box::new(p)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(p.vertices[0].position, Vector3::ZERO);
@@ -106,7 +106,7 @@ fn stretch_multiline_rebuilds_joints() {
         Vector3::new(10., 6., 0.),
         Vector3::new(10., 8., 0.),
     ]);
-    let EntityType::MLine(m) = stretched(EntityType::MLine(m), &[1, 2]) else {
+    let EntityType::MLine(m) = stretched(EntityType::MLine(Box::new(m)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(m.start_point, Vector3::ZERO);
@@ -126,7 +126,7 @@ fn stretch_face_corners() {
         Vector3::new(10., 19., 0.),
         d,
     );
-    let EntityType::Face3D(f) = stretched(EntityType::Face3D(face), &[1, 2]) else {
+    let EntityType::Face3D(f) = stretched(EntityType::Face3D(Box::new(face)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(f.first_corner, a);
@@ -201,7 +201,7 @@ fn stretch_mesh_vertices_preserves_topology() {
         Vector3::new(0., 4., 2.),
     ];
     let m = Mesh::from_quads(pts.to_vec(), &[(0, 1, 2, 3)]);
-    let EntityType::Mesh(m) = stretched(EntityType::Mesh(m), &[1, 2]) else {
+    let EntityType::Mesh(m) = stretched(EntityType::Mesh(Box::new(m)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(m.vertices[2], Vector3::new(15., 4., 2.));
@@ -226,7 +226,7 @@ fn stretch_mesh_vertices_preserves_topology() {
         pts[..3].iter().copied().map(PolyfaceVertex::new).collect(),
         vec![PolyfaceFace::triangle(1, 2, 3)],
     );
-    let EntityType::PolyfaceMesh(face) = stretched(EntityType::PolyfaceMesh(face), &[1, 2]) else {
+    let EntityType::PolyfaceMesh(face) = stretched(EntityType::PolyfaceMesh(Box::new(face)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(face.vertices[2].location, m.vertices[2]);
@@ -261,7 +261,7 @@ fn stretch_moves_modeler_geometry_as_a_unit() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).unwrap();
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-    let EntityType::Solid3D(solid) = stretched(EntityType::Solid3D(solid), &[]) else {
+    let EntityType::Solid3D(solid) = stretched(EntityType::Solid3D(Box::new(solid)), &[]) else {
         panic!()
     };
     assert!((solid.reference_point().x - 13.).abs() < 1e-6);
@@ -349,7 +349,7 @@ fn stretch_radial_dimensions_preserves_measurement() {
 #[test]
 fn stretch_shape_insertion() {
     let shape = document::entities::Shape::with_name(Vector3::new(10., 16., 0.), "BOX", 1.);
-    let EntityType::Shape(shape) = stretched(EntityType::Shape(shape), &[0]) else {
+    let EntityType::Shape(shape) = stretched(EntityType::Shape(Box::new(shape)), &[0]) else {
         panic!()
     };
     assert_eq!(shape.insertion_point, Vector3::new(15., 16., 0.));
@@ -358,7 +358,7 @@ fn stretch_shape_insertion() {
 #[test]
 fn stretch_tolerance_frame() {
     let tolerance = document::entities::Tolerance::with_text(Vector3::new(10., 5., 0.), "TEST");
-    let EntityType::Tolerance(t) = stretched(EntityType::Tolerance(tolerance), &[0]) else {
+    let EntityType::Tolerance(t) = stretched(EntityType::Tolerance(Box::new(tolerance)), &[0]) else {
         panic!()
     };
     assert_eq!(t.insertion_point, Vector3::new(15., 5., 0.));
@@ -374,7 +374,7 @@ fn stretch_image_pins_opposite_corner_and_preserves_aspect() {
         1.,
         1.,
     );
-    let EntityType::RasterImage(image) = stretched(EntityType::RasterImage(image), &[0, 1, 2, 3])
+    let EntityType::RasterImage(image) = stretched(EntityType::RasterImage(Box::new(image)), &[0, 1, 2, 3])
     else {
         panic!()
     };
@@ -513,7 +513,7 @@ fn stretch_fit_spline_uses_only_native_fit_grip_indexes() {
         Vector3::new(10., 6., 1.),
         Vector3::new(10., 8., 2.),
     ]);
-    let EntityType::Spline(s) = stretched(EntityType::Spline(spline), &[1, 2]) else {
+    let EntityType::Spline(s) = stretched(EntityType::Spline(Box::new(spline)), &[1, 2]) else {
         panic!()
     };
     assert_eq!(

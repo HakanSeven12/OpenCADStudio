@@ -1366,7 +1366,7 @@ impl BlockBenchHarness {
             scene.define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::new((b as f64) * 10.0, -50.0, 0.0));
             ins.common.handle = Handle::NULL;
-            scene.add_entity(EntityType::Insert(ins));
+            scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
     }
 
@@ -1407,7 +1407,7 @@ impl BlockBenchHarness {
             .entity_handles[0];
         let mut ins_edit = Insert::new("EditBenchBlock", Vector3::new(10.0, 20.0, 0.0));
         ins_edit.common.handle = Handle::NULL;
-        app.tabs[i].scene.add_entity(EntityType::Insert(ins_edit));
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins_edit)));
         let _ = app.tabs[i].scene.entity_wires();
         (app, edit_line)
     }
@@ -1502,7 +1502,7 @@ impl BlockBenchHarness {
             scene.define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::new((b as f64) * 10.0, -50.0, 0.0));
             ins.common.handle = Handle::NULL;
-            scene.add_entity(EntityType::Insert(ins));
+            scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
         let def = actions::instance::definition(&scene.session.document, insert).expect("dynamic def");
         let _ = scene.entity_wires();
@@ -1617,7 +1617,7 @@ impl BlockBenchHarness {
         let mut top_text = Text::new();
         top_text.value = "FIND_TOK_0".into();
         top_text.height = 2.5;
-        app.tabs[i].scene.add_entity(EntityType::Text(top_text));
+        app.tabs[i].scene.add_entity(EntityType::Text(Box::new(top_text)));
 
         let mut blk_text = Text::new();
         blk_text.value = "FIND_TOK_0".into();
@@ -1625,11 +1625,11 @@ impl BlockBenchHarness {
         app.tabs[i].scene.define_block_raw(
             "FindBenchBlock",
             Vector3::ZERO,
-            vec![EntityType::Text(blk_text)],
+            vec![EntityType::Text(Box::new(blk_text))],
         );
         let mut ins = Insert::new("FindBenchBlock", Vector3::new(15.0, 25.0, 0.0));
         ins.common.handle = Handle::NULL;
-        app.tabs[i].scene.add_entity(EntityType::Insert(ins));
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins)));
         app.dialogs.find_replace.options.blocks = true;
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
@@ -1683,8 +1683,8 @@ impl BlockBenchHarness {
             Vector3::ZERO,
             vec![
                 EntityType::Line(line),
-                EntityType::AttributeDefinition(att1.clone()),
-                EntityType::AttributeDefinition(att2.clone()),
+                EntityType::AttributeDefinition(Box::new(att1.clone())),
+                EntityType::AttributeDefinition(Box::new(att2.clone())),
             ],
         );
         for k in 0..5 {
@@ -1694,7 +1694,7 @@ impl BlockBenchHarness {
                 .push(AttributeEntity::from_definition(&att1, Some("VAL_0".into())));
             ins.attributes
                 .push(AttributeEntity::from_definition(&att2, Some("INIT".into())));
-            app.tabs[i].scene.add_entity(EntityType::Insert(ins));
+            app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
         let _ = app.tabs[i].scene.entity_wires();
         let _ = app.open_attman(i, &[]);
@@ -1734,7 +1734,7 @@ impl BlockBenchHarness {
             scene.define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::new((b as f64) * 10.0, -50.0, 0.0));
             ins.common.handle = Handle::NULL;
-            scene.add_entity(EntityType::Insert(ins));
+            scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
         let mut app = Self::new_app();
         let i = app.active_tab;
@@ -1877,7 +1877,7 @@ impl BlockBenchHarness {
                 .define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::new((d as f64) * 10.0, -90.0, 0.0));
             ins.common.handle = Handle::NULL;
-            app.tabs[i].scene.add_entity(EntityType::Insert(ins));
+            app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins)));
         }
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
@@ -1937,7 +1937,7 @@ impl BlockBenchHarness {
             .define_block_raw("LaydelBenchBlock", Vector3::ZERO, ents);
         let mut ins = Insert::new("LaydelBenchBlock", Vector3::new(0.0, -75.0, 0.0));
         ins.common.handle = Handle::NULL;
-        app.tabs[i].scene.add_entity(EntityType::Insert(ins));
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins)));
         let _ = app.tabs[i].scene.entity_wires();
         Self(app)
     }
@@ -2003,7 +2003,7 @@ impl BlockBenchHarness {
                 .define_block_raw(&name, Vector3::ZERO, ents);
             let mut ins = Insert::new(&name, Vector3::ZERO);
             ins.common.handle = Handle::NULL;
-            let ins_h = app.tabs[source].scene.add_entity(EntityType::Insert(ins));
+            let ins_h = app.tabs[source].scene.add_entity(EntityType::Insert(Box::new(ins)));
             let (entities, deps) = crate::app::command_driver::clipboard::copy_to_clipboard_kernel(
                 &app.tabs[source].scene.session.document,
                 &[ins_h],

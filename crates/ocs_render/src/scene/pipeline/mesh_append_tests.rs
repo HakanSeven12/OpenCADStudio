@@ -25,7 +25,7 @@ fn block(n: usize) -> EntityType {
     };
     let vertices = [corners(low), corners(top)].concat();
     let faces = [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)];
-    let mut mesh = EntityType::Mesh(Mesh::from_quads(vertices, &faces));
+    let mut mesh = EntityType::Mesh(Box::new(Mesh::from_quads(vertices, &faces)));
     mesh.common_mut().color = Color::Rgb { r: 90 + (n % 40) as u8 * 4, g: 120, b: 60 };
     mesh
 }

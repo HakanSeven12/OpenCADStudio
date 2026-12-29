@@ -107,7 +107,7 @@ fn points_are_wrapped_and_texts_when_asked() {
     let mut app = app();
     let mut t = Text::with_value("SURVEY", Vector3::new(E, N, 5.0));
     t.height = 2.0;
-    let mut all = vec![add(&mut app, EntityType::Text(t))];
+    let mut all = vec![add(&mut app, EntityType::Text(Box::new(t)))];
     for (x, y) in [(0.0, -1.0), (20.0, -1.0), (20.0, 5.0)] {
         let mut p = Point::new();
         p.location = Vector3::new(E + x, N + y, 0.0);
@@ -182,8 +182,8 @@ fn a_text_in_a_block_is_left_out_and_its_lines_stay() {
     pad.is_closed = true;
     let mut label = Text::with_value("SURVEY", Vector3::new(0.0, 20.0, 0.0));
     label.height = 2.0;
-    app.tabs[i].scene.define_block_raw("PAD", Vector3::ZERO, vec![EntityType::LwPolyline(pad), EntityType::Text(label)]);
-    let pad = add(&mut app, EntityType::Insert(document::entities::Insert::new("PAD", Vector3::new(E, N, 0.0))));
+    app.tabs[i].scene.define_block_raw("PAD", Vector3::ZERO, vec![EntityType::LwPolyline(pad), EntityType::Text(Box::new(label))]);
+    let pad = add(&mut app, EntityType::Insert(Box::new(document::entities::Insert::new("PAD", Vector3::new(E, N, 0.0)))));
     let all = named_objects(&[pad]);
     let top = |app: &OpenCADStudio| {
         let found = named(app);
@@ -202,7 +202,7 @@ fn a_turned_text_has_a_turned_box() {
     let mut app = app();
     let mut t = Text::with_value("SURVEY", Vector3::new(E, N, 0.0));
     (t.height, t.rotation) = (2.0, std::f64::consts::FRAC_PI_6);
-    let h = add(&mut app, EntityType::Text(t));
+    let h = add(&mut app, EntityType::Text(Box::new(t)));
     let b = text_path(&app, h);
     let side = |k: usize| (b[k + 1][0] - b[k][0], b[k + 1][1] - b[k][1]);
     let ((x, y), (u, v)) = (side(0), side(1));

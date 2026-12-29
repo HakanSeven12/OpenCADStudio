@@ -37,7 +37,7 @@ fn an_elevated_curve_has_its_elevation_as_centroid_z() {
         minor_axis_ratio: 0.5,
         ..Default::default()
     };
-    assert_eq!(centroid_z(EntityType::Ellipse(ellipse)), 4.0);
+    assert_eq!(centroid_z(EntityType::Ellipse(Box::new(ellipse))), 4.0);
 
     let polyline = LwPolyline {
         elevation: 4.0,
@@ -62,7 +62,7 @@ fn a_region_with_only_wires_has_their_mean_point() {
     ];
     let mut region = Region::new();
     region.wires.push(wire);
-    let props = EntityType::Region(region)
+    let props = EntityType::Region(Box::new(region))
         .mass_props()
         .expect("a region has mass properties");
     assert_eq!([props.cx, props.cy, props.cz], [2.0, 3.0, 4.0]);

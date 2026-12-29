@@ -290,7 +290,7 @@ fn place(
     }
     let insert = Insert::new(block, Vector3::new(x, y, 0.0)).with_scale(length, unit, unit);
     let insert = with_attributes(&scene.session.document, insert, unit);
-    let handle = app.commit_entity_handle_with_units(EntityType::Insert(insert), false)?;
+    let handle = app.commit_entity_handle_with_units(EntityType::Insert(Box::new(insert)), false)?;
     let scene = &mut app.tabs[i].scene;
     Mark { viewport, kind }.write(&mut scene.session.document, handle);
     // The link in place, the values come as they do after any later edit.
@@ -343,7 +343,7 @@ pub(in crate::app) fn mark_detail(
     let title = Insert::new(view_mark::TITLE_BLOCK, below).with_scale(unit, unit, unit);
     let title = with_attributes(&scene.session.document, title, unit);
     let mut changes = vec![(viewport, ChangeKind::Modified)];
-    if let Some(title) = app.commit_entity_handle_with_units(EntityType::Insert(title), false) {
+    if let Some(title) = app.commit_entity_handle_with_units(EntityType::Insert(Box::new(title)), false) {
         let kind = Kind::Title;
         let document = &mut app.tabs[i].scene.session.document;
         Mark { viewport, kind }.write(document, title);
@@ -371,7 +371,7 @@ pub(in crate::app) fn mark_detail(
             attribute.alignment_point = beside;
         }
         view_mark::set_attribute(&mut circle, view_mark::DETAIL_TAG, letter);
-        let circle = EntityType::Insert(circle);
+        let circle = EntityType::Insert(Box::new(circle));
         let handle = match parent {
             Some(_) => scene.add_entity(circle),
             None => scene.add_entity_to_model_space(circle),

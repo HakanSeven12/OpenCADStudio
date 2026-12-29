@@ -92,13 +92,13 @@ fn fixture(kind: Kind) -> Fixture {
         .find(|p| p.handle == parameter)
         .unwrap();
     let first = doc
-        .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
         .unwrap();
     let second = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "ACTIONS",
             Vector3::new(50., 50., 0.),
-        )))
+        ))))
         .unwrap();
     let input = match kind {
         Kind::Move => Value::Point(DVec3::new(3., 4., 0.)),

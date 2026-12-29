@@ -31,7 +31,7 @@ fn dirty_definition_edit() -> OpenCADStudio {
         .scene
         .session.document
         .add_entity(document::EntityType::Insert(
-            document::entities::Insert::new("EDIT_ME", document::types::Vector3::ZERO),
+            Box::new(document::entities::Insert::new("EDIT_ME", document::types::Vector3::ZERO)),
         ))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));

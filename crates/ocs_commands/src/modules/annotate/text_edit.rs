@@ -1493,7 +1493,7 @@ mod paragraph_tests {
         let behind = WorkingPlane::new(DVec3::new(300.0, 0.0, 2.0), DVec3::NEG_X, DVec3::Y);
         let wall = WorkingPlane::new(DVec3::new(3.0, 4.0, 5.0), DVec3::NEG_Y, DVec3::Z);
         for plane in [WorkingPlane::default(), behind, wall] {
-            for text in [EntityType::Text(line.clone()), EntityType::MText(Box::new(lines.clone()))] {
+            for text in [EntityType::Text(Box::new(line.clone())), EntityType::MText(Box::new(lines.clone()))] {
                 let text = plane.place_entity(text);
                 let anchor = |text: &EntityType| {
                     let frame = TextFrame::of(text, &document).unwrap();

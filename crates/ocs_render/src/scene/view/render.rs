@@ -8884,9 +8884,9 @@ mod layer0_inherit_tests {
             document::types::Vector3::new(20.0, 10.0, 0.0),
             document::types::Vector3::new(10.0, 10.0, 0.0),
         );
-        let fh1 = scene.add_entity(EntityType::Face3D(face1));
+        let fh1 = scene.add_entity(EntityType::Face3D(Box::new(face1)));
         assert!(scene.has_face3d());
-        let fh2 = scene.add_entity(EntityType::Face3D(face2));
+        let fh2 = scene.add_entity(EntityType::Face3D(Box::new(face2)));
         assert!(scene.has_face3d());
 
         // Removing 1 of 2 faces must leave has_face3d() true!
@@ -8906,12 +8906,12 @@ mod layer0_inherit_tests {
         );
 
         // bump_geometry_no_blocks must also invalidate has_face3d
-        let fh3 = scene.add_entity(EntityType::Face3D(document::entities::Face3D::new(
+        let fh3 = scene.add_entity(EntityType::Face3D(Box::new(document::entities::Face3D::new(
             document::types::Vector3::new(0.0, 0.0, 0.0),
             document::types::Vector3::new(1.0, 1.0, 1.0),
             document::types::Vector3::new(2.0, 2.0, 2.0),
             document::types::Vector3::new(3.0, 3.0, 3.0),
-        )));
+        ))));
         assert!(scene.has_face3d());
         scene.session.document.remove_entity(fh3);
         scene.bump_geometry_no_blocks();
@@ -8930,7 +8930,7 @@ mod layer0_inherit_tests {
             document::types::Vector3::new(10.0, 10.0, 0.0),
             document::types::Vector3::new(0.0, 10.0, 0.0),
         );
-        let face_h = doc.add_entity(EntityType::Face3D(face)).unwrap();
+        let face_h = doc.add_entity(EntityType::Face3D(Box::new(face))).unwrap();
 
         let line = document::entities::Line::from_points(
             document::types::Vector3::new(0.0, 0.0, 0.0),
@@ -9650,14 +9650,14 @@ fn refedit_plan_keeps_annotation_order_and_reuses_the_base_across_pans() {
     scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
     scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
     scene.display_settings.display_options.xref = 50;
-    let root = scene.add_entity(EntityType::Insert(Insert::new("Site", Vector3::ZERO)));
-    let background = scene.add_entity(EntityType::Insert(Insert::new("Site", Vector3::ZERO)));
+    let root = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
+    let background = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
     let host = scene.add_entity(line());
     let member = scene.add_entity(line());
     let mut label = document::entities::MText::default();
     label.is_annotative = true;
     scene.define_block_raw("Label", Vector3::ZERO, vec![EntityType::MText(Box::new(label))]);
-    let symbol = scene.add_entity(EntityType::Insert(Insert::new("Label", Vector3::ZERO)));
+    let symbol = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Label", Vector3::ZERO))));
     scene.set_refedit_hidden(Some(root));
     scene.begin_refedit_display([member, symbol].into_iter().collect(), Vec::new());
     scene.invalidate_dependency_index();

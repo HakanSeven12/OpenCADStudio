@@ -236,7 +236,7 @@ impl OpenCADStudio {
         let old_definitions: Vec<AttributeDefinition> = old_attdefs
             .iter()
             .filter_map(|handle| match doc.get_entity(*handle) {
-                Some(EntityType::AttributeDefinition(definition)) => Some(definition.clone()),
+                Some(EntityType::AttributeDefinition(definition)) => Some(definition.as_ref().clone()),
                 _ => None,
             })
             .collect();
@@ -339,7 +339,7 @@ impl OpenCADStudio {
                 mtext.common.xdictionary_handle = None;
                 mtext.common.reactors.clear();
             }
-            if let Ok(handle) = doc.add_entity(EntityType::AttributeDefinition(definition)) {
+            if let Ok(handle) = doc.add_entity(EntityType::AttributeDefinition(Box::new(definition))) {
                 new_handles.push(handle)
             }
         }
@@ -487,7 +487,7 @@ fn block_attribute_definitions(
                 .filter_map(|handle| doc.get_entity(*handle))
                 .filter_map(|entity| match entity {
                     document::EntityType::AttributeDefinition(definition) => {
-                        Some(definition.clone())
+                        Some(definition.as_ref().clone())
                     }
                     _ => None,
                 })

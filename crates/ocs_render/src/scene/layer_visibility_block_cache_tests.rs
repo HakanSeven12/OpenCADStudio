@@ -27,7 +27,7 @@ fn two_blocks() -> Scene {
         scene
             .define_block_from_owned_entities(vec![line_on(layer)], block, glam::DVec3::ZERO)
             .expect("the definition is created");
-        scene.add_entity(EntityType::Insert(Insert::new(block, Vector3::ZERO)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(block, Vector3::ZERO))));
     }
     scene
 }
@@ -56,7 +56,7 @@ fn shared_layer_scene() -> (Scene, document::Handle) {
             .define_block_from_owned_entities(vec![line_on("A")], &name, glam::DVec3::ZERO)
             .unwrap();
         line = members[0];
-        scene.add_entity(EntityType::Insert(Insert::new(&name, Vector3::ZERO)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(&name, Vector3::ZERO))));
     }
     (scene, line)
 }
@@ -143,7 +143,7 @@ fn layer_restore_respects_other_hides_eviction_and_freeze() {
 #[test]
 fn nested_layer_change_shares_parent_members_but_updates_bounds() {
     let mut scene = two_blocks();
-    let mut members = vec![EntityType::Insert(Insert::new("AA", Vector3::ZERO))];
+    let mut members = vec![EntityType::Insert(Box::new(Insert::new("AA", Vector3::ZERO)))];
     for _ in 0..64 {
         let EntityType::Line(mut line) = line_on("B") else {
             unreachable!()
@@ -154,7 +154,7 @@ fn nested_layer_change_shares_parent_members_but_updates_bounds() {
     scene
         .define_block_from_owned_entities(members, "PARENT", glam::DVec3::ZERO)
         .unwrap();
-    scene.add_entity(EntityType::Insert(Insert::new("PARENT", Vector3::ZERO)));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("PARENT", Vector3::ZERO))));
 
     let shown = block_cache(&scene);
     let parent = shown.defn("PARENT").unwrap();
@@ -237,7 +237,7 @@ fn mixed_block() -> Scene {
         Vector3::ZERO,
         vec![
             EntityType::Hatch(Box::new(hatch)),
-            EntityType::Wipeout(mask),
+            EntityType::Wipeout(Box::new(mask)),
         ],
     );
     let mut reference = Insert::new("LEAF", Vector3::ZERO);
@@ -245,9 +245,9 @@ fn mixed_block() -> Scene {
     scene.define_block_raw(
         "MIXED",
         Vector3::ZERO,
-        vec![line_on("LINES"), EntityType::Insert(reference)],
+        vec![line_on("LINES"), EntityType::Insert(Box::new(reference))],
     );
-    scene.add_entity(EntityType::Insert(Insert::new("MIXED", Vector3::ZERO)));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("MIXED", Vector3::ZERO))));
     scene
 }
 
@@ -301,7 +301,7 @@ fn dimension_layer_checks_the_contents_of_its_picture_even_when_hidden() {
         let mut member = EntityType::Dimension(Box::new(Dimension::Linear(dim)));
         member.common_mut().layer = layer.into();
         scene.define_block_raw(layer, Vector3::ZERO, vec![member]);
-        scene.add_entity(EntityType::Insert(Insert::new(layer, Vector3::ZERO)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(layer, Vector3::ZERO))));
     }
     for name in ["D1", "D2"] {
         turn_off(&mut scene, name);

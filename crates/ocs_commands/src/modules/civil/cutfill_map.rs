@@ -630,7 +630,7 @@ fn polyline(points: &[[f64; 3]], closed: bool) -> EntityType {
     let mut line = Polyline3D::new();
     line.vertices = points.iter().map(|p| Vertex3DPolyline::new(Vector3::new(p[0], p[1], p[2]))).collect();
     line.flags.closed = closed;
-    EntityType::Polyline3D(line)
+    EntityType::Polyline3D(Box::new(line))
 }
 
 /// The zero line's width in text heights: a band that shows heavier than any
@@ -823,11 +823,11 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
             Mark::Dot => mine.push(EntityType::Circle(Circle::from_coords(place.east, place.north, 0.0, height * 0.1))),
             Mark::None => {}
         }
-        mine.push(EntityType::Text(text(label_text(value, &settings), at(height * 0.3, height * 0.3), height, rotation, false)));
+        mine.push(EntityType::Text(Box::new(text(label_text(value, &settings), at(height * 0.3, height * 0.3), height, rotation, false))));
         if r.levels {
             if let (Some(from), Some(to)) = (ground.at(place.east, place.north), design.at(place.east, place.north)) {
-                mine.push(EntityType::Text(text(level_text(to, &settings), at(height * 0.3, -height * 1.3), height * 0.8, rotation, false)));
-                mine.push(EntityType::Text(text(level_text(from, &settings), at(height * 0.3, -height * 2.4), height * 0.8, rotation, false)));
+                mine.push(EntityType::Text(Box::new(text(level_text(to, &settings), at(height * 0.3, -height * 1.3), height * 0.8, rotation, false))));
+                mine.push(EntityType::Text(Box::new(text(level_text(from, &settings), at(height * 0.3, -height * 2.4), height * 0.8, rotation, false))));
             }
         }
         // Each mark and text to be read on the band under its middle.
@@ -863,7 +863,7 @@ pub fn draw(r: &Request, measured: &Measured, bands: &Bands, line: Option<&dyn A
         let value = label_text(*number, &settings);
         if let Some((centre, rotation, room)) = along(points, value.chars().count(), height, &taken) {
             taken.add(room);
-            let mut written = EntityType::Text(text(value, centre, height, rotation, true));
+            let mut written = EntityType::Text(Box::new(text(value, centre, height, rotation, true)));
             if let Some(ink) = ink(*number) {
                 written.common_mut().color = colour(ink);
             }
@@ -919,7 +919,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let width = height * 3.0;
     let mut y = at[1];
     let mut texts: Vec<EntityType> = Vec::new();
-    let mut line = |y: f64, x: f64, value: String| texts.push(EntityType::Text(text(value, [x, y], height, 0.0, false)));
+    let mut line = |y: f64, x: f64, value: String| texts.push(EntityType::Text(Box::new(text(value, [x, y], height, 0.0, false))));
     line(y, at[0], format!("{} - {}", r.to, r.from));
     y -= height * 1.8;
     line(y, at[0], format!("Difference in {}", unit_name(settings)));
@@ -944,7 +944,7 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
         if !plain {
             let mut square = Solid::new(corner(at[0], bottom), corner(at[0] + width, bottom), corner(at[0], y), corner(at[0] + width, y));
             square.common.color = colour(class.colour);
-            boxes.push(EntityType::Solid(square));
+            boxes.push(EntityType::Solid(Box::new(square)));
         } else if !fade {
             boxes.push(outline([at[0], bottom], [at[0] + width, y]));
         }
@@ -1008,14 +1008,14 @@ fn legend(r: &Request, bands: &Bands, q: &Quantities, settings: &TextSettings, r
     let areas = widest(&|row| row.2 + wide(&row.1)) + height + widest(&|row| wide(&row.3));
     let volumes = areas + height + widest(&|row| wide(&row.4));
     for (y, name, x, area, volume, note) in &table {
-        texts.push(EntityType::Text(text(name.clone(), [*x, *y], height, 0.0, false)));
+        texts.push(EntityType::Text(Box::new(text(name.clone(), [*x, *y], height, 0.0, false))));
         for (value, edge) in [(area, areas), (volume, volumes)] {
             if !value.is_empty() {
-                texts.push(EntityType::Text(ending(value.clone(), [edge, *y], height)));
+                texts.push(EntityType::Text(Box::new(ending(value.clone(), [edge, *y], height))));
             }
         }
         if !note.is_empty() {
-            texts.push(EntityType::Text(text(note.to_string(), [volumes + height, *y], height, 0.0, false)));
+            texts.push(EntityType::Text(Box::new(text(note.to_string(), [volumes + height, *y], height, 0.0, false))));
         }
     }
     out.extend(boxes.into_iter().chain(texts).map(|e| (LAYER_LEGEND, e)));

@@ -48,7 +48,7 @@ fn block(app: &mut OpenCADStudio, x: f64, y: f64, z: f64) -> Handle {
     let mut attribute = AttributeEntity::new("TAG".into(), "7".into());
     attribute.insertion_point = v(x + 1.0, y, z + 0.5);
     insert.attributes.push(attribute);
-    add(app, EntityType::Insert(insert))
+    add(app, EntityType::Insert(Box::new(insert)))
 }
 
 fn select(app: &mut OpenCADStudio, handles: &[Handle]) {

@@ -191,7 +191,7 @@ fn make_ellipse(
             return polyline;
         }
     }
-    EntityType::Ellipse(ellipse_entity(center, major, ratio, t_start, t_end, plane))
+    EntityType::Ellipse(Box::new(ellipse_entity(center, major, ratio, t_start, t_end, plane)))
 }
 
 /// The ellipse of two axes in either order of length.
@@ -1196,7 +1196,7 @@ mod tests {
 
     fn ellipse(result: Option<CmdResult>) -> Ellipse {
         match result {
-            Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Ellipse(e)))) => e,
+            Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Ellipse(e)))) => *e,
             _ => panic!("an ellipse"),
         }
     }

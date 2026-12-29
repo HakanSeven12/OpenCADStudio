@@ -111,10 +111,10 @@ fn a_viewport_carries_the_links_of_blocks_and_paragraph_texts() {
     scene
         .define_block_from_owned_entities(vec![line(0.0, 0.0)], "TAG", glam::DVec3::ZERO)
         .expect("block");
-    let block = scene.add_entity(EntityType::Insert(Insert::new(
+    let block = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "TAG",
         Vector3::new(20.0, 20.0, 0.0),
-    )));
+    ))));
     let mut text = MText::with_value("LINK", Vector3::new(60.0, 60.0, 0.0));
     text.height = 5.0;
     let text = scene.add_entity(EntityType::MText(Box::new(text)));

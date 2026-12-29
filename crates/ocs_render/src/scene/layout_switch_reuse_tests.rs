@@ -171,7 +171,7 @@ fn two_sheets() -> (Scene, Vec<Handle>) {
         .map(|index| {
             let mut insert = Insert::new("TREE", Vector3::new(10.0 * f64::from(index), 0.0, 0.0));
             insert.common.layer = "TREES".to_string();
-            scene.add_entity(EntityType::Insert(insert))
+            scene.add_entity(EntityType::Insert(Box::new(insert)))
         })
         .collect();
     for name in ["A", "B"] {

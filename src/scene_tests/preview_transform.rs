@@ -30,8 +30,8 @@ fn repeated_blocks(nested: bool) -> (Scene, Vec<Handle>) {
         scene
             .define_block_from_owned_entities(
                 vec![
-                    EntityType::Insert(Insert::new("Leaf", Vector3::ZERO)),
-                    EntityType::Insert(Insert::new("Leaf", Vector3::new(20.0, 0.0, 0.0))),
+                    EntityType::Insert(Box::new(Insert::new("Leaf", Vector3::ZERO))),
+                    EntityType::Insert(Box::new(Insert::new("Leaf", Vector3::new(20.0, 0.0, 0.0)))),
                 ],
                 "Parent",
                 DVec3::ZERO,
@@ -44,10 +44,10 @@ fn repeated_blocks(nested: bool) -> (Scene, Vec<Handle>) {
     let handles = [0.0, 50.0]
         .into_iter()
         .map(|x| {
-            scene.add_entity(EntityType::Insert(Insert::new(
+            scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                 name,
                 Vector3::new(x, 0.0, 0.0),
-            )))
+            ))))
         })
         .collect();
     (scene, handles)

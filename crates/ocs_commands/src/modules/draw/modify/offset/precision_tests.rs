@@ -155,8 +155,8 @@ fn examples() -> [(&'static str, EntityType); 8] {
         ),
         ("ARC", EntityType::Arc(arc)),
         ("LWPOLYLINE", EntityType::LwPolyline(polyline)),
-        ("ELLIPSE", EntityType::Ellipse(ellipse)),
-        ("SPLINE", EntityType::Spline(spline)),
+        ("ELLIPSE", EntityType::Ellipse(Box::new(ellipse))),
+        ("SPLINE", EntityType::Spline(Box::new(spline))),
     ]
 }
 

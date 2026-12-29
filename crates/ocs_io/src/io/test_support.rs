@@ -26,7 +26,7 @@ pub fn source(children: &[(&str, bool)]) -> Arc<ParsedXrefSource> {
         br.flags.is_xref_overlay = *overlay;
         br.xref_path = name.to_string();
         doc.block_records.add(br).unwrap();
-        doc.add_entity(EntityType::Insert(Insert::new(*name, Vector3::ZERO)))
+        doc.add_entity(EntityType::Insert(Box::new(Insert::new(*name, Vector3::ZERO))))
             .unwrap();
     }
     Arc::new(ParsedXrefSource {

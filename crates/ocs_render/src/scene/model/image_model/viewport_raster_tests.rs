@@ -47,7 +47,7 @@ fn viewport(
 
 fn sheet(name: &str) -> (Scene, Handle, Handle) {
     let mut scene = Scene::new();
-    scene.add_entity(EntityType::RasterImage(image(name)));
+    scene.add_entity(EntityType::RasterImage(Box::new(image(name))));
     scene.session.document.add_layout("Sheet").unwrap();
     scene.set_current_layout("Sheet".to_string());
     let a = viewport(&mut scene, -48., [180., 256.], 64., vec![]);
@@ -157,7 +157,7 @@ fn wire_layer_keeps_the_raster_crop_but_not_after_its_placement_changes() {
     }
     let mut raster = image("layer-crop");
     raster.common.layer = "PHOTO".into();
-    scene.define_block_raw("TILE", Vector3::ZERO, vec![EntityType::RasterImage(raster)]);
+    scene.define_block_raw("TILE", Vector3::ZERO, vec![EntityType::RasterImage(Box::new(raster))]);
     let mut tile = Insert::new("TILE", Vector3::ZERO);
     tile.common.layer = "HOST".into();
     let mut line = document::entities::Line::from_points(Vector3::ZERO, Vector3::new(1., 1., 0.));
@@ -165,9 +165,9 @@ fn wire_layer_keeps_the_raster_crop_but_not_after_its_placement_changes() {
     scene.define_block_raw(
         "PLAN",
         Vector3::ZERO,
-        vec![EntityType::Line(line), EntityType::Insert(tile)],
+        vec![EntityType::Line(line), EntityType::Insert(Box::new(tile))],
     );
-    scene.add_entity(EntityType::Insert(Insert::new("PLAN", Vector3::ZERO)));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("PLAN", Vector3::ZERO))));
     reduce(&mut scene);
     look(&mut scene, 180., 256., 64.);
     settle(&mut scene);
@@ -234,7 +234,7 @@ fn nested_xrefs_use_the_placed_image_and_respect_frozen_layers() {
     raster.common.layer = "ORTHO".to_owned();
     scene
         .define_block_from_owned_entities(
-            vec![EntityType::RasterImage(raster)],
+            vec![EntityType::RasterImage(Box::new(raster))],
             "INNER",
             glam::DVec3::ZERO,
         )
@@ -244,7 +244,7 @@ fn nested_xrefs_use_the_placed_image_and_respect_frozen_layers() {
     inner.set_y_scale(2.);
     scene
         .define_block_from_owned_entities(
-            vec![EntityType::Insert(inner)],
+            vec![EntityType::Insert(Box::new(inner))],
             "PARENT",
             glam::DVec3::ZERO,
         )
@@ -256,10 +256,10 @@ fn nested_xrefs_use_the_placed_image_and_respect_frozen_layers() {
         }
     }
     for x in [5000., 9000.] {
-        scene.add_entity(EntityType::Insert(Insert::new(
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "PARENT",
             Vector3::new(x, 0., 0.),
-        )));
+        ))));
     }
     reduce(&mut scene);
     look(&mut scene, 5612., 562., 160.);
@@ -323,7 +323,7 @@ fn a_shared_pdf_and_two_independent_crops_settle_in_one_job() {
     );
     let mut pdf = document::entities::Underlay::pdf();
     pdf.definition_handle = definition;
-    let handle = scene.add_entity(EntityType::Underlay(pdf));
+    let handle = scene.add_entity(EntityType::Underlay(Box::new(pdf)));
     scene.set_current_layout("Sheet".to_string());
     scene.rebuild_derived_caches();
     let raster = scene

@@ -1262,7 +1262,7 @@ mod measuregeom_quick_tests {
         let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
         assert_distances(
             "ellipse",
-            EntityType::Ellipse(ellipse),
+            EntityType::Ellipse(Box::new(ellipse)),
             (6.0, 3.0),
             ["16.0000", "8.0000"],
         );
@@ -1276,7 +1276,7 @@ mod measuregeom_quick_tests {
         );
         assert_distances(
             "spline",
-            EntityType::Spline(parabola),
+            EntityType::Spline(Box::new(parabola)),
             (3.0, 3.2),
             ["6.0000", "1.0000"],
         );
@@ -1296,10 +1296,10 @@ mod measuregeom_quick_tests {
         // y = x(10 - x) / 5, raised by each of these.
         let raised = |by: f64| {
             let points = [(0.0, by), (5.0, 10.0 + by), (10.0, by)];
-            EntityType::Spline(Spline::from_control_points(
+            EntityType::Spline(Box::new(Spline::from_control_points(
                 2,
                 points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
-            ))
+            )))
         };
         let splines = [3.0, 0.0, -1.0, 1.0, -4.0].map(raised).to_vec();
         // At x = 3 they pass y = 7.2, 4.2, 3.2, 5.2 and 0.2.
@@ -1312,10 +1312,10 @@ mod measuregeom_quick_tests {
         // y = x(10 - x) / 5, which passes y = 4.2 at x = 3.
         let spline = || {
             let points = [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)];
-            EntityType::Spline(Spline::from_control_points(
+            EntityType::Spline(Box::new(Spline::from_control_points(
                 2,
                 points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
-            ))
+            )))
         };
         let level = |y: f64| line((-20.0, y), (30.0, y));
         let near_and_far = [
@@ -1347,7 +1347,7 @@ mod measuregeom_quick_tests {
             old.add_vertex(vertex);
         }
         old.close();
-        let old = EntityType::Polyline2D(old);
+        let old = EntityType::Polyline2D(Box::new(old));
         assert_distances("2D polyline", old, (15.0, 10.0), expected);
     }
 
@@ -1481,10 +1481,10 @@ mod measuregeom_quick_tests {
     /// y = x(10 - x) / 5, from (0,0) to (10,0).
     fn parabola() -> EntityType {
         let points = [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)];
-        EntityType::Spline(Spline::from_control_points(
+        EntityType::Spline(Box::new(Spline::from_control_points(
             2,
             points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
-        ))
+        )))
     }
 
     /// A drawing with each block of `blocks`, and `entities` in it.
@@ -1509,7 +1509,7 @@ mod measuregeom_quick_tests {
         insert.set_x_scale(scale.0);
         insert.set_y_scale(scale.1);
         insert.rotation = turn;
-        EntityType::Insert(insert)
+        EntityType::Insert(Box::new(insert))
     }
 
     fn hover_in(app: &OpenCADStudio, cursor: DVec3) -> MeasureGeomCommand {
@@ -1671,7 +1671,7 @@ mod measuregeom_quick_tests {
         let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
         area(
             "ellipse",
-            vec![EntityType::Ellipse(ellipse)],
+            vec![EntityType::Ellipse(Box::new(ellipse))],
             (1.0, 1.0),
             "157.0796",
             "48.4422",
@@ -1849,7 +1849,7 @@ mod measuregeom_quick_tests {
         // Cut so that one side runs over the point where the ellipse closes.
         let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
         let around = |x| line((x, -20.0), (x, 20.0));
-        let app = drawing(vec![], vec![EntityType::Ellipse(ellipse), around(5.0)]);
+        let app = drawing(vec![], vec![EntityType::Ellipse(Box::new(ellipse)), around(5.0)]);
         assert_area("small side", &app, (7.0, 0.0), "30.7092", "22.7595");
         assert_area("large side", &app, (0.0, 0.0), "126.3704", "43.0032");
     }
@@ -1880,7 +1880,7 @@ mod measuregeom_quick_tests {
             let (x, y) = (10.0 * start.cos(), 5.0 * start.sin());
             let app = drawing(
                 vec![],
-                vec![EntityType::Ellipse(arc), line((x, y), (-x, -y))],
+                vec![EntityType::Ellipse(Box::new(arc)), line((x, y), (-x, -y))],
             );
             let inside = (-5.0 * start.sin(), 2.5 * start.cos());
             let perimeter = format!("{:.4}", 24.221_120_55 + 2.0 * x.hypot(y));
@@ -1899,7 +1899,7 @@ mod measuregeom_quick_tests {
         let points = [(0.0, 0.0), (30.0, 20.0), (-20.0, 20.0), (10.0, 0.0)];
         let points = points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec();
         let spline = Spline::from_control_points(3, points);
-        let app = drawing(vec![], vec![EntityType::Spline(spline)]);
+        let app = drawing(vec![], vec![EntityType::Spline(Box::new(spline))]);
         assert_area("loop", &app, (5.0, 10.0), "77.94", "32.45");
     }
 
@@ -1923,7 +1923,7 @@ mod measuregeom_quick_tests {
             corners.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
         );
         square.close();
-        let members = vec![circle(0.0, 0.0, 25.0), EntityType::Polyline3D(square)];
+        let members = vec![circle(0.0, 0.0, 25.0), EntityType::Polyline3D(Box::new(square))];
         let placed = insert("SQUARE", 0.0, 0.0, (1.0, 1.0), 0.0);
         let app = drawing(vec![("SQUARE", members)], vec![placed]);
         assert_area("block", &app, (1.0, 2.0), "1250.0000", "141.4214");
@@ -2214,7 +2214,7 @@ mod text_mask_tests {
         text.rotation = std::f64::consts::FRAC_PI_4;
         let handle = app.tabs[i]
             .scene
-            .add_entity(document::EntityType::Text(text));
+            .add_entity(document::EntityType::Text(Box::new(text)));
         app.tabs[i].scene.select_entities(&[handle]);
 
         let _ = app.run_command_line("TEXTMASK");
@@ -2612,7 +2612,7 @@ mod attedit_one_at_a_time_tests {
                 .push(AttributeEntity::new("NUMBER".into(), value.into()));
             app.tabs[i]
                 .scene
-                .add_entity(document::EntityType::Insert(insert))
+                .add_entity(document::EntityType::Insert(Box::new(insert)))
         };
         let alpha = make("ALPHA", "111");
         let beta = make("BETA", "222");
@@ -2784,11 +2784,11 @@ mod attsync_order_tests {
 
     fn redefine(app: &mut OpenCADStudio, name: &str, attributes: &[(&str, &str)]) {
         let definition = |tag: &str, index: usize| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0 + index as f64 * 3.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(tag.into(), format!("{tag} prompt"), String::new())
-            })
+            }))
         };
         app.tabs[app.active_tab].scene.define_block_raw(
             name,
@@ -2810,7 +2810,7 @@ mod attsync_order_tests {
         }
         app.tabs[app.active_tab]
             .scene
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
     }
 
     #[test]
@@ -2826,16 +2826,16 @@ mod attsync_order_tests {
                 "PANEL",
                 Vector3::ZERO,
                 vec![
-                    EntityType::AttributeDefinition(AttributeDefinition {
+                    EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                         insertion_point: Vector3::new(2.0, 5.0, 0.0),
                         height: 1.0,
                         ..AttributeDefinition::new("BRAVO".into(), "b".into(), String::new())
-                    }),
-                    EntityType::AttributeDefinition(AttributeDefinition {
+                    })),
+                    EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                         insertion_point: Vector3::new(2.0, 2.0, 0.0),
                         height: 1.0,
                         ..AttributeDefinition::new("ALPHA".into(), "a".into(), String::new())
-                    }),
+                    })),
                 ],
             )
             .expect("the definition takes the reordered tags");
@@ -2881,11 +2881,11 @@ mod battman_tests {
         app.tabs[i].scene.define_block_raw(
             "PANEL",
             Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(AttributeDefinition {
+            vec![EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new("TAGGED".into(), "Tag".into(), String::new())
-            })],
+            }))],
         );
         let mut insert = Insert::new("PANEL", Vector3::new(100.0, 100.0, 0.0));
         insert
@@ -2893,7 +2893,7 @@ mod battman_tests {
             .push(AttributeEntity::new("TAGGED".into(), "kept".into()));
         let reference = app.tabs[i]
             .scene
-            .add_entity(EntityType::Insert(insert));
+            .add_entity(EntityType::Insert(Box::new(insert)));
 
         app.tabs[i].scene.select_entities(&[reference]);
         let _ = app.dispatch_command("BATTMAN");
@@ -3528,7 +3528,7 @@ mod attedit_editor_tests {
         insert
             .attributes
             .push(AttributeEntity::new("TITLE".into(), "old".into()));
-        let handle = app.tabs[i].scene.add_entity(document::EntityType::Insert(insert));
+        let handle = app.tabs[i].scene.add_entity(document::EntityType::Insert(Box::new(insert)));
         (app, handle)
     }
 
@@ -3582,7 +3582,7 @@ mod count_mode_tests {
         let mut handles = Vec::new();
         for n in 0..3 {
             let insert = Insert::new("VALVE", Vector3::new(n as f64 * 30.0, 0.0, 0.0));
-            handles.push(app.tabs[i].scene.add_entity(document::EntityType::Insert(insert)));
+            handles.push(app.tabs[i].scene.add_entity(document::EntityType::Insert(Box::new(insert))));
         }
         app.tabs[i].scene.select_entities(&handles);
 
@@ -3613,7 +3613,7 @@ mod select_by_handle_tests {
             Line::from_points(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0)),
         ));
         let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(
-            Insert::new("VALVE", Vector3::new(30.0, 0.0, 0.0)),
+            Box::new(Insert::new("VALVE", Vector3::new(30.0, 0.0, 0.0))),
         ));
 
         let r = app.automation_op(&format!(
@@ -3968,10 +3968,10 @@ mod bedit_command_line_entry_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "VALVE",
                 Vector3::new(20.0, 0.0, 0.0),
-            )))
+            ))))
             .unwrap();
         app.tabs[i].scene.select_entity(reference, true);
         app.tabs[i].dirty = false;
@@ -4089,7 +4089,7 @@ mod dynamic_block_command_surface_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("SLIDER", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("SLIDER", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].dirty = false;
         app.tabs[i].scene.select_entity(reference, true);
@@ -4200,7 +4200,7 @@ mod unsupported_parameter_set_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("PANEL", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].dirty = false;
         app.tabs[i].scene.select_entity(reference, true);
@@ -4261,7 +4261,7 @@ mod test_block_persistence_refusal_tests {
         let reference = app.tabs[source]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("PANEL", Vector3::ZERO))))
             .unwrap();
         app.tabs[source].dirty = false;
         app.tabs[source].scene.select_entity(reference, true);
@@ -4543,11 +4543,11 @@ mod attsync_prompt_flow_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let attdef = |name: &str, default: &str, y: f64| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, y, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(name.into(), name.into(), default.into())
-            })
+            }))
         };
         app.tabs[i].scene.define_block_raw(
             "SYNCED",
@@ -4558,7 +4558,7 @@ mod attsync_prompt_flow_tests {
         insert
             .attributes
             .push(AttributeEntity::new("TAG1".into(), "kept".into()));
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         app.tabs[i]
             .scene
             .redefine_block_raw(
@@ -4755,7 +4755,7 @@ mod annotation_visibility_command_tests {
             &mut app.tabs[i].scene.session.document,
             &Scale::new("1:1".into(), 1.0, 1.0),
         );
-        let handle = app.tabs[i].scene.add_entity(EntityType::Text(Text::new()));
+        let handle = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(Text::new())));
         assert!(crate::scene::annotative::create_annotation_context(
             &mut app.tabs[i].scene.session.document,
             handle,
@@ -4820,10 +4820,10 @@ mod annotative_block_end_to_end_tests {
             "the Annotative checkbox marked the definition"
         );
 
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "ANNOBLOCK",
             Vector3::new(5.0, 5.0, 0.0),
-        )));
+        ))));
         app.tabs[i].scene.select_entity(reference, true);
         app.tabs[i].selected_handle = Some(reference);
         app.refresh_properties();
@@ -5409,7 +5409,7 @@ mod clip_boundary_workflow_tests {
         );
         let insert = app.tabs[i]
             .scene
-            .add_entity(EntityType::Insert(Insert::new("VALVE", Vector3::ZERO)));
+            .add_entity(EntityType::Insert(Box::new(Insert::new("VALVE", Vector3::ZERO))));
 
         let _ = app.run_command_line("CLIP");
         assert_eq!(
@@ -5472,7 +5472,7 @@ mod refclose_command_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("PANEL", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].dirty = false;
         app.tabs[i].scene.select_entity(reference, true);
@@ -5544,7 +5544,7 @@ mod refclose_command_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("PANEL", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("PANEL", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].scene.select_entity(reference, true);
         let _ = app.run_command_line("-REFEDIT");
@@ -5603,10 +5603,10 @@ mod refclose_command_tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "PANEL",
                 Vector3::new(1000.0, 500.0, 0.0),
-            )))
+            ))))
             .unwrap();
         app.tabs[i].scene.select_entity(reference, true);
         let _ = app.run_command_line("-REFEDIT");
@@ -5621,10 +5621,10 @@ mod refclose_command_tests {
             .collect();
         let document = &mut app.tabs[i].scene.session.document;
         let text = document
-            .add_entity(EntityType::Text(document::entities::Text::with_value(
+            .add_entity(EntityType::Text(Box::new(document::entities::Text::with_value(
                 "A",
                 Vector3::new(1005.0, 500.0, 0.0),
-            )))
+            ))))
             .unwrap();
         for scale in &scales {
             assert!(crate::scene::annotative::create_annotation_context(document, text, *scale));
@@ -5676,7 +5676,7 @@ mod underlay_command_tests {
         let handle = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Underlay(Underlay::new(UnderlayType::Pdf)))
+            .add_entity(EntityType::Underlay(Box::new(Underlay::new(UnderlayType::Pdf))))
             .unwrap();
         app.tabs[i].scene.select_entity(handle, true);
 
@@ -6043,7 +6043,7 @@ mod add_selected_insert_tests {
         );
         let reference = app.tabs[i]
             .scene.session.document
-            .add_entity(EntityType::Insert(Insert::new("VALVE", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("VALVE", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].scene.select_entity(reference, true);
         app.tabs[i].dirty = false;
@@ -6087,7 +6087,7 @@ mod add_selected_insert_tests {
         app.tabs[i].active_cmd = None;
         let orphan = app.tabs[i]
             .scene.session.document
-            .add_entity(EntityType::Insert(Insert::new("MISSING", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("MISSING", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].scene.session.deselect_all();
         app.tabs[i].scene.select_entity(orphan, true);
@@ -6636,7 +6636,7 @@ mod dash_hatch_alias_tests {
         let i = app.active_tab;
         app.tabs[i]
             .scene
-            .add_entity(document::EntityType::Polyline3D(outline));
+            .add_entity(document::EntityType::Polyline3D(Box::new(outline)));
         app.tabs[i].scene.zoom_to_window(
             glam::DVec3::new(-5.0, -5.0, 0.0),
             glam::DVec3::new(20.0, 15.0, 0.0),

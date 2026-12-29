@@ -24,7 +24,7 @@ fn arrow(normal: Vector3) -> EntityType {
         Vector3::new(3.0, 0.0, 0.0),
     );
     solid.normal = normal;
-    EntityType::Solid(solid)
+    EntityType::Solid(Box::new(solid))
 }
 
 /// The fills of the planar solids a scene draws in model space.
@@ -50,7 +50,7 @@ fn reference_of(solid_normal: Vector3, reference_normal: Vector3) -> Scene {
     scene.define_block_raw("ARROW", Vector3::ZERO, vec![arrow(solid_normal)]);
     let mut insert = Insert::new("ARROW", Vector3::ZERO);
     insert.normal = reference_normal;
-    scene.add_entity(EntityType::Insert(insert));
+    scene.add_entity(EntityType::Insert(Box::new(insert)));
     scene
 }
 

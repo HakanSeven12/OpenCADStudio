@@ -215,7 +215,7 @@ fn bench_analytical_tessellation_zoom(runner: &mut BenchmarkRunner) {
         el.minor_axis_ratio = 0.5;
         el.start_parameter = 0.0;
         el.end_parameter = TAU;
-        scene.add_entity(EntityType::Ellipse(el));
+        scene.add_entity(EntityType::Ellipse(Box::new(el)));
     }
 
     for i in 0..n_polylines {

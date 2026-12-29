@@ -3379,12 +3379,12 @@ mod tests {
             Vector3::new(1.0, 2.0, 0.0),
             "{\\Fgdt;p}%%v0.1",
         );
-        let entity = document::EntityType::Tolerance(tolerance.clone());
+        let entity = document::EntityType::Tolerance(Box::new(tolerance.clone()));
         validate_new_canvas_entity(&entity).unwrap();
         validate_canvas_entity_references(&document, &entity).unwrap();
         tolerance.direction = Vector3::new(2.0, 0.0, 0.0);
         assert!(
-            validate_new_canvas_entity(&document::EntityType::Tolerance(tolerance.clone()))
+            validate_new_canvas_entity(&document::EntityType::Tolerance(Box::new(tolerance.clone())))
                 .unwrap_err()
                 .contains("unit vector")
         );
@@ -3393,7 +3393,7 @@ mod tests {
         assert!(
             validate_canvas_entity_references(
                 &document,
-                &document::EntityType::Tolerance(tolerance)
+                &document::EntityType::Tolerance(Box::new(tolerance))
             )
             .unwrap_err()
             .contains("does not exist")
@@ -3409,49 +3409,49 @@ mod tests {
         text.common.handle = document.allocate_handle();
         let text_handle = text.common.handle;
         document
-            .add_entity(document::EntityType::Text(text))
+            .add_entity(document::EntityType::Text(Box::new(text)))
             .unwrap();
         let mut leader = document::entities::Leader::two_point(
             Vector3::new(0.0, 0.0, 0.0),
             Vector3::new(10.0, 5.0, 0.0),
         );
         leader.annotation_handle = text_handle;
-        let entity = document::EntityType::Leader(leader.clone());
+        let entity = document::EntityType::Leader(Box::new(leader.clone()));
         validate_new_canvas_entity(&entity).unwrap();
         validate_canvas_entity_references(&document, &entity).unwrap();
 
         let mut wrong_kind = leader.clone();
         wrong_kind.creation_type = LeaderCreationType::WithTolerance;
         assert!(
-            validate_canvas_entity_references(&document, &document::EntityType::Leader(wrong_kind))
+            validate_canvas_entity_references(&document, &document::EntityType::Leader(Box::new(wrong_kind)))
                 .unwrap_err()
                 .contains("does not match")
         );
         let mut missing = leader.clone();
         missing.annotation_handle = document::Handle::new(0xdead);
         assert!(
-            validate_canvas_entity_references(&document, &document::EntityType::Leader(missing))
+            validate_canvas_entity_references(&document, &document::EntityType::Leader(Box::new(missing)))
                 .unwrap_err()
                 .contains("does not exist")
         );
         let mut none_with_handle = leader.clone();
         none_with_handle.creation_type = LeaderCreationType::NoAnnotation;
         assert!(
-            validate_new_canvas_entity(&document::EntityType::Leader(none_with_handle))
+            validate_new_canvas_entity(&document::EntityType::Leader(Box::new(none_with_handle)))
                 .unwrap_err()
                 .contains("no annotation")
         );
         let mut one_point = leader.clone();
         one_point.vertices.truncate(1);
         assert!(
-            validate_new_canvas_entity(&document::EntityType::Leader(one_point))
+            validate_new_canvas_entity(&document::EntityType::Leader(Box::new(one_point)))
                 .unwrap_err()
                 .contains("at least 2")
         );
         let mut bad_style = leader.clone();
         bad_style.dimension_style = "Missing".into();
         assert!(
-            validate_canvas_entity_references(&document, &document::EntityType::Leader(bad_style))
+            validate_canvas_entity_references(&document, &document::EntityType::Leader(Box::new(bad_style)))
                 .unwrap_err()
                 .contains("dimension style")
         );
@@ -3460,8 +3460,8 @@ mod tests {
         edited.vertices[1] = Vector3::new(f64::NAN, 0.0, 0.0);
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Leader(leader.clone()),
-                &document::EntityType::Leader(edited)
+                &document::EntityType::Leader(Box::new(leader.clone())),
+                &document::EntityType::Leader(Box::new(edited))
             )
             .unwrap_err()
             .contains("finite")
@@ -3479,7 +3479,7 @@ mod tests {
                 .vertices
                 .push(MLineVertex::new(Vector3::new(x, 0.0, 0.0)));
         }
-        let mut entity = document::EntityType::MLine(mline.clone());
+        let mut entity = document::EntityType::MLine(Box::new(mline.clone()));
         validate_new_canvas_entity(&entity).unwrap();
         bind_canvas_entity_references(&document, &mut entity).unwrap();
         assert!(
@@ -3489,7 +3489,7 @@ mod tests {
         let mut missing = mline.clone();
         missing.style_name = "Missing".into();
         assert!(
-            bind_canvas_entity_references(&document, &mut document::EntityType::MLine(missing))
+            bind_canvas_entity_references(&document, &mut document::EntityType::MLine(Box::new(missing)))
                 .unwrap_err()
                 .contains("does not exist")
         );
@@ -3498,7 +3498,7 @@ mod tests {
         assert!(
             bind_canvas_entity_references(
                 &document,
-                &mut document::EntityType::MLine(wrong_segments)
+                &mut document::EntityType::MLine(Box::new(wrong_segments))
             )
             .unwrap_err()
             .contains("segments but style")
@@ -3506,21 +3506,21 @@ mod tests {
         let mut one = mline.clone();
         one.vertices.truncate(1);
         assert!(
-            validate_new_canvas_entity(&document::EntityType::MLine(one))
+            validate_new_canvas_entity(&document::EntityType::MLine(Box::new(one)))
                 .unwrap_err()
                 .contains("at least 2")
         );
         let mut closed = mline.clone();
         closed.flags |= document::entities::MLineFlags::CLOSED;
         assert!(
-            validate_new_canvas_entity(&document::EntityType::MLine(closed))
+            validate_new_canvas_entity(&document::EntityType::MLine(Box::new(closed)))
                 .unwrap_err()
                 .contains("at least 3")
         );
         let mut scale = mline.clone();
         scale.scale_factor = 0.0;
         assert!(
-            validate_new_canvas_entity(&document::EntityType::MLine(scale))
+            validate_new_canvas_entity(&document::EntityType::MLine(Box::new(scale)))
                 .unwrap_err()
                 .contains("nonzero")
         );
@@ -3545,7 +3545,7 @@ mod tests {
             0.5,
         );
         shape.shape_number = 1;
-        let mut entity = document::EntityType::Shape(shape);
+        let mut entity = document::EntityType::Shape(Box::new(shape));
         validate_new_canvas_entity(&entity).unwrap();
         bind_canvas_entity_references(&document, &mut entity).unwrap();
         assert!(matches!(entity, document::EntityType::Shape(ref value)
@@ -3702,8 +3702,8 @@ mod tests {
         changed.thickness = f64::INFINITY;
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Solid(solid),
-                &document::EntityType::Solid(changed)
+                &document::EntityType::Solid(Box::new(solid)),
+                &document::EntityType::Solid(Box::new(changed))
             )
             .unwrap_err()
             .contains("Solid.thickness")
@@ -3719,8 +3719,8 @@ mod tests {
         changed.invisible_edges = document::entities::InvisibleEdgeFlags::from_bits(0x10);
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Face3D(face),
-                &document::EntityType::Face3D(changed)
+                &document::EntityType::Face3D(Box::new(face)),
+                &document::EntityType::Face3D(Box::new(changed))
             )
             .unwrap_err()
             .contains("Face3D.invisible_edges")
@@ -3737,8 +3737,8 @@ mod tests {
         moved.set_x_scale(2.0);
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Insert(before.clone()),
-                &document::EntityType::Insert(moved)
+                &document::EntityType::Insert(Box::new(before.clone())),
+                &document::EntityType::Insert(Box::new(moved))
             )
             .is_ok()
         );
@@ -3746,8 +3746,8 @@ mod tests {
         bad.set_y_scale(f64::NAN);
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Insert(before.clone()),
-                &document::EntityType::Insert(bad)
+                &document::EntityType::Insert(Box::new(before.clone())),
+                &document::EntityType::Insert(Box::new(bad))
             )
             .unwrap_err()
             .contains("Insert.y_scale")
@@ -3756,8 +3756,8 @@ mod tests {
         bad.column_count = 0;
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Insert(before.clone()),
-                &document::EntityType::Insert(bad)
+                &document::EntityType::Insert(Box::new(before.clone())),
+                &document::EntityType::Insert(Box::new(bad))
             )
             .unwrap_err()
             .contains("array counts")
@@ -3766,8 +3766,8 @@ mod tests {
         bad.block_name = "OTHER".into();
         assert!(
             validate_entity_mutation(
-                &document::EntityType::Insert(before),
-                &document::EntityType::Insert(bad)
+                &document::EntityType::Insert(Box::new(before)),
+                &document::EntityType::Insert(Box::new(bad))
             )
             .unwrap_err()
             .contains("block identity")
@@ -3810,7 +3810,7 @@ mod tests {
         block.common.handle = block_handle;
         block.common.owner_handle = record_handle;
         document
-            .add_entity(document::EntityType::Block(block))
+            .add_entity(document::EntityType::Block(Box::new(block)))
             .unwrap();
         let mut end = BlockEnd::new();
         end.common.handle = end_handle;
@@ -3826,7 +3826,7 @@ mod tests {
         );
         definition.common.owner_handle = record_handle;
         definition.insertion_point = Vector3::new(1.0, 2.0, 0.0);
-        let entity = document::EntityType::AttributeDefinition(definition.clone());
+        let entity = document::EntityType::AttributeDefinition(Box::new(definition.clone()));
         validate_new_canvas_entity(&entity).unwrap();
         validate_canvas_entity_references(&document, &entity).unwrap();
 
@@ -3834,7 +3834,7 @@ mod tests {
         assert!(
             validate_canvas_entity_references(
                 &document,
-                &document::EntityType::AttributeDefinition(definition.clone())
+                &document::EntityType::AttributeDefinition(Box::new(definition.clone()))
             )
             .unwrap_err()
             .contains("block-record owner")
@@ -3844,7 +3844,7 @@ mod tests {
         assert!(
             validate_canvas_entity_references(
                 &document,
-                &document::EntityType::AttributeDefinition(definition.clone())
+                &document::EntityType::AttributeDefinition(Box::new(definition.clone()))
             )
             .unwrap_err()
             .contains("does not exist")
@@ -3852,7 +3852,7 @@ mod tests {
         definition.text_style = "Standard".into();
         definition.tag = "BAD TAG".into();
         assert!(
-            validate_new_canvas_entity(&document::EntityType::AttributeDefinition(definition))
+            validate_new_canvas_entity(&document::EntityType::AttributeDefinition(Box::new(definition)))
                 .unwrap_err()
                 .contains("no whitespace")
         );
@@ -3880,7 +3880,7 @@ mod tests {
         block.common.handle = block_handle;
         block.common.owner_handle = record_handle;
         document
-            .add_entity(document::EntityType::Block(block))
+            .add_entity(document::EntityType::Block(Box::new(block)))
             .unwrap();
         let mut end = BlockEnd::new();
         end.common.handle = end_handle;
@@ -3895,11 +3895,11 @@ mod tests {
         );
         definition.common.owner_handle = record_handle;
         let definition_handle = document
-            .add_entity(document::EntityType::AttributeDefinition(definition))
+            .add_entity(document::EntityType::AttributeDefinition(Box::new(definition)))
             .unwrap();
         let insert_handle = document
             .add_entity(document::EntityType::Insert(
-                document::entities::Insert::new("TAGBLOCK", Vector3::ZERO),
+                Box::new(document::entities::Insert::new("TAGBLOCK", Vector3::ZERO)),
             ))
             .unwrap();
 
@@ -3910,12 +3910,12 @@ mod tests {
         assert!(loaded.attdef_handle.is_null());
         let mut edited = loaded.clone();
         edited.value = "PN-202".into();
-        let mut edited = document::EntityType::AttributeEntity(edited);
+        let mut edited = document::EntityType::AttributeEntity(Box::new(edited));
         bind_canvas_entity_references(&document, &mut edited).unwrap();
         assert!(matches!(&edited,
             document::EntityType::AttributeEntity(value) if value.attdef_handle == definition_handle));
         validate_entity_mutation(
-            &document::EntityType::AttributeEntity(loaded.clone()),
+            &document::EntityType::AttributeEntity(Box::new(loaded.clone())),
             &edited,
         )
         .unwrap();
@@ -3927,8 +3927,8 @@ mod tests {
         moved.attdef_handle = insert_handle;
         assert!(
             validate_entity_mutation(
-                &document::EntityType::AttributeEntity(bound),
-                &document::EntityType::AttributeEntity(moved)
+                &document::EntityType::AttributeEntity(Box::new(bound)),
+                &document::EntityType::AttributeEntity(Box::new(moved))
             )
             .unwrap_err()
             .contains("read-only")

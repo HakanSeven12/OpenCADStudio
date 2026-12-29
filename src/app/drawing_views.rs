@@ -1215,7 +1215,7 @@ fn text(value: &str, at: DVec2, height: f64) -> EntityType {
     text.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
     text.vertical_alignment = document::entities::TextVerticalAlignment::Top;
     text.style = "Standard".to_string();
-    with_layer(EntityType::Text(text), LAYER_ANNOTATION)
+    with_layer(EntityType::Text(Box::new(text)), LAYER_ANNOTATION)
 }
 
 /// The label under a section view: "SECTION A-A" and its scale.
@@ -1975,7 +1975,7 @@ impl OpenCADStudio {
         insert.common.layer = layer;
         insert.common.owner_handle = scene.current_layout_block_handle_pub();
         insert.common.extended_data.add_record(spec.to_xdata());
-        let handle = scene.add_entity(EntityType::Insert(insert));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
         if handle.is_null() {
             return Err(crate::t!("the view could not be added to the layout").into_owned());
         }

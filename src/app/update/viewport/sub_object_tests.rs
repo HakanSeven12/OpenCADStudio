@@ -17,7 +17,7 @@ fn add(app: &mut OpenCADStudio, entity: EntityType) -> Handle {
 fn route(app: &mut OpenCADStudio) -> Handle {
     let points = [[0.0, 5.0, 0.0], [5.0, 5.0, 30.0], [10.0, 5.0, 0.0]];
     let points = points.map(|p| Vector3::new(p[0], p[1], p[2])).to_vec();
-    add(app, EntityType::Polyline3D(Polyline3D::from_points(points)))
+    add(app, EntityType::Polyline3D(Box::new(Polyline3D::from_points(points))))
 }
 
 fn cube(app: &mut OpenCADStudio) -> Handle {
@@ -25,7 +25,7 @@ fn cube(app: &mut OpenCADStudio) -> Handle {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.acis_data = document::entities::AcisData::from_sat(&sat.to_sat_string());
-    let handle = add(app, EntityType::Solid3D(solid));
+    let handle = add(app, EntityType::Solid3D(Box::new(solid)));
     let i = app.active_tab;
     app.tabs[i].scene.populate_meshes_from_document();
     handle

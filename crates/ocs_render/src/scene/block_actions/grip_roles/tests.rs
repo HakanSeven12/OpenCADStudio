@@ -159,10 +159,10 @@ fn block_xy_shared_coordinate_grips_drive_endpoint_actions() {
         )
         .unwrap();
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let p = all_parameters(&doc, definition).remove(0);
         let grip = runtime::action_grips(&doc, definition, &p, Value::Point(p.end))

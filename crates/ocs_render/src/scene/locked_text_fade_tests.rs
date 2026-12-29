@@ -78,7 +78,7 @@ fn a_text_under_a_reference_on_a_locked_layer_fades_its_inline_coloured_run() {
     for (layer, x) in [("LOCKED", 0.0), ("FREE", 50.0)] {
         let mut insert = Insert::new("B", Vector3::new(x, 0.0, 0.0));
         insert.common.layer = layer.to_string();
-        document.add_entity(EntityType::Insert(insert)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     }
     let (colours, scene) = glyph_colours(document);
     let red = aci_to_rgba(&Color::Index(1));
@@ -96,7 +96,7 @@ fn a_text_under_a_single_reference_on_a_locked_layer_fades_once() {
     document.add_entity(EntityType::MText(Box::new(text))).unwrap();
     let mut insert = Insert::new("B", Vector3::ZERO);
     insert.common.layer = "LOCKED".to_string();
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let (colours, scene) = glyph_colours(document);
     let red = aci_to_rgba(&Color::Index(1));
     let once = rgb(fade_toward_bg(red, scene.current_bg()));
@@ -116,7 +116,7 @@ fn a_viewport_fades_the_text_of_a_reference_on_a_locked_layer_once() {
     document.add_entity(EntityType::MText(Box::new(text))).unwrap();
     let mut insert = Insert::new("B", Vector3::ZERO);
     insert.common.layer = "LOCKED".to_string();
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut scene = Scene::new();
     scene.session.document = document;
     scene.add_layout("P1").unwrap();

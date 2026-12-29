@@ -1081,7 +1081,7 @@ fn viewport_dimension_spline_tangency_is_parallel_and_validated() {
         Vector3::new(1.0, 1.0, 0.0),
     ];
     spline.knots = vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
-    let entity = EntityType::Spline(spline);
+    let entity = EntityType::Spline(Box::new(spline));
     let reference = AssocDimensionReference {
         osnap_type: osnap::TAN,
         osnap_distance: 0.8,
@@ -1301,14 +1301,14 @@ fn viewport_dimension_nested_block_path_survives_edit_and_copy() {
     nested.rotation = 0.4;
     let nested = scene
         .session.document
-        .add_entity(EntityType::Insert(nested))
+        .add_entity(EntityType::Insert(Box::new(nested)))
         .unwrap();
     scene.set_current_layout("Model".into());
     let mut root = Insert::new("Outer", Vector3::new(20.0, 50.0, 0.0));
     root.set_x_scale(2.0);
     root.set_y_scale(2.0);
     root.rotation = 0.3;
-    let root = scene.add_entity(EntityType::Insert(root));
+    let root = scene.add_entity(EntityType::Insert(Box::new(root)));
     scene.set_current_layout("Dimensions".into());
     let transform =
         crate::scene::dimension_assoc_chain::walk_chain(&scene.session.document, &[root, nested, leaf])
@@ -1379,7 +1379,7 @@ fn viewport_dimension_perpendicular_uses_transformed_geometry() {
     let source = scene.session.document.add_entity(EntityType::Line(source)).unwrap();
     let mut insert = Insert::new("Stretched", Vector3::ZERO);
     insert.set_x_scale(2.0);
-    let root = scene.add_entity(EntityType::Insert(insert));
+    let root = scene.add_entity(EntityType::Insert(Box::new(insert)));
     let reference = AssocDimensionReference {
         xrefs: vec![root, source],
         osnap_type: 8,
@@ -1476,10 +1476,10 @@ fn viewport_dimension_block_center_keeps_the_circle_source() {
     line.common.owner_handle = owner;
     scene.session.document.add_entity(EntityType::Line(line)).unwrap();
     scene.set_current_layout("Model".into());
-    let root = scene.add_entity(EntityType::Insert(Insert::new(
+    let root = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "Circle block",
         Vector3::new(40.0, 20.0, 0.0),
-    )));
+    ))));
     scene.set_current_layout("Dimensions".into());
     let mut center = hit(frame, root, DVec3::new(40.0, 20.0, 0.0));
     center.snap_type = SnapType::Center;
@@ -1793,7 +1793,7 @@ fn viewport_dimension_invalid_paths_leave_no_partial_association() {
     let mut insert = Insert::new("Collapsed", Vector3::ZERO);
     insert.set_x_scale(0.0);
     insert.set_y_scale(0.0);
-    let root = scene.add_entity(EntityType::Insert(insert));
+    let root = scene.add_entity(EntityType::Insert(Box::new(insert)));
     scene.set_current_layout("Dimensions".into());
     let paper = scene.add_entity(EntityType::Line(Line::from_points(
         Vector3::new(55.0, 50.0, 0.0),
@@ -1936,7 +1936,7 @@ fn dimension_on_solid_corners_follows_the_solid() {
     let i = app.active_tab;
     let body = ocs_solid::model::make_box([0.0; 3], [10.0, 20.0, 30.0]).unwrap();
     let entity = super::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         &body,
     )
     .unwrap();

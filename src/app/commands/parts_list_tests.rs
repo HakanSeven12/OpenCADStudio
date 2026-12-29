@@ -9,11 +9,11 @@ fn plate(side: f64) -> EntityType {
         mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
     }
     mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
-    EntityType::PolyfaceMesh(mesh)
+    EntityType::PolyfaceMesh(Box::new(mesh))
 }
 
 fn insert(block: &str, x: f64, y: f64) -> EntityType {
-    EntityType::Insert(Insert::new(block, Vector3::new(x, y, 0.0)))
+    EntityType::Insert(Box::new(Insert::new(block, Vector3::new(x, y, 0.0))))
 }
 
 /// A base and three bolts, shown by the one viewport of a layout.

@@ -15,7 +15,7 @@ fn with_note() -> Document {
     notes::ensure_note_layer(&mut doc);
     notes::ensure_note_block(&mut doc);
     let note = notes::new_note(&doc, Vector3::new(1.0, 2.0, 0.0), 1.0, COMMENT);
-    let handle = doc.add_entity(EntityType::Insert(note)).unwrap();
+    let handle = doc.add_entity(EntityType::Insert(Box::new(note))).unwrap();
     ocs_session::attributes::adopt_attributes(&mut doc, handle);
     doc
 }
@@ -89,7 +89,7 @@ fn dwg_and_dwt_are_never_warned() {
 fn the_warning_counts_the_notes() {
     let mut doc = with_note();
     let second = notes::new_note(&doc, Vector3::new(9.0, 2.0, 0.0), 1.0, COMMENT);
-    doc.add_entity(EntityType::Insert(second)).unwrap();
+    doc.add_entity(EntityType::Insert(Box::new(second))).unwrap();
     let warning = review_note_losses_on_save(&doc, "dxf", DxfVersion::AC1014).unwrap();
     // Fluent puts its arguments in bidi isolation marks.
     let plain = warning.replace(['\u{2068}', '\u{2069}'], "");

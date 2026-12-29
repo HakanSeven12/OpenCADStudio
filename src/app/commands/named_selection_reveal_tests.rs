@@ -529,10 +529,10 @@ fn a_plot_leaves_out_the_fills_of_revealed_hidden_block_references() {
         .scene
         .define_block_raw("FILLED", Vector3::new(0.0, 0.0, 0.0), vec![hatch]);
     let place = |app: &mut OpenCADStudio, x: f64| {
-        app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "FILLED",
             Vector3::new(x, 0.0, 0.0),
-        )))
+        ))))
     };
     let frozen = place(&mut app, 20.0);
     let hidden = place(&mut app, 40.0);

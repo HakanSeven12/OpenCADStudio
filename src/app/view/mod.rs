@@ -8251,7 +8251,7 @@ mod tests {
         let i = app.active_tab;
         let scene = &mut app.tabs[i].scene;
         let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
-        let insert = |name| EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
         scene.define_block_raw("Inner", Vector3::ZERO, vec![line()]);
         scene.define_block_raw("Outer", Vector3::ZERO, vec![insert("Inner")]);
         let top = scene.add_entity(insert("Outer"));

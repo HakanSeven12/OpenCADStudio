@@ -295,7 +295,7 @@ pub fn embedded_path(entity: &EntityType) -> Option<EmbeddedEntity> {
         EntityType::Line(value) => Some(EmbeddedEntity::Line(value.clone())),
         EntityType::Arc(value) => Some(EmbeddedEntity::Arc(value.clone())),
         EntityType::Circle(value) => Some(EmbeddedEntity::Circle(value.clone())),
-        EntityType::Ellipse(value) => Some(EmbeddedEntity::Ellipse(value.clone())),
+        EntityType::Ellipse(value) => Some(EmbeddedEntity::Ellipse(value.as_ref().clone())),
         EntityType::LwPolyline(value) => Some(EmbeddedEntity::LwPolyline(value.clone())),
         EntityType::Polyline2D(value) => {
             let mut polyline = LwPolyline::new();
@@ -314,7 +314,7 @@ pub fn embedded_path(entity: &EntityType) -> Option<EmbeddedEntity> {
                 .collect();
             Some(EmbeddedEntity::LwPolyline(polyline))
         }
-        EntityType::Spline(value) => Some(EmbeddedEntity::Spline(value.clone())),
+        EntityType::Spline(value) => Some(EmbeddedEntity::Spline(value.as_ref().clone())),
         EntityType::Helix(value) => Some(EmbeddedEntity::Spline(value.spline.clone())),
         EntityType::Polyline3D(value) if value.vertices.len() >= 2 => {
             let mut points = value
@@ -520,7 +520,7 @@ pub fn profile_geometry(entity: &EntityType) -> Option<(Plane, Vec<Vec<Curve>>, 
     }
     let embedded = match entity {
         EntityType::Region(region) => Some((
-            EmbeddedEntity::Region(region.clone()),
+            EmbeddedEntity::Region(region.as_ref().clone()),
             glam::DMat4::IDENTITY.to_cols_array(),
         )),
         _ => embedded_revolve_profile(entity),

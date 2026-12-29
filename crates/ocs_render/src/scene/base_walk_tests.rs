@@ -94,7 +94,7 @@ fn site_with(ratios: &[f64], size: f64, step: f64, frozen_at: Option<usize>) -> 
         }
         document.add_entity(member(owner, -5.0, "FENCE_L", "FENCE")).unwrap();
     }
-    let reference = scene.add_entity(EntityType::Insert(Insert::new("SITE", Vector3::ZERO)));
+    let reference = scene.add_entity(EntityType::Insert(Box::new(Insert::new("SITE", Vector3::ZERO))));
     let mut stray = Line::from_points(Vector3::new(0.0, 60.0, 0.0), Vector3::new(10.0, 60.0, 0.0));
     stray.common.layer = "OTHER".to_string();
     scene.add_entity(EntityType::Line(stray));
@@ -372,7 +372,7 @@ fn a_zoom_leaves_a_reference_without_walks_alone() {
         Vector3::ZERO,
         (0..3000)
             .map(|index| member(Handle::NULL, 80.0 + f64::from(index), layer, "Continuous"))
-            .chain([EntityType::Text(text)])
+            .chain([EntityType::Text(Box::new(text))])
             .collect(),
     );
     let document = &mut scene.session.document;
@@ -385,7 +385,7 @@ fn a_zoom_leaves_a_reference_without_walks_alone() {
         .handle;
     assert!(crate::scene::annotative::create_annotation_context(document, member, one));
     let notes = document
-        .add_entity(EntityType::Insert(Insert::new("NOTES", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("NOTES", Vector3::ZERO))))
         .unwrap();
     let viewport = viewports[0];
     document.set_viewport_annotation_scale(viewport, one);

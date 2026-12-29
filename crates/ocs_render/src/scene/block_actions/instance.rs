@@ -2697,7 +2697,7 @@ fn update_attribute_positions(before: &Document, after: &mut Document, insert: H
         if let Some(stored @ EntityType::AttributeEntity(_)) =
             after.get_entity_mut(attribute.common.handle)
         {
-            *stored = EntityType::AttributeEntity(attribute);
+            *stored = EntityType::AttributeEntity(Box::new(attribute));
         }
     }
     // An annotative attribute is drawn at its per-scale placements: they turn

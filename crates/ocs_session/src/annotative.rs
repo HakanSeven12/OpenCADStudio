@@ -744,7 +744,7 @@ pub fn transform_insert_attribute_contexts(
             if !place_attribute_for_annotation_scale(doc, &mut placed, Some(scale)) {
                 continue;
             }
-            let mut entity = EntityType::AttributeEntity(placed);
+            let mut entity = EntityType::AttributeEntity(Box::new(placed));
             crate::entities::dispatch::apply_transform(&mut entity, transform);
             let EntityType::AttributeEntity(transformed) = entity else {
                 continue;
@@ -2045,7 +2045,7 @@ mod attribute_scale_tests {
         let mut record = document::tables::BlockRecord::new("TAG");
         record.handle = doc.allocate_handle();
         let block = document::entities::Block::new("TAG", Vector3::ZERO);
-        record.block_entity_handle = doc.add_entity(EntityType::Block(block)).unwrap();
+        record.block_entity_handle = doc.add_entity(EntityType::Block(Box::new(block))).unwrap();
         let begin = record.block_entity_handle;
         doc.block_records.add(record).unwrap();
         set_entity_xdata(&mut doc, begin, "AcadAnnotative", annotative_marker(true));
@@ -2060,7 +2060,7 @@ mod attribute_scale_tests {
         insert.set_y_scale(100.0);
         insert.set_z_scale(100.0);
         insert.attributes.push(attribute);
-        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
             reference.attributes[0].common.owner_handle = insert;
         }

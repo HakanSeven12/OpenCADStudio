@@ -598,7 +598,7 @@ impl OpenCADStudio {
                 let mut insert = document::entities::Insert::new(name, at);
                 insert.rotation = degrees.to_radians();
                 insert.common.layer = current.to_owned();
-                scene.add_entity(EntityType::Insert(insert));
+                scene.add_entity(EntityType::Insert(Box::new(insert)));
             } else {
                 scene.add_entities(plan.entities);
             }

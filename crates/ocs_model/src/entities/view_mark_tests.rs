@@ -89,7 +89,7 @@ fn stretching_a_turned_bar_moves_its_numbers_along_it_only() {
 fn a_mark_reads_back_as_it_was_written() {
     let mut document = Document::new();
     let insert = document
-        .add_entity(EntityType::Insert(Insert::new(BAR_BLOCK, Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new(BAR_BLOCK, Vector3::ZERO))))
         .unwrap();
     let title = Mark {
         viewport: Handle::new(0x2A),
@@ -125,7 +125,7 @@ fn drawing() -> (Document, Handle, Handle) {
         .add_entity(EntityType::Viewport(Box::new(viewport)))
         .unwrap();
     let title = Insert::new(TITLE_BLOCK, Vector3::ZERO);
-    let title = document.add_entity(EntityType::Insert(title)).unwrap();
+    let title = document.add_entity(EntityType::Insert(Box::new(title))).unwrap();
     let kind = Kind::Title;
     Mark { viewport, kind }.write(&mut document, title);
     (document, viewport, title)

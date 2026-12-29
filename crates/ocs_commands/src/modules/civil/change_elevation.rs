@@ -460,7 +460,7 @@ fn polyline3d(old: &EntityCommon, points: Vec<Vector3>, closed: bool) -> EntityT
     p.common = old.clone();
     // A vertex is on its polyline's layer.
     p.vertices.iter_mut().for_each(|v| v.layer = old.layer.clone());
-    EntityType::Polyline3D(p)
+    EntityType::Polyline3D(Box::new(p))
 }
 
 fn upright(normal: Vector3) -> bool {

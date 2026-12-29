@@ -9,7 +9,7 @@ fn scene_with_sentinels_and_line() -> (Scene, Handle, Handle, Handle) {
     let mut scene = Scene::new();
     let bh = scene
         .session.document
-        .add_entity(EntityType::Block(Block::new("BATCH_TEST", Vector3::ZERO)))
+        .add_entity(EntityType::Block(Box::new(Block::new("BATCH_TEST", Vector3::ZERO))))
         .unwrap();
     let be = scene
         .session.document

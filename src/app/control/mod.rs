@@ -2722,7 +2722,7 @@ impl OpenCADStudio {
         } else {
             let mut t = document::entities::Text::with_value(text, origin).with_height(height);
             t.style = style.clone();
-            document::EntityType::Text(t)
+            document::EntityType::Text(Box::new(t))
         };
         let (min3, max3) = crate::scene::convert::tess::entity_bounds_in(doc, &entity);
         let (w, h) = if min3[0].is_finite()
@@ -4510,7 +4510,7 @@ mod tests {
         )
         .unwrap();
         let reference =
-            scene.add_entity(EntityType::Insert(Insert::new("DYN_PROPS", Vector3::ZERO)));
+            scene.add_entity(EntityType::Insert(Box::new(Insert::new("DYN_PROPS", Vector3::ZERO))));
         assert_eq!(
             request(&mut app, json!({"op":"select","type":"INSERT"}))["ok"],
             true
@@ -4638,10 +4638,10 @@ mod tests {
         block_visibility::set_visible(&mut scene.session.document, parameter, 0, &[second], false);
         block_visibility::set_visible(&mut scene.session.document, parameter, other, &[first], false);
         block_visibility::finish_editing(&mut scene.session.document, owner);
-        let reference = scene.add_entity(EntityType::Insert(Insert::new(
+        let reference = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "VISIBILITY_TEST",
             Vector3::ZERO,
-        )));
+        ))));
         let selected = request(&mut app, json!({"op":"select","type":"INSERT"}));
         assert_eq!(selected["ok"], true, "{selected}");
         assert_eq!(app.tabs[i].selected_handle, Some(reference));
@@ -5371,7 +5371,7 @@ mod tests {
             .scene
             .session.document
             .add_entity(document::EntityType::Insert(
-                document::entities::Insert::new("HIDE_ME", document::types::Vector3::ZERO),
+                Box::new(document::entities::Insert::new("HIDE_ME", document::types::Vector3::ZERO)),
             ))
             .unwrap();
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
@@ -6426,7 +6426,7 @@ mod tests {
         let handle = scene
             .session.document
             .add_entity(document::EntityType::Solid3D(
-                document::entities::Solid3D::new(),
+                Box::new(document::entities::Solid3D::new()),
             ))
             .unwrap();
         let entity = scene.session.document.get_entity(handle).unwrap();
@@ -6764,7 +6764,7 @@ mod tests {
         let reference = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO))))
             .unwrap();
         app.tabs[i].dirty = false;
 
@@ -7213,7 +7213,7 @@ mod tests {
                 10.0,
             );
             image.definition_handle = Some(handle);
-            doc.add_entity(document::EntityType::RasterImage(image)).unwrap();
+            doc.add_entity(document::EntityType::RasterImage(Box::new(image))).unwrap();
         }
         let path = folder.path().join("site.dwg");
         crate::io::save(&doc, &path).unwrap();

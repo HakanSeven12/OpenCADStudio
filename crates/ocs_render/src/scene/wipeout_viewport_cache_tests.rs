@@ -4,7 +4,7 @@ use document::entities::{BoundaryEdge, BoundaryPath, Hatch, Line, PolylineEdge, 
 use document::types::{Vector2, Vector3};
 
 fn mask() -> EntityType {
-    EntityType::Wipeout(Wipeout::polygonal(
+    EntityType::Wipeout(Box::new(Wipeout::polygonal(
         &[
             Vector2::new(-1.0, -1.0),
             Vector2::new(1.0, -1.0),
@@ -12,7 +12,7 @@ fn mask() -> EntityType {
             Vector2::new(-1.0, 1.0),
         ],
         0.5,
-    ))
+    )))
 }
 
 fn plain_line(x: f64) -> EntityType {

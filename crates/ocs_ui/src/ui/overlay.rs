@@ -8284,7 +8284,7 @@ mod grid_mask_tests {
         use document::{entities::Wipeout, types::Vector2, EntityType};
 
         let mut scene = Scene::new();
-        scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+        scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(
             &[
                 Vector2::new(-5.0, -5.0),
                 Vector2::new(5.0, -5.0),
@@ -8292,7 +8292,7 @@ mod grid_mask_tests {
                 Vector2::new(-5.0, 5.0),
             ],
             0.0,
-        )));
+        ))));
         let masks = scene.wipeout_models_arc();
         assert_eq!(masks.len(), 1);
 
@@ -8367,7 +8367,7 @@ mod grid_mask_tests {
         use document::{entities::Wipeout, types::Vector2, EntityType};
 
         let mut scene = Scene::new();
-        scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+        scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(
             &[
                 Vector2::new(-5.0, -5.0),
                 Vector2::new(5.0, -5.0),
@@ -8375,7 +8375,7 @@ mod grid_mask_tests {
                 Vector2::new(-5.0, 5.0),
             ],
             0.0,
-        )));
+        ))));
         let masks = scene.wipeout_models_arc();
         let cam = Camera::default();
         // A pane that does not start at the canvas corner: axis segments carry

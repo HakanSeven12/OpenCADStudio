@@ -1297,7 +1297,7 @@ mod tests {
             .scene
             .session.document
             .add_entity(document::EntityType::Insert(
-                document::entities::Insert::new("KEYS", document::types::Vector3::ZERO),
+                Box::new(document::entities::Insert::new("KEYS", document::types::Vector3::ZERO)),
             ))
             .unwrap();
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));

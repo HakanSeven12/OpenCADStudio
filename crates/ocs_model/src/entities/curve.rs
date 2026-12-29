@@ -811,7 +811,7 @@ mod tests {
         ellipse.start_parameter = 0.0;
         ellipse.end_parameter = TAU;
         ellipse.normal = v3(0.0, 0.0, 1.0);
-        let curve = entity_curve(&EntityType::Ellipse(ellipse)).unwrap();
+        let curve = entity_curve(&EntityType::Ellipse(Box::new(ellipse))).unwrap();
         let Curve::Ellipse(arc) = &curve.curve else {
             panic!("expected an ellipse");
         };
@@ -836,7 +836,7 @@ mod tests {
         // The centre is off that plane, so the entity is inconsistent and the
         // projection is what decides. What must hold is that the result is a
         // planar curve whose points all sit on the plane it reports.
-        let curve = entity_curve(&EntityType::Ellipse(ellipse)).unwrap();
+        let curve = entity_curve(&EntityType::Ellipse(Box::new(ellipse))).unwrap();
         for point in curve.tessellate(20.0) {
             assert!(curve.plane.contains(point, 1e-9), "{point:?}");
         }
@@ -881,7 +881,7 @@ mod tests {
             v3(5.0, 4.0, 5.0),
         ];
         spline.normal = v3(0.0, 0.0, 1.0);
-        let curve = entity_curve(&EntityType::Spline(spline.clone())).unwrap();
+        let curve = entity_curve(&EntityType::Spline(Box::new(spline.clone()))).unwrap();
         assert!(curve.plane.is_xy_aligned());
         for point in curve.tessellate(20.0) {
             assert!((point[2] - 5.0).abs() < 1e-9, "{point:?}");
@@ -890,7 +890,7 @@ mod tests {
         // One point lifted out of the plane. The `planar` flag still says
         // nothing; the geometry is what is checked.
         spline.fit_points[2].z = 9.0;
-        assert!(entity_curve(&EntityType::Spline(spline)).is_none());
+        assert!(entity_curve(&EntityType::Spline(Box::new(spline))).is_none());
     }
 
     #[test]
@@ -908,7 +908,7 @@ mod tests {
             Vertex3DPolyline::from_xyz(5.0, 4.0, 2.0),
         ];
 
-        let curve = entity_spatial_measurement(&EntityType::Polyline3D(polyline)).unwrap();
+        let curve = entity_spatial_measurement(&EntityType::Polyline3D(Box::new(polyline))).unwrap();
         assert!(curve.length().is_finite() && curve.length() > 0.0);
     }
 
@@ -924,7 +924,7 @@ mod tests {
             v3(0.0, 2.0, 1.0),
         ];
 
-        let curve = entity_spatial_measurement(&EntityType::Spline(spline)).unwrap();
+        let curve = entity_spatial_measurement(&EntityType::Spline(Box::new(spline))).unwrap();
         assert!(curve.is_closed());
         assert!(curve.length().is_finite() && curve.length() > 0.0);
     }
@@ -1027,7 +1027,7 @@ mod tests {
             v3(0.0, 10.0, 0.0),
         ];
         spline.normal = v3(0.0, 0.0, 1.0);
-        let curve = entity_curve(&EntityType::Spline(spline)).unwrap();
+        let curve = entity_curve(&EntityType::Spline(Box::new(spline))).unwrap();
         let (start, end) = (curve.point_at(0.0), curve.point_at(1.0));
         assert!(
             (start[0] - end[0]).abs() < 1e-9 && (start[1] - end[1]).abs() < 1e-9,

@@ -255,7 +255,7 @@ impl SketchCommand {
                     ..Default::default()
                 };
                 spline.flags.planar = true;
-                vec![self.plane.place_entity(EntityType::Spline(spline))]
+                vec![self.plane.place_entity(EntityType::Spline(Box::new(spline)))]
             }
         }
     }

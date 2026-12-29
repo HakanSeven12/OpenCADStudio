@@ -153,7 +153,7 @@ fn save_as_preserves_base_point_description_units_and_nested_attributes() {
     let nested = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(nested))
+        .add_entity(EntityType::Insert(Box::new(nested)))
         .unwrap();
     let base = Vector3::new(12.0, 34.0, 0.0);
     let record = app.tabs[i]
@@ -533,10 +533,10 @@ fn save_as_copies_native_authoring_graphs_and_keeps_reference_values_independent
     let copy_reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "COPY",
             Vector3::new(20., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let original_reference = app.tabs[i]
         .scene
@@ -621,7 +621,7 @@ fn save_as_existing_dynamic_definition_retains_both_graphs_and_undoes_atomically
     let copy_reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("COPY", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("COPY", Vector3::ZERO))))
         .unwrap();
     let copy_parameter =
         actions::parameters(&app.tabs[i].scene.session.document, copied, actions::Kind::Move)[0].handle;
@@ -697,7 +697,7 @@ fn save_as_retains_new_shared_layers_and_nested_definitions() {
     app.tabs[i].scene.define_block_raw(
         "NEW_CHILD",
         Vector3::ZERO,
-        vec![EntityType::AttributeDefinition(definition)],
+        vec![EntityType::AttributeDefinition(Box::new(definition))],
     );
     let source_definition = app.tabs[i]
         .scene
@@ -715,7 +715,7 @@ fn save_as_retains_new_shared_layers_and_nested_definitions() {
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(child))
+        .add_entity(EntityType::Insert(Box::new(child)))
         .unwrap();
     assert!(app.save_block_edit_as(i, "COPY"));
     assert_eq!(app.tabs[i].active_layer, "COPY_LAYER");
@@ -865,7 +865,7 @@ fn block_reference_count_counts_every_insert_of_the_definition() {
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO))))
         .unwrap();
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 2);
     // Another definition's references do not count towards this one.
@@ -875,14 +875,14 @@ fn block_reference_count_counts_every_insert_of_the_definition() {
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("OTHER", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("OTHER", Vector3::ZERO))))
         .unwrap();
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 2);
     // A reference nested inside another definition is not a drawing instance.
     app.tabs[i].scene.define_block_raw(
         "NESTED",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO))],
+        vec![EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO)))],
     );
     assert_eq!(block_reference_count(&app.tabs[i].scene, definition), 2);
 }
@@ -933,7 +933,7 @@ fn dirty_switch_can_cancel_and_never_nests_sessions() {
     let other = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("OTHER", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("OTHER", Vector3::ZERO))))
         .unwrap();
     begin(&mut app, reference);
     circle(&mut app, 1.0);
@@ -976,12 +976,12 @@ fn save_refuses_a_cycle_introduced_outside_the_insert_command() {
     app.tabs[i].scene.define_block_raw(
         "OTHER",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO))],
+        vec![EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO)))],
     );
     begin(&mut app, reference);
     app.tabs[i]
         .scene
-        .add_entity(EntityType::Insert(Insert::new("OTHER", Vector3::ZERO)));
+        .add_entity(EntityType::Insert(Box::new(Insert::new("OTHER", Vector3::ZERO))));
     assert!(!app.save_block_edit(i));
     assert_eq!(main_depth(&app), 0);
     assert!(app.tabs[i].active_block_edit.is_some());

@@ -2312,7 +2312,7 @@ fn block_record_definitions<'a>(
         .entity_handles
         .iter()
         .filter_map(|handle| match document.get_entity(*handle) {
-            Some(document::EntityType::AttributeDefinition(definition)) => Some(definition),
+            Some(document::EntityType::AttributeDefinition(definition)) => Some(definition.as_ref()),
             _ => None,
         })
 }

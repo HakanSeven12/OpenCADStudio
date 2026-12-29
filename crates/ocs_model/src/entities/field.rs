@@ -1263,16 +1263,16 @@ mod tests {
             &mut document,
             "STAMP",
             Vector3::new(0.0, 0.0, 0.0),
-            &[EntityType::Text(Text::new())],
+            &[EntityType::Text(Box::new(Text::new()))],
         );
         crate::entities::doc_edit::define_block_raw_doc(
             &mut document,
             "FRAME",
             Vector3::new(0.0, 0.0, 0.0),
-            &[EntityType::Insert(Insert::new(
+            &[EntityType::Insert(Box::new(Insert::new(
                 "STAMP",
                 Vector3::new(0.0, 0.0, 0.0),
-            ))],
+            )))],
         );
         let text = document
             .entities_in_block("STAMP")
@@ -1289,7 +1289,7 @@ mod tests {
         );
         document
             .add_entity_to_layout(
-                EntityType::Insert(Insert::new("FRAME", Vector3::new(0.0, 0.0, 0.0))),
+                EntityType::Insert(Box::new(Insert::new("FRAME", Vector3::new(0.0, 0.0, 0.0)))),
                 "06",
             )
             .unwrap();
@@ -1374,7 +1374,7 @@ mod tests {
             &mut document,
             "STAMP",
             Vector3::new(0.0, 0.0, 0.0),
-            &[EntityType::Text(Text::new())],
+            &[EntityType::Text(Box::new(Text::new()))],
         );
         let in_block = document
             .entities_in_block("STAMP")
@@ -1409,11 +1409,11 @@ mod tests {
             &mut document,
             "TB",
             Vector3::new(0.0, 0.0, 0.0),
-            &[EntityType::AttributeDefinition(AttributeDefinition::new(
+            &[EntityType::AttributeDefinition(Box::new(AttributeDefinition::new(
                 "SHEET".into(),
                 String::new(),
                 String::new(),
-            ))],
+            )))],
         );
         let definition = document
             .entities_in_block("TB")
@@ -1433,7 +1433,7 @@ mod tests {
             .attributes
             .push(AttributeEntity::new("SHEET".into(), "Model".into()));
         let insert = document
-            .add_entity_to_layout(EntityType::Insert(insert), "06")
+            .add_entity_to_layout(EntityType::Insert(Box::new(insert)), "06")
             .unwrap();
         let sheet = |document: &Document| match document.get_entity(insert) {
             Some(EntityType::Insert(i)) => i.attributes[0].value.clone(),
@@ -1511,10 +1511,10 @@ mod tests {
             let mut insert = Insert::new("TB", Vector3::ZERO);
             insert.attributes.push(attribute);
             let text = document
-                .add_entity_to_layout(EntityType::Text(line), SHEET)
+                .add_entity_to_layout(EntityType::Text(Box::new(line)), SHEET)
                 .unwrap();
             let insert = document
-                .add_entity_to_layout(EntityType::Insert(insert), SHEET)
+                .add_entity_to_layout(EntityType::Insert(Box::new(insert)), SHEET)
                 .unwrap();
             for host in [text, hosted] {
                 set_text_field(&mut document, host, Some((code.into(), vec![])), "1");

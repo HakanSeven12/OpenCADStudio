@@ -58,7 +58,7 @@ fn explode_mline_follows_style_elements_and_justification() {
         MLineJustification::Top,
     );
 
-    let out = explode_entity(&EntityType::MLine(mline), &doc);
+    let out = explode_entity(&EntityType::MLine(Box::new(mline)), &doc);
     let segments = lines(&out);
     assert_eq!(
         segments.len(),
@@ -113,7 +113,7 @@ fn explode_mline_carries_element_colour_and_linetype() {
     mline.common.color = Color::from_index(3);
     mline.common.linetype = "ByLayer".into();
 
-    let out = explode_entity(&EntityType::MLine(mline), &doc);
+    let out = explode_entity(&EntityType::MLine(Box::new(mline)), &doc);
     assert_eq!(out.len(), 2, "one Line per element: {out:?}");
     let mut styles: Vec<(Color, String)> = out
         .iter()
@@ -146,7 +146,7 @@ fn exploded_element_style(color: Color, linetype: &str, own_linetype: &str) -> (
     );
     mline.common.color = Color::from_index(5);
     mline.common.linetype = own_linetype.into();
-    let out = explode_entity(&EntityType::MLine(mline), &doc);
+    let out = explode_entity(&EntityType::MLine(Box::new(mline)), &doc);
     assert_eq!(out.len(), 1, "{out:?}");
     let common = out[0].common();
     (common.color, common.linetype.clone())

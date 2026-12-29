@@ -101,7 +101,7 @@ impl OpenCADStudio {
             insert.seqend_handle = Some(document.allocate_handle());
         }
         let insert_handle = insert.common.handle;
-        if let Err(error) = document.add_entity(EntityType::Insert(insert)) {
+        if let Err(error) = document.add_entity(EntityType::Insert(Box::new(insert))) {
             self.command_line.push_error(&error.to_string());
             return Task::none();
         }

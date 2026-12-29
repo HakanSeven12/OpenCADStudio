@@ -2814,7 +2814,7 @@ mod leader_annotation_reactor_tests {
     use super::*;
 
     fn add_pair(scene: &mut Scene) -> (Handle, Handle) {
-        let leader = scene.add_entity(EntityType::Leader(document::entities::Leader::default()));
+        let leader = scene.add_entity(EntityType::Leader(Box::new(document::entities::Leader::default())));
         let annotation = scene.add_entity(EntityType::MText(Box::new(
             document::entities::MText::with_value(
                 "note",
@@ -2913,7 +2913,7 @@ mod mirror_text_tests {
         let mut t = document::entities::Text::new();
         t.value = "ABC".to_string();
         t.rotation = rotation_deg.to_radians();
-        scene.session.document.add_entity(EntityType::Text(t)).unwrap()
+        scene.session.document.add_entity(EntityType::Text(Box::new(t))).unwrap()
     }
 
     fn orient(scene: &Scene, handle: Handle) -> (f64, i16) {
@@ -2977,13 +2977,13 @@ mod mirror_text_tests {
     ) -> (Scene, document::entities::Text) {
         let mut scene = Scene::new();
         scene.session.document.header.mirror_text = false;
-        let source = scene.session.document.add_entity(EntityType::Text(source)).unwrap();
+        let source = scene.session.document.add_entity(EntityType::Text(Box::new(source))).unwrap();
         let copy = scene.copy_entities(&[source], &mirror(axis))[0];
         let Some(EntityType::Text(copy)) = scene.session.document.get_entity(copy) else {
             panic!("expected a text");
         };
         let copy = copy.clone();
-        (scene, copy)
+        (scene, *copy)
     }
 
     fn assert_near(got: [f64; 4], want: [f64; 4], case: &str) {
@@ -3084,7 +3084,7 @@ mod mirror_text_tests {
             let (sin, cos) = f64::to_radians(rotation).sin_cos();
             leader.horizontal_direction = document::types::Vector3::new(cos, sin, 0.0);
             leader.annotation_handle = paragraph;
-            let leader = scene.session.document.add_entity(EntityType::Leader(leader)).unwrap();
+            let leader = scene.session.document.add_entity(EntityType::Leader(Box::new(leader))).unwrap();
             scene.transform_entities(&[paragraph, leader], &mirror(axis));
             let got = match scene.session.document.get_entity(paragraph) {
                 Some(EntityType::MText(m)) => m.rotation.to_degrees().rem_euclid(360.0),
@@ -3116,7 +3116,7 @@ mod mirror_text_tests {
         a.embedded_mtext = Some(Box::new(document::entities::MText::with_value("A\\PB", at)));
         let mut scene = Scene::new();
         scene.session.document.header.mirror_text = false;
-        let source = scene.session.document.add_entity(EntityType::AttributeEntity(a)).unwrap();
+        let source = scene.session.document.add_entity(EntityType::AttributeEntity(Box::new(a))).unwrap();
         let copy = scene.copy_entities(&[source], &mirror(DVec3::Y))[0];
         let Some(EntityType::AttributeEntity(a)) = scene.session.document.get_entity(copy) else {
             panic!("expected an attribute");
@@ -4137,11 +4137,11 @@ mod copy_entities_subhandle_tests {
         ins.seqend_handle = Some(doc.allocate_handle());
 
         let sources: Vec<document::Handle> = [
-            EntityType::PolyfaceMesh(mesh),
+            EntityType::PolyfaceMesh(Box::new(mesh)),
             EntityType::PolygonMesh(grid),
-            EntityType::Polyline2D(flat),
-            EntityType::Polyline3D(spatial),
-            EntityType::Insert(ins),
+            EntityType::Polyline2D(Box::new(flat)),
+            EntityType::Polyline3D(Box::new(spatial)),
+            EntityType::Insert(Box::new(ins)),
         ]
         .into_iter()
         .map(|e| doc.add_entity(e).unwrap())
@@ -4175,7 +4175,7 @@ mod copy_entities_subhandle_tests {
         let mesh = loaded_polyface(&mut scene.session.document);
         let src = scene
             .session.document
-            .add_entity(EntityType::PolyfaceMesh(mesh))
+            .add_entity(EntityType::PolyfaceMesh(Box::new(mesh)))
             .unwrap();
         for dx in [100.0, 200.0] {
             scene.copy_entities(
@@ -4390,7 +4390,7 @@ mod copy_field_tests {
             ));
         let src = scene
             .session.document
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
             .unwrap();
         let src_attribute = match scene.session.document.get_entity(src) {
             Some(EntityType::Insert(ins)) => ins.attributes[0].common.handle,

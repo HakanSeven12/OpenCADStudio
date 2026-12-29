@@ -727,10 +727,10 @@ fn an_add_that_changes_nothing_in_the_block_editor_takes_no_undo_step() {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "PART",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     assert!(

@@ -229,7 +229,7 @@ fn build_3d_solid_scene_fixture() -> (Scene, Mat4, DVec3, Rectangle, Vec<ScreenP
         } else {
             ocs_solid::model::make_sphere([cx, cy, cz], 36.0).expect("make_sphere")
         };
-        let handle = scene.add_entity(EntityType::Solid3D(Solid3D::new()));
+        let handle = scene.add_entity(EntityType::Solid3D(Box::new(Solid3D::new())));
         let ok = scene.register_solid_model(handle, body);
         assert!(ok, "register_solid_model succeeded");
     }

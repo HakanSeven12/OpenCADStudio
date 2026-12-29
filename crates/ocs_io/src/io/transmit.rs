@@ -1614,7 +1614,7 @@ mod tests {
             8.0,
         );
         raster.definition_handle = Some(image_handle);
-        root.add_entity(EntityType::RasterImage(raster)).unwrap();
+        root.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         for (kind, definition) in [
             (
                 document::entities::UnderlayType::Pdf,
@@ -1632,7 +1632,7 @@ mod tests {
                 .insert(handle, ObjectType::UnderlayDefinition(definition));
             let mut underlay = document::entities::Underlay::new(kind);
             underlay.definition_handle = handle;
-            root.add_entity(EntityType::Underlay(underlay)).unwrap();
+            root.add_entity(EntityType::Underlay(Box::new(underlay))).unwrap();
         }
         let cloud_handle = root.allocate_handle();
         let mut cloud_definition = ClassObject::new(ClassObjectData::PointCloudDefinitionEx(
@@ -1989,7 +1989,7 @@ mod tests {
             8.0,
         );
         raster.definition_handle = Some(image_handle);
-        nested.add_entity(EntityType::RasterImage(raster)).unwrap();
+        nested.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         std::fs::write(
             project.join("xrefs/nested.dwg"),
             crate::io::save_to_bytes(&nested, "dwg", nested.version).unwrap(),
@@ -2018,7 +2018,7 @@ mod tests {
             8.0,
         );
         raster.definition_handle = Some(image_handle);
-        root.add_entity(EntityType::RasterImage(raster)).unwrap();
+        root.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         let layout_handle = root.allocate_handle();
         let mut layout = document::objects::Layout::new("Test");
         layout.handle = layout_handle;

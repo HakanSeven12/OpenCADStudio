@@ -677,7 +677,7 @@ impl HostApi for DebugHost {
                 let base = record.base_point;
                 let (owner, begin, end) = (record.handle, record.block_entity_handle, record.block_end_handle);
                 let _ = doc.block_records.add(record);
-                let mut members = vec![(EntityType::Block(Block::new(name, base)), begin)];
+                let mut members = vec![(EntityType::Block(Box::new(Block::new(name, base))), begin)];
                 members.extend(copies.into_iter().map(|e| (e, ocs_plugin_api::host::Handle::NULL)));
                 members.push((EntityType::BlockEnd(BlockEnd::new()), end));
                 for (mut entity, handle) in members {

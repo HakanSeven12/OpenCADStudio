@@ -316,7 +316,7 @@ pub fn tag_attribute(set: &str, property: &str, style: &str) -> EntityType {
     shown.text_style = style.to_string();
     // The tag's own colour, not the one of layer 0.
     shown.common.color = document::types::Color::ByBlock;
-    EntityType::AttributeDefinition(shown)
+    EntityType::AttributeDefinition(Box::new(shown))
 }
 
 /// The ones of `objects` that hold a value of `property` and have no tag that

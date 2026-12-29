@@ -219,50 +219,50 @@ fn default_entity_for_kind(kind: &str) -> Option<document::EntityType> {
         "Line" => E::Line(e::Line::default()),
         "Circle" => E::Circle(e::Circle::default()),
         "Arc" => E::Arc(e::Arc::default()),
-        "Ellipse" => E::Ellipse(e::Ellipse::default()),
-        "Spline" => E::Spline(e::Spline::default()),
+        "Ellipse" => E::Ellipse(Box::new(e::Ellipse::default())),
+        "Spline" => E::Spline(Box::new(e::Spline::default())),
         "Helix" => E::Helix(Box::new(e::Helix::default())),
         "LwPolyline" => E::LwPolyline(e::LwPolyline::default()),
         "Polyline" => E::Polyline(e::Polyline::default()),
-        "Polyline2D" => E::Polyline2D(e::Polyline2D::default()),
-        "Polyline3D" => E::Polyline3D(e::Polyline3D::default()),
-        "PolyfaceMesh" => E::PolyfaceMesh(e::PolyfaceMesh::default()),
+        "Polyline2D" => E::Polyline2D(Box::new(e::Polyline2D::default())),
+        "Polyline3D" => E::Polyline3D(Box::new(e::Polyline3D::default())),
+        "PolyfaceMesh" => E::PolyfaceMesh(Box::new(e::PolyfaceMesh::default())),
         "PolygonMesh" => E::PolygonMesh(e::polygon_mesh::PolygonMesh::default()),
-        "Text" => E::Text(e::Text::default()),
+        "Text" => E::Text(Box::new(e::Text::default())),
         "MText" => E::MText(Box::new(e::MText::default())),
-        "Leader" => E::Leader(e::Leader::default()),
+        "Leader" => E::Leader(Box::new(e::Leader::default())),
         "MultiLeader" => E::MultiLeader(Box::new(e::MultiLeader::default())),
-        "Tolerance" => E::Tolerance(e::Tolerance::default()),
-        "Insert" => E::Insert(e::Insert::new(String::new(), document::types::Vector3::ZERO)),
+        "Tolerance" => E::Tolerance(Box::new(e::Tolerance::default())),
+        "Insert" => E::Insert(Box::new(e::Insert::new(String::new(), document::types::Vector3::ZERO))),
         "Hatch" => E::Hatch(Box::new(e::Hatch::default())),
-        "Solid" => E::Solid(e::Solid::new(
+        "Solid" => E::Solid(Box::new(e::Solid::new(
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
-        )),
-        "Face3D" => E::Face3D(e::Face3D::new(
+        ))),
+        "Face3D" => E::Face3D(Box::new(e::Face3D::new(
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
             document::types::Vector3::ZERO,
-        )),
-        "Solid3D" => E::Solid3D(e::Solid3D::default()),
-        "Region" => E::Region(e::Region::default()),
-        "Body" => E::Body(e::Body::default()),
+        ))),
+        "Solid3D" => E::Solid3D(Box::new(e::Solid3D::default())),
+        "Region" => E::Region(Box::new(e::Region::default())),
+        "Body" => E::Body(Box::new(e::Body::default())),
         "Surface" => E::Surface(Box::new(e::Surface::default())),
-        "Mesh" => E::Mesh(e::Mesh::default()),
+        "Mesh" => E::Mesh(Box::new(e::Mesh::default())),
         "Ray" => E::Ray(e::Ray::default()),
         "XLine" => E::XLine(e::XLine::default()),
-        "MLine" => E::MLine(e::MLine::default()),
+        "MLine" => E::MLine(Box::new(e::MLine::default())),
         "Viewport" => E::Viewport(Box::new(e::Viewport::default())),
-        "RasterImage" => E::RasterImage(e::RasterImage::default()),
-        "Wipeout" => E::Wipeout(e::Wipeout::default()),
-        "Underlay" => E::Underlay(e::Underlay::default()),
-        "Shape" => E::Shape(e::Shape::default()),
+        "RasterImage" => E::RasterImage(Box::new(e::RasterImage::default())),
+        "Wipeout" => E::Wipeout(Box::new(e::Wipeout::default())),
+        "Underlay" => E::Underlay(Box::new(e::Underlay::default())),
+        "Shape" => E::Shape(Box::new(e::Shape::default())),
         "Table" => E::Table(Box::new(e::Table::default())),
-        "AttributeDefinition" => E::AttributeDefinition(e::AttributeDefinition::default()),
-        "AttributeEntity" => E::AttributeEntity(e::AttributeEntity::default()),
+        "AttributeDefinition" => E::AttributeDefinition(Box::new(e::AttributeDefinition::default())),
+        "AttributeEntity" => E::AttributeEntity(Box::new(e::AttributeEntity::default())),
         "Light" => E::Light(Box::new(e::Light::default())),
         _ => return None,
     })
@@ -2599,7 +2599,7 @@ mod tests {
         insert
             .attributes
             .push(AttributeEntity::simple("COMPANY", "BPH"));
-        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
 
         let object_handle = Handle::new(0x500);
         let mut dictionary = Dictionary::new();
@@ -2860,7 +2860,7 @@ mod tests {
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let insert = Insert::new("A_CPT", Vector3::new(12.0, 34.0, 5.0));
-        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let entity = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         let handle = format!("{:X}", entity.value());
 
         // `12` is how every JSON client sends the stored `12.0`.
@@ -3020,7 +3020,7 @@ mod tests {
         let i = app.active_tab;
         let entity = app.tabs[i]
             .scene
-            .add_entity(EntityType::Insert(Insert::new("A", Vector3::ZERO)));
+            .add_entity(EntityType::Insert(Box::new(Insert::new("A", Vector3::ZERO))));
         let handle = format!("{:X}", entity.value());
 
         let wrong_type = execute(
@@ -3111,10 +3111,10 @@ mod tests {
         );
         crate::scene::block_visibility::finish_editing(&mut app.tabs[i].scene.session.document, definition);
 
-        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "DOOR_DYN",
             Vector3::new(10.0, 20.0, 0.0),
-        )));
+        ))));
         let anonymous = app.tabs[i]
             .scene
             .visibility_representation(insert)
@@ -3197,10 +3197,10 @@ mod tests {
             .scene
             .session.document
             .set_object_xdata_record(generated, tag);
-        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "*U7",
             Vector3::new(5.0, 5.0, 0.0),
-        )));
+        ))));
         app.tabs[i]
             .scene
             .session.document

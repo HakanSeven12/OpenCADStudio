@@ -1026,7 +1026,7 @@ mod tests {
     fn add_frame_block(doc: &mut document::Document, name: &str, w: f64, h: f64) {
         let mut record = BlockRecord::new(name);
         let bh = doc
-            .add_entity(EntityType::Block(Block::new(name, Vector3::ZERO)))
+            .add_entity(EntityType::Block(Box::new(Block::new(name, Vector3::ZERO))))
             .unwrap();
         record.block_entity_handle = bh;
         let mut rect = LwPolyline::from_points(vec![
@@ -1070,12 +1070,12 @@ mod tests {
                 attr.tag = "SHEET".to_string();
                 attr.value = sheet.to_string();
                 ins.attributes.push(attr);
-                doc.add_entity(EntityType::Insert(ins)).unwrap();
+                doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap();
 
                 // Duplicate overlapping insert on first frame to verify dedup.
                 if idx == 0 {
                     let dup = Insert::new("TITLE_BLOCK", Vector3::new(x + 0.1, y + 0.1, 0.0));
-                    doc.add_entity(EntityType::Insert(dup)).unwrap();
+                    doc.add_entity(EntityType::Insert(Box::new(dup))).unwrap();
                 }
 
                 // Geometry inside each frame.
@@ -1164,15 +1164,15 @@ mod tests {
             doc.layers.add(Layer::new("BORDERS")).unwrap();
 
             let h1 = doc
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "TB_A3",
                     Vector3::new(0.0, 0.0, 0.0),
-                )))
+                ))))
                 .unwrap();
-            doc.add_entity(EntityType::Insert(Insert::new(
+            doc.add_entity(EntityType::Insert(Box::new(Insert::new(
                 "TB_A3",
                 Vector3::new(500.0, 0.0, 0.0),
-            )))
+            ))))
             .unwrap();
 
             // 4-LINE A4 border + small 4-LINE sub-box on BORDERS layer.

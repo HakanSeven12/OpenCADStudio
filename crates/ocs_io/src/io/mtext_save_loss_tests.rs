@@ -153,8 +153,8 @@ fn a_changed_attribute_is_saved_with_its_column_as_wide_as_its_box() {
     definition.embedded_mtext = Some(Box::new(text));
     let mut insert = Insert::new("NOTE", Vector3::ZERO);
     insert.attributes.push(AttributeEntity::from_definition(&definition, None));
-    let definition = doc.add_entity(EntityType::AttributeDefinition(definition)).unwrap();
-    let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let definition = doc.add_entity(EntityType::AttributeDefinition(Box::new(definition))).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 
     let bytes = save_to_bytes(&doc, "dwg", DxfVersion::AC1032).expect("save");
     let saved = load_bytes("attribute.dwg", bytes).expect("load");

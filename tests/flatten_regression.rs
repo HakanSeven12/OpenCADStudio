@@ -48,7 +48,7 @@ fn golden_polyline3d_vertices_and_elevation_zeroed() {
     pl.elevation = 5.0;
     pl.vertices
         .push(Vertex3DPolyline::new(Vector3::new(1.0, 2.0, 7.5)));
-    let flat = flatten_entity_z(&EntityType::Polyline3D(pl)).expect("moves");
+    let flat = flatten_entity_z(&EntityType::Polyline3D(Box::new(pl))).expect("moves");
     let EntityType::Polyline3D(pl) = flat else {
         panic!("variant")
     };
@@ -64,7 +64,7 @@ fn golden_polyline2d_elevation_zeroed() {
     let mut pl = Polyline2D::new();
     pl.elevation = 9.0;
     pl.vertices.push(Vertex2D::new(Vector3::new(3.0, 4.0, 0.0)));
-    let flat = flatten_entity_z(&EntityType::Polyline2D(pl)).expect("moves");
+    let flat = flatten_entity_z(&EntityType::Polyline2D(Box::new(pl))).expect("moves");
     let EntityType::Polyline2D(pl) = flat else {
         panic!("variant")
     };
@@ -77,7 +77,7 @@ fn golden_text_insertion_and_normal_zeroed() {
     let mut t = document::entities::Text::new();
     t.insertion_point = Vector3::new(1.0, 2.0, 3.0);
     t.thickness = 1.0;
-    let flat = flatten_entity_z(&EntityType::Text(t)).expect("moves");
+    let flat = flatten_entity_z(&EntityType::Text(Box::new(t))).expect("moves");
     let EntityType::Text(t) = flat else {
         panic!("variant")
     };
@@ -94,7 +94,7 @@ fn golden_solid_corners_zeroed() {
         Vector3::new(1.0, 1.0, 3.0),
         Vector3::new(0.0, 1.0, 4.0),
     );
-    let flat = flatten_entity_z(&EntityType::Solid(s)).expect("moves");
+    let flat = flatten_entity_z(&EntityType::Solid(Box::new(s))).expect("moves");
     let EntityType::Solid(s) = flat else {
         panic!("variant")
     };

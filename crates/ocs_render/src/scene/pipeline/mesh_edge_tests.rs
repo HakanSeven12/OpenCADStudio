@@ -19,7 +19,7 @@ fn net(count: usize) -> EntityType {
         .map(|face| face / count * row + face % count)
         .map(|corner| (corner, corner + 1, corner + 1 + row, corner + row))
         .collect();
-    let mut net = EntityType::Mesh(Mesh::from_quads((0..row * row).map(at).collect(), &faces));
+    let mut net = EntityType::Mesh(Box::new(Mesh::from_quads((0..row * row).map(at).collect(), &faces)));
     net.common_mut().color = Color::Rgb { r: 255, g: 255, b: 255 };
     net
 }

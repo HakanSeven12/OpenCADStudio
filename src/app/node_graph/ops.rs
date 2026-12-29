@@ -120,7 +120,7 @@ impl AppHost<'_> {
                     return one(Value::Null);
                 }
                 one(self.create(EntityType::Polyline3D(
-                    document::entities::Polyline3D::from_points(points),
+                    Box::new(document::entities::Polyline3D::from_points(points)),
                 )))
             }
             "Rectangle" => one(match vec3(&a[0]) {
@@ -1067,7 +1067,7 @@ impl AppHost<'_> {
         solid.wires = crate::scene::model::solid_model::edge_wires(&body);
         let handle = self
             .app
-            .add_solid_model(EntityType::Solid3D(solid), body, history);
+            .add_solid_model(EntityType::Solid3D(Box::new(solid)), body, history);
         self.created(handle)
     }
 

@@ -335,7 +335,7 @@ pub fn build(
             attdef.insertion_point = crate::entities::attribute::definition_text_start(&attdef);
         }
     }
-    plane.place_entity(EntityType::AttributeDefinition(attdef))
+    plane.place_entity(EntityType::AttributeDefinition(Box::new(attdef)))
 }
 
 /// Where "align below the previous definition" puts the next one: one line

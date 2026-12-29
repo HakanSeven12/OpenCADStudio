@@ -53,7 +53,7 @@ fn add_box(app: &mut OpenCADStudio, i: usize, center: [f64; 3], size: [f64; 3]) 
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
     solid.wires = solid_model::edge_wires(&body);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)))
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn massprop_gives_a_region_with_only_wires_a_2d_centroid_at_z_0() {
     ];
     let mut region = document::entities::Region::new();
     region.wires.push(wire);
-    let region = app.tabs[i].scene.add_entity(EntityType::Region(region));
+    let region = app.tabs[i].scene.add_entity(EntityType::Region(Box::new(region)));
     let output = massprop(&mut app, i, region);
     assert!(output.contains("Centroid=(2\",0\")"), "{output}");
 }
@@ -342,7 +342,7 @@ fn massprop_gives_a_circle_and_an_ellipse_their_moments() {
         end_parameter: std::f64::consts::TAU,
         ..Default::default()
     };
-    let ellipse = app.tabs[i].scene.add_entity(EntityType::Ellipse(ellipse));
+    let ellipse = app.tabs[i].scene.add_entity(EntityType::Ellipse(Box::new(ellipse)));
     // πab³/4 = 8π and πa³b/4 = 32π.
     let output = massprop(&mut app, i, ellipse);
     assert_lines(&output, &["Moments of inertia  X=25.1327  Y=100.5310"]);

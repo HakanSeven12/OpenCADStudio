@@ -302,7 +302,7 @@ mod tests {
         attribute.common.color = document::Color::from_index(1);
         let mut insert = Insert::new("BLK", Vector3::ZERO);
         insert.attributes.push(attribute);
-        let handle = scene.add_entity(EntityType::Insert(insert));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
 
         let moved = merge_layer(&mut scene, "A", "B", true);
 

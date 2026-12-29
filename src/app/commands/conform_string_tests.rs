@@ -43,7 +43,7 @@ fn app() -> (OpenCADStudio, usize, String) {
     doc.header.linear_unit_precision = 3;
     let mut kerb = document::entities::Polyline3D::from_points(vec![Vector3::new(E + 10.0, N, 100.0), Vector3::new(E + 10.0, N + 50.0, 100.5)]);
     kerb.common.layer = "KERB".into();
-    let kerb = doc.add_entity(EntityType::Polyline3D(kerb)).unwrap();
+    let kerb = doc.add_entity(EntityType::Polyline3D(Box::new(kerb))).unwrap();
     let site = c3d::add_site(doc, "Site 1", "").unwrap();
     let fl = |x: f64, y: f64, z: f64, bulge: f64| c3d::FeatureLineVertex { point: Vector3::new(E + x, N + y, z), bulge, elevation_point: false };
     let bulge = (std::f64::consts::PI / 8.0).tan();

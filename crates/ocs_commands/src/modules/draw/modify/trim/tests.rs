@@ -769,7 +769,7 @@ fn selected_legacy_polyline_boundary_has_visible_glow() {
         Vertex2D::new(Vector3::new(2.0, 1.0, 0.0)),
     ];
     boundary.common.handle = Handle::new(2);
-    let mut command = TrimCommand::new(vec![EntityType::Polyline2D(boundary)]);
+    let mut command = TrimCommand::new(vec![EntityType::Polyline2D(Box::new(boundary))]);
     command.mode = TrimMode::SelectEdges;
 
     assert!(matches!(
@@ -792,7 +792,7 @@ fn trim_can_select_a_polyline2d_as_cutting_edge() {
         Vertex2D::new(Vector3::new(2.0, 1.0, 0.0)),
     ];
     boundary.common.handle = Handle::new(2);
-    let mut command = TrimCommand::new(vec![target, EntityType::Polyline2D(boundary)]);
+    let mut command = TrimCommand::new(vec![target, EntityType::Polyline2D(Box::new(boundary))]);
     command.quick = false;
     command.mode = TrimMode::SelectEdges;
 
@@ -1384,7 +1384,7 @@ fn polyline2d_bulge_segment_is_used_as_a_curved_trim_boundary() {
     first.bulge = 1.0;
     boundary.vertices = vec![first, Vertex2D::new(Vector3::new(0.0, 2.0, 0.0))];
     boundary.common.handle = Handle::new(2);
-    let all = vec![target, EntityType::Polyline2D(boundary)];
+    let all = vec![target, EntityType::Polyline2D(Box::new(boundary))];
 
     let result = pick_trim_at(&all, &build_geos(&all), Handle::new(1), 3.0, 0.0)
         .expect("the bulged POLYLINE2D boundary crosses the target line twice");
@@ -1409,7 +1409,7 @@ fn extend_line_reaches_polyline2d_boundary() {
         Vertex2D::new(Vector3::new(3.0, 1.0, 0.0)),
     ];
     boundary.common.handle = Handle::new(2);
-    let all = vec![target, EntityType::Polyline2D(boundary)];
+    let all = vec![target, EntityType::Polyline2D(Box::new(boundary))];
     let result = pick_extend_at(&all, &build_geos(&all), Handle::new(1), 0.9, 0.0)
         .expect("the line should extend to the POLYLINE2D boundary");
     let EntityType::Line(line) = result else {
@@ -2090,7 +2090,7 @@ fn sampling_skips_segments_with_no_plan_shape() {
         Vertex3DPolyline::from_xyz(10.0, 0.0, 10.0),
     ];
 
-    let pts = sample_entity_xy(&EntityType::Polyline3D(pl));
+    let pts = sample_entity_xy(&EntityType::Polyline3D(Box::new(pl)));
     assert!(
         !pts.is_empty(),
         "the horizontal segment still has to be sampled"
@@ -2114,7 +2114,7 @@ fn sampling_still_joins_segments_at_their_seam() {
         Vertex3DPolyline::from_xyz(10.0, 10.0, 0.0),
     ];
 
-    let pts = sample_entity_xy(&EntityType::Polyline3D(pl));
+    let pts = sample_entity_xy(&EntityType::Polyline3D(Box::new(pl)));
     let seam = [10.0, 0.0];
     assert_eq!(
         pts.iter().filter(|p| **p == seam).count(),
@@ -2133,7 +2133,7 @@ fn preview_sampling_skips_edge_on_polyline2d_arc_segments() {
     pl.vertices = vec![start, Vertex2D::new(Vector3::new(2.0, 0.0, 0.0))];
     pl.normal = Vector3::new(1.0, 0.0, 0.0);
 
-    let pts = preview_sample_xy(&EntityType::Polyline2D(pl));
+    let pts = preview_sample_xy(&EntityType::Polyline2D(Box::new(pl)));
     assert!(
         pts.is_empty(),
         "edge-on arc segments are skipped instead of panicking: {pts:?}"
@@ -2388,7 +2388,7 @@ fn trim_ellipse_with_tangent_arcs_touching_at_endpoints() {
     a2.end_angle = std::f64::consts::FRAC_PI_2;
 
     let all = vec![
-        EntityType::Ellipse(e),
+        EntityType::Ellipse(Box::new(e)),
         EntityType::Arc(a1),
         EntityType::Arc(a2),
     ];
@@ -2437,7 +2437,7 @@ fn trim_ellipse_selection_tracking_near_breakpoint() {
     l2.end = Vector3::new(-30.0, 15.0, 0.0);
 
     let all = vec![
-        EntityType::Ellipse(e),
+        EntityType::Ellipse(Box::new(e)),
         EntityType::Line(l1),
         EntityType::Line(l2),
     ];
@@ -2791,7 +2791,7 @@ fn skinny_ellipse_crossing_arc() {
         a.start_angle = -0.3;
         a.end_angle = 0.3;
 
-        let all = vec![EntityType::Ellipse(e.clone()), EntityType::Arc(a)];
+        let all = vec![EntityType::Ellipse(Box::new(e.clone())), EntityType::Arc(a)];
         let geos = build_geos(&all);
 
         // Trim the ellipse tip beyond the arc (near x = 99.5, y = 0)
@@ -2818,7 +2818,7 @@ fn skinny_ellipse_crossing_arc() {
         a.start_angle = -std::f64::consts::FRAC_PI_2 - 0.4;
         a.end_angle = -std::f64::consts::FRAC_PI_2 + 0.4;
 
-        let all = vec![EntityType::Ellipse(e.clone()), EntityType::Arc(a)];
+        let all = vec![EntityType::Ellipse(Box::new(e.clone())), EntityType::Arc(a)];
         let geos = build_geos(&all);
 
         let ell_res = pick_trim_at(&all, &geos, Handle::new(100), 99.0, 0.0);

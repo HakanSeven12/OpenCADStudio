@@ -446,7 +446,7 @@ fn flat(points: &[P3]) -> bool {
 fn polyline(points: &[P3], bulges: &[f64]) -> EntityType {
     if !flat(points) {
         let points: Vec<Vector3> = points.iter().map(|p| v3(*p)).collect();
-        return EntityType::Polyline3D(Polyline3D::from_points(points));
+        return EntityType::Polyline3D(Box::new(Polyline3D::from_points(points)));
     }
     let mut pl = LwPolyline::new();
     pl.plinegen = true;
@@ -758,7 +758,7 @@ fn text_entity(geom: &DgnGeom, style: &str) -> Option<EntityType> {
         };
         t.alignment_point = Some(v3(just_point(*origin, *rotation, *length, *height, *just)));
     }
-    Some(EntityType::Text(t))
+    Some(EntityType::Text(Box::new(t)))
 }
 
 fn text_line(g: &DgnGeom) -> Option<(&str, P3, f64, f64, f64)> {
@@ -961,7 +961,7 @@ fn arc_entity(center: P3, u: P3, v: P3, start: f64, sweep: f64) -> Vec<EntityTyp
         e.start_parameter = from.rem_euclid(std::f64::consts::TAU);
         e.end_parameter = e.start_parameter + (to - from);
     }
-    vec![EntityType::Ellipse(e)]
+    vec![EntityType::Ellipse(Box::new(e))]
 }
 
 /// The name of the dimension style with this id (Standard when the
@@ -1311,7 +1311,7 @@ fn polyfaces(points: &[P3], loops: &[Vec<i32>]) -> Vec<EntityType> {
     out.push(mesh);
     out.into_iter()
         .filter(|m| !m.faces.is_empty())
-        .map(EntityType::PolyfaceMesh)
+        .map(|v| EntityType::PolyfaceMesh(Box::new(v)))
         .collect()
 }
 
@@ -1342,7 +1342,7 @@ fn insert_entity(block: String, m: [f64; 4], origin: P3, z_scale: f64) -> Entity
     if mirrored {
         insert.normal = Vector3::new(0.0, 0.0, -1.0);
     }
-    EntityType::Insert(insert)
+    EntityType::Insert(Box::new(insert))
 }
 
 /// How a run of elements converts: a V7 cell copy turns every weight (and
@@ -1534,7 +1534,7 @@ impl<'a> Converter<'a> {
                     }
                     None => s.flags.planar = false,
                 }
-                vec![EntityType::Spline(s)]
+                vec![EntityType::Spline(Box::new(s))]
             }
             DgnGeom::Dimension {
                 kind,
@@ -1559,7 +1559,7 @@ impl<'a> Converter<'a> {
                 let mut leader = document::entities::Leader::new();
                 leader.vertices = points.iter().map(|p| v3(*p)).collect();
                 leader.dimension_style = dim_style_name(self.import, *style);
-                vec![EntityType::Leader(leader)]
+                vec![EntityType::Leader(Box::new(leader))]
             }
             DgnGeom::Arc {
                 center,
@@ -1611,7 +1611,7 @@ impl<'a> Converter<'a> {
                 // 0); a V7 one is clamped.
                 s.flags.periodic = *closed && knots.first().is_some_and(|k| *k > 0.0);
                 s.flags.planar = true;
-                vec![EntityType::Spline(s)]
+                vec![EntityType::Spline(Box::new(s))]
             }
             DgnGeom::Chain(parts) => {
                 let (points, bulges) = chain(parts);

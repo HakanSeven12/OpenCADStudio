@@ -666,7 +666,7 @@ fn keys_on(app: &OpenCADStudio, name: &str) -> Vec<Insert> {
         .layout_paper_entities(name)
         .into_iter()
         .filter_map(|handle| match doc(app).get_entity(handle) {
-            Some(EntityType::Insert(insert)) => Some(insert.clone()),
+            Some(EntityType::Insert(insert)) => Some(insert.as_ref().clone()),
             _ => None,
         })
         .collect();
@@ -827,7 +827,7 @@ fn change_leaves_one_key_plan_on_a_sheet_and_no_unused_block() {
         copy.common.owner_handle = Handle::NULL;
         let document = &mut app.tabs[i].scene.session.document;
         document
-            .add_entity_to_layout(EntityType::Insert(copy), to)
+            .add_entity_to_layout(EntityType::Insert(Box::new(copy)), to)
             .unwrap()
     };
     copy(&mut app, "Plan 01");

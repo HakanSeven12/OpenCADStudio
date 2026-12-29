@@ -106,7 +106,7 @@ impl Flattener {
             polyline.close();
         }
         polyline.common.color = color;
-        self.entities.push(EntityType::Polyline2D(polyline));
+        self.entities.push(EntityType::Polyline2D(Box::new(polyline)));
     }
 
     fn path(&mut self, path: &usvg::Path) {
@@ -375,7 +375,7 @@ mod tests {
         p.entities
             .iter()
             .filter_map(|e| match e {
-                EntityType::Polyline2D(p) => Some(p),
+                EntityType::Polyline2D(p) => Some(p.as_ref()),
                 _ => None,
             })
             .collect()

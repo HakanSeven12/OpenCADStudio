@@ -341,13 +341,13 @@ impl Transformable for Shape {
         transform::apply_standard_entity_transform(self, t, |entity, p1, p2| {
             // The codec mirror flips the rotation, oblique angle and x scale
             // with the insertion point; MIRRTEXT off restores them afterwards.
-            let mut wrapped = document::entities::EntityType::Shape(entity.clone());
+            let mut wrapped = document::entities::EntityType::Shape(Box::new(entity.clone()));
             wrapped.mirror(
                 document::types::Vector3::new(p1.x, p1.y, p1.z),
                 document::types::Vector3::new(p2.x, p2.y, p2.z),
             );
             if let document::entities::EntityType::Shape(mirrored) = wrapped {
-                *entity = mirrored;
+                *entity = *mirrored;
             }
         });
     }

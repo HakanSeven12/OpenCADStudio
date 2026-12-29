@@ -2686,11 +2686,11 @@ mod stretch_preselection_tests {
     fn a_crossing_window_stretches_a_wipeout_frame() {
         let mut app = fresh();
         let i = app.active_tab;
-        let wipeout = document::EntityType::Wipeout(document::entities::Wipeout::rectangular(
+        let wipeout = document::EntityType::Wipeout(Box::new(document::entities::Wipeout::rectangular(
             Vector3::new(0.0, 0.0, 0.0),
             4.0,
             2.0,
-        ));
+        )));
         let handle = app.tabs[i].scene.session.document.add_entity(wipeout).unwrap();
         app.tabs[i].scene.select_entities(&[handle]);
         app.tabs[i].last_crossing_window = Some(([3.0, -1.0], [5.0, 3.0]));

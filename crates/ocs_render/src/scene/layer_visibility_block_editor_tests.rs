@@ -45,16 +45,16 @@ fn editing_ab() -> (Scene, [Handle; 3]) {
             vec![
                 on_layer(circle(1.0), "A"),
                 on_layer(circle(2.0), "B"),
-                EntityType::Insert(Insert::new("CC", Vector3::ZERO)),
+                EntityType::Insert(Box::new(Insert::new("CC", Vector3::ZERO))),
             ],
             "AB",
             glam::DVec3::ZERO,
         )
         .expect("AB is created");
-    scene.add_entity(EntityType::Insert(Insert::new(
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "AB",
         Vector3::new(50.0, 0.0, 0.0),
-    )));
+    ))));
     let definition = scene
         .session
         .document

@@ -923,7 +923,7 @@ fn the_number_of_a_mirrored_balloon_is_readable_in_its_circle() {
         record.entity_handles.push(doc.add_entity(document::EntityType::Circle(circle)).unwrap());
         let mut tag = document::entities::AttributeDefinition::new("NO".into(), "".into(), "12".into());
         (tag.horizontal_alignment, tag.vertical_alignment, tag.height) = (h, v, 0.8);
-        record.entity_handles.push(doc.add_entity(document::EntityType::AttributeDefinition(tag)).unwrap());
+        record.entity_handles.push(doc.add_entity(document::EntityType::AttributeDefinition(Box::new(tag))).unwrap());
         let mut ml = MultiLeader::default();
         ml.content_type = LeaderContentType::Block;
         ml.block_connection_type = BlockContentConnectionType::BasePoint;

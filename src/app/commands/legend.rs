@@ -95,7 +95,7 @@ impl OpenCADStudio {
             t.height = height;
             t.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
             t.alignment_point = Some(t.insertion_point);
-            EntityType::Text(t)
+            EntityType::Text(Box::new(t))
         };
         // (entity, keeps its own appearance)
         let mut made: Vec<(EntityType, bool)> = vec![(text("LEGEND", at[0], at[1] - row * 0.5, size * 1.4), false)];
@@ -127,7 +127,7 @@ impl OpenCADStudio {
                 Vector3::new(at[0] + sample * 0.5 - centre.0 * scale, y - centre.1 * scale, 0.0),
             );
             insert.set_scale_unchecked(scale, scale, scale);
-            made.push((EntityType::Insert(insert), true));
+            made.push((EntityType::Insert(Box::new(insert)), true));
             let label = match doc.block_records.get(name).map(|b| b.description.trim()) {
                 Some(description) if !description.is_empty() && !description.eq_ignore_ascii_case(name) => {
                     format!("{name}  {description}")

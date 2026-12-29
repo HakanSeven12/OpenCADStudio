@@ -397,7 +397,7 @@ pub fn tessellate_entity_in(
                 let mut boundaries = Vec::new();
                 if let Ok(ocs_solid::LoftSection::Profile { plane, wires, .. }) =
                     ocs_solid::loft_section_geometry(&[document::entities::EmbeddedEntity::Region(
-                        region.clone(),
+                        region.as_ref().clone(),
                     )])
                 {
                     let (color, _, _, line_weight_px, _) =
@@ -11365,7 +11365,7 @@ impl Scene {
                 solid.common = entity.common().clone();
                 solid.point_of_reference = reference;
                 solid.wires = wires;
-                entity = EntityType::Solid3D(solid);
+                entity = EntityType::Solid3D(Box::new(solid));
             }
             _ => return Err(()),
         }
@@ -12476,7 +12476,7 @@ impl Scene {
 
     fn mesh_inherit_for_path(&self, path: &[DxfInsert]) -> Option<BlockMeshInherit> {
         let first = path.first()?;
-        let entity = EntityType::Insert(first.clone());
+        let entity = EntityType::Insert(Box::new(first.clone()));
         let bg = self.current_bg();
         let insert_color = crate::scene::view::render::adapt_to_bg(
             crate::scene::view::render::render_style_for(&self.session.document, &entity).0,
@@ -12531,7 +12531,7 @@ impl Scene {
         use document::types::Color;
         let bg = self.current_bg();
         let on_l0 = crate::scene::view::render::is_effective_layer_zero(&ins.common.layer);
-        let insert_entity = EntityType::Insert(ins.clone());
+        let insert_entity = EntityType::Insert(Box::new(ins.clone()));
         let has_book_color =
             crate::scene::view::render::has_resolved_book_color(&self.session.document, &insert_entity);
         let child_ins_color = if !has_book_color && ins.common.color == Color::ByBlock {
@@ -12542,7 +12542,7 @@ impl Scene {
             crate::scene::view::render::adapt_to_bg(
                 crate::scene::view::render::render_style_for(
                     &self.session.document,
-                    &EntityType::Insert(ins.clone()),
+                    &EntityType::Insert(Box::new(ins.clone())),
                 )
                 .0,
                 bg,

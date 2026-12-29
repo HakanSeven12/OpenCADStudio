@@ -248,11 +248,11 @@ impl ObjectKind {
                 0.0,
                 std::f64::consts::PI,
             )),
-            ObjectKind::Ellipse => EntityType::Ellipse(e::Ellipse::from_center_axes(
+            ObjectKind::Ellipse => EntityType::Ellipse(Box::new(e::Ellipse::from_center_axes(
                 origin,
                 Vector3::new(10.0, 0.0, 0.0),
                 0.5,
-            )),
+            ))),
             ObjectKind::Point => EntityType::Point(e::Point::from_coords(0.0, 0.0, 0.0)),
             ObjectKind::Polyline => EntityType::LwPolyline(e::LwPolyline::from_points(vec![
                 Vector2::new(0.0, 0.0),
@@ -262,40 +262,40 @@ impl ObjectKind {
             ObjectKind::Ray => EntityType::Ray(e::Ray::new(origin, x_axis)),
             ObjectKind::XLine => EntityType::XLine(e::XLine::new(origin, x_axis)),
             ObjectKind::Text => {
-                EntityType::Text(e::Text::with_value("Text", origin).with_height(2.5))
+                EntityType::Text(Box::new(e::Text::with_value("Text", origin).with_height(2.5)))
             }
             ObjectKind::MText => EntityType::MText(Box::new(
                 e::MText::with_value("MText", origin).with_height(2.5),
             )),
-            ObjectKind::Spline => EntityType::Spline(e::Spline::from_fit_points(vec![
+            ObjectKind::Spline => EntityType::Spline(Box::new(e::Spline::from_fit_points(vec![
                 origin,
                 point(5.0, 5.0),
                 point(10.0, 0.0),
-            ])),
-            ObjectKind::Polyline3D => EntityType::Polyline3D(e::Polyline3D::from_points(vec![
+            ]))),
+            ObjectKind::Polyline3D => EntityType::Polyline3D(Box::new(e::Polyline3D::from_points(vec![
                 origin,
                 point(10.0, 0.0),
                 Vector3::new(10.0, 10.0, 5.0),
-            ])),
-            ObjectKind::Solid => EntityType::Solid(e::Solid::new(
+            ]))),
+            ObjectKind::Solid => EntityType::Solid(Box::new(e::Solid::new(
                 origin,
                 point(10.0, 0.0),
                 point(0.0, 10.0),
                 point(10.0, 10.0),
-            )),
-            ObjectKind::Face3D => EntityType::Face3D(e::Face3D::new(
+            ))),
+            ObjectKind::Face3D => EntityType::Face3D(Box::new(e::Face3D::new(
                 origin,
                 point(10.0, 0.0),
                 point(10.0, 10.0),
                 point(0.0, 10.0),
-            )),
+            ))),
             ObjectKind::Leader => {
-                EntityType::Leader(e::Leader::two_point(origin, point(10.0, 5.0)))
+                EntityType::Leader(Box::new(e::Leader::two_point(origin, point(10.0, 5.0))))
             }
             ObjectKind::Tolerance => {
-                EntityType::Tolerance(e::Tolerance::with_text(origin, "{\\Fgdt;j}%%v0.1"))
+                EntityType::Tolerance(Box::new(e::Tolerance::with_text(origin, "{\\Fgdt;j}%%v0.1")))
             }
-            ObjectKind::Wipeout => EntityType::Wipeout(e::Wipeout::rectangular(origin, 10.0, 5.0)),
+            ObjectKind::Wipeout => EntityType::Wipeout(Box::new(e::Wipeout::rectangular(origin, 10.0, 5.0))),
             // A solid fill over a rectangle; pattern, scale and angle are rows.
             ObjectKind::Hatch => crate::entity_creation::build_entity(
                 &serde_json::json!({
@@ -362,7 +362,7 @@ impl ObjectKind {
             ObjectKind::Helix => crate::modules::draw::draw::helix::HelixCommand::new()
                 .build(10.0, glam::DVec3::Z)?,
             ObjectKind::AttributeDefinition => EntityType::AttributeDefinition(
-                e::AttributeDefinition::new("TAG".into(), "Value".into(), String::new()),
+                Box::new(e::AttributeDefinition::new("TAG".into(), "Value".into(), String::new())),
             ),
             // Four rows by three columns in the current table style.
             ObjectKind::Table => {
@@ -380,11 +380,11 @@ impl ObjectKind {
                 for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)] {
                     polyline.add_vertex(e::Vertex2D::new(point(x, y)));
                 }
-                EntityType::Polyline2D(polyline)
+                EntityType::Polyline2D(Box::new(polyline))
             }
             // A 10-unit cube.
             ObjectKind::Mesh => EntityType::Mesh(
-                e::MeshBuilder::new()
+                Box::new(e::MeshBuilder::new()
                     .vertices(&CUBE.map(|[x, y, z]| Vector3::new(x * 10.0, y * 10.0, z * 10.0)))
                     .face(vec![0, 3, 2, 1])
                     .face(vec![4, 5, 6, 7])
@@ -393,7 +393,7 @@ impl ObjectKind {
                     .face(vec![2, 3, 7, 6])
                     .face(vec![3, 0, 4, 7])
                     .compute_edges()
-                    .build(),
+                    .build()),
             ),
             // A 3 x 3 grid over 10 x 10.
             ObjectKind::PolygonMesh => {
@@ -424,7 +424,7 @@ impl ObjectKind {
                 ] {
                     mesh.add_quad(v[a], v[b], v[c], v[d]);
                 }
-                EntityType::PolyfaceMesh(mesh)
+                EntityType::PolyfaceMesh(Box::new(mesh))
             }
         })
     }

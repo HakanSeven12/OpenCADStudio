@@ -21,7 +21,7 @@ fn with_note(comment: &str) -> (Document, document::Handle) {
     ensure_note_layer(&mut doc);
     ensure_note_block(&mut doc);
     let note = new_note(&doc, Vector3::new(5.0, 5.0, 0.0), 2.0, comment);
-    let handle = doc.add_entity(EntityType::Insert(note)).unwrap();
+    let handle = doc.add_entity(EntityType::Insert(Box::new(note))).unwrap();
     crate::attributes::adopt_attributes(&mut doc, handle);
     (doc, handle)
 }
@@ -292,7 +292,7 @@ fn space_note_size_is_the_most_common_size_then_the_newest() {
     assert_eq!(space_note_size(&doc, space), Some(2.0));
     let mut add = |size: f64| {
         let note = new_note(&doc, Vector3::new(0.0, 0.0, 0.0), size, "x");
-        doc.add_entity(EntityType::Insert(note)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(note))).unwrap();
         space_note_size(&doc, space)
     };
     assert_eq!(add(3.0), Some(3.0), "as many: the newest");

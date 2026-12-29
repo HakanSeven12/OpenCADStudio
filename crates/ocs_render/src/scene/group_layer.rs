@@ -392,7 +392,7 @@ mod group_reactor_tests {
             Vector3::new(1010.0, 500.0, 0.0),
         )));
         let region =
-            scene.add_entity(EntityType::Region(document::entities::Region::new()));
+            scene.add_entity(EntityType::Region(Box::new(document::entities::Region::new())));
         scene.session.document.header.pick_style |= 1;
         scene.create_group("G".into(), vec![line, region]);
         scene.session.selection_set.selected.extend([line, region]);

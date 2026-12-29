@@ -2094,7 +2094,7 @@ mod shift_stretch_tests {
             DVec3::new(wx - 1.0, wy - 1.0, wz - 1.0),
             DVec3::new(wx + 1.0, wy + 1.0, wz + 1.0),
         );
-        let mut entity = document::EntityType::Insert(insert);
+        let mut entity = document::EntityType::Insert(Box::new(insert));
         assert!(stretch_entity_in_areas_except(
             &mut entity,
             handle,
@@ -2231,12 +2231,12 @@ mod wipeout_stretch_tests {
     }
 
     fn stretched(w: &Wipeout, window: (DVec3, DVec3), delta: DVec3) -> Option<Wipeout> {
-        let mut entity = document::EntityType::Wipeout(w.clone());
+        let mut entity = document::EntityType::Wipeout(Box::new(w.clone()));
         if !stretch_entity(&mut entity, &[window], delta) {
             return None;
         }
         match entity {
-            document::EntityType::Wipeout(w) => Some(w),
+            document::EntityType::Wipeout(w) => Some(*w),
             _ => None,
         }
     }

@@ -2521,10 +2521,10 @@ impl OpenCADStudio {
                 .push_error(crate::tf!("{}: cannot be read.", file).as_ref());
             return;
         };
-        let probe = document::EntityType::Insert(document::entities::Insert::new(
+        let probe = document::EntityType::Insert(Box::new(document::entities::Insert::new(
             name.to_string(),
             document::types::Vector3::ZERO,
-        ));
+        )));
         let deps = crate::app::ClipboardDeps::capture(&source, std::slice::from_ref(&probe));
         self.merge_dependencies(i, &deps);
         let mut created = Vec::new();
@@ -2570,7 +2570,7 @@ impl OpenCADStudio {
                 br.entity_handles
                     .iter()
                     .filter_map(|h| match doc.get_entity(*h) {
-                        Some(document::EntityType::AttributeDefinition(d)) => Some(d.clone()),
+                        Some(document::EntityType::AttributeDefinition(d)) => Some(d.as_ref().clone()),
                         _ => None,
                     })
                     .collect()
@@ -2583,7 +2583,7 @@ impl OpenCADStudio {
         }
         let handle = self.tabs[i]
             .scene
-            .add_entity(document::EntityType::Insert(insert));
+            .add_entity(document::EntityType::Insert(Box::new(insert)));
         let Some(db) = self.sheet_sets.sheet_set.sets.get(set) else {
             return;
         };
@@ -2659,7 +2659,7 @@ impl OpenCADStudio {
                 if !inserted {
                     let saved = std::mem::replace(&mut scene.session.current_layout, "Model".to_string());
                     scene.add_entity(document::EntityType::Insert(
-                        document::entities::Insert::new(xref, Vector3::ZERO),
+                        Box::new(document::entities::Insert::new(xref, Vector3::ZERO)),
                     ));
                     scene.session.current_layout = saved;
                 }
@@ -3762,7 +3762,7 @@ mod place_view_read_tests {
         scene.define_block_raw(
             "LABEL",
             Vector3::ZERO,
-            vec![document::EntityType::AttributeDefinition(label)],
+            vec![document::EntityType::AttributeDefinition(Box::new(label))],
         );
         let field_of = |document: &document::Document| {
             document

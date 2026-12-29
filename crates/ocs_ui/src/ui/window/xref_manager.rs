@@ -2707,7 +2707,7 @@ mod tests {
                 8.0,
             );
             ent.definition_handle = Some(h);
-            doc.add_entity(document::EntityType::RasterImage(ent))
+            doc.add_entity(document::EntityType::RasterImage(Box::new(ent)))
                 .unwrap();
         }
         doc
@@ -2731,7 +2731,7 @@ mod tests {
             8.0,
         );
         ent.definition_handle = Some(h);
-        doc.add_entity(document::EntityType::RasterImage(ent))
+        doc.add_entity(document::EntityType::RasterImage(Box::new(ent)))
             .unwrap();
         doc
     }

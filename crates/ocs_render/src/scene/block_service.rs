@@ -990,7 +990,7 @@ mod tests {
         let mut block = BlockEntity::new(name, Vector3::ZERO);
         block.common.handle = marker;
         block.common.owner_handle = record;
-        scene.session.document.add_entity(EntityType::Block(block)).unwrap();
+        scene.session.document.add_entity(EntityType::Block(Box::new(block))).unwrap();
         let mut block_end = BlockEnd::new();
         block_end.common.handle = end;
         block_end.common.owner_handle = record;
@@ -1011,7 +1011,7 @@ mod tests {
         }
         scene
             .session.document
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
             .unwrap();
     }
 

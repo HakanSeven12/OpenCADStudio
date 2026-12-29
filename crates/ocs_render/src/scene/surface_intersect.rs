@@ -157,7 +157,7 @@ pub fn add(
     block.common.handle = marker;
     block.common.owner_handle = record;
     document
-        .add_entity(EntityType::Block(block))
+        .add_entity(EntityType::Block(Box::new(block)))
         .map_err(|e| e.to_string())?;
     let mut block_end = BlockEnd::new();
     block_end.common.handle = end;
@@ -169,7 +169,7 @@ pub fn add(
     let mut insert = Insert::new(name, Vector3::ZERO);
     insert.common.layer = layer.to_string();
     let handle = document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .map_err(|e| e.to_string())?;
     if let Some(record) = document
         .block_records
@@ -211,7 +211,7 @@ fn fill(
             polyline.common.color = Color::Index(COINCIDENT_COLOUR);
         }
         document
-            .add_entity(EntityType::Polyline3D(polyline))
+            .add_entity(EntityType::Polyline3D(Box::new(polyline)))
             .map_err(|e| e.to_string())?;
     }
     Ok(())

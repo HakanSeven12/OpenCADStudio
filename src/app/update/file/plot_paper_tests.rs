@@ -71,7 +71,7 @@ fn a_colour_7_hatch_in_a_block_plots_dark_from_model() {
     let hatch = vec![document::EntityType::Hatch(Box::new(hatch))];
     scene.define_block_raw("DOT", document::types::Vector3::ZERO, hatch);
     let insert = document::entities::Insert::new("DOT", document::types::Vector3::ZERO);
-    scene.add_entity(document::EntityType::Insert(insert));
+    scene.add_entity(document::EntityType::Insert(Box::new(insert)));
     let page = app.layout_plot_page();
     let colors: Vec<_> = page.content.hatches.iter().map(|h| h.color).collect();
     assert_eq!(colors.len(), 1, "{colors:?}");
@@ -93,7 +93,7 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&base).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let mut band = LwPolyline::new();
     band.vertices = vec![
         LwVertex::new(Vector2::new(-20.0, 0.0)),
@@ -188,7 +188,7 @@ fn hidden_line_plot_hides_the_edges_of_a_covered_solid() {
         let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
-        app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+        app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)))
     };
     let near = add_box([0.0, 0.0, 10.0], 20.0, 4.0);
     let far = add_box([0.0, 0.0, 2.5], 10.0, 5.0);
@@ -1931,7 +1931,7 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut add_viewport = |center: [f64; 2], size: [f64; 2], id: i16, mode: ViewportRenderMode| {
@@ -2072,7 +2072,7 @@ fn shaded_box_sheet_of(
             document::objects::ObjectType::Material(Box::new(material)),
         );
     }
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut viewport = document::entities::Viewport::new();

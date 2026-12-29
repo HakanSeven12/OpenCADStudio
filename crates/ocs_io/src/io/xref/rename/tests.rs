@@ -14,7 +14,7 @@ fn drawing(doc: &mut Document) -> Handle {
     let handle = br.handle;
     doc.block_records.add(br).unwrap();
     ensure_block_entities(doc, "PLAN");
-    doc.add_entity(EntityType::Insert(Insert::new("PLAN", Vector3::ZERO)))
+    doc.add_entity(EntityType::Insert(Box::new(Insert::new("PLAN", Vector3::ZERO))))
         .unwrap();
     handle
 }
@@ -26,7 +26,7 @@ fn image(doc: &mut Document, path: &str) -> Handle {
     doc.objects.insert(handle, ObjectType::ImageDefinition(def));
     let mut raster = RasterImage::new(path, Vector3::ZERO, 16., 16.);
     raster.definition_handle = Some(handle);
-    doc.add_entity(EntityType::RasterImage(raster)).unwrap();
+    doc.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
     handle
 }
 
@@ -64,13 +64,13 @@ fn xref_rename_updates_placements_and_dependent_symbols_in_place() {
     text.style = "PLAN|Note".into();
     attr.embedded_mtext = Some(Box::new(text));
     insert.attributes.push(attr);
-    let placed = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let placed = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut local = BlockRecord::new("Frame");
     local.handle = doc.allocate_handle();
     let mut other = Insert::new("pLaN", Vector3::ZERO);
     other.common.owner_handle = local.handle;
     doc.block_records.add(local).unwrap();
-    let inside = doc.add_entity(EntityType::Insert(other)).unwrap();
+    let inside = doc.add_entity(EntityType::Insert(Box::new(other))).unwrap();
 
     rename_reference(&mut doc, root.value(), "Mapa").unwrap();
     assert!(!doc.block_records.contains("PLAN"));

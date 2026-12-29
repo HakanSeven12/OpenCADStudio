@@ -935,7 +935,7 @@ mod tests {
                     Vector3::UNIT_Y,
                     Vector3::UNIT_X + Vector3::UNIT_Y,
                 )),
-                EntityType::Insert(Insert::new("nested", Vector3::ZERO)),
+                EntityType::Insert(Box::new(Insert::new("nested", Vector3::ZERO))),
             ],
         );
         let definition = scene.session.document.block_records.get("editor").unwrap().handle;
@@ -1100,7 +1100,7 @@ mod tests {
         set_visible(&mut scene.session.document, parameter, open, &[circle], false);
         finish_editing(&mut scene.session.document, definition);
 
-        let insert = scene.add_entity(EntityType::Insert(Insert::new("door", Vector3::ZERO)));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new("door", Vector3::ZERO))));
         let copy = scene.visibility_representation(insert).expect("a copy");
         assert!(copy.starts_with("*U"));
 
@@ -1185,7 +1185,7 @@ mod tests {
         let host = attribute.common.handle;
         let mut insert = Insert::new("door", Vector3::ZERO);
         insert.attributes.push(attribute);
-        let insert = scene.add_entity(EntityType::Insert(insert));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(insert)));
         let document = &mut scene.session.document;
         let code = format!(r"\AcObjProp Object(?BlockRefId).Parameter({node}).VisibilityState");
         crate::entities::field::set_text_field(document, host, Some((code, vec![insert])), "-");
@@ -1371,7 +1371,7 @@ mod representation_xdict_tests {
             false,
         );
         finish_editing(&mut scene.session.document, definition);
-        let insert = scene.add_entity(EntityType::Insert(Insert::new("V", Vector3::ZERO)));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new("V", Vector3::ZERO))));
         scene
             .session.document
             .get_entity_mut(source)

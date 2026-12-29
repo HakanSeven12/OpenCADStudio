@@ -370,7 +370,7 @@ fn export_one(document: &mut Document, handle: Handle) {
     block.common.handle = block_handle;
     block.common.owner_handle = record_handle;
     block.common.layer = line.common.layer.clone();
-    let _ = document.add_entity(EntityType::Block(block));
+    let _ = document.add_entity(EntityType::Block(Box::new(block)));
     for (points, patterned, visible) in &picture.lines {
         let mut part = Line::from_points(vector(points[0]), vector(points[1]));
         part.common.owner_handle = record_handle;
@@ -430,7 +430,7 @@ fn export_one(document: &mut Document, handle: Handle) {
     let insert_dependency = document.allocate_handle();
     insert.common.reactors.push(insert_dependency);
     if let Some(entity) = document.get_entity_mut(handle) {
-        *entity = EntityType::Insert(insert);
+        *entity = EntityType::Insert(Box::new(insert));
     }
     for (index, dependency) in geometry.iter().enumerate() {
         let source = &sources[index];

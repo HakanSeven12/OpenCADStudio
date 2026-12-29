@@ -27,10 +27,10 @@ fn site(target: EntityType) -> Scene {
         .define_block_from_owned_entities((0..200).map(|i| line(f64::from(i))).collect(), "PLAIN", glam::DVec3::ZERO)
         .unwrap();
     let mut site: Vec<EntityType> = (0..100).map(|i| line(f64::from(i))).collect();
-    site.extend((0..50).map(|i| EntityType::Insert(Insert::new("PLAIN", Vector3::new(f64::from(i), 5.0, 0.0)))));
-    site.push(EntityType::Insert(Insert::new("TARGET", Vector3::new(0.0, 10.0, 0.0))));
+    site.extend((0..50).map(|i| EntityType::Insert(Box::new(Insert::new("PLAIN", Vector3::new(f64::from(i), 5.0, 0.0))))));
+    site.push(EntityType::Insert(Box::new(Insert::new("TARGET", Vector3::new(0.0, 10.0, 0.0)))));
     scene.define_block_from_owned_entities(site, "SITE", glam::DVec3::ZERO).unwrap();
-    scene.add_entity(EntityType::Insert(Insert::new("SITE", Vector3::ZERO)));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("SITE", Vector3::ZERO))));
     scene
 }
 
@@ -58,7 +58,7 @@ fn the_mesh_walk_skips_block_members_that_hold_no_mesh() {
         mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
     }
     mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
-    let scene = site(EntityType::PolyfaceMesh(mesh));
+    let scene = site(EntityType::PolyfaceMesh(Box::new(mesh)));
     let (visited, meshes) = members_visited(|| scene.meshes_arc());
     assert_eq!(meshes.len(), 1, "the one mesh is placed");
     assert_plain_blocks_skipped(visited, "mesh");
@@ -97,7 +97,7 @@ fn the_mask_walk_skips_block_members_that_hold_no_mask() {
         ],
         0.5,
     );
-    let scene = site(EntityType::Wipeout(mask));
+    let scene = site(EntityType::Wipeout(Box::new(mask)));
     let (visited, masks) = members_visited(|| scene.wipeout_models_arc());
     assert_eq!(masks.len(), 1, "the one mask is placed");
     assert_plain_blocks_skipped(visited, "mask");
@@ -117,7 +117,7 @@ fn the_picture_walk_skips_block_members_that_hold_no_picture() {
         10.0,
         10.0,
     );
-    let scene = site(EntityType::RasterImage(picture));
+    let scene = site(EntityType::RasterImage(Box::new(picture)));
     let (visited, pictures) = members_visited(|| scene.images_arc());
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(pictures.len(), 1, "the one picture is placed");

@@ -121,7 +121,7 @@ fn host() -> (Document, Handle, Handle) {
         handles.push(h);
         for _ in 0..2 {
             doc.add_entity(document::EntityType::Insert(
-                document::entities::Insert::new(name, document::types::Vector3::ZERO),
+                Box::new(document::entities::Insert::new(name, document::types::Vector3::ZERO)),
             ))
             .unwrap();
         }

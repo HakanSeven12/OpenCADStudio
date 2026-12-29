@@ -26,7 +26,7 @@ fn fixture_with_entities(entities: Vec<EntityType>) -> OpenCADStudio {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("PROPERTIES", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("PROPERTIES", Vector3::ZERO))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     app.refresh_properties();
@@ -686,7 +686,7 @@ fn block_properties_staged_values_do_not_follow_a_different_definition() {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("SECOND", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("SECOND", Vector3::ZERO))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     app.refresh_properties();
@@ -1095,7 +1095,7 @@ fn a_parameter_value_written_through_the_control_surface_moves_the_reference() {
     let insert = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("AUTOMATED", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("AUTOMATED", Vector3::ZERO))))
         .unwrap();
     app.tabs[i].scene.select_entity(insert, true);
     app.tabs[i].selected_handle = Some(insert);

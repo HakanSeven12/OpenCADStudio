@@ -291,14 +291,14 @@ fn offset_lwpolyline(p: &LwPolyline, dist: f64, side_pt: DVec3) -> Option<Entity
 // curve's own plane, so a tilted or extruded one offsets in place.
 
 fn offset_ellipse(e: &EllipseEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
-    let source = EntityType::Ellipse(e.clone());
+    let source = EntityType::Ellipse(Box::new(e.clone()));
     let mut template = SplineEnt::new();
     template.common = e.common.clone();
     offset_curved(&source, template, dist, side_pt)
 }
 
 fn offset_spline(spl: &SplineEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
-    offset_curved(&EntityType::Spline(spl.clone()), spl.clone(), dist, side_pt)
+    offset_curved(&EntityType::Spline(Box::new(spl.clone())), spl.clone(), dist, side_pt)
 }
 
 fn offset_curved(
@@ -361,7 +361,7 @@ fn offset_curved(
     template.fit_points.clear();
     template.begin_tangent = document::types::Vector3::new(0.0, 0.0, 0.0);
     template.end_tangent = document::types::Vector3::new(0.0, 0.0, 0.0);
-    Some(EntityType::Spline(template))
+    Some(EntityType::Spline(Box::new(template)))
 }
 
 // ── Dispatch ───────────────────────────────────────────────────────────────

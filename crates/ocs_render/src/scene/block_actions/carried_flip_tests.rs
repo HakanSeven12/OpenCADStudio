@@ -37,7 +37,7 @@ fn a_flip_reflects_across_the_axis_the_same_edit_moved() {
     action.action.dependencies.push(flip);
     action.codes.push(BlockStretchCode { code: id, indexes: vec![0, 1] });
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new("LABEL", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new("LABEL", Vector3::ZERO))))
         .unwrap();
     let height = |doc: &Document| {
         let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else { panic!() };

@@ -68,7 +68,7 @@ impl Plan {
         doc.block_records.add(block).unwrap();
         let inserts = [0.0, 1000.0].map(|y| {
             let insert = document::entities::Insert::new("PLAN", Vector3::new(0.0, y, 0.0));
-            doc.add_entity(EntityType::Insert(insert)).unwrap()
+            doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap()
         });
         run(&mut app, "XREF Reload PLAN");
         (app, inserts)

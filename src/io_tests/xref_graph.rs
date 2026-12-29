@@ -52,7 +52,7 @@ fn xref_placement_nested_local_blocks_keep_shear_and_cut_only_external_overlays(
         i.set_x_scale(2.);
         i.set_y_scale(3.);
         i.set_z_scale(4.);
-        root.document.add_entity(EntityType::Insert(i)).unwrap();
+        root.document.add_entity(EntityType::Insert(Box::new(i))).unwrap();
     }
     let mut access = Access::default();
     for name in ["B", "HiddenOverlay", "PaperOnly"] {

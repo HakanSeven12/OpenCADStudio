@@ -7561,7 +7561,7 @@ mod new_object_appearance_tests {
             let mut text = document::entities::Text::new();
             text.value = style.to_string();
             text.style = style.to_string();
-            handles.push(app.tabs[i].scene.add_entity(EntityType::Text(text)));
+            handles.push(app.tabs[i].scene.add_entity(EntityType::Text(Box::new(text))));
         }
         let pick = |app: &mut OpenCADStudio, key, name: &str| {
             let name = name.to_string();
@@ -8213,7 +8213,7 @@ mod polyline_total_tests {
                 pline.add_vertex(Vertex2D::new(Vector3::new(vx, vy, 0.0)));
             }
             pline.close();
-            EntityType::Polyline2D(pline)
+            EntityType::Polyline2D(Box::new(pline))
         };
         let (a, b) = (square2d(0.0, 2.0), square2d(10.0, 3.0));
         let selected = [(Handle::new(1), &a), (Handle::new(2), &b)];

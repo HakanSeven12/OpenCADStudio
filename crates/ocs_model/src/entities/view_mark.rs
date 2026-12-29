@@ -290,7 +290,7 @@ fn attribute(tag: &str, prompt: &str, x: f64, y: f64, height: f64, centred: bool
     if centred {
         definition.horizontal_alignment = HorizontalAlignment::Center;
     }
-    EntityType::AttributeDefinition(definition)
+    EntityType::AttributeDefinition(Box::new(definition))
 }
 
 /// The title: the name over a line, the scale under it. In millimetres.
@@ -319,12 +319,12 @@ pub fn bar_block() -> Vec<EntityType> {
     let filled = |from: f64| {
         let at = |x, y| Vector3::new(x, y, 0.0);
         // A SOLID's third and fourth corners cross over.
-        EntityType::Solid(Solid::new(
+        EntityType::Solid(Box::new(Solid::new(
             at(from, 0.0),
             at(from + 0.25, 0.0),
             at(from, BAR_HEIGHT),
             at(from + 0.25, BAR_HEIGHT),
-        ))
+        )))
     };
     let mut entities = vec![EntityType::LwPolyline(outline), filled(0.0), filled(0.5)];
     for (n, tag) in BAR_TAGS.iter().enumerate() {

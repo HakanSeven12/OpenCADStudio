@@ -32,7 +32,7 @@ fn extrusion_history(
         return Some(SolidHistoryOperation::Extrusion(Box::new(SolidHistorySweep {
             base,
             operation_major: 1,
-            sweep_entity: Some(EmbeddedEntity::Region(region.clone())),
+            sweep_entity: Some(EmbeddedEntity::Region(region.as_ref().clone())),
             direction: Vector3::new(direction.x, direction.y, direction.z),
             end_draft_distance: direction.length(),
             scale_factor: 1.0,
@@ -203,7 +203,7 @@ impl super::OpenCADStudio {
                             "PRESSPULL: the editable extrusion profile could not be retained.",
                         )?;
                         let entity = if closed {
-                            EntityType::Solid3D(Solid3D::new())
+                            EntityType::Solid3D(Box::new(Solid3D::new()))
                         } else {
                             let mut surface = Surface::new(SurfaceKind::Extruded);
                             if let SolidHistoryOperation::Extrusion(record) = &history {

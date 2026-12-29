@@ -31,7 +31,7 @@ fn app_with_exact_style() -> (OpenCADStudio, Handle, Handle) {
     doc.text_styles.add(style).unwrap();
     let mut text = Text::with_value("A", Vector3::ZERO);
     text.style = "Exact".to_string();
-    let text = doc.add_entity(EntityType::Text(text)).unwrap();
+    let text = doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
     let mut mtext = MText::with_value("B", Vector3::ZERO);
     mtext.style = "Exact".to_string();
     let mtext = doc.add_entity(EntityType::MText(Box::new(mtext))).unwrap();
@@ -352,12 +352,12 @@ fn rename_reaches_attributes_inserts_and_block_texts_and_undo_brings_them_back()
     };
     attdef.common.owner_handle = owner;
     let attdef = doc
-        .add_entity(EntityType::AttributeDefinition(attdef))
+        .add_entity(EntityType::AttributeDefinition(Box::new(attdef)))
         .unwrap();
     let mut inner = Text::with_value("C", Vector3::ZERO);
     inner.style = "Exact".into();
     inner.common.owner_handle = owner;
-    let inner = doc.add_entity(EntityType::Text(inner)).unwrap();
+    let inner = doc.add_entity(EntityType::Text(Box::new(inner))).unwrap();
     if let Some(record) = doc.block_records.iter_mut().find(|r| r.handle == owner) {
         record.entity_handles.extend([attdef, inner]);
     }
@@ -366,7 +366,7 @@ fn rename_reaches_attributes_inserts_and_block_texts_and_undo_brings_them_back()
         text_style: "Exact".into(),
         ..Default::default()
     });
-    let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let all = [text, mtext, attdef, inner, insert];
 
     open_on(&mut app, "Exact");

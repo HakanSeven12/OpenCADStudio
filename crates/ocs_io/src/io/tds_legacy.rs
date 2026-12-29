@@ -224,7 +224,7 @@ pub fn material_block() -> Vec<EntityType> {
             def.common.layer = "0".into();
             def.height = 0.2;
             def.flags.invisible = true;
-            EntityType::AttributeDefinition(def)
+            EntityType::AttributeDefinition(Box::new(def))
         })
         .collect()
 }
@@ -318,7 +318,7 @@ pub fn light_block() -> Vec<EntityType> {
         def.insertion_point = Vector3::new(0.0, y, 0.0);
         def.height = 0.01;
         def.flags.invisible = true;
-        on_layer(EntityType::AttributeDefinition(def), 7)
+        on_layer(EntityType::AttributeDefinition(Box::new(def)), 7)
     };
     let mut name = AttributeDefinition::new("SNAME".into(), "Light Name".into(), String::new());
     name.insertion_point = Vector3::new(0.0, -0.1, 0.0);
@@ -327,7 +327,7 @@ pub fn light_block() -> Vec<EntityType> {
     name.text_style = LAYER.into();
     name.horizontal_alignment = HorizontalAlignment::Center;
     vec![
-        on_layer(EntityType::AttributeDefinition(name), 1),
+        on_layer(EntityType::AttributeDefinition(Box::new(name)), 1),
         arc(205.6792886194569, 334.3207113805431),
         line([-a, -b], [-c, -d]),
         line([-e, -f], [-g, -h]),
@@ -389,7 +389,7 @@ pub fn spot_block() -> Vec<EntityType> {
         def.insertion_point = Vector3::new(0.0, y, 0.0);
         def.height = 0.01;
         def.flags.invisible = true;
-        on_layer(EntityType::AttributeDefinition(def), 7)
+        on_layer(EntityType::AttributeDefinition(Box::new(def)), 7)
     };
     let mut name = AttributeDefinition::new("SNAME".into(), "Light Name".into(), String::new());
     name.insertion_point = Vector3::new(0.0, -0.1, 0.0);
@@ -400,7 +400,7 @@ pub fn spot_block() -> Vec<EntityType> {
     vec![
         line([0.25, 0.26], [-0.25, 0.26]),
         line([-0.25, -r], [0.25, -r]),
-        on_layer(EntityType::AttributeDefinition(name), 1),
+        on_layer(EntityType::AttributeDefinition(Box::new(name)), 1),
         line([-0.25, -0.13], [-0.25, -r]),
         line([-0.25, -0.18], [-0.29, -0.18]),
         line([-0.29, -0.22], [-0.25, -0.22]),

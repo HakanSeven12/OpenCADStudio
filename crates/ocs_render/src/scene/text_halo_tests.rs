@@ -11,13 +11,13 @@ fn text(value: &str, layer: &str) -> EntityType {
     let mut text = Text::with_value(value, Vector3::new(1.0, 1.0, 0.0));
     text.height = 1.0;
     text.common.layer = layer.into();
-    EntityType::Text(text)
+    EntityType::Text(Box::new(text))
 }
 
 fn place(scene: &mut Scene, block: &str, layer: &str, x: f64) -> Insert {
     let mut insert = Insert::new(block, Vector3::new(x, 0.0, 0.0));
     insert.common.layer = layer.into();
-    scene.add_entity(EntityType::Insert(insert.clone()));
+    scene.add_entity(EntityType::Insert(Box::new(insert.clone())));
     insert
 }
 
@@ -33,7 +33,7 @@ fn drawing() -> Scene {
     define(&mut scene, "TAG", vec![text("in", "0"), text("own", "NUMBERS")]);
     let mut nested = Insert::new("TAG", Vector3::new(0.0, 5.0, 0.0));
     nested.common.layer = "0".into();
-    define(&mut scene, "SIGN", vec![EntityType::Insert(nested)]);
+    define(&mut scene, "SIGN", vec![EntityType::Insert(Box::new(nested))]);
     define(&mut scene, "PLAN", vec![text("street", "PLAN|NAMES")]);
     for layer in ["NUMBERS", "OTHER"] {
         scene.add_entity(text(&format!("plain {layer}"), layer));
@@ -47,7 +47,7 @@ fn drawing() -> Scene {
         attribute.common.layer = "0".into();
         attribute.height = 1.0;
         carrier.attributes.push(attribute);
-        scene.add_entity(EntityType::Insert(carrier));
+        scene.add_entity(EntityType::Insert(Box::new(carrier)));
     }
     scene
 }

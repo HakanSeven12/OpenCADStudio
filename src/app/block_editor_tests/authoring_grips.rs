@@ -185,10 +185,10 @@ fn block_actions_drawing_grips_history_cancel_transform_and_reopen() {
     let sibling = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let EntityType::Insert(ins) = app.tabs[i]
         .scene

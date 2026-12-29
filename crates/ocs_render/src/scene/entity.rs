@@ -1431,7 +1431,7 @@ impl Scene {
                 block.common.owner_handle = br_handle;
                 block.description = options.description.clone();
                 self.session.document
-                    .add_entity(EntityType::Block(block))
+                    .add_entity(EntityType::Block(Box::new(block)))
                     .map_err(|e| e.to_string())?;
                 (br_handle, block_handle, None)
             };
@@ -1489,7 +1489,7 @@ impl Scene {
                 .session.document
                 .entities_in_block(name)
                 .filter_map(|entity| match entity {
-                    EntityType::AttributeDefinition(definition) => Some(definition.clone()),
+                    EntityType::AttributeDefinition(definition) => Some(definition.as_ref().clone()),
                     _ => None,
                 })
                 .collect();
@@ -1515,7 +1515,7 @@ impl Scene {
                 document::Entity::apply_transform(&mut attribute, &place);
                 insert.attributes.push(attribute);
             }
-            insert_handle = self.add_entity(EntityType::Insert(insert));
+            insert_handle = self.add_entity(EntityType::Insert(Box::new(insert)));
         }
 
         // The definition's thumbnail (BLOCK_RECORD 310), as the format keeps it.
@@ -4795,14 +4795,14 @@ mod image_definition_graph_tests {
     use document::objects::ObjectType;
 
     fn image(path: &str) -> EntityType {
-        EntityType::RasterImage(RasterImage::with_size(
+        EntityType::RasterImage(Box::new(RasterImage::with_size(
             path,
             document::types::Vector3::ZERO,
             4.0,
             4.0,
             40.0,
             40.0,
-        ))
+        )))
     }
 
     fn raster(scene: &Scene, handle: Handle) -> &RasterImage {
@@ -5054,7 +5054,7 @@ mod attribute_instantiation_tests {
         let Some(EntityType::Insert(insert)) = scene.session.document.get_entity(handle) else {
             panic!("expected the inserted reference {handle:?}");
         };
-        insert.clone()
+        insert.as_ref().clone()
     }
 
     /// A reference placed without attributes of its own still has to show the
@@ -5066,17 +5066,17 @@ mod attribute_instantiation_tests {
         scene.define_block_raw(
             "ATTRIB_PLAIN",
             document::types::Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(definition(
+            vec![EntityType::AttributeDefinition(Box::new(definition(
                 "WIDTH",
                 "100",
                 document::types::Vector3::new(2.0, 3.0, 0.0),
-            ))],
+            )))],
         );
 
-        let handle = scene.add_entity(EntityType::Insert(Insert::new(
+        let handle = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "ATTRIB_PLAIN".to_string(),
             document::types::Vector3::new(10.0, 0.0, 0.0),
-        )));
+        ))));
         let insert = insert(&scene, handle);
         assert_eq!(
             insert.attributes.len(),
@@ -5124,19 +5124,19 @@ mod attribute_instantiation_tests {
             "ATTRIB_MIXED",
             document::types::Vector3::ZERO,
             vec![
-                EntityType::AttributeDefinition(definition(
+                EntityType::AttributeDefinition(Box::new(definition(
                     "WIDTH",
                     "100",
                     document::types::Vector3::new(2.0, 3.0, 0.0),
-                )),
-                EntityType::AttributeDefinition(constant),
+                ))),
+                EntityType::AttributeDefinition(Box::new(constant)),
             ],
         );
 
-        let handle = scene.add_entity(EntityType::Insert(Insert::new(
+        let handle = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "ATTRIB_MIXED".to_string(),
             document::types::Vector3::new(10.0, 0.0, 0.0),
-        )));
+        ))));
         let tags: Vec<String> = insert(&scene, handle)
             .attributes
             .iter()
@@ -5165,11 +5165,11 @@ mod attribute_instantiation_tests {
         scene.define_block_raw(
             "ATTRIB_ASKED",
             document::types::Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(definition(
+            vec![EntityType::AttributeDefinition(Box::new(definition(
                 "WIDTH",
                 "100",
                 document::types::Vector3::new(2.0, 3.0, 0.0),
-            ))],
+            )))],
         );
         let mut answer = AttributeEntity::from_definition(
             &definition("WIDTH", "100", document::types::Vector3::new(2.0, 3.0, 0.0)),
@@ -5183,7 +5183,7 @@ mod attribute_instantiation_tests {
         );
         bare.attributes = vec![answer];
 
-        let handle = scene.add_entity(EntityType::Insert(bare));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(bare)));
         let insert = insert(&scene, handle);
         assert_eq!(insert.attributes.len(), 1, "nothing was invented");
         assert_eq!(insert.attributes[0].value, "250");
@@ -5207,10 +5207,10 @@ mod attribute_instantiation_tests {
                 document::types::Vector3::new(4.0, 0.0, 0.0),
             ))],
         );
-        let handle = scene.add_entity(EntityType::Insert(Insert::new(
+        let handle = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "PLAIN_ONLY".to_string(),
             document::types::Vector3::new(20.0, 0.0, 0.0),
-        )));
+        ))));
         let insert = insert(&scene, handle);
         assert!(insert.attributes.is_empty());
         assert!(insert.seqend_handle.is_none());
@@ -5226,11 +5226,11 @@ mod attribute_instantiation_tests {
         scene.define_block_raw(
             "WRITTEN",
             document::types::Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(definition(
+            vec![EntityType::AttributeDefinition(Box::new(definition(
                 "TAG",
                 "value",
                 document::types::Vector3::ZERO,
-            ))],
+            )))],
         );
         assert_eq!(
             scene
@@ -5277,12 +5277,12 @@ mod attribute_identity_tests {
         scene.define_block_raw(
             "ATTRIB_ID",
             document::types::Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(definition)],
+            vec![EntityType::AttributeDefinition(Box::new(definition))],
         );
-        let source = scene.add_entity(EntityType::Insert(Insert::new(
+        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "ATTRIB_ID".to_string(),
             document::types::Vector3::ZERO,
-        )));
+        ))));
         (scene, source)
     }
 

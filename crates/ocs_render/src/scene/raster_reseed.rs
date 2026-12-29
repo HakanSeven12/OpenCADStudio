@@ -164,7 +164,7 @@ impl Scene {
                     let (world_per_pixel, view) =
                         scale.map_or((None, None), |scale| (scale.world_per_pixel, scale.view));
                     Some(RasterInput::Underlay {
-                        underlay: Box::new(u.clone()),
+                        underlay: u.clone(),
                         definition: Box::new(def.clone()),
                         background,
                         world_per_pixel,
@@ -182,7 +182,7 @@ impl Scene {
                     return None;
                 };
                 Some(RasterInput::Image {
-                    image: Box::new(img.clone()),
+                    image: img.clone(),
                     world_per_pixel: scale.world_per_pixel,
                     view: scale.view,
                 })
@@ -495,7 +495,7 @@ mod tests {
             300.0,
             200.0,
         );
-        let handle = scene.add_entity(EntityType::RasterImage(image));
+        let handle = scene.add_entity(EntityType::RasterImage(Box::new(image)));
         assert!(!scene.has_region_images());
         assert!(scene.raster_source_handles().is_empty());
         let epoch = scene.epochs.geometry_epoch;
@@ -535,7 +535,7 @@ mod tests {
                 let mut underlay = document::entities::Underlay::pdf();
                 underlay.definition_handle = definition;
                 underlay.insertion_point = Vector3::new(f64::from(k) * 2.0, 0.0, 0.0);
-                scene.add_entity(EntityType::Underlay(underlay))
+                scene.add_entity(EntityType::Underlay(Box::new(underlay)))
             })
             .collect();
         (scene, handles)
@@ -793,7 +793,7 @@ mod tests {
         );
         let mut underlay = document::entities::Underlay::new(document::entities::UnderlayType::Dwf);
         underlay.definition_handle = definition;
-        let handle = scene.add_entity(EntityType::Underlay(underlay));
+        let handle = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
         (scene, handle)
     }
 
@@ -850,7 +850,7 @@ mod tests {
                 .to_vec(),
         );
         let mut scene = Scene::new();
-        let handle = scene.add_entity(EntityType::RasterImage(image));
+        let handle = scene.add_entity(EntityType::RasterImage(Box::new(image)));
         scene.images_arc();
         let (from, to) = ((0.45 * side) as f32, (0.55 * side) as f32);
         rest_at(&mut scene, from, from, to, to);

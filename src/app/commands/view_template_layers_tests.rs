@@ -216,7 +216,7 @@ fn a_layer_made_in_the_block_editor_follows_at_the_save() {
     let line = EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::UNIT_X));
     scene.define_block_raw("DESK", Vector3::ZERO, vec![line]);
     scene.set_current_layout("Model".into());
-    let desk = scene.add_entity(EntityType::Insert(Insert::new("DESK", Vector3::ZERO)));
+    let desk = scene.add_entity(EntityType::Insert(Box::new(Insert::new("DESK", Vector3::ZERO))));
     app.finish_all_pending_history();
     let (before, steps) = (state(&app, &viewports), undo_steps(&app));
 
@@ -260,7 +260,7 @@ fn with_xref(dir: &Path) -> (OpenCADStudio, [Handle; 2]) {
     block.handle = document.allocate_handle();
     document.block_records.add(block).unwrap();
     let insert = Insert::new("plan", Vector3::ZERO);
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let i = app.active_tab;
     app.tabs[i].current_path = Some(dir.join("host.dwg"));
     app.finish_all_pending_history();

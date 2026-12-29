@@ -1120,7 +1120,7 @@ fn new_block(document: &mut Document) -> Result<(String, Handle), String> {
     let mut block = Block::new(&name, Vector3::ZERO);
     block.common.handle = marker;
     block.common.owner_handle = record;
-    document.add_entity(EntityType::Block(block)).map_err(|e| e.to_string())?;
+    document.add_entity(EntityType::Block(Box::new(block))).map_err(|e| e.to_string())?;
     let mut block_end = BlockEnd::new();
     block_end.common.handle = end;
     block_end.common.owner_handle = record;
@@ -1132,7 +1132,7 @@ fn new_block(document: &mut Document) -> Result<(String, Handle), String> {
 fn place(document: &mut Document, name: String, record: Handle, layer: &str, values: Vec<XDataValue>) -> Result<Handle, String> {
     let mut insert = Insert::new(name, Vector3::ZERO);
     insert.common.layer = layer.to_string();
-    let handle = document.add_entity(EntityType::Insert(insert)).map_err(|e| e.to_string())?;
+    let handle = document.add_entity(EntityType::Insert(Box::new(insert))).map_err(|e| e.to_string())?;
     if let Some(r) = document.block_records.iter_mut().find(|r| r.handle == record) {
         r.insert_handles.push(handle);
     }
@@ -1414,7 +1414,7 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         if let Some(l) = look {
             polyline.common.color = l.color;
         }
-        document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+        document.add_entity(EntityType::Polyline3D(Box::new(polyline))).map_err(|e| e.to_string())?;
     }
     // The center marker: its first part's style's (cut or fill, measured:
     // a grading down to an elevation shows the fill style's), at its size.
@@ -1442,7 +1442,7 @@ fn draw_marker(document: &mut Document, record: Handle, layer: &str, at: Vector3
     polyline.common.owner_handle = record;
     polyline.common.layer = document.layers.iter().find(|y| y.handle == look.layer).map_or_else(|| layer.to_string(), |y| y.name.clone());
     polyline.common.color = look.color;
-    let handle = document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    let handle = document.add_entity(EntityType::Polyline3D(Box::new(polyline))).map_err(|e| e.to_string())?;
     if let MarkerSize::Screen(percent) = size {
         let app = ocs_model::entities::point::SCREEN_MARKER_APP;
         crate::entities::dispatch::set_entity_xdata(document, handle, app, Some(vec![XDataValue::Real(f64::from(percent))]));
@@ -1759,7 +1759,7 @@ fn place_infill(document: &mut Document, infill: &Infill, layer: &str) -> Result
     polyline.close();
     polyline.common.owner_handle = record;
     polyline.common.layer = layer.to_string();
-    document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    document.add_entity(EntityType::Polyline3D(Box::new(polyline))).map_err(|e| e.to_string())?;
     // ponytail: the marker at the outline's mean elevation, not the face's there.
     let z = boundary.iter().map(|p| p.z).sum::<f64>() / boundary.len() as f64;
     let [x, y] = infill_mark(boundary, &spurs_in(boundary, &site_lines(document, infill.group)));
@@ -3321,7 +3321,7 @@ mod ring_tests {
         let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
         let infill = Infill { group: Handle::new(0x2A), boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
         let read = |values: Vec<XDataValue>| {
-            let mut entity = EntityType::Insert(document::entities::Insert::new("A", Vector3::ZERO));
+            let mut entity = EntityType::Insert(Box::new(document::entities::Insert::new("A", Vector3::ZERO)));
             let mut data = document::xdata::ExtendedDataRecord::new(GRADING_APP);
             values.into_iter().for_each(|v| data.add_value(v));
             entity.common_mut().extended_data.add_record(data);

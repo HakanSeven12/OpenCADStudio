@@ -1792,7 +1792,7 @@ mod editing_tests {
             Vertex2D::new(Vector3::new(0.0, 0.0, 0.0)),
             Vertex2D::new(Vector3::new(1.0, 0.0, 0.0)),
         ];
-        let mut entity = EntityType::Polyline2D(heavy);
+        let mut entity = EntityType::Polyline2D(Box::new(heavy));
         assert!(apply_pedit(&mut entity, &PeditOp::SetWidth(3.5)));
         let EntityType::Polyline2D(polyline) = &entity else {
             unreachable!()

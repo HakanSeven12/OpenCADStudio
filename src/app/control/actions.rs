@@ -414,7 +414,7 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let entity = document::EntityType::RasterImage(entity);
+                let entity = document::EntityType::RasterImage(Box::new(entity));
                 let handle = if let Some((ref layout_name, _)) = target_layout {
                     self.tabs[i]
                         .scene

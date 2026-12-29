@@ -13,7 +13,7 @@ fn picture() -> EntityType {
 }
 
 fn reference(block: &str) -> EntityType {
-    EntityType::Insert(Insert::new(block, Vector3::ZERO))
+    EntityType::Insert(Box::new(Insert::new(block, Vector3::ZERO)))
 }
 
 /// Whether the outline of the one picture in `scene` shows, and whether it

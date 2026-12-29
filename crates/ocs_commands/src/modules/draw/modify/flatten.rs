@@ -245,7 +245,7 @@ fn flattened_ellipse(
     ellipse.start_parameter = curve.start_parameter;
     ellipse.end_parameter = curve.end_parameter;
     ellipse.normal = Vector3::UNIT_Z;
-    Some(document::EntityType::Ellipse(ellipse))
+    Some(document::EntityType::Ellipse(Box::new(ellipse)))
 }
 
 fn flatten_point(point: document::types::Vector3) -> Option<document::types::Vector3> {
@@ -325,7 +325,7 @@ mod flatten_tests {
         }
         pl.elevation = 5.0;
 
-        let entity = EntityType::Polyline3D(pl);
+        let entity = EntityType::Polyline3D(Box::new(pl));
         let entity = flatten_entity_z(&entity).expect("projection");
 
         let EntityType::Polyline3D(pl) = entity else {
@@ -349,7 +349,7 @@ mod flatten_tests {
             )));
         pl.elevation = 9.0;
 
-        let entity = EntityType::Polyline2D(pl);
+        let entity = EntityType::Polyline2D(Box::new(pl));
         let entity = flatten_entity_z(&entity).expect("projection");
 
         let EntityType::Polyline2D(pl) = entity else {
@@ -369,7 +369,7 @@ mod flatten_tests {
             Vector3::new(0.0, 1.0, 4.0),
         );
 
-        let entity = EntityType::Solid(solid);
+        let entity = EntityType::Solid(Box::new(solid));
         let entity = flatten_entity_z(&entity).expect("projection");
 
         let EntityType::Solid(s) = entity else {
@@ -458,7 +458,7 @@ mod flatten_tests {
         );
         solid.normal = Vector3::new(0.0, 0.6, 0.8);
         solid.thickness = 3.0;
-        let entity = EntityType::Solid(solid);
+        let entity = EntityType::Solid(Box::new(solid));
 
         let projected = flatten_entity_z(&entity).expect("projection");
         let EntityType::Solid(solid) = projected else {

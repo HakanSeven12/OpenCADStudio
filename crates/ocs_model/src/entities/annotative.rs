@@ -972,7 +972,7 @@ fn create_attribute_contexts(doc: &mut Document, insert: Handle, xdict_h: Handle
             let ratio = ratio_to_default(doc, own, scale);
             let mut placed = attribute.clone();
             crate::entities::insert::scale_attribute_for_insert(&reference, &mut placed, ratio);
-            let placed = EntityType::AttributeEntity(placed);
+            let placed = EntityType::AttributeEntity(Box::new(placed));
             if let Some((class_name, kind)) = context_kind_for(doc, &placed, scale) {
                 register_context_class(doc, class_name);
                 add_scale_leaf(doc, own, scale, kind);

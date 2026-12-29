@@ -78,7 +78,7 @@ fn linked(app: &OpenCADStudio) -> Vec<RasterImage> {
         .session.document
         .model_space_entities()
         .filter_map(|entity| match entity {
-            EntityType::RasterImage(image) => Some(image.clone()),
+            EntityType::RasterImage(image) => Some(image.as_ref().clone()),
             _ => None,
         })
         .collect()

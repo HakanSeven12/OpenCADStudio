@@ -680,10 +680,10 @@ fn block_mixed_order_and_parameter_transport_grip_undo_redo() {
         let other = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "EDIT_ME",
                 Vector3::UNIT_X * 50.,
-            )))
+            ))))
             .unwrap();
         begin(&mut app, insert);
         let def = app.tabs[i].active_block_edit_session().unwrap().br_handle;

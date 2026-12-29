@@ -240,7 +240,7 @@ mod tests {
             AttributeDefinition::new("WIDTH".to_string(), "Width:".to_string(), "100".to_string());
         attdef.insertion_point = Vector3::new(2.0, 3.0, 0.0);
         attdef.height = 1.0;
-        let attdef_h = scene.add_entity(EntityType::AttributeDefinition(attdef));
+        let attdef_h = scene.add_entity(EntityType::AttributeDefinition(Box::new(attdef)));
         let options = CreateBlockOptions {
             name: "BLK_ATTRIB".to_string(),
             handles: vec![line_h, attdef_h],

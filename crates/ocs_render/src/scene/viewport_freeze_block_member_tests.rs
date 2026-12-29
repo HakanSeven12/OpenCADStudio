@@ -38,7 +38,7 @@ fn sheet_over_a_block_with_a_line_on_green() -> (Scene, Handle) {
         .expect("the definition is created");
     let mut placed = Insert::new("INNER", Vector3::ZERO);
     placed.common.layer = "REF".into();
-    scene.add_entity(EntityType::Insert(placed));
+    scene.add_entity(EntityType::Insert(Box::new(placed)));
 
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
@@ -235,7 +235,7 @@ fn sheet_over_a_block_holding_on_hide(on_hide: OnHide) -> (Scene, Handle) {
         OnHide::Reference => {
             let mut nested = Insert::new("INNER", Vector3::ZERO);
             nested.common.layer = "HIDE".into();
-            EntityType::Insert(nested)
+            EntityType::Insert(Box::new(nested))
         }
         OnHide::Dimension => {
             let mut dimension =
@@ -250,7 +250,7 @@ fn sheet_over_a_block_holding_on_hide(on_hide: OnHide) -> (Scene, Handle) {
         .expect("the outer definition is created");
     let mut placed = Insert::new("OUTER", Vector3::ZERO);
     placed.common.layer = "REF".into();
-    scene.add_entity(EntityType::Insert(placed));
+    scene.add_entity(EntityType::Insert(Box::new(placed)));
 
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());

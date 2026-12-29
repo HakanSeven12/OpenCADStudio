@@ -30,7 +30,7 @@ impl Session {
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
         self.document
-            .add_entity(EntityType::Block(block))
+            .add_entity(EntityType::Block(Box::new(block)))
             .map_err(|e| e.to_string())?;
         Ok(br_handle)
     }

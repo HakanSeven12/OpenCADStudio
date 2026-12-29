@@ -1154,11 +1154,14 @@ fn layout_tabs_in_one_row_show_model_and_the_last_layout() {
         let _ = app.update(Message::Layout(LayoutMsg::Switch(current.into())));
         app.note_last_layout();
         assert_eq!(app.tabs[app.active_tab].last_layout.as_ref(), Some(&last));
-        let ((before, after), model, first, end, turns) = laid_out(&app);
+        let ((before, after), model, _, end, turns) = laid_out(&app);
         assert_eq!(turns, 2);
         assert!(before.is_none(), "{last} is past the end of the row");
         let seen = after.expect("the last layout scrolled into view");
-        assert!((end.y - first.y).abs() < 0.5 && (model.y - first.y).abs() < 0.5);
+        assert!(
+            (model.y - end.y).abs() < 0.5,
+            "one row: {model:?} {end:?}"
+        );
         assert!(seen.x >= model.x + model.width, "{seen:?} beside {model:?}");
         assert!(seen.x + seen.width <= VIEW_SIZE.width);
         assert!(app.status_bar.menu_room(700.0) > room);

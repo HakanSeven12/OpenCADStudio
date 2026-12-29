@@ -697,17 +697,19 @@ fn a_layout_created_without_a_viewport_keeps_none() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
+    let state = app.automation_op(r#"{"protocol":1,"op":"state"}"#);
+    let doc = state["document_id"].as_u64().unwrap();
     app.set_layout_create_viewport(false);
     for (name, asked) in [("A", r#","viewport":false"#), ("B", "")] {
         let r = app.automation_op(&format!(
-            r#"{{"protocol":1,"op":"layout_create","request_id":"c{name}","name":"{name}"{asked}}}"#
+            r#"{{"protocol":1,"op":"layout_create","request_id":"c{name}","document_id":{doc},"name":"{name}"{asked}}}"#
         ));
         assert_eq!(r["ok"], true, "{r}");
     }
     app.set_layout_create_viewport(true);
     for (name, expected) in [("A", 0), ("B", 1)] {
         let r = app.automation_op(&format!(
-            r#"{{"protocol":1,"op":"page_setup_set","request_id":"p{name}","layout":"{name}","paper":"ISO_A3_(420.00_x_297.00_MM)","orientation":"Landscape"}}"#
+            r#"{{"protocol":1,"op":"page_setup_set","request_id":"p{name}","document_id":{doc},"layout":"{name}","paper":"ISO_A3_(420.00_x_297.00_MM)","orientation":"Landscape"}}"#
         ));
         assert_eq!(r["ok"], true, "{r}");
         let _ = app.update(crate::ui::message::Message::Layout(crate::ui::messages::LayoutMsg::Switch(

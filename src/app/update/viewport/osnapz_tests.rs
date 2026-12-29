@@ -70,3 +70,59 @@ fn osoptions_decides_whether_snaps_reach_hatch_patterns() {
     }
     assert_eq!(app.prefs.os_options, 7, "8 is refused");
 }
+
+/// The middle of a pattern stroke, 7 units long, is found with OSOPTIONS 2
+/// alone, and at its new place after the hatch moved.
+#[test]
+fn snaps_reach_the_strokes_of_a_hatch_and_follow_it() {
+    use document::entities::hatch::HatchPatternLine;
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
+    use crate::command::EntityTransform;
+    use document::types::Vector2;
+    let mut hatch = Hatch::new();
+    hatch.is_solid = false;
+    hatch.pattern.name = "TEST".into();
+    hatch.pattern.lines = vec![HatchPatternLine {
+        angle: 0.0,
+        base_point: Vector2::new(0.0, 1.0),
+        offset: Vector2::new(0.0, 2.0),
+        dash_lengths: Vec::new(),
+    }];
+    let corners = [(0.0, 0.0), (7.0, 0.0), (7.0, 10.0), (0.0, 10.0)];
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.map(|(x, y)| Vector2::new(x, y)).to_vec(), true)));
+    hatch.paths.push(path);
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let handle = app.tabs[i].scene.add_entity(document::EntityType::Hatch(Box::new(hatch)));
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (W, H);
+    let _ = app.run_command_line("ZOOM W -20,-20 40,30");
+    app.tabs[i].scene.sync_tiles_from_panes(W, H);
+    app.snapper.snap_enabled = true;
+    app.snapper.enabled = [SnapType::Midpoint].into_iter().collect();
+    let _ = app.run_command_line("LINE");
+    let middle = |app: &mut OpenCADStudio, at: DVec3| {
+        let screen = {
+            let camera = app.tabs[i].scene.view_state.camera.borrow();
+            camera.project(at, iced::Rectangle::with_size(iced::Size::new(W, H))).unwrap()
+        };
+        // A move right after another one waits for the cursor to rest.
+        app.snap_ui.snap_dwell = None;
+        app.tabs[i].snap_result = None;
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(screen.x, screen.y))));
+        app.tabs[i].snap_result.is_some_and(|hit| hit.snap_type == SnapType::Midpoint && hit.world.distance(at) < 1e-6)
+    };
+    let first = DVec3::new(3.5, 5.0, 0.0);
+    assert!(!middle(&mut app, first));
+    let _ = app.run_command_line("OSOPTIONS 2");
+    let _ = app.run_command_line("LINE");
+    assert!(middle(&mut app, first));
+    app.tabs[i].scene.transform_entities(&[handle], &EntityTransform::Translate(DVec3::new(15.0, 0.0, 0.0)));
+    assert!(middle(&mut app, first + DVec3::X * 15.0));
+    assert!(!middle(&mut app, first));
+    let _ = app.run_command_line("OSOPTIONS 3");
+    let _ = app.run_command_line("LINE");
+    assert!(!middle(&mut app, first + DVec3::X * 15.0));
+}

@@ -9729,6 +9729,13 @@ impl Scene {
                         if active {
                             let now = iced::time::Instant::now();
                             let dragging = self.selection.borrow().input.middle_down;
+                            if inst.tile_idx.is_some() && !styled {
+                                if let Some(order) = held.order.as_ref().filter(|order| {
+                                    order.source.as_ptr() == Arc::as_ptr(all_wires)
+                                }) {
+                                    held.motion.prepare_close(view, all_wires, &order.slots);
+                                }
+                            }
                             let resident = miss.is_none().then_some(held.wires.len());
                             preview = held.motion.for_view(view, now, dragging, resident);
                             if preview.is_some() {
@@ -9781,7 +9788,7 @@ impl Scene {
                     } else {
                         // A regenerated view set may have the same content
                         // id. Never index a new allocation with old slots.
-                        let slots = self.overlay_order(all_wires, included);
+                        let slots = Arc::new(self.overlay_order(all_wires, included));
                         cached.motion.prepare(view, all_wires, &slots);
                     }
                 }

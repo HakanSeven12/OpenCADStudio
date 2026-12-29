@@ -95,6 +95,8 @@ pub(super) struct Motion {
     last: Option<OverlayWindow>,
     moved: Option<Instant>,
     ready: Option<Arc<OnceLock<Plan>>>,
+    // At most one close-up of this ordered source, never a trail of tiles.
+    close: Option<(OverlayWindow, Arc<OnceLock<Plan>>)>,
     restore: Option<Restore>,
     zooming_out: bool,
 }
@@ -118,8 +120,18 @@ pub(super) fn eligible(order: &OverlayOrder) -> bool {
 }
 
 impl Motion {
+    fn plan(&self, view: OverlayWindow) -> Option<&Plan> {
+        let overview = self.ready.as_ref()?.get()?;
+        if overview.covers(view) {
+            return Some(overview);
+        }
+        let (region, slot) = self.close.as_ref()?;
+        slot.get()
+            .filter(|plan| region.covers(view) && plan.covers(view))
+    }
+
     pub(super) fn id(&self) -> Option<u64> {
-        Some(self.ready.as_ref()?.get()?.id)
+        Some(self.plan(self.last?)?.id)
     }
 
     pub(super) fn started(&self) -> bool {
@@ -130,7 +142,7 @@ impl Motion {
         &mut self,
         view: OverlayWindow,
         source: &Arc<Vec<WireModel>>,
-        order: &OverlayOrder,
+        order: &Arc<OverlayOrder>,
     ) {
         // Remember the attempt even on a fallback path: in particular do
         // not rebuild a styled source on every redraw of a small viewport.
@@ -139,6 +151,50 @@ impl Motion {
             return;
         }
 
+        if Self::build(ready, view, source, order, None) {
+            self.last = Some(view);
+        }
+    }
+
+    /// The whole drawing cannot stay within the line budget at every
+    /// magnification. Build from the same immutable source, never from a
+    /// clipped GPU upload. While this runs, use ordinary exact windows.
+    pub(super) fn prepare_close(
+        &mut self,
+        view: OverlayWindow,
+        source: &Arc<Vec<WireModel>>,
+        order: &Arc<OverlayOrder>,
+    ) {
+        let Some(overview) = self.ready.as_ref().and_then(|slot| slot.get()) else {
+            return;
+        };
+        if overview.covers(view) {
+            self.close = None;
+            return;
+        }
+        if let Some((region, slot)) = &self.close {
+            if region.covers(view)
+                && (slot.get().is_some_and(|p| p.covers(view))
+                    || view.world_per_pixel * 3.0 >= region.world_per_pixel)
+            {
+                return;
+            }
+        }
+        self.close = None;
+        let region = view.padded();
+        let slot = Arc::new(OnceLock::new());
+        if Self::build(&slot, view, source, order, Some(region)) {
+            self.close = Some((region, slot));
+        }
+    }
+
+    fn build(
+        ready: &Arc<OnceLock<Plan>>,
+        view: OverlayWindow,
+        source: &Arc<Vec<WireModel>>,
+        order: &Arc<OverlayOrder>,
+        region: Option<OverlayWindow>,
+    ) -> bool {
         // Do not queue a whole sheet of work or keep an evicted drawing
         // alive. A view without a worker continues with normal windows.
         static RUNNING: AtomicUsize = AtomicUsize::new(0);
@@ -151,27 +207,39 @@ impl Motion {
         let busy = RUNNING.fetch_add(1, Ordering::Relaxed);
         let ticket = Ticket;
         if busy >= 2 {
-            return;
+            return false;
         }
         let target = Arc::downgrade(ready);
         let source = Arc::clone(source);
-        let slots: Vec<_> = order
-            .shared
-            .iter()
-            .flatten()
-            .chain(&order.own)
-            .copied()
-            .collect();
+        let order = Arc::clone(order);
         let worker = std::thread::Builder::new()
             .name("plan-lines".into())
             .spawn(move || {
                 let _ticket = ticket;
                 let start = Instant::now();
-                let mut spacing = view.world_per_pixel;
+                let mut margins = rustc_hash::FxHashMap::default();
+                let mut slots = Vec::new();
+                for &slot in order.shared.iter().flatten().chain(&order.own) {
+                    if target.strong_count() == 0 {
+                        return;
+                    }
+                    if region.is_none_or(|w| w.intersects(&source[slot], &mut margins)) {
+                        slots.push(slot);
+                    }
+                }
+                let mut spacing = if region.is_some() {
+                    view.world_per_pixel * 2.0
+                } else {
+                    view.world_per_pixel
+                };
                 // Each failed pass stops at the budget, even for one huge
                 // polyline. Never publish a prefix of a drawing.
                 for _ in 0..20 {
+                    if region.is_some() && spacing > view.world_per_pixel * 10.0 {
+                        return;
+                    }
                     let mut lines = Lines::new(spacing);
+                    lines.region = region;
                     for chunk in slots.chunks(512) {
                         if target.strong_count() == 0 {
                             return;
@@ -193,11 +261,12 @@ impl Motion {
                         if let Some(sink) = target.upgrade().filter(|_| !lines.wires.is_empty()) {
                             if crate::perf::enabled() {
                                 crate::perf_record!(
-                                    "[perf] plan-lines wires={} vertices={} spacing={} build={}ms",
+                                    "[perf] plan-lines wires={} vertices={} spacing={} build={}ms local={}",
                                     lines.wires.len(),
                                     lines.vertices,
                                     spacing,
-                                    start.elapsed().as_millis()
+                                    start.elapsed().as_millis(),
+                                    region.is_some()
                                 );
                             }
                             let _ = sink.set(Plan {
@@ -215,9 +284,7 @@ impl Motion {
                     spacing *= 1.5;
                 }
             });
-        if worker.is_ok() {
-            self.last = Some(view);
-        }
+        worker.is_ok()
     }
 
     /// Once the overview stops moving, a fourfold zoom leaves at most
@@ -287,14 +354,14 @@ impl Motion {
         dragging: bool,
         resident_wires: Option<usize>,
     ) -> Option<Plan> {
-        let ready = self.ready.as_ref()?;
+        self.ready.as_ref()?;
         let previous = self.last.replace(view);
         if previous != Some(view) {
             self.zooming_out = previous.is_some_and(|p| p.world_per_pixel < view.world_per_pixel);
             self.moved = Some(now);
             self.restore = None;
         }
-        let plan = ready.get()?;
+        let plan = self.plan(view)?;
         let last = self.moved?;
         let quiet = if let Some(count) = resident_wires {
             if self.zooming_out && count >= MIN_WIRES {
@@ -311,7 +378,7 @@ impl Motion {
         } else {
             QUIET_MS
         };
-        if (!dragging && now.duration_since(last).as_millis() >= quiet) || !plan.covers(view) {
+        if !dragging && now.duration_since(last).as_millis() >= quiet {
             return None;
         }
         Some(plan.clone())
@@ -323,6 +390,7 @@ impl Motion {
 /// connect the ends across two runs, across blocks or across NaN pen lifts.
 struct Lines {
     spacing: f64,
+    region: Option<OverlayWindow>,
     tiny: FxHashSet<(i64, i64)>,
     wires: Vec<WireModel>,
     vertices: usize,
@@ -333,6 +401,7 @@ impl Lines {
     fn new(spacing: f64) -> Self {
         Self {
             spacing,
+            region: None,
             tiny: FxHashSet::default(),
             wires: Vec::new(),
             vertices: 0,
@@ -362,6 +431,13 @@ impl Lines {
             };
             p + DVec3::from_array(leaf.delta)
         };
+        // A single strip can cross the whole site. Reject only segments
+        // wholly beyond a common edge, in world space after all placement
+        // transforms. Wide strokes and markers keep the ordinary treatment.
+        let bounds = self
+            .region
+            .filter(|_| wire.world_width == 0.0 && wire.line_weight_px.abs() <= 8.0)
+            .map(|w| w.draw_bounds(2.0));
         let mut start = 0;
         while start < wire.points.len() {
             let first = placed(start);
@@ -378,6 +454,18 @@ impl Lines {
                 start += 1;
                 if !p.is_finite() {
                     break;
+                }
+                if let Some([x0, y0, x1, y1]) = bounds {
+                    if (end.x < x0 && p.x < x0)
+                        || (end.x > x1 && p.x > x1)
+                        || (end.y < y0 && p.y < y0)
+                        || (end.y > y1 && p.y > y1)
+                    {
+                        // Restart at p. begin() separates this strip from
+                        // the next even if it comes back across the view.
+                        start -= 1;
+                        break;
+                    }
                 }
                 end = p;
                 if self.points.len() == before
@@ -475,6 +563,59 @@ mod tests {
         assert!(result.points[2][0].is_nan());
         assert_eq!(result.point_world(0, 0.).y, 50_000_000.25);
         assert_eq!(result.point_world(4, 0.).y, 50_000_004.25);
+    }
+
+    #[test]
+    fn close_plan_requires_both_bounds_and_precision() {
+        let mut camera = super::super::plan_for_upload_test();
+        let view = OverlayWindow::for_view(&camera).unwrap();
+        let slot = |id, spacing| {
+            Arc::new(OnceLock::from(Plan {
+                id,
+                spacing,
+                wires: Arc::default(),
+            }))
+        };
+        let motion = Motion {
+            ready: Some(slot(1, view.world_per_pixel * 12.0)),
+            close: Some((view.padded(), slot(2, view.world_per_pixel * 3.0))),
+            ..Default::default()
+        };
+        assert_eq!(motion.plan(view).unwrap().id, 2);
+        let mut fine = view;
+        fine.world_per_pixel /= 4.0;
+        assert!(motion.plan(fine).is_none());
+        camera.camera.target.x += 120.0;
+        let shifted = OverlayWindow::for_view(&camera).unwrap();
+        assert!(motion.plan(shifted).is_none());
+        let mut broad = shifted;
+        broad.world_per_pixel *= 2.0;
+        assert_eq!(motion.plan(broad).unwrap().id, 1);
+    }
+
+    #[test]
+    fn close_plan_preserves_crossings_but_not_offscreen_connections() {
+        let view = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let mut lines = Lines::new(view.world_per_pixel);
+        lines.region = Some(view.padded());
+        let mut wire = line(vec![
+            [-400., 0., 0.],
+            [-300., 0., 0.],
+            [300., 0., 0.],
+            [300., 3., 0.],
+            [-300., 3., 0.],
+        ]);
+        wire.world_width = 0.;
+        lines.push(BlockRef::from(&wire));
+        assert_eq!(lines.wires.len(), 1);
+        assert_eq!(lines.vertices, 5);
+        assert!(lines.wires[0].points[2][0].is_nan());
+        assert_eq!(lines.wires[0].point_world(0, 0.).x, -300.);
+        lines.push(BlockRef {
+            delta: [0., 1000., 0.],
+            ..BlockRef::from(&wire)
+        });
+        assert_eq!(lines.wires.len(), 1);
     }
 
     #[test]

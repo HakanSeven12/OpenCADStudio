@@ -5151,6 +5151,7 @@ insert =
     .sweep-modeling-operation-error = 모델링 작업 오류:
     .sweep-error-code-number = 오류 코드 번호: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = 선택한 객체 __ocs_fmt_0__개를 스윕할 수 없습니다.
+    .sweep-profile-not-flat = 평면이 아닌 프로파일에는 닫을 수 있는 평평한 끝이 없으므로 표면으로 스윕됩니다.
     .sweep-scale-closed-path = 경로 곡선이 닫혀 있으면 축척 옵션을 사용할 수 없습니다.
     .sweep-scale-smooth-path = 축척 옵션을 사용할 때 경로 곡선은 매끄러워야 합니다.
     .sweep-path-curve-not-valid = 선택한 경로 곡선이 유효하지 않습니다.

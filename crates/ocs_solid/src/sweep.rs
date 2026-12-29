@@ -605,6 +605,13 @@ fn uniform(plane: &Plane) -> Option<(Vec3, Vec3, f64)> {
 }
 
 fn nurbs(degree: usize, points: &[[f64; 3]], weights: &[f64], knots: &[f64]) -> sweep::Curve {
+    // The modeler refuses knots that run on past the curve's ends, as a periodic spline's do.
+    if knots.first() < knots.get(degree) || knots.last() > knots.get(points.len()) {
+        let curve = NurbsCurve3::new_strict(degree, points.to_vec(), knots.to_vec(), weights.to_vec());
+        if let Some(curve) = curve.and_then(|curve| curve.clamped()) {
+            return nurbs(degree, curve.control_points(), curve.weights(), curve.knots());
+        }
+    }
     sweep::Curve::Nurbs {
         degree,
         points: points.iter().zip(weights).map(|(p, w)| [p[0], p[1], p[2], *w]).collect(),
@@ -1162,35 +1169,91 @@ fn project_along(curve: &sweep::Curve, direction: Vec3, point: Vec3, normal: Vec
     })
 }
 
-/// A spatial (non-planar) polyline profile swept along a path, a sheet: placed as a planar
-/// profile is, at its anchor.
-pub fn sweep_spatial_polyline(points: &[[f64; 3]], closed: bool, path: SweepPath<'_>, options: SweepOptions) -> Result<Brep, Error> {
-    if points.len() < 2 {
-        return Err(Error::Argument);
+/// A profile that does not lie in one plane.
+#[derive(Debug, Clone)]
+pub enum SpatialProfile {
+    Polyline { points: Vec<[f64; 3]>, closed: bool },
+    Spline(NurbsCurve3),
+}
+
+impl SpatialProfile {
+    /// The profile as a polyline, a spline by points close along it, and whether it is closed
+    /// (the first point is not repeated then).
+    pub fn outline(&self) -> (Vec<[f64; 3]>, bool) {
+        match self {
+            Self::Polyline { points, closed } => (points.clone(), *closed),
+            Self::Spline(curve) => {
+                let closed = curve.is_closed();
+                let count = (curve.control_points().len() * 16).clamp(64, 512);
+                let last = if closed { count - 1 } else { count };
+                ((0..=last).map(|i| curve.point_at(i as f64 / count as f64)).collect(), closed)
+            }
+        }
     }
+
+    fn curves(&self) -> Option<Vec<sweep::Curve>> {
+        match self {
+            Self::Polyline { points, closed } => {
+                let mut corners = points.clone();
+                if *closed {
+                    corners.push(*corners.first()?);
+                }
+                Some(
+                    corners
+                        .windows(2)
+                        .filter(|pair| Vec3::from(pair[0]).distance(Vec3::from(pair[1])) > 1e-12)
+                        .map(|pair| sweep::Curve::Line { start: pair[0], end: pair[1] })
+                        .collect(),
+                )
+            }
+            Self::Spline(curve) if curve.is_closed() => Some(quarters(curve)?.iter().map(nurbs3).collect()),
+            Self::Spline(curve) => Some(vec![nurbs3(curve)]),
+        }
+    }
+}
+
+/// A closed curve in four pieces that run on from each other: the modeler takes no loop of one
+/// edge that starts where it ends.
+pub fn quarters(curve: &NurbsCurve3) -> Option<Vec<NurbsCurve3>> {
+    let (from, to) = curve.domain();
+    let at = |part: f64| from + (to - from) * part;
+    let (left, right) = curve.clamped()?.split_at(at(0.5))?;
+    let ((a, b), (c, d)) = (left.split_at(at(0.25))?, right.split_at(at(0.75))?);
+    Some(vec![a, b, c, d])
+}
+
+/// A profile that does not lie in one plane swept along a path, a sheet: placed as a planar
+/// profile is, at its anchor.
+pub fn sweep_spatial(profile: &SpatialProfile, path: SweepPath<'_>, options: SweepOptions) -> Result<Brep, Error> {
     let pieces = path_pieces(path).ok_or(Error::Argument)?;
-    let base = Vec3::from(options.base_point.or_else(|| sweep_polyline_base(points, closed)).ok_or(Error::Argument)?);
+    let base = options.base_point.or_else(|| {
+        let (points, closed) = profile.outline();
+        sweep_polyline_base(&points, closed)
+    });
+    let base = Vec3::from(base.ok_or(Error::Argument)?);
     let start = pieces[0].point(0.0);
     let tangent = pieces[0].tangent(0.0).ok_or(Error::Argument)?;
     // The profile's plan, the world's XY through its anchor.
     let plan = Plane::from_axes(base.to_array(), [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     let placement = initial_placement(plan, base, start, tangent, options).ok_or(Error::Argument)?;
-    let mut corners_list: Vec<[f64; 3]> = points.iter().map(|p| placement.point(*p)).collect();
-    if closed {
-        corners_list.push(corners_list[0]);
-    }
-    let profile: Vec<sweep::Curve> = corners_list
-        .windows(2)
-        .filter(|pair| Vec3::from(pair[0]).distance(Vec3::from(pair[1])) > 1e-12)
-        .map(|pair| sweep::Curve::Line { start: pair[0], end: pair[1] })
-        .collect();
-    let normal = Vec3::from(placement.vector([0.0, 0.0, 1.0])).normalize().ok_or(Error::Argument)?;
-    let x = Vec3::from(placement.vector([1.0, 0.0, 0.0])).normalize().ok_or(Error::Argument)?;
-    swept(&profile, &pieces, [start, x, normal.cross(x), normal], tangent, options, false)
+    let map = Map {
+        from: [base, Vec3::X, Vec3::Y, Vec3::Z],
+        to: [
+            Vec3::from(placement.point(base.to_array())),
+            Vec3::from(placement.vector([1.0, 0.0, 0.0])),
+            Vec3::from(placement.vector([0.0, 1.0, 0.0])),
+            Vec3::from(placement.vector([0.0, 0.0, 1.0])),
+        ],
+        scale: 1.0,
+    };
+    let curves: Vec<sweep::Curve> = profile.curves().ok_or(Error::Argument)?.iter().map(|curve| map.curve(curve)).collect();
+    let normal = map.to[3].normalize().ok_or(Error::Argument)?;
+    let x = map.to[1].normalize().ok_or(Error::Argument)?;
+    swept(&curves, &pieces, [start, x, normal.cross(x), normal], tangent, options, false)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn circle(radius: f64) -> Vec<Vec<Curve>> {
@@ -1231,6 +1294,61 @@ mod tests {
                 assert!((low[0] - origin[0]).abs() < 1e-6 && (high[1] - origin[1] - 10.0).abs() < 1e-6, "{origin:?}: {low:?} {high:?}");
             }
         }
+    }
+
+    /// A closed cubic through `heights` round a circle, its knots clamped or running on past its
+    /// ends as a periodic spline's do.
+    pub(crate) fn wavy_loop(clamped: bool, at: [f64; 2]) -> NurbsCurve3 {
+        let points: Vec<[f64; 3]> = (0..8)
+            .map(|i| {
+                let a = TAU * i as f64 / 8.0;
+                [at[0] + 10.0 * a.cos(), at[1] + 6.0 * a.sin(), 2.0 * (2.0 * a).sin()]
+            })
+            .collect();
+        if clamped {
+            return NurbsCurve3::interpolate_periodic(&points, ocs_geom::geom2d::Parameterization::Chord).unwrap();
+        }
+        let mut points = points;
+        points.extend_from_within(..3);
+        let knots = (0..points.len() + 4).map(|k| k as f64).collect();
+        NurbsCurve3::new(3, points, knots, None).unwrap()
+    }
+
+    /// #6232: a closed spline that does not lie in one plane is swept as a tube of its own shape.
+    #[test]
+    fn a_spatial_spline_is_swept_as_a_sheet() {
+        for clamped in [true, false] {
+            for at in [[0.0, 0.0], [540000.0, 6580000.0]] {
+                let curve = wavy_loop(clamped, at);
+                assert!(curve.is_closed());
+                let start = [at[0] + 50.0, at[1], 0.0];
+                let points = [start, [start[0], start[1], 30.0]];
+                let profile = SpatialProfile::Spline(curve.clone());
+                let body = sweep_spatial(&profile, SweepPath::Polyline3d { points: &points, closed: false }, SweepOptions::default())
+                    .unwrap_or_else(|e| panic!("clamped {clamped} at {at:?}: {e:?}"));
+                assert_eq!(body.faces.len(), 4);
+                let (low, high) = model::bounds(&body).unwrap();
+                let heights: Vec<f64> = (0..=400).map(|i| curve.point_at(i as f64 / 400.0)[2]).collect();
+                let tall = heights.iter().copied().fold(f64::MIN, f64::max) - heights.iter().copied().fold(f64::MAX, f64::min);
+                assert!((high[2] - low[2] - 30.0 - tall).abs() < 0.1, "{low:?} {high:?}, profile {tall} tall");
+            }
+        }
+    }
+
+    /// A flat closed spline with a periodic spline's knots is a profile and a face like any other.
+    #[test]
+    fn a_flat_periodic_spline_is_a_profile() {
+        let mut points: Vec<[f64; 2]> =
+            (0..8).map(|i| TAU * i as f64 / 8.0).map(|a| [10.0 * a.cos(), 6.0 * a.sin()]).collect();
+        points.extend_from_within(..3);
+        let knots = (0..points.len() + 4).map(|k| k as f64).collect();
+        let curve = Curve::Nurbs(NurbsCurve::new(3, points, knots, None).unwrap());
+        let plane = Plane::from_axes([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert_eq!(model::planar_region(plane, &[vec![curve.clone()]]).expect("a face").faces.len(), 1);
+        let line = [[0.0; 3], [0.0, 0.0, 10.0]];
+        let path = SweepPath::Polyline3d { points: &line, closed: false };
+        let solid = sweep_path(plane, &[vec![curve]], path, SweepOptions::default()).expect("a solid");
+        assert!(model::volume(&solid).unwrap() > 1000.0);
     }
 
     #[test]

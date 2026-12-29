@@ -5153,6 +5153,7 @@ insert =
     .sweep-modeling-operation-error = Erro de operação de modelagem:
     .sweep-error-code-number = Número do código de erro: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Não foi possível varrer __ocs_fmt_0__ objetos selecionados.
+    .sweep-profile-not-flat = Um perfil que não é plano não tem extremidades planas para fechar, por isso a varredura cria uma superfície.
     .sweep-scale-closed-path = Não é possível usar a opção de escala quando a curva do caminho está fechada.
     .sweep-scale-smooth-path = A curva do caminho deve ser suave ao usar a opção de escala.
     .sweep-path-curve-not-valid = A curva do caminho selecionada não é válida.

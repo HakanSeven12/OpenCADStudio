@@ -5150,6 +5150,7 @@ insert =
     .sweep-modeling-operation-error = Modellierungsfehler:
     .sweep-error-code-number = Fehlercode-Nummer: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = __ocs_fmt_0__ gewählte Objekte konnten nicht gesweept werden.
+    .sweep-profile-not-flat = Ein nicht ebenes Profil hat keine ebenen Enden zum Schließen und wird daher als Fläche gesweept.
     .sweep-scale-closed-path = Die Skalierungsoption kann bei geschlossener Pfadkurve nicht verwendet werden.
     .sweep-scale-smooth-path = Die Pfadkurve muss bei Verwendung der Skalierungsoption glatt sein.
     .sweep-path-curve-not-valid = Die gewählte Pfadkurve ist ungültig.

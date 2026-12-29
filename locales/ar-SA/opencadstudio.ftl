@@ -5168,6 +5168,7 @@ insert =
     .sweep-modeling-operation-error = خطأ في عملية النمذجة:
     .sweep-error-code-number = رقم رمز الخطأ: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = تعذر مسح __ocs_fmt_0__ من الكائنات المحددة.
+    .sweep-profile-not-flat = المقطع غير المستوي ليس له أطراف مستوية لإغلاقها، لذلك يُنشأ الكسح كسطح.
     .sweep-scale-closed-path = لا يمكن استخدام خيار المقياس عندما يكون منحنى المسار مغلقًا.
     .sweep-scale-smooth-path = يجب أن يكون منحنى المسار سلسًا عند استخدام خيار المقياس.
     .sweep-path-curve-not-valid = منحنى المسار المحدد غير صالح.

@@ -5151,6 +5151,7 @@ insert =
     .sweep-modeling-operation-error = Errore operazione di modellazione:
     .sweep-error-code-number = Numero codice errore: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Impossibile eseguire lo sweep di __ocs_fmt_0__ oggetti selezionati.
+    .sweep-profile-not-flat = Un profilo non piano non ha estremità piane da chiudere, quindi lo sweep crea una superficie.
     .sweep-scale-closed-path = Impossibile usare l'opzione di scala se la curva del percorso è chiusa.
     .sweep-scale-smooth-path = La curva del percorso deve essere continua quando si usa l'opzione di scala.
     .sweep-path-curve-not-valid = La curva del percorso selezionata non è valida.

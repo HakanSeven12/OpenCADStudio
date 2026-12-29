@@ -529,12 +529,15 @@ impl OpenCADStudio {
         };
         let mut created_handles = Vec::new();
         let mut consumed = Vec::new();
+        // A closed profile asked to make a solid that has no flat end to close.
+        let mut not_flat = false;
         for (handle, profile) in profiles {
             // A refused sweep reports the modeler error code, as the
             // reference does; another modeling failure its reason (#3536).
             let result = (|| -> Result<_, Option<Result<u32, String>>> {
                 let (path, options) = path.as_ref().zip(options).ok_or(None)?;
-                if sweep_model::spatial_profile(&profile).is_some() {
+                if let Some(spatial) = sweep_model::spatial_profile(&profile) {
+                    not_flat |= mode == ExtrudeMode::Solid && spatial.outline().1;
                     let record = sweep_model::spatial_sweep_record(&profile, path, options)
                         .map_err(|code| code.map(Ok))?;
                     let body = ocs_solid::rebuild_sweep_with_mode(&record, true)
@@ -648,6 +651,12 @@ impl OpenCADStudio {
                     failed = failed
                 )
                 .as_ref(),
+            );
+        }
+        if not_flat {
+            self.command_line.push_info(
+                crate::t!("A profile that is not flat has no flat ends to close, so it is swept as a surface.")
+                    .as_ref(),
             );
         }
         if let Some(pending) = pending {

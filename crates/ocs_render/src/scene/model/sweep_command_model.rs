@@ -63,16 +63,16 @@ pub fn is_sweep_profile(entity: &EntityType) -> bool {
     }) || spatial_profile(entity).is_some()
 }
 
-/// The vertices of a 3D polyline profile that does not lie in one plane.
-pub fn spatial_profile(entity: &EntityType) -> Option<(Vec<[f64; 3]>, bool)> {
-    let EntityType::Polyline3D(_) = entity else {
+/// A 3D polyline or spline profile that does not lie in one plane.
+pub fn spatial_profile(entity: &EntityType) -> Option<ocs_solid::sweep::SpatialProfile> {
+    if !matches!(entity, EntityType::Polyline3D(_) | EntityType::Spline(_)) {
         return None;
-    };
+    }
     let (profile, transform) = embedded_sweep_profile(entity)?;
     ocs_solid::sweep_spatial_profile(&profile, transform)
 }
 
-/// The sweep record of a spatial 3D polyline profile, which the reference
+/// The sweep record of a spatial 3D polyline or spline profile, which the reference
 /// sweeps as a surface: the profile stays in its XY plane and each point's
 /// height above it is carried along the path. Refused as the reference
 /// refuses it: along a path with a corner (85036), and when the profile seen
@@ -83,7 +83,7 @@ pub fn spatial_sweep_record(
     path: &EntityType,
     options: SweepOptions,
 ) -> Result<SolidHistorySweep, Option<u32>> {
-    let (points, closed) = spatial_profile(profile).ok_or(None)?;
+    let (points, closed) = spatial_profile(profile).ok_or(None)?.outline();
     let count = points.len();
     let sides = if closed { count } else { count - 1 };
     let plan = |index: usize| glam::DVec2::new(points[index % count][0], points[index % count][1]);

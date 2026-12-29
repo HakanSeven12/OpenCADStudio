@@ -5150,6 +5150,7 @@ insert =
     .sweep-modeling-operation-error = Fout bij modelleerbewerking:
     .sweep-error-code-number = Foutcodenummer: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Kan __ocs_fmt_0__ geselecteerde objecten niet sweepen.
+    .sweep-profile-not-flat = Een profiel dat niet vlak is heeft geen vlakke uiteinden om te sluiten en wordt daarom als oppervlak gesweept.
     .sweep-scale-closed-path = De schaaloptie kan niet worden gebruikt als de padcurve gesloten is.
     .sweep-scale-smooth-path = De padcurve moet vloeiend zijn bij gebruik van de schaaloptie.
     .sweep-path-curve-not-valid = De geselecteerde padcurve is ongeldig.

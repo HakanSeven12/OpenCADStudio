@@ -5142,6 +5142,7 @@ insert =
     .sweep-modeling-operation-error = Hiba a modellezési műveletben:
     .sweep-error-code-number = Hibakód száma: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = A(z) __ocs_fmt_0__ kijelölt objektum nem vezethető végig a pályán.
+    .sweep-profile-not-flat = A nem sík profilnak nincsenek lezárható sík végei, ezért a söprés felületet hoz létre.
     .sweep-scale-closed-path = A Scale (lépték) beállítás nem használható zárt pályagörbénél.
     .sweep-scale-smooth-path = A Scale (lépték) beállítás használatakor a pályagörbének simának kell lennie.
     .sweep-path-curve-not-valid = A kijelölt pályagörbe érvénytelen.

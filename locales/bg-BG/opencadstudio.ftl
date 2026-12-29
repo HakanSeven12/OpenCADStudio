@@ -5151,6 +5151,7 @@ insert =
     .sweep-modeling-operation-error = Грешка при моделираща операция:
     .sweep-error-code-number = Номер на кода на грешката: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = __ocs_fmt_0__ избрани обекта не могат да бъдат изтеглени.
+    .sweep-profile-not-flat = Профил, който не е равнинен, няма равни краища за затваряне, затова се изтегля като повърхнина.
     .sweep-scale-closed-path = Опцията за мащаб не може да се използва при затворена крива на траекторията.
     .sweep-scale-smooth-path = Кривата на траекторията трябва да е гладка при опцията за мащаб.
     .sweep-path-curve-not-valid = Избраната крива на траекторията е невалидна.

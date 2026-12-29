@@ -5152,6 +5152,7 @@ insert =
     .sweep-modeling-operation-error = Erreur d'opération de modélisation :
     .sweep-error-code-number = Numéro du code d'erreur : __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Impossible de balayer __ocs_fmt_0__ objets sélectionnés.
+    .sweep-profile-not-flat = Un profil non plan n’a pas d’extrémités planes à fermer ; il est donc balayé en surface.
     .sweep-scale-closed-path = Impossible d'utiliser l'option d'échelle lorsque la courbe de trajectoire est fermée.
     .sweep-scale-smooth-path = La courbe de trajectoire doit être lisse avec l'option d'échelle.
     .sweep-path-curve-not-valid = La courbe de trajectoire sélectionnée n'est pas valide.

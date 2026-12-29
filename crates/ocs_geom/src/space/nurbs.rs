@@ -165,6 +165,41 @@ impl NurbsCurve3 {
         Some(reversed)
     }
 
+    /// The same curve with its first and last knot repeated, so that it starts and ends at
+    /// its first and last control point. A periodic spline stored with knots that run on past
+    /// its ends does neither.
+    pub fn clamped(&self) -> Option<Self> {
+        self.clone()
+            .with_periodicity(false)
+            .start_clamped()?
+            .reversed()?
+            .start_clamped()?
+            .reversed()
+    }
+
+    fn start_clamped(self) -> Option<Self> {
+        let (from, _) = self.domain();
+        let first = *self.knots.first()?;
+        if first >= from {
+            return Some(self);
+        }
+        // Longer at its start by a made-up stretch, which is then cut off at the real start.
+        let more = self.degree;
+        let knots = (1..=more).rev().map(|k| first - k as f64);
+        Self::new_strict(
+            self.degree,
+            std::iter::repeat_n(self.control_points[0], more)
+                .chain(self.control_points.iter().copied())
+                .collect(),
+            knots.chain(self.knots.iter().copied()).collect(),
+            std::iter::repeat_n(self.weights[0], more)
+                .chain(self.weights.iter().copied())
+                .collect(),
+        )?
+        .split_at(from)
+        .map(|(_, rest)| rest)
+    }
+
     /// The two pieces either side of knot parameter `at`, each clamped.
     /// `None` for a closed curve or a parameter outside the open domain.
     pub fn split_at(&self, at: f64) -> Option<(Self, Self)> {
@@ -1669,6 +1704,33 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clamped_curve_is_the_same_curve() {
+        let points: Vec<[f64; 3]> = (0..11)
+            .map(|i| {
+                let a = std::f64::consts::TAU * (i % 8) as f64 / 8.0;
+                [10.0 * a.cos(), 6.0 * a.sin(), 2.0 * (2.0 * a).sin()]
+            })
+            .collect();
+        let weights = Some((0..11).map(|i| 1.0 + (i % 8 % 2) as f64).collect());
+        // Uneven knots, and one that is double at the start of the curve.
+        for start in [3.5, 2.0] {
+            let mut knots: Vec<f64> = (0..15).map(|k| k as f64).collect();
+            knots[3] = start;
+            let loose = NurbsCurve3::new(3, points.clone(), knots, weights.clone()).unwrap();
+            let clamped = loose.clamped().unwrap();
+            let (from, to) = loose.domain();
+            assert_eq!(clamped.domain(), (from, to));
+            assert!(clamped.knots()[..4].iter().all(|k| *k == from));
+            assert!(clamped.knots()[clamped.knots().len() - 4..].iter().all(|k| *k == to));
+            for i in 0..=100 {
+                let u = from + (to - from) * i as f64 / 100.0;
+                let (a, b) = (loose.point_at_knot(u), clamped.point_at_knot(u));
+                assert!((0..3).all(|k| (a[k] - b[k]).abs() < 1e-9), "at {u}: {a:?} {b:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_point_just_short_of_a_clamped_loops_end_projects_there() {

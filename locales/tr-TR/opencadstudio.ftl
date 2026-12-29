@@ -5115,6 +5115,7 @@ insert =
     .sweep-modeling-operation-error = Modelleme İşlemi Hatası:
     .sweep-error-code-number = Hata Kodu Numarası: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Seçilen __ocs_fmt_0__ nesne süpürülemedi.
+    .sweep-profile-not-flat = Düz olmayan bir profilin kapatılacak düz uçları yoktur, bu yüzden yüzey olarak süpürülür.
     .sweep-scale-closed-path = Yol eğrisi kapalıyken ölçek seçeneği kullanılamaz.
     .sweep-scale-smooth-path = Ölçek seçeneği kullanılırken yol eğrisi düzgün olmalıdır.
     .sweep-path-curve-not-valid = Seçilen yol eğrisi geçerli değil.

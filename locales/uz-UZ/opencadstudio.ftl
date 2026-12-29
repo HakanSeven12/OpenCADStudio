@@ -5162,6 +5162,7 @@ insert =
     .sweep-modeling-operation-error = Modellaştiriş amali xatosi:
     .sweep-error-code-number = Xato kodi raqami __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Tanlangan __ocs_fmt_0__ ta obyektni surib bölmadi.
+    .sweep-profile-not-flat = Tekis bo‘lmagan profilning yopiladigan tekis uchlari yo‘q, shuning uchun u sirt sifatida hosil qilinadi.
     .sweep-scale-closed-path = Yöl egrisi yopiq bölganda masştab variantidan foydalanib bölmaydi.
     .sweep-scale-smooth-path = Masştab variantidan foydalanilganda yöl egrisi silliq bölişi kerak.
     .sweep-path-curve-not-valid = Tanlangan yöl egrisi töğri emas.

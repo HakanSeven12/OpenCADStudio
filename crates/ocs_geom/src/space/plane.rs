@@ -98,6 +98,27 @@ pub fn reorient_axis_to_plane(axis: [f64; 3], normal: [f64; 3]) -> Option<[f64; 
     Some((direction * length).to_array())
 }
 
+/// The normal of the plane `points` span, from the farthest of them, pointing up
+/// (or along +Y or +X where the plane is upright). `None` for points on one line. Whether they do share a plane is
+/// [`are_coplanar`]'s to say.
+pub fn spanned_normal(points: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let origin = Vec3::from(*points.first()?);
+    let longest = |offsets: &mut dyn Iterator<Item = Vec3>| {
+        offsets.max_by(|a, b| a.length().total_cmp(&b.length()))
+    };
+    let offsets = || points.iter().map(|point| Vec3::from(*point) - origin);
+    let along = longest(&mut offsets())?.normalize()?;
+    let across = longest(&mut offsets().map(|offset| along.cross(offset)))?;
+    if across.length() <= coplanarity_tolerance(points) {
+        return None;
+    }
+    let normal = across.normalize()?;
+    let up = [normal.z, normal.y, normal.x]
+        .into_iter()
+        .find(|part| part.abs() > 1e-9)?;
+    Some(if up < 0.0 { -normal } else { normal }.to_array())
+}
+
 /// Whether points and directions share a plane.
 pub fn are_coplanar(points: &[[f64; 3]], directions: &[[f64; 3]]) -> bool {
     if !points

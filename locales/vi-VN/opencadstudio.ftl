@@ -5168,6 +5168,7 @@ insert =
     .sweep-modeling-operation-error = Lỗi thao tác mô hình hóa:
     .sweep-error-code-number = Mã lỗi là __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Không thể quét __ocs_fmt_0__ đối tượng đã chọn.
+    .sweep-profile-not-flat = Biên dạng không phẳng không có đầu phẳng để đóng kín, nên được quét thành bề mặt.
     .sweep-scale-closed-path = Không thể sử dụng tùy chọn tỷ lệ khi đường cong bị đóng.
     .sweep-scale-smooth-path = Đường cong dẫn phải trơn khi dùng tùy chọn tỷ lệ.
     .sweep-path-curve-not-valid = Đường cong đã chọn không hợp lệ.

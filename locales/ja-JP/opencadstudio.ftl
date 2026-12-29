@@ -5137,6 +5137,7 @@ insert =
     .sweep-modeling-operation-error = モデリング操作エラー:
     .sweep-error-code-number = エラー コード番号: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = 選択した __ocs_fmt_0__ 個のオブジェクトをスイープできません。
+    .sweep-profile-not-flat = 平面上にないプロファイルには閉じられる平らな端面がないため、サーフェスとしてスイープされます。
     .sweep-scale-closed-path = パス曲線が閉じている場合、尺度オプションは使用できません。
     .sweep-scale-smooth-path = 尺度オプションを使用する場合、パス曲線は滑らかである必要があります。
     .sweep-path-curve-not-valid = 選択したパス曲線は無効です。

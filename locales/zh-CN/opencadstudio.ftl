@@ -5124,6 +5124,7 @@ insert =
     .sweep-modeling-operation-error = 建模操作错误:
     .sweep-error-code-number = 错误代码号: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = 无法扫掠 __ocs_fmt_0__ 个选定对象。
+    .sweep-profile-not-flat = 非平面轮廓没有可封闭的平面端面，因此扫掠为曲面。
     .sweep-scale-closed-path = 路径曲线闭合时不能使用比例选项。
     .sweep-scale-smooth-path = 使用比例选项时路径曲线必须平滑。
     .sweep-path-curve-not-valid = 选定的路径曲线无效。

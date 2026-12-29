@@ -119,6 +119,8 @@ pub fn span_of_sweep(curve: &solidcore_ops::sweep::Curve) -> Span {
 
 /// `curve` as a record spline over its knot domain.
 pub fn record_nurbs(curve: &ocs_geom::space::NurbsCurve3) -> r::Curve {
+    let clamped = curve.clamped();
+    let curve = clamped.as_ref().unwrap_or(curve);
     let (points, weights, knots) = (curve.control_points(), curve.weights(), curve.knots().to_vec());
     if weights.iter().all(|w| (w - 1.0).abs() <= 1e-15) {
         r::Curve::Spline { knots, points: points.to_vec() }
@@ -276,13 +278,51 @@ fn turned(curve: &r::Curve, turn: bool) -> r::Curve {
     }
 }
 
-/// The patch filling a closed loop of boundary curves (SURFPATCH): a Coons patch for three or
-/// four sides, an n-sided fill otherwise.
+/// A curve in `parts` (two or four) pieces, running on from each other.
+fn divided(curve: &r::Curve, parts: usize) -> Option<Vec<r::Curve>> {
+    let (points, knots) = match curve {
+        r::Curve::Line { start, end } => (vec![*start, *end], vec![0.0, 0.0, 1.0, 1.0]),
+        r::Curve::Polyline { points } => {
+            let last = points.len() - 1;
+            let inner = (0..=last).map(|k| k as f64);
+            (points.clone(), std::iter::once(0.0).chain(inner).chain(std::iter::once(last as f64)).collect())
+        }
+        r::Curve::Spline { knots, points } => (points.clone(), knots.clone()),
+        _ => return None,
+    };
+    let degree = knots.len().checked_sub(points.len() + 1)?;
+    let curve = ocs_geom::space::NurbsCurve3::new(degree, points, knots, None)?.with_periodicity(false);
+    let pieces = if parts == 4 {
+        crate::sweep::quarters(&curve)?
+    } else {
+        let (from, to) = curve.domain();
+        let (a, b) = curve.split_at((from + to) / 2.0)?;
+        vec![a, b]
+    };
+    Some(pieces.iter().map(record_nurbs).collect())
+}
+
+/// The patch filling a closed loop of boundary curves (SURFPATCH): the plane's own face for a
+/// flat loop of one or two curves, a Coons patch for three or four sides, an n-sided fill
+/// otherwise. One closed curve counts as four sides, and two curves as two halves each.
 ///
 /// # Errors
 /// What Solidcore refuses (curves that do not meet end to end, …).
 pub fn patch(curves: &[Span]) -> Result<Brep, String> {
-    let curves = curves.iter().map(polynomial).collect::<Result<Vec<_>, _>>()?;
+    let spans = curves;
+    let mut curves = curves.iter().map(polynomial).collect::<Result<Vec<_>, _>>()?;
+    if curves.len() < 3 {
+        if let Ok(flat) = solidcore_ops::sweep::planar_faces(&sweep_curves(spans)?) {
+            return crate::model::record(&flat).map_err(err("patch"));
+        }
+        let parts = if curves.len() == 1 { 4 } else { 2 };
+        curves = curves
+            .iter()
+            .map(|curve| divided(curve, parts))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("patch: the curves do not close a loop")?
+            .concat();
+    }
     if (3..=4).contains(&curves.len()) {
         solidcore_ops::surface::boundary(&curves).map_err(err("patch"))
     } else {
@@ -706,4 +746,50 @@ pub fn drag_point(sheet: &Brep, from: [f64; 3], to: [f64; 3]) -> Result<Brep, St
     let delta = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
     solidcore_ops::surface_cvs::move_net(sheet, &Picks::Cvs(vec![at]), delta, Some(Falloff { radius: 1, shape: Shape::Smooth }))
         .map_err(err("move"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sweep::tests::wavy_loop;
+    use crate::sweep::{sweep_spatial, SpatialProfile, SweepOptions, SweepPath};
+
+    /// #6232: one closed curve is a whole boundary for SURFPATCH.
+    #[test]
+    fn one_closed_curve_is_patched() {
+        for clamped in [true, false] {
+            let curve = wavy_loop(clamped, [0.0, 0.0]);
+            let patch = patch(&[whole(record_nurbs(&curve))]).unwrap_or_else(|e| panic!("clamped {clamped}: {e}"));
+            assert_eq!(patch.faces.len(), 1);
+        }
+        let circle = r::Curve::Circle {
+            frame: r::Frame { origin: [5.0, 0.0, 0.0], x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0] },
+            radius: 2.0,
+        };
+        let flat = patch(&[(circle, [0.0, std::f64::consts::TAU])]).unwrap();
+        assert!(matches!(flat.faces[0].surface, r::Surface::Plane { .. }));
+        let line = |start, end| (r::Curve::Line { start, end }, [0.0, 1.0]);
+        assert!(patch(&[line([0.0; 3], [1.0, 0.0, 0.0])]).is_err(), "one line closes nothing");
+    }
+
+    /// The tube of a spatial loop and a patch on each of its ends enclose a volume.
+    #[test]
+    fn a_tube_and_its_patched_ends_are_a_solid() {
+        let curve = wavy_loop(true, [0.0, 0.0]);
+        let points = [[0.0; 3], [0.0, 0.0, 30.0]];
+        let options = SweepOptions { base_point: Some([0.0; 3]), ..SweepOptions::default() };
+        let tube = sweep_spatial(&SpatialProfile::Spline(curve.clone()), SweepPath::Polyline3d { points: &points, closed: false }, options).unwrap();
+        let end = |up: f64| {
+            let points = curve.control_points().iter().map(|p| [p[0], p[1], p[2] + up]).collect();
+            let moved = ocs_geom::space::NurbsCurve3::new(curve.degree(), points, curve.knots().to_vec(), None).unwrap();
+            patch(&[whole(record_nurbs(&moved))]).unwrap()
+        };
+        let (solid, closed) = sew(&[&tube, &end(0.0), &end(30.0)], 1e-3).unwrap();
+        assert!(closed);
+        // As large as the loop seen from above times the path.
+        let plan: Vec<[f64; 3]> = (0..=2000).map(|i| curve.point_at(i as f64 / 2000.0)).collect();
+        let area = plan.windows(2).map(|w| w[0][0] * w[1][1] - w[1][0] * w[0][1]).sum::<f64>().abs() / 2.0;
+        let volume = crate::model::volume(&solid).unwrap().abs();
+        assert!((volume - area * 30.0).abs() < 1e-3 * volume, "{volume}, not {}", area * 30.0);
+    }
 }

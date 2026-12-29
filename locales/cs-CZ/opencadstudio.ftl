@@ -5155,6 +5155,7 @@ insert =
     .sweep-modeling-operation-error = Chyba operace modelování:
     .sweep-error-code-number = Číslo kódu chyby: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Tažením nelze vytvořit těleso z vybraných objektů: __ocs_fmt_0__.
+    .sweep-profile-not-flat = Profil, který není rovinný, nemá rovinné konce k uzavření, proto tažením vznikne plocha.
     .sweep-scale-closed-path = Volbu měřítka nelze použít, je-li křivka trajektorie uzavřená.
     .sweep-scale-smooth-path = Při použití volby měřítka musí být křivka trajektorie hladká.
     .sweep-path-curve-not-valid = Vybraná křivka trajektorie není platná.

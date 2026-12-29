@@ -15,12 +15,12 @@ use ocs_geom::geom2d::{
     PolylineVertex,
 };
 use ocs_geom::rational::RationalCurve2;
-use ocs_geom::space::{coplanarity_tolerance, NurbsCurve3, PlanarCurve, Plane, Vec3};
+use ocs_geom::space::{are_coplanar, coplanarity_tolerance, NurbsCurve3, PlanarCurve, Plane, Vec3};
 use solidcore_ops::sweep as sc;
 use solidcore_record::brep as r;
 
 use crate::model::{self, BooleanOp, Brep, Placement};
-use crate::sweep::{self, SweepOptions, SweepPath, SweepRefusal};
+use crate::sweep::{self, SpatialProfile, SweepOptions, SweepPath, SweepRefusal};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum HistoryRebuildError {
@@ -126,23 +126,24 @@ fn spline_curve(
     let normal = Vec3::from([value.normal.x, value.normal.y, value.normal.z])
         .normalize()
         .ok_or(HistoryRebuildError::InvalidParameters)?;
-    let elevation = Vec3::from([first.x, first.y, first.z]).dot(normal);
-    let plane = ocs_plane(
-        Vector3::new(normal.x, normal.y, normal.z),
-        elevation,
-    )?;
     let source_points = source
         .iter()
         .map(|point| [point.x, point.y, point.z])
         .collect::<Vec<_>>();
     let tolerance = coplanarity_tolerance(&source_points);
-    if !tolerance.is_finite()
-        || !source_points
-            .iter()
-            .all(|point| plane.contains(*point, tolerance))
-    {
+    if !tolerance.is_finite() {
         return Err(HistoryRebuildError::InvalidParameters);
     }
+    let holding = |normal: Vec3| {
+        let elevation = Vec3::from([first.x, first.y, first.z]).dot(normal);
+        ocs_plane(Vector3::new(normal.x, normal.y, normal.z), elevation)
+            .ok()
+            .filter(|plane| source_points.iter().all(|point| plane.contains(*point, tolerance)))
+    };
+    // A DWG spline has no normal of its own: its points tell the plane.
+    let plane = holding(normal)
+        .or_else(|| holding(Vec3::from(ocs_geom::space::spanned_normal(&source_points)?)))
+        .ok_or(HistoryRebuildError::InvalidParameters)?;
     let point = |value: &Vector3| {
         plane
             .project([value.x, value.y, value.z])
@@ -971,9 +972,23 @@ pub fn sweep_history_refusal(value: &SolidHistorySweep) -> Option<SweepRefusal> 
     sweep::sweep_corner_refusal(geometry.path.borrowed(), geometry.options)
 }
 
-/// The vertices of a straight-sided wire-body profile that does not lie in
-/// one plane, with whether it is closed.
-pub fn sweep_spatial_profile(entity: &EmbeddedEntity, transform: [f64; 16]) -> Option<(Vec<[f64; 3]>, bool)> {
+/// The profile of a sweep where it does not lie in one plane: a straight-sided wire body or a
+/// spline. `None` for a planar one, which takes the ordinary route.
+pub fn sweep_spatial_profile(entity: &EmbeddedEntity, transform: [f64; 16]) -> Option<SpatialProfile> {
+    if let EmbeddedEntity::Spline(_) = entity {
+        return match embedded_sweep_path(entity, transform).ok()? {
+            HistorySweepPath::Nurbs3(curve) => (!are_coplanar(curve.control_points(), &[])).then_some(SpatialProfile::Spline(curve)),
+            HistorySweepPath::Polyline3d { mut points, mut closed } => {
+                // The end may repeat the start.
+                if points.len() > 2 && Vec3::from(points[0]).distance(Vec3::from(*points.last()?)) <= 1e-9 {
+                    points.pop();
+                    closed = true;
+                }
+                (!are_coplanar(&points, &[])).then_some(SpatialProfile::Polyline { points, closed })
+            }
+            HistorySweepPath::Planar { .. } => None,
+        };
+    }
     let spans = body_wire_spans(entity)?;
     if spans.is_empty() || !spans.iter().all(|span| matches!(span.curve, r::Curve::Line { .. })) {
         return None;
@@ -992,7 +1007,7 @@ pub fn sweep_spatial_profile(entity: &EmbeddedEntity, transform: [f64; 16]) -> O
     }).normalize()?;
     let size = points.iter().map(|p| Vec3::from(*p).distance(first)).fold(1.0_f64, f64::max);
     let planar = points.iter().all(|p| (Vec3::from(*p) - first).dot(normal).abs() <= size * 1e-9);
-    (!planar).then_some((points, closed))
+    (!planar).then_some(SpatialProfile::Polyline { points, closed })
 }
 
 /// Whether the record's path has a corner.
@@ -1002,11 +1017,10 @@ pub fn sweep_history_path_has_corner(value: &SolidHistorySweep) -> Option<bool> 
     sweep::sweep_path_has_corner(path.borrowed())
 }
 
-/// A sweep record whose profile is a spatial polyline: a swept surface.
-/// A sweep record whose profile is a spatial polyline: a swept surface.
+/// A sweep record whose profile does not lie in one plane: a swept surface.
 fn rebuild_spatial_sweep(value: &SolidHistorySweep) -> Option<Result<Brep, HistoryRebuildError>> {
     let (profile_transform, path_transform) = sweep_entity_transforms(value);
-    let (points, closed) = sweep_spatial_profile(value.sweep_entity.as_ref()?, profile_transform)?;
+    let profile = sweep_spatial_profile(value.sweep_entity.as_ref()?, profile_transform)?;
     let path = match embedded_sweep_path(value.path_entity.as_ref()?, path_transform) {
         Ok(path) => path,
         Err(error) => return Some(Err(error)),
@@ -1022,7 +1036,7 @@ fn rebuild_spatial_sweep(value: &SolidHistorySweep) -> Option<Result<Brep, Histo
         surface: true,
         profile_axes: None,
     };
-    Some(finish(sweep::sweep_spatial_polyline(&points, closed, path.borrowed(), options), value.base.transform))
+    Some(finish(sweep::sweep_spatial(&profile, path.borrowed(), options), value.base.transform))
 }
 
 /// An older sweep record with a draft angle: a tapered extrusion along a straight path.

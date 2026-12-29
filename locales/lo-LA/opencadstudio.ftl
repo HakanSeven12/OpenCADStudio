@@ -5162,6 +5162,7 @@ insert =
     .sweep-modeling-operation-error = ຂໍ້ຜິດພາດໃນການດໍາເນີນງານສ້າງໂມເດວ:
     .sweep-error-code-number = ລະຫັດຂໍ້ຜິດພາດແມ່ນ __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = ບໍ່ສາມາດກວາດ __ocs_fmt_0__ ວັດຖຸທີ່ເລືອກໄດ້.
+    .sweep-profile-not-flat = ໂປຣໄຟລ໌ທີ່ບໍ່ຮາບພຽງບໍ່ມີປາຍຮາບພຽງໃຫ້ປິດ, ສະນັ້ນຈຶ່ງກວາດເປັນພື້ນຜິວ.
     .sweep-scale-closed-path = ບໍ່ສາມາດໃຊ້ຕົວເລືອກມາດຕາສ່ວນໄດ້ເມື່ອເສັ້ນໂຄ້ງຂອງເສັ້ນທາງເປັນຮູບປິດ.
     .sweep-scale-smooth-path = ເສັ້ນໂຄ້ງຂອງເສັ້ນທາງຕ້ອງລຽບນຽນເມື່ອໃຊ້ຕົວເລືອກມາດຕາສ່ວນ.
     .sweep-path-curve-not-valid = ເສັ້ນໂຄ້ງຂອງເສັ້ນທາງທີ່ເລືອກບໍ່ຖືກຕ້ອງ.

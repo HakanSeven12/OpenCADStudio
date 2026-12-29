@@ -5151,6 +5151,7 @@ insert =
     .sweep-modeling-operation-error = Mallinnustoiminnon virhe:
     .sweep-error-code-number = Virhekoodin numero: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = __ocs_fmt_0__ valittua objektia ei voitu pyyhkäistä.
+    .sweep-profile-not-flat = Profiililla, joka ei ole tasomainen, ei ole suljettavia tasopäitä, joten se pyyhkäistään pinnaksi.
     .sweep-scale-closed-path = Skaalausasetusta ei voi käyttää, kun polkukäyrä on suljettu.
     .sweep-scale-smooth-path = Polkukäyrän on oltava sileä skaalausasetusta käytettäessä.
     .sweep-path-curve-not-valid = Valittu polkukäyrä ei kelpaa.

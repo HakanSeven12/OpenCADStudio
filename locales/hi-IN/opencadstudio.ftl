@@ -5136,6 +5136,7 @@ insert =
     .sweep-modeling-operation-error = मॉडलिंग ऑपरेशन त्रुटि:
     .sweep-error-code-number = त्रुटि कोड संख्या: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = __ocs_fmt_0__ चयनित ऑब्जेक्ट स्वीप नहीं किए जा सके।
+    .sweep-profile-not-flat = जो प्रोफ़ाइल समतल नहीं है उसके बंद करने योग्य समतल सिरे नहीं होते, इसलिए उसे सतह के रूप में स्वीप किया जाता है।
     .sweep-scale-closed-path = पथ वक्र बंद होने पर स्केल विकल्प का उपयोग नहीं किया जा सकता।
     .sweep-scale-smooth-path = स्केल विकल्प का उपयोग करते समय पथ वक्र चिकना होना चाहिए।
     .sweep-path-curve-not-valid = चयनित पथ वक्र मान्य नहीं है।

@@ -357,15 +357,22 @@ pub fn spline_curve(spline: &SplineEnt) -> Option<PlanarCurve> {
     if !spline_is_planar(spline) {
         return None;
     }
-    let normal = normalized(spline.normal);
-    let elevation = Vec3::from(xyz(*first)).dot(Vec3::from(xyz(normal)));
-    let plane = ocs_plane(normal, elevation);
-
     let point_arrays: Vec<[f64; 3]> = points.iter().copied().map(xyz).collect();
     let tolerance = coplanarity_tolerance(&point_arrays);
-    if !points.iter().all(|p| plane.contains(xyz(*p), tolerance)) {
-        return None;
-    }
+    let holding = |normal: Vector3| {
+        let elevation = Vec3::from(xyz(*first)).dot(Vec3::from(xyz(normal)));
+        let plane = ocs_plane(normal, elevation);
+        point_arrays
+            .iter()
+            .all(|p| plane.contains(*p, tolerance))
+            .then_some(plane)
+    };
+    // A DWG spline has no normal of its own: one that stands upright reads
+    // with the default, so its plane is the one its points span.
+    let plane = holding(normalized(spline.normal)).or_else(|| {
+        let [x, y, z] = ocs_geom::space::spanned_normal(&point_arrays)?;
+        holding(Vector3::new(x, y, z))
+    })?;
     if fit_method && !spline.flags.periodic {
         let plane_normal = Vec3::from(plane.normal()?);
         for tangent in [spline.begin_tangent, spline.end_tangent] {
@@ -1073,5 +1080,28 @@ mod tests {
         let curve = entity_curve(&EntityType::XLine(line)).unwrap();
         assert_eq!(curve.extent(), ocs_geom::geom2d::Extent::Infinite);
         assert_eq!(curve.point_at(-1.0), [0.0, -3.0, 0.0]);
+    }
+
+    /// A spline of a DWG has no normal stored, so an upright flat one reads
+    /// with +Z; its plane is the one it lies in.
+    #[test]
+    fn an_upright_spline_lies_in_its_own_plane() {
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.control_points = vec![
+            v3(1.0, 5.0, 0.0),
+            v3(2.0, 5.0, 4.0),
+            v3(4.0, 5.0, -3.0),
+            v3(6.0, 5.0, 1.0),
+        ];
+        spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let curve = spline_curve(&spline).expect("a flat spline is a planar curve");
+        assert!(curve.plane.normal().unwrap()[1].abs() > 0.999);
+        for (t, want) in [(0.0, [1.0, 5.0, 0.0]), (1.0, [6.0, 5.0, 1.0])] {
+            let got = curve.point_at(t);
+            assert!((0..3).all(|k| (got[k] - want[k]).abs() < 1e-9), "{got:?}");
+        }
+        spline.control_points[1].y = 9.0;
+        assert!(spline_curve(&spline).is_none(), "a twisted one has no plane");
     }
 }

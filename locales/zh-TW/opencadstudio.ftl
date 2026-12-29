@@ -5147,6 +5147,7 @@ insert =
     .sweep-modeling-operation-error = 塑型作業錯誤：
     .sweep-error-code-number = 錯誤代碼編號：__ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = 無法掃掠 __ocs_fmt_0__ 個選取的物件。
+    .sweep-profile-not-flat = 非平面輪廓沒有可封閉的平面端面，因此掃掠為曲面。
     .sweep-scale-closed-path = 路徑曲線封閉時無法使用比例選項。
     .sweep-scale-smooth-path = 使用比例選項時路徑曲線必須平滑。
     .sweep-path-curve-not-valid = 選取的路徑曲線無效。

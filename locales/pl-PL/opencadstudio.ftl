@@ -5151,6 +5151,7 @@ insert =
     .sweep-modeling-operation-error = Błąd operacji modelowania:
     .sweep-error-code-number = Numer kodu błędu: __ocs_fmt_0__
     .sweep-unable-to-sweep-selected-objects = Nie można przeciągnąć __ocs_fmt_0__ wybranych obiektów.
+    .sweep-profile-not-flat = Profil, który nie jest płaski, nie ma płaskich końców do zamknięcia, dlatego przeciągnięcie tworzy powierzchnię.
     .sweep-scale-closed-path = Nie można użyć opcji skali, gdy krzywa ścieżki jest zamknięta.
     .sweep-scale-smooth-path = Krzywa ścieżki musi być gładka przy użyciu opcji skali.
     .sweep-path-curve-not-valid = Wybrana krzywa ścieżki jest nieprawidłowa.

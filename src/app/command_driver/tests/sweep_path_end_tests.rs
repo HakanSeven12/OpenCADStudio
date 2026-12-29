@@ -108,4 +108,46 @@ mod sweep_path_end_tests {
             assert!(swept, "{mode:?} along a helix");
         }
     }
+
+    /// A closed spline that rises and falls is swept along a line with its own
+    /// shape, as a surface, and the command says why it is no solid (#6232).
+    #[test]
+    fn sweep_a_closed_spline_that_is_not_flat() {
+        use document::types::Vector3;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.fit_points = (0..8)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 8.0;
+                Vector3::new(10.0 * a.cos(), 6.0 * a.sin(), 2.0 * (2.0 * a).sin())
+            })
+            .collect();
+        spline.flags.closed = true;
+        spline.flags.periodic = true;
+        let profile = app.tabs[i].scene.add_entity(document::EntityType::Spline(Box::new(spline)));
+        let line = document::Line::from_points(Vector3::new(50.0, 0.0, 0.0), Vector3::new(50.0, 0.0, 30.0));
+        let path = app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+        let _ = app.apply_cmd_result(CmdResult::Edit(crate::command::result::DocumentEdit::SweepEntities {
+            handles: vec![profile],
+            path_handle: path,
+            mode: crate::command::ExtrudeMode::Solid,
+            options: crate::command::SweepOptions::default(),
+            color: [1.0; 4],
+            expressions: [None, None],
+        }));
+        let swept = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .find(|entity| matches!(entity, document::EntityType::Surface(_)))
+            .map(|entity| entity.common().handle)
+            .expect("a swept surface");
+        let body = &app.tabs[i].scene.models.solid_models[&swept];
+        let (low, high) = ocs_solid::model::bounds(body).unwrap();
+        assert!(high[2] - low[2] > 33.0, "the profile keeps its heights: {low:?} {high:?}");
+        assert!(app.command_line.history.iter().any(|entry| entry.text.contains("not flat")));
+    }
 }

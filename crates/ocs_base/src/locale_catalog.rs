@@ -8307,6 +8307,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The syntax is incorrect or a variable is not defined.  Reenter the expression or value." => Some(("insert", "sweep-expression-invalid")),
         "Modeling Operation Error:" => Some(("insert", "sweep-modeling-operation-error")),
         "Error Code Number is {code}" => Some(("insert", "sweep-error-code-number")),
+        "A profile that is not flat has no flat ends to close, so it is swept as a surface." => Some(("insert", "sweep-profile-not-flat")),
         "Unable to sweep {failed} selected objects." => Some(("insert", "sweep-unable-to-sweep-selected-objects")),
         "Cannot use scale option when path curve is closed." => Some(("insert", "sweep-scale-closed-path")),
         "Path curve must be smooth when using scale option." => Some(("insert", "sweep-scale-smooth-path")),

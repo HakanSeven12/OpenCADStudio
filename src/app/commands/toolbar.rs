@@ -317,6 +317,10 @@ mod tests {
 
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
+        // Built in with Cmd on macOS: there the settings have them.
+        for (key, action) in [("CTRL+R", "NEXTVIEWPORT"), ("CTRL+F", "FIND")] {
+            app.shortcut_editor.shortcut_bindings.insert(key.into(), action.into());
+        }
         app.cui_changed();
         let bound = |app: &OpenCADStudio, key: &str| {
             app.shortcut_editor.shortcut_bindings.get(key).cloned()

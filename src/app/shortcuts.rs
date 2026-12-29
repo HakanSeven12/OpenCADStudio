@@ -1186,10 +1186,13 @@ mod cui_key_tests {
         };
         app.shortcut_editor.shortcut_bindings.insert("F8".into(), "GRID".into());
         let before = bound(&app);
-        assert_eq!(before, ["SAVE", "DELETESELECTED", "TOGGLEOSNAP", "GRID", "UNDO"]);
+        // OCS's own Save and Undo have Cmd on macOS: the Ctrl keys run the
+        // customization file's there.
+        let (save, undo) = if super::ACCEL == "CTRL" { ("SAVE", "UNDO") } else { ("QSAVE", "U") };
+        assert_eq!(before, [save, "DELETESELECTED", "TOGGLEOSNAP", "GRID", undo]);
         app.cui.set_user(user);
         app.cui_changed();
-        let given = ["CIRCLE", "CIRCLE", "CIRCLE", "GRID", "UNDO"];
+        let given = ["CIRCLE", "CIRCLE", "CIRCLE", "GRID", undo];
         assert_eq!(bound(&app), given);
         // As after a restart.
         app.apply_config(app.current_config());

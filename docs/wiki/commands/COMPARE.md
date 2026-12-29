@@ -1,6 +1,7 @@
 ---
 summary: Shows what differs between the current drawing and another DWG or DXF file, and lets you step through each difference.
 related: AUDIT, OPEN
+ribbon: View tab › Review panel
 web: Not available in the web app.
 ---
 

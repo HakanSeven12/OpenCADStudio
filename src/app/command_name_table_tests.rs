@@ -180,6 +180,52 @@ fn the_command_names_are_the_typed_start_names() {
     assert!(steps.is_empty(), "steps not marked internal: {steps:?}");
 }
 
+/// A command with a help page is in the Command List of `main.cui`, under
+/// one of its names: a command added to the program alone cannot be put on
+/// a toolbar or found by the command search. A new one goes in `main.cui`.
+#[test]
+fn every_command_with_a_help_page_is_in_the_command_list() {
+    // Second names whose command starts from a registration of its own.
+    const SECOND_NAMES: &[&str] = &["ATTEXT", "IM"];
+    let listed: std::collections::HashSet<String> = crate::ui::cui::main_cui()
+        .commands
+        .iter()
+        .filter_map(|c| crate::ui::cui::xml::macro_command(&c.macro_))
+        .filter_map(|verb| {
+            let verb = verb.trim_start_matches('\'').trim_start_matches('-');
+            verb.split(' ').next().map(str::to_string)
+        })
+        .collect();
+    let aliases = crate::command::aliases::default_map();
+    let same_start = |name: &str| -> Vec<&'static str> {
+        inventory::iter::<crate::command::CommandStart>
+            .into_iter()
+            .map(|start| start.names)
+            .chain(
+                inventory::iter::<commands::AppCommandStart>
+                    .into_iter()
+                    .map(|start| start.names),
+            )
+            .filter(|names| names.contains(&name))
+            .flatten()
+            .copied()
+            .collect()
+    };
+    let missing: Vec<&str> = commands::command_names()
+        .iter()
+        .copied()
+        .filter(|name| !name.starts_with('-') && !SECOND_NAMES.contains(name))
+        .filter(|name| !crate::modules::registry::is_system_variable(name))
+        .filter(|name| crate::command::command_summary(name).is_some())
+        .filter(|name| {
+            !listed.contains(*name)
+                && !aliases.get(*name).is_some_and(|to| listed.contains(to))
+                && !same_start(name).iter().any(|other| listed.contains(*other))
+        })
+        .collect();
+    assert!(missing.is_empty(), "not in the Command List: {missing:?}");
+}
+
 /// Autocomplete offers a command that only a start registration names, and
 /// no internal step.
 #[test]

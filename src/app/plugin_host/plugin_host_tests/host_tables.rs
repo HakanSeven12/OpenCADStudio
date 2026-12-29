@@ -569,11 +569,16 @@ fn a_binding_is_checked_at_registration_with_a_reason_per_table() {
         vec![bad_format],
     ));
     assert!(reason.contains("the host formats"), "{reason}");
+    // The point style belongs to a point group, not to a point: refused.
     let reason = reasons(&table(
         ocs_plugin_api::ops::OP_LIST,
         r#"{"kind":"cogo_point"}"#,
         vec![column("style", "", Some("/civil/point_style"))],
     ));
+    assert!(
+        reason.contains("does not list it as a /civil field"),
+        "{reason}"
+    );
     let reason = reasons(
         &PanelDef::new("p", "P").with_control(DialogControl::HostPagedTable {
             id: "grid".to_owned(),
@@ -1446,7 +1451,7 @@ fn cell_errors_and_kpis_ride_the_update_panel_payload() {
         "acme.points",
         points_panel("points", false, &grant)
     ));
-    let applied = {
+    let _applied = {
         let mut host = HostSession::new(&mut app, 0);
         let payload = UpdatePanelValues {
             values: std::collections::HashMap::new(),

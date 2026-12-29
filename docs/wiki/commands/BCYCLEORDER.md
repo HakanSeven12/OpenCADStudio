@@ -1,7 +1,7 @@
 ---
 summary: In the Block Editor, sets which parameter grips a block reference cycles through as its insertion point, and in what order.
 related: BGRIPSET, BPARAMETER, BEDIT
-ribbon: Block Editor tab › Manage panel
+ribbon: Block Editor tab › Manage panel (slide-out)
 ---
 
 ## Usage

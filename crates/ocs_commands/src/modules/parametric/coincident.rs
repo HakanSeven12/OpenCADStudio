@@ -7,22 +7,7 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, CoincidentPick};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::command::result::DocumentEdit;
-
-pub mod coincident_tool {
-    use super::*;
-    pub fn tool() -> ToolDef {
-        ToolDef {
-            id: "CCONSTRAINT",
-            label: "Coincident",
-            icon: IconKind::Svg(include_bytes!(
-                "../../../../../assets/icons/constrain/coincident.svg"
-            )),
-            event: ModuleEvent::Command("CCONSTRAINT".to_string()),
-        }
-    }
-}
 
 #[derive(Clone)]
 enum Step {

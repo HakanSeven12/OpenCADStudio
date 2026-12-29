@@ -20,6 +20,9 @@ pub struct ModalOptions {
     movable: bool,
     resizable: bool,
     neutral_close: bool,
+    /// Framed as the kit's windows are: the head with its title at the
+    /// left, the hairline and the drop shadow (`kit::form`).
+    kit: bool,
 }
 
 /// Sizing used inside an intrinsically measured modal.
@@ -226,12 +229,23 @@ impl ModalOptions {
         movable: true,
         resizable: true,
         neutral_close: false,
+        kit: false,
     };
 
     pub const NOTICE: Self = Self {
         movable: true,
         resizable: false,
         neutral_close: true,
+        kit: false,
+    };
+
+    /// [`STANDARD`](Self::STANDARD) in the kit's frame. The content brings
+    /// its own padding and footer (`kit::form::body_padding`, `footer`).
+    pub const KIT: Self = Self {
+        movable: true,
+        resizable: true,
+        neutral_close: false,
+        kit: true,
     };
 }
 
@@ -526,6 +540,102 @@ pub fn modal<'a>(
     offset: Vector,
     options: ModalOptions,
 ) -> Element<'a, Message> {
+    let framed = if options.kit {
+        kit_frame(title, content, on_close, options)
+    } else {
+        standard_frame(title, content, on_close, options)
+    };
+    positioned(base, framed, offset)
+}
+
+/// The resize grip in a dialog's bottom-right corner.
+fn resize_grip<'a>() -> Element<'a, Message> {
+    let resize = mouse_area(
+        container(crate::ui::icons::themed_primary(
+            crate::ui::icons::RESIZE,
+            15.0,
+        ))
+        .padding([0, 2]),
+    )
+    .on_press(Message::Modal(ModalMsg::ResizeGrab))
+    .interaction(iced::mouse::Interaction::ResizingDiagonallyDown);
+    container(resize)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .into()
+}
+
+/// A dialog in the kit's frame: the head and its hairline overlay a
+/// spacer as tall, so the content alone sets the dialog's size.
+fn kit_frame<'a>(
+    title: impl iced::widget::text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    on_close: Message,
+    options: ModalOptions,
+) -> Element<'a, Message> {
+    use crate::ui::kit::form;
+    use crate::ui::style::kit_metrics as km;
+    let head_h = km::TITLE_H + km::line();
+    let measured_content =
+        sensor(content).on_resize(|v0| Message::Modal(ModalMsg::ContentResized(v0)));
+    let body_base = column![Space::new().height(Length::Fixed(head_h)), measured_content];
+    let grab = options.movable.then_some(Message::Modal(ModalMsg::Grab));
+    let head = column![
+        form::head(title.into_fragment().into_owned(), on_close, grab),
+        form::hline()
+    ]
+    .width(Length::Fill)
+    .height(Length::Fixed(head_h));
+    let mut body = stack![body_base, head];
+    if options.resizable {
+        body = body.push(resize_grip());
+    }
+    // Inset by the hairline, so the head's background does not cover it.
+    container(body)
+        .padding(km::line())
+        .style(form::frame_style)
+        .into()
+}
+
+/// A tool dialog in the kit's frame, as [`kit_frame`]: the head (which
+/// moves it) and its hairline overlay a spacer as tall, so the content
+/// alone sets the size; every edge and corner resizes it, as a window's.
+fn kit_tool_frame<'a>(
+    title: impl iced::widget::text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    close: Message,
+    grab: Message,
+    resize: Box<dyn Fn(iced::window::Direction) -> Message>,
+    measured: Box<dyn Fn(Size) -> Message>,
+    active: bool,
+) -> Element<'a, Message> {
+    use crate::ui::kit::form;
+    use crate::ui::style::kit_metrics as km;
+    let head_h = km::TITLE_H + km::line();
+    let measured_content = sensor(content).on_resize(measured);
+    let body_base = column![Space::new().height(Length::Fixed(head_h)), measured_content];
+    let head = column![
+        form::head_active(title.into_fragment().into_owned(), close, Some(grab), active),
+        form::hline()
+    ]
+    .width(Length::Fill)
+    .height(Length::Fixed(head_h));
+    // Inset by the hairline, so the head's background does not cover it.
+    let framed = container(stack![body_base, head])
+        .padding(km::line())
+        .style(form::tool_frame_style(active));
+    crate::ui::title_bar::with_resize_edges_by(framed.into(), true, resize)
+}
+
+/// A dialog in the app's standard frame: its name centred, the red ✕.
+fn standard_frame<'a>(
+    title: impl iced::widget::text::IntoFragment<'a>,
+    content: impl Into<Element<'a, Message>>,
+    on_close: Message,
+    options: ModalOptions,
+) -> Element<'a, Message> {
     let close = if options.neutral_close {
         button(crate::ui::icons::themed_secondary(
             crate::ui::icons::CLOSE,
@@ -591,24 +701,18 @@ pub fn modal<'a>(
     let body_base = column![Space::new().height(Length::Fixed(24.0)), measured_content,].spacing(6);
     let mut body = stack![body_base, title_bar];
     if options.resizable {
-        let resize = mouse_area(
-            container(crate::ui::icons::themed_primary(
-                crate::ui::icons::RESIZE,
-                15.0,
-            ))
-            .padding([0, 2]),
-        )
-        .on_press(Message::Modal(ModalMsg::ResizeGrab))
-        .interaction(iced::mouse::Interaction::ResizingDiagonallyDown);
-        body = body.push(
-            container(resize)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .align_y(iced::alignment::Vertical::Bottom),
-        );
+        body = body.push(resize_grip());
     }
-    let framed: Element<'a, Message> = container(body).padding(10).style(panel_style).into();
+    container(body).padding(10).style(panel_style).into()
+}
+
+/// `framed` over `base` behind a dimmed backdrop, shifted `offset` from
+/// the centre.
+fn positioned<'a>(
+    base: impl Into<Element<'a, Message>>,
+    framed: Element<'a, Message>,
+    offset: Vector,
+) -> Element<'a, Message> {
 
     // Position via asymmetric padding (padding is non-negative): shifting a
     // centred box by `d` on an axis needs (near − far) padding = 2·d there.
@@ -652,7 +756,8 @@ pub const DETACH_BUTTON_ID: &str = "detach-palette";
 pub struct ToolFrameMessages {
     pub close: Message,
     pub grab: Message,
-    pub resize: Message,
+    /// A press on the grip, or an edge or corner, by the side it moves.
+    pub resize: Box<dyn Fn(iced::window::Direction) -> Message>,
     pub raise: Message,
     /// The content's measured size.
     pub measured: Box<dyn Fn(Size) -> Message>,
@@ -661,11 +766,15 @@ pub struct ToolFrameMessages {
 /// A tool dialog: framed like [`modal`], but with no backdrop, so the drawing
 /// and everything else stay usable around it. `offset` shifts it from the
 /// centre of the area it is drawn over; only the frame takes the pointer.
+/// With `kit` it is in the kit's frame (as [`ModalOptions::KIT`]), its
+/// content bringing its own padding and footer.
 pub fn tool_frame<'a>(
     title: impl iced::widget::text::IntoFragment<'a>,
     content: impl Into<Element<'a, Message>>,
     offset: Vector,
     messages: ToolFrameMessages,
+    kit: bool,
+    active: bool,
 ) -> Element<'a, Message> {
     let ToolFrameMessages {
         close,
@@ -674,6 +783,10 @@ pub fn tool_frame<'a>(
         raise,
         measured,
     } = messages;
+    if kit {
+        let framed = kit_tool_frame(title, content, close, grab, resize, measured, active);
+        return place_tool_frame(framed, raise, offset);
+    }
     let close = button(crate::ui::icons::themed_danger(
         crate::ui::icons::CLOSE,
         13.0,
@@ -721,7 +834,7 @@ pub fn tool_frame<'a>(
         ))
         .padding([0, 2]),
     )
-    .on_press(resize)
+    .on_press(resize(iced::window::Direction::SouthEast))
     .interaction(iced::mouse::Interaction::ResizingDiagonallyDown);
     let body = stack![
         body_base,
@@ -748,7 +861,16 @@ pub fn tool_frame<'a>(
             },
             ..Default::default()
         });
-    // The frame is opaque to the pointer; around it the drawing takes it.
+    place_tool_frame(framed, raise, offset)
+}
+
+/// A tool dialog's frame `offset` from the centre: opaque to the pointer
+/// (a press sends `raise`); around it the drawing takes it.
+fn place_tool_frame<'a>(
+    framed: impl Into<Element<'a, Message>>,
+    raise: Message,
+    offset: Vector,
+) -> Element<'a, Message> {
     let framed = opaque(mouse_area(framed).on_press(raise));
     let pad = Padding {
         top: offset.y.max(0.0) * 2.0,

@@ -1,7 +1,7 @@
 ---
 summary: Removes the selected objects from the drawing.
 related: OOPS, UNDO, SELECT
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

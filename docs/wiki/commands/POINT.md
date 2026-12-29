@@ -1,7 +1,7 @@
 ---
 summary: Places a single point object at the location you pick, then ends.
 related: MULTIPOINT, DDPTYPE
-ribbon: Draw tab › Draw panel (slide-out)
+ribbon: Home tab › Draw panel (slide-out)
 ---
 
 ## Usage

@@ -1,7 +1,7 @@
 ---
 summary: Shows or hides the Graphic Attributes palette, which sets the line attributes and fill of the selected objects.
 related: PROPERTIES, HATCH, HATCHEDIT, LAYER
-ribbon: View tab › Palettes panel
+ribbon: View tab › Palettes panel (slide-out)
 ---
 
 ## Usage

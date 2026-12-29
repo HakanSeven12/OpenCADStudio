@@ -37,12 +37,7 @@ fn escape_closes_the_dialog_when_no_question_is_open() {
         assert_eq!(answer(&app, kind), None, "{command}");
     }
     let app = OpenCADStudio::new_for_test();
-    for kind in [
-        ModalKind::AttributeEditor,
-        ModalKind::ScaleManager,
-        ModalKind::Aliases,
-        ModalKind::Shortcuts,
-    ] {
+    for kind in [ModalKind::AttributeEditor, ModalKind::ScaleManager] {
         assert_eq!(answer(&app, kind), None, "{kind:?}");
     }
 }
@@ -63,14 +58,18 @@ fn escape_is_the_cancel_of_the_question_open_in_a_dialog() {
         Some("Attr(EditorAnswer(Stay))"),
         "Escape stays on the block"
     );
+
+    // The keys and aliases pages of Customize.
+    let mut app = with_dialog("ALIASEDIT", ModalKind::Cui);
     app.alias_editor.alias_reset_confirm = true;
-    app.shortcut_editor.shortcut_reset_confirm = true;
     assert_eq!(
-        answer(&app, ModalKind::Aliases).as_deref(),
+        answer(&app, ModalKind::Cui).as_deref(),
         Some("Alias(EditorResetDeny)")
     );
+    let mut app = with_dialog("SHORTCUTS", ModalKind::Cui);
+    app.shortcut_editor.shortcut_reset_confirm = true;
     assert_eq!(
-        answer(&app, ModalKind::Shortcuts).as_deref(),
+        answer(&app, ModalKind::Cui).as_deref(),
         Some("Shortcut(EditorResetDeny)")
     );
 
@@ -134,6 +133,33 @@ fn escape_closes_the_question_then_the_dialog() {
         !app.dialog_open(ModalKind::Options),
         "the second Escape closes it"
     );
+}
+
+/// On the keys and aliases pages of Customize the first Escape takes out a
+/// new row that is not finished; the next one closes the window.
+#[test]
+fn escape_takes_out_an_unfinished_new_row_first() {
+    use crate::ui::window::alias_editor::AliasMsg;
+    for (command, add) in [
+        ("ALIASEDIT", Message::Alias(AliasMsg::EditorAdd)),
+        ("SHORTCUTS", Message::Shortcut(ShortcutMsg::EditorAdd)),
+    ] {
+        let mut app = with_dialog(command, ModalKind::Cui);
+        let _ = app.update_root(add);
+        let _ = app.update_root(Message::Shortcut(ShortcutMsg::CaptureClear));
+        let pending = |app: &OpenCADStudio| {
+            app.alias_editor.alias_pending_add || app.shortcut_editor.shortcut_pending_add
+        };
+        assert!(pending(&app), "{command}");
+        press_escape(&mut app);
+        assert!(!pending(&app), "{command}: the row is gone");
+        assert!(
+            app.dialog_open(ModalKind::Cui),
+            "{command}: the window stays"
+        );
+        press_escape(&mut app);
+        assert!(!app.dialog_open(ModalKind::Cui), "{command}: it closes");
+    }
 }
 
 /// Drafting Settings asks before it drops changes: the first Escape asks, the

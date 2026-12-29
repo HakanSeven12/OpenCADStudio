@@ -1,7 +1,7 @@
 ---
 summary: Creates a series of dimensions that all start from the same first extension line as a base dimension.
 related: DIMCONTINUE, DIMLINEAR, DIMANGULAR, DIMORDINATE, DIMSPACE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

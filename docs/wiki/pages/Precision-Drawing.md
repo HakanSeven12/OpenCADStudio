@@ -93,7 +93,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 | <img src="images/icons/osnap/nearest.svg" width="20" alt=""> | Nearest | `NEA` | The closest point on an object. |
 | <img src="images/icons/osnap/apparent.svg" width="20" alt=""> | Apparent Intersection | `APP` | Where two objects would cross in the current view. |
 | <img src="images/icons/osnap/parallel.svg" width="20" alt=""> | Parallel | `PAR` | A point on a line parallel to another line. |
-| <img src="images/icons/osnap/grid.svg" width="20" alt=""> | Grid | | The nearest grid point. |
+| <img src="images/icons/osnap/snap_grid.svg" width="20" alt=""> | Grid | | The nearest grid point. |
 
 **Single-pick overrides.** At any point prompt, type the three letters of a snap (`MID`, `CEN` and so on) to use that snap for the next pick only, whatever the running snaps are. `NON` turns snapping off for one pick. The right-click menu has the same choices under **Snap Overrides**, together with **From** and **Mid Between 2 Points**.
 
@@ -109,7 +109,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Ortho and polar tracking
 
-<img src="images/icons/status/ortho.svg" width="20" alt=""> **Ortho** (**F8**) keeps the cursor horizontal or vertical relative to the last point.
+<img src="images/icons/status/status_ortho.svg" width="20" alt=""> **Ortho** (**F8**) keeps the cursor horizontal or vertical relative to the last point.
 
 <img src="images/icons/status/polar.svg" width="20" alt=""> **Polar tracking** (**F10**) shows alignment paths at set angle steps (every 15°, 30°, 45° and so on) and snaps the cursor to them. Set the step with `POLARANG` or on the **Polar Tracking** tab of `DSETTINGS`. There you also choose what the angles are measured from: the X axis of the UCS (**Absolute**), or the segment you just drew (**Relative to last segment**, `POLARMODE` 1). Ortho and polar tracking turn each other off. A custom step typed in the status bar menu is in degrees, whatever the angle unit of the drawing; an angle unit name converts (`25g`).
 

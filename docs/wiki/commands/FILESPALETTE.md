@@ -6,7 +6,7 @@ web: Not available in the web app.
 ---
 
 ## Usage
-Run `FILESPALETTE`, or click **Files** on the View tab. `FILESPALETTECLOSE` closes the palette.
+Run `FILESPALETTE`, or click **Files** on the View tab. Run it again, or run `FILESPALETTECLOSE`, to close the palette.
 
 The palette shows one folder: its sub-folders first, then its drawings (DWG and DXF), each sorted by name. Hidden files and folders (a leading dot) are left out.
 

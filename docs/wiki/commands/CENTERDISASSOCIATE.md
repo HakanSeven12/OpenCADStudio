@@ -1,6 +1,7 @@
 ---
 summary: Detaches center marks and centerlines from the objects they were created on, so they no longer follow them.
 related: CENTERREASSOCIATE, CENTERRESET, CENTERMARK, CENTERLINE
+ribbon: Annotate tab › Centerlines panel (slide-out)
 ---
 
 ## Usage

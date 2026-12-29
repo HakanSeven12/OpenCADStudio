@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects along a path curve, aligned to the path, as an associative array or as separate copies.
 related: ARRAYRECT, ARRAYPOLAR, ARRAYEDIT, MEASURE, DIVIDE
-ribbon: Draw tab › Modify panel (Array drop-down)
+ribbon: Home tab › Modify panel (Array drop-down)
 ---
 
 ## Usage

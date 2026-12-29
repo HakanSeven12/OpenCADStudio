@@ -912,7 +912,7 @@ fn emit_stamp(stream: &mut Stream, stamp: &Stamp, context: &Context) {
             && context
                 .glyphs
                 .and_then(|glyphs| placed_quads(wire, glyphs))
-                .is_some_and(|quads| !quads.is_empty())
+                .is_some_and(|(quads, _)| !quads.is_empty())
     }) {
         emit_text(stream, wire, context);
         return;
@@ -1212,17 +1212,20 @@ enum PlacedQuad<'a> {
 }
 
 /// The visible glyph quads of a wire against the atlas they were laid out
-/// on, each with its colour. `None` when one of them cannot be placed: the
-/// wire's runs then stand for all of its text.
+/// on, each with its colour, and whether the wire's clip left any out. `None`
+/// when one of them cannot be placed: the wire's runs then stand for all of its
+/// text.
+#[allow(clippy::type_complexity)]
 fn placed_quads<'a>(
     wire: &WireModel,
     glyphs: &'a GlyphSnapshot,
-) -> Option<Vec<(PlacedQuad<'a>, [f32; 4])>> {
+) -> Option<(Vec<(PlacedQuad<'a>, [f32; 4])>, bool)> {
     if !wire.text_verts.len().is_multiple_of(4) {
         return None;
     }
     let finite = |point: &[f32; 2]| point.iter().all(|v| v.is_finite());
     let mut placed = Vec::with_capacity(wire.text_verts.len() / 4);
+    let mut cut = false;
     for quad in glyph_to_world::wire_quads(wire) {
         let color = quad[0].color;
         if !color[3].is_finite() {
@@ -1243,11 +1246,11 @@ fn placed_quads<'a>(
             return None;
         }
         // The stream has no clip: a glyph shows whole, or, when its middle is
-        // outside the viewport, not at all.
+        // outside the viewport or behind a face, not at all.
         if let Some(ring) = wire.plot_clip.as_deref() {
             let middle = [0, 1].map(|axis| corners.iter().map(|c| c[axis]).sum::<f64>() / 4.0);
-            let ring: Vec<[f64; 2]> = ring.iter().map(|&[x, y]| [x.into(), y.into()]).collect();
-            if !crate::entities::transform::point_in_polygon_2d(middle[0], middle[1], &ring, 0.0) {
+            if !shows_at(ring, middle) {
+                cut = true;
                 continue;
             }
         }
@@ -1270,7 +1273,17 @@ fn placed_quads<'a>(
             return None;
         }
     }
-    Some(placed)
+    Some((placed, cut))
+}
+
+/// Whether a clip lets a point show, by the even-odd rule. The outline of what a
+/// dense mesh leaves of a text may have any number of points.
+fn shows_at(ring: &[[f64; 2]], [x, y]: [f64; 2]) -> bool {
+    let sides = ring.iter().zip(ring.iter().cycle().skip(1));
+    let crossed = |(a, b): &(&[f64; 2], &[f64; 2])| {
+        (a[1] > y) != (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+    };
+    sides.filter(crossed).count() % 2 == 1
 }
 
 /// Whether one of `runs` can stand for a glyph placed on `basis`. A run
@@ -1325,13 +1338,18 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
         rgb_bytes(plotted_color(rgb, a, screening, context.options))
     };
 
-    let quads = context
+    let (quads, cut) = context
         .glyphs
         .and_then(|glyphs| placed_quads(wire, glyphs))
         .unwrap_or_default();
     // One glyph that has to be drawn and the wire's text is drawn whole, so
-    // that none of it is written twice.
-    let drawn = quads.iter().any(|(quad, _)| match quad {
+    // that none of it is written twice. A run cannot leave a glyph out: one that
+    // the clip hides, or that whoever cut the text took away.
+    let written = |run: &SearchableTextRun| run.text.chars().filter(|c| !c.is_whitespace()).count();
+    let written: usize = wire.searchable_text.iter().map(written).sum();
+    let glyphs = quads.iter().filter(|(quad, _)| matches!(quad, PlacedQuad::Glyph(..))).count();
+    let cut = cut || (wire.plot_clip.is_some() && written > glyphs);
+    let drawn = cut || quads.iter().any(|(quad, _)| match quad {
         PlacedQuad::Glyph(glyph, basis) => {
             context.options.text_as_outlines
                 || glyph.fill_tris.is_empty()
@@ -2066,6 +2084,7 @@ mod tests {
                 pixelated: true,
                 use_alpha: true,
                 cuts: Vec::new(),
+                turned_cuts: Vec::new(),
                 atlas: None,
             },
             clips: Vec::new(),
@@ -2916,6 +2935,28 @@ mod tests {
             assert!(sheet.texts.is_empty(), "{case}: {:?}", sheet.texts);
             assert!(filled_area(&sheet) > 1.0, "{case}: nothing is drawn");
         }
+    }
+
+    /// A text a face hides in part comes with the letters that show and an outline of
+    /// that part: its run would write the others too.
+    #[test]
+    fn a_text_cut_in_a_plot_goes_out_as_the_glyphs_it_has_left() {
+        let around = [[0.0, 0.0], [200.0, 0.0], [200.0, 200.0], [0.0, 200.0]];
+        for (written, texts) in [("A", 1), ("AB", 0)] {
+            let (mut text, mut glyphs) = laid_out("A", 0.0, 1.0, 0.0);
+            glyphs.table.values_mut().for_each(fill_half);
+            text.searchable_text[0].text = written.into();
+            text.plot_clip = Some(around.to_vec().into());
+
+            let sheet = read_with(&page(wires(vec![text]), 297.0, 210.0), &glyphs);
+
+            assert_eq!(sheet.texts.len(), texts, "{written}: {:?}", sheet.texts);
+            assert_eq!(filled_area(&sheet) > 1.0, texts == 0, "{written}");
+        }
+        // However many points the outline has.
+        let turn = |i: usize| (i as f64 * std::f64::consts::TAU / 30_000.0).sin_cos();
+        let round: Vec<[f64; 2]> = (0..30_000).map(turn).map(|(y, x)| [x, y]).collect();
+        assert!(shows_at(&round, [0.5, -0.5]) && !shows_at(&round, [0.8, -0.8]));
     }
 
     #[test]

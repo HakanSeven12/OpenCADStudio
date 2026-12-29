@@ -1,30 +1,24 @@
 ---
-summary: Lists the ribbon panels you can show as toolbars, and shows, docks or hides one by name.
-related: WSCURRENT, RIBBON, RIBBONCLOSE
+summary: Lists the toolbars, and shows, docks, floats or hides one (or all) by name.
+related: CUI, CUILOAD, WSCURRENT, RIBBON, RIBBONCLOSE
 ---
 ## Usage
-- Type `TOOLBAR` alone to list every toolbar. Each line reads `tab/panel`, and a `●` marks the ones shown now.
-- Type `TOOLBAR <name>` to toggle one toolbar. A toolbar is a ribbon panel; give its panel name, or `tab/panel` when two tabs share a panel name (for example `TOOLBAR draw/Modify`).
-- Add `Show` (`S`) or `Hide` (`H`) after the name to set it instead of toggling (for example `TOOLBAR Layers Show`).
-- Add `Left` (`L`) or `Right` (`R`) to dock it as a one-column toolbar at that side of the drawing (for example `TOOLBAR Draw Left`), and `Float` (`F`) to float a docked toolbar again.
+- Type `TOOLBAR` alone to list every toolbar. A `●` marks the ones shown now.
+- Type `TOOLBAR <name>` to toggle one toolbar, for example `TOOLBAR Dimension`. Give its name as shown, or its alias (`object-snap`); a name with spaces may be quoted.
+- Add an option after the name to set where it goes, for example `TOOLBAR Dimension Bottom`.
+- Use `All` for every toolbar: `-TOOLBAR All Hide` hides them all.
 
 ## Options
 | Option | What it does |
 |---|---|
-| **Show** (`S`) | Shows the panel as a floating toolbar over the drawing. |
-| **Hide** (`H`) | Puts the panel back in its ribbon row. |
-| **Left** (`L`) | Docks the panel as a one-column toolbar at the left side of the drawing. |
-| **Right** (`R`) | Docks the panel as a one-column toolbar at the right side of the drawing. |
-| **Float** (`F`) | Floats a docked toolbar over the drawing again. |
-
-## Command-line form
-`-TOOLBAR` works the same way as `TOOLBAR`. Put the name and the action on the same line, which suits scripts.
+| `Show` (`S`) | Shows it where it was last, or at its default place. A shown toolbar stays where it is. |
+| `Hide` (`H`) | Hides it. |
+| `Left` (`L`), `Right` (`R`), `Top` (`T`), `Bottom` (`B`) | Docks it at that side of the window, at the end of the innermost row there. A row too long for the window wraps into a new row. |
+| `Float` (`F`) | Floats it over the drawing. |
 
 ## Notes
-- New toolbars line up along the top of the drawing area, left to right.
-- Floating and docked toolbars stay on screen while the ribbon is closed.
-- Dragging a floating toolbar to the left or right side of the window docks it there. A click on a docked toolbar's grip (the bar at its top) floats it again.
-- Docked toolbars stack one under the other and take their room from the drawing area. Combo boxes (layer, color, styles) are left out of a docked toolbar; a drop-down shows as its current tool.
-- Panel names match case-insensitively, in English or in the current interface language.
-- An unknown name prints `no toolbar named "<name>"`.
-- The shown toolbars are saved with your settings.
+- `-TOOLBAR` does the same as `TOOLBAR`.
+- Each workspace keeps its own toolbars and their places (see [`WSCURRENT`](WSCURRENT-Command)).
+- Ribbon panels are not toolbars. Drag a panel off the ribbon to float it.
+- Toolbars from a partial customization file have its group name in front, for example `TOOLBAR ET:Blocks`.
+- The toolbars hide on a clean screen and on the Start tab.

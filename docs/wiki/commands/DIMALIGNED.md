@@ -1,7 +1,7 @@
 ---
 summary: Creates a linear dimension parallel to the line between its two extension line origins.
 related: DIMLINEAR, DIMCONTINUE, DIMBASELINE, DIMJOGLINE, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

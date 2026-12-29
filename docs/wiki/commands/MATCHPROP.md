@@ -1,7 +1,7 @@
 ---
 summary: Copies properties such as layer, color, linetype, text, dimension and hatch settings from one source object to other objects.
 related: LAYMCH, COPYTOLAYER, PROPERTIES
-ribbon: Draw tab › Properties panel
+ribbon: Home tab › Properties panel
 ---
 
 ## Usage

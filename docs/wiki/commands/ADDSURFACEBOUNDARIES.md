@@ -1,7 +1,7 @@
 ---
 summary: Adds a closed polyline to a TIN surface as an outer, show, hide or data clip boundary.
 related: ADDSURFACEBREAKLINES, CREATESURFACE, CREATECROPSURFACE
-ribbon: Civil tab › Create Ground Data panel › Surfaces
+ribbon: Modify tab (Civil workspace) › Surface panel
 ---
 
 ## Usage

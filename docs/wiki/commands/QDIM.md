@@ -1,7 +1,7 @@
 ---
 summary: Creates a series of dimensions for the selected objects in one step: continuous, staggered, baseline, ordinate, radius or diameter.
 related: DIMLINEAR, DIMCONTINUE, DIMBASELINE, DIMORDINATE, DIMRADIUS, DIMDIAMETER
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

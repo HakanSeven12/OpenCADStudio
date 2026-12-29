@@ -3383,7 +3383,7 @@ mod tests {
     /// checks nor charges one.
     #[test]
     fn the_catalog_read_needs_no_grant_and_consumes_none() {
-        let mut grant = Granted::generous();
+        let grant = Granted::generous();
         let response = ocs_plugin_api::ops::invoke_builtin(&request(
             ocs_plugin_api::ops::OP_CATALOG,
             "{}",

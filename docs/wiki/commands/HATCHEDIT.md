@@ -1,7 +1,7 @@
 ---
 summary: Changes the pattern, scale, angle, origin, style, properties or boundary of an existing hatch.
 related: HATCH, GRADIENT, HATCHTOBACK, DRAWORDER, PROPERTIES
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

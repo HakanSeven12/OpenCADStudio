@@ -17,28 +17,9 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::entities::view_mark::Units;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 
 pub const TITLE: &str = "VIEWTITLE";
 pub const BAR: &str = "SCALEBAR";
-
-pub fn title_tool() -> ToolDef {
-    ToolDef {
-        id: TITLE,
-        label: "View Title",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/view_title.svg")),
-        event: ModuleEvent::Command(TITLE.to_string()),
-    }
-}
-
-pub fn bar_tool() -> ToolDef {
-    ToolDef {
-        id: BAR,
-        label: "Scale Bar",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/scale_bar.svg")),
-        event: ModuleEvent::Command(BAR.to_string()),
-    }
-}
 
 enum Step {
     Pick,

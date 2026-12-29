@@ -1,7 +1,7 @@
 ---
 summary: Draws one closed, named line tight around a set of objects, or closed lines in the empty spaces between them. Works on any mix of lines, arcs, polylines, blocks and points.
 related: BOUNDARY, HATCH, TCIRCLE
-ribbon: Draw tab › Draw panel › Hatch list
+ribbon: Home tab › Draw panel › Hatch list
 ---
 
 ## Usage

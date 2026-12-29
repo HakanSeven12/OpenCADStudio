@@ -1,6 +1,7 @@
 ---
 summary: Picks a file and attaches it to the drawing as a reference: a drawing, raster image, PDF, DWF, DGN or point cloud.
 related: XATTACH, IMAGEATTACH, PDFATTACH, DWFATTACH, DGNATTACH, POINTCLOUDATTACH, XREF
+ribbon: Insert tab › Reference panel
 ---
 
 ## Usage

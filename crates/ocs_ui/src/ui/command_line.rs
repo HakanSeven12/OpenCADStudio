@@ -115,7 +115,7 @@ pub struct CursorRow {
     pub pick: CommandLineMsg,
     /// What the command or system variable does, shown beside the list for
     /// the highlighted or hovered row (with command descriptions on).
-    pub summary: Option<&'static str>,
+    pub summary: Option<std::borrow::Cow<'static, str>>,
 }
 
 /// A drawing name that contains the text typed at the command line.
@@ -1647,27 +1647,23 @@ impl CommandLine {
                 // list: the canvas draws only icon art.
                 PopupRow::Command { name, contextual_index } => CursorRow {
                     icon: self
-                        .command_icon(&name)
-                        .filter(|_| crate::ui::user_commands::face(&name).is_none()),
+                        .icon_by(&name, crate::ui::command_table::canvas_icon)
+                        .filter(|icon| !crate::ui::user_commands::is_own_art(icon)),
                     label: name.clone(),
                     summary: (contextual_index.is_none() && self.show_descriptions)
-                        .then(|| {
-                            let target = self.command_aliases.get(name.as_str()).map(String::as_str);
-                            crate::command::command_summary(target.unwrap_or(&name))
-                                .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_SUMMARY))
-                        })
+                        .then(|| self.summary_of(&name))
                         .flatten(),
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::SystemVariable(name) => CursorRow {
-                    icon: crate::modules::registry::command_icon(&name)
-                        .or_else(|| crate::modules::registry::command_icon("SETVAR")),
+                    icon: crate::ui::command_table::canvas_icon(&name)
+                        .or_else(|| crate::ui::command_table::canvas_icon("SETVAR")),
                     label: name.clone(),
-                    summary: crate::command::command_summary(&name).filter(|_| self.show_descriptions),
+                    summary: crate::command::command_summary(&name).filter(|_| self.show_descriptions).map(Into::into),
                     pick: CommandLineMsg::SuggestionPick(name),
                 },
                 PopupRow::Content(item) => CursorRow {
-                    icon: crate::modules::registry::command_icon(item.kind.icon_command()),
+                    icon: crate::ui::command_table::canvas_icon(item.kind.icon_command()),
                     label: item.name.clone(),
                     summary: None,
                     pick: CommandLineMsg::ContentSuggestionPick(item),
@@ -1679,7 +1675,7 @@ impl CommandLine {
                 } => {
                     let arrow = if expanded { "▾" } else { "▸" };
                     CursorRow {
-                        icon: crate::modules::registry::command_icon(group.icon_command()),
+                        icon: crate::ui::command_table::canvas_icon(group.icon_command()),
                         label: format!("{arrow} {} ({count})", group.label()),
                         summary: None,
                         pick: CommandLineMsg::ToggleSuggestionGroup(group),
@@ -1704,14 +1700,31 @@ impl CommandLine {
     /// The icon of command `name`: its own, its alias target's, the user's
     /// command's picture, or the LISP command icon.
     fn command_icon(&self, name: &str) -> Option<&'static [u8]> {
-        crate::modules::registry::command_icon(name)
-            .or_else(|| {
-                self.command_aliases
-                    .get(name)
-                    .and_then(|target| crate::modules::registry::command_icon(target))
-            })
+        self.icon_by(name, crate::ui::command_table::command_icon)
+    }
+
+    /// [`Self::command_icon`] with `look` as the table lookup.
+    fn icon_by(
+        &self,
+        name: &str,
+        look: fn(&str) -> Option<&'static [u8]>,
+    ) -> Option<&'static [u8]> {
+        look(name)
+            .or_else(|| self.command_aliases.get(name).and_then(|target| look(target)))
             .or_else(|| crate::ui::user_commands::face(name).map(|(_, icon)| icon))
             .or_else(|| self.is_lisp_command(name).then_some(LISP_COMMAND_ICON))
+    }
+
+    /// What command `name` does: the customization's Help text for it, else
+    /// the first line of its help page.
+    fn summary_of(&self, name: &str) -> Option<std::borrow::Cow<'static, str>> {
+        let target = self.command_aliases.get(name).map_or(name, String::as_str);
+        if let Some(own) = crate::ui::user_commands::help(target) {
+            return Some(own.into());
+        }
+        crate::command::command_summary(target)
+            .or_else(|| self.is_lisp_command(name).then_some(LISP_COMMAND_SUMMARY))
+            .map(Into::into)
     }
 
     /// Inline completion tail shown after the user's typed prefix in the
@@ -1904,10 +1917,7 @@ impl CommandLine {
 
                     label = label.push(text(name.clone()).size(ui_text::UI));
                     if details.is_none() && self.show_descriptions {
-                        let target = self.command_aliases.get(name.as_str()).map(String::as_str);
-                        let summary = crate::command::command_summary(target.unwrap_or(&name))
-                            .or_else(|| self.is_lisp_command(&name).then_some(LISP_COMMAND_SUMMARY));
-                        if let Some(summary) = summary {
+                        if let Some(summary) = self.summary_of(&name) {
                             label = label
                                 .align_y(iced::Top)
                                 .push(suggestion_summary(summary, is_selected));
@@ -1939,7 +1949,7 @@ impl CommandLine {
                         crate::ui::icons::themed_arrow_right(10.0)
                     };
                     let icon: Element<'_, Message> =
-                        match crate::modules::registry::command_icon(group.icon_command()) {
+                        match crate::ui::command_table::command_icon(group.icon_command()) {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 13.0),
                             None => Space::new().width(ICON_SLOT).into(),
                         };
@@ -1964,8 +1974,8 @@ impl CommandLine {
                 }
                 PopupRow::SystemVariable(var) => {
                     let icon: Element<'_, Message> =
-                        match crate::modules::registry::command_icon(&var)
-                            .or_else(|| crate::modules::registry::command_icon("SETVAR"))
+                        match crate::ui::command_table::command_icon(&var)
+                            .or_else(|| crate::ui::command_table::command_icon("SETVAR"))
                         {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
@@ -1992,7 +2002,7 @@ impl CommandLine {
                 }
                 PopupRow::Content(item) => {
                     let icon: Element<'_, Message> =
-                        match crate::modules::registry::command_icon(item.kind.icon_command()) {
+                        match crate::ui::command_table::command_icon(item.kind.icon_command()) {
                             Some(bytes) => crate::ui::icons::semantic(bytes, 14.0),
                             None => Space::new().width(ICON_SLOT).into(),
                         };
@@ -3895,7 +3905,7 @@ mod tests {
             VisualStyle,
         ] {
             assert!(
-                crate::modules::registry::command_icon(kind.icon_command()).is_some(),
+                crate::ui::command_table::command_icon(kind.icon_command()).is_some(),
                 "{kind:?}"
             );
         }

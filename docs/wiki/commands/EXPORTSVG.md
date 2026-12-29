@@ -1,6 +1,7 @@
 ---
 summary: Exports the current layout or model space straight to an SVG file, using the current plot settings.
 related: EXPORT, EXPORTPDF, PLOT
+ribbon: Output tab › Export panel
 web: In the web app the SVG is downloaded by the browser instead of saved to a folder you pick.
 ---
 

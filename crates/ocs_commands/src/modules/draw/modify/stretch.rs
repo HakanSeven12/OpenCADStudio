@@ -30,7 +30,6 @@ use crate::command::{
 };
 use crate::command::result::{DocumentEdit, HostRequest};
 use crate::entities::transform::{plan_stretch, StretchPlan};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::entities::transform::StretchExclusion;
 pub(crate) use crate::entities::curve::{held_bulge, stretch_arc_endpoints};
@@ -423,15 +422,6 @@ fn stretch_arc(
 }
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "STRETCH",
-        label: "Stretch",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/stretch.svg")),
-        event: ModuleEvent::Command("STRETCH".to_string()),
-    }
-}
 
 // ── Command implementation ─────────────────────────────────────────────────
 
@@ -1520,7 +1510,6 @@ impl crate::command::PreviewExtras for StretchCommand {
             _ => &[],
         }
     }
-
 
 }
 

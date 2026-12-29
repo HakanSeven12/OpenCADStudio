@@ -1,7 +1,7 @@
 ---
 summary: Closes the Test Block window and returns to the Block Editor.
 related: BTESTBLOCK, BEDIT, BCLOSE
-ribbon: Draw tab › Close panel (shown only in a Test Block window)
+ribbon: Home tab › Close panel (shown only in a Test Block window)
 ---
 
 ## Usage

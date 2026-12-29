@@ -1,7 +1,7 @@
 ---
 summary: In the Block Editor, sets how many grips a parameter shows, or moves its grips back to their default places.
 related: BCYCLEORDER, BPARAMETER, BEDIT
-ribbon: Block Editor tab › Manage panel
+ribbon: Block Editor tab › Manage panel (slide-out)
 ---
 
 ## Usage

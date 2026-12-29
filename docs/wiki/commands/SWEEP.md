@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid or surface by sweeping one or more profiles along a path curve.
 related: EXTRUDE, REVOLVE, LOFT, PRESSPULL
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Solids panel
 ---
 
 ## Usage

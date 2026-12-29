@@ -1,7 +1,7 @@
 ---
 summary: Places point objects one after another until you press Enter or Esc.
 related: POINT, DDPTYPE, PDMODE, PDSIZE
-ribbon: Draw tab › Draw panel (slide-out)
+ribbon: Home tab › Draw panel (slide-out)
 ---
 
 ## Usage

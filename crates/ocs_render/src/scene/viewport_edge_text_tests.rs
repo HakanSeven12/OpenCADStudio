@@ -35,7 +35,7 @@ fn letters(wires: &[WireModel]) -> usize {
     wires.iter().map(|wire| wire.text_verts.len() / 4).sum()
 }
 
-const BORDER: [[f32; 2]; 4] = [[-30.0, -30.0], [30.0, -30.0], [30.0, 30.0], [-30.0, 30.0]];
+const BORDER: [[f64; 2]; 4] = [[-30.0, -30.0], [30.0, -30.0], [30.0, 30.0], [-30.0, 30.0]];
 
 #[test]
 fn a_letter_on_the_border_is_cut_there() {

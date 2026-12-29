@@ -242,6 +242,7 @@ pub(crate) fn rule(op: &str) -> Option<Rule> {
         | "text_search"
         | "text_audit"
         | "keytips"
+        | "cui"
         | "plugins"
         | "plugin_panels"
         | "plugin_ops"

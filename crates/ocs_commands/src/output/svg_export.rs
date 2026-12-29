@@ -470,7 +470,7 @@ fn emit_page_content(
                         let mut d = String::new();
                         let mut valid = true;
                         for (idx, &[x, y]) in ring.iter().enumerate() {
-                            let (sx, sy) = map.apply(f64::from(x) + ox, f64::from(y) + oy);
+                            let (sx, sy) = map.apply(x + ox, y + oy);
                             if !sx.is_finite() || !sy.is_finite() {
                                 valid = false;
                                 break;

@@ -43,9 +43,9 @@ pub(super) fn set_enabled(on: bool) {
 }
 
 /// The preview of the command line `command` runs, when it has one. A macro
-/// (`SWEEP;MO;SO`) goes by the command it starts.
+/// (`^C^C_SWEEP;MO;SO`) goes by the command it starts.
 fn preview_of(command: &str) -> Option<&'static str> {
-    let command = command.split(';').next()?.trim();
+    let command = crate::ui::cui::xml::plain_line(command).split(';').next()?.trim();
     COMMANDS.iter().copied().find(|c| *c == command)
 }
 

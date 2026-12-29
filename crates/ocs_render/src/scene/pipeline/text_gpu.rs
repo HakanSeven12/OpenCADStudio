@@ -317,9 +317,10 @@ impl TextAtlasGpu {
     }
 
     /// Device bytes this atlas holds: a byte per texel of the `R8` field,
-    /// four of the `R32Uint` nearest segments, and the segments.
+    /// four per texel of the `R32Uint` nearest segments, and the segments.
     pub fn gpu_bytes(&self) -> u64 {
-        u64::from(self._texture.width()) * u64::from(self._texture.height()) * 5
+        u64::from(self._texture.width()) * u64::from(self._texture.height())
+            + u64::from(self.nearest.width()) * u64::from(self.nearest.height()) * 4
             + u64::from(self.segments.width()) * u64::from(self.segments.height()) * 16
     }
 
@@ -385,6 +386,7 @@ impl TextAtlasGpu {
         {
             return false;
         }
+        let nearest_w = atlas.nearest_width();
         let to = atlas.packed_rows();
         if to > from {
             let start = (from * w) as usize;
@@ -415,14 +417,14 @@ impl TextAtlasGpu {
                     origin: wgpu::Origin3d { x: 0, y: from, z: 0 },
                     aspect: wgpu::TextureAspect::All,
                 },
-                bytemuck::cast_slice(&atlas.nearest()[start..end]),
+                bytemuck::cast_slice(&atlas.nearest()[(from * nearest_w) as usize..(to * nearest_w) as usize]),
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(w * 4),
+                    bytes_per_row: Some(nearest_w * 4),
                     rows_per_image: Some(to - from),
                 },
                 wgpu::Extent3d {
-                    width: w,
+                    width: nearest_w,
                     height: to - from,
                     depth_or_array_layers: 1,
                 },
@@ -490,17 +492,18 @@ impl TextAtlasGpu {
                 view_formats: &[],
             })
         };
-        let nearest = texture_of("text.atlas.nearest", w, h, wgpu::TextureFormat::R32Uint);
+        let nearest_w = atlas.nearest_width();
+        let nearest = texture_of("text.atlas.nearest", nearest_w, h, wgpu::TextureFormat::R32Uint);
         queue.write_texture(
             nearest.as_image_copy(),
             bytemuck::cast_slice(atlas.nearest()),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
-                bytes_per_row: Some(w * 4),
+                bytes_per_row: Some(nearest_w * 4),
                 rows_per_image: Some(h),
             },
             wgpu::Extent3d {
-                width: w,
+                width: nearest_w,
                 height: h,
                 depth_or_array_layers: 1,
             },

@@ -1,7 +1,7 @@
 ---
 summary: Draws a spline by placing its control vertices.
 related: SPLINE, SPLINEDIT
-ribbon: Draw tab › Draw panel (slide-out)
+ribbon: Home tab › Draw panel (slide-out)
 ---
 
 `SPLINECV` starts [`SPLINE`](SPLINE-Command) with the **Control vertices** method already chosen.

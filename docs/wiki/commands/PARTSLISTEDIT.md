@@ -1,6 +1,7 @@
 ---
 summary: Edits the parts list of a layout viewport - the order, item numbers and names of its parts, and which ones its table and balloons show.
 related: PARTSLIST, AUTOBALLOON
+ribbon: Annotate tab › Parts panel
 ---
 
 ## Usage

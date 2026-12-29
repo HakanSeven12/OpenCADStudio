@@ -1,17 +1,24 @@
-// Module system — CadModule, ToolDef, RibbonGroup.
+// Module system: the commands of OCS, grouped by the tab they belong to.
 //
-// To add a **core** ribbon tab (Home, View, …):
-//   1. Create `src/modules/my_name/` directory (no `plugin.toml`)
-//   2. Add `src/modules/my_name/mod.rs` implementing `CadModule` as `MyNameModule`
-//   3. Add `pub mod my_name;` below
-//   4. Add a `Box::new(my_name::MyNameModule)` line in `registry::all_modules()`
+// The ribbon tabs that come with OCS (Home, View, …) are not written here:
+// they live in `assets/cui/main.cui`, the shipped customization file, which
+// users change in Customize. To add a **core** tab:
+//   1. Add a `RibbonPanel` per panel and a `RibbonTab` listing them to the
+//      `RibbonRoot` of `main.cui`; give the tab the alias `rt<Name>` (see
+//      `ui::ribbon::native::tab_module`) so its key tips and state rules
+//      find it.
+//   2. Each button names a command of the `MacroGroup`s in the same file:
+//      add a `MenuMacro` with the command's macro and its picture (an
+//      `Image` whose id is an icon of `ui::icons`) when it has none yet.
+//   3. Put the commands themselves in `src/modules/<name>/` and declare it
+//      below; the folder needs no `CadModule`.
+//   4. Run `cargo test -p ocs_ui main_cui`: every command and picture must
+//      resolve. `OCS_WRITE_SNAPSHOT=1` rewrites the per-panel snapshot.
 //
 // To add an **add-on plugin** (Storm Sewer, …):
 //   See `docs/plugin-architecture.md` and copy `docs/plugin-template/`.
 //
-// Each module folder contains:
-//   - mod.rs       : module definition (ribbon groups + tool layout)
-//   - <tool>.rs    : one file per tool (ribbon def + future command logic)
+// Each module folder contains one file per command (its steps and logic).
 
 // ── Ribbon vocabulary (CadModule, ToolDef, RibbonGroup, …) ─────────────────
 //
@@ -47,7 +54,6 @@ mod prompt_default_format_tests;
 #[cfg(test)]
 pub(crate) mod prompt_units_test_support;
 
-// ── Core module registry ─────────────────────────────────────────────────
-// Hand-written `all_modules()` listing the built-in ribbon tabs.
+// ── Command tables ───────────────────────────────────────────────────────
 pub mod panel_extras;
 pub mod registry;

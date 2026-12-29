@@ -6006,7 +6006,7 @@ impl DynInputCanvas {
     /// line.
     fn draw_summary(&self, frame: &mut canvas::Frame, block: iced::Rectangle, row: usize, bounds: Size, theme: &Theme) {
         const MAX_W: f32 = 280.0;
-        let Some(summary) = self.suggestions.get(row).and_then(|r| r.summary) else {
+        let Some(summary) = self.suggestions.get(row).and_then(|r| r.summary.as_deref()) else {
             return;
         };
         let font = iced::Font::default();

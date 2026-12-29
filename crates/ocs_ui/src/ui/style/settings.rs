@@ -73,6 +73,8 @@ pub struct Setting<'a> {
     pub sysvar: Option<&'static str>,
     pub desc: Option<String>,
     pub kind: Kind<'a>,
+    /// Differs from what is in effect: an accent dot after the name.
+    pub changed: bool,
 }
 
 pub enum Kind<'a> {
@@ -91,6 +93,7 @@ impl<'a> Setting<'a> {
             sysvar: None,
             desc: None,
             kind: Kind::Control(control.into()),
+            changed: false,
         }
     }
 
@@ -101,6 +104,7 @@ impl<'a> Setting<'a> {
             sysvar: None,
             desc: Some(desc.into()),
             kind: Kind::Note,
+            changed: false,
         }
     }
 
@@ -111,12 +115,20 @@ impl<'a> Setting<'a> {
             sysvar: None,
             desc: None,
             kind: Kind::Block(content.into()),
+            changed: false,
         }
     }
 
     /// The system variable behind the setting, shown as a small tag.
     pub fn var(mut self, sysvar: &'static str) -> Self {
         self.sysvar = Some(sysvar);
+        self
+    }
+
+    /// Marked as differing from what is in effect (an accent dot after the
+    /// name).
+    pub fn changed(mut self, changed: bool) -> Self {
+        self.changed = changed;
         self
     }
 
@@ -256,18 +268,32 @@ pub fn row_button<'a>(
 
 /// One row of a card.
 pub fn setting_row<'a>(setting: Setting<'a>) -> Element<'a, Message> {
+    setting_row_at(setting, 16.0)
+}
+
+/// [`setting_row`] with `pad_x` either side.
+fn setting_row_at<'a>(setting: Setting<'a>, pad_x: f32) -> Element<'a, Message> {
+    let pad = iced::Padding::from([10.0, pad_x]);
     let Setting {
         label,
         sysvar,
         desc,
         kind,
+        changed,
     } = setting;
     match kind {
-        Kind::Control(control) => pl::setting(
+        Kind::Control(control) if changed => changed_setting(
+            strip_sysvar(&label, sysvar),
+            desc.map(|d| strip_sysvar(&d, sysvar)),
+            control,
+            pad,
+        ),
+        Kind::Control(control) => pl::setting_at(
             strip_sysvar(&label, sysvar),
             sysvar.map(str::to_string),
             desc.map(|d| strip_sysvar(&d, sysvar)),
             control,
+            pad_x,
         ),
         Kind::Note => container(
             text(desc.unwrap_or_default())
@@ -275,13 +301,40 @@ pub fn setting_row<'a>(setting: Setting<'a>) -> Element<'a, Message> {
                 .color(pl::MUTED())
                 .width(Length::Fill),
         )
-        .padding([10, 16])
+        .padding(pad)
         .into(),
-        Kind::Block(content) => container(content)
-            .padding([10, 16])
-            .width(Length::Fill)
-            .into(),
+        Kind::Block(content) => container(content).padding(pad).width(Length::Fill).into(),
     }
+}
+
+/// A row whose value differs from what is in effect: the name with an
+/// accent dot after it, the control on the right.
+fn changed_setting<'a>(
+    label: String,
+    desc: Option<String>,
+    control: Element<'a, Message>,
+    pad: iced::Padding,
+) -> Element<'a, Message> {
+    let dot = container(Space::new().width(6).height(6)).style(|_: &Theme| container::Style {
+        background: Some(iced::Background::Color(pl::ACCENT())),
+        border: iced::Border {
+            radius: 3.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    let title = row![text(label).size(13), dot]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    let mut left = column![title].spacing(3).width(Length::Fill);
+    if let Some(d) = desc.filter(|d| !d.is_empty()) {
+        left = left.push(text(d).size(12).color(pl::MUTED()));
+    }
+    row![left, control]
+        .spacing(24)
+        .align_y(Alignment::Center)
+        .padding(pad)
+        .into()
 }
 
 /// A section as a card: muted heading (with its note and action) above a
@@ -293,14 +346,6 @@ pub fn card<'a>(
     action: Option<Element<'a, Message>>,
     rows: Vec<Setting<'a>>,
 ) -> Element<'a, Message> {
-    let count = rows.len();
-    let mut body = column![];
-    for (index, setting) in rows.into_iter().enumerate() {
-        body = body.push(setting_row(setting));
-        if index + 1 < count {
-            body = body.push(pl::card_divider());
-        }
-    }
     let mut head = row![text(heading).size(13).color(pl::MUTED())]
         .spacing(10)
         .align_y(Alignment::Center);
@@ -310,8 +355,55 @@ pub fn card<'a>(
     if let Some(action) = action {
         head = head.push(Space::new().width(Length::Fill)).push(action);
     }
+    headed_card(container(head), rows)
+}
+
+/// A section of a surface: its heading as high as the columns' beside it
+/// ([`pl::HEAD_H`]) with a `tag` after it, a line, then the rows with lines
+/// between them, without a box (the Customize properties). Without a
+/// heading only the rows.
+pub fn section_tagged<'a>(
+    heading: String,
+    tag: Option<Element<'a, Message>>,
+    rows: Vec<Setting<'a>>,
+) -> Element<'a, Message> {
+    let mut out = column![];
+    if !heading.is_empty() || tag.is_some() {
+        let mut head = row![text(heading).size(13).color(pl::MUTED())]
+            .spacing(10)
+            .align_y(Alignment::Center);
+        if let Some(tag) = tag {
+            head = head.push(tag);
+        }
+        out = out
+            .push(container(head).center_y(Length::Fixed(pl::HEAD_H)))
+            .push(pl::rule());
+    }
+    let count = rows.len();
+    for (index, setting) in rows.into_iter().enumerate() {
+        out = out.push(setting_row_at(setting, 0.0));
+        if index + 1 < count {
+            out = out.push(pl::rule());
+        }
+    }
+    out.width(Length::Fill).into()
+}
+
+/// The box of a card under its `head`.
+fn headed_card<'a>(
+    head: container::Container<'a, Message>,
+    rows: Vec<Setting<'a>>,
+) -> Element<'a, Message> {
+    let count = rows.len();
+    let mut body = column![];
+    for (index, setting) in rows.into_iter().enumerate() {
+        body = body.push(setting_row(setting));
+        if index + 1 < count {
+            body = body.push(pl::card_divider());
+        }
+    }
     column![
-        container(head).padding([0, 4]),
+        head.padding([0, 4]),
         container(body).width(Length::Fill).style(pl::card_style),
     ]
     .spacing(8)

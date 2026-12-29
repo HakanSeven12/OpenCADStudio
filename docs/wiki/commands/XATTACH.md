@@ -1,7 +1,7 @@
 ---
 summary: Attaches a DWG or DXF drawing or an IFC floor plan as an external reference.
 related: XREF, ATTACH, XCLIP, XOPEN, XRELOAD, EXTERNALREFERENCES
-ribbon: Insert tab › Reference panel (Attach XREF)
+ribbon: Insert tab › Reference panel (Attach drop-down)
 ---
 
 ## Usage

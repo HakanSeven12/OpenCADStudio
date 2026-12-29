@@ -1,7 +1,7 @@
 ---
 summary: Shows the radius and diameter of an arc, circle or circular region edge.
 related: MEASUREGEOM, MEASUREANGLE, DIST
-ribbon: Draw tab › Measure panel › Measure menu
+ribbon: Home tab › Utilities panel › Measure menu
 ---
 
 ## Usage

@@ -172,6 +172,16 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        // A macro's `\`: the rows wait for the user's input to the
+        // command running (see `resume_after_pause`).
+        if self.scripts.script_queue.front().is_some_and(|row| row.trim() == "\\") {
+            self.scripts.script_queue.pop_front();
+            if self.tabs[self.active_tab].active_cmd.is_some() {
+                self.scripts.waits_for_user = true;
+                return Task::none();
+            }
+            return Task::done(Message::Script(ScriptMsg::Pump));
+        }
         let Some(line) = self.scripts.script_queue.pop_front() else {
             self.scripts.script_running = false;
             // A script that ends in a note has no blank row to end it.

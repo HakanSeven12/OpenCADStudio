@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn command_creates_canonical_persistent_geodata() {
-        assert!(crate::ui::menu_bar::implemented("GEOGRAPHICLOCATION"));
+        assert!(crate::ui::runnable::runs("GEOGRAPHICLOCATION"));
         let mut app = app();
         let i = app.active_tab;
         let undo = undo_len(&mut app);

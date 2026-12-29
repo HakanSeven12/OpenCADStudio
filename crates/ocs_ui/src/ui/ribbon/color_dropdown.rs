@@ -8,15 +8,15 @@
 //! 5. "Select Color..." action to open the full Select Color dialog
 
 use super::widgets::muted_text_style;
-use crate::ui::message::Message;
 use crate::t;
+use crate::ui::message::Message;
+use crate::ui::messages::ColorWindowMsg;
 use crate::ui::properties::acad_color_display;
+use crate::ui::ribbon::RibbonMsg;
 use crate::ui::style::{chrome, text as ui_text};
 use document::types::Color as AcadColor;
 use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Padding, Theme};
-use crate::ui::ribbon::RibbonMsg;
-use crate::ui::messages::ColorWindowMsg;
 
 pub const PANEL_W: f32 = 202.0;
 const SWATCH_SIZE: f32 = 18.0;
@@ -223,14 +223,18 @@ pub fn layer_color_dropdown_panel<'a>(
     layer: String,
 ) -> Element<'a, Message> {
     color_panel(Some(active_color), recent_colors, None, false).map(move |message| match message {
-        Message::Ribbon(RibbonMsg::ColorChanged(color)) => Message::Ribbon(RibbonMsg::LayerColorChanged {
-            layer: layer.clone(),
-            color,
-        }),
-        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(_, color)) => Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
-            crate::ui::messages::ColorPickTarget::RibbonLayer(layer.clone()),
-            color,
-        )),
+        Message::Ribbon(RibbonMsg::ColorChanged(color)) => {
+            Message::Ribbon(RibbonMsg::LayerColorChanged {
+                layer: layer.clone(),
+                color,
+            })
+        }
+        Message::ColorWindow(ColorWindowMsg::OpenColorWindow(_, color)) => {
+            Message::ColorWindow(ColorWindowMsg::OpenColorWindow(
+                crate::ui::messages::ColorPickTarget::RibbonLayer(layer.clone()),
+                color,
+            ))
+        }
         message => message,
     })
 }
@@ -340,5 +344,4 @@ mod tests {
                 if layer == "Walls"
         )));
     }
-
 }

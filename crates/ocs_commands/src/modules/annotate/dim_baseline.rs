@@ -15,20 +15,8 @@ use ocs_geom::space::Plane;
 use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionPreview,
 };
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_baseline.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMBASELINE",
-        label: "Baseline",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMBASELINE".to_string()),
-    }
-}
 
 /// The dimensions DIM's Baseline and Continue take by a typed point on one
 /// of their extension line origins, and how near the point has to be.

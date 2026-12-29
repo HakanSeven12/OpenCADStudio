@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects around a center point, as an associative array or as separate rotated copies.
 related: ARRAYRECT, ARRAYPATH, ARRAYEDIT, ROTATE
-ribbon: Draw tab › Modify panel (Array drop-down)
+ribbon: Home tab › Modify panel (Array drop-down)
 ---
 
 ## Usage

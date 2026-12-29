@@ -2,7 +2,8 @@
 //! command registry (`modules::registry::VariableNames`): its SETVAR tables
 //! and the modules that answer a variable of their own.
 
-use crate::modules::registry::{command_icon, is_system_variable};
+use crate::modules::registry::is_system_variable;
+use crate::ui::command_table::command_icon;
 
 #[test]
 fn table_variables_resolve_the_var_badge() {
@@ -22,8 +23,7 @@ fn table_variables_resolve_the_var_badge() {
         assert!(is_system_variable(sysvar), "{sysvar} must be a registered system variable");
         let icon = command_icon(sysvar).expect("an icon");
         assert_eq!(
-            (icon.as_ptr(), icon.len()),
-            (badge.as_ptr(), badge.len()),
+            icon, badge,
             "system variable {sysvar} should resolve to the VAR badge"
         );
     }

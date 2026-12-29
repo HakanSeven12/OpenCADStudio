@@ -1,7 +1,7 @@
 ---
 summary: Attaches a sheet of a DWF or DWFx file to the drawing as an underlay.
 related: DWFADJUST, DWFCLIP, PDFATTACH, DGNATTACH, ATTACH
-ribbon: Insert tab › Reference panel
+ribbon: Insert tab › Reference panel (Attach drop-down)
 ---
 
 ## Usage
@@ -23,7 +23,7 @@ ribbon: Insert tab › Reference panel
 
 ## Notes
 - When [`FILEDIA`](FILEDIA-System-Variable) is 0, `DWFATTACH` uses the command-line form.
-- The **Attach Underlay** drop-down on the ribbon also offers PDF, image, DGN and point cloud files.
+- The **Attach** drop-down on the ribbon also offers drawings, PDF, image, DGN and point cloud files.
 - After attaching, use [`DWFADJUST`](DWFADJUST-Command) for fade and contrast and [`DWFCLIP`](DWFCLIP-Command) to clip.
 - The raster images of a DWF sheet are shown and plotted with the underlay, in the order the sheet draws them.
 - The default rotation in angle brackets uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)), and the default scale factor is a decimal number with [`LUPREC`](LUPREC-System-Variable) places.

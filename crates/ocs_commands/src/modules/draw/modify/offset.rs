@@ -32,22 +32,12 @@ use ocs_geom::geom2d::{
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::draw::defaults;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 
 use super::entity_index::ModifyEntityIndex;
 use super::geom::entity_wire_pts;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "OFFSET",
-        label: "Offset",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/offset.svg")),
-        event: ModuleEvent::Command("OFFSET".to_string()),
-    }
-}
 
 // ── Line offset ────────────────────────────────────────────────────────────
 

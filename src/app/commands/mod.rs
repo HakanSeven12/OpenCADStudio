@@ -70,6 +70,8 @@ pub(crate) mod block_editor_vars;
 mod bricscad_visibility;
 mod bvisibility;
 mod count;
+mod cui_files;
+mod cui_partial;
 #[cfg(test)]
 mod audit_erased_tests;
 #[cfg(test)]
@@ -123,6 +125,7 @@ mod named_selections_tests;
 mod repeat_finished_tests;
 #[cfg(test)]
 mod repeat_internal_tests;
+pub(in crate::app) use cui_files::pick_import;
 pub(in crate::app) use dgn_import::read_reference_drawings;
 pub(in crate::app) use geometry_cleanup::SCAN_TASK as GEOMETRY_CLEANUP_SCAN_TASK;
 pub(in crate::app) use named_selections::{
@@ -144,7 +147,6 @@ mod image_tab;
 mod layout_tab;
 mod hatch_vars;
 mod modemacro;
-pub(in crate::app) use modemacro::diesel;
 mod layer_variable;
 mod log_file;
 pub(crate) use log_file::{
@@ -225,6 +227,7 @@ mod point_cloud;
 mod refedit;
 pub(crate) mod sheet_set;
 mod spell;
+pub(in crate::app) mod toolbar;
 pub(crate) use spell::{
     custom_words, dictionary_languages, misspelled, read_word_file, release_speller,
     spelling_suggestions, write_word_file,
@@ -236,9 +239,8 @@ mod text_edit;
 mod text_layer;
 mod traverse;
 pub(crate) mod ucsfollow;
-mod cui_transfer;
-mod user_command_edit;
 mod user_commands;
+mod workspace_cmd;
 pub(in crate::app) use user_commands::UserRun;
 pub(in crate::app) mod view;
 pub(in crate::app) mod view_marks;
@@ -265,6 +267,10 @@ mod viewport_areas;
 #[cfg(test)]
 mod viewport_areas_tests;
 mod xclip;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod upright_clip_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod frame_in_block_tests;
 mod xref_attach;
 
 // `DrawOrderRefCommand` lives in the `view` family file but is referenced by
@@ -436,14 +442,69 @@ fn families() -> &'static [&'static AppCommandFamily] {
     })
 }
 
+/// Whether command line or macro `line` starts something only the
+/// application knows: an app command (by name, prefix or test), a ribbon
+/// command, or a point modifier. [`crate::ui::runnable`] asks it for what
+/// it does not know itself.
+fn starts_something(line: &str) -> bool {
+    /// The names and prefixes of the app commands, in capitals.
+    static APP: std::sync::OnceLock<(rustc_hash::FxHashSet<String>, Vec<String>)> =
+        std::sync::OnceLock::new();
+    let (names, prefixes) = APP.get_or_init(|| {
+        let names = crate::command::all_registered_command_names()
+            .into_iter()
+            .chain(
+                inventory::iter::<AppCommandStart>
+                    .into_iter()
+                    .flat_map(|start| start.names.iter().copied()),
+            )
+            .map(str::to_ascii_uppercase)
+            .collect();
+        let prefixes = inventory::iter::<AppCommandPrefix>
+            .into_iter()
+            .map(|start| start.prefix.to_ascii_uppercase())
+            .collect();
+        (names, prefixes)
+    });
+    // As written (after a leading `^C^C`), and without its `_`, `-` or `'`
+    // prefix: either may be what a command, the ribbon or a point modifier
+    // knows.
+    // A macro as the command line it stands for (`^C^C_MESH;_BOX` →
+    // `MESH BOX`).
+    let plain = crate::ui::cui::xml::macro_as_line(line).unwrap_or_default();
+    let raw = crate::ui::cui::xml::without_cancels(line).trim_start_matches('\'').to_ascii_uppercase();
+    let bare = raw.trim_start_matches(['_', '\'', '-']).to_string();
+    let plain = plain.trim_start_matches('\'').to_ascii_uppercase();
+    [raw, bare, plain].iter().filter(|upper| !upper.is_empty()).any(|upper| {
+        let verb = upper.split([' ', ';']).next().unwrap_or_default();
+        names.contains(verb)
+            || crate::ui::command_table::ribbon_commands().contains_key(upper)
+            || prefixes.iter().any(|prefix| upper.starts_with(prefix))
+            || inventory::iter::<AppCommandMatch>
+                .into_iter()
+                .any(|start| (start.matches)(upper) || (start.matches)(verb))
+            || is_point_modifier_token(verb)
+    })
+}
+
+/// Hand [`crate::ui::runnable`] the application's part of its check.
+pub(crate) fn publish_runnable() {
+    crate::ui::runnable::publish_app(starts_something);
+}
+
+/// Whether `cmd` is a tool of the Hatch or the Text Editor tab: it changes
+/// what is being made and starts no command.
+pub(in crate::app) fn is_context_tool(cmd: &str) -> bool {
+    matches!(
+        cmd.split_whitespace().next(),
+        Some(crate::modules::hatch_editor::VERB | "_MTED")
+    )
+}
+
 /// A point modifier a toolbar button sends (`_ENDP`, `_FROM`, ...): only
 /// these macro words, so a button running INSERT or INTERSECT stays a command.
-pub(in crate::app) fn is_point_modifier_token(cmd: &str) -> bool {
-    const WORDS: [&str; 17] = [
-        "_ENDP", "_MID", "_INT", "_APPINT", "_EXT", "_CEN", "_GCEN", "_QUA", "_TAN", "_PER",
-        "_PAR", "_INS", "_NOD", "_NEA", "_NON", "_FROM", "_M2P",
-    ];
-    WORDS.iter().any(|word| cmd.trim().eq_ignore_ascii_case(word))
+pub(crate) fn is_point_modifier_token(cmd: &str) -> bool {
+    crate::ui::cui::xml::is_point_modifier(cmd)
 }
 
 impl OpenCADStudio {
@@ -597,10 +658,9 @@ impl OpenCADStudio {
             self.mtext_cancel();
         }
         // `$M=` macro: the DIESEL string's value is the macro that runs.
-        if let Some(expr) = cmd.trim_start().strip_prefix("$M=") {
-            let i = self.active_tab;
-            let expanded = diesel(&self.tabs[i].scene.session.document, expr);
-            return self.dispatch_ribbon_command(&expanded);
+        if cmd.trim_start().starts_with("$M=") {
+            let run = self.worked_out_macro(cmd);
+            return self.update(Message::MenuCommand(run));
         }
         if !cmd.contains(';') {
             // An object snap button (`_ENDP`, `_FROM`, ...) answers the
@@ -1461,6 +1521,8 @@ pub fn start_allowed(cmd: &str) -> bool {
             | "CUI"
             | "ALIASEDIT"
             | "CUILOAD"
+            | "CUIUNLOAD"
+            | "CUIEXPORT"
             | "CUIIMPORT"
             // The start page already offers Options as a button, so the
             // command that opens the same dialog belongs here too.
@@ -1629,6 +1691,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "CUIEXPORT",
         "CUIIMPORT",
         "CUILOAD",
+        "CUIUNLOAD",
         // Save every open drawing.
         "SAVEALL",
         // Draw-order: all text/dims to front or back; hatches to back.
@@ -1896,6 +1959,9 @@ inventory::submit!(crate::command::CommandRegistration {
         "NAVVCUBEOPACITY",
         "MENUBAR",
         "STATUSBAR",
+        "TOOLBUTTONSIZE",
+        "LOCKUI",
+        "WSAUTOSAVE",
         "INTERFACESETTINGS",
         "RIBBON",
         "RIBBONCLOSE",
@@ -1903,6 +1969,8 @@ inventory::submit!(crate::command::CommandRegistration {
         "-TOOLBAR",
         "WSCURRENT",
         "WSSAVE",
+        "WSSETTINGS",
+        "WORKSPACE",
         "COMMANDLINE",
         "COMMANDLINEHIDE",
         "COMMANDLINETOGGLE",
@@ -2349,6 +2417,23 @@ mod marquee_cancel_tests {
             .command_line
             .dynamic_commands
             .contains(&"SAMPLEPALETTE".to_string()));
+
+        // A name a LISP file registers runs from the menus until it goes;
+        // an expression always, answered at the command line without LISP.
+        use crate::ui::runnable::runs;
+        assert!(runs("SAMPLEPALETTE") && runs("_ENDP") && !runs("^C^CMYLISPCMD"));
+        crate::app::plugin_host::HostSession::new(&mut app, i).register_command_name("mylispcmd");
+        assert!(runs("^C^CMYLISPCMD"));
+        app.rebuild_ribbon_modules();
+        assert!(runs("^C^CMYLISPCMD"));
+        crate::app::plugin_host::HostSession::new(&mut app, i).unregister_command_name("mylispcmd");
+        assert!(!runs("^C^CMYLISPCMD"));
+        for line in ["(princ)", "(alert \"hi\")", "^C^C(princ);LINE"] {
+            assert!(runs(line));
+        }
+        let before = app.command_line.history.len();
+        let _ = app.update(Message::MenuCommand("(princ)".into()));
+        assert!(app.command_line.history.len() > before);
 
         // Dispatch SAMPLEPALETTE command to toggle on
         let _ = app.dispatch_command("SAMPLEPALETTE");

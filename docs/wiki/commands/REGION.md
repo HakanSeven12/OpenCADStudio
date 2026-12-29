@@ -1,7 +1,7 @@
 ---
 summary: Turns closed planar shapes, or connected planar edges that form closed loops, into region objects.
 related: BOUNDARY, UNION, SUBTRACT, EXTRUDE, PRESSPULL
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

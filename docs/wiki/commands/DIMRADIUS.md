@@ -1,7 +1,7 @@
 ---
 summary: Creates a radius dimension for a circle or an arc.
 related: DIMDIAMETER, DIMJOGGED, DIMSTYLE, DIMTEDIT
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

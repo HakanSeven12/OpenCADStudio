@@ -64,9 +64,10 @@ pub struct StatusMenuData<'a> {
     /// The parts of objects a Ctrl+click picks (SELECTIONMODES).
     pub sub_object_picks: crate::scene::SubModes,
     pub tooltip_hidden: bool,
-    /// The workspace menu: the current workspace, every one offered, and
-    /// whether the button names the current one (#4930).
-    pub workspace: crate::ui::popup::workspace_popup::WorkspaceMenu,
+    /// The workspaces (name, title) and the one in use, for the Workspace
+    /// Switching gear.
+    pub workspaces: &'a [crate::ui::cui::SwitchItem],
+    pub current_workspace: &'a str,
     /// The tallest a status-bar menu may grow before its rows scroll: the
     /// window height less the strips below and around the bar (#5529).
     pub menu_max_height: f32,
@@ -175,6 +176,8 @@ pub struct StatusBarModes {
     pub quick_properties: bool,
     pub selection_filter_active: bool,
     pub selection_cycling: bool,
+    /// LOCKUI is on: toolbars do not move (a lock shows; pressed, unlocks).
+    pub toolbars_locked: bool,
     /// Press and drag selects with a lasso (PICKAUTO bit 4).
     pub lasso: bool,
     /// The visual style of the view the viewport controls bar would show,
@@ -293,6 +296,7 @@ impl StatusBar {
             quick_properties,
             selection_filter_active,
             selection_cycling,
+            toolbars_locked,
             lasso,
             render_mode,
             render_style_name,
@@ -316,7 +320,8 @@ impl StatusBar {
             selection_filter,
             sub_object_picks,
             tooltip_hidden,
-            workspace,
+            workspaces,
+            current_workspace,
             menu_max_height,
         } = menu_data;
 
@@ -525,7 +530,7 @@ impl StatusBar {
         if let Some(enabled) = constraint_status {
             pills.push(tip(
                 toggle_pill(
-                    include_bytes!("../../../../../assets/icons/constrain/fixed.svg"),
+                    include_bytes!("../../../../../assets/icons/constrain/gc_fix.svg"),
                     enabled,
                     Message::BlockEditorSettings(BlockEditorSettingsMsg::ToggleBlockConstraintStatus),
                 ),
@@ -798,6 +803,16 @@ impl StatusBar {
                 t!("Viewport count in active layout"),
             ));
         }
+        if toolbars_locked {
+            pills.push(tip(
+                toggle_pill(
+                    crate::icon_assets::LOCK,
+                    true,
+                    Message::Toolbars(crate::ui::toolbars::Msg::Unlock),
+                ),
+                crate::tr!("toolbar", "statusbar-lockui").into(),
+            ));
+        }
         if let (true, Some(current)) = (vis(StatusPill::ViewDirection), view_direction) {
             pills.push(status_menu::menu_bar(
                 menu_tip(
@@ -823,18 +838,6 @@ impl StatusBar {
                 180.0,
             ));
         }
-        if vis(StatusPill::Workspace) {
-            let label = format!("{}\n{}", t!("Workspace Switching"), t!(workspace.current.as_str()));
-            pills.push(status_menu::menu_bar(
-                menu_tip(
-                    crate::ui::popup::workspace_popup::pill(&workspace),
-                    label.into(),
-                    tooltip_hidden,
-                ),
-                crate::ui::popup::workspace_popup::menu_entries(&workspace),
-                220.0,
-            ));
-        }
         if vis(StatusPill::CleanScreen) {
             pills.push(tip(
                 toggle_pill(
@@ -843,6 +846,29 @@ impl StatusBar {
                     Message::Panels(PanelsMsg::ToggleCleanScreen),
                 ),
                 t!("Clean Screen\nHide ribbon and panels"),
+            ));
+        }
+        if vis(StatusPill::Workspace) {
+            let title = workspaces
+                .iter()
+                .find(|ws| ws.name.eq_ignore_ascii_case(current_workspace))
+                .map_or_else(|| current_workspace.to_string(), |ws| ws.title.clone());
+            pills.push(status_menu::menu_bar(
+                menu_tip(
+                    workspace_btn(config.workspace_label.then_some(title.clone())),
+                    format!(
+                        "{}\n{title}",
+                        crate::tr!("toolbar", "workspace-switch")
+                    )
+                    .into(),
+                    tooltip_hidden,
+                ),
+                statusbar_menu::workspace_entries(
+                    workspaces,
+                    current_workspace,
+                    config.workspace_label,
+                ),
+                220.0,
             ));
         }
         // Customization handle: opens the pill show/hide menu. It sits
@@ -993,6 +1019,23 @@ fn format_coords(
 }
 
 // ── Customization handle ──────────────────────────────────────────────────
+
+/// The Workspace Switching gear, with the workspace's name when it is
+/// shown.
+fn workspace_btn(label: Option<String>) -> Element<'static, Message> {
+    let mut content = iced::widget::Row::new()
+        .push(crate::ui::icons::themed_secondary(crate::ui::icons::GEAR, 16.0))
+        .spacing(4.0)
+        .align_y(iced::Center);
+    if let Some(label) = label {
+        content = content.push(text(label).size(11));
+    }
+    button(content)
+        .on_press(Message::Chrome(ChromeMsg::StatusMenuTooltipHidden(true)))
+        .style(button::subtle)
+        .padding([4, 8])
+        .into()
+}
 
 fn customize_btn() -> Element<'static, Message> {
     button(crate::ui::icons::themed_secondary(

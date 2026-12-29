@@ -1,7 +1,7 @@
 ---
 summary: Hollows a 3D solid into a thin-walled shell of a given thickness, with optional open faces.
 related: SOLIDEDIT, FILLETEDGE, CHAMFEREDGE, SUBTRACT
-ribbon: Model tab › Edges panel
+ribbon: Solid tab › Solid Editing panel
 ---
 
 ## Usage

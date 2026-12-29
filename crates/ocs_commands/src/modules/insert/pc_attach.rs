@@ -27,8 +27,6 @@ pub use crate::command::requests::{AttachOptions, PointCloudPlacement};
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/pc_attach.svg"));
-
 impl Default for AttachOptions {
     fn default() -> Self {
         // The command line attaches with a relative path, as the dialog

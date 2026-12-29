@@ -1,7 +1,7 @@
 ---
 summary: Isolates the layers of the selected objects by turning off, or locking, every other layer.
 related: LAYUNISO, LAYOFF, LAYFRZ, LAYWALK, ISOLATEOBJECTS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

@@ -7,19 +7,7 @@ use glam::{DVec2, DVec3};
 use super::symbol_sketch::Sketch;
 use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::{t, tf};
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/surface_symbol.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SURFSYM",
-        label: "Surface Texture",
-        icon: ICON,
-        event: ModuleEvent::Command("SURFSYM".to_string()),
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {

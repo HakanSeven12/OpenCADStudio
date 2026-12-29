@@ -42,8 +42,6 @@ impl OpenCADStudio {
             Some(K::QuickSelect) => super::qselect_tool_title(self.selection_ui.transparent_select.as_deref()),
             Some(K::LayerImport) => crate::t!("Import layers").into_owned(),
             Some(K::About) => crate::tr!("modal", "about"),
-            Some(K::Shortcuts) => crate::tr!("modal", "keyboard-shortcuts"),
-            Some(K::Aliases) => crate::tr!("modal", "command-aliases"),
             Some(K::NamedParameters) => crate::t!("Named Parameters").into_owned(),
             Some(K::BlockEditorSettings) => crate::t!("Block Editor Settings").into_owned(),
             Some(K::VisualStyles) => crate::t!("Visual Styles Manager").into_owned(),
@@ -83,7 +81,7 @@ impl OpenCADStudio {
             Some(K::DrawingUnits) => crate::t!("Drawing Units").into_owned(),
             Some(K::PartsList) => crate::t!("Edit Parts List").into_owned(),
             Some(K::PlanSheets) => crate::t!("Plan Sheets").into_owned(),
-            Some(K::RibbonCustomize) => crate::tr!("ribbon-customize", "window-title"),
+            Some(K::Cui) => crate::tr!("cui", "title"),
             Some(K::BlockDefinition) => crate::t!("Block Definition").into_owned(),
             Some(K::PdfAttach) => match self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind) {
                 Some(document::entities::UnderlayType::Dwf) => {
@@ -319,6 +317,55 @@ impl OpenCADStudio {
         self.modal_content_for(self.active_modal?, self.modal_frame.modal_resize)
     }
 
+    /// What the Customize window reads.
+    pub(crate) fn cui_ctx(&self) -> Option<crate::ui::window::cui_editor::Ctx<'_>> {
+        let state = self.cui_editor.as_ref()?;
+        // The window shows its working copy.
+        let cui = state.draft.as_ref().map_or(&self.cui, |draft| &draft.cui);
+        Some(crate::ui::window::cui_editor::Ctx {
+            state,
+            cui: cui.resolved(),
+            boxes: cui.toolboxes(),
+            main: cui.main(),
+            user: cui.user(),
+            toolboxes: crate::ui::window::cui_editor::tools::sources(cui),
+            partials: cui
+                .partials()
+                .iter()
+                .map(|partial| partial.group.clone())
+                .collect(),
+            loaded: cui,
+            main_file: crate::ui::cui::store::user_file()
+                .map(|file| file.display().to_string())
+                .unwrap_or_default(),
+            changes: if state.dialog == Some(crate::ui::window::cui_editor::Dialog::Manage) {
+                crate::ui::cui::changes::changes(cui)
+            } else {
+                Vec::new()
+            },
+            current_workspace: self.workspace_name(),
+            changed: self.cui_draft_changed(),
+            active: self.tool_active(super::super::ModalKind::Cui),
+            ribbon: Some(&self.ribbon),
+            base: cui.base_commands(),
+            below_user: cui.below_user(),
+            applied: self.cui.resolved(),
+            keys: (state.node == crate::ui::window::cui_editor::Node::Keyboard)
+                .then(|| self.keys_view(state.keys_selected)),
+            aliases: (state.node == crate::ui::window::cui_editor::Node::Aliases)
+                .then(|| self.aliases_view()),
+            does: Some(Box::new(move |command: &str| self.command_does(command))),
+            guides: Default::default(),
+            toolbar_look: Some(crate::ui::window::cui_editor::ToolbarLook {
+                size: self.toolbar_button_size(),
+                flyout_last: &self.prefs.flyout_last,
+                controls: Box::new(move |kind, width, alias: &str, vertical| {
+                    self.toolbar_control(kind, width, alias, vertical)
+                }),
+            }),
+        })
+    }
+
     /// What Enter does in dialog `kind`: the message of its default button, as
     /// the dialog shows it now.
     pub(in crate::app) fn dialog_enter_answer(
@@ -378,8 +425,6 @@ impl OpenCADStudio {
             super::super::ModalKind::XrefHelp => {
                 automatic_flow(ex, crate::ui::window::xref_help::view_window)
             }
-            super::super::ModalKind::Shortcuts => self.shortcuts_modal_content(ex),
-            super::super::ModalKind::Aliases => self.aliases_modal_content(ex),
             super::super::ModalKind::NamedParameters => {
                 let scene = &self.tabs[self.active_tab].scene;
                 sized_flow(ex, 820, 520, |flow| {
@@ -438,7 +483,6 @@ impl OpenCADStudio {
                         crate::ui::window::options::AppPrefs {
                             savetime_min: self.prefs.savetime_min,
                             backup_on_save: self.prefs.backup_on_save,
-                            qat_layer_width: self.prefs.qat_layer_width,
                             check_missing_fonts: self.prefs.check_missing_fonts,
                             check_updates_at_startup: self.prefs.check_updates_at_startup,
                             install_updates_automatically: self
@@ -791,38 +835,17 @@ impl OpenCADStudio {
                     crate::ui::window::layer_translator::view_window(state, sources.clone(), flow)
                 })
             }
-            super::super::ModalKind::RibbonCustomize => {
-                let state = self.menus.ribbon_customize.as_ref()?;
-                let panels = self.ribbon.custom_panels();
-                let suggestions = crate::ui::window::ribbon_customize::suggestions(
-                    &state.draft,
-                    self.command_line.command_names,
-                    &self.command_line.dynamic_commands,
-                    &self.command_aliases,
-                );
-                let commands = self.ribbon.user_commands();
-                let taken: Vec<_> = commands
-                    .iter()
-                    .map(|command| self.taken_name_note(&command.name))
-                    .collect();
-                let width = crate::ui::window::ribbon_customize::DIALOG_WIDTH;
-                let height = crate::ui::window::ribbon_customize::DIALOG_HEIGHT;
-                let keys = state.keys.then(|| self.keys_view(state.keys_selected));
-                let aliases = state.aliases.then(|| self.aliases_view());
-                let does = |command: &str| self.command_does(command);
-                sized_flow_min(ex, width, height as u16, |flow| {
-                    crate::ui::window::ribbon_customize::view_window(
-                        state,
-                        &suggestions,
-                        panels,
-                        commands,
-                        &taken,
-                        keys.as_ref(),
-                        aliases.as_ref(),
-                        &does,
-                        flow,
-                    )
-                })
+            super::super::ModalKind::Cui => {
+                use crate::ui::window::cui_editor::{view_window, HEIGHT, WIDTH};
+                // Its size is fixed: an empty box measures it, where a copy
+                // of the window would make every one of its rows twice.
+                crate::ui::modal::intrinsic_with_min(
+                    Space::new().width(WIDTH).height(HEIGHT),
+                    view_window(self.cui_ctx()?),
+                    iced::Size::new(WIDTH, HEIGHT),
+                    ex,
+                    iced::Size::new(WIDTH, 0.0),
+                )
             }
             super::super::ModalKind::PartsList => {
                 let dialog = self.dialogs.parts_list.as_ref()?;
@@ -2504,38 +2527,15 @@ impl OpenCADStudio {
             &self.shortcut_editor.shortcut_editor_rows,
             crate::app::shortcuts::normalize_key,
         );
-        // Commands the dispatcher can't run: not a registered command,
-        // plugin command, alias, user command, or input action.
-        let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
-            .iter()
-            .map(|name| name.to_uppercase())
-            .chain(
-                self.command_line
-                    .dynamic_commands
-                    .iter()
-                    .map(|cmd| cmd.to_uppercase()),
-            )
-            .chain(self.command_aliases.keys().cloned())
-            .chain(
-                self.ribbon
-                    .user_commands()
-                    .iter()
-                    .map(|command| command.name.to_uppercase()),
-            )
-            .chain(
-                crate::app::shortcuts::INPUT_ACTIONS
-                    .iter()
-                    .map(|action| action.to_string()),
-            )
-            .collect();
-        let unknown_set: rustc_hash::FxHashSet<String> = self
-            .shortcut_editor.shortcut_editor_rows
-            .iter()
-            .filter_map(|(_, command)| {
-                let command = command.trim();
-                (!command.is_empty() && !valid.contains(command)).then(|| command.to_string())
-            })
-            .collect();
+        // Aliases and the user's own commands run from a key too.
+        let own = self.command_aliases.keys().cloned().chain(
+            self.ribbon
+                .user_commands()
+                .iter()
+                .map(|command| command.name.to_uppercase()),
+        );
+        let unknown_set =
+            self.unknown_commands(&self.shortcut_editor.shortcut_editor_rows, own);
         // The row being typed in offers the commands the command line would
         // complete its text to.
         let suggest_row = self.shortcut_editor.shortcut_suggest.as_ref().and_then(|(idx, typed)| {
@@ -2583,7 +2583,7 @@ impl OpenCADStudio {
     /// editor's rows with the aliases used twice and the unknown commands.
     fn aliases_view(&self) -> crate::ui::window::alias_editor::AliasView<'_> {
         let rows = &self.alias_editor.alias_editor_rows;
-        let (duplicate_aliases, _) = duplicate_rows(rows, |alias| alias.trim().to_uppercase());
+        let (duplicate_aliases, duplicate_conflicts) = duplicate_rows(rows, |alias| alias.trim().to_uppercase());
         let unknown_commands = self.unknown_alias_commands();
         crate::ui::window::alias_editor::AliasView {
             rows,
@@ -2591,6 +2591,7 @@ impl OpenCADStudio {
             pending_add: self.alias_editor.alias_pending_add,
             reset_confirm: self.alias_editor.alias_reset_confirm,
             duplicate_aliases,
+            duplicate_conflicts,
             unknown_commands,
             import_report: &self.alias_editor.alias_import_report,
             dirty: self.alias_editor_dirty(),
@@ -2598,9 +2599,19 @@ impl OpenCADStudio {
         }
     }
 
-    /// Commands of the alias editor's rows the dispatcher can't run: not a
-    /// registered command, plugin command, or input action.
+    /// Commands of the alias editor's rows the dispatcher can't run.
     fn unknown_alias_commands(&self) -> rustc_hash::FxHashSet<String> {
+        self.unknown_commands(&self.alias_editor.alias_editor_rows, [])
+    }
+
+    /// Commands of `rows` that nothing runs: not a registered command, a
+    /// plugin's, an input action or one of `more`.
+    fn unknown_commands(
+        &self,
+        rows: &[(String, String)],
+        more: impl IntoIterator<Item = String>,
+    ) -> rustc_hash::FxHashSet<String> {
+        let actions = crate::app::shortcuts::INPUT_ACTIONS.iter();
         let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
             .iter()
             .map(|name| name.to_uppercase())
@@ -2608,21 +2619,15 @@ impl OpenCADStudio {
                 self.command_line
                     .dynamic_commands
                     .iter()
-                    .map(|cmd| cmd.to_uppercase()),
+                    .map(|command| command.to_uppercase()),
             )
-            .chain(
-                crate::app::shortcuts::INPUT_ACTIONS
-                    .iter()
-                    .map(|action| action.to_string()),
-            )
+            .chain(actions.map(|action| action.to_string()))
+            .chain(more)
             .collect();
-        self.alias_editor
-            .alias_editor_rows
-            .iter()
-            .filter_map(|(_, command)| {
-                let command = command.trim();
-                (!command.is_empty() && !valid.contains(command)).then(|| command.to_string())
-            })
+        rows.iter()
+            .map(|(_, command)| command.trim())
+            .filter(|command| !command.is_empty() && !valid.contains(*command))
+            .map(str::to_string)
             .collect()
     }
 
@@ -2641,8 +2646,8 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| crate::tr!("ribbon-customize", "my-command"));
         }
         let upper = command.to_ascii_uppercase();
-        if let Some((label, _)) = crate::modules::registry::ribbon_commands().get(&upper) {
-            return crate::t!(label).into_owned();
+        if let Some(name) = crate::ui::command_table::command_name(&upper) {
+            return crate::t!(&name).into_owned();
         }
         if let Some(target) = self.command_aliases.get(&upper) {
             return format!("= {target}");
@@ -2650,73 +2655,6 @@ impl OpenCADStudio {
         String::new()
     }
 
-    fn shortcuts_modal_content<'s>(&'s self, ex: iced::Vector) -> Element<'s, Message> {
-        let (duplicate_set, duplicate_conflicts, unknown_set, suggest_row, suggestions) =
-            self.shortcut_findings();
-        let width = crate::ui::window::shortcuts::SHORTCUTS_WIDTH;
-        sized_flow_min(ex, width, 520, |flow| {
-            crate::ui::window::shortcuts::view_window(
-                &self.shortcut_editor.shortcut_editor_rows,
-                &self.shortcut_editor.shortcut_filter,
-                self.shortcut_editor.shortcut_capture_row,
-                suggest_row,
-                &suggestions,
-                self.shortcut_editor.shortcut_pending_add,
-                self.shortcut_editor.shortcut_reset_confirm,
-                &duplicate_set,
-                &duplicate_conflicts,
-                &unknown_set,
-                self.shortcut_editor.shortcut_close_confirm,
-                flow,
-            )
-        })
-    }
-
-    fn aliases_modal_content<'s>(&'s self, ex: iced::Vector) -> Element<'s, Message> {
-        // Aliases claimed by two rows — the cells turn red and a persistent
-        // warning names the command already using each alias.
-        let (duplicate_set, duplicate_conflicts) =
-            duplicate_rows(&self.alias_editor.alias_editor_rows, |alias| alias.trim().to_uppercase());
-        // Commands the dispatcher can't run: not a registered command,
-        // plugin command, or input action.
-        let valid: rustc_hash::FxHashSet<String> = crate::app::commands::command_names()
-            .iter()
-            .map(|name| name.to_uppercase())
-            .chain(
-                self.command_line
-                    .dynamic_commands
-                    .iter()
-                    .map(|cmd| cmd.to_uppercase()),
-            )
-            .chain(
-                crate::app::shortcuts::INPUT_ACTIONS
-                    .iter()
-                    .map(|action| action.to_string()),
-            )
-            .collect();
-        let unknown_set: rustc_hash::FxHashSet<String> = self
-            .alias_editor.alias_editor_rows
-            .iter()
-            .filter_map(|(_, command)| {
-                let command = command.trim();
-                (!command.is_empty() && !valid.contains(command)).then(|| command.to_string())
-            })
-            .collect();
-        sized_flow(ex, 480, 520, |flow| {
-            crate::ui::window::alias_editor::view_window(
-                &self.alias_editor.alias_editor_rows,
-                &self.alias_editor.alias_filter,
-                &self.alias_editor.alias_import_report,
-                self.alias_editor.alias_pending_add,
-                self.alias_editor.alias_reset_confirm,
-                &duplicate_set,
-                &duplicate_conflicts,
-                &unknown_set,
-                self.alias_editor.alias_close_confirm,
-                flow,
-            )
-        })
-    }
 }
 
 fn duplicate_rows(

@@ -1,6 +1,7 @@
 ---
 summary: Copies the selected objects to the clipboard with a base point you pick, and removes them from the drawing.
 related: CUTCLIP, COPYBASE, PASTECLIP, PASTEBLOCK
+ribbon: Home tab › Clipboard panel (Cut drop-down)
 ---
 
 ## Usage

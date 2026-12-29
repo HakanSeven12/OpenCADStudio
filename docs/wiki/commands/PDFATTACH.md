@@ -1,7 +1,7 @@
 ---
 summary: Attaches one or more pages of a PDF file to the drawing as underlays.
 related: PDFCLIP, PDFADJUST, PDFIMPORT, DWFATTACH, DGNATTACH, IMAGEATTACH
-ribbon: Insert tab › Reference panel
+ribbon: Insert tab › Reference panel (Attach drop-down)
 ---
 
 ## Usage

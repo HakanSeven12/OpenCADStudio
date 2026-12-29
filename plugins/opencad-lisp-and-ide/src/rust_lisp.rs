@@ -6380,8 +6380,8 @@ impl CadBridge for OpenCadRustBridge {
             .flatten()
     }
 
-    fn block_make(&mut self, name: &str) -> Result<(), String> {
-        block_objects::make_block(name)
+    fn block_make(&mut self, name: &str, base_point: [f64; 3]) -> Result<(), String> {
+        block_objects::make_block(name, base_point)
     }
 
     fn block_delete(&mut self, name: &str) -> Result<(), String> {
@@ -9209,6 +9209,33 @@ impl CadBridge for OpenCadRustBridge {
             layout_copy::Copy::Existing(h) => Ok(h),
             layout_copy::Copy::Add(entity) => self.commit_entity(*entity, None),
         }
+    }
+
+    fn copy_entity_to_block(&mut self, handle: u64, block: &str) -> Result<u64, String> {
+        self.invalidate_ent_next_cache();
+        self.flush_host_writes_now();
+        let target_h = Handle::new(handle);
+        let mut entity = self
+            .deferred_entmods
+            .iter()
+            .rev()
+            .find(|(h, _, _)| *h == target_h)
+            .map(|(_, e, _)| e.clone())
+            .or_else(|| {
+                active_interactive().and_then(|active| {
+                    active
+                        .coordinator
+                        .pending_entities
+                        .lock()
+                        .ok()
+                        .and_then(|list| list.iter().rev().find(|e| e.common().handle == target_h).cloned())
+                })
+            })
+            .or_else(|| with_document(|doc| doc.get_entity(target_h).cloned()).ok().flatten())
+            .ok_or_else(|| format!("Entity handle {:X} not found", handle))?;
+        entity.common_mut().handle = Handle::NULL;
+        entity.common_mut().owner_handle = Handle::NULL;
+        block_objects::add_member(block, entity)
     }
 
     fn group_names(&self) -> Vec<String> {
@@ -17748,5 +17775,45 @@ mod ssget_early_filter_tests {
         let out = host.captured_output.lock().unwrap().join("");
         assert!(ok, "eval failed: {out}");
         assert!(out.contains("PANTONE/437 C/3 1 gone"), "{out}");
+    }
+
+    #[test]
+    fn block_add_nonzero_origin_copyobjects_and_explode_roundtrip() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq ms (vla-get-modelspace doc))
+              (setq line (entmakex '((0 . "LINE") (8 . "0") (10 10.0 20.0 0.0) (11 20.0 20.0 0.0))))
+              (setq obj (vlax-ename->vla-object line))
+              ;; Create block with non-zero base point (10, 20, 0)
+              (setq def (vla-add (vla-get-blocks doc) (vlax-3d-point '(10.0 20.0 0.0)) "$tmp_test"))
+              (setq orig (vlax-safearray->list (vlax-variant-value (vla-get-origin def))))
+              ;; Copy the line into the block definition
+              (setq sa (vlax-make-safearray vlax-vbobject '(0 . 0)))
+              (vlax-safearray-fill sa (list obj))
+              (vla-copyobjects doc (vlax-make-variant sa) def)
+              ;; Insert at (100, 50, 0) rotated 90 deg (pi/2)
+              (setq blk (vla-insertblock ms (vlax-3d-point '(100.0 50.0 0.0)) "$tmp_test" 1.0 1.0 1.0 (/ pi 2.0)))
+              (setq exp (vlax-safearray->list (vlax-variant-value (vla-explode blk))))
+              (setq e0 (vlax-vla-object->ename (car exp)))
+              (setq p10 (cdr (assoc 10 (entget e0))))
+              (setq p11 (cdr (assoc 11 (entget e0))))
+              (vla-delete blk)
+              (vla-delete def)
+              (princ (strcat "ORIG=" (rtos (car orig) 2 1) "," (rtos (cadr orig) 2 1)
+                             " P10=" (rtos (car p10) 2 1) "," (rtos (cadr p10) 2 1)
+                             " P11=" (rtos (car p11) 2 1) "," (rtos (cadr p11) 2 1)
+                             " DEL=" (if (tblsearch "BLOCK" "$tmp_test") "no" "yes"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("ORIG=10,20 P10=100,50 P11=100,60 DEL=yes"),
+            "unexpected block add/copy/explode output: {out}"
+        );
     }
 }

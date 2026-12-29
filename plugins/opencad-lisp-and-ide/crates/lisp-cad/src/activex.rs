@@ -2271,106 +2271,58 @@ fn invoke_entity_method(
                 });
             }
             let mat = parse_tmatrix(&extra[0])?;
-            let xform_pt = |pt: [f64; 3]| -> [f64; 3] {
-                let x = mat[0][0] * pt[0] + mat[0][1] * pt[1] + mat[0][2] * pt[2] + mat[0][3];
-                let y = mat[1][0] * pt[0] + mat[1][1] * pt[1] + mat[1][2] * pt[2] + mat[1][3];
-                let z = mat[2][0] * pt[0] + mat[2][1] * pt[1] + mat[2][2] * pt[2] + mat[2][3];
-                let w = mat[3][0] * pt[0] + mat[3][1] * pt[1] + mat[3][2] * pt[2] + mat[3][3];
-                if w.abs() > 1e-12 && (w - 1.0).abs() > 1e-12 {
-                    [x / w, y / w, z / w]
-                } else {
-                    [x, y, z]
-                }
-            };
-            let scale_x = mat[0][0].hypot(mat[1][0]);
-            let det2d = mat[0][0] * mat[1][1] - mat[0][1] * mat[1][0];
-            let is_reflected = det2d < 0.0;
-            let xform_ang = |ang: f64| -> Option<f64> {
-                let vx = mat[0][0] * ang.cos() + mat[0][1] * ang.sin();
-                let vy = mat[1][0] * ang.cos() + mat[1][1] * ang.sin();
-                (vx.hypot(vy) > 1e-12).then(|| vy.atan2(vx).rem_euclid(TAU))
-            };
-
-            let mut transformed = records;
-            let mut old_sa = None;
-            let mut old_ea = None;
-            let mut has_rot50 = false;
-            let mut has_elev = false;
-            for (code, val) in &mut transformed {
-                if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
-                    if let DxfValue::Point(pt) = val {
-                        *pt = map_point_group(&etype, *code, *pt, xform_pt);
-                    }
-                } else if *code == 38 && etype == "LWPOLYLINE" {
-                    match val {
-                        DxfValue::Real(elev) => {
-                            *elev = mat[2][2] * *elev + mat[2][3];
-                            has_elev = true;
-                        }
-                        DxfValue::Int(elev) => {
-                            *val = DxfValue::Real(mat[2][2] * (*elev as f64) + mat[2][3]);
-                            has_elev = true;
-                        }
-                        _ => {}
-                    }
-                } else if *code == 40
-                    && matches!(etype.as_str(), "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF" | "ATTRIB")
-                {
-                    if let DxfValue::Real(r) = val {
-                        if scale_x > 1e-12 {
-                            *r *= scale_x;
-                        }
-                    }
-                } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
-                    if let DxfValue::Real(r) = val {
-                        if scale_x > 1e-12 {
-                            *r *= scale_x;
-                        }
-                    }
-                } else if *code == 42 && etype == "LWPOLYLINE" && is_reflected {
-                    if let DxfValue::Real(b) = val {
-                        *b = -*b;
-                    }
-                } else if *code == 50 {
-                    if let DxfValue::Real(a) = val {
-                        if etype == "ARC" {
-                            old_sa = Some(*a);
-                        } else {
-                            if let Some(new_a) = xform_ang(*a) {
-                                *a = new_a;
-                            }
-                            has_rot50 = true;
-                        }
-                    }
-                } else if *code == 51 && etype == "ARC" {
-                    if let DxfValue::Real(a) = val {
-                        old_ea = Some(*a);
-                    }
-                }
-            }
-            if etype == "LWPOLYLINE" && !has_elev && mat[2][3].abs() > 1e-12 {
-                set_dxf_code(&mut transformed, 38, DxfValue::Real(mat[2][3]));
-            }
-            if !has_rot50 && matches!(etype.as_str(), "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
-                if let Some(new_a) = xform_ang(0.0) {
-                    if new_a > 1e-12 {
-                        set_dxf_code(&mut transformed, 50, DxfValue::Real(new_a));
-                    }
-                }
-            }
-            if etype == "ARC" {
-                if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
-                    let new_sa = xform_ang(if is_reflected { ea } else { sa })
-                        .unwrap_or(if is_reflected { ea } else { sa });
-                    let new_ea = xform_ang(if is_reflected { sa } else { ea })
-                        .unwrap_or(if is_reflected { sa } else { ea });
-                    set_dxf_code(&mut transformed, 50, DxfValue::Real(new_sa));
-                    set_dxf_code(&mut transformed, 51, DxfValue::Real(new_ea));
-                }
-            }
-            crate::activex_attdef::scale_width(&mut transformed, &etype, scale_x);
+            let transformed = transform_records(&etype, records, &mat);
             br.ent_mod(&transformed).map_err(LispError::Cad)?;
             Ok(Value::Nil)
+        }
+        "EXPLODE" if etype == "INSERT" => {
+            if !extra.is_empty() {
+                return Err(LispError::WrongArgCount {
+                    expected: "0",
+                    actual: extra.len(),
+                });
+            }
+            let block_name = dxf_str(&records, 2)
+                .ok_or_else(|| LispError::Cad("INSERT has no block name".into()))?
+                .to_string();
+            let base_pt = br
+                .tbl_search("BLOCK", &block_name)
+                .and_then(|r| dxf_pt(&r, 10))
+                .unwrap_or([0.0; 3]);
+            let insert_pt = dxf_pt(&records, 10).unwrap_or([0.0; 3]);
+            let sx = dxf_f64(&records, 41).unwrap_or(1.0);
+            let sy = dxf_f64(&records, 42).unwrap_or(1.0);
+            let sz = dxf_f64(&records, 43).unwrap_or(1.0);
+            let rot = dxf_f64(&records, 50).unwrap_or(0.0);
+            let normal = dxf_pt(&records, 210).unwrap_or([0.0, 0.0, 1.0]);
+            let space_67 = dxf_i64(&records, 67);
+            let space_410 = dxf_str(&records, 410).map(str::to_string);
+            let mat = insert_tmatrix(insert_pt, base_pt, [sx, sy, sz], rot, normal);
+            let members = br.block_members(&block_name).unwrap_or_default();
+            let mut exploded = Vec::with_capacity(members.len());
+            for member_h in members {
+                let Ok(mrecs) = br.ent_get(member_h, None) else {
+                    continue;
+                };
+                let mtype = dxf_str(&mrecs, 0).unwrap_or("").to_ascii_uppercase();
+                if mtype.is_empty() || mtype == "ATTDEF" {
+                    continue;
+                }
+                let mut cleaned: Vec<(i16, DxfValue)> = mrecs
+                    .into_iter()
+                    .filter(|(c, _)| !matches!(*c, -1 | 5 | 330 | 67 | 410))
+                    .collect();
+                if let Some(s67) = space_67 {
+                    cleaned.push((67, DxfValue::Int(s67)));
+                }
+                if let Some(ref s410) = space_410 {
+                    cleaned.push((410, DxfValue::Str(s410.clone())));
+                }
+                let transformed = transform_records(&mtype, cleaned, &mat);
+                let new_h = br.ent_make(&transformed).map_err(LispError::Cad)?;
+                exploded.push(Value::VlaObject(new_h));
+            }
+            Ok(lisp_core::SafeArray::from_items(9, exploded))
         }
         "GETBOUNDINGBOX" => {
             let (min_pt, max_pt) = match br.entity_extents(handle) {
@@ -2884,7 +2836,7 @@ pub fn vlax_method_applicable_p(br: &dyn CadBridge, handle: u64, method_upper: &
             if method_upper == "GETEXTENSIONDICTIONARY" {
                 return true;
             }
-            if matches!(method_upper, "GETATTRIBUTES" | "GETDYNAMICBLOCKPROPERTIES") {
+            if matches!(method_upper, "GETATTRIBUTES" | "GETDYNAMICBLOCKPROPERTIES" | "EXPLODE") {
                 return dxf_str(&records, 0) == Some("INSERT");
             }
             if dxf_str(&records, 0) == Some(activex_hatch::DXF_NAME) && activex_hatch::has_method(method_upper) {
@@ -3045,6 +2997,187 @@ pub(crate) fn collection_index(val: &Value) -> Result<usize, LispError> {
             actual: other.to_string(),
         }),
     }
+}
+
+fn transform_records(
+    etype: &str,
+    mut transformed: Vec<(i16, DxfValue)>,
+    mat: &[[f64; 4]; 4],
+) -> Vec<(i16, DxfValue)> {
+    let xform_pt = |pt: [f64; 3]| -> [f64; 3] {
+        let x = mat[0][0] * pt[0] + mat[0][1] * pt[1] + mat[0][2] * pt[2] + mat[0][3];
+        let y = mat[1][0] * pt[0] + mat[1][1] * pt[1] + mat[1][2] * pt[2] + mat[1][3];
+        let z = mat[2][0] * pt[0] + mat[2][1] * pt[1] + mat[2][2] * pt[2] + mat[2][3];
+        let w = mat[3][0] * pt[0] + mat[3][1] * pt[1] + mat[3][2] * pt[2] + mat[3][3];
+        if w.abs() > 1e-12 && (w - 1.0).abs() > 1e-12 {
+            [x / w, y / w, z / w]
+        } else {
+            [x, y, z]
+        }
+    };
+    let scale_x = mat[0][0].hypot(mat[1][0]);
+    let det2d = mat[0][0] * mat[1][1] - mat[0][1] * mat[1][0];
+    let is_reflected = det2d < 0.0;
+    let xform_ang = |ang: f64| -> Option<f64> {
+        let vx = mat[0][0] * ang.cos() + mat[0][1] * ang.sin();
+        let vy = mat[1][0] * ang.cos() + mat[1][1] * ang.sin();
+        (vx.hypot(vy) > 1e-12).then(|| vy.atan2(vx).rem_euclid(TAU))
+    };
+
+    let mut old_sa = None;
+    let mut old_ea = None;
+    let mut has_rot50 = false;
+    let mut has_elev = false;
+    for (code, val) in &mut transformed {
+        if matches!(*code, 10 | 11 | 12 | 13 | 14 | 15) {
+            if let DxfValue::Point(pt) = val {
+                *pt = map_point_group(etype, *code, *pt, xform_pt);
+            }
+        } else if *code == 38 && etype == "LWPOLYLINE" {
+            match val {
+                DxfValue::Real(elev) => {
+                    *elev = mat[2][2] * *elev + mat[2][3];
+                    has_elev = true;
+                }
+                DxfValue::Int(elev) => {
+                    *val = DxfValue::Real(mat[2][2] * (*elev as f64) + mat[2][3]);
+                    has_elev = true;
+                }
+                _ => {}
+            }
+        } else if *code == 40
+            && matches!(etype, "CIRCLE" | "ARC" | "TEXT" | "MTEXT" | "ATTDEF" | "ATTRIB")
+        {
+            if let DxfValue::Real(r) = val {
+                if scale_x > 1e-12 {
+                    *r *= scale_x;
+                }
+            }
+        } else if matches!(*code, 41 | 42 | 43) && etype == "INSERT" {
+            if let DxfValue::Real(r) = val {
+                if scale_x > 1e-12 {
+                    *r *= scale_x;
+                }
+            }
+        } else if *code == 42 && etype == "LWPOLYLINE" && is_reflected {
+            if let DxfValue::Real(b) = val {
+                *b = -*b;
+            }
+        } else if *code == 50 {
+            if let DxfValue::Real(a) = val {
+                if etype == "ARC" {
+                    old_sa = Some(*a);
+                } else {
+                    if let Some(new_a) = xform_ang(*a) {
+                        *a = new_a;
+                    }
+                    has_rot50 = true;
+                }
+            }
+        } else if *code == 51 && etype == "ARC" {
+            if let DxfValue::Real(a) = val {
+                old_ea = Some(*a);
+            }
+        }
+    }
+    if etype == "LWPOLYLINE" && !has_elev && mat[2][3].abs() > 1e-12 {
+        set_dxf_code(&mut transformed, 38, DxfValue::Real(mat[2][3]));
+    }
+    if !has_rot50 && matches!(etype, "TEXT" | "MTEXT" | "INSERT" | "ATTDEF" | "ATTRIB") {
+        if let Some(new_a) = xform_ang(0.0) {
+            if new_a > 1e-12 {
+                set_dxf_code(&mut transformed, 50, DxfValue::Real(new_a));
+            }
+        }
+    }
+    if etype == "ARC" {
+        if let (Some(sa), Some(ea)) = (old_sa, old_ea) {
+            let new_sa = xform_ang(if is_reflected { ea } else { sa })
+                .unwrap_or(if is_reflected { ea } else { sa });
+            let new_ea = xform_ang(if is_reflected { sa } else { ea })
+                .unwrap_or(if is_reflected { sa } else { ea });
+            set_dxf_code(&mut transformed, 50, DxfValue::Real(new_sa));
+            set_dxf_code(&mut transformed, 51, DxfValue::Real(new_ea));
+        }
+    }
+    crate::activex_attdef::scale_width(&mut transformed, etype, scale_x);
+    transformed
+}
+
+/// 4x4 affine matrix mapping a block definition's local coordinates to WCS for an INSERT:
+/// `M_ocs_to_wcs * T(insert_pt) * Rz(rot) * S(scale) * T(-base_pt)`.
+fn insert_tmatrix(
+    insert_pt: [f64; 3],
+    base_pt: [f64; 3],
+    scale: [f64; 3],
+    rot: f64,
+    normal: [f64; 3],
+) -> [[f64; 4]; 4] {
+    let (s, c) = rot.sin_cos();
+    let [sx, sy, sz] = scale;
+    let [bx, by, bz] = base_pt;
+    let [ix, iy, iz] = insert_pt;
+
+    // Local transform: Rz(rot) * S(sx, sy, sz) * T(-bx, -by, -bz) + insert_pt
+    let r00 = c * sx;
+    let r01 = -s * sy;
+    let r10 = s * sx;
+    let r11 = c * sy;
+    let tx = ix - (r00 * bx + r01 * by);
+    let ty = iy - (r10 * bx + r11 * by);
+    let tz = iz - sz * bz;
+
+    // Arbitrary-axis OCS -> WCS basis
+    let nlen = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let (ax, ay, az) = if nlen < 1e-12
+        || (normal[0].abs() < 1e-12 * nlen
+            && normal[1].abs() < 1e-12 * nlen
+            && (normal[2] / nlen - 1.0).abs() < 1e-12)
+    {
+        ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
+    } else {
+        let az = [normal[0] / nlen, normal[1] / nlen, normal[2] / nlen];
+        let ref_v = if az[0].abs() < (1.0 / 64.0) && az[1].abs() < (1.0 / 64.0) {
+            [0.0, 1.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        let ax_raw = [
+            ref_v[1] * az[2] - ref_v[2] * az[1],
+            ref_v[2] * az[0] - ref_v[0] * az[2],
+            ref_v[0] * az[1] - ref_v[1] * az[0],
+        ];
+        let ax_len = (ax_raw[0] * ax_raw[0] + ax_raw[1] * ax_raw[1] + ax_raw[2] * ax_raw[2]).sqrt();
+        let ax = [ax_raw[0] / ax_len, ax_raw[1] / ax_len, ax_raw[2] / ax_len];
+        let ay = [
+            az[1] * ax[2] - az[2] * ax[1],
+            az[2] * ax[0] - az[0] * ax[2],
+            az[0] * ax[1] - az[1] * ax[0],
+        ];
+        (ax, ay, az)
+    };
+
+    [
+        [
+            ax[0] * r00 + ay[0] * r10,
+            ax[0] * r01 + ay[0] * r11,
+            az[0] * sz,
+            ax[0] * tx + ay[0] * ty + az[0] * tz,
+        ],
+        [
+            ax[1] * r00 + ay[1] * r10,
+            ax[1] * r01 + ay[1] * r11,
+            az[1] * sz,
+            ax[1] * tx + ay[1] * ty + az[1] * tz,
+        ],
+        [
+            ax[2] * r00 + ay[2] * r10,
+            ax[2] * r01 + ay[2] * r11,
+            az[2] * sz,
+            ax[2] * tx + ay[2] * ty + az[2] * tz,
+        ],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
 }
 
 pub(crate) fn parse_tmatrix(val: &Value) -> Result<[[f64; 4]; 4], LispError> {

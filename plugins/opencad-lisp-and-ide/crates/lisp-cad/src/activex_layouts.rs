@@ -114,10 +114,8 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
         br.layout_block_name(l)
             .is_some_and(|b| b.eq_ignore_ascii_case(&owner))
     });
-    if !is_layout_block {
-        return Err(LispError::Cad(format!(
-            "CopyObjects copies into model space or a layout, not into block '{owner}'"
-        )));
+    if !is_layout_block && br.tbl_search("BLOCK", &owner).is_none() {
+        return Err(LispError::Cad(format!("Block '{owner}' not found")));
     }
     let mut copies = Vec::with_capacity(objects.len());
     for object in &objects {
@@ -127,9 +125,12 @@ pub(crate) fn copy_objects(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Va
                 actual: object.to_string(),
             });
         };
-        let copy = br
-            .copy_entity_to_layout_block(*h, &owner)
-            .map_err(LispError::Cad)?;
+        let copy = if is_layout_block {
+            br.copy_entity_to_layout_block(*h, &owner)
+        } else {
+            br.copy_entity_to_block(*h, &owner)
+        }
+        .map_err(LispError::Cad)?;
         copies.push(Value::VlaObject(copy));
     }
     Ok(lisp_core::SafeArray::from_items(9, copies))

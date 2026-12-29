@@ -14699,6 +14699,7 @@ grading-cmd =
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = 分級群組的地形未重新建立：其地形無法容納所有面。
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = 此區域具有弧形邊緣：填補目前尚無法填滿它。
     .gr-infills-in-this-drawing-take-the-style-picked = 此圖面中的填補會採用所選取的樣式。
+    .gr-gradings-could-not-be-written-as-grading-records = __ocs_fmt_0__ gradings could not be written as grading records and are saved as blocks.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

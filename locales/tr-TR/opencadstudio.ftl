@@ -14626,6 +14626,7 @@ grading-cmd =
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = Derecelendirme grubunun yüzeyi yeniden oluşturulmadı: yüzey tüm yüzlerini tutamıyor.
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = Alanın yay kenarı var: dolgu bu alanı henüz dolduramıyor.
     .gr-infills-in-this-drawing-take-the-style-picked = Bu çizimdeki dolgular seçilen stili alır.
+    .gr-gradings-could-not-be-written-as-grading-records = __ocs_fmt_0__ derecelendirme, derecelendirme kaydı olarak yazılamadı ve blok olarak kaydedildi.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

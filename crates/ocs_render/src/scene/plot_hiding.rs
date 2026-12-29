@@ -11,6 +11,7 @@ use super::model::mesh_model::MeshLodSet;
 use super::model::wire_model::WireModel;
 use super::project::PLOT_SAGITTA_OF_VIEWPORT;
 use super::project::{clip_polygon_to_depth, clip_polyline_to_depth, facet_sagitta};
+use super::wide_lines::{BandLooks, WideLines};
 use glam::{DVec2, DVec3};
 use ocs_geom::geom2d::{
     area_within, area_without, as_one_ring, joined_areas, signed_area, triangulate_rings,
@@ -293,14 +294,6 @@ fn line_meets_box(a: DVec2, b: DVec2, lo: DVec2, hi: DVec2) -> bool {
     let across = (b - a).perp();
     let half = (hi - lo) * 0.5;
     across.dot(lo + half - a).abs() <= across.abs().dot(half)
-}
-
-/// Which way a wide line of an object looks: the normal of its plane.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct BandLooks {
-    pub normal: DVec3,
-    /// Not so for one in a block, which may be turned within it.
-    pub sure: bool,
 }
 
 /// Runs of a line that are left of it, with where each point was: the number of the
@@ -743,17 +736,14 @@ impl Hiding {
     }
 
     /// Takes what the faces hide out of `wires`: their lines, fills and texts. The
-    /// fills of the 3D faces stay as they are. `looks` tells which way a wide line of an
-    /// object looks, by the name of its wire.
-    pub(super) fn cut_wires(
-        &self,
-        wires: &mut Vec<WireModel>,
-        looks: impl Fn(&str) -> Option<BandLooks>,
-    ) {
+    /// fills of the 3D faces stay as they are. They are drawn by the objects of
+    /// `document`, which tell which way a wide line looks.
+    pub(super) fn cut_wires(&self, wires: &mut Vec<WireModel>, document: &document::Document) {
         use crate::par::prelude::*;
-        let wide = |wire: &WireModel| wire.world_width > 0.0;
+        let mut lines = WideLines::of(document);
         let with_looks = |wire: WireModel| {
-            let looks = wide(&wire).then(|| looks(&wire.name)).flatten();
+            let wide = wire.world_width > 0.0;
+            let looks = wide.then(|| lines.looks(&wire)).flatten();
             (wire, looks)
         };
         let wires_and_looks: Vec<_> = std::mem::take(wires).into_iter().map(with_looks).collect();

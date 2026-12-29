@@ -80,8 +80,24 @@ fn the_tab_opens_its_own_pattern_picker() {
 }
 
 #[test]
+fn the_floating_hatch_panel_stands_in_for_a_hatch_tab_that_does_not_show() {
+    let mut app = hatching();
+    assert!(!app.hatch_panel_visible(), "the tab has the same settings (#6243)");
+    app.prefs.ribbon_closed = true;
+    assert!(app.hatch_panel_visible());
+    app.prefs.ribbon_closed = false;
+    app.clean_screen_saved.clean_screen = true;
+    assert!(app.hatch_panel_visible());
+    app.clean_screen_saved.clean_screen = false;
+    let _ = app.run_command_line("HPDLGMODE 1");
+    assert!(app.hatch_panel_visible());
+}
+
+#[test]
 fn the_hatch_panel_button_hides_and_shows_the_floating_panel() {
     let mut app = hatching();
+    assert!(!app.hatch_panel_visible() && !lit("_HATCHTAB PANEL"));
+    tool(&mut app, "PANEL");
     assert!(app.hatch_panel_visible() && lit("_HATCHTAB PANEL"));
     tool(&mut app, "PANEL");
     assert!(!app.hatch_panel_visible() && !lit("_HATCHTAB PANEL"));

@@ -148,9 +148,22 @@ mod degenerate_constraint_tests {
 
 impl OpenCADStudio {
     /// Whether the floating Hatch panel stands over the drawing while a hatch
-    /// is made or edited: always unless HPDLGMODE is 0, then on request.
+    /// is made or edited: on request, always with HPDLGMODE 1, and with 2
+    /// where the ribbon's Hatch tab does not hold the same settings.
     pub(in crate::app) fn hatch_panel_visible(&self) -> bool {
-        self.theme.model_space.hatch_dialog_mode != 0 || self.hatch_ui.hatch_panel_shown
+        self.hatch_ui.hatch_panel_shown
+            || match self.theme.model_space.hatch_dialog_mode {
+                0 => false,
+                1 => true,
+                _ => !self.hatch_tab_in_view(),
+            }
+    }
+
+    /// Whether the ribbon shows its Hatch tab while a hatch is made.
+    pub(in crate::app) fn hatch_tab_in_view(&self) -> bool {
+        !self.prefs.ribbon_closed
+            && !self.clean_screen_saved.clean_screen
+            && self.ribbon.offers_hatch_tab()
     }
 
     /// An edit in the Hatch panel: OK and Cancel end HATCH as Enter and Esc

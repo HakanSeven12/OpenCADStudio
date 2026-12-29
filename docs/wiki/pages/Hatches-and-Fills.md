@@ -2,7 +2,7 @@
 
 A hatch fills a closed area with a pattern, a solid colour or a gradient. Section cuts, materials, ground, zones on a plan: all are hatches.
 
-<img src="images/icons/hatch/hatch_cross.svg" width="24" alt=""> `HATCH` (`H`) and <img src="images/icons/hatch/hatch_gradient.svg" width="24" alt=""> `GRADIENT` (`GD`) open the Hatch panel.
+<img src="images/icons/hatch/hatch_cross.svg" width="24" alt=""> `HATCH` (`H`) and <img src="images/icons/hatch/hatch_gradient.svg" width="24" alt=""> `GRADIENT` (`GD`) open the **Hatch** tab of the ribbon. Without the ribbon, a floating Hatch panel has the same settings; the arrow in the title bar of **Options** on the tab shows it beside the tab too.
 
 ## Choosing the area
 

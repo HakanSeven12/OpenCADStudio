@@ -123,7 +123,12 @@ impl OpenCADStudio {
             }
             PanelsMsg::ToggleHatchPanel => {
                 let shown = self.hatch_panel_visible();
-                self.theme.model_space.hatch_dialog_mode = if shown { 0 } else { 2 };
+                self.theme.model_space.hatch_dialog_mode = match shown {
+                    false => 1,
+                    // Hidden beside the tab, and still there without it.
+                    true if self.hatch_tab_in_view() => 2,
+                    true => 0,
+                };
                 self.hatch_ui.hatch_panel_shown = false;
                 self.hatch_ui.hatch_drafts.pattern_picker = None;
                 self.save_config();

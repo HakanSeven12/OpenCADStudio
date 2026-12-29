@@ -1322,6 +1322,15 @@ impl Ribbon {
         user_tabs::shipped_module(alias).unwrap_or_else(|| user_panel::tab_module_id(alias))
     }
 
+    /// Whether a hatch being made brings a tab with its settings: the tab is
+    /// not hidden and the ribbon is not minimized.
+    pub fn offers_hatch_tab(&self) -> bool {
+        self.layout.minimize == RibbonMinimize::Off
+            && self.modules.iter().any(|module| {
+                self.in_context(&ContextRule::HatchEdit, module.id()) && !self.left_out(module.id())
+            })
+    }
+
     /// Whether the Layout tab's panels are in view: the tab is the current one
     /// and the ribbon is not minimized.
     pub fn layout_panels_shown(&self) -> bool {

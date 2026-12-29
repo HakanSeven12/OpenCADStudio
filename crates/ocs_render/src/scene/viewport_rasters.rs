@@ -310,12 +310,8 @@ fn a_reseed_patches_an_idle_model_list_but_cannot_hide_a_new_image() {
 
     PatternDecoder::install();
     let image = |x| {
-        EntityType::RasterImage(RasterImage::new(
-            "idle-view-64x32.pattern",
-            Vector3::new(x, 0., 0.),
-            64.,
-            32.,
-        ))
+        let raster = RasterImage::new("idle-view-64x32.pattern", Vector3::new(x, 0., 0.), 64., 32.);
+        EntityType::RasterImage(raster.into())
     };
     let mut scene = Scene::new();
     let h = scene.add_entity(image(0.));

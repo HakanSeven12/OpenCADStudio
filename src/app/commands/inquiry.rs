@@ -552,6 +552,56 @@ fn add_selected_verb(entity: &document::EntityType) -> Option<&'static str> {
 /// UCS, as ID reports them, and numbers in the drawing's units with every
 /// place LUPREC and AUPREC ask for, as a prompt default shows them.
 fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> String {
+    let mut details = entity_list_geometry(entity, plane);
+    let measures = entity_list_measures(entity);
+    if !measures.is_empty() {
+        if !details.is_empty() {
+            details.push_str("\n    ");
+        }
+        details.push_str(&measures);
+    }
+    details
+}
+
+/// The computed values of an object, as the Properties panel shows them:
+/// lengths, areas, volumes and what a dimension measures.
+fn entity_list_measures(entity: &document::EntityType) -> String {
+    use crate::entities::object::PropValue;
+    use crate::entities::traits::EntityTypeOps;
+    // The geometry line of these holds them already.
+    if matches!(
+        entity,
+        document::EntityType::Line(_)
+            | document::EntityType::Circle(_)
+            | document::EntityType::Arc(_)
+    ) {
+        return String::new();
+    }
+    let wanted = [
+        crate::t!("Pattern name"),
+        crate::t!("Measurement"),
+        crate::t!("Length"),
+        crate::t!("Total length"),
+        crate::t!("Perimeter"),
+        crate::t!("Area"),
+        crate::t!("Volume"),
+    ];
+    entity
+        .geometry_properties(&[])
+        .iter()
+        .flat_map(|section| &section.props)
+        .filter(|property| wanted.iter().any(|label| *label == property.label))
+        .filter_map(|property| match &property.value {
+            PropValue::ReadOnly(value) if !value.is_empty() => {
+                Some(format!("{}={value}", property.label))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+fn entity_list_geometry(entity: &document::EntityType, plane: WorkingPlane) -> String {
     use crate::entities::prompt_values::{angle, area, decimal, length};
     use std::f64::consts::PI;
     let xyz = |world: DVec3| {
@@ -562,7 +612,71 @@ fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> St
     let direction = |from: DVec3, to: DVec3| {
         angle(crate::modules::draw::inquiry::dist::measure(plane, from, to).angle_xy)
     };
+    // One line for each point that defines the object.
+    let points = |world: &mut dyn Iterator<Item = DVec3>| {
+        world
+            .map(|point| {
+                let [x, y, z] = xyz(point);
+                format!("({x},{y},{z})")
+            })
+            .collect::<Vec<_>>()
+            .join("\n    ")
+    };
+    let counted = |count: usize, closed: bool, list: String| {
+        let yes_no = if closed { crate::t!("Yes") } else { crate::t!("No") };
+        format!(
+            "{}={count}  {}={yes_no}\n    {list}",
+            crate::t!("Vertices"),
+            crate::t!("Closed"),
+        )
+    };
     match entity {
+        document::EntityType::Point(p) => points(&mut [world_point(p.location)].into_iter()),
+        document::EntityType::Polyline3D(p) => {
+            let vertices = crate::entities::polyline::polyline3d_controls(p);
+            let list = points(&mut vertices.iter().map(|v| world_point(v.position)));
+            counted(vertices.len(), p.is_closed(), list)
+        }
+        document::EntityType::Polyline2D(p) => {
+            // The vertices the user placed, not those of a fitted curve.
+            let vertices = crate::entities::polyline::defining_vertices(p);
+            let list = points(&mut vertices.iter().map(|v| {
+                let at = document::types::Vector3::new(v.location.x, v.location.y, p.elevation);
+                ocs_point(at, p.normal)
+            }));
+            counted(vertices.len(), p.is_closed(), list)
+        }
+        document::EntityType::MLine(m) => {
+            let list = points(&mut m.vertices.iter().map(|v| world_point(v.position)));
+            counted(m.vertices.len(), m.is_closed(), list)
+        }
+        document::EntityType::Leader(l) => {
+            points(&mut l.vertices.iter().map(|v| world_point(*v)))
+        }
+        document::EntityType::Ray(document::entities::Ray { base_point, direction: along, .. })
+        | document::EntityType::XLine(document::entities::XLine {
+            base_point,
+            direction: along,
+            ..
+        }) => {
+            let base = world_point(*base_point);
+            format!(
+                "{}  {}={}",
+                points(&mut [base].into_iter()),
+                crate::t!("Angle"),
+                direction(base, base + world_point(*along))
+            )
+        }
+        document::EntityType::Solid(s) => points(
+            &mut [s.first_corner, s.second_corner, s.third_corner, s.fourth_corner]
+                .into_iter()
+                .map(|corner| ocs_point(corner, s.normal)),
+        ),
+        document::EntityType::Face3D(f) => points(
+            &mut [f.first_corner, f.second_corner, f.third_corner, f.fourth_corner]
+                .into_iter()
+                .map(world_point),
+        ),
         document::EntityType::Line(l) => {
             let (start, end) = (world_point(l.start), world_point(l.end));
             let ([x1, y1, z1], [x2, y2, z2]) = (xyz(start), xyz(end));
@@ -675,6 +789,63 @@ fn entity_list_details(entity: &document::EntityType, plane: WorkingPlane) -> St
             .into_owned()
         }
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod list_details_tests {
+    use super::*;
+    use document::entities::{EntityType, Point, Polyline3D, Ray, Solid};
+    use document::types::Vector3;
+
+    fn details(entity: EntityType) -> String {
+        entity_list_details(&entity, WorkingPlane::default())
+    }
+
+    #[test]
+    fn points_and_rays_are_listed_with_their_place() {
+        let mut point = Point::new();
+        point.location = Vector3::new(1.0, 2.0, 3.0);
+        assert_eq!(details(EntityType::Point(point)), "(1.0000,2.0000,3.0000)");
+        let ray = Ray::new(Vector3::new(1.0, 1.0, 0.0), Vector3::new(0.0, 1.0, 0.0));
+        let listed = details(EntityType::Ray(ray));
+        assert_eq!(listed, "(1.0000,1.0000,0.0000)  Angle=90");
+    }
+
+    #[test]
+    fn a_3d_polyline_is_listed_with_its_vertices_and_length() {
+        let polyline = Polyline3D::from_points(vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(3.0, 0.0, 4.0),
+            Vector3::new(3.0, 5.0, 4.0),
+        ]);
+        let listed = details(EntityType::Polyline3D(Box::new(polyline)));
+        let lines: Vec<_> = listed.lines().map(str::trim).collect();
+        assert_eq!(
+            lines,
+            [
+                "Vertices=3  Closed=No",
+                "(0.0000,0.0000,0.0000)",
+                "(3.0000,0.0000,4.0000)",
+                "(3.0000,5.0000,4.0000)",
+                "Length=10.0000",
+            ]
+        );
+    }
+
+    /// Corners of an object facing down are listed where they are.
+    #[test]
+    fn a_solid_facing_down_is_listed_in_the_ucs() {
+        let mut solid = Solid::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(-5.0, 0.0, 0.0),
+            Vector3::new(0.0, 2.0, 0.0),
+            Vector3::new(-5.0, 2.0, 0.0),
+        );
+        solid.normal = Vector3::new(0.0, 0.0, -1.0);
+        let listed = details(EntityType::Solid(Box::new(solid)));
+        assert!(listed.contains("(5.0000,2.0000,"), "{listed}");
+        assert!(!listed.contains("(-5.0000"), "{listed}");
     }
 }
 

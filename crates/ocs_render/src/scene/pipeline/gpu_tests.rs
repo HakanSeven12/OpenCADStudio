@@ -2289,7 +2289,7 @@ impl SheetViewports {
 
 /// A viewport that a zoom or a pan leaves off the shown sheet comes back with
 /// the next zoom or pan, and rebuilding what it draws cost 0.56-0.77 s. Idle
-/// for `SLOT_IDLE_FRAMES`, its slot gives back only what drawing needs and
+/// for `TARGETS_IDLE_FRAMES`, its slot gives back only what drawing needs and
 /// keeps its uploads with the keys that describe them. Once no frame lists it
 /// for `SLOT_IDLE_FRAMES`, it goes as any cold slot does.
 #[test]
@@ -2304,8 +2304,8 @@ fn an_off_canvas_slot_gives_back_only_its_targets_until_its_layout_is_left() {
         );
         assert_eq!(
             sheet.off_canvas_slot().targets_released,
-            frame >= SLOT_IDLE_FRAMES,
-            "frame {frame}: its targets go after SLOT_IDLE_FRAMES idle frames"
+            frame >= TARGETS_IDLE_FRAMES,
+            "frame {frame}: its targets go after TARGETS_IDLE_FRAMES idle frames"
         );
     }
     let slot = sheet.off_canvas_slot();
@@ -2447,9 +2447,8 @@ fn memory_pressure_still_takes_everything_from_off_canvas_slots() {
 /// lends its arena to the sheet's drawn viewports (the Model view's while a
 /// sheet is shown): that slot would be released, and the first viewport drawn
 /// would build the arena again (~200 ms) for the others to borrow. They have
-/// as many seats of their own: the four used last keep their render targets
-/// too, as a seat keeps any idle slot whole, and only the others give them
-/// back.
+/// as many seats of their own. All of them give back their render targets,
+/// which are quick to make again.
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn off_canvas_owners_have_kept_arena_seats_of_their_own() {
@@ -2518,8 +2517,8 @@ fn off_canvas_owners_have_kept_arena_seats_of_their_own() {
             "an off-canvas owner keeps its arena"
         );
         assert!(
-            !owner.targets_released && owner.alloc_size == Size::new(512, 512),
-            "the four used last keep their targets too: a pan back makes nothing again"
+            owner.targets_released && owner.alloc_size == Size::new(0, 0),
+            "and gives back only its targets"
         );
     }
     let oldest = &pipeline.inners[oldest];

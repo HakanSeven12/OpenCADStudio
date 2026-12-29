@@ -537,6 +537,8 @@ fn draw_order_preserves_clip_boundaries_sorting_and_mesh_occlusion() {
 
         // Coplanar draw order must work close to both planes, for negative
         // ranks too, regardless of the order in which the GPU sees the wires.
+        // Sharp lines: a smoothed one lets half of what is under it through.
+        uniforms.view_tone[3] = 1.0;
         for z in [0.0001, 0.5, 0.9999] {
             for (back, front) in [(-0.7, 0.7), (-2., -0.9), (0.3, 0.8)] {
                 let depths = crate::scene::slot_table::DrawDepthMap::from_iter([(1, [back, 0.]), (2, [front, 0.])]);

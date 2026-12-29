@@ -521,6 +521,7 @@ pub struct BlockArena {
     /// The records the arena draws, kept to build its levels of detail; the
     /// copy of a viewport that freezes layers shares them.
     pub lod: Option<std::sync::Arc<super::wire_lod::BlockArenaLod>>,
+    pub(super) draw_bounds: Option<BlockDrawBounds>,
 }
 
 #[derive(Clone)]
@@ -1707,6 +1708,7 @@ impl BlockWireGpu {
         block_mark("grouped");
 
         let mut arena = BlockArenaBuilder::new(device, mode);
+        arena.windowed = overlay.is_some() && mode.uses_storage();
         // A windowed paper viewport also keeps its block records. Use the
         // same levels as its full upload, with the same mode and switch.
         arena.lod = (cache.is_some() || overlay.as_ref().is_some_and(|window| window.use_lod))
@@ -2087,6 +2089,7 @@ struct BlockArenaBuilder {
     chunks: Vec<BlockArenaChunk>,
     /// Keep what each arena draws for its levels of detail.
     lod: bool,
+    windowed: bool,
     /// Totals for the perf line.
     arenas: usize,
     segments: usize,
@@ -2116,6 +2119,124 @@ impl BlockArenaChunk {
             .iter()
             .flat_map(|batch| batch.parts.iter())
             .map(|(geometry, range)| &geometry.records[range.clone()])
+    }
+}
+
+/// A large plan block may span the whole drawing even when only a street
+/// corner is in view. Keep the upload intact and bound consecutive runs in
+/// draw order. Only immutable storage overlays have these bounds: placements
+/// in a patchable arena can move independently of their original records.
+#[derive(Default)]
+pub(super) struct BlockDrawBounds {
+    offsets: Vec<usize>,
+    boxes: Vec<[f64; 4]>,
+}
+
+impl BlockDrawBounds {
+    const RUN: u32 = 256;
+
+    fn new(chunk: &BlockArenaChunk) -> Self {
+        let mut index = Self::default();
+        for batch in &chunk.batches {
+            index.offsets.push(index.boxes.len());
+            let look = &batch.geometry.constant;
+            if batch.is_3d_mesh_edge
+                || look.marker_normal_scale[3] != 0.0
+                || look.world_half_width != 0.0
+                || look.is_tapered != 0.0
+                || !look.half_width.is_finite()
+                || look.half_width.abs() > 8.0
+            {
+                continue;
+            }
+            let start = batch.first_instance as usize;
+            let instances = &chunk.instances[start..start + batch.instance_count as usize];
+            if instances.len() != 1 || instances[0].linear != IDENTITY_ROWS {
+                // Splitting a draw with several placements could reorder
+                // translucent lines from different instances.
+                continue;
+            }
+            // Read exactly the records that finish() uploads. A batch can
+            // join definitions or contain just a slice of a large one.
+            let records = if let Some(range) = &chunk.direct {
+                &batch.geometry.records[range.clone()]
+            } else if batch.parts.is_empty() {
+                let start = (batch.first_vertex / 6) as usize;
+                &chunk.verts[start..start + (batch.vertex_count / 6) as usize]
+            } else {
+                &[][..]
+            };
+            let parts = batch.parts.iter().flat_map(|(g, range)| &g.records[range.clone()]);
+            index.append(&instances[0], records.iter().chain(parts));
+        }
+        index.offsets.push(index.boxes.len());
+        index
+    }
+
+    fn append<'a>(
+        &mut self,
+        placement: &BlockWireInstance,
+        records: impl Iterator<Item = &'a BlockWireVertex>,
+    ) {
+        let xy = |p: [f32; 3], low: [f32; 3]| {
+            glam::DVec2::new(
+                f64::from(p[0]) + f64::from(low[0]),
+                f64::from(p[1]) + f64::from(low[1]),
+            )
+        };
+        let shift = xy(placement.translation, placement.translation_low);
+        let mut records = records.peekable();
+        while records.peek().is_some() {
+            let mut lo = glam::DVec2::splat(f64::INFINITY);
+            let mut hi = -lo;
+            let mut valid = shift.is_finite();
+            for record in records.by_ref().take(Self::RUN as usize) {
+                let a = xy(record.pos_a, record.pos_a_low);
+                let b = xy(record.pos_b, record.pos_b_low);
+                valid &= a.is_finite() && b.is_finite();
+                lo = lo.min(a.min(b));
+                hi = hi.max(a.max(b));
+            }
+            self.push_box(lo, hi, shift, valid);
+        }
+    }
+
+    fn push_box(&mut self, lo: glam::DVec2, hi: glam::DVec2, shift: glam::DVec2, valid: bool) {
+        // Allow for rounding in the shader's eye-relative subtraction and
+        // translation, even when two large coordinates nearly cancel.
+        let error = (lo.abs().max(hi.abs()) + shift.abs()) * (16.0 * f64::from(f32::EPSILON));
+        let min = lo + shift - error;
+        let max = hi + shift + error;
+        self.boxes.push(if valid {
+            [min.x, min.y, max.x, max.y]
+        } else {
+            [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]
+        });
+    }
+
+    /// Issue adjacent visible runs together. An empty index entry means
+    /// that this batch must be drawn in full.
+    pub(super) fn visible(
+        &self,
+        batch: usize,
+        vertices: std::ops::Range<u32>,
+        [left, bottom, right, top]: [f64; 4],
+        mut draw: impl FnMut(std::ops::Range<u32>),
+    ) {
+        let boxes = &self.boxes[self.offsets[batch]..self.offsets[batch + 1]];
+        let mut first = vertices.start;
+        for (i, &[x0, y0, x1, y1]) in boxes.iter().enumerate() {
+            if x1 < left || x0 > right || y1 < bottom || y0 > top {
+                let at = vertices.start + i as u32 * (Self::RUN * 6);
+                if first < at {
+                    draw(first..at);
+                }
+                first = at + Self::RUN * 6;
+            }
+        }
+        if first < vertices.end {
+            draw(first..vertices.end);
+        }
     }
 }
 
@@ -2160,6 +2281,7 @@ impl BlockArenaBuilder {
             const_stride,
             chunks: Vec::new(),
             lod: false,
+            windowed: false,
             arenas: 0,
             segments: 0,
             bytes: 0,
@@ -2379,6 +2501,7 @@ impl BlockArenaBuilder {
             // Levels of detail draw the arena's own placements and constants
             // with thinned segments of their own (storage mode only).
             // A batch drawn as it is keeps only its count: no records.
+            let draw_bounds = self.windowed.then(|| BlockDrawBounds::new(&chunk));
             let mut chunk = chunk;
             let lod = (self.lod && storage)
                 .then(|| {
@@ -2409,6 +2532,7 @@ impl BlockArenaBuilder {
                 bind_group,
                 bytes,
                 lod,
+                draw_bounds,
             });
             out.extend(chunk.batches.into_iter().enumerate().map(|(index, pending)| BlockWireGpu {
                 arena: std::sync::Arc::clone(&arena),
@@ -3228,6 +3352,7 @@ mod block_draw_tests {
                 const_stride: 256,
                 chunks: Vec::new(),
                 lod,
+                windowed: false,
                 arenas: 0,
                 segments: 0,
                 bytes: 0,
@@ -3244,6 +3369,8 @@ mod block_draw_tests {
                     constant: constant(1.0),
                     records: range
                         .map(|n| BlockWireVertex {
+                            pos_a: [n as f32, 0.0, 0.0],
+                            pos_b: [n as f32 + 1.0, 0.0, 0.0],
                             rank: n as f32,
                             ..bytemuck::Zeroable::zeroed()
                         })
@@ -3253,7 +3380,7 @@ mod block_draw_tests {
             }
             (arena.chunks, slots)
         };
-        let (flat, slots) = build(false);
+        let (mut flat, slots) = build(false);
         let (parts, deferred_slots) = build(true);
         assert_eq!(slots, deferred_slots);
         assert_eq!(slots[0], slots[1]);
@@ -3268,6 +3395,11 @@ mod block_draw_tests {
                 bytemuck::cast_slice::<_, u8>(&packed),
                 bytemuck::cast_slice::<_, u8>(&old.verts)
             );
+            let a = super::BlockDrawBounds::new(old);
+            let b = super::BlockDrawBounds::new(new);
+            assert_eq!(a.boxes, b.boxes);
+            assert_eq!(a.offsets, b.offsets);
+            assert_eq!(a.boxes.len(), old.batches.len());
             assert_eq!(old.batches.len(), new.batches.len());
             for (a, b) in old.batches.iter().zip(&new.batches) {
                 assert_eq!(a.first_vertex, b.first_vertex);
@@ -3276,6 +3408,51 @@ mod block_draw_tests {
                 assert_eq!(a.first_instance, b.first_instance);
             }
         }
+
+        // A separate draw uploads a slice directly from the definition.
+        // Give it just the second segment of the first definition.
+        let chunk = &mut flat[0];
+        chunk.batches.truncate(1);
+        chunk.batches[0].vertex_count = 6;
+        chunk.direct = Some(1..2);
+        let [left, _, right, _] = super::BlockDrawBounds::new(chunk).boxes[0];
+        assert!((left - 2.0).abs() < 1e-4 && (right - 3.0).abs() < 1e-4);
+        chunk.instances[0].linear[0][0] = -1.0;
+        assert!(super::BlockDrawBounds::new(chunk).boxes.is_empty());
+        chunk.instances[0].linear = super::IDENTITY_ROWS;
+        let geometry = Arc::get_mut(&mut chunk.batches[0].geometry).unwrap();
+        geometry.constant.world_half_width = 1.0;
+        assert!(super::BlockDrawBounds::new(chunk).boxes.is_empty());
+    }
+
+    #[test]
+    fn block_runs_keep_crossings_partial_tails_and_draw_order() {
+        use super::{BlockDrawBounds, BlockWireVertex};
+        let run = BlockDrawBounds::RUN;
+        let segment = |a, b| BlockWireVertex {
+            pos_a: [a, 0.0, 0.0],
+            pos_b: [b, 0.0, 0.0],
+            ..bytemuck::Zeroable::zeroed()
+        };
+        let mut lines = vec![segment(100.0, 110.0); (4 * run + 1) as usize];
+        lines[run as usize] = segment(-100.0, 100.0);
+        lines[2 * run as usize] = segment(0.0, 0.0);
+        lines[4 * run as usize] = segment(f32::NAN, 1.0);
+        let mut index = BlockDrawBounds::default();
+        let mut origin = placement(6_000_000.0, 0.5);
+        origin.translation_low[1] = -1.0;
+        index.append(&origin, lines.iter());
+        index.offsets = vec![0, index.boxes.len(), index.boxes.len()];
+        let view = [5_999_999.0, -1.0, 6_000_001.0, -1.0];
+        let start = 42;
+        let end = start + 6 * lines.len() as u32;
+        let mut draws = Vec::new();
+        index.visible(0, start..end, view, |range| draws.push(range));
+        assert_eq!(draws, [start + 6 * run..start + 18 * run, start + 24 * run..end]);
+        draws.clear();
+        // An unindexed batch (e.g. a rotated block) stays intact.
+        index.visible(1, start..end, view, |range| draws.push(range));
+        assert_eq!(draws, [start..end]);
     }
 
     fn overlay_line(id: u64, segments: usize) -> WireModel {

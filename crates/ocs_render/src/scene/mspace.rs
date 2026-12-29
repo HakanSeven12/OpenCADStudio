@@ -488,6 +488,7 @@ mod viewport_camera_tests {
         vp.width = 120.0;
         vp.height = 80.0;
         vp.view_height = 40.0;
+        let sibling = scene.add_entity(EntityType::Viewport(Box::new(vp.clone())));
         let h = scene.add_entity(EntityType::Viewport(Box::new(vp)));
         scene.session.active_viewport = Some(h);
         let start = scene.epochs.geometry_epoch;
@@ -497,9 +498,13 @@ mod viewport_camera_tests {
         scene.pan_active_viewport(12.0, -4.0, bounds);
         let panned = scene.epochs.geometry_epoch;
         assert!(panned > start);
+        assert_eq!(scene.epochs.viewport_frame_epoch(h), panned);
+        assert_eq!(scene.epochs.viewport_frame_epoch(sibling), start);
         other.bump_geometry();
         scene.zoom_active_viewport(1.0, None);
         assert!(scene.epochs.geometry_epoch > panned);
+        assert_eq!(scene.epochs.viewport_frame_epoch(h), scene.epochs.geometry_epoch);
+        assert_eq!(scene.epochs.viewport_frame_epoch(sibling), start);
         let modified = Some(vec![(h, ChangeKind::Modified)]);
         assert_eq!(scene.replay_since(start), modified);
         assert!(scene.view_masks_only_since(start));
@@ -508,8 +513,18 @@ mod viewport_camera_tests {
 
         scene.resize_viewport_keeping_model(h, document::types::Vector3::ZERO, 90.0, 60.0);
         assert!(!scene.view_masks_only_since(start));
+        let resized = scene.epochs.geometry_epoch;
+        assert_eq!(scene.epochs.viewport_frame_epoch(sibling), resized);
         assert_eq!(scene.replay_spatial_changes_since(start), modified);
         assert_eq!(scene.replay_interaction_changes_since(start), modified);
+
+        scene.pan_active_viewport(5.0, 0.0, bounds);
+        assert_eq!(scene.epochs.viewport_frame_epoch(sibling), resized);
+        let last = scene.epochs.geometry_epoch;
+        scene.session.active_viewport = Some(sibling);
+        scene.pan_active_viewport(3.0, 0.0, bounds);
+        assert_eq!(scene.epochs.viewport_frame_epoch(h), last);
+        assert!(scene.epochs.viewport_frame_epoch(sibling) > last);
     }
 }
 
@@ -817,6 +832,7 @@ impl Scene {
             return;
         }
         delta.viewport_camera_only = true;
+        self.epochs.record_viewport_motion(previous, viewport);
 
         // Advance only current, camera-independent caches. Projected data
         // still expires. Wire sets also have to match their exact style,

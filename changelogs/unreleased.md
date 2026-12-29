@@ -151,3 +151,5 @@
 - **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).
 - **Plugins:** a click in a plugin's own command no longer waits half a second when the plugin asked the program for something just before (#6140).
 - **VBA project:** a drawing that holds a VBA project keeps it when it is saved as a DWG of 2004 or later (hakanaktt/acadrust#1974).
+- **LISP:** when an interactive routine ends, its changes are in the drawing at once. The program could stop at "LSPFLUSH is running …", or refuse the changes with `SCRIPTCOMMANDS` 0 (#6201).
+- **LISP:** `princ` shows its text at once while a routine asks for input. `entmake` and `entmod` skip `nil` in their list, `entsel` sets `ERRNO` to 52 on Enter, `UNDOCTL` tells of an open undo group, and `ssget` finds flat splines drawn here by their planar flag (#6201).

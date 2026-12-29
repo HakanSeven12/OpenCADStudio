@@ -26,6 +26,11 @@
 - **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).
 - The tags in drawings from architectural CAD programs show their texts, such as a room number or a door mark. Only their frames were drawn. They follow a change of the property too, and go along when their object is moved, copied or erased (#2475).
 
+## Architectural drawings
+
+- **Wall hatches:** a wall from an architectural CAD program shows in plan the hatches of its style, layer by layer: patterns, plain or crossed lines and solid fills, with the colors the style or the material gives them. Only the outlines were drawn. Low walls that a plan does not cut stay empty, as they do there (#6205).
+- **Windows and openings:** the lines of the wall that run on across a window follow the faces of the wall, also where the frame does not stand in its middle, as in a wall with several layers (#6205).
+
 ## Speed
 
 - **First drawing:** its window shows sooner after the start of the program. The shaders are made ready while the Start page is up, except with OpenGL (#6177).

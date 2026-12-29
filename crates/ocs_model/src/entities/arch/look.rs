@@ -3,6 +3,7 @@
 //! properties of its own for each of them, and a part may take its colour
 //! from its material.
 
+use super::hatch::Hatch;
 use super::{arch_object, object_record};
 use document::classes::aec::{AecRecord, AecValue};
 use document::types::{Color, Handle};
@@ -35,6 +36,15 @@ impl Look {
     // ponytail: the model view does not say which configuration it shows
     // here, so it takes that of a layout's viewport, or the most common set.
     pub fn new(document: &Document, viewport: Option<Handle>) -> Self {
+        Self::of(document, viewport, default_set)
+    }
+
+    /// The representations the drawing shows seen from above.
+    pub(super) fn plan(document: &Document) -> Self {
+        Self::of(document, None, plan_set)
+    }
+
+    fn of(document: &Document, viewport: Option<Handle>, set_of: fn(&Document, Handle) -> Option<Handle>) -> Self {
         let configuration = |entity: &EntityType| {
             let EntityType::Viewport(viewport) = entity else { return None };
             viewport
@@ -45,7 +55,7 @@ impl Look {
                 .filter(|record| record.application_name == "AECBASE")
                 .flat_map(|record| &record.values)
                 .find_map(|value| match value {
-                    document::xdata::XDataValue::Handle(handle) => default_set(document, *handle),
+                    document::xdata::XDataValue::Handle(handle) => set_of(document, *handle),
                     _ => None,
                 })
         };
@@ -53,7 +63,7 @@ impl Look {
             .and_then(|handle| configuration(document.get_entity(handle)?))
             .or_else(|| document.entities().find_map(configuration))
             .or_else(|| {
-                let mut sets: Vec<Handle> = document.objects.keys().filter_map(|h| default_set(document, *h)).collect();
+                let mut sets: Vec<Handle> = document.objects.keys().filter_map(|h| set_of(document, *h)).collect();
                 sets.sort_unstable();
                 sets.chunk_by(|a, b| a == b).max_by_key(|same| same.len()).map(|same| same[0])
             });
@@ -85,8 +95,7 @@ impl Look {
         if part.integer("visible") == Some(0) {
             return None;
         }
-        const BY_MATERIAL: i32 = 2;
-        if part.integer("by_material").is_some_and(|by| by & BY_MATERIAL != 0) {
+        if by_material(&part) {
             let material = material.and_then(|handle| self.record(document, handle));
             let body = material
                 .and_then(|material| self.component(document, &[&material], "AEC_DISP_REP_MATERIAL", MATERIAL_BODY));
@@ -103,6 +112,11 @@ impl Look {
     }
 
     fn component(&self, document: &Document, owners: &[&AecRecord], class: &str, index: usize) -> Option<AecRecord> {
+        let record = self.properties(document, owners, class)?;
+        find(&*record, &|record| record.items("components").nth(index).cloned())
+    }
+
+    fn properties(&self, document: &Document, owners: &[&AecRecord], class: &str) -> Option<Rc<AecRecord>> {
         let representation = *self
             .representations
             .iter()
@@ -112,9 +126,67 @@ impl Look {
             Some(properties) => properties,
             None => find(&*self.record(document, representation)?, &|record| record.reference("properties"))?,
         };
-        let record = self.record(document, properties)?;
-        find(&*record, &|record| record.items("components").nth(index).cloned())
+        self.record(document, properties)
     }
+
+    /// The hatch of a part of a wall in plan, by the wall or its style
+    /// (`owners`) or by the drawing: of the layer `layer`, or with `None` the
+    /// one over the whole wall. `None` where there is none, and for a wall of
+    /// this `height` that ends below the height a plan is cut at.
+    pub(super) fn wall_hatch(
+        &self,
+        document: &Document,
+        owners: &[&AecRecord],
+        layer: Option<(usize, Option<Handle>)>,
+        height: f64,
+    ) -> Option<Hatch> {
+        /// The layers that can have a hatch; the one of the whole wall is next.
+        const LAYERS: usize = 20;
+        /// Among the hatches of a material, the one seen in plan; those of a
+        /// section and of a surface come before it.
+        const MATERIAL_PLAN: usize = 2;
+        let (index, material) = layer.unwrap_or((LAYERS, None));
+        let properties = self.properties(document, owners, "AEC_DISP_REP_WALL_PLAN")?;
+        let cut = find(&*properties, &|record| {
+            hatches(record)?;
+            record.fields.iter().find_map(|field| if let AecValue::Real(cut) = field.value { Some(cut) } else { None })
+        })?;
+        if height <= cut {
+            return None;
+        }
+        let part = find(&*properties, &|record| hatches(record)?.nth(index).cloned())?;
+        if part.integer("visible") == Some(0) {
+            return None;
+        }
+        if by_material(&part) {
+            if let Some(material) = material.and_then(|handle| self.record(document, handle)) {
+                let own = self.properties(document, &[&material], "AEC_DISP_REP_MATERIAL")?;
+                let part = find(&*own, &|record| hatches(record)?.nth(MATERIAL_PLAN).cloned())?;
+                return (part.integer("visible") != Some(0)).then(|| Hatch::read(document, &part))?;
+            }
+        }
+        Hatch::read(document, &part)
+    }
+}
+
+/// Whether a part looks as the material of its object says.
+fn by_material(part: &AecRecord) -> bool {
+    const BY_MATERIAL: i32 = 2;
+    part.integer("by_material").is_some_and(|by| by & BY_MATERIAL != 0)
+}
+
+/// The hatches a set of properties holds: its second list.
+fn hatches(record: &AecRecord) -> Option<impl Iterator<Item = &AecRecord>> {
+    let owned = |value| match value {
+        &AecValue::Object(ref inner) | &AecValue::Optional(Some(ref inner)) => Some(&**inner),
+        _ => None,
+    };
+    let list = record
+        .fields
+        .iter()
+        .filter_map(move |field| owned(&field.value).filter(|inner| inner.class_name == "AecImpArray"))
+        .nth(1)?;
+    Some(list.all("item").filter_map(owned))
 }
 
 /// The first that `read` finds in `record` or the records in it.
@@ -135,6 +207,27 @@ fn own_properties(owner: &AecRecord, representation: Handle) -> Option<Handle> {
     })
 }
 
+/// The set a configuration shows from above.
+fn plan_set(document: &Document, configuration: Handle) -> Option<Handle> {
+    let object = arch_object(document, configuration).filter(|object| object.dxf_name == "AEC_DISP_REP_CONFIG")?;
+    let record = object.native_record().ok()?;
+    let body = record.body()?;
+    // The sets that have a direction come after the default one, then the
+    // directions in the same order.
+    let mut fields = body.fields.iter().map(|field| &field.value);
+    fields.find(|value| matches!(value, AecValue::Reference(..)))?;
+    let Some(AecValue::Long(count)) = fields.next() else { return None };
+    let sets: Vec<&AecValue> = fields.by_ref().take(usize::try_from(*count).ok()?).collect();
+    let above = fields
+        .filter_map(|value| if let AecValue::Point(way) = value { Some(way) } else { None })
+        .take(sets.len())
+        .position(|way| way.z > 0.999);
+    match above.map(|k| sets[k]) {
+        Some(AecValue::Reference(set, _)) => Some(*set),
+        _ => body.reference("default_set"),
+    }
+}
+
 /// The set a configuration shows from anywhere its other sets do not.
 fn default_set(document: &Document, configuration: Handle) -> Option<Handle> {
     let object = arch_object(document, configuration).filter(|object| object.dxf_name == "AEC_DISP_REP_CONFIG")?;
@@ -142,7 +235,7 @@ fn default_set(document: &Document, configuration: Handle) -> Option<Handle> {
 }
 
 /// The colour of a part. On layer 0 a part is on the layer of its object.
-fn paint(document: &Document, part: &AecRecord) -> Paint {
+pub(super) fn paint(document: &Document, part: &AecRecord) -> Paint {
     let color = part.fields.iter().find(|field| field.name.starts_with("color")).and_then(|field| match &field.value {
         // The first byte says what kind of colour the others give.
         AecValue::Color(index, value, ..) => Some(match value.to_be_bytes() {

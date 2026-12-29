@@ -9,6 +9,7 @@
 mod body;
 mod carry;
 mod edit;
+mod hatch;
 mod look;
 mod openings;
 mod shape;
@@ -53,9 +54,17 @@ fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
 /// The lines of an architectural object in world coordinates, in its own
 /// colour, linetype and lineweight.
 pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
-    native(entity)?;
+    let data = native(entity)?;
+    let lines = lines(entity, document)?;
+    let mut drawn = Decoded::default();
+    if data.dxf_name == "AEC_WALL" {
+        for fill in walls::wall_hatches(data, entity.common().handle, document) {
+            fill.draw(&mut drawn);
+        }
+    }
     let polyline = |points| ProxyPolyline { points: Arc::new(points), style: ProxyStyle::default() };
-    Some(Decoded { polylines: lines(entity, document)?.into_iter().map(polyline).collect(), ..Decoded::default() })
+    drawn.polylines.extend(lines.into_iter().map(polyline));
+    Some(drawn)
 }
 
 /// What the record of an architectural object draws, whether or not the

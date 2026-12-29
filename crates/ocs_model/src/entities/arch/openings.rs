@@ -2,6 +2,7 @@
 //! boxes it is made of.
 
 use super::shape::{self, Ring};
+use super::walls::Wall;
 use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
 use document::classes::aec::AecRecord;
 use document::classes::ToolsetEntity;
@@ -25,6 +26,8 @@ pub(super) struct Opening {
     /// The width of the first leaf of a door whose leaves differ.
     leaf: f64,
     wall_width: Option<f64>,
+    /// Across the wall, where its two faces run beside the opening.
+    faces: Option<[f64; 2]>,
     /// Of the frame around it; 0 without one.
     frame_width: f64,
     /// Of a leaf, or of a sash.
@@ -166,9 +169,15 @@ impl Opening {
     pub(super) fn read(data: &ToolsetEntity, document: &Document) -> Option<Self> {
         let record = data.native_record().ok()?;
         let body = record.body()?;
-        let wall_width = on_wall(body, document)
-            .and_then(|(wall, _)| arch_entity(document, wall)?.native_record().ok()?.body()?.real("width"));
-        Self::of(&data.dxf_name, body, document, wall_width)
+        let wall = on_wall(body, document).and_then(|(wall, _)| arch_entity(document, wall));
+        let wall_width = wall.and_then(|wall| wall.native_record().ok()?.body()?.real("width"));
+        let mut opening = Self::of(&data.dxf_name, body, document, wall_width)?;
+        // The frame need not stand in the middle of a wall with several layers.
+        opening.faces = wall.and_then(|wall| Wall::read(wall, document)).map(|wall| {
+            let middle = DVec3::from(opening.frame.at(DVec2::new(opening.total / 2.0, opening.middle())));
+            wall.faces_beside(middle).map(|p| opening.frame.local(p).y)
+        });
+        Some(opening)
     }
 
     /// The opening of the class `class` with the body `body`, in a wall
@@ -186,6 +195,7 @@ impl Opening {
                 open: 0.0,
                 leaf: 0.0,
                 wall_width,
+                faces: None,
                 frame_width: 0.0,
                 thickness: 0.0,
                 sash_width: 0.0,
@@ -221,6 +231,7 @@ impl Opening {
             open: body.real("open_percent").or_else(|| body.integer("open_percent").map(f64::from))?.clamp(0.0, 100.0) / 100.0,
             leaf: body.real("leaf").unwrap_or(0.0),
             wall_width,
+            faces: None,
             frame_width: size("frame_width")?.max(0.0),
             thickness,
             sash_width: size("sash_width").unwrap_or(0.0),
@@ -249,8 +260,8 @@ impl Opening {
         let Some(wall) = self.wall_width else {
             return Vec::new();
         };
-        [-0.5, 0.5]
-            .map(|side| self.middle() + side * wall)
+        self.faces
+            .unwrap_or_else(|| [-0.5, 0.5].map(|side| self.middle() + side * wall))
             .map(|y| vec![DVec2::new(0.0, y), DVec2::new(self.total, y)])
             .to_vec()
     }

@@ -1,6 +1,8 @@
 //! Walls: joined to their neighbours, cut at their openings, straight or
 //! along an arc.
 
+use super::hatch::{Fill, Hatch};
+use super::look::Look;
 use super::openings::{shape_of, style_body, total_height, total_width, SWING_STEP};
 use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, Frame, Line};
@@ -188,6 +190,14 @@ impl Wall {
     /// The place on the wall of a point in the drawing.
     pub(super) fn place(&self, p: DVec3) -> DVec2 {
         self.path.place(self.frame.local(p).truncate())
+    }
+
+    /// The points of its two faces beside a point in it.
+    pub(super) fn faces_beside(&self, p: DVec3) -> [DVec3; 2] {
+        let s = self.place(p).x;
+        let low = self.layers.iter().fold(f64::INFINITY, |low, layer| low.min(layer.low));
+        let high = self.layers.iter().fold(f64::NEG_INFINITY, |high, layer| high.max(layer.high));
+        [low, high].map(|y| DVec3::from(self.frame.at(self.path.point(DVec2::new(s, y)))))
     }
 
     fn end(&self, end: usize) -> End {
@@ -493,6 +503,8 @@ fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) ->
 struct Drawn {
     wall: Wall,
     lines: Vec<Line>,
+    /// What fills it in plan; its lines come over it.
+    fills: Vec<Fill>,
     solid: Solid,
 }
 
@@ -520,7 +532,7 @@ impl Drawn {
                 wall.join(cut, k, layer, &mut solid);
             }
         }
-        Self { wall, lines, solid }
+        Self { wall, lines, fills: Vec::new(), solid }
     }
 
     /// A wall on its own.
@@ -600,14 +612,39 @@ impl Plan {
                 outline(&wall.frame, &pieces[i].0, &hiding, wall.tolerance())
             })
             .collect();
+        let look = (!walls.is_empty()).then(|| Look::plan(document));
         let walls = walls
             .into_iter()
             .zip(drawn)
             .zip(pieces.into_iter().zip(cuts))
-            .map(|(((handle, wall), lines), (pieces, cuts))| (handle, Drawn::new(wall, lines, pieces, &cuts)))
+            .map(|(((handle, wall), lines), (pieces, cuts))| {
+                let fills = look.as_ref().and_then(|look| wall_fills(document, handle, &wall, &pieces.0, look));
+                (handle, Drawn { fills: fills.unwrap_or_default(), ..Drawn::new(wall, lines, pieces, &cuts) })
+            })
             .collect();
         Self { walls, members }
     }
+}
+
+/// The hatches of a wall in plan: one over all of it, and those of its layers.
+fn wall_fills(document: &Document, handle: Handle, wall: &Wall, pieces: &[Piece], look: &Look) -> Option<Vec<Fill>> {
+    let record = arch_entity(document, handle)?.native_record().ok()?;
+    let body = record.body()?;
+    let style = object_record(document, body.reference("style")?)?;
+    let hatch = |layer| look.wall_hatch(document, &[&record, &style], layer, wall.height);
+    let mut fills = Vec::new();
+    let mut fill = |hatch: Option<Hatch>, layer: Option<usize>| {
+        if let Some(hatch) = hatch {
+            let rings = pieces.iter().filter(|piece| layer.is_none_or(|layer| piece.layer == layer)).map(Piece::ring);
+            fills.extend(hatch.fill(&wall.frame, rings));
+        }
+    };
+    fill(hatch(None), None);
+    for (k, layer) in wall.layers.iter().enumerate() {
+        // The first part shown is not a layer, and has no hatch.
+        fill(layer.index.checked_sub(1).and_then(|index| hatch(Some((index, layer.material)))), Some(k));
+    }
+    Some(fills)
 }
 
 pub(super) fn is_member(data: &ToolsetEntity) -> bool {
@@ -710,6 +747,11 @@ pub fn keep_plans(document: &Document, handles: &[Handle]) {
 
 pub(super) fn wall_lines(data: &ToolsetEntity, handle: Handle, document: &Document) -> Option<Vec<Line>> {
     from_drawn(data, handle, document, |drawn| drawn.lines.clone())
+}
+
+/// The hatches of a wall in plan.
+pub(super) fn wall_hatches(data: &ToolsetEntity, handle: Handle, document: &Document) -> Vec<Fill> {
+    from_drawn(data, handle, document, |drawn| drawn.fills.clone()).unwrap_or_default()
 }
 
 /// A wall and what it is made of.

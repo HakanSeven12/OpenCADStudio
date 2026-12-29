@@ -136,6 +136,7 @@
 - **Layouts and large plans:** panning or zooming in one viewport of a layout no longer draws the other viewports again, and in Model only the visible part of a large reference goes to the graphics card (#6236). *([@zeber05](https://github.com/zeber05))*
 - **Panning and zooming a very large plan:** while the view moves, the many lines of a large 2D plan are drawn in a simplified form, prepared in the background, and the full drawing is back a moment after the view stops. The longest stalls get much shorter (#6253). *([@zeber05](https://github.com/zeber05))*
 - **Performance panel:** the copied log ends with the ten slowest frames and what each of them drew. They were overwritten a second or two after a stutter (#6142).
+- Pan and zoom in a large plan, above all inside a viewport with displayed plot styles: fills keep their styled form while only the view moves, and the full detail for the place where you stop is prepared in the background (#6261). *([@zeber05](https://github.com/zeber05))*
 
 ## External References
 

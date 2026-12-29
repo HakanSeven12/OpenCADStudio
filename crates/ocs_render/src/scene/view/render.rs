@@ -9647,6 +9647,41 @@ fn raster_uploads_follow_the_view_and_the_source_without_dropping_crossing_image
 }
 
 #[test]
+fn smooth_layout_rasters_follow_the_view_without_changing_the_sampler() {
+    use document::entities::RasterImage;
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let raster = RasterImage::with_size("", Vector3::ZERO, 2048., 1024., 1., 1.);
+    let handle = scene.add_entity(EntityType::RasterImage(Box::new(raster)));
+    let mut view = plan_for_upload_test();
+    view.tile_idx = None;
+    let mut smooth = ImageModel::from_rgba_rect(
+        vec![0; 2048 * 1024 * 4],
+        2048,
+        1024,
+        [900., -50., 1100., 50.],
+    )
+    .unwrap();
+    smooth.pixelated = false;
+    let underlay = smooth.clone();
+    smooth.entity = Some(handle);
+    let source = Arc::new(vec![underlay, smooth]);
+    let select = |view: &ViewportInstance| scene.plan_images_for_view(view, Arc::clone(&source));
+    let far = select(&view);
+    assert_eq!(far.len(), 1);
+    assert_eq!(far[0].entity, None);
+    view.camera.target.x = 1000.;
+    let near = select(&view);
+    assert_eq!(near.len(), 2);
+    assert_eq!(near[1].entity, Some(handle));
+    assert!(!near[1].pixelated);
+    view.camera.target.x = 0.;
+    view.paper_sheet = true;
+    assert!(Arc::ptr_eq(&select(&view), &source));
+}
+
+#[test]
 fn refedit_plan_keeps_annotation_order_and_reuses_the_base_across_pans() {
     use document::entities::{Insert, Line};
     use document::types::Vector3;
@@ -9808,12 +9843,20 @@ impl Scene {
                 }
             }
         }
-        // Keep small images and vector underlays on the ordinary path.
+        // A sheet smooths even ordinary raster images. The magnification
+        // filter alone cannot identify them in a floating viewport. Keep
+        // underlays and unknown smooth images on the ordinary path.
         let region = view.padded();
         let outside = |image: &ImageModel| {
-            image.pixelated
-                && image.pixels.len() >= 8 * 1024 * 1024
+            image.pixels.len() >= 8 * 1024 * 1024
                 && !region.contains_image(image)
+                && (image.pixelated
+                    || matches!(
+                        image
+                            .entity
+                            .and_then(|h| self.session.document.get_entity(h)),
+                        Some(EntityType::RasterImage(_))
+                    ))
         };
         let shown = if images.iter().any(outside) {
             // If one placement is visible keep the whole instance group:

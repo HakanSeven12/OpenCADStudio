@@ -37,7 +37,7 @@ fn add_insert(
 ) -> (Insert, Handle) {
     let mut insert = Insert::new(block, Vector3::new(x, 0.0, 0.0));
     insert.common.layer = layer.to_string();
-    let entity = EntityType::Insert(insert.clone());
+    let entity = EntityType::Insert(Box::new(insert.clone()));
     let handle = if let Some(owner) = owner {
         add_owned(document, owner, entity)
     } else {
@@ -65,7 +65,7 @@ fn expanded_layers(
     insert: &Insert,
     handle: Handle,
 ) -> Vec<String> {
-    let entity = EntityType::Insert(insert.clone());
+    let entity = EntityType::Insert(Box::new(insert.clone()));
     let (color, pat_len, pat, lw_px, aci) = render_style_for_viewport(document, &entity, None);
     let plottable = document
         .layers

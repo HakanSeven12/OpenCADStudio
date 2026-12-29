@@ -35,7 +35,7 @@ impl OpenCADStudio {
             .selected_entities()
             .into_iter()
             .filter_map(|(handle, entity)| match entity {
-                document::EntityType::RasterImage(image) => Some((handle, image.clone())),
+                document::EntityType::RasterImage(image) => Some((handle, image.as_ref().clone())),
                 _ => None,
             })
             .collect()
@@ -287,7 +287,7 @@ mod tests {
         image.brightness = 50;
         image.contrast = 50;
         image.fade = 0;
-        document::EntityType::RasterImage(image)
+        document::EntityType::RasterImage(Box::new(image))
     }
 
     fn line() -> document::EntityType {
@@ -326,7 +326,7 @@ mod tests {
 
     fn raster(app: &OpenCADStudio, handle: document::Handle) -> RasterImage {
         match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
-            Some(document::EntityType::RasterImage(image)) => image.clone(),
+            Some(document::EntityType::RasterImage(image)) => image.as_ref().clone(),
             other => panic!("not an image: {other:?}"),
         }
     }
@@ -515,7 +515,7 @@ mod tests {
         app.refresh_selected_grips();
         let i = app.active_tab;
         let before = raster(&app, handles[0]);
-        let items = document::EntityType::RasterImage(before.clone()).grip_menu(CLIP_GRIP_BASE);
+        let items = document::EntityType::RasterImage(Box::new(before.clone())).grip_menu(CLIP_GRIP_BASE);
         let add = items
             .iter()
             .position(|item| item.action == GripMenuAction::AddVertex)

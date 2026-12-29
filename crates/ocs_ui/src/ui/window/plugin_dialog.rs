@@ -9,7 +9,7 @@ use iced::widget::{Space, column, container, row, scrollable};
 use iced::{Element, Fill, Length, Theme};
 use ocs_plugin_api::dialog::{
     ButtonStyle, DialogControl, DialogDef, DialogResponse, DialogValue, HorizontalAlign,
-    TableColumnKind, TextStyle, VerticalAlign,
+    PointerUse, TableColumnKind, TextStyle, VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -24,6 +24,7 @@ mod list_row;
 mod map;
 mod marks;
 mod popup;
+mod preview_pointer;
 mod search_choice;
 mod sketch;
 mod table_columns;
@@ -34,6 +35,7 @@ mod tooltips;
 pub(crate) use list_row::{grouped, list_row, stacked};
 pub(crate) use popup::popup;
 pub use popup::popup_ids;
+pub(crate) use preview_pointer::{preview, Units};
 
 pub use controls::*;
 pub use form_view::*;
@@ -805,6 +807,7 @@ impl PluginDialogState {
             marks: &self.marks,
             submits: &self.def.submits,
             steps: &self.def.steps,
+            pointer: &self.def.pointer,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -944,6 +947,12 @@ impl PluginDialogState {
                 && self.text_values.get(*id).is_some_and(|text| !text.is_empty())
         };
         self.def.submits.iter().find(holds_text).cloned()
+    }
+
+    /// What the preview `id` reports of the pointer now.
+    pub fn pointer_use(&self, id: &str) -> Option<ocs_plugin_api::dialog::PointerUse> {
+        let off = self.hidden_controls.contains(id) || self.disabled_controls.contains(id);
+        self.def.pointer.get(id).copied().filter(|_| !off)
     }
 
     /// Applies a message that only edits the dialog's values. Answers the

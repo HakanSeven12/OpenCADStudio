@@ -172,7 +172,7 @@ impl Scene {
                         return None;
                     };
                     crate::media::region_decoder::has_region_decoder(&img.file_path)
-                        .then(|| (index, img.clone()))
+                        .then(|| (index, img.as_ref().clone()))
                 })
                 .collect();
             if occurrences.is_empty() {

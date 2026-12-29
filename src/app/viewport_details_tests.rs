@@ -75,7 +75,7 @@ fn marks(app: &OpenCADStudio, i: usize) -> Vec<(Insert, Mark)> {
     let entities = app.tabs[i].scene.session.document.entities();
     entities
         .filter_map(|entity| match entity {
-            EntityType::Insert(one) => Some((one.clone(), Mark::of(one)?)),
+            EntityType::Insert(one) => Some((one.as_ref().clone(), Mark::of(one)?)),
             _ => None,
         })
         .collect()

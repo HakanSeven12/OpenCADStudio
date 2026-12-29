@@ -869,7 +869,7 @@ mod tests {
         row.height = 10.0;
         row.horizontal_alignment = document::entities::TextHorizontalAlignment::Fit;
         row.alignment_point = Some(Vector3::new(180.0, 50.0, 0.0));
-        let row = doc.add_entity(document::EntityType::Text(row)).unwrap();
+        let row = doc.add_entity(document::EntityType::Text(Box::new(row))).unwrap();
         crate::scene::hyperlink::set(
             &mut doc,
             row,

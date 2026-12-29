@@ -437,7 +437,7 @@ mod tests {
             description: None,
         })
         .unwrap();
-        for entity in [EntityType::Insert(insert), EntityType::Line(Line::new())] {
+        for entity in [EntityType::Insert(Box::new(insert)), EntityType::Line(Line::new())] {
             host.table_operation(TableOperation::BlockEntityAdd {
                 block: "OUTER".into(),
                 entity,

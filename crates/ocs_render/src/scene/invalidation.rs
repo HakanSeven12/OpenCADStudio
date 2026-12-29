@@ -620,7 +620,7 @@ impl Scene {
     /// Fast check for whether any Underlay entities exist in the document.
     /// `point_cloud::any_definition`, remembered until the geometry epoch
     /// or the object count changes.
-    pub(crate) fn has_point_cloud_definition(&self) -> bool {
+    pub fn has_point_cloud_definition(&self) -> bool {
         let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
         if let Some((epoch, len, any)) = self.content_hints.point_cloud_definition.get() {
             if (epoch, len) == key {
@@ -2367,6 +2367,9 @@ impl Scene {
     /// back to false on settle, the frame renders hatches once and the
     /// scene-render cache holds that image, so a still view is full quality.
     pub fn navigating_lod(&self) -> bool {
+        if self.view_state.picture.get() {
+            return false;
+        }
         let gen = self.epochs.camera_generation;
         if gen != self.view_state.nav_last_gen.get() {
             self.view_state.nav_last_gen.set(gen);

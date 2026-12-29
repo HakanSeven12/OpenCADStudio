@@ -343,7 +343,7 @@ fn the_end_of_a_selection_does_not_search_for_the_definition_of_each_reference()
             -10.0 - (i / 100) as f64 * 10.0,
             0.0,
         );
-        scene.add_entity(EntityType::Insert(Insert::new("PART", at)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", at))));
     }
     draw(&app);
 
@@ -732,7 +732,7 @@ fn a_plugin_that_makes_and_places_a_block_leaves_the_display_of_the_rest() {
     let mut placed = Handle::NULL;
     within_limit(&mut app, "a plugin places the block", |app| {
         let insert = Insert::new("SYMBOL", Vector3::new(50.0, 60.0, 0.0));
-        placed = HostSession::new(app, tab).add_entity(EntityType::Insert(insert));
+        placed = HostSession::new(app, tab).add_entity(EntityType::Insert(Box::new(insert)));
     });
     assert!(draws(&app, placed), "the display shows the block");
 }

@@ -134,17 +134,17 @@ mod selection_and_attribute_sync_tests {
         app.tabs[i].scene.define_block_raw(
             "TAGGED",
             Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(AttributeDefinition {
+            vec![EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new("TITLE".into(), "Title".into(), String::new())
-            })],
+            }))],
         );
         let mut insert = Insert::new("TAGGED", Vector3::new(100.0, 100.0, 0.0));
         insert
             .attributes
             .push(AttributeEntity::new("TITLE".into(), String::new()));
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         assert!(!reference.is_null(), "the reference is placed");
 
         let definition = app.tabs[i]
@@ -201,12 +201,12 @@ mod selection_and_attribute_sync_tests {
         let i = app.active_tab;
         let scene = &mut app.tabs[i].scene;
         let title = AttributeDefinition::new("TITLE".into(), "Title".into(), String::new());
-        let title = EntityType::AttributeDefinition(title);
+        let title = EntityType::AttributeDefinition(Box::new(title));
         scene.define_block_raw("TITLED", Vector3::ZERO, vec![title]);
         let mut insert = Insert::new("TITLED", Vector3::ZERO);
         let attribute = AttributeEntity::new("TITLE".into(), "typed".into());
         insert.attributes.push(attribute);
-        let reference = scene.add_entity(EntityType::Insert(insert));
+        let reference = scene.add_entity(EntityType::Insert(Box::new(insert)));
         let definition = scene
             .session
             .document

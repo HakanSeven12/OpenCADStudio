@@ -105,7 +105,7 @@ impl Alignment {
         {
             return Err("Specify a finite alignment point in the reference plane.");
         }
-        let mut entity = EntityType::Insert(self.reference.clone());
+        let mut entity = EntityType::Insert(Box::new(self.reference.clone()));
         crate::entities::dispatch::apply_transform(
             &mut entity,
             &EntityTransform::Rotate {

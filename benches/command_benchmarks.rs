@@ -91,7 +91,7 @@ fn push_fixture_entities(doc: &mut Document, quick: bool) -> Vec<Handle> {
     for i in 0..n_ins {
         let pos = Vector3::new((i % 50) as f64 * 5.0, (i / 50) as f64 * 5.0, 0.0);
         let ins = Insert::new(BLOCK_NAME, pos);
-        handles.push(doc.add_entity(EntityType::Insert(ins)).unwrap());
+        handles.push(doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap());
     }
 
     for i in 0..n_dim {
@@ -118,7 +118,7 @@ fn push_fixture_entities(doc: &mut Document, quick: bool) -> Vec<Handle> {
             Vector3::new(x + 12.0, y + 8.0, 0.0),
         ];
         handles.push(
-            doc.add_entity(EntityType::MLine(MLine::from_points(&pts)))
+            doc.add_entity(EntityType::MLine(Box::new(MLine::from_points(&pts))))
                 .unwrap(),
         );
     }
@@ -290,7 +290,7 @@ fn push_flatten_fixture(doc: &mut Document, quick: bool) -> Vec<Handle> {
                 1.0 + (k % 3) as f64,
             )));
         }
-        handles.push(doc.add_entity(EntityType::Polyline3D(pl)).unwrap());
+        handles.push(doc.add_entity(EntityType::Polyline3D(Box::new(pl))).unwrap());
     }
     for i in 0..n_pl2d {
         let mut pl = Polyline2D::new();
@@ -299,12 +299,12 @@ fn push_flatten_fixture(doc: &mut Document, quick: bool) -> Vec<Handle> {
             pl.vertices
                 .push(Vertex2D::new(Vector3::new(k as f64, i as f64, 0.0)));
         }
-        handles.push(doc.add_entity(EntityType::Polyline2D(pl)).unwrap());
+        handles.push(doc.add_entity(EntityType::Polyline2D(Box::new(pl))).unwrap());
     }
     for i in 0..n_text {
         let mut t = Text::new();
         t.insertion_point = Vector3::new(i as f64, 0.0, 1.5);
-        handles.push(doc.add_entity(EntityType::Text(t)).unwrap());
+        handles.push(doc.add_entity(EntityType::Text(Box::new(t))).unwrap());
     }
     for i in 0..n_point {
         let mut p = Point::new();
@@ -319,7 +319,7 @@ fn push_flatten_fixture(doc: &mut Document, quick: bool) -> Vec<Handle> {
             Vector3::new(x + 1.0, 1.0, 3.0),
             Vector3::new(x, 1.0, 4.0),
         );
-        handles.push(doc.add_entity(EntityType::Solid(s)).unwrap());
+        handles.push(doc.add_entity(EntityType::Solid(Box::new(s))).unwrap());
     }
     for i in 0..n_ray {
         let r = Ray::new(

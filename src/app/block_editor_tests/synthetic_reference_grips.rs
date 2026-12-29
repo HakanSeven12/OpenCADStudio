@@ -36,11 +36,11 @@ fn drawing(
         .define_block_raw(name, Vector3::ZERO, entities);
     let doc = &mut app.tabs[i].scene.session.document;
     let plain = doc
-        .add_entity(EntityType::Insert(Insert::new(name, Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO))))
         .unwrap();
     let mut insert = Insert::new(name, Vector3::ZERO);
     second(&mut insert);
-    let placed = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let placed = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     app.tabs[i].dirty = false;
     (app, plain, placed)
 }

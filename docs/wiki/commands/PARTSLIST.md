@@ -11,6 +11,7 @@ Run it again on the same viewport to bring its table up to date where it stands.
 
 ## Notes
 - A part is a block that holds a solid, a surface or a mesh, as an imported STEP assembly has one for each of its parts. Its name is the block's name.
+- Blocks that are the same part are one item, with their quantities added up: their names differ only in a number at the end, as in `NUT`, `NUT_1` and `NUT_2`, and their solids have the same shape, also turned or moved. A mirrored part is another item, and so is one of the same shape with another name. The item has the name of the first block.
 - With a level, subassemblies that deep are one item each, with their own name and quantity. At level 1 the list has what is placed in the assembly itself; at 2 those subassemblies are taken apart, and so on. Parts that lie higher are listed at every level. **All**, the default, goes down to the parts. The option is there when the assembly has subassemblies.
 - An assembly alone in the view is what the list is of. When the view shows several, the assemblies themselves are level 1.
 - Blocks placed in other blocks are followed down to the parts, and the quantities multiply: two subassemblies with four bolts each count eight bolts.

@@ -226,6 +226,9 @@ impl OpenCADStudio {
         if points.step > 1 {
             self.command_line.push_info(&crate::tf!("The file holds {} points; one of every {} is read.", points.total, points.step));
         }
+        if points.parts.is_some() {
+            self.command_line.push_info(&crate::t!("Close views read the others from the file."));
+        }
     }
 
     /// The end of POINTCLOUDATTACH: the file is read off the UI thread, unless
@@ -362,14 +365,34 @@ impl OpenCADStudio {
         }
     }
 
+    /// Waits for the clouds of the current drawing that are still being read. A
+    /// plot or a picture of it has no later frame to show them in.
+    pub(in crate::app) fn finish_cloud_reads(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let i = self.active_tab;
+            let files = cloud_files(&self.tabs[i].scene.session.document).map(|(_, path)| path);
+            let unread: Vec<_> = files.filter(|path| point_cloud::cached(path).is_none()).collect();
+            unread.iter().for_each(|path| point_cloud::wait_for_read(path));
+            if unread.iter().any(|path| point_cloud::cached(path).is_some()) {
+                self.redraw_read_clouds(i);
+            }
+            self.point_ui.held_clouds.extend(unread);
+        }
+    }
+
     /// The end of a read that the drawing started
     /// ([`point_cloud::cached`]): each open drawing with a cloud of that
     /// file draws it again, now with its points, and the clouds that no
     /// open drawing refers to are let go. A reader that panicked gives an
-    /// error; the drawing keeps the extents box.
+    /// error; the drawing keeps the extents box. The points for close views
+    /// come this way too, and need no more than the frame after the message.
     pub(in crate::app) fn finish_point_cloud_display_read(&mut self, done: &point_cloud::ReadDone) {
         if let Some(detail) = &done.failure {
             self.command_line.push_error(&cannot_be_read(&done.path, detail));
+        }
+        if done.detail {
+            return;
         }
         let mut referenced = std::collections::HashSet::new();
         for tab in &mut self.tabs {
@@ -998,6 +1021,7 @@ mod display_read_tests {
         let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path: path.clone(),
             failure: None,
+            detail: false,
         })));
         assert_ne!(
             app.tabs[app.active_tab].scene.epochs.geometry_epoch, epoch,
@@ -1051,6 +1075,7 @@ mod display_read_tests {
         let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path: unused.clone(),
             failure: None,
+            detail: false,
         })));
         assert!(!test_is_held(&unused));
         let _ = std::fs::remove_file(unused);
@@ -1065,6 +1090,7 @@ mod display_read_tests {
         let _ = app.update(Message::Background(crate::ui::messages::BackgroundMsg::PointCloudRead(point_cloud::ReadDone {
             path,
             failure: Some("a reader bug".into()),
+            detail: false,
         })));
         assert_eq!(
             app.command_line.last_error.as_deref(),
@@ -1086,8 +1112,15 @@ mod cloud_georeference_tests;
 mod cloud_hide_tests;
 
 #[cfg(test)]
+#[path = "cloud_plot_tests.rs"]
+mod cloud_plot_tests;
+
+#[cfg(test)]
 #[path = "cloud_adjust_tests.rs"]
 mod cloud_adjust_tests;
+#[cfg(test)]
+#[path = "cloud_detail_tests.rs"]
+mod cloud_detail_tests;
 #[cfg(test)]
 #[path = "cloud_compare_tests.rs"]
 mod cloud_compare_tests;

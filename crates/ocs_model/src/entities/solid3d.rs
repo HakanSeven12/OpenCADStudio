@@ -293,7 +293,7 @@ pub fn region_mass_props(region: &Region) -> crate::entities::traits::MassProps 
     // the chains' moments sum to the region's.
     let centroid = (|| {
         let (plane, loops, true) = crate::entities::profile::profile_geometry(
-            &EntityType::Region(region.clone()),
+            &EntityType::Region(Box::new(region.clone())),
         )?
         else {
             return None;
@@ -346,7 +346,7 @@ pub fn region_mass_props(region: &Region) -> crate::entities::traits::MassProps 
 pub fn region_area_perimeter(region: &Region) -> (f64, f64) {
     let exact = (|| {
         let (plane, loops, true) = crate::entities::profile::profile_geometry(
-            &EntityType::Region(region.clone()),
+            &EntityType::Region(Box::new(region.clone())),
         )?
         else {
             return None;

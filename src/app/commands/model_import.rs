@@ -524,7 +524,7 @@ impl OpenCADStudio {
             let insert = document::entities::Insert::new(&name, corner);
             self.tabs[i]
                 .scene
-                .add_entity(document::EntityType::Insert(insert));
+                .add_entity(document::EntityType::Insert(Box::new(insert)));
             self.refresh_properties();
         }
         Task::none()
@@ -1054,7 +1054,7 @@ impl OpenCADStudio {
                                 crate::io::tds_legacy::ENTITY_MATERIAL,
                             ));
                     }
-                    let handle = scene.add_entity(document::EntityType::PolyfaceMesh(mesh));
+                    let handle = scene.add_entity(document::EntityType::PolyfaceMesh(Box::new(mesh)));
                     if let Some(m) = part.material.filter(|m| asked && !records.contains_key(m)) {
                         waiting.push((m, handle));
                     }
@@ -1104,7 +1104,7 @@ impl OpenCADStudio {
                                 .map(|(_, v)| v.clone())
                         },
                     );
-                    let record = scene.add_entity(document::EntityType::Insert(insert));
+                    let record = scene.add_entity(document::EntityType::Insert(Box::new(insert)));
                     for (_, mesh) in waiting.iter().filter(|(m, _)| *m == name) {
                         if let Some(entity) = scene.session.document.get_entity_mut(*mesh) {
                             let finish = crate::io::tds_legacy::finish_xdata(record);
@@ -1154,7 +1154,7 @@ impl OpenCADStudio {
                     with_attributes(&mut insert, definitions, |tag| {
                         (tag == "SNAME").then(|| name.clone())
                     });
-                    scene.add_entity(document::EntityType::Insert(insert));
+                    scene.add_entity(document::EntityType::Insert(Box::new(insert)));
                 }
             }
         }
@@ -1182,7 +1182,7 @@ fn legacy_insert(block: &str, color: Option<u8>, spec: &str, app: &str) -> docum
         .common
         .extended_data
         .add_record(crate::io::tds_legacy::xdata(app, spec));
-    document::EntityType::Insert(insert)
+    document::EntityType::Insert(Box::new(insert))
 }
 
 /// Turns a spotlight's insert so the block's Y axis points from the
@@ -1603,10 +1603,10 @@ mod import_tests {
     }
 
     fn direct_insert(block: &str) -> document::EntityType {
-        document::EntityType::Insert(document::entities::Insert::new(
+        document::EntityType::Insert(Box::new(document::entities::Insert::new(
             block,
             document::types::Vector3::ZERO,
-        ))
+        )))
     }
 
     fn inserts(app: &OpenCADStudio, i: usize) -> Vec<String> {

@@ -483,7 +483,9 @@ fn sanitize_extended_data(
 }
 
 fn clean_entity_common(common: &mut EntityCommon, omitted_handles: &HashSet<Handle>) {
-    common.reactors.retain(|h| !omitted_handles.contains(h));
+    if common.reactors.iter().any(|h| omitted_handles.contains(h)) {
+        common.reactors.retain(|h| !omitted_handles.contains(h));
+    }
     if common
         .xdictionary_handle
         .is_some_and(|h| omitted_handles.contains(&h))
@@ -1111,12 +1113,12 @@ mod tests {
         let mut doc = Document::new();
         let image = doc
             .add_entity(EntityType::RasterImage(
-                document::entities::RasterImage::new(
+                Box::new(document::entities::RasterImage::new(
                     "synthetic.png",
                     document::types::Vector3::ZERO,
                     8.,
                     8.,
-                ),
+                )),
             ))
             .unwrap();
         let handle = doc.allocate_handle();

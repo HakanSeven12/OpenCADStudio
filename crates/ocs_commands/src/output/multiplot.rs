@@ -1702,7 +1702,7 @@ mod tests {
     fn add_rect_block(doc: &mut Document, name: &str, w: f64, h: f64) {
         let mut record = BlockRecord::new(name);
         let block = Block::new(name, Vector3::ZERO);
-        let block_h = doc.add_entity(EntityType::Block(block)).unwrap();
+        let block_h = doc.add_entity(EntityType::Block(Box::new(block))).unwrap();
         record.block_entity_handle = block_h;
         let mut rect = LwPolyline::from_points(vec![
             Vector2::new(0.0, 0.0),
@@ -1734,7 +1734,7 @@ mod tests {
             a.value = (*val).to_string();
             ins.attributes.push(a);
         }
-        doc.add_entity(EntityType::Insert(ins)).unwrap()
+        doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap()
     }
 
     #[test]
@@ -1753,18 +1753,18 @@ mod tests {
         // Mirrored frame at (1200, 0).
         let mut mirrored = Insert::new("A3_FRAME", Vector3::new(1200.0, 0.0, 0.0));
         mirrored.set_x_scale(-1.0);
-        doc.add_entity(EntityType::Insert(mirrored)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(mirrored))).unwrap();
 
         // Nested frame inside a container block.
         let mut wrapper_rec = BlockRecord::new("WRAPPER");
         wrapper_rec.handle = Handle::new(0xDEAD);
         let wh = doc
-            .add_entity(EntityType::Block(Block::new("WRAPPER", Vector3::ZERO)))
+            .add_entity(EntityType::Block(Box::new(Block::new("WRAPPER", Vector3::ZERO))))
             .unwrap();
         wrapper_rec.block_entity_handle = wh;
         let mut inner = Insert::new("A3_FRAME", Vector3::new(100.0, 0.0, 0.0));
         inner.rotation = 30.0_f64.to_radians();
-        let ih = doc.add_entity(EntityType::Insert(inner)).unwrap();
+        let ih = doc.add_entity(EntityType::Insert(Box::new(inner))).unwrap();
         wrapper_rec.entity_handles.push(ih);
         let eh = doc
             .add_entity(EntityType::BlockEnd(BlockEnd::default()))
@@ -1854,7 +1854,7 @@ mod tests {
         }
         p2d.close();
         p2d.common.layer = "FRAME_PRINTS".to_string();
-        doc.add_entity(EntityType::Polyline2D(p2d)).unwrap();
+        doc.add_entity(EntityType::Polyline2D(Box::new(p2d))).unwrap();
 
         // Invalid: open polyline.
         doc.add_entity(EntityType::LwPolyline(make_lw(
@@ -1920,7 +1920,7 @@ mod tests {
         let mut record = BlockRecord::new("OFFSET_FRAME");
         let base = Vector3::new(100.0, 50.0, 0.0);
         let bh = doc
-            .add_entity(EntityType::Block(Block::new("OFFSET_FRAME", base)))
+            .add_entity(EntityType::Block(Box::new(Block::new("OFFSET_FRAME", base))))
             .unwrap();
         record.block_entity_handle = bh;
         let mut lw = LwPolyline::new();
@@ -1937,7 +1937,7 @@ mod tests {
         doc.block_records.add(record).unwrap();
 
         let ins = Insert::new("OFFSET_FRAME", Vector3::ZERO);
-        doc.add_entity(EntityType::Insert(ins)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap();
 
         let frames = detect_model_space_frames(
             &doc,

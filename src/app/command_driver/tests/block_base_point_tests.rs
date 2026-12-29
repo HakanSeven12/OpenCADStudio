@@ -31,7 +31,7 @@ mod block_base_point_tests {
                     Vector3::new(10.0, 5.0, 0.0),
                     Vector3::new(30.0, 5.0, 0.0),
                 )),
-                EntityType::AttributeDefinition(AttributeDefinition {
+                EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                     insertion_point: Vector3::new(12.0, 8.0, 0.0),
                     height: 1.0,
                     ..AttributeDefinition::new(
@@ -39,7 +39,7 @@ mod block_base_point_tests {
                         "Tag one".to_string(),
                         String::new(),
                     )
-                }),
+                })),
             ],
         );
 
@@ -109,7 +109,7 @@ mod block_base_point_tests {
                     Vector3::new(0.0, 0.0, 0.0),
                     Vector3::new(20.0, 0.0, 0.0),
                 )),
-                EntityType::AttributeDefinition(AttributeDefinition {
+                EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                     insertion_point: Vector3::new(1.0, 2.0, 0.0),
                     height: 1.0,
                     ..AttributeDefinition::new(
@@ -117,7 +117,7 @@ mod block_base_point_tests {
                         "Tag one".to_string(),
                         "100".to_string(),
                     )
-                }),
+                })),
             ],
         );
 
@@ -221,7 +221,7 @@ mod block_base_point_tests {
                     Vector3::new(0.0, 0.0, 0.0),
                     Vector3::new(20.0, 0.0, 0.0),
                 )),
-                EntityType::AttributeDefinition(attdef),
+                EntityType::AttributeDefinition(Box::new(attdef)),
             ],
         );
 
@@ -326,7 +326,7 @@ mod block_base_point_tests {
         insert.set_y_scale(2.0);
         insert.set_z_scale(2.0);
         insert.rotation = std::f64::consts::PI / 6.0;
-        app.tabs[i].scene.add_entity(EntityType::Insert(insert))
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)))
     }
 
     /// base-point follow-up fix: the REFEDIT working copy is placed through the

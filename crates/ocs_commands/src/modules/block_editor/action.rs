@@ -1359,7 +1359,7 @@ mod typed_unit_tests {
             document::types::Vector3::new(1., 1., 3.),
         ]);
         polyline.common.owner_handle = definition;
-        let elevated = doc.add_entity(EntityType::Polyline3D(polyline)).unwrap();
+        let elevated = doc.add_entity(EntityType::Polyline3D(Box::new(polyline))).unwrap();
         let mut cmd = ActionCommand::new(1, definition, Some(Kind::Stretch), &doc);
         cmd.parameter = Some(doc.allocate_handle());
         cmd.frame = vec![DVec3::ZERO, DVec3::new(2., 2., 0.)];

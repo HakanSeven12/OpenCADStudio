@@ -42,7 +42,7 @@ fn block_with_line(document: &mut Document, name: &str, linetype: &str, lt_scale
 
 /// The dash period the INSERT draws its line with.
 fn period(document: &Document, insert: Insert) -> f32 {
-    let entity = EntityType::Insert(insert);
+    let entity = EntityType::Insert(Box::new(insert));
     let wires = crate::scene::tessellate_entity(
         document,
         &HashSet::default(),
@@ -123,7 +123,7 @@ fn a_nested_byblock_chain_ends_at_the_scale_of_the_child() {
     nested.common.owner_handle = outer;
     nested.common.linetype = "BYBLOCK".to_string();
     nested.common.linetype_scale = 7.0;
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
     let mut insert = Insert::new("OUTER", Vector3::ZERO);
     insert.common.linetype = "DASHES".to_string();
     insert.common.linetype_scale = 5.0;

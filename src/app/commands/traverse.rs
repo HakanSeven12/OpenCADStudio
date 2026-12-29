@@ -1033,7 +1033,7 @@ impl OpenCADStudio {
             t.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
             t.insertion_point = Vector3::new(p[0], p[1], 0.0);
             t.alignment_point = Some(Vector3::new(p[0], p[1], 0.0));
-            EntityType::Text(t)
+            EntityType::Text(Box::new(t))
         };
         // A label pair is as tall as makes its longer text a quarter of the
         // side long (measured: "100.030", "N 00°00'10\" E", "40.000",
@@ -1167,7 +1167,7 @@ impl OpenCADStudio {
                             tx.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
                             tx.insertion_point = Vector3::new(q[0], q[1], 0.0);
                             tx.alignment_point = Some(Vector3::new(q[0], q[1], 0.0));
-                            EntityType::Text(tx)
+                            EntityType::Text(Box::new(tx))
                         };
                         if !shot {
                             let gap = ((wide / 2.0 + 0.3 * th) / r).min(turned / 2.0);

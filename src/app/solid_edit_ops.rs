@@ -191,7 +191,7 @@ pub(super) fn curve_entity(curve: &r::Curve, span: [f64; 2], shift: DVec3) -> Op
                 entity.start_parameter = (span[0] + turn).rem_euclid(std::f64::consts::TAU);
                 entity.end_parameter = (span[1] + turn).rem_euclid(std::f64::consts::TAU);
             }
-            EntityType::Ellipse(entity)
+            EntityType::Ellipse(Box::new(entity))
         }
         r::Curve::SurfaceIntersection { leader, .. } => return curve_entity(leader, span, shift),
         r::Curve::Polyline { .. } | r::Curve::Spline { .. } | r::Curve::RationalSpline { .. } => {
@@ -235,7 +235,7 @@ pub(super) fn curve_entity(curve: &r::Curve, span: [f64; 2], shift: DVec3) -> Op
                 entity.weights = piece.weights().to_vec();
                 entity.flags.rational = true;
             }
-            EntityType::Spline(entity)
+            EntityType::Spline(Box::new(entity))
         }
     })
 }
@@ -636,7 +636,7 @@ impl super::OpenCADStudio {
         solid.common = fresh_common(common);
         solid.wires = solid_model::edge_wires(body);
         solid.set_sat_document(&document);
-        let handle = self.commit_entity_handle_preserve_style(EntityType::Solid3D(solid))?;
+        let handle = self.commit_entity_handle_preserve_style(EntityType::Solid3D(Box::new(solid)))?;
         self.tabs[i].scene.refresh_meshes_for_handles(&[handle]);
         Some(handle)
     }

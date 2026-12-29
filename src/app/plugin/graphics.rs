@@ -403,7 +403,7 @@ fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
             } else {
                 let mut line = Polyline3D::from_points(points);
                 line.flags.closed = closed;
-                EntityType::Polyline3D(line)
+                EntityType::Polyline3D(Box::new(line))
             }
         }
         "circle" => {
@@ -421,9 +421,9 @@ fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
             EntityType::Arc(arc)
         }
         "fill" => match points()?.as_slice() {
-            [a, b, c] => EntityType::Solid(Solid::triangle(*a, *b, *c)),
+            [a, b, c] => EntityType::Solid(Box::new(Solid::triangle(*a, *b, *c))),
             // Corners given round the edge; the entity stores them crosswise.
-            [a, b, c, d] => EntityType::Solid(Solid::new(*a, *b, *d, *c)),
+            [a, b, c, d] => EntityType::Solid(Box::new(Solid::new(*a, *b, *d, *c))),
             _ => return Err("a fill has three or four points".to_owned()),
         },
         "wipeout" => {
@@ -470,7 +470,7 @@ fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
                 other => return Err(format!("unknown anchor column {other:?}")),
             };
             text.alignment_point = Some(text.insertion_point);
-            EntityType::Text(text)
+            EntityType::Text(Box::new(text))
         }
     };
     Ok((entity, look))

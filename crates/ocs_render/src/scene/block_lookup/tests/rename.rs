@@ -154,7 +154,7 @@ fn block_lookup_secondary_angle_rename_rewrites_only_the_owned_input_symbol() {
     assert_eq!(t.expressions[0], "`角度 a` + 2");
     assert_eq!(t.expressions[3], "`角度 a` + 4");
     let insert = doc
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
     let selected = evaluate_reference_value(&doc, insert, lookup, "Second")
         .unwrap()

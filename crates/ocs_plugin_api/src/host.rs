@@ -1187,6 +1187,19 @@ impl HostNotification {
             _ => None,
         }
     }
+
+    /// The API version from which on a plugin can read this. A frame that it
+    /// cannot read ends its connection.
+    #[cfg(feature = "host")]
+    pub(crate) fn since_api(&self) -> u32 {
+        match self {
+            Self::PanelAction {
+                value: Some(crate::dialog::DialogValue::PreviewPoints(_)),
+                ..
+            } => 114,
+            _ => 0,
+        }
+    }
 }
 
 impl Serialize for HostNotification {

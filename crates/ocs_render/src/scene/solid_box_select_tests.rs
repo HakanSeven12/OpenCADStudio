@@ -20,7 +20,7 @@ fn sphere() -> EntityType {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-    EntityType::Solid3D(solid)
+    EntityType::Solid3D(Box::new(solid))
 }
 
 struct Fixture {
@@ -38,14 +38,14 @@ fn references_of_a_sphere() -> Fixture {
     scene.define_block_raw("SPHERE", Vector3::ZERO, vec![sphere()]);
     let references = (0..COLUMNS * ROWS)
         .map(|index| {
-            scene.add_entity(EntityType::Insert(Insert::new(
+            scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                 "SPHERE",
                 Vector3::new(
                     (index % COLUMNS) as f64 * PITCH,
                     (index / COLUMNS) as f64 * PITCH,
                     0.0,
                 ),
-            )))
+            ))))
         })
         .collect();
     scene.populate_meshes_from_document();
@@ -148,7 +148,7 @@ fn solid(body: &ocs_solid::model::Brep) -> EntityType {
     let sat = crate::scene::convert::acis_export::solid_to_sat(body).expect("sat");
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-    EntityType::Solid3D(solid)
+    EntityType::Solid3D(Box::new(solid))
 }
 
 /// References of a pyramid and of a long bar, turned and stretched every
@@ -184,7 +184,7 @@ fn solids_every_which_way() -> Scene {
             1.0 + (index % 2) as f64,
         );
         insert.rotation = index as f64 * 0.37;
-        scene.add_entity(EntityType::Insert(insert));
+        scene.add_entity(EntityType::Insert(Box::new(insert)));
     }
     for index in 0..8usize {
         let centre = [index as f64 * 8.0 - 2.0, -6.0 + (index % 3) as f64, 2.0];

@@ -23,7 +23,7 @@ fn table_fixture_with_limits(
     let other = app.tabs[source]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::UNIT_Y)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::UNIT_Y))))
         .unwrap();
     begin(&mut app, reference);
     let def = app.tabs[source]
@@ -455,7 +455,7 @@ fn block_table_properties_reject_shared_scratch_references_and_edit_nested_rows(
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(name, Vector3::UNIT_Y)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new(name, Vector3::UNIT_Y))))
         .unwrap();
     let before = app.tabs[i].scene.session.document.clone();
     let depth = app.tabs[i].history.undo_stack.len();
@@ -468,12 +468,12 @@ fn block_table_properties_reject_shared_scratch_references_and_edit_nested_rows(
     app.tabs[i].scene.define_block_raw(
         "OUTER",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO))],
+        vec![EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO)))],
     );
     let outer = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("OUTER", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("OUTER", Vector3::ZERO))))
         .unwrap();
     let nested = app.tabs[i]
         .scene
@@ -973,7 +973,7 @@ fn block_table_row_history_preserves_transported_linear_frames() {
             let other = app.tabs[source]
                 .scene
                 .session.document
-                .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::UNIT_Y)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::UNIT_Y))))
                 .unwrap();
             begin(&mut app, reference);
             let def = app.tabs[source]

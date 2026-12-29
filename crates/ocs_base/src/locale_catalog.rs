@@ -2974,6 +2974,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The drawing is in another coordinate system: {}." => Some(("insert", "pc-other-crs")),
         "The heights of the file are in another unit: {}." => Some(("insert", "pc-other-heights")),
         "The file holds {} points; one of every {} is read." => Some(("insert", "pc-thinned")),
+        "Close views read the others from the file." => Some(("insert", "pc-thinned-close")),
         "Point Clouds" => Some(("insert", "pc-clouds")),
         "Attaches a point cloud scan or project." => Some(("insert", "pc-help")),
         "Point Cloud Color Map" => Some(("insert", "pcm-title")),

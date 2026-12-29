@@ -1,4 +1,5 @@
 pub mod comparison;
+pub mod drawing_view;
 pub mod hatch;
 pub mod preview;
 pub mod semantics;

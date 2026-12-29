@@ -1017,7 +1017,7 @@ impl Scene {
                 return false;
             };
             (
-                EntityType::AttributeEntity(attribute.clone()),
+                EntityType::AttributeEntity(Box::new(attribute.clone())),
                 glam::DVec3::new(
                     attribute.insertion_point.x,
                     attribute.insertion_point.y,

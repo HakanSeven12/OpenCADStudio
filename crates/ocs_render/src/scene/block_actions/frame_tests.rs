@@ -33,10 +33,10 @@ fn fixture(kind: usize) -> (Document, Handle, Handle, Parameter) {
     }
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let p = all_parameters(&doc, definition)
         .into_iter()

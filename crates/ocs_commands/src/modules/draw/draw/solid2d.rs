@@ -105,7 +105,7 @@ impl CadCommand for Solid2dCommand {
             let next_edge = [self.points[2], self.points[3]];
             self.points.clear();
             self.points.extend(next_edge);
-            CmdResult::Edit(DocumentEdit::CommitEntity(self.plane.place_entity(EntityType::Solid(solid))))
+            CmdResult::Edit(DocumentEdit::CommitEntity(self.plane.place_entity(EntityType::Solid(Box::new(solid)))))
         } else {
             CmdResult::NeedPoint
         }
@@ -119,7 +119,7 @@ impl CadCommand for Solid2dCommand {
                 .map(|point| self.plane.to_local(*point))
                 .collect();
             let solid = Solid::triangle(Self::v3(p[0]), Self::v3(p[1]), Self::v3(p[2]));
-            CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Solid(solid))))
+            CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Solid(Box::new(solid)))))
         } else {
             CmdResult::Cancel
         }

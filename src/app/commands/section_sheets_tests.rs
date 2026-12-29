@@ -158,7 +158,7 @@ fn the_users_title_block_gets_its_attributes_by_tag() {
     let mut app = app();
     let i = app.active_tab;
     let definition = |tag: &str, y: f64| {
-        EntityType::AttributeDefinition(AttributeDefinition { insertion_point: Vector3::new(300.0, y, 0.0), height: 2.5, ..AttributeDefinition::new(tag.into(), tag.into(), "?".into()) })
+        EntityType::AttributeDefinition(Box::new(AttributeDefinition { insertion_point: Vector3::new(300.0, y, 0.0), height: 2.5, ..AttributeDefinition::new(tag.into(), tag.into(), "?".into()) }))
     };
     let frame = document::entities::Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(400.0, 0.0, 0.0));
     app.tabs[i].scene.define_block_raw("Frame A3", Vector3::new(0.0, 0.0, 0.0), vec![EntityType::Line(frame), definition("TITLE", 15.0), definition("SHEET", 10.0), definition("SHEETS", 5.0), definition("OTHER", 2.0)]);
@@ -167,7 +167,7 @@ fn the_users_title_block_gets_its_attributes_by_tag() {
     let doc = &app.tabs[i].scene.session.document;
     for (k, name) in names.iter().enumerate() {
         let owner = block_record_of(doc, name).unwrap();
-        let inserts: Vec<&Insert> = doc.entities().filter(|e| e.common().owner_handle == owner).filter_map(|e| if let EntityType::Insert(b) = e { Some(b) } else { None }).collect();
+        let inserts: Vec<&Insert> = doc.entities().filter(|e| e.common().owner_handle == owner).filter_map(|e| if let EntityType::Insert(b) = e { Some(b.as_ref()) } else { None }).collect();
         assert_eq!(inserts.len(), 1, "{name}");
         let value = |tag: &str| inserts[0].attributes.iter().find(|a| a.tag == tag).map(|a| a.get_value().to_string());
         assert_eq!(value("TITLE").as_deref(), Some("Made-up road"));
@@ -415,7 +415,7 @@ fn put(app: &mut OpenCADStudio, layer: &str, mut e: EntityType) -> Handle {
 }
 
 fn poly3d(points: &[[f64; 3]]) -> EntityType {
-    EntityType::Polyline3D(document::entities::Polyline3D::from_points(points.iter().map(|p| Vector3::new(E + p[0], N + p[1], p[2])).collect()))
+    EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(points.iter().map(|p| Vector3::new(E + p[0], N + p[1], p[2])).collect())))
 }
 
 /// The pipe size of the catalog nearest 0.6 m outside whose inside and
@@ -549,7 +549,7 @@ fn with_bodies() -> (OpenCADStudio, tempfile::TempDir) {
     insert.insert_point.z = 80.0;
     // A box 2 m along, 1 m across and 1 m high, 8 m left of chainage 60, from 100 to 101.
     let body = crate::scene::model::solid_model::box_solid([E + 60.0, N + 8.0, 100.5], 2.0, 1.0, 1.0).unwrap();
-    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(Box::new(document::entities::Solid3D::new())), &body).unwrap();
     let solid = app.tabs[i].scene.add_entity(entity);
     app.tabs[i].scene.models.solid_models.insert(solid, body);
     (app, dir)
@@ -747,7 +747,7 @@ fn make_the_try_out_sheets_with_strings_and_crossings() {
     c3d::add_tin_surface_breakline(doc, kerb_surface, c3d::TinBreaklineType::Standard, &kerbs, 0.1, 0.0, 0.0, 0.0, "Kerb lines").unwrap();
     // The fence: a 3D polyline 16 m right, on Ground.
     let fence: Vec<Vector3> = along.iter().map(|c| at(*c, 16.0)).map(|p| Vector3::new(p[0], p[1], ground(doc, p))).collect();
-    let mut fence = EntityType::Polyline3D(document::entities::Polyline3D::from_points(fence));
+    let mut fence = EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(fence)));
     fence.common_mut().layer = "FENCE".into();
     app.tabs[i].scene.add_entity(fence);
     // The pipes: one along the road 8 m left (cut square), one across at 50°.
@@ -769,7 +769,7 @@ fn make_the_try_out_sheets_with_strings_and_crossings() {
     log.push(format!("pipe size {size}: inside {inner:.3}, outside {outer:.3}"));
     // The gas line across at 60°, 0.9 m under Ground at its top.
     let (g0, g1) = (at(gas_ch - 9.0, -15.0), at(gas_ch + 9.0, 15.0));
-    let gas = EntityType::Polyline3D(document::entities::Polyline3D::from_points(vec![Vector3::new(g0[0], g0[1], ground(doc, g0) - 0.9), Vector3::new(g1[0], g1[1], ground(doc, g1) - 0.9)]));
+    let gas = EntityType::Polyline3D(Box::new(document::entities::Polyline3D::from_points(vec![Vector3::new(g0[0], g0[1], ground(doc, g0) - 0.9), Vector3::new(g1[0], g1[1], ground(doc, g1) - 0.9)])));
     let gas_z = (ground(doc, g0) - 0.9, ground(doc, g1) - 0.9);
     let mut gas = gas;
     gas.common_mut().layer = "GAS".into();
@@ -778,7 +778,7 @@ fn make_the_try_out_sheets_with_strings_and_crossings() {
     let w = at(solid_ch, -10.0);
     let wall_z = ground(&app.tabs[i].scene.session.document, w);
     let body = crate::scene::model::solid_model::box_solid([w[0], w[1], wall_z + 0.5], 1.2, 1.2, 1.0).unwrap();
-    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(Box::new(document::entities::Solid3D::new())), &body).unwrap();
     let solid = app.tabs[i].scene.add_entity(entity);
     app.tabs[i].scene.models.solid_models.insert(solid, body);
     // The made-up IFC, not turned (its x is east): its site origin 3 m

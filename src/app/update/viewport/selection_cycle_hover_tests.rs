@@ -80,7 +80,7 @@ fn solid(app: &mut OpenCADStudio, z: f64) -> Handle {
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
     solid.wires = solid_model::edge_wires(&body);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)))
 }
 
 pub(super) fn screen(app: &OpenCADStudio, x: f64, y: f64) -> Point {

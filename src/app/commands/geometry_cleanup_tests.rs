@@ -1610,7 +1610,7 @@ fn elliptical(app: &mut OpenCADStudio, start: f64, end: f64) -> Handle {
     );
     ellipse.start_parameter = start;
     ellipse.end_parameter = end;
-    add(app, EntityType::Ellipse(ellipse))
+    add(app, EntityType::Ellipse(Box::new(ellipse)))
 }
 
 fn parameters(app: &OpenCADStudio, handle: Handle) -> (f64, f64) {
@@ -1724,7 +1724,7 @@ fn heavy(app: &mut OpenCADStudio, points: &[[f64; 2]], fit: bool) -> Handle {
     if fit {
         polyline.flags = document::entities::PolylineFlags::CURVE_FIT;
     }
-    add(app, EntityType::Polyline2D(polyline))
+    add(app, EntityType::Polyline2D(Box::new(polyline)))
 }
 
 fn heavy_vertices(app: &OpenCADStudio, handle: Handle) -> Vec<[f64; 2]> {
@@ -3184,8 +3184,8 @@ fn the_model_space_list_has_each_type_that_is_read_and_no_other_object() {
         EntityType::Line(Line::new()),
         EntityType::Arc(Arc::new()),
         EntityType::LwPolyline(LwPolyline::new()),
-        EntityType::Ellipse(Ellipse::new()),
-        EntityType::Polyline2D(Polyline2D::new()),
+        EntityType::Ellipse(Box::new(Ellipse::new())),
+        EntityType::Polyline2D(Box::new(Polyline2D::new())),
     ]
     .map(|entity| add(&mut app, entity));
     add(&mut app, EntityType::Point(Point::new()));
@@ -3528,8 +3528,8 @@ fn trim_cuts_at_a_block_and_at_a_block_inside_a_block() {
         };
         let edge = Line::from_points(Vector3::new(50.0, 0.0, 0.0), Vector3::new(50.0, 10.0, 0.0));
         define("FRAME", EntityType::Line(edge));
-        define("OUTER", EntityType::Insert(Insert::new("FRAME", Vector3::ZERO)));
-        let insert = add(&mut app, EntityType::Insert(Insert::new(name, Vector3::ZERO)));
+        define("OUTER", EntityType::Insert(Box::new(Insert::new("FRAME", Vector3::ZERO))));
+        let insert = add(&mut app, EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO))));
         let target = line(&mut app, [40.0, 5.0], [55.0, 5.0]);
         // Picked first, the block is the cutting edge in either TRIMMODE.
         app.tabs[i].scene.select_entity(insert, false);

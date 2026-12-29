@@ -55,7 +55,7 @@ impl Poly3dCommand {
             .collect();
         let mut pl = Polyline3D::from_points(pts);
         pl.flags.closed = closed;
-        Some(EntityType::Polyline3D(pl))
+        Some(EntityType::Polyline3D(Box::new(pl)))
     }
 }
 

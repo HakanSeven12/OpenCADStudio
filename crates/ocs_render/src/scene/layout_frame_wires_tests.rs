@@ -22,12 +22,12 @@ fn line(y: f64) -> EntityType {
 }
 
 fn face(y: f64) -> EntityType {
-    EntityType::Face3D(Face3D::new(
+    EntityType::Face3D(Box::new(Face3D::new(
         Vector3::new(0.0, y, 0.0),
         Vector3::new(10.0, y, 0.0),
         Vector3::new(10.0, y + 5.0, 0.0),
         Vector3::new(0.0, y + 5.0, 0.0),
-    ))
+    )))
 }
 
 /// What the drawing holds besides a line in the model and one on the sheet.
@@ -271,7 +271,7 @@ fn a_capture_after_a_frame_draws_the_text_of_the_sheet() {
     viewport.view_height = 40.0;
     scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
     scene.add_entity(document::EntityType::Text(
-        Text::with_value("NOTE", Vector3::new(30.0, 0.0, 0.0)).with_height(5.0),
+        Box::new(Text::with_value("NOTE", Vector3::new(30.0, 0.0, 0.0)).with_height(5.0)),
     ));
     let glyph_corners = |primitive: &crate::scene::view::render::Primitive| -> usize {
         primitive.viewports.iter().map(|view| view.text_verts.vertices().count()).sum()

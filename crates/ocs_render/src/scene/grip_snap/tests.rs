@@ -34,10 +34,10 @@ fn fixture() -> (Scene, Handle, Handle) {
         })
         .collect();
     for x in [0., 1000.] {
-        entries.push(EntityType::Insert(Insert::new(
+        entries.push(EntityType::Insert(Box::new(Insert::new(
             "PART",
             Vector3::new(x, 0., 0.),
-        )));
+        ))));
     }
     scene
         .define_block_from_owned_entities(entries, "PARENT", DVec3::ZERO)
@@ -48,10 +48,10 @@ fn fixture() -> (Scene, Handle, Handle) {
             record.xref_path = format!("{}.dwg", record.name);
         }
     }
-    scene.add_entity(EntityType::Insert(Insert::new(
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "PARENT",
         Vector3::new(5000., 0., 0.),
-    )));
+    ))));
     scene.session.document.add_layout("Sheet").unwrap();
     scene.set_current_layout("Sheet".to_string());
     let mut vp = Viewport::new();
@@ -198,10 +198,10 @@ fn first_sheet_grip_builds_definitions_only_when_the_sheet_uses_them() {
     assert!(has(&near(&scene, endpoint), endpoint));
     assert!(scene.caches.block_defn_cache.borrow().is_empty());
 
-    scene.add_entity(EntityType::Insert(Insert::new(
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "PART",
         Vector3::new(7., 1., 0.),
-    )));
+    ))));
     let inserted = DVec3::new(8., 1., 0.);
     assert!(has(&near(&scene, inserted), inserted));
     assert!(!scene.caches.block_defn_cache.borrow().is_empty());

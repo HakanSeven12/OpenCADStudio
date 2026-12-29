@@ -414,7 +414,7 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let entity = document::EntityType::RasterImage(entity);
+                let entity = document::EntityType::RasterImage(Box::new(entity));
                 let handle = if let Some((ref layout_name, _)) = target_layout {
                     self.tabs[i]
                         .scene
@@ -3345,7 +3345,7 @@ impl OpenCADStudio {
             // `state` read lists its rows and values under `plugin_dialog`.
             "plugin_dialog" => {
                 use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
-                use ocs_plugin_api::dialog::DialogControl as C;
+                use ocs_plugin_api::dialog::{DialogControl as C, DialogValue};
                 fn find<'a>(controls: &'a [C], id: &str) -> Option<&'a C> {
                     controls.iter().find_map(|control| match control {
                         C::Fields { controls, .. }
@@ -3436,6 +3436,20 @@ impl OpenCADStudio {
                             }
                             C::Text { .. } | C::Number { .. } | C::Password { .. } | C::Date { .. } => {
                                 D::TextChange(id, value.to_owned())
+                            }
+                            C::Sketch { .. } | C::Svg { .. } => {
+                                let events = state
+                                    .pointer_use(&id)
+                                    .and_then(|on| preview_events(on, value))
+                                    .ok_or_else(invalid)?;
+                                let send = |(action, points): (&str, _)| {
+                                    let points = Some(DialogValue::PreviewPoints(points));
+                                    let event =
+                                        D::ControlEvent(id.clone(), action.to_owned(), points);
+                                    self.update(Message::PluginDialog(event))
+                                };
+                                let tasks: Vec<_> = events.into_iter().map(send).collect();
+                                return Ok(Task::batch(tasks));
                             }
                             _ => return Err(invalid()),
                         }
@@ -6810,5 +6824,28 @@ impl OpenCADStudio {
         } else {
             m
         }
+    }
+}
+
+/// An action of a preview and its points.
+type PreviewEvent = (&'static str, Vec<[f32; 2]>);
+
+/// What a preview that reports `on` tells of the click `x,y` or the drag
+/// `x,y>x,y`.
+fn preview_events(on: ocs_plugin_api::dialog::PointerUse, text: &str) -> Option<Vec<PreviewEvent>> {
+    use ocs_plugin_api::dialog::PointerUse;
+    let point = |text: &str| {
+        let (x, y) = text.split_once(',')?;
+        let number = |text: &str| text.trim().parse().ok().filter(|v: &f32| v.is_finite());
+        Some([number(x)?, number(y)?])
+    };
+    let Some((from, to)) = text.split_once('>') else {
+        return Some(vec![("click", vec![point(text)?])]);
+    };
+    let points = vec![point(from)?, point(to)?];
+    match on {
+        PointerUse::Click => None,
+        PointerUse::Drag => Some(vec![("drop", points)]),
+        PointerUse::Live => Some(vec![("drag", points.clone()), ("drop", points)]),
     }
 }

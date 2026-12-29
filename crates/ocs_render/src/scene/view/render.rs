@@ -1,6 +1,9 @@
 // GPU rendering primitives, shader::Program / shader::Primitive impls,
 // and entity render-style helpers for the Scene.
 
+mod view_part;
+pub use view_part::{PlottedView, ViewPart};
+
 use super::overlay_window::OverlayWindow;
 use crate::catalog::plot_style::PlotStyleTableExt as _;
 use document::types::{Color as AcadColor, LineWeight};
@@ -390,6 +393,8 @@ pub struct ViewportData {
     /// viewport on a paper layout sits ON the sheet: anything it painted first
     /// would cover the page it is supposed to be a window in.
     pub(in crate::scene) skip_background: bool,
+    /// Its points alone, for a plot of the rest as lines ([`ViewPart::Points`]).
+    points_alone: bool,
     pub(in crate::scene) geometry_epoch: u64,
     /// Camera generation captured when this Primitive was assembled. Paired
     /// with `geometry_epoch` so the per-frame scissor / LOD recompute runs.
@@ -1322,7 +1327,9 @@ impl Primitive {
             // The step the view draws its wires at and the levels of detail
             // ready for it: one that lands makes another frame. A view at
             // rest asks for the levels it lacks.
-            let lod_step = lod_step(vp, clip_size, headless);
+            let lod_step = lod_step(vp, clip_size, headless, || {
+                inner.faces_among_wires(vp.wire_content_id, || vp.wires.upgrade())
+            });
             let base_lod_choice = |inner: &crate::scene::pipeline::Pipeline,
                                    owner: Option<&crate::scene::pipeline::Pipeline>| {
                 let source = if inner.wire_borrowed { owner } else { Some(inner) };
@@ -1377,6 +1384,7 @@ impl Primitive {
             // Interaction LOD: skip the hatch draw this frame while navigating.
             inner.skip_hatch_frame = vp.skip_hatch;
             inner.skip_background = vp.skip_background;
+            inner.points_alone = vp.points_alone;
             inner.occluded_edges = vp.occluded_edges;
             if skip {
                 // The solids the halo mask rings: the frame is kept, so a
@@ -3202,10 +3210,15 @@ impl Primitive {
 /// The zoom step a view draws its wires at, `None` for the full detail: a
 /// perspective view, a capture (headless), and a view whose wires are tested
 /// against shaded or hidden faces, where a thinned chord could sink under the
-/// surface it lies on.
-fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
+/// surface it lies on. The faces of blocks come among the wires.
+fn lod_step(
+    vp: &ViewportData,
+    clip: Size<u32>,
+    headless: bool,
+    faces_among_wires: impl FnOnce() -> bool,
+) -> Option<i32> {
     let faces = (vp.mesh_fill || vp.hidden_line)
-        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty());
+        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty() || faces_among_wires());
     if headless || faces || !crate::scene::pipeline::wire_lod::enabled() {
         return None;
     }
@@ -3407,6 +3420,7 @@ fn render_signature(
     // frame (skip_hatch flips false) re-renders with hatches and re-caches.
     vp.skip_hatch.hash(&mut h);
     vp.skip_background.hash(&mut h);
+    vp.points_alone.hash(&mut h);
     placement.size.width.hash(&mut h);
     placement.size.height.hash(&mut h);
     // The fraction of a pixel the frame is placed at is not part of it:
@@ -3582,6 +3596,7 @@ fn hash_preview_wires(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
         w.fill_is_2d_solid.hash(h);
         w.solid_normal.map(|normal| normal.map(f32::to_bits)).hash(h);
         bytemuck::cast_slice::<_, u8>(&w.text_verts).hash(h);
+        w.text_halo().hash(h);
         w.point_marker.is_some().hash(h);
         if let Some(marker) = w.point_marker.as_deref().copied() {
             for v in [marker.origin, marker.normal, marker.axis_x, marker.axis_y] {
@@ -7006,6 +7021,22 @@ impl Scene {
         }
     }
 
+    /// What `build` makes of a view, for a picture off the screen. Nothing draws
+    /// it again when the points come that its views ask for, and a plot draws a
+    /// view in parts that have to match.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn for_a_picture<T>(&self, build: impl Fn() -> T) -> T {
+        use crate::scene::model::point_cloud::detail;
+        let before = detail::arrivals();
+        self.view_state.picture.set(true);
+        let mut made = build();
+        if detail::settle() != before {
+            made = build();
+        }
+        self.view_state.picture.set(false);
+        made
+    }
+
     /// Build a headless off-screen [`Primitive`] for the active layout without
     /// mutating `vp_size`, render aspect, nav-perf, or live selection state.
     #[cfg(not(target_arch = "wasm32"))]
@@ -7048,10 +7079,12 @@ impl Scene {
             instances
         };
 
-        let mut viewports: Vec<ViewportData> = instances
-            .iter()
-            .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
-            .collect();
+        let mut viewports: Vec<ViewportData> = self.for_a_picture(|| {
+            instances
+                .iter()
+                .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
+                .collect()
+        });
 
         // Retain strong Arcs so async background GPU preparation never loses Weak targets.
         for vp in &mut viewports {
@@ -7087,22 +7120,7 @@ impl Scene {
             if paper_space_last && viewports.len() > 1 {
                 let sheet = viewports.remove(0);
                 let mut bg_sheet = sheet.clone();
-                let empty_wires = Arc::new(Vec::new());
-                bg_sheet.wires = Arc::downgrade(&empty_wires);
-                bg_sheet._wires_copy = Some(empty_wires);
-                bg_sheet.points = Arc::default();
-                bg_sheet.face3d_wires = Arc::new(Vec::new());
-                bg_sheet.text_verts = Arc::default();
-                bg_sheet.annotation_context_wires = Arc::new(Vec::new());
-                bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
-                bg_sheet.preview_wires = Arc::new(Vec::new());
-                bg_sheet.preview_hatches = Arc::new(Vec::new());
-                bg_sheet.selection_hatches = Arc::new(Vec::new());
-                bg_sheet.halo_wires = Arc::new(Vec::new());
-                bg_sheet.preview_text_verts = Arc::new(Vec::new());
-                bg_sheet.wipeout_hatches = Arc::new(Vec::new());
-                bg_sheet.images = Arc::new(Vec::new());
-                bg_sheet.meshes = Arc::new(Vec::new());
+                bg_sheet.drop_objects();
                 let bg_hatches: Vec<_> = sheet
                     .hatches
                     .iter()
@@ -7111,7 +7129,6 @@ impl Scene {
                     .collect();
                 bg_sheet.hatches = Arc::new(bg_hatches);
                 bg_sheet.skip_background = false;
-                bg_sheet.wire_content_id = 0;
 
                 let mut overlay_sheet = sheet;
                 overlay_sheet.instance_id ^= 0x5053_4f56_4552_4c41;
@@ -8035,15 +8052,16 @@ impl Scene {
         } else {
             let camera = &inst.camera;
             let half_h = f64::from(camera.ortho_size());
+            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
             let focus = (full.height > 0.0 && half_h.is_finite() && half_h > 0.0).then(|| {
                 crate::scene::model::point_cloud::ViewFocus {
+                    view,
                     center: camera.target.to_array(),
                     right: (camera.rotation * glam::Vec3::X).as_dvec3().to_array(),
                     up: (camera.rotation * glam::Vec3::Y).as_dvec3().to_array(),
                     half: [half_h * f64::from(full.width / full.height), half_h],
                 }
             });
-            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
             self.point_clouds_for_viewport(
                 inst.handle,
                 &vp_frozen,
@@ -8337,6 +8355,7 @@ impl Scene {
                 || (!inst.paper_sheet
                     && self.session.current_layout != "Model"
                     && display.background.params[0] < 0.5),
+            points_alone: false,
             geometry_epoch: self.epochs.geometry_epoch,
             camera_generation: self.epochs.camera_generation,
             wire_content_id,
@@ -8871,9 +8890,9 @@ mod layer0_inherit_tests {
             document::types::Vector3::new(20.0, 10.0, 0.0),
             document::types::Vector3::new(10.0, 10.0, 0.0),
         );
-        let fh1 = scene.add_entity(EntityType::Face3D(face1));
+        let fh1 = scene.add_entity(EntityType::Face3D(Box::new(face1)));
         assert!(scene.has_face3d());
-        let fh2 = scene.add_entity(EntityType::Face3D(face2));
+        let fh2 = scene.add_entity(EntityType::Face3D(Box::new(face2)));
         assert!(scene.has_face3d());
 
         // Removing 1 of 2 faces must leave has_face3d() true!
@@ -8893,12 +8912,12 @@ mod layer0_inherit_tests {
         );
 
         // bump_geometry_no_blocks must also invalidate has_face3d
-        let fh3 = scene.add_entity(EntityType::Face3D(document::entities::Face3D::new(
+        let fh3 = scene.add_entity(EntityType::Face3D(Box::new(document::entities::Face3D::new(
             document::types::Vector3::new(0.0, 0.0, 0.0),
             document::types::Vector3::new(1.0, 1.0, 1.0),
             document::types::Vector3::new(2.0, 2.0, 2.0),
             document::types::Vector3::new(3.0, 3.0, 3.0),
-        )));
+        ))));
         assert!(scene.has_face3d());
         scene.session.document.remove_entity(fh3);
         scene.bump_geometry_no_blocks();
@@ -8917,7 +8936,7 @@ mod layer0_inherit_tests {
             document::types::Vector3::new(10.0, 10.0, 0.0),
             document::types::Vector3::new(0.0, 10.0, 0.0),
         );
-        let face_h = doc.add_entity(EntityType::Face3D(face)).unwrap();
+        let face_h = doc.add_entity(EntityType::Face3D(Box::new(face))).unwrap();
 
         let line = document::entities::Line::from_points(
             document::types::Vector3::new(0.0, 0.0, 0.0),
@@ -9364,18 +9383,30 @@ impl Scene {
                 return None;
             }
         }
-        // First: it rebuilds a dropped dependency index the hidden set needs.
-        // The base's plain points stay out of it: a view draws the ones of its
-        // own set, which the frozen layers and overrides have been applied to.
-        let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
-        // A view whose set is left unstyled is compared with the unstyled
-        // base: a view that draws the base itself needs no overlay.
-        if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
-            return None;
-        }
-        // A sheet that displays its plot styles recolours what its views draw:
-        // the base too, once for every view.
-        let (base, gen) = self.display_styled_wires(base, gen);
+        // A REFEDIT tile already has the complete, styled model. A sheet
+        // still needs the index for its viewport-specific layer overrides.
+        let edit = inst.tile_idx.is_some()
+            && clouds.is_empty()
+            && self.session.current_layout == "Model"
+            && self.session.visibility.refedit_keep.is_some()
+            && self.session.visibility.refedit_hidden.is_some();
+        let (base, gen, reached) = if edit {
+            self.refedit_model_base(all_wires, view_content)
+        } else {
+            // First: it rebuilds a dropped dependency index the hidden set needs.
+            // The base's plain points stay out of it: a view draws the ones of its
+            // own set, which the frozen layers and overrides have been applied to.
+            let (WireSet { wires: base, .. }, gen, reached) = self.model_base_wires(None)?;
+            // A view whose set is left unstyled is compared with the unstyled
+            // base: a view that draws the base itself needs no overlay.
+            if restyle_overlay && (gen == view_content || Arc::ptr_eq(&base, all_wires)) {
+                return None;
+            }
+            // A sheet that displays its plot styles recolours what its views draw:
+            // the base too, once for every view.
+            let (base, gen) = self.display_styled_wires(base, gen);
+            (base, gen, reached)
+        };
         let mut frozen_view = None;
         if !clouds.is_empty() {
             frozen_view = Some(self.frozen_view_hidden(clouds, &[])?);
@@ -9616,6 +9647,71 @@ fn raster_uploads_follow_the_view_and_the_source_without_dropping_crossing_image
 }
 
 #[test]
+fn refedit_plan_keeps_annotation_order_and_reuses_the_base_across_pans() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
+    scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
+    scene.display_settings.display_options.xref = 50;
+    let root = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
+    let background = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
+    let host = scene.add_entity(line());
+    let member = scene.add_entity(line());
+    let mut label = document::entities::MText::default();
+    label.is_annotative = true;
+    scene.define_block_raw("Label", Vector3::ZERO, vec![EntityType::MText(Box::new(label))]);
+    let symbol = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Label", Vector3::ZERO))));
+    scene.set_refedit_hidden(Some(root));
+    scene.begin_refedit_display([member, symbol].into_iter().collect(), Vec::new());
+    scene.invalidate_dependency_index();
+
+    let wire = |handle: Handle, x: f32| {
+        let mut wire = WireModel::solid(
+            handle.value().to_string(), vec![[x, 0., 0.], [x + 1., 0., 0.]], [1.; 4], false,
+        );
+        wire.aabb = [x, 0., x + 1., 0.];
+        wire
+    };
+    let mut wires = vec![wire(background, 1000.); 8192];
+    wires.push(wire(background, 0.));
+    wires.push(wire(symbol, 1.));
+    wires.push(wire(host, 0.));
+    wires.push(wire(member, 1000.));
+    let mut wires = Arc::new(wires);
+    let mut view = plan_for_upload_test();
+    let source = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let first = scene.view_arena_base(&view, &wires, source, &Default::default(), &Default::default(), false).unwrap();
+    let base = first.wires.upgrade().unwrap();
+    assert_eq!(base.len(), 2);
+    assert_eq!(Scene::handle_from_wire_name(&base[0].name), Some(host));
+    assert_eq!(Scene::handle_from_wire_name(&base[1].name), Some(member));
+    assert_eq!(first.overlay.len(), 2);
+    assert_eq!(Scene::handle_from_wire_name(&first.overlay[0].name), Some(background));
+    assert_eq!(Scene::handle_from_wire_name(&first.overlay[1].name), Some(symbol));
+    assert!(scene.caches.dependency_index_cache.borrow().is_none());
+    view.camera.target.x = 1000.;
+    let panned = scene.view_arena_base(&view, &wires, source, &Default::default(), &Default::default(), false).unwrap();
+    assert!(Arc::ptr_eq(&base, &panned.wires.upgrade().unwrap()));
+    assert_eq!(panned.overlay.len(), 8192);
+    assert!(panned.overlay.iter().all(|w| w.aabb[0] == 1000.));
+
+    *Arc::make_mut(&mut wires).last_mut().unwrap() = wire(member, 1003.);
+    let edited = crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let next = scene.view_arena_base(&view, &wires, edited, &Default::default(), &Default::default(), false).unwrap();
+    assert_ne!(first.content_id, next.content_id);
+    assert_eq!(next.wires.upgrade().unwrap()[1].aabb[0], 1003.);
+    let (_, _, reached) = scene.model_base_wires(None).unwrap();
+    for handle in [background, host, symbol, member] {
+        assert_eq!(reached.contains(&handle), handle == background || handle == symbol);
+    }
+    scene.set_refedit_keep(None);
+    assert!(scene.caches.refedit_base.borrow().is_none());
+}
+
+#[test]
 fn a_large_plan_only_uploads_nearby_overlay_wires_in_drawing_order() {
     let scene = Scene::new();
     let mut view = plan_for_upload_test();
@@ -9772,6 +9868,43 @@ pub(in crate::scene) struct CachedOverlay {
     parts: Arc<Vec<OverlayPart>>,
 }
 
+pub(in crate::scene) struct RefeditBase {
+    source: u64,
+    generation: u64,
+    wires: Arc<Vec<WireModel>>,
+    reached: Arc<rustc_hash::FxHashSet<Handle>>,
+}
+
+impl Scene {
+    /// Partition once per wire generation, preserving the normal draw order
+    /// of annotative objects, locked layers and faded references. Scale walks
+    /// follow the same base_without_walks path as other overlays.
+    fn refedit_model_base(
+        &self,
+        all_wires: &[WireModel],
+        source: u64,
+    ) -> (Arc<Vec<WireModel>>, u64, Arc<rustc_hash::FxHashSet<Handle>>) {
+        let mut cached = self.caches.refedit_base.borrow_mut();
+        if cached.as_ref().is_none_or(|entry| entry.source != source) {
+            let roots = all_wires.iter().filter_map(|w| Self::handle_from_wire_name(&w.name)).collect();
+            let reached = self.refedit_overlay_roots(roots);
+            let wires = all_wires
+                .iter()
+                .filter(|w| Self::handle_from_wire_name(&w.name).is_none_or(|h| !reached.contains(&h)))
+                .cloned()
+                .collect();
+            *cached = Some(RefeditBase {
+                source,
+                generation: crate::scene::WIRE_CONTENT_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                wires: Arc::new(wires),
+                reached: Arc::new(reached),
+            });
+        }
+        let entry = cached.as_ref().unwrap();
+        (Arc::clone(&entry.wires), entry.generation, Arc::clone(&entry.reached))
+    }
+}
+
 /// A run of an overlay's wires that other views may draw alike, and the key of
 /// what it draws.
 #[derive(Clone, Debug)]
@@ -9923,3 +10056,7 @@ mod off_canvas_slot_tests;
 #[cfg(test)]
 #[path = "settle_frame_tests.rs"]
 mod settle_frame_tests;
+
+#[cfg(test)]
+#[path = "faces_detail_tests.rs"]
+mod faces_detail_tests;

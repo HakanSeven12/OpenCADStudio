@@ -100,7 +100,7 @@ fn trim_hatch_heavy_and_3d_polyline_cutters_are_projected_segment_by_segment() {
     .map(document::entities::Vertex3DPolyline::new)
     .collect();
 
-    for cutter in [EntityType::Polyline(heavy), EntityType::Polyline3D(spatial)] {
+    for cutter in [EntityType::Polyline(heavy), EntityType::Polyline3D(Box::new(spatial))] {
         let result = cut(&hatch(), &[cutter], [15.0, 5.0])
             .expect("a coplanar polyline's constituent edge must split the fill");
         assert!((area(&result.kept) - 100.0).abs() < 1e-8);
@@ -137,8 +137,8 @@ fn trim_hatch_does_not_read_mesh_vertex_order_as_a_cutting_path() {
     for cutter in [
         EntityType::Polyline(polygon_mesh),
         EntityType::Polyline(polyface),
-        EntityType::Polyline3D(spatial_mesh),
-        EntityType::Polyline3D(spatial_polyface),
+        EntityType::Polyline3D(Box::new(spatial_mesh)),
+        EntityType::Polyline3D(Box::new(spatial_polyface)),
     ] {
         assert!(
             cut(&hatch(), &[cutter], [15.0, 5.0]).is_none(),
@@ -166,8 +166,8 @@ fn trim_hatch_does_not_use_fit_control_points_as_chordal_cutters() {
     for cutter in [
         EntityType::Polyline(curve_fit),
         EntityType::Polyline(spline_fit),
-        EntityType::Polyline3D(spatial_spline),
-        EntityType::Polyline3D(smoothed),
+        EntityType::Polyline3D(Box::new(spatial_spline)),
+        EntityType::Polyline3D(Box::new(smoothed)),
     ] {
         assert!(
             cut(&hatch(), &[cutter], [15.0, 5.0]).is_none(),

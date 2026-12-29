@@ -348,7 +348,7 @@ mod tests {
             EntityType::AttributeDefinition(a) => Some(a.clone()),
             _ => None,
         });
-        found.expect("no ATTDEF")
+        *found.expect("no ATTDEF")
     }
 
     #[test]
@@ -477,7 +477,7 @@ mod tests {
         a.embedded_mtext = Some(Box::new(text));
         let mut ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
         ins.attributes.push(a);
-        host.add_entity(EntityType::Insert(ins));
+        host.add_entity(EntityType::Insert(Box::new(ins)));
         let out = run(
             &mut host,
             r#"

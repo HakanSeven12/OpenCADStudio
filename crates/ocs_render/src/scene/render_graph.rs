@@ -483,7 +483,7 @@ impl<'a> RenderSceneGraph<'a> {
     {
         let mut root_insert = insert.clone();
         root_insert.common.handle = root_handle;
-        let entity = EntityType::Insert(root_insert.clone());
+        let entity = EntityType::Insert(Box::new(root_insert.clone()));
         let depth_base = self
             .depths
             .get(&root_handle.value())
@@ -510,7 +510,7 @@ impl<'a> RenderSceneGraph<'a> {
     {
         self.dictionary_owners
             .get_or_init(|| super::block_authoring::DictionaryOwners::publish(self.document));
-        let insert_entity = EntityType::Insert(insert.clone());
+        let insert_entity = EntityType::Insert(Box::new(insert.clone()));
         let block_style = parent
             .block_style
             .map(|style| BlockStyle::for_nested(self.document, insert, style, self.viewport))
@@ -848,14 +848,18 @@ pub fn entity_block_uses(
 ) -> Vec<BlockUse> {
     let mut uses = entity_owned_block_uses(document, entity, annotation_scale);
 
-    let line_type = crate::scene::view::render::linetype_name_for(document, entity);
-    for symbol in crate::scene::convert::dgn_linestyle::symbol_blocks(document, line_type) {
-        push_dependency_use(
-            &mut uses,
-            document,
-            symbol.block,
-            BlockRole::LineStyleSymbol,
-        );
+    // Resolving a ByLayer linetype for every entity in a reference scan is
+    // unnecessary when no DGN line style can contribute a block.
+    if !document.dgn_ls_definitions.is_empty() {
+        let line_type = crate::scene::view::render::linetype_name_for(document, entity);
+        for symbol in crate::scene::convert::dgn_linestyle::symbol_blocks(document, line_type) {
+            push_dependency_use(
+                &mut uses,
+                document,
+                symbol.block,
+                BlockRole::LineStyleSymbol,
+            );
+        }
     }
 
     match entity {
@@ -872,6 +876,9 @@ pub fn entity_block_uses(
                     push_dependency_use(&mut uses, document, handle, BlockRole::ArrowHead);
                 }
                 for name in [style.dimblk_name, style.dimblk1_name, style.dimblk2_name] {
+                    if name.is_empty() {
+                        continue;
+                    }
                     if let Some(record) = block_record_by_name(document, &name) {
                         push_dependency_use(
                             &mut uses,
@@ -1105,10 +1112,10 @@ mod tests {
         let mut nested = Insert::new("INNER", Vector3::ZERO);
         nested.common.owner_handle = outer;
         nested.common.layer = "0".into();
-        document.add_entity(EntityType::Insert(nested)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
         let mut placed = Insert::new("OUTER", Vector3::ZERO);
         placed.common.layer = "REF".into();
-        document.add_entity(EntityType::Insert(placed)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(placed))).unwrap();
         let mut drawn_on_zero = Line::from_points(Vector3::ZERO, Vector3::new(0.0, 1.0, 0.0));
         drawn_on_zero.common.layer = "0".into();
         document
@@ -1161,10 +1168,10 @@ mod tests {
         let mut nested = Insert::new("INNER", Vector3::ZERO);
         nested.common.owner_handle = outer;
         nested.common.layer = "0".into();
-        document.add_entity(EntityType::Insert(nested)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
         let mut placed = Insert::new("OUTER", Vector3::ZERO);
         placed.common.layer = "REF".into();
-        document.add_entity(EntityType::Insert(placed)).unwrap();
+        document.add_entity(EntityType::Insert(Box::new(placed))).unwrap();
         let model = document.header.model_space_block_handle;
 
         let leaves = |frozen_layer: &str| {

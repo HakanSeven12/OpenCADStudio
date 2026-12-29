@@ -79,7 +79,7 @@ impl Sketch {
     /// A filled triangle.
     pub fn triangle(&mut self, a: [f64; 2], b: [f64; 2], c: [f64; 2]) {
         let (a, b, c) = (self.at(a[0], a[1]), self.at(b[0], b[1]), self.at(c[0], c[1]));
-        self.push(EntityType::Solid(Solid::new(a, b, c, c)));
+        self.push(EntityType::Solid(Box::new(Solid::new(a, b, c, c))));
     }
 
     /// A text of the symbol's height whose baseline starts at `at`.
@@ -88,7 +88,7 @@ impl Sketch {
         text.height = self.h;
         text.rotation = self.rotation;
         text.style.clone_from(&self.text_style);
-        self.push(EntityType::Text(text));
+        self.push(EntityType::Text(Box::new(text)));
     }
 
     /// About how wide `value` is drawn: for laying the symbol out, not exact.

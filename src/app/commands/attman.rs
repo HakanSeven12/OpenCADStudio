@@ -117,7 +117,7 @@ impl OpenCADStudio {
                             handle: *h,
                             original_tag: def.tag.clone(),
                             live_tag: def.tag.clone(),
-                            def: def.clone(),
+                            def: def.as_ref().clone(),
                         }),
                         _ => None,
                     })
@@ -500,7 +500,7 @@ impl OpenCADStudio {
                 let mut def = def.clone();
                 def.common.handle = *handle;
                 def.common.owner_handle = slot.common.owner_handle;
-                *slot = def;
+                *slot = Box::new(def);
                 changes.push((*handle, crate::scene::ChangeKind::Modified));
             }
         }
@@ -580,17 +580,17 @@ impl OpenCADStudio {
 }
 
 fn geom(def: &mut AttributeDefinition, field: &str, value: &str) {
-    let mut entity = EntityType::AttributeDefinition(def.clone());
+    let mut entity = EntityType::AttributeDefinition(Box::new(def.clone()));
     apply_geom_prop(&mut entity, field, value);
     if let EntityType::AttributeDefinition(updated) = entity {
-        *def = updated;
+        *def = *updated;
     }
 }
 
 fn common(def: &mut AttributeDefinition, field: &str, value: &str) {
-    let mut entity = EntityType::AttributeDefinition(def.clone());
+    let mut entity = EntityType::AttributeDefinition(Box::new(def.clone()));
     apply_common_prop(&mut entity, field, value);
     if let EntityType::AttributeDefinition(updated) = entity {
-        *def = updated;
+        *def = *updated;
     }
 }

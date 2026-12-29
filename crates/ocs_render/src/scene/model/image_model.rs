@@ -123,6 +123,11 @@ pub struct ImageModel {
     /// (when the entity carries a clip boundary) the triangulated clip polygon
     /// — so the raster is drawn only inside its clip boundary.
     pub verts: Vec<ImageQuadVertex>,
+    /// The outlines, on the ground plane, of the clipped blocks a picture on the
+    /// screen is in. `verts` are the picture without them, however often it is
+    /// read again; what is drawn is cut by each (`shown_triangles`). A plot has
+    /// them in [`PlotImage::clips`](crate::scene::project::PlotImage).
+    pub cuts: Vec<Vec<[f64; 2]>>,
     /// Magnified pixels stay square (raster images); otherwise they blend
     /// (PDF pages, OLE pictures).
     pub pixelated: bool,
@@ -207,6 +212,18 @@ impl ImageModel {
     /// plot places a shaded viewport it rendered. `None` when the pixel count
     /// does not match the size.
     pub fn from_rgba_rect(pixels: Vec<u8>, width: u32, height: u32, rect: [f64; 4]) -> Option<Self> {
+        let [x0, y0, x1, y1] = rect;
+        Self::from_rgba_quad(pixels, width, height, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    }
+
+    /// The same over a rectangle turned any way: its corners from the lower
+    /// left one of the raster, around it.
+    pub fn from_rgba_quad(
+        pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+        corners: [[f64; 2]; 4],
+    ) -> Option<Self> {
         if width == 0 || height == 0 || pixels.len() != width as usize * height as usize * 4 {
             return None;
         }
@@ -214,13 +231,11 @@ impl ImageModel {
             let high = v as f32;
             (high, (v - f64::from(high)) as f32)
         };
-        let point = |x: f64, y: f64| {
+        let points = corners.map(|[x, y]| {
             let (xh, xl) = split(x);
             let (yh, yl) = split(y);
             ([xh, yh, 0.0], [xl, yl, 0.0])
-        };
-        let [x0, y0, x1, y1] = rect;
-        let points = [point(x0, y0), point(x1, y0), point(x1, y1), point(x0, y1)];
+        });
         let corners = points.map(|(high, _)| high);
         let corners_low = points.map(|(_, low)| low);
         Some(Self {
@@ -236,6 +251,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts: quad_verts(&corners, &corners_low),
+            cuts: Vec::new(),
             pixelated: false,
             use_alpha: false,
             atlas: None,
@@ -302,6 +318,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts: Vec::new(),
+            cuts: Vec::new(),
             pixelated: true,
             use_alpha: img
                 .flags
@@ -943,6 +960,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts,
+            cuts: Vec::new(),
             pixelated: false,
             use_alpha: true,
             atlas: None,
@@ -1354,6 +1372,7 @@ impl ImageModel {
                 draw_depth: 0.0,
                 backdrop: false,
                 verts,
+                cuts: Vec::new(),
                 pixelated: false,
                 use_alpha: true,
                 atlas: None,

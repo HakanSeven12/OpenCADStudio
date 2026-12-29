@@ -1426,7 +1426,7 @@ fn curve_of(points: &[[f64; 2]], bulges: &[f64], closed: bool, z: f64) -> Option
     );
     ellipse.start_parameter = start;
     ellipse.end_parameter = end;
-    Some(EntityType::Ellipse(ellipse))
+    Some(EntityType::Ellipse(Box::new(ellipse)))
 }
 
 fn same_point(a: [f64; 2], b: [f64; 2]) -> bool {
@@ -1776,7 +1776,7 @@ pub fn convert(
                                                 closed: false,
                                             };
                                             let mut spline =
-                                                EntityType::Spline(spline_of(&one, &world3));
+                                                EntityType::Spline(Box::new(spline_of(&one, &world3)));
                                             let common = spline.common_mut();
                                             (common.layer, common.color, common.line_weight) =
                                                 (layer.clone(), color, weight);
@@ -2180,7 +2180,7 @@ fn fill_entities(
                 segments: vec![seg.clone()],
                 closed: false,
             };
-            EntityType::Spline(spline_of(&one, world3))
+            EntityType::Spline(Box::new(spline_of(&one, world3)))
         })
         .collect();
     // A loop bounding no area (its points on one line).
@@ -2199,21 +2199,21 @@ fn fill_entities(
     let solid = |points: &[[f64; 2]], closed: bool| -> Option<(EntityType, bool)> {
         match points.len() {
             3 => Some((
-                EntityType::Solid(Solid::triangle(
+                EntityType::Solid(Box::new(Solid::triangle(
                     world3(points[0]),
                     world3(points[1]),
                     world3(points[2]),
-                )),
+                ))),
                 !closed,
             )),
             // SOLID corners run 1-2-4-3 (the second edge crosses).
             4 if !hatches => Some((
-                EntityType::Solid(Solid::new(
+                EntityType::Solid(Box::new(Solid::new(
                     world3(points[0]),
                     world3(points[1]),
                     world3(points[3]),
                     world3(points[2]),
-                )),
+                ))),
                 true,
             )),
             _ => None,

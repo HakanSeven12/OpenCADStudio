@@ -12,6 +12,9 @@ pub struct DimGeom {
     /// dimension line's dashes.
     pub arrow_lines: Vec<[f32; 3]>,
     pub arrow_fill: Vec<[f32; 3]>,
+    /// The members of a custom arrow block that keep a colour of their own,
+    /// one entry per arrowhead and colour.
+    pub arrow_parts: Vec<ArrowPart>,
     /// Each closed arrowhead's tip and base, so the line it sits on can end
     /// at its base (see [`trim_lines_at_arrow_bases`]).
     pub arrow_bases: Vec<(Vec3, Vec3)>,
@@ -22,6 +25,14 @@ pub struct DimGeom {
     /// points (explode) add this back. Zero for leader and multileader
     /// arrowheads, whose points are already world-space f32.
     pub origin: document::types::Vector3,
+}
+
+/// The members of a custom arrow block drawn in one explicit colour.
+#[derive(Clone)]
+pub struct ArrowPart {
+    pub color: document::types::Color,
+    pub lines: Vec<[f32; 3]>,
+    pub fill: Vec<[f32; 3]>,
 }
 
 #[derive(Clone)]
@@ -64,8 +75,11 @@ pub enum ArrowKind {
     },
     Custom {
         size: f32,
+        /// The ByLayer and ByBlock members, in the dimension line's colour.
         lines: Vec<[f32; 3]>,
         fill: Vec<[f32; 3]>,
+        /// The members with an explicit colour, which they keep.
+        parts: Vec<ArrowPart>,
     },
 }
 
@@ -368,35 +382,24 @@ pub fn append_arrow(g: &mut DimGeom, tip: Vec3, dir: Vec3, arrow: &ArrowKind) {
                 push_tri(&mut g.arrow_fill, base_a, apex, base_b);
             }
         }
-        ArrowKind::Custom { size, lines, fill } => {
-            let transform = |point: &[f32; 3]| {
-                tip - dir * (point[0] * *size) - perp * (point[1] * *size)
-                    + Vec3::Z * (point[2] * *size)
+        ArrowKind::Custom { size, lines, fill, parts } => {
+            let place = |point: &[f32; 3]| {
+                (tip - dir * (point[0] * *size) - perp * (point[1] * *size)
+                    + Vec3::Z * (point[2] * *size))
+                    .to_array()
             };
-            if !lines.is_empty()
-                && !g.dim_lines.is_empty()
-                && !g.dim_lines.last().is_some_and(|point| point[0].is_nan())
-            {
+            // A break stays a break: every coordinate of it is NaN.
+            let ends_open = |points: &[[f32; 3]]| points.last().is_some_and(|p| !p[0].is_nan());
+            if !lines.is_empty() && ends_open(&g.dim_lines) {
                 g.dim_lines.push([f32::NAN; 3]);
             }
-            for point in lines {
-                if point[0].is_nan() {
-                    if !g.dim_lines.last().is_some_and(|point| point[0].is_nan()) {
-                        g.dim_lines.push([f32::NAN; 3]);
-                    }
-                    continue;
-                }
-                let point = transform(point);
-                g.dim_lines.push([point.x, point.y, point.z]);
-            }
-            for triangle in fill.chunks_exact(3) {
-                push_tri(
-                    &mut g.arrow_fill,
-                    transform(&triangle[0]),
-                    transform(&triangle[1]),
-                    transform(&triangle[2]),
-                );
-            }
+            g.dim_lines.extend(lines.iter().map(place));
+            g.arrow_fill.extend(fill.iter().map(place));
+            g.arrow_parts.extend(parts.iter().map(|part| ArrowPart {
+                color: part.color,
+                lines: part.lines.iter().map(place).collect(),
+                fill: part.fill.iter().map(place).collect(),
+            }));
         }
     }
 }
@@ -574,6 +577,7 @@ impl DimGeom {
             dim_lines: Vec::new(),
             arrow_lines: Vec::new(),
             arrow_fill: Vec::new(),
+            arrow_parts: Vec::new(),
             arrow_bases: Vec::new(),
             origin: document::types::Vector3::ZERO,
         }

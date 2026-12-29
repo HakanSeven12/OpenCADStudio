@@ -25,7 +25,7 @@ fn sheet(views: &[(&[&str], f64)]) -> Scene {
         let mut text = Text::with_value(name, Vector3::new(0.0, y + 4.0, 0.0));
         text.height = 2.5;
         text.common.layer = name.to_string();
-        scene.add_entity(EntityType::Text(text));
+        scene.add_entity(EntityType::Text(Box::new(text)));
         let mut line = Line::from_points(
             Vector3::new(0.0, y + 2.0, 0.0),
             Vector3::new(20.0, y + 2.0, 0.0),

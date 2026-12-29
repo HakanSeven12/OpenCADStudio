@@ -588,7 +588,7 @@ fn lengthen_spline(spl: &SplineEnt, pick_pt: Vec3, mode: &LenMode) -> Option<Ent
     let at = curve.parameter_at_distance(along);
     let cut = (t0 + at * (t1 - t0)).clamp(t0 + 1e-10, t1 - 1e-10);
     let (left, right) = spline_cut(spl, cut)?;
-    Some(EntityType::Spline(if extend_end { left } else { right }))
+    Some(EntityType::Spline(if extend_end { Box::new(left) } else { Box::new(right) }))
 }
 
 fn extend_spline(spl: &SplineEnt, pick_pt: Vec3, distance: f64) -> Option<EntityType> {
@@ -624,7 +624,7 @@ fn extend_spline(spl: &SplineEnt, pick_pt: Vec3, distance: f64) -> Option<Entity
     result.end_tangent = Vector3::ZERO;
     result.dwg_flags1 &= !1;
     result.dxf_flags &= !(32 | 1024);
-    Some(EntityType::Spline(result))
+    Some(EntityType::Spline(Box::new(result)))
 }
 
 // ── Autocomplete registry ─────────────────────────────────

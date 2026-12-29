@@ -23,12 +23,12 @@ fn line(y: f64) -> EntityType {
 /// A flat 3D face far from the lines, as in a plan that keeps a few faces
 /// away from what is being drawn.
 fn far_face() -> EntityType {
-    EntityType::Face3D(Face3D::new(
+    EntityType::Face3D(Box::new(Face3D::new(
         Vector3::new(1000.0, 1000.0, 0.0),
         Vector3::new(1010.0, 1000.0, 0.0),
         Vector3::new(1010.0, 1005.0, 0.0),
         Vector3::new(1000.0, 1005.0, 0.0),
-    ))
+    )))
 }
 
 fn frame(scene: &Scene) -> Primitive {
@@ -124,7 +124,7 @@ fn a_selected_3d_face_draws_its_edges_in_the_highlight() {
         Vector3::new(20.0, 5.0, 0.0),
     );
     hidden_edge.invisible_edges.set_third_invisible(true);
-    let face = scene.add_entity(EntityType::Face3D(hidden_edge));
+    let face = scene.add_entity(EntityType::Face3D(Box::new(hidden_edge)));
     scene.select_entity(face, true);
     let canvas = iced::Rectangle {
         x: 0.0,

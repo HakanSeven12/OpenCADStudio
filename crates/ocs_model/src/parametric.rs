@@ -843,7 +843,7 @@ fn exact_carrier(
             0 => Some(EntityType::Line(profile_line(segment, vitals))),
             // The spline degree follows the ramp: slope-linear = degree 2,
             // slope-quadratic = degree 3, both exact for the class.
-            1 | 2 => Some(EntityType::Spline(profile_hermite_spline(segment, vitals))),
+            1 | 2 => Some(EntityType::Spline(Box::new(profile_hermite_spline(segment, vitals)))),
             // A cubic slope law's height integral is quartic: beyond the
             // at-most-cubic Hermite envelope, the chords carry it.
             _ => None,

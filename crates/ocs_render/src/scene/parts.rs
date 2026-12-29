@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::render_graph::draws_through_mesh_cache;
 use super::Scene;
 
+#[path = "parts_same.rs"]
+mod same;
+
 /// One line of a parts list; its item number is its place in the list, from 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
@@ -25,6 +28,9 @@ pub struct Part {
     pub assembly: bool,
     /// The subassembly that was taken apart to list it, if any.
     pub inside: Option<Handle>,
+    /// Other blocks that are the same part, counted in `quantity`, and the
+    /// places where each shows.
+    pub same: Vec<(Handle, Vec<DVec2>)>,
 }
 
 /// How far a parts list takes the assemblies apart.
@@ -237,7 +243,7 @@ impl<'a> Walk<'a> {
     fn inserts(&self, record: &'a document::BlockRecord) -> Vec<&'a document::entities::Insert> {
         self.members(record)
             .filter_map(|member| match member {
-                EntityType::Insert(insert) => Some(insert),
+                EntityType::Insert(insert) => Some(insert.as_ref()),
                 _ => None,
             })
             .collect()
@@ -411,6 +417,7 @@ impl Scene {
         let mut walk = Walk::new(doc, &hidden_layer, detail);
         let (listed, first) = listed_in(&mut walk, &roots);
         let at: FxHashMap<Handle, usize> = listed.iter().enumerate().map(|(k, line)| (line.block, k)).collect();
+        let items = Items::new(self.same_lines(&listed));
 
         let clip = self.viewport_snap_clip(vp);
         let to_sheet = |x: usize, y: usize| {
@@ -455,7 +462,7 @@ impl Scene {
                             if *solid == u32::MAX {
                                 continue;
                             }
-                            let part = listed_as.get(*solid as usize).copied().flatten().map_or(MIXED, |k| k as u32);
+                            let part = listed_as.get(*solid as usize).copied().flatten().map_or(MIXED, |k| items.of[k] as u32);
                             here = if here == NOTHING || here == part { part } else { MIXED };
                         }
                     }
@@ -466,11 +473,7 @@ impl Scene {
         ViewportParts {
             ink,
             lines: self.sheet_lines(),
-            parts: named(doc, &listed)
-                .into_iter()
-                .zip(points)
-                .map(|(part, points)| Part { points, ..part })
-                .collect(),
+            parts: items.parts(doc, &listed, points),
             roots,
             drawn: corners.map(|[(x0, y0), (x1, y1)]| [to_sheet(x0, y0), to_sheet(x1, y1)]),
         }
@@ -506,21 +509,51 @@ fn listed_in(walk: &mut Walk, roots: &[Handle]) -> (Vec<Line>, usize) {
     (listed, first)
 }
 
-/// `lines` with their blocks' names, and no place on the sheet yet.
-fn named(doc: &Document, lines: &[Line]) -> Vec<Part> {
-    let names: FxHashMap<Handle, &str> =
-        doc.block_records.iter().map(|record| (record.handle, record.name.as_str())).collect();
-    lines
-        .iter()
-        .map(|line| Part {
-            block: line.block,
-            name: names.get(&line.block).copied().unwrap_or_default().to_string(),
-            quantity: line.count,
-            points: Vec::new(),
-            assembly: line.assembly,
-            inside: line.inside,
-        })
-        .collect()
+/// Which item of the list each line of the count is in.
+struct Items {
+    of: Vec<usize>,
+    count: usize,
+}
+
+impl Items {
+    /// `first` has for each line the first one that is the same part.
+    fn new(first: Vec<usize>) -> Self {
+        let (mut of, mut count) = (Vec::with_capacity(first.len()), 0);
+        for (k, first) in first.into_iter().enumerate() {
+            if first < k {
+                of.push(of[first]);
+            } else {
+                of.push(count);
+                count += 1;
+            }
+        }
+        Self { of, count }
+    }
+
+    /// The items with their blocks' names; `points` has the places where each
+    /// line shows.
+    fn parts(&self, doc: &Document, lines: &[Line], points: Vec<Vec<DVec2>>) -> Vec<Part> {
+        let names: FxHashMap<Handle, &str> =
+            doc.block_records.iter().map(|record| (record.handle, record.name.as_str())).collect();
+        let mut parts: Vec<Part> = Vec::with_capacity(self.count);
+        for ((line, points), item) in lines.iter().zip(points).zip(&self.of) {
+            if let Some(part) = parts.get_mut(*item) {
+                part.quantity += line.count;
+                part.same.push((line.block, points));
+                continue;
+            }
+            parts.push(Part {
+                block: line.block,
+                name: names.get(&line.block).copied().unwrap_or_default().to_string(),
+                quantity: line.count,
+                points,
+                assembly: line.assembly,
+                inside: line.inside,
+                same: Vec::new(),
+            });
+        }
+        parts
+    }
 }
 
 impl Scene {
@@ -540,7 +573,8 @@ impl Scene {
             _ => None,
         });
         let levels = deepest.max().unwrap_or(0) + first;
-        (named(doc, &lines), levels.max(1))
+        let nowhere = vec![Vec::new(); lines.len()];
+        (Items::new(self.same_lines(&lines)).parts(doc, &lines, nowhere), levels.max(1))
     }
 }
 

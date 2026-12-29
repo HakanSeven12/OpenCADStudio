@@ -23,6 +23,7 @@
 //! - `DYN_PROPERTY` (0xF8): dynamic-block property.
 //! - `INSERT_SEQEND` (0xF7): SEQEND closing an INSERT's attribute chain when the drawing has
 //!   no handle for it.
+//! - `COLOR_OBJ` (0xF6): ActiveX `IAcadAcCmColor` true-color object.
 
 pub const PREFIX_MASK: u64 = 0xFF00_0000_0000_0000;
 
@@ -39,9 +40,10 @@ pub const REACTOR: u64 = 0xFA00_0000_0000_0000;
 pub const PENDING_MAKE: u64 = 0xF900_0000_0000_0000;
 pub const DYN_PROPERTY: u64 = 0xF800_0000_0000_0000;
 pub const INSERT_SEQEND: u64 = 0xF700_0000_0000_0000;
+pub const COLOR_OBJ: u64 = 0xF600_0000_0000_0000;
 
 /// Every kind above, for the uniqueness check and for `is_synthetic`.
-pub const ALL: [u64; 12] = [
+pub const ALL: [u64; 13] = [
     ATTRIB_CHILD,
     POLY_VERTEX,
     POLY_SEQEND,
@@ -54,6 +56,7 @@ pub const ALL: [u64; 12] = [
     PENDING_MAKE,
     DYN_PROPERTY,
     INSERT_SEQEND,
+    COLOR_OBJ,
 ];
 
 /// The kind marker of a handle (its top byte).
@@ -96,7 +99,7 @@ mod tests {
 
     #[test]
     fn synthetic_range_is_the_f_row() {
-        for kind in [SINGLETON, TABLE_ITEM, DICT_ROOT, TABLE_OBJ, DICT_OBJ, REACTOR, PENDING_MAKE, DYN_PROPERTY, INSERT_SEQEND] {
+        for kind in [SINGLETON, TABLE_ITEM, DICT_ROOT, TABLE_OBJ, DICT_OBJ, REACTOR, PENDING_MAKE, DYN_PROPERTY, INSERT_SEQEND, COLOR_OBJ] {
             assert!(is_synthetic(kind | 1), "{kind:#x}");
         }
         for kind in [ATTRIB_CHILD, POLY_VERTEX, POLY_SEQEND] {

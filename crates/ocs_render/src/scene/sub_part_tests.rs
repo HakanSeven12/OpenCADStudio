@@ -13,7 +13,7 @@ fn box_scene() -> (Scene, document::Handle) {
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
     let mut scene = Scene::new();
-    let handle = scene.add_entity(EntityType::Solid3D(solid));
+    let handle = scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     (scene, handle)
 }
 
@@ -71,7 +71,7 @@ mod picks {
         let points = [[0.0, 0.0, 0.0], [10.0, 0.0, 10.0], [20.0, 5.0, 10.0]];
         let route = Polyline3D::from_points(points.map(|p| Vector3::new(p[0], p[1], p[2])).to_vec());
         let mut scene = Scene::new();
-        let handle = scene.add_entity(EntityType::Polyline3D(route));
+        let handle = scene.add_entity(EntityType::Polyline3D(Box::new(route)));
         (scene, handle)
     }
 
@@ -165,7 +165,7 @@ mod picks {
             .to_vec();
         mesh.faces = vec![MeshFace::new(vec![0, 1, 4, 3]), MeshFace::new(vec![1, 2, 5, 4])];
         let mut scene = Scene::new();
-        let handle = scene.add_entity(EntityType::Mesh(mesh));
+        let handle = scene.add_entity(EntityType::Mesh(Box::new(mesh)));
         let key = scene.sub_part_at(handle, &pick([0.0; 2], 15), Some(DVec3::new(1.5, 0.5, 0.0))).unwrap();
         assert_eq!(key, 1);
         scene.toggle_sub(handle, key, DVec3::ZERO);

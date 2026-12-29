@@ -289,7 +289,7 @@ mod mission_m051_tests {
         text.height = 2.0;
         let text = app.tabs[i]
             .scene
-            .add_entity(document::EntityType::Text(text));
+            .add_entity(document::EntityType::Text(Box::new(text)));
         let line = app.tabs[i]
             .scene
             .add_entity(document::EntityType::Line(Line::from_points(
@@ -700,10 +700,10 @@ mod mission_m042_tests {
         let i = app.active_tab;
         let text = app.tabs[i]
             .scene
-            .add_entity(document::EntityType::Text(Text::with_value(
+            .add_entity(document::EntityType::Text(Box::new(Text::with_value(
                 "OLD",
                 Vector3::ZERO,
-            )));
+            ))));
         text
     }
 
@@ -774,7 +774,7 @@ mod mission_m042_tests {
         insert
             .attributes
             .push(document::entities::AttributeEntity::new("TITLE".into(), "old".into()));
-        let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(insert));
+        let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(Box::new(insert)));
         let attribute = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(insert) {
             Some(document::EntityType::Insert(ins)) => ins.attributes[0].clone(),
             _ => panic!("the insert is gone"),
@@ -800,11 +800,11 @@ mod mission_m042_tests {
         scene.define_block_raw(
             "FRAME",
             Vector3::ZERO,
-            vec![EntityType::AttributeDefinition(AttributeDefinition {
+            vec![EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new("TITLE".into(), "Title".into(), "old".into())
-            })],
+            }))],
         );
         let document = &scene.session.document;
         document
@@ -2784,7 +2784,7 @@ mod mission_m070_tests {
         let mut text = document::entities::Text::new();
         text.style = "NOTE".to_string();
         text.common.owner_handle = title_handle;
-        source.add_entity(document::EntityType::Text(text)).unwrap();
+        source.add_entity(document::EntityType::Text(Box::new(text))).unwrap();
         let bytes = crate::io::save_to_bytes(&source, "dwg", source.version).unwrap();
         std::fs::write(dir.join("plan.dwg"), bytes).unwrap();
     }

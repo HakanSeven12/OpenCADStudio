@@ -669,6 +669,16 @@ pub fn tessellate_dimension_inner(
         }
     }
 
+    // The members of a custom arrow block that keep a colour of their own.
+    wires.extend(crate::scene::convert::tessellate::own_colour_arrow_wires(
+        &geom.arrow_parts,
+        &name,
+        selected,
+        lw_dim,
+        dim_color[3],
+        &|p| p.map(f64::from),
+    ));
+
     if let Some(symbol) = style.and_then(|style| {
         arc_length_symbol_points(
             dim,

@@ -572,7 +572,7 @@ fn insert_wires(document: &Document, insert: Insert, anno: f32) -> Vec<WireModel
         [0.0, 0.0, 0.0, 1.0],
         anno,
         None,
-        &EntityType::Insert(insert),
+        &EntityType::Insert(Box::new(insert)),
         None,
         None,
         None,
@@ -666,7 +666,7 @@ fn complex_linetype_keeps_its_glyphs_in_a_nested_block() {
     nested.set_x_scale(0.5);
     nested.set_y_scale(0.5);
     nested.common.owner_handle = owner;
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
     let mut insert = Insert::new("OUTER", Vector3::ZERO);
     insert.set_x_scale(4.0);
@@ -728,7 +728,7 @@ fn complex_linetype_passes_through_a_nested_byblock_insert() {
     let mut nested = Insert::new("INNER", Vector3::ZERO);
     nested.common.linetype = "ByBlock".to_string();
     nested.common.owner_handle = owner;
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
     let mut insert = Insert::new("OUTER", Vector3::ZERO);
     insert.common.linetype = "FENCE".to_string();
@@ -819,7 +819,7 @@ fn cached_stations(document: &Document, inserts: &[Insert], start: [f64; 2]) -> 
                 [0.0, 0.0, 0.0, 1.0],
                 1.0,
                 None,
-                &EntityType::Insert(insert.clone()),
+                &EntityType::Insert(Box::new(insert.clone())),
                 Some(&cache),
                 None,
                 None,
@@ -847,7 +847,7 @@ fn every_copy_of_a_block_keeps_its_complex_linetype() {
     ];
     for inserted in &inserts {
         document
-            .add_entity(EntityType::Insert(inserted.clone()))
+            .add_entity(EntityType::Insert(Box::new(inserted.clone())))
             .unwrap();
     }
     let expected = line_stations(100.0, 1.0, 1.0, 0.5);
@@ -866,10 +866,10 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
     let mut wide = Insert::new("B", Vector3::new(0.0, 50.0, 0.0));
     wide.common.linetype = "WIDE".to_string();
     document
-        .add_entity(EntityType::Insert(fence.clone()))
+        .add_entity(EntityType::Insert(Box::new(fence.clone())))
         .unwrap();
     document
-        .add_entity(EntityType::Insert(wide.clone()))
+        .add_entity(EntityType::Insert(Box::new(wide.clone())))
         .unwrap();
 
     let cache = crate::scene::cache::block_cache::BlockCache::build(
@@ -890,7 +890,7 @@ fn copies_inheriting_different_complex_linetypes_keep_them_apart() {
             [0.0, 0.0, 0.0, 1.0],
             1.0,
             None,
-            &EntityType::Insert(insert.clone()),
+            &EntityType::Insert(Box::new(insert.clone())),
             Some(&cache),
             None,
             None,
@@ -911,7 +911,7 @@ fn changing_the_annotation_scale_relays_a_complex_linetype_in_a_block() {
     let mut scene = crate::scene::Scene::new();
     scene.session.document = fence_document();
     line_block(&mut scene.session.document, "B", "0", "FENCE", 1.0);
-    scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))));
 
     scene.set_annotation_scale_named("1:1").expect("1:1");
     let at_1_1 = glyph_stations(&scene.entity_wires(), [0.0, 0.0], 0.5).len();
@@ -934,10 +934,10 @@ fn a_block_drawn_before_a_complex_linetype_was_loaded_can_inherit_it() {
     child.common_mut().owner_handle = owner;
     child.common_mut().linetype = "ByBlock".to_string();
     scene.session.document.add_entity(child).unwrap();
-    scene.add_entity(EntityType::Insert(Insert::new(
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "B",
         Vector3::new(0.0, 50.0, 0.0),
-    )));
+    ))));
     assert!(glyph_stations(&scene.entity_wires(), [0.0, 50.0], 0.5).is_empty());
 
     let source = fence_document();
@@ -956,7 +956,7 @@ fn a_block_drawn_before_a_complex_linetype_was_loaded_can_inherit_it() {
 
     let mut insert = Insert::new("B", Vector3::ZERO);
     insert.common.linetype = "FENCE".to_string();
-    scene.add_entity(EntityType::Insert(insert));
+    scene.add_entity(EntityType::Insert(Box::new(insert)));
     assert_same_stations(
         &glyph_stations(&scene.entity_wires(), [0.0, 0.0], 0.5),
         &line_stations(100.0, 1.0, 1.0, 0.5),
@@ -1073,7 +1073,7 @@ fn an_mline_element_walks_its_complex_linetype_like_a_line() {
     let mut document = fence_document();
     add_mline_style(&mut document, "ML", &[(0.0, "FENCE")]);
     let handle = document
-        .add_entity(EntityType::MLine(mline("ML", &[(0.0, 0.0), (100.0, 0.0)])))
+        .add_entity(EntityType::MLine(Box::new(mline("ML", &[(0.0, 0.0), (100.0, 0.0)]))))
         .unwrap();
     assert_same_stations(
         &glyph_stations(&wires(&document, handle), [0.0, 0.0], 0.5),
@@ -1086,7 +1086,7 @@ fn an_mline_element_follows_the_annotation_scale() {
     let mut document = fence_document();
     add_mline_style(&mut document, "ML", &[(0.0, "FENCE")]);
     let handle = document
-        .add_entity(EntityType::MLine(mline("ML", &[(0.0, 0.0), (100.0, 0.0)])))
+        .add_entity(EntityType::MLine(Box::new(mline("ML", &[(0.0, 0.0), (100.0, 0.0)]))))
         .unwrap();
     assert_fence_at_15(&glyph_stations(
         &wires_at(&document, handle, 15.0, false),
@@ -1100,7 +1100,7 @@ fn changing_the_annotation_scale_relays_a_complex_mline() {
     let mut scene = crate::scene::Scene::new();
     scene.session.document = fence_document();
     add_mline_style(&mut scene.session.document, "ML", &[(0.0, "FENCE")]);
-    scene.add_entity(EntityType::MLine(mline("ML", &[(0.0, 0.0), (100.0, 0.0)])));
+    scene.add_entity(EntityType::MLine(Box::new(mline("ML", &[(0.0, 0.0), (100.0, 0.0)]))));
 
     scene.set_annotation_scale_named("1:1").expect("1:1");
     let at_1_1 = glyph_stations(&scene.entity_wires(), [0.0, 0.0], 0.5).len();
@@ -1115,7 +1115,7 @@ fn an_mline_elements_own_entity_linetype_plays_no_part() {
     add_mline_style(&mut document, "ML", &[(0.0, "Continuous")]);
     let mut entity = mline("ML", &[(0.0, 0.0), (100.0, 0.0)]);
     entity.common.linetype = "FENCE".to_string();
-    let handle = document.add_entity(EntityType::MLine(entity)).unwrap();
+    let handle = document.add_entity(EntityType::MLine(Box::new(entity))).unwrap();
     assert!(wires(&document, handle)
         .iter()
         .all(|wire| wire.text_verts.is_empty()));
@@ -1128,7 +1128,7 @@ fn an_mline_element_in_a_block_keeps_its_length_and_its_glyphs() {
     let owner = new_block(&mut document, "B");
     let mut child = mline("ML", &[(0.0, 0.0), (100.0, 0.0)]);
     child.common.owner_handle = owner;
-    document.add_entity(EntityType::MLine(child)).unwrap();
+    document.add_entity(EntityType::MLine(Box::new(child))).unwrap();
     let mut insert = Insert::new("B", Vector3::ZERO);
     insert.set_x_scale(0.5);
     insert.set_y_scale(0.5);
@@ -1199,7 +1199,7 @@ fn psltscale_reaches_a_complex_linetype_in_a_block() {
     let mut document = fence_document();
     line_block(&mut document, "B", "0", "FENCE", 1.0);
     let insert = Insert::new("B", Vector3::ZERO);
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let (scene, viewport) = scene_with_viewport(document, 15.0);
     assert_fence_at_15(&viewport_stations(&scene, viewport, 8.0));
 }
@@ -1209,10 +1209,10 @@ fn psltscale_reaches_a_complex_mline_element() {
     let mut document = fence_document();
     add_mline_style(&mut document, "FENCES", &[(0.0, "FENCE")]);
     document
-        .add_entity(EntityType::MLine(mline(
+        .add_entity(EntityType::MLine(Box::new(mline(
             "FENCES",
             &[(0.0, 0.0), (100.0, 0.0)],
-        )))
+        ))))
         .unwrap();
     let (scene, viewport) = scene_with_viewport(document, 15.0);
     assert_fence_at_15(&viewport_stations(&scene, viewport, 8.0));
@@ -1286,10 +1286,10 @@ fn a_references_walks_are_made_ahead_and_come_out_the_same() {
     }
     let mut nested = Insert::new("INNER", Vector3::new(0.0, 20.0, 0.0));
     nested.common.owner_handle = site;
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
     let mut insert = Insert::new("SITE", Vector3::ZERO);
     insert.rotation = 0.1;
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 
     let (mut scene, viewport) = scene_with_viewport(document, 15.0);
     scene.session.active_viewport = Some(viewport);
@@ -1402,7 +1402,7 @@ fn sheet_zoom_reuses_the_first_reference_until_the_viewport_scale_changes() {
     let mut document = fence_document();
     line_block(&mut document, "B", "0", "FENCE", 1.0);
     let insert = Insert::new("B", Vector3::ZERO);
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let (mut scene, viewport) = scene_with_viewport(document, 15.0);
     look_at_sheet(&mut scene, -2000.0, -2000.0, 2000.0, 2000.0);
     settle_view(&scene);

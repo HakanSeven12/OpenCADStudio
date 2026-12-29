@@ -202,7 +202,7 @@ impl<'a> HostSession<'a> {
                 .iter()
                 .find(|attribute| attribute.common.handle == handle)
                 .cloned()
-                .map(EntityType::AttributeEntity)
+                .map(|v| EntityType::AttributeEntity(Box::new(v)))
         })
     }
 

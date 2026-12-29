@@ -29,10 +29,10 @@ fn build_scene() -> Scene {
             )));
         }
         scene.define_block_raw(&name, Vector3::ZERO, ents);
-        scene.add_entity(EntityType::Insert(Insert::new(
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             &name,
             Vector3::new((b as f64) * 20.0, -50.0, 0.0),
-        )));
+        ))));
     }
     for i in 0..MODEL_LINES {
         let x = (i % 500) as f64 * 10.0;

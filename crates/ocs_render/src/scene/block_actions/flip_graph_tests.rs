@@ -153,10 +153,10 @@ fn reciprocal_native_flips_preserve_perpendicular_axes_and_compose() {
         }
     }
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     for anchored in [false, true] {
         let mut doc = doc.clone();
@@ -242,10 +242,10 @@ fn authored_flip_link_reflects_an_unbound_flip_axis() {
     .unwrap();
     create(&mut doc, def, Kind::Flip, source, &[target], DVec3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let parameter = all_parameters(&doc, def)
         .into_iter()
@@ -312,16 +312,16 @@ fn coupled_flips_preserve_geometry_inputs_and_reload() {
             flip_actions.push(action);
         }
         let first = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let second = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS",
                 Vector3::UNIT_X * 30.,
-            )))
+            ))))
             .unwrap();
         let p = all_parameters(&doc, def)
             .into_iter()
@@ -843,9 +843,9 @@ fn coupled_refresh_migrates_polar_and_rotation_values() {
     let mut inserts = Vec::new();
     for origin in [Vector3::ZERO, Vector3::UNIT_Y * 30.] {
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "ACTIONS", origin,
-            )))
+            ))))
             .unwrap();
         for flip in &flips {
             doc = instance::evaluate_value(&doc, insert, *flip, Value::Flip(true))
@@ -1040,10 +1040,10 @@ fn alignment_dependencies_and_rebased_scale_pivot_in_coupled_flips() {
         "AlignmentParameter and AlignmentGrip dependencies must not disable FlipGraph"
     );
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     instance::save_action_base(&mut doc, insert, base_id, DVec3::ZERO).unwrap();
     let mut evaluated = instance::evaluate_value(&doc, insert, first, Value::Flip(true))
@@ -1129,10 +1129,10 @@ fn coupled_flip_updates_cached_visibility_grip_point() {
         ]);
     }
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     instance::save_action_base(&mut doc, insert, base_id, DVec3::ZERO).unwrap();
 
@@ -1218,10 +1218,10 @@ fn one_way_parallel_flips_and_orphan_grip_dependencies_evaluate_in_order() {
         "one-way parallel flips with orphan grip deps must build a FlipGraph plan"
     );
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     // Fixture circle starts at (4, 3, 0).
     // Child flip across X = 10 -> (16, 3, 0). Parent flip across X = 0 -> (-16, 3, 0).

@@ -19,7 +19,7 @@ fn embedded_sweep_profile(
         EntityType::Region(region) => {
             super::sweep_model::region_boundary_entity(entity).or_else(|| {
                 Some((
-                    document::entities::EmbeddedEntity::Region(region.clone()),
+                    document::entities::EmbeddedEntity::Region(region.as_ref().clone()),
                     glam::DMat4::IDENTITY.to_cols_array(),
                 ))
             })

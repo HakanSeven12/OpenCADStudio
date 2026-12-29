@@ -416,7 +416,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let title = scene.add_entity(EntityType::Insert(insert));
+        let title = scene.add_entity(EntityType::Insert(Box::new(insert)));
         let kind = Kind::Title;
         Mark { viewport, kind }.write(&mut scene.session.document, title);
         scene.session.active_viewport = Some(viewport);

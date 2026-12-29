@@ -116,7 +116,7 @@ fn multiscale_annotative_insert() -> (crate::scene::Scene, Handle, Handle, Handl
     scene.session.current_layout = "Model".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
 
     let xdict_h = scene.session.document.allocate_handle();

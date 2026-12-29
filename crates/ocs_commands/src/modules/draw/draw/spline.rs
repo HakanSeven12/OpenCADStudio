@@ -97,7 +97,7 @@ impl SplineCommand {
         spline.knot_parameterization = self.knot_parameterization;
         spline.begin_tangent = self.begin_tangent;
         spline.end_tangent = self.end_tangent;
-        Some(EntityType::Spline(spline))
+        Some(EntityType::Spline(Box::new(spline)))
     }
 }
 
@@ -306,7 +306,7 @@ impl CadCommand for SplineCommand {
                 .filter_map(|handle| {
                     self.convertible
                         .get(handle)
-                        .map(|spline| (*handle, vec![EntityType::Spline(spline.clone())]))
+                        .map(|spline| (*handle, vec![EntityType::Spline(Box::new(spline.clone()))]))
                 })
                 .collect::<Vec<_>>();
             return if replacements.is_empty() {
@@ -593,7 +593,7 @@ mod tests {
             command.on_enter(),
             CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, erased))
                 if erased.is_empty()
-                    && replacements == vec![(handle, vec![EntityType::Spline(converted)])]
+                    && replacements == vec![(handle, vec![EntityType::Spline(Box::new(converted))])]
         ));
     }
 
@@ -621,7 +621,7 @@ mod tests {
         })
         .collect();
 
-        let spline = spline_from_polyline(&EntityType::Polyline2D(polyline))
+        let spline = spline_from_polyline(&EntityType::Polyline2D(Box::new(polyline)))
             .expect("fitted polyline must convert");
         assert_eq!(spline.degree, 3);
         assert!(spline.flags.closed);

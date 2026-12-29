@@ -164,10 +164,10 @@ fn block_construction_display_is_editor_only_and_properties_are_protected() {
     let (mut scene, def, handles) = fixture();
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "CONSTRUCTION",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let model = scene
         .session.document
@@ -215,10 +215,10 @@ fn block_construction_survives_visibility_actions_refresh_and_explode() {
     let (mut scene, def, handles) = fixture();
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "CONSTRUCTION",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let parameter =
         point::create(&mut scene.session.document, def, Vector3::ZERO, Vector3::UNIT_Y).unwrap();
@@ -293,7 +293,7 @@ fn block_construction_compound_geometry_overrides_child_styles_without_editing_c
     scene.define_block_raw(
         "OUTER",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("INNER", Vector3::ZERO))],
+        vec![EntityType::Insert(Box::new(Insert::new("INNER", Vector3::ZERO)))],
     );
     let record = scene.session.document.block_records.get("OUTER").unwrap();
     let (definition, handle) = (record.handle, record.entity_handles[0]);

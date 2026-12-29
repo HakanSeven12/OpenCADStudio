@@ -198,7 +198,7 @@ fn app_with(body: &Brep) -> (OpenCADStudio, Handle) {
     app.automation_op(r#"{"op":"new"}"#);
     let i = app.active_tab;
     let entity = crate::app::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         body,
     )
     .unwrap();

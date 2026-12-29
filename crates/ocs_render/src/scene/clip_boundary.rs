@@ -520,7 +520,7 @@ fn mesh_piece(source: &EntityType, faces: Vec<Vec<Point3>>, keep_type: bool) -> 
                 }
             }
         }
-        return EntityType::PolyfaceMesh(mesh);
+        return EntityType::PolyfaceMesh(Box::new(mesh));
     }
     let mut mesh = Mesh::new();
     mesh.common = common;
@@ -530,7 +530,7 @@ fn mesh_piece(source: &EntityType, faces: Vec<Vec<Point3>>, keep_type: bool) -> 
     for face in faces {
         mesh.add_face(MeshFace::new(face));
     }
-    EntityType::Mesh(mesh)
+    EntityType::Mesh(Box::new(mesh))
 }
 
 /// Clip one object that carries its own geometry; `None` for one that has
@@ -865,7 +865,7 @@ mod tests {
         for p in [[2.0, 2.0], [20.0, 2.0], [20.0, 8.0], [2.0, 8.0]] {
             polyline.add_vertex(Vector3::new(p[0], p[1], 0.0));
         }
-        let entity = EntityType::Polyline3D(polyline);
+        let entity = EntityType::Polyline3D(Box::new(polyline));
         let Some(ClipOutcome::Cut(pieces)) = clip_entity(&square(), ClipKeep::Inside, false, &entity) else {
             panic!("not cut");
         };
@@ -899,7 +899,7 @@ mod tests {
         }
         mesh.add_face(MeshFace::new(vec![0, 1, 2, 3]));
         let Some(ClipOutcome::Cut(pieces)) =
-            clip_entity(&square(), ClipKeep::Inside, false, &EntityType::Mesh(mesh))
+            clip_entity(&square(), ClipKeep::Inside, false, &EntityType::Mesh(Box::new(mesh)))
         else {
             panic!("not cut");
         };

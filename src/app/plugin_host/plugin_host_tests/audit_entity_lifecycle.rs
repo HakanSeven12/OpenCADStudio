@@ -845,7 +845,7 @@ fn audit_python_insert_creation_rules_over_real_ipc() {
         block.common.handle = block_handle;
         block.common.owner_handle = record_handle;
         host.document_mut()
-            .add_entity(EntityType::Block(block))
+            .add_entity(EntityType::Block(Box::new(block)))
             .unwrap();
         let mut end = document::entities::BlockEnd::new();
         end.common.handle = end_handle;

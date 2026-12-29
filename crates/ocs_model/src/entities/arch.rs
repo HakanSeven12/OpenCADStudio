@@ -9,6 +9,7 @@
 mod body;
 mod carry;
 mod edit;
+mod hatch;
 mod look;
 mod openings;
 mod shape;
@@ -53,9 +54,25 @@ fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
 /// The lines of an architectural object in world coordinates, in its own
 /// colour, linetype and lineweight.
 pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
-    native(entity)?;
-    let polyline = |points| ProxyPolyline { points: Arc::new(points), style: ProxyStyle::default() };
-    Some(Decoded { polylines: lines(entity, document)?.into_iter().map(polyline).collect(), ..Decoded::default() })
+    let data = native(entity)?;
+    let handle = entity.common().handle;
+    let mut drawn = Decoded::default();
+    let lines: Vec<(ProxyStyle, Line)> = match data.dxf_name.as_str() {
+        "AEC_WALL" => {
+            let (fills, lines) = walls::wall_plan(data, handle, document)?;
+            fills.into_iter().for_each(|fill| fill.draw(&mut drawn));
+            lines
+        }
+        "AEC_DOOR" | "AEC_WINDOW" => {
+            let styles = walls::plan_styles(handle, document).unwrap_or_default();
+            let lines = openings::Opening::read(data, document)?.part_lines()?;
+            lines.into_iter().filter_map(|(part, line)| Some((styles.of(part)?, line))).collect()
+        }
+        _ => lines(entity, document)?.into_iter().map(|line| (ProxyStyle::default(), line)).collect(),
+    };
+    let polyline = |(style, points)| ProxyPolyline { points: Arc::new(points), style };
+    drawn.polylines.extend(lines.into_iter().map(polyline));
+    Some(drawn)
 }
 
 /// What the record of an architectural object draws, whether or not the

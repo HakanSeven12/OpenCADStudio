@@ -1128,7 +1128,7 @@ fn add_picture_in_own_folder(app: &mut OpenCADStudio, scratch: &Scratch) {
         40.0,
         20.0,
     );
-    app.tabs[i].scene.add_entity(document::EntityType::RasterImage(image));
+    app.tabs[i].scene.add_entity(document::EntityType::RasterImage(Box::new(image)));
     let folder = XRecordEntry { code: 1, value: XRecordValue::String("plan_GIS".into()) };
     crate::app::plugin_host::HostSession::new(app, i)
         .create_xrecord(&["OCS_OWN_FOLDERS"], "GIS", vec![folder])

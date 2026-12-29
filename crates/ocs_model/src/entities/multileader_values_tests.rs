@@ -45,7 +45,7 @@ fn balloon(change: impl FnOnce(&mut AttributeDefinition)) -> (Document, MultiLea
     number.alignment_point = POINT;
     change(&mut number);
     let definition = document
-        .add_entity(EntityType::AttributeDefinition(number))
+        .add_entity(EntityType::AttributeDefinition(Box::new(number)))
         .expect("the number of the block");
     set_fixed_text_heights(&document);
 

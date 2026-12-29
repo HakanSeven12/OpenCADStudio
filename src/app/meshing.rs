@@ -205,13 +205,13 @@ impl OpenCADStudio {
     /// Writes `mesh` over the mesh `handle`.
     fn put_mesh(&mut self, i: usize, handle: Handle, mut mesh: Mesh) {
         mesh.common.handle = handle;
-        self.tabs[i].scene.update_entity(EntityType::Mesh(mesh));
+        self.tabs[i].scene.update_entity(EntityType::Mesh(Box::new(mesh)));
     }
 
     /// The subdivision mesh `handle`, cloned.
     fn mesh_at(&self, i: usize, handle: Handle) -> Option<Mesh> {
         match self.tabs[i].scene.session.document.get_entity(handle)? {
-            EntityType::Mesh(mesh) => Some(mesh.clone()),
+            EntityType::Mesh(mesh) => Some(mesh.as_ref().clone()),
             _ => None,
         }
     }
@@ -306,7 +306,7 @@ impl OpenCADStudio {
         solid.common = source.common().clone();
         solid.common.handle = Handle::NULL;
         let history = crate::scene::model::solid_history::brep_op(&body);
-        self.add_solid_model_preserving_style(EntityType::Solid3D(solid), body, history)
+        self.add_solid_model_preserving_style(EntityType::Solid3D(Box::new(solid)), body, history)
     }
 
     /// A surface entity of `body` styled like `source`.
@@ -357,7 +357,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.erase_entities(&sources);
                 let count = made.len();
                 for (_, mesh) in made {
-                    self.tabs[i].scene.add_entity(EntityType::Mesh(mesh));
+                    self.tabs[i].scene.add_entity(EntityType::Mesh(Box::new(mesh)));
                 }
                 self.tabs[i].dirty = true;
                 Ok(crate::tf!("{count} object(s) converted to mesh.").into_owned())

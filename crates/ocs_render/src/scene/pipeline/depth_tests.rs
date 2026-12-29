@@ -209,7 +209,7 @@ fn wipeout_respects_close_block_draw_order() {
         uniforms.eye_high = [0.; 3];
         uniforms.eye_low = [0.; 3];
         let mut scene = Scene::new();
-        scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+        scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(
             &[
                 Vector2::new(-0.7, -0.7),
                 Vector2::new(0.7, -0.7),
@@ -217,7 +217,7 @@ fn wipeout_respects_close_block_draw_order() {
                 Vector2::new(-0.7, 0.7),
             ],
             0.5,
-        )));
+        ))));
         let mut masks = scene.wipeout_models_arc().as_ref().clone();
         assert_eq!(masks.len(), 1);
         masks[0].color = [0., 0., 0., 1.];
@@ -1153,7 +1153,7 @@ fn wireframe_2d_wipeout_keeps_draw_order_late_in_a_block() {
     uniforms.eye_high = [0.; 3];
     uniforms.eye_low = [0.; 3];
     let mut scene = Scene::new();
-    scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+    scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(
         &[
             Vector2::new(-0.7, -0.7),
             Vector2::new(0.7, -0.7),
@@ -1161,7 +1161,7 @@ fn wireframe_2d_wipeout_keeps_draw_order_late_in_a_block() {
             Vector2::new(-0.7, 0.7),
         ],
         0.5,
-    )));
+    ))));
     let wires: Vec<_> = [(-0.3, 1), (0.3, 2)]
         .into_iter()
         .map(|(x, id)| {

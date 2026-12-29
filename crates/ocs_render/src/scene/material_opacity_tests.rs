@@ -22,7 +22,7 @@ fn drawn_alpha(opacity: f64, transparency: f64) -> (f32, f32) {
         mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
     }
     mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
-    let mut entity = EntityType::PolyfaceMesh(mesh);
+    let mut entity = EntityType::PolyfaceMesh(Box::new(mesh));
     let common = entity.common_mut();
     common.material_flags = 3;
     common.material_handle = Some(handle);

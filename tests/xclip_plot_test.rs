@@ -63,7 +63,7 @@ fn xclip_in_paper_and_viewport() {
     // Insert on Paper space
     let mut ins_paper = Insert::new(block_name, Vector3::new(200.0, 0.0, 0.0));
     ins_paper.common.xdictionary_handle = Some(h_xdict1);
-    scene.add_entity(EntityType::Insert(ins_paper));
+    scene.add_entity(EntityType::Insert(Box::new(ins_paper)));
 
     let (paper_wires, _model_wires) = scene.plot_wire_groups(None);
     assert!(!paper_wires.is_empty(), "expected clipped paper wires");
@@ -221,7 +221,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
 
     let mut ins1 = Insert::new(block_name, Vector3::new(0.0, 0.0, 0.0));
     ins1.common.xdictionary_handle = Some(h_xdict1);
-    scene.add_entity(EntityType::Insert(ins1));
+    scene.add_entity(EntityType::Insert(Box::new(ins1)));
 
     // Insert 2: placed at (500, 0), clipped to [560, 60]..[580, 80].
     // Inverse block transform is translation (-500, 0, 0), as decoded by
@@ -262,7 +262,7 @@ fn xclip_multiple_inserts_same_block_different_clips() {
 
     let mut ins2 = Insert::new(block_name, Vector3::new(500.0, 0.0, 0.0));
     ins2.common.xdictionary_handle = Some(h_xdict2);
-    scene.add_entity(EntityType::Insert(ins2));
+    scene.add_entity(EntityType::Insert(Box::new(ins2)));
 
     scene.set_current_layout("Model".into());
     let (model_wires, _) = scene.plot_wire_groups(None);

@@ -97,7 +97,7 @@ fn geometry(name: &str, text_style: &str) -> Option<Vec<EntityType>> {
         a.set_alignment(HorizontalAlignment::Center, VerticalAlignment::Baseline);
         // The first point is where the centred tag starts in its text style.
         a.insertion_point = crate::entities::attribute::definition_text_start(&a);
-        EntityType::AttributeDefinition(a)
+        EntityType::AttributeDefinition(Box::new(a))
     };
     let tag = || attribute("TAGNUMBER", "Enter tag number", -0.046875);
     let (half_pi, three_half_pi) = (std::f64::consts::FRAC_PI_2, 3.0 * std::f64::consts::FRAC_PI_2);

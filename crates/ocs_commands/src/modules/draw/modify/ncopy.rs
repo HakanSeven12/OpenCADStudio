@@ -32,7 +32,7 @@ pub struct NcopyCommand {
 /// exploded, but NCOPY copies out of both (#5091): those are read from the
 /// block itself.
 fn members(insert: &document::entities::Insert, document: &Document) -> Vec<EntityType> {
-    let exploded = super::explode::explode_entity(&EntityType::Insert(insert.clone()), document);
+    let exploded = super::explode::explode_entity(&EntityType::Insert(Box::new(insert.clone())), document);
     if !exploded.is_empty() {
         return exploded;
     }

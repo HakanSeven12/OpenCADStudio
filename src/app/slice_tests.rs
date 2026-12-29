@@ -17,7 +17,7 @@ fn new_app() -> OpenCADStudio {
 fn add_body(app: &mut OpenCADStudio, body: Brep) -> Handle {
     let i = app.active_tab;
     app.push_undo_snapshot(i, "EDIT");
-    let entity = model_ops::entity_with_boolean_body(EntityType::Solid3D(Solid3D::new()), &body).unwrap();
+    let entity = model_ops::entity_with_boolean_body(EntityType::Solid3D(Box::new(Solid3D::new())), &body).unwrap();
     let scene = &mut app.tabs[i].scene;
     let handle = scene.add_entity(entity);
     scene.models.solid_models.insert(handle, body);
@@ -34,7 +34,7 @@ fn add_open_mesh(app: &mut OpenCADStudio, bottom: f64) -> Handle {
         .map(|(x, z)| Vector3::new(x, 500.0, bottom + z))
         .to_vec();
     mesh.add_face(MeshFace::new(vec![0, 1, 2, 3]));
-    let handle = app.tabs[i].scene.add_entity(EntityType::Mesh(mesh));
+    let handle = app.tabs[i].scene.add_entity(EntityType::Mesh(Box::new(mesh)));
     app.finish_pending_history(i);
     handle
 }

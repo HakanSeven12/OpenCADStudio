@@ -95,7 +95,7 @@ fn add_attribute(app: &mut OpenCADStudio, linetype: &str) -> Handle {
     attribute.common.linetype = linetype.to_string();
     let mut insert = Insert::new("HOLDER", Vector3::ZERO);
     insert.attributes.push(attribute);
-    doc_mut(app).add_entity(EntityType::Insert(insert)).unwrap()
+    doc_mut(app).add_entity(EntityType::Insert(Box::new(insert))).unwrap()
 }
 
 fn attribute_linetype(app: &OpenCADStudio, handle: Handle) -> String {

@@ -1002,7 +1002,7 @@ mod count_table_tests {
         }
         for (k, name) in ["CHAIR", "CHAIR", "CHAIR", "DESK"].iter().enumerate() {
             let insert = Insert::new(*name, Vector3::new(k as f64 * 5.0, 0.0, 0.0));
-            app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+            app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         }
         (app, i)
     }

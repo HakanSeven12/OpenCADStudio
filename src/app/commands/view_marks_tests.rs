@@ -53,7 +53,7 @@ fn add_viewport(app: &mut OpenCADStudio, i: usize, x: f64) -> Handle {
 
 fn insert(app: &OpenCADStudio, i: usize, handle: Handle) -> Insert {
     match app.tabs[i].scene.session.document.get_entity(handle) {
-        Some(EntityType::Insert(insert)) => insert.clone(),
+        Some(EntityType::Insert(insert)) => insert.as_ref().clone(),
         other => panic!("{other:?}"),
     }
 }

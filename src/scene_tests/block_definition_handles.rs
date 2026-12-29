@@ -268,7 +268,7 @@ fn corrupt_definition() -> (document::Document, Handle) {
     marker.common.handle = document.allocate_handle();
     marker.common.owner_handle = br;
     let marker_handle = marker.common.handle;
-    document.add_entity(EntityType::Block(marker)).unwrap();
+    document.add_entity(EntityType::Block(Box::new(marker))).unwrap();
     let mut body = Line::from_points(Vector3::ZERO, Vector3::new(3.0, 0.0, 0.0));
     body.common.handle = document.allocate_handle();
     body.common.owner_handle = br;

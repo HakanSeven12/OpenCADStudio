@@ -381,7 +381,7 @@ pub fn dimension_tolerance_entity(
     t.common = primary_common;
     t.horizontal_alignment = document::entities::text::TextHorizontalAlignment::Center;
     t.vertical_alignment = document::entities::text::TextVerticalAlignment::Middle;
-    Some(EntityType::Text(t))
+    Some(EntityType::Text(Box::new(t)))
 }
 
 /// Wrap a measured value with the style's DIMPOST prefix/suffix template.

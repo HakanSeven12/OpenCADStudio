@@ -24,7 +24,7 @@ fn line_on(layer: &str, y: f64) -> EntityType {
 fn insert_on(block: &str, layer: &str) -> EntityType {
     let mut insert = Insert::new(block, Vector3::ZERO);
     insert.common.layer = layer.into();
-    EntityType::Insert(insert)
+    EntityType::Insert(Box::new(insert))
 }
 
 /// A dimension on `layer` whose picture block is `block`.
@@ -152,7 +152,7 @@ fn layoff_hides_lines_polylines_and_layer_zero_block_members() {
                 }
                 let mut insert = Insert::new("LAYER_ZERO_MEMBER", Vector3::ZERO);
                 insert.common.layer = "REF".into();
-                scene.add_entity(EntityType::Insert(insert));
+                scene.add_entity(EntityType::Insert(Box::new(insert)));
             }
             _ => unreachable!(),
         }

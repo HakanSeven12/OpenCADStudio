@@ -68,7 +68,7 @@ impl Plan {
         doc.block_records.add(block).unwrap();
         let inserts = [0.0, 1000.0].map(|y| {
             let insert = document::entities::Insert::new("PLAN", Vector3::new(0.0, y, 0.0));
-            doc.add_entity(EntityType::Insert(insert)).unwrap()
+            doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap()
         });
         run(&mut app, "XREF Reload PLAN");
         (app, inserts)
@@ -248,6 +248,40 @@ fn a_lost_source_leaves_the_line_and_can_be_replaced() {
         let _ = app.feed_command(step);
     }
     assert!(relation::of(doc(&app), finish).is_none());
+}
+
+#[test]
+fn refclose_keeps_the_followed_line_of_each_xref_placement() {
+    use crate::ui::window::refedit_dialog::RefEditDialogMsg;
+
+    let plan = Plan::new();
+    let (mut app, [low, high]) = plan.host();
+    let i = app.active_tab;
+    let finish = follow(&mut app, "15", low, [300.0, 1.0], [300.0, 40.0]);
+    let upper = follow(&mut app, "15", high, [300.0, 1001.0], [300.0, 940.0]);
+    for (close, dy) in [("REFCLOSE D", 0.0), ("REFCLOSE S", 5.0)] {
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entities(&[low]);
+        run(&mut app, "REFEDIT");
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Nested(false));
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Ok);
+        app.finish_pending_history(i);
+        let copy = app.tabs[i].refedit_session.as_ref().unwrap().temp_handles[0];
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entities(&[copy]);
+        run(&mut app, "MOVE 0,0 0,5");
+        assert_eq!(ends(doc(&app), copy), [100.0, 5.0, 500.0, 5.0]);
+        run(&mut app, close);
+        assert!(app.tabs[i].refedit_session.is_none());
+        assert_eq!(status(&mut app, finish), "found", "{close}");
+        assert_eq!(ends(doc(&app), finish), [100.0, 15.0 + dy, 500.0, 15.0 + dy], "{close}");
+        assert_eq!(ends(doc(&app), upper), [100.0, 985.0 + dy, 500.0, 985.0 + dy], "{close}");
+    }
+    let mut again = reopened(&app, &plan, "dwg");
+    assert_eq!(status(&mut again, finish), "found");
+    assert_eq!(status(&mut again, upper), "found");
+    assert_eq!(ends(doc(&again), finish), [100.0, 20.0, 500.0, 20.0]);
+    assert_eq!(ends(doc(&again), upper), [100.0, 990.0, 500.0, 990.0]);
 }
 
 #[test]

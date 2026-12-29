@@ -71,7 +71,7 @@ fn a_colour_7_hatch_in_a_block_plots_dark_from_model() {
     let hatch = vec![document::EntityType::Hatch(Box::new(hatch))];
     scene.define_block_raw("DOT", document::types::Vector3::ZERO, hatch);
     let insert = document::entities::Insert::new("DOT", document::types::Vector3::ZERO);
-    scene.add_entity(document::EntityType::Insert(insert));
+    scene.add_entity(document::EntityType::Insert(Box::new(insert)));
     let page = app.layout_plot_page();
     let colors: Vec<_> = page.content.hatches.iter().map(|h| h.color).collect();
     assert_eq!(colors.len(), 1, "{colors:?}");
@@ -93,7 +93,7 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&base).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let mut band = LwPolyline::new();
     band.vertices = vec![
         LwVertex::new(Vector2::new(-20.0, 0.0)),
@@ -188,7 +188,7 @@ fn hidden_line_plot_hides_the_edges_of_a_covered_solid() {
         let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
-        app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+        app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)))
     };
     let near = add_box([0.0, 0.0, 10.0], 20.0, 4.0);
     let far = add_box([0.0, 0.0, 2.5], 10.0, 5.0);
@@ -1931,7 +1931,7 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut add_viewport = |center: [f64; 2], size: [f64; 2], id: i16, mode: ViewportRenderMode| {
@@ -2072,7 +2072,7 @@ fn shaded_box_sheet_of(
             document::objects::ObjectType::Material(Box::new(material)),
         );
     }
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut viewport = document::entities::Viewport::new();
@@ -2209,6 +2209,39 @@ fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
     // With the option off the raster plots alone, as before.
     let alone = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
     assert!(alone[0].edges.is_empty());
+}
+
+/// A 3-D face between the viewer and the box hides the edges of the box in the
+/// plot, as it covers them in the image.
+#[test]
+fn a_face_in_front_of_a_shaded_box_hides_its_plotted_edges() {
+    use document::entities::ViewportRenderMode;
+    let (mut app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let toward = glam::DVec3::new(1.0, -2.0, 1.5).normalize();
+    let across = toward.cross(glam::DVec3::Z).normalize();
+    let (middle, up) = (glam::DVec3::new(0.0, 0.0, 5.0) + toward * 40.0, across.cross(toward));
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(right, high)| {
+        let at = middle + (across * right + up * high) * 25.0;
+        document::types::Vector3::new(at.x, at.y, at.z)
+    });
+    let face = document::entities::Face3D::new(corners[0], corners[1], corners[2], corners[3]);
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let handle = scene
+        .session
+        .document
+        .add_entity_to_layout(document::EntityType::Face3D(Box::new(face)), "Model")
+        .expect("the face");
+    scene.bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+    let scene = &app.tabs[app.active_tab].scene;
+    let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if rasters.is_empty() || !crate::app::control::gpu_reads_mesh_depth() {
+        eprintln!("no GPU that reads back depth: no vector edges to check");
+        return;
+    }
+    for (k, point) in box_edge_midpoints(&app, viewport).iter().enumerate() {
+        let distance = nearest_edge(&rasters[0].edges, *point);
+        assert!(distance > 1.0, "edge {k} plots through the face, {distance} mm away");
+    }
 }
 
 /// Where no depth can hide the edges, as in the X-Ray style with its

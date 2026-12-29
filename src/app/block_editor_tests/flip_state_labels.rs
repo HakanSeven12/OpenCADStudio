@@ -103,16 +103,16 @@ fn batch_reference_properties_edit_common_numeric_and_state_rows() {
     let _ = app.dispatch_command("BCLOSE");
     let doc = &mut app.tabs[i].scene.session.document;
     let second = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::UNIT_X * 20.,
-        )))
+        ))))
         .unwrap();
     let other = doc
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::UNIT_X * 40.,
-        )))
+        ))))
         .unwrap();
     *doc = actions::instance::evaluate_value(doc, first, flip, actions::Value::Flip(true))
         .unwrap()

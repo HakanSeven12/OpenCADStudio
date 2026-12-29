@@ -227,7 +227,7 @@ fn explode_entity_in_context(
         EntityType::Unknown(_) | EntityType::Extended(_) => {
             match crate::entities::arch::plan_block(entity, document) {
                 Some(insert) => explode_entity_in_context(
-                    &EntityType::Insert(insert),
+                    &EntityType::Insert(Box::new(insert)),
                     document,
                     annotation_scale_handle,
                 ),
@@ -351,7 +351,7 @@ fn face_3d(common: &EntityCommon, corners: &[Vector3], hidden: &[bool]) -> Entit
         .filter(|&k| hidden[k])
         .fold(0u8, |bits, k| bits | 1 << edges[k]);
     face.invisible_edges = InvisibleEdgeFlags::from_bits(bits);
-    EntityType::Face3D(face)
+    EntityType::Face3D(Box::new(face))
 }
 
 // ── Proxy / application object explode ─────────────────────────────────────
@@ -443,7 +443,7 @@ fn explode_proxy(entity: &EntityType, document: &Document) -> Vec<EntityType> {
                 if closed {
                     p3.close();
                 }
-                pieces.push(EntityType::Polyline3D(p3));
+                pieces.push(EntityType::Polyline3D(Box::new(p3)));
             }
         }
     }
@@ -453,7 +453,7 @@ fn explode_proxy(entity: &EntityType, document: &Document) -> Vec<EntityType> {
             let mut solid =
                 document::entities::Solid::triangle(point(&tri[0]), point(&tri[1]), point(&tri[2]));
             solid.common = common.clone();
-            pieces.push(EntityType::Solid(solid));
+            pieces.push(EntityType::Solid(Box::new(solid)));
         }
     }
     for label in &dec.texts {
@@ -479,7 +479,7 @@ fn explode_proxy(entity: &EntityType, document: &Document) -> Vec<EntityType> {
         if text.horizontal_alignment != H::Left || text.vertical_alignment != V::Baseline {
             text.alignment_point = Some(text.insertion_point);
         }
-        pieces.push(EntityType::Text(text));
+        pieces.push(EntityType::Text(Box::new(text)));
     }
     pieces
 }
@@ -601,7 +601,7 @@ fn attribute_as_text(
     text.vertical_alignment = text_vertical_alignment(attribute.vertical_alignment);
     text.normal = attribute.normal;
     text.generation_flags = attribute.text_generation_flags;
-    EntityType::Text(text)
+    EntityType::Text(Box::new(text))
 }
 
 /// A constant attribute definition's default value as text. The definition
@@ -643,7 +643,7 @@ fn attribute_definition_as_text(
     text.vertical_alignment = text_vertical_alignment(definition.vertical_alignment);
     text.normal = definition.normal;
     text.generation_flags = definition.text_generation_flags;
-    Some(EntityType::Text(text))
+    Some(EntityType::Text(Box::new(text)))
 }
 
 /// The block reference owns the attribute, so its layer/colour inheritance has
@@ -829,23 +829,23 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     // After the leader come the members of its arrow block that keep a
     // colour of their own.
     let mut out = Vec::new();
-    for (i, wire) in wires.iter().enumerate() {
+    for wire in &wires {
         let mut common = common.clone();
-        if i > 0 {
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            common.color = if wire.aci != 0 {
-                document::types::Color::Index(wire.aci)
-            } else {
-                document::types::Color::Rgb {
-                    r: byte(wire.color[0]),
-                    g: byte(wire.color[1]),
-                    b: byte(wire.color[2]),
-                }
-            };
+        if let Some(own) = wire.element_color {
+            common = in_own_colour(&common, own);
         }
         out.extend(explode_leader_wire(wire, common, Default::default()));
     }
     out
+}
+
+/// `common` in a colour that a member of an arrow block has of its own.
+fn in_own_colour(common: &EntityCommon, colour: document::types::Color) -> EntityCommon {
+    let mut common = common.clone();
+    common.color = colour;
+    common.color_name = None;
+    common.color_book_handle = None;
+    common
 }
 
 fn explode_multileader(
@@ -928,7 +928,13 @@ fn explode_multileader(
     // first pass already drew. A leader of type None draws neither, so only
     // its content explodes.
     geometry.context.arrowhead_size = ml.context.arrowhead_size;
-    let arrows = tessellate(&geometry).into_iter().next();
+    let with_arrows = tessellate(&geometry);
+    for wire in &with_arrows {
+        if let Some(own) = wire.element_color {
+            pieces.extend(explode_leader_wire(wire, in_own_colour(&common, own), plane));
+        }
+    }
+    let arrows = with_arrows.into_iter().next();
     if let (Some(path), Some(mut model)) = (models.first(), arrows) {
         type Run = Vec<([f32; 3], [f32; 3])>;
         let runs = |points: &[[f32; 3]], low: &crate::display::point_residuals::PointResiduals| -> Vec<Run> {
@@ -1035,7 +1041,7 @@ fn explode_multileader(
         // rotation and attribute values.
         if let Some(mut insert) = block_content_insert(doc, ml) {
             insert.common = common_for(ml.block_content_color);
-            pieces.push(EntityType::Insert(insert));
+            pieces.push(EntityType::Insert(Box::new(insert)));
         }
     }
     pieces
@@ -1089,7 +1095,7 @@ fn explode_leader_wire(
         let mut solid = document::entities::Solid::triangle(corners[0], corners[1], corners[2]);
         solid.normal = Vector3::new(plane.z.x, plane.z.y, plane.z.z);
         solid.common = common.clone();
-        pieces.push(EntityType::Solid(solid));
+        pieces.push(EntityType::Solid(Box::new(solid)));
     }
     pieces
 }
@@ -1397,7 +1403,7 @@ fn explode_region(region: &document::entities::Region) -> Vec<EntityType> {
         }
         if out.is_empty() {
             if let Some((plane, loops, _)) = crate::entities::profile::profile_geometry(
-                &EntityType::Region(region.clone()),
+                &EntityType::Region(Box::new(region.clone())),
             ) {
                 append_region_loops(&plane, &loops, &common, &mut out);
             }
@@ -1637,7 +1643,7 @@ fn append_region_loops(
         ent.start_parameter = start_param;
         ent.end_parameter = end_param;
         ent.normal = normal;
-        Some(EntityType::Ellipse(ent))
+        Some(EntityType::Ellipse(Box::new(ent)))
     };
 
     let make_arc_from_piece = |piece: &CircularPiece| -> EntityType {
@@ -1812,7 +1818,7 @@ fn append_region_loops(
                     spline.flags.planar = true;
                     spline.flags.closed = nurbs.is_closed();
                     spline.normal = normal;
-                    out.push(EntityType::Spline(spline));
+                    out.push(EntityType::Spline(Box::new(spline)));
                 }
                 _ => {}
             }
@@ -1924,8 +1930,8 @@ fn dim_geom_entities(
             .collect()
     };
     // A filled arrowhead is its SOLID; its outline would draw it twice.
-    let fill_edge = |a: [f32; 3], b: [f32; 3]| {
-        geometry.arrow_fill.chunks_exact(3).any(|triangle| {
+    let fill_edge = |fill: &[[f32; 3]], a: [f32; 3], b: [f32; 3]| {
+        fill.chunks_exact(3).any(|triangle| {
             let corner = |p: [f32; 3]| triangle.iter().any(|q| same_point(*q, p));
             corner(a) && corner(b)
         })
@@ -1950,7 +1956,7 @@ fn dim_geom_entities(
         dim_lines.clear();
     }
     let mut arrow_lines = segments(&geometry.arrow_lines);
-    arrow_lines.retain(|(a, b)| !fill_edge(*a, *b));
+    arrow_lines.retain(|(a, b)| !fill_edge(&geometry.arrow_fill, *a, *b));
     for (pieces, common) in [
         (segments(first), first_ext_common),
         (segments(second), second_ext_common),
@@ -1964,15 +1970,27 @@ fn dim_geom_entities(
             entities.push(dim_seg(point(a), point(b), common));
         }
     }
-    for triangle in geometry.arrow_fill.chunks_exact(3) {
-        let mut solid = document::entities::Solid::triangle(
-            point(triangle[0]),
-            point(triangle[1]),
-            point(triangle[2]),
-        );
-        solid.common = dim_common.clone();
-        solid.common.handle = Handle::NULL;
-        entities.push(EntityType::Solid(solid));
+    let solids = |fill: &[[f32; 3]], common: &EntityCommon| -> Vec<EntityType> {
+        fill.chunks_exact(3)
+            .map(|triangle| {
+                let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(point);
+                let mut solid = document::entities::Solid::triangle(a, b, c);
+                solid.common = common.clone();
+                solid.common.handle = Handle::NULL;
+                EntityType::Solid(Box::new(solid))
+            })
+            .collect()
+    };
+    entities.extend(solids(&geometry.arrow_fill, dim_common));
+    // The members of a custom arrow block keep a colour of their own.
+    for part in &geometry.arrow_parts {
+        let common = in_own_colour(&arrow_common, part.color);
+        for (a, b) in segments(&part.lines) {
+            if !fill_edge(&part.fill, a, b) {
+                entities.push(dim_seg(point(a), point(b), &common));
+            }
+        }
+        entities.extend(solids(&part.fill, &common));
     }
     entities
 }
@@ -2271,9 +2289,9 @@ pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
         annotative_picture_scale(dim, doc),
     ) {
         // Apply the text colour / lineweight (DIMCLRT) onto the entity.
-        let tc = dim_common(&base.common, met.dimclrt, -2);
+        let mut tc = dim_common(&base.common, met.dimclrt, -2);
         tent.common_mut().color = tc.color;
-        tent.common_mut().color_name = tc.color_name;
+        tent.common_mut().color_name = tc.color_name.take();
         tent.common_mut().color_book_handle = tc.color_book_handle;
         tent.common_mut().line_weight = tc.line_weight;
         // The live-render text entity carries the dimension's dictionary;
@@ -2545,7 +2563,7 @@ pub fn bake_dimension_blocks(doc: &mut Document) {
         let mut block = Block::new(&name, Vector3::new(0.0, 0.0, 0.0));
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
-        let _ = doc.add_entity(EntityType::Block(block));
+        let _ = doc.add_entity(EntityType::Block(Box::new(block)));
 
         for mut sub in subs {
             sub.common_mut().handle = Handle::NULL;
@@ -2622,7 +2640,7 @@ mod tests {
         let mut insert = document::entities::Insert::new("B1", Vector3::new(0.0, 0.0, 0.0));
         insert.row_count = u16::MAX;
         insert.column_count = u16::MAX;
-        assert!(explode_entity(&EntityType::Insert(insert), &doc).is_empty());
+        assert!(explode_entity(&EntityType::Insert(Box::new(insert)), &doc).is_empty());
     }
 
     /// BURST makes a text of a constant attribute. The definition starts where
@@ -2641,9 +2659,9 @@ mod tests {
             &mut doc,
             "BUBBLE",
             Vector3::ZERO,
-            &[EntityType::AttributeDefinition(number)],
+            &[EntityType::AttributeDefinition(Box::new(number))],
         );
-        let insert = EntityType::Insert(document::entities::Insert::new("BUBBLE", Vector3::ZERO));
+        let insert = EntityType::Insert(Box::new(document::entities::Insert::new("BUBBLE", Vector3::ZERO)));
         let burst = plan_burst(&[(Handle::new(1), &insert)], &doc);
         let [EntityType::Text(text)] = burst[0].1.as_slice() else {
             panic!("one text: {burst:?}");
@@ -2770,7 +2788,7 @@ mod tests {
         insert.common.transparency = document::types::Transparency::new(96);
         insert.common.linetype = "DASHED".to_string();
 
-        let out = explode_entity(&EntityType::Insert(insert), &doc);
+        let out = explode_entity(&EntityType::Insert(Box::new(insert)), &doc);
         assert_eq!(out.len(), 1, "the block's one child should come out");
 
         let c = out[0].common();
@@ -2810,7 +2828,7 @@ mod tests {
         insert.common.transparency = document::types::Transparency::new(96);
         insert.common.linetype = "DASHED".to_string();
 
-        let out = explode_entity(&EntityType::Insert(insert), &doc);
+        let out = explode_entity(&EntityType::Insert(Box::new(insert)), &doc);
         assert_eq!(out.len(), 1);
 
         let c = out[0].common();
@@ -2845,7 +2863,7 @@ mod tests {
             doc.block_records.add(block).unwrap();
 
             let insert = document::entities::Insert::new("NO_EXPLODE", Vector3::new(0.0, 0.0, 0.0));
-            explode_entity(&EntityType::Insert(insert), &doc)
+            explode_entity(&EntityType::Insert(Box::new(insert)), &doc)
         }
 
         assert_eq!(
@@ -3645,6 +3663,64 @@ mod tests {
         );
     }
 
+    /// A tick block with a stroke in a colour of its own keeps that colour on
+    /// the screen, in the plot pen and in the saved picture (#4367).
+    #[test]
+    fn a_dimension_arrow_block_keeps_the_colours_of_its_members() {
+        use document::types::Color;
+        let mut doc = imperial_dimension_document();
+        let stroke = |colour, x: f64, y: f64| {
+            let mut line = LineEnt::from_coords(-x, -y, 0.0, x, y, 0.0);
+            line.common.color = colour;
+            EntityType::Line(line)
+        };
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "TICK",
+            Vector3::ZERO,
+            &[stroke(Color::Index(6), 0.25, 0.25), stroke(Color::ByBlock, 0.0, 0.5)],
+        );
+        let tick = doc.block_records.get("TICK").unwrap().handle;
+        doc.dim_styles.get_mut("Standard").unwrap().dimblk = tick;
+        let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(9.0, 0.0, 0.0));
+        d.definition_point = Vector3::new(0.0, 1.0, 0.0);
+        let handle = doc
+            .add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))))
+            .unwrap();
+
+        let entity = doc.get_entity(handle).unwrap().clone();
+        let wires = crate::scene::convert::tess::tessellate_entity(
+            &doc,
+            &Default::default(),
+            None,
+            [0.0, 0.0, 0.0, 1.0],
+            1.0,
+            None,
+            &entity,
+            None,
+            None,
+            None,
+            None,
+            &Default::default(),
+            Default::default(),
+        );
+        let own: Vec<_> = wires.iter().filter(|wire| wire.aci == 6).collect();
+        assert_eq!(own.len(), 2, "one stroke at each end in its own pen");
+        assert!(own.iter().all(|wire| wire.color[..3] == [1.0, 0.0, 1.0]));
+
+        let EntityType::Dimension(dimension) = &entity else { unreachable!() };
+        let pieces = explode_dimension(dimension, &doc);
+        let slanted: Vec<_> = pieces
+            .iter()
+            .filter_map(|piece| match piece {
+                EntityType::Line(line) if (line.end.x - line.start.x).abs() > 1e-6
+                    && (line.end.y - line.start.y).abs() > 1e-6 => Some(line.common.color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(slanted, [Color::Index(6); 2]);
+    }
+
     #[test]
     fn linear_line_to_text_beside_it_survives_dxf_save_and_reopen() {
         let mut doc = imperial_dimension_document();
@@ -3866,7 +3942,7 @@ mod tests {
             explode_entity(&entity, &doc)
                 .into_iter()
                 .map(|piece| match piece {
-                    EntityType::Face3D(face) => face,
+                    EntityType::Face3D(face) => *face,
                     other => panic!("unexpected piece type: {other:?}"),
                 })
                 .collect()
@@ -3891,7 +3967,7 @@ mod tests {
             MeshFace::quad(0, 1, 2, 3),
             MeshFace::new(vec![1, 4, 5, 6, 7, 2]),
         ];
-        let pieces = faces(EntityType::Mesh(mesh.clone()));
+        let pieces = faces(EntityType::Mesh(Box::new(mesh.clone())));
         assert_eq!(pieces.len(), 5, "one quad and the four triangles of the L");
         assert!(pieces
             .iter()
@@ -3915,7 +3991,7 @@ mod tests {
 
         // Smoothed once, every face splits into one quad per corner.
         mesh.subdivision_level = 1;
-        assert_eq!(faces(EntityType::Mesh(mesh)).len(), 10);
+        assert_eq!(faces(EntityType::Mesh(Box::new(mesh))).len(), 10);
 
         let mut grid = PolygonMeshEntity::new();
         (grid.m_vertex_count, grid.n_vertex_count) = (3, 2);
@@ -3949,7 +4025,7 @@ mod tests {
             face([4, 0, 0, 0]),
         ];
         mesh.faces[0].color = Some(Color::Index(3));
-        let pieces = explode_entity(&EntityType::PolyfaceMesh(mesh), &Document::new());
+        let pieces = explode_entity(&EntityType::PolyfaceMesh(Box::new(mesh)), &Document::new());
         let [EntityType::Face3D(triangle), EntityType::Face3D(quad), EntityType::Line(line), EntityType::Point(point)] =
             pieces.as_slice()
         else {
@@ -3978,7 +4054,7 @@ mod tests {
         pl.thickness = -4.0;
         pl.normal = Vector3::new(1.0, 0.0, 0.0);
 
-        let pieces = explode_polyline_segments(&EntityType::Polyline2D(pl));
+        let pieces = explode_polyline_segments(&EntityType::Polyline2D(Box::new(pl)));
         let Some(EntityType::Line(line)) = pieces.first() else {
             panic!("expected one line");
         };
@@ -4164,7 +4240,7 @@ mod tests {
     #[test]
     fn leader_explode_default_arrow_keeps_path_and_solid_at_first_vertex() {
         let leader = explode_test_leader(true);
-        let pieces = explode_entity(&EntityType::Leader(leader.clone()), &Document::new());
+        let pieces = explode_entity(&EntityType::Leader(Box::new(leader.clone())), &Document::new());
         assert_eq!(pieces.len(), 2, "one path and one filled arrowhead");
         let EntityType::Line(path) = &pieces[0] else {
             panic!("expected leader path")
@@ -4189,7 +4265,7 @@ mod tests {
         leader.common.color = document::types::Color::from_index(3);
         leader.common.linetype = "DASHED".into();
         leader.common.line_weight = document::types::LineWeight::from_value(35);
-        let pieces = explode_entity(&EntityType::Leader(leader.clone()), &Document::new());
+        let pieces = explode_entity(&EntityType::Leader(Box::new(leader.clone())), &Document::new());
         assert_eq!(pieces.len(), 1);
         let EntityType::Line(path) = &pieces[0] else {
             panic!("expected leader path")
@@ -4217,7 +4293,7 @@ mod tests {
         ] {
             dov::set_on_common(&mut leader.common, code, Some(value));
         }
-        let pieces = explode_entity(&EntityType::Leader(leader), &Document::new());
+        let pieces = explode_entity(&EntityType::Leader(Box::new(leader)), &Document::new());
         assert_eq!(pieces.len(), 2);
         let EntityType::Line(hook) = &pieces[1] else {
             panic!("expected hookline")
@@ -4377,7 +4453,7 @@ mod tests {
             let mut insert = document::entities::Insert::new("NOTES", Vector3::ZERO);
             insert.set_x_scale(x);
             insert.set_y_scale(y);
-            let labels: Vec<_> = explode_entity(&EntityType::Insert(insert), &document)
+            let labels: Vec<_> = explode_entity(&EntityType::Insert(Box::new(insert)), &document)
                 .into_iter()
                 .filter_map(|piece| match piece {
                     EntityType::MultiLeader(label) => Some(label),
@@ -4518,7 +4594,7 @@ mod tests {
             definition.height = 3.0;
             definition.text_style = "LABEL_STYLE".into();
             let handle = doc
-                .add_entity(EntityType::AttributeDefinition(definition))
+                .add_entity(EntityType::AttributeDefinition(Box::new(definition)))
                 .unwrap();
             record.entity_handles.push(handle);
         }
@@ -4741,12 +4817,12 @@ mod tests {
             let annotation = scene.add_entity(EntityType::MText(Box::new(mtext)));
             let mut leader = explode_test_leader(true);
             leader.annotation_handle = annotation;
-            let leader_handle = scene.add_entity(EntityType::Leader(leader));
+            let leader_handle = scene.add_entity(EntityType::Leader(Box::new(leader)));
             // This linked leader is also selected but cannot produce any pieces.
             let mut empty = document::entities::Leader::new();
             empty.vertices.clear();
             empty.annotation_handle = annotation;
-            let empty_handle = scene.add_entity(EntityType::Leader(empty));
+            let empty_handle = scene.add_entity(EntityType::Leader(Box::new(empty)));
             let mut handles = vec![empty_handle];
             if explode_leader {
                 handles.push(leader_handle);

@@ -1446,7 +1446,7 @@ mod tests {
         let door = Insert::new("DOOR", Vector3::new(4.0, 7.5, 0.0));
         // The height of a block's insertion point, in the WCS.
         let code = "\\AcObjProp Object(%<\\_ObjIdx 0>%).InsertionPoint \\f \"%lu2%pt2%pr2\"";
-        let (mut app, text, _) = editing(code, EntityType::Insert(door));
+        let (mut app, text, _) = editing(code, EntityType::Insert(Box::new(door)));
         let state = app.field_dialogs.field_dialog.as_ref().unwrap();
         assert_eq!(state.object_prop, Some("InsertionPoint"));
 

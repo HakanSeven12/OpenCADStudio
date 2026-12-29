@@ -717,7 +717,7 @@ impl OpenCADStudio {
             ignore_units: false,
         };
         let blocks=self.tabs[i].scene.session.document.block_records.iter().count();
-        self.place_xref_attach(i, request, document::EntityType::Insert(insert), Some(read));
+        self.place_xref_attach(i, request, document::EntityType::Insert(Box::new(insert)), Some(read));
         if self.tabs[i].scene.session.document.block_records.iter().count()>blocks { self.post_ref_op(i); }
     }
 

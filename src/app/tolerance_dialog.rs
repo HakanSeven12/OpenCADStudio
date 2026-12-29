@@ -68,10 +68,10 @@ impl super::OpenCADStudio {
         }
         let i = self.active_tab;
         let text = state.to_text();
-        let mut preview_entity = EntityType::Tolerance(document::entities::Tolerance::with_text(
+        let mut preview_entity = EntityType::Tolerance(Box::new(document::entities::Tolerance::with_text(
             document::types::Vector3::ZERO,
             text.clone(),
-        ));
+        )));
         crate::scene::creation_style::apply_current_creation_styles(
             &self.tabs[i].scene.session.document,
             &mut preview_entity,

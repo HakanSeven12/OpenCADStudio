@@ -1068,12 +1068,12 @@ fn a_released_slot_keeps_no_3d_faces_and_draws_them_again() {
     for column in 0..4 {
         for row in 0..4 {
             let (x, y) = (f64::from(column) * 10.0, f64::from(row) * 10.0);
-            scene.add_entity(document::EntityType::Face3D(Face3D::new(
+            scene.add_entity(document::EntityType::Face3D(Box::new(Face3D::new(
                 Vector3::new(x, y, height(x)),
                 Vector3::new(x + 10.0, y, height(x + 10.0)),
                 Vector3::new(x + 10.0, y + 10.0, height(x + 10.0)),
                 Vector3::new(x, y + 10.0, height(x)),
-            )));
+            ))));
         }
     }
     scene.view_state.camera.borrow_mut().fit_to_bounds(
@@ -1185,7 +1185,7 @@ fn a_released_slot_keeps_no_point_cloud() {
         .collect();
     let set = PointCloudSet {
         point_size: 2.0,
-        clouds: vec![std::sync::Arc::new(PlacedCloud { key: 7, instances })],
+        clouds: vec![std::sync::Arc::new(PlacedCloud { key: 7, instances, details: Vec::new() })],
         entities: Vec::new(),
     };
     pipeline.upload_point_clouds(&device, &queue, &set);
@@ -2628,12 +2628,12 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         .map(|n| {
             let mut scene = crate::scene::Scene::new();
             let x = n as f64 * 5.0;
-            scene.add_entity(document::EntityType::Face3D(Face3D::new(
+            scene.add_entity(document::EntityType::Face3D(Box::new(Face3D::new(
                 Vector3::new(x, 0.0, 0.0),
                 Vector3::new(x + 10.0, 0.0, 0.0),
                 Vector3::new(x + 10.0, 10.0, 0.0),
                 Vector3::new(x, 10.0, 0.0),
-            )));
+            ))));
             scene.view_state.camera.borrow_mut().fit_to_bounds(
                 glam::Vec3::new(-10.0, -10.0, -1.0),
                 glam::Vec3::new(50.0, 50.0, 1.0),
@@ -2683,6 +2683,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
             .to_vec(),
         pixelated: false,
         use_alpha: false,
+        cuts: Vec::new(),
         atlas: None,
     };
 

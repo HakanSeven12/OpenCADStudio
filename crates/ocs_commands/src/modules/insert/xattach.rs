@@ -303,7 +303,7 @@ impl XAttachCommand {
         ins.set_y_scale(self.scale[1]);
         ins.set_z_scale(self.scale[2]);
         ins.rotation = self.rotation.to_radians();
-        self.plane.place_entity(EntityType::Insert(ins))
+        self.plane.place_entity(EntityType::Insert(Box::new(ins)))
     }
 
     /// Corner pick at the X scale prompt: X and Y from the rectangle,
@@ -904,7 +904,7 @@ mod tests {
 
     fn committed(result: Option<CmdResult>) -> document::entities::Insert {
         match result {
-            Some(CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Insert(ins)))) => ins,
+            Some(CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Insert(ins)))) => *ins,
             _ => panic!("expected CommitAndExit(Insert)"),
         }
     }

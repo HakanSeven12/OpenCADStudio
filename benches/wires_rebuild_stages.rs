@@ -150,7 +150,7 @@ fn build_splines(entities: usize, ctrl: usize) -> Scene {
                 )
             })
             .collect();
-        scene.add_entity(EntityType::Spline(Spline::from_control_points(3, points)));
+        scene.add_entity(EntityType::Spline(Box::new(Spline::from_control_points(3, points))));
     }
     scene
 }
@@ -160,10 +160,10 @@ fn build_texts(entities: usize) -> Scene {
     for i in 0..entities {
         let x = (i % 200) as f64 * 60.0;
         let y = (i / 200) as f64 * 60.0;
-        scene.add_entity(EntityType::Text(Text::with_value(
+        scene.add_entity(EntityType::Text(Box::new(Text::with_value(
             format!("NOTE {i}"),
             Vector3::new(ORIGIN_X + x, ORIGIN_Y + y, 0.0),
-        )));
+        ))));
     }
     scene
 }

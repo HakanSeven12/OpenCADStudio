@@ -370,14 +370,45 @@ impl OpenCADStudio {
                     state.error = Some("Attach an IFC slice to a DWG or DXF drawing.".into());
                     return Task::none();
                 }
-                if state.options.rotation_degrees().is_none() {
+                let as_view = state.options.output == Output::View;
+                if state.options.rotation_degrees().is_none() && !as_view {
                     return Task::none();
                 }
                 if state.options.location == Location::Pick && state.picked.is_none() {
                     return self.pick_ifc_insertion();
                 }
-                if state.position().is_none() {
+                let Some(at) = state.position() else {
                     return Task::none();
+                };
+                if as_view {
+                    let Some(vertical) = state.vertical else {
+                        return Task::none();
+                    };
+                    let scale = state.options.scale.trim();
+                    if !scale.is_empty() && crate::app::drawing_views::parse_scale(scale).is_none() {
+                        state.error = Some(crate::t!("Enter a scale such as 1:10, 2:1 or 0.1.").into_owned());
+                        state.picked = None;
+                        return Task::none();
+                    }
+                    let ask = crate::app::drawing_views::IfcViewRequest {
+                        model,
+                        path: target.path.clone(),
+                        vertical,
+                        offset: elevation,
+                        depth,
+                        scale: state.options.scale.clone(),
+                        layers: state.options.layers,
+                        hatch: state.options.hatch_cut,
+                        at: at.into(),
+                    };
+                    self.dialogs.import_dialogs.previous_ifc_plan = state.previous();
+                    self.finish_ifc_dialog();
+                    let i = self.active_tab;
+                    if !self.in_paper_space(i) {
+                        self.command_line.push_error(&crate::tr!("ifc2plan", "view-info"));
+                        return Task::none();
+                    }
+                    return self.place_ifc_view(i, ask);
                 }
                 if state.options.output == Output::Xref {
                     let path = target.path.clone();
@@ -658,7 +689,7 @@ mod upgrade_tests {
         xref::ensure_block_entities(doc, "IFC");
         let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
         view.set_on_insert(&mut insert);
-        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let mut infos = vec![];
         xref::merge_xref_reads(
             doc,

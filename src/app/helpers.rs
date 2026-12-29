@@ -507,7 +507,7 @@ mod clipboard_base_tests {
     #[test]
     fn empty_region_does_not_pull_the_base_to_the_origin() {
         let mut doc = doc("", &line((1000.0, 500.0), (1010.0, 500.0)));
-        doc.add_entity(document::EntityType::Region(document::entities::Region::new()))
+        doc.add_entity(document::EntityType::Region(Box::new(document::entities::Region::new())))
             .unwrap();
         let base = base_of_all(&doc);
         assert!(

@@ -59,7 +59,7 @@ fn string(app: &mut OpenCADStudio, points: &[[f64; 3]]) -> Handle {
         .collect();
     app.tabs[i]
         .scene
-        .add_entity(EntityType::Polyline3D(Polyline3D::from_points(points)))
+        .add_entity(EntityType::Polyline3D(Box::new(Polyline3D::from_points(points))))
 }
 
 fn run(
@@ -98,7 +98,7 @@ fn ties(app: &OpenCADStudio) -> Vec<(Handle, Vec<Polyline3D>)> {
                 .entity_handles
                 .iter()
                 .filter_map(|h| match doc.get_entity(*h) {
-                    Some(EntityType::Polyline3D(p)) => Some(p.clone()),
+                    Some(EntityType::Polyline3D(p)) => Some(p.as_ref().clone()),
                     _ => None,
                 })
                 .collect();

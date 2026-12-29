@@ -48,7 +48,7 @@ fn wires(document: &Document, insert: Insert) -> Vec<WireModel> {
         [0.0, 0.0, 0.0, 1.0],
         1.0,
         None,
-        &EntityType::Insert(insert),
+        &EntityType::Insert(Box::new(insert)),
         None,
         None,
         None,

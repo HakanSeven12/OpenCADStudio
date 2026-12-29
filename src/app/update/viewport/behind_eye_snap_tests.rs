@@ -22,7 +22,7 @@ fn app_with_box(center_z: f64) -> OpenCADStudio {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
     app
 }
 

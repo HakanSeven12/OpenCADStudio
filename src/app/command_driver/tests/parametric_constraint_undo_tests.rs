@@ -569,7 +569,7 @@ mod parametric_constraint_undo_tests {
         ellipse.minor_axis_ratio = 0.4;
         let handle = app.tabs[app.active_tab]
             .scene
-            .add_entity(document::EntityType::Ellipse(ellipse));
+            .add_entity(document::EntityType::Ellipse(Box::new(ellipse)));
 
         let _ = app.apply_cmd_result(CmdResult::Edit(DocumentEdit::AddHorizontalConstraint {
             kind: crate::scene::parametric_constraints::ConstraintKind::Horizontal,
@@ -1334,7 +1334,7 @@ mod parametric_constraint_undo_tests {
         use document::EntityType;
 
         let (mut app, i, _, _) = linked_dimensions(&[("detail", "3")]);
-        let text = app.tabs[i].scene.add_entity(EntityType::Text(Text::new()));
+        let text = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(Text::new())));
         let mtext = app.tabs[i].scene.add_entity(EntityType::MText(Box::new(MText::with_value(
             "Note",
             Vector3::ZERO,

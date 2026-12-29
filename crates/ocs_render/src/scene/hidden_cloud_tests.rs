@@ -29,7 +29,7 @@ fn large_plan() -> (Scene, [Handle; 2]) {
     scene.session.document.add_entity(EntityType::Line(member)).unwrap();
     for index in 0..SIDE * SIDE {
         let at = Vector3::new(f64::from(index % SIDE), f64::from(index / SIDE), 0.0);
-        scene.add_entity(EntityType::Insert(Insert::new("SITE", at)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new("SITE", at))));
     }
     let lines = [20.0, 40.0].map(|x| scene.add_entity(EntityType::Line(line(x))));
     scene.bump_geometry();

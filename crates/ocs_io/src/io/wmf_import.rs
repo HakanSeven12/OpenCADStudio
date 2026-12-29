@@ -301,7 +301,7 @@ impl Player {
             polyline.close();
         }
         polyline.common.color = color(rgb);
-        self.entities.push(EntityType::Polyline2D(polyline));
+        self.entities.push(EntityType::Polyline2D(Box::new(polyline)));
     }
 
     /// An outline in the pen, or a filled area as its brush's outline.
@@ -781,7 +781,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
                 text.rotation = rotation;
                 text.common.color = color(text_rgb);
                 player.text_fonts.push((player.entities.len(), index));
-                player.entities.push(EntityType::Text(text));
+                player.entities.push(EntityType::Text(Box::new(text)));
             }
             _ => {}
         }
@@ -988,7 +988,7 @@ mod tests {
             .entities
             .iter()
             .filter_map(|e| match e {
-                EntityType::Polyline2D(p) => Some(p),
+                EntityType::Polyline2D(p) => Some(p.as_ref()),
                 _ => None,
             })
             .collect()
@@ -999,7 +999,7 @@ mod tests {
             .entities
             .iter()
             .filter_map(|e| match e {
-                EntityType::Text(t) => Some(t),
+                EntityType::Text(t) => Some(t.as_ref()),
                 _ => None,
             })
             .collect()

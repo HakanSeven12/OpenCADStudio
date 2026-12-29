@@ -67,10 +67,10 @@ fn insert_add_and_update_publish_targeted_deltas() {
 
     let mut s = Scene::new();
     let before_add = s.epochs.geometry_epoch;
-    let handle = s.add_entity(EntityType::Insert(Insert::new(
+    let handle = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "EXISTING_BLOCK",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     assert_eq!(
         as_map(s.replay_since(before_add)).unwrap().get(&handle),
         Some(&ChangeKind::Added),
@@ -101,10 +101,10 @@ fn dependency_categories_invalidate_only_affected_render_handles() {
         Vector3::new(10.0, 0.0, 0.0),
     )));
     let point = s.add_entity(EntityType::Point(Point::new()));
-    let text = s.add_entity(EntityType::Text(Text::with_value(
+    let text = s.add_entity(EntityType::Text(Box::new(Text::with_value(
         "plain",
         Vector3::new(0.0, 2.0, 0.0),
-    )));
+    ))));
     let mut annotative = MText::new();
     annotative.value = "annotative".to_string();
     annotative.is_annotative = true;
@@ -366,21 +366,21 @@ fn fills_masks_and_pictures_follow_a_respread_draw_order() {
     image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 40, 40, 255])).save(&file).unwrap();
 
     let mut scene = Scene::new();
-    let picture = scene.add_entity(EntityType::RasterImage(RasterImage::with_size(
+    let picture = scene.add_entity(EntityType::RasterImage(Box::new(RasterImage::with_size(
         file.to_str().unwrap(),
         Vector3::ZERO,
         16.0,
         16.0,
         10.0,
         10.0,
-    )));
+    ))));
     let mut hatch = Hatch::new();
     hatch.is_solid = true;
     let mut path = BoundaryPath::new();
     path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(corners.clone(), true)));
     hatch.paths.push(path);
     let fill = scene.add_entity(EntityType::Hatch(Box::new(hatch)));
-    let mask = scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(&corners, 0.5)));
+    let mask = scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(&corners, 0.5))));
     let own_line = scene.add_entity(line(0.0));
     // As DRAWORDER leaves it: a few objects spread over the whole range.
     scene.bump_geometry_no_blocks();
@@ -992,7 +992,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
     let mut text = Text::new();
     text.value = "Parc. 12/3".to_string();
     text.common.layer = "Labels".to_string();
-    scene.add_entity(EntityType::Text(text));
+    scene.add_entity(EntityType::Text(Box::new(text)));
     scene
         .define_block_from_owned_entities_unbumped(
             vec![line("Inside", 1.0)],
@@ -1000,7 +1000,7 @@ fn the_prepared_dependency_index_is_the_scenes() {
             glam::DVec3::ZERO,
         )
         .expect("block");
-    scene.add_entity(EntityType::Insert(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0))));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("CELL", Vector3::new(5.0, 5.0, 0.0)))));
     let document = scene.session.document.clone();
     let expected = {
         let mut other = Scene::new();
@@ -1459,10 +1459,10 @@ fn plain_geometry_keeps_insert_hatch_cache_warm() {
         "a line edit must not rescan and explode every block insert"
     );
 
-    let insert = s.add_entity(EntityType::Insert(Insert::new(
+    let insert = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "EXISTING_BLOCK",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     let after_insert = s.insert_hatches_for_click();
     assert!(!Arc::ptr_eq(&after_line, &after_insert));
 
@@ -1493,17 +1493,17 @@ fn added_insert_updates_insert_hatches_without_rebuilding_the_others() {
         Vector3::new(0.0, 0.0, 0.0),
         vec![EntityType::Hatch(Box::new(hatch))],
     );
-    let first = s.add_entity(EntityType::Insert(Insert::new(
+    let first = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "FILLED",
         Vector3::new(0.0, 0.0, 0.0),
-    )));
+    ))));
     let before = s.insert_hatches_for_click();
     assert_eq!(before.get(&first).map(Vec::len), Some(1));
 
-    let second = s.add_entity(EntityType::Insert(Insert::new(
+    let second = s.add_entity(EntityType::Insert(Box::new(Insert::new(
         "FILLED",
         Vector3::new(100.0, 0.0, 0.0),
-    )));
+    ))));
     let after = s.insert_hatches_for_click();
     let placed = after
         .get(&second)
@@ -1541,9 +1541,9 @@ fn the_edges_of_a_blocks_meshes_contrast_with_the_background() {
         mesh.common.color = color;
         let mut s = Scene::new();
         s.view_state.bg_color = if light { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
-        s.define_block_from_owned_entities(vec![EntityType::PolyfaceMesh(mesh)], "MESHED", glam::DVec3::ZERO)
+        s.define_block_from_owned_entities(vec![EntityType::PolyfaceMesh(Box::new(mesh))], "MESHED", glam::DVec3::ZERO)
             .unwrap();
-        s.add_entity(EntityType::Insert(Insert::new("MESHED", Vector3::ZERO)));
+        s.add_entity(EntityType::Insert(Box::new(Insert::new("MESHED", Vector3::ZERO))));
         let meshes = s.meshes_arc();
         let edge = meshes[0].edge_color.expect("an edge colour");
         assert_eq!(edge[..3], want, "{color:?}, light: {light}");
@@ -1562,12 +1562,12 @@ fn patched_mesh_models_match_a_full_rebuild() {
     mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
     let mut s = Scene::new();
     s.define_block_from_owned_entities(
-        vec![EntityType::PolyfaceMesh(mesh)],
+        vec![EntityType::PolyfaceMesh(Box::new(mesh))],
         "MESHED",
         glam::DVec3::ZERO,
     )
     .unwrap();
-    let at = |x: f64| EntityType::Insert(Insert::new("MESHED", Vector3::new(x, 0.0, 0.0)));
+    let at = |x: f64| EntityType::Insert(Box::new(Insert::new("MESHED", Vector3::new(x, 0.0, 0.0))));
     let first = s.add_entity(at(0.0));
     let second = s.add_entity(at(10.0));
     let before = s.meshes_arc();
@@ -1645,7 +1645,7 @@ fn patched_hatch_models_match_a_full_rebuild() {
         Vector3::new(0.0, 0.0, 0.0),
         vec![EntityType::Hatch(Box::new(hatch))],
     );
-    let at = |x: f64| EntityType::Insert(Insert::new("FILLED", Vector3::new(x, 0.0, 0.0)));
+    let at = |x: f64| EntityType::Insert(Box::new(Insert::new("FILLED", Vector3::new(x, 0.0, 0.0))));
     let first = s.add_entity(at(0.0));
     let second = s.add_entity(at(10.0));
     let before = s.hatch_models_arc();
@@ -1752,7 +1752,7 @@ fn plain_line_erase_keeps_unrelated_category_and_text_caches_warm() {
 #[test]
 fn erasing_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(broken_raster("erase")));
+    let image = s.add_entity(EntityType::RasterImage(Box::new(broken_raster("erase"))));
     let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
@@ -1769,7 +1769,7 @@ fn erasing_broken_raster_reference_invalidates_text_cache() {
 fn attaching_broken_raster_reference_invalidates_text_cache() {
     let mut s = Scene::new();
     let cached_epoch = s.epochs.geometry_epoch;
-    s.add_entity(EntityType::RasterImage(broken_raster("attach")));
+    s.add_entity(EntityType::RasterImage(Box::new(broken_raster("attach"))));
 
     assert!(
         !s.text_unchanged(cached_epoch),
@@ -1788,14 +1788,14 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
     use document::types::Vector3;
 
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(RasterImage::with_size(
+    let image = s.add_entity(EntityType::RasterImage(Box::new(RasterImage::with_size(
         "",
         Vector3::new(0.0, 0.0, 0.0),
         16.0,
         16.0,
         10.0,
         10.0,
-    )));
+    ))));
     let cached_epoch = s.epochs.geometry_epoch;
     s.erase_entities(&[image]);
 
@@ -1811,7 +1811,7 @@ fn erasing_resolvable_raster_keeps_text_cache_warm() {
 fn erasing_broken_raster_reference_drops_its_glyphs_from_the_text_buffer() {
     let depth_map = crate::scene::slot_table::DrawDepthMap::default();
     let mut s = Scene::new();
-    let image = s.add_entity(EntityType::RasterImage(broken_raster("gather")));
+    let image = s.add_entity(EntityType::RasterImage(Box::new(broken_raster("gather"))));
 
     let wires = s.entity_wires();
     let before = s.gather_text_verts(&wires, 1, 7, &depth_map);
@@ -1855,7 +1855,7 @@ fn a_sparse_block_takes_many_additions_at_its_end() {
     let mut order = super::seed_draw_depth_entries(vec![(1, 1), (2, 2), (3, 3)]);
     for handle in 4..2_000u64 {
         let position = order.len();
-        let (label, half_label) = super::inserted_draw_depth_label(&order, position)
+        let (label, half_label) = super::inserted_draw_depth_label(&order, position, 0)
             .unwrap_or_else(|| panic!("addition {handle} found no label"));
         assert!(label > order[position - 1].label, "labels must keep rising");
         order.push(super::DrawDepthEntry::new(handle, label, half_label, false));
@@ -1952,4 +1952,231 @@ fn moved_draw_depths_leave_what_holds_no_depth() {
     };
     assert!(unchanged(&scene));
     assert!(!scene.category_cache_valid(epoch, CACHE_CATEGORY_TEXT, |_| false));
+}
+
+
+#[test]
+fn refedit_reload_keeps_unrelated_geometry_and_updates_every_placement_in_draw_order() {
+    // Placements of one block share the points of the one that is ready first.
+    // On one thread that is the same placement in both sets compared here.
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    one.install(refedit_reload_matches_a_full_refresh);
+}
+
+fn refedit_reload_matches_a_full_refresh() {
+    use document::entities::{Insert, Line};
+    use document::objects::{ObjectType, SortEntitiesTable};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = |x| EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(x, 0.0, 0.0)));
+    let insert = |name, x| EntityType::Insert(Box::new(Insert::new(name, Vector3::new(x, 0.0, 0.0))));
+    scene.define_block_raw("Site2", Vector3::ZERO, vec![line(4.0)]);
+    scene.define_block_raw("Site|Child", Vector3::ZERO, vec![line(1.0)]);
+    scene.define_block_raw("Site", Vector3::ZERO, vec![insert("Site|Child", 0.0)]);
+    scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
+    scene.display_settings.display_options.xref = 50;
+    let top = scene.add_entity(insert("Site", 0.0));
+    let second = scene.add_entity(insert("Site", 20.0));
+    scene.add_entity(insert("Site2", 40.0));
+    let created = Default::default();
+    assert!(block_service::purge_refedit_blocks(&mut scene, &created, Some("Site")).is_none());
+    let _ = scene.entity_wires_arc();
+    let original = scene.active_block_cache_arc();
+    scene.set_refedit_hidden(Some(top));
+    scene.begin_refedit_display(HashSet::default(), vec![]);
+    let _ = scene.entity_wires_arc();
+
+    // The reload replaces the members and imports their source draw order.
+    let doc = &mut scene.session.document;
+    let child = doc.block_records.get("Site|Child").unwrap();
+    let owner = child.handle;
+    let old = child.entity_handles[0];
+    doc.remove_entity(old);
+    let [a, b] = [12.0, 7.0].map(|x| {
+        let mut entity = line(x);
+        entity.common_mut().owner_handle = owner;
+        doc.add_entity(entity).unwrap()
+    });
+    let mut order = SortEntitiesTable::for_block(owner);
+    order.handle = doc.allocate_handle();
+    order.add_entry(a, b);
+    order.add_entry(b, a);
+    doc.objects.insert(order.handle, ObjectType::SortEntitiesTable(order));
+    let redraw = block_service::purge_refedit_blocks(&mut scene, &created, Some("SITE")).unwrap();
+    assert_eq!(redraw.roots, std::collections::HashSet::from([top, second]));
+    scene.set_refedit_keep(None);
+    scene.set_refedit_hidden(None);
+    scene.rebuild_after_refedit(Some(redraw));
+    let updated = scene.entity_wires_arc().all();
+    let depths = scene.draw_depth_map();
+    assert!(!depths.contains_key(&old.value()));
+    assert!(depths[&b.value()][0] < depths[&a.value()][0]);
+    let current = scene.active_block_cache_arc();
+    assert!(Arc::ptr_eq(original.defn("Site2").unwrap(), current.defn("Site2").unwrap()));
+    assert!(!Arc::ptr_eq(original.defn("Site|Child").unwrap(), current.defn("Site|Child").unwrap()));
+    scene.rebuild_derived_caches();
+    let full = scene.entity_wires_arc().all();
+    assert_eq!(updated.len(), full.len());
+    assert!(updated.iter().zip(full.iter()).all(|(a, b)| {
+        a.name == b.name && a.geom.same_geometry(&b.geom) && a.color == b.color
+    }));
+}
+
+#[test]
+fn refedit_reload_drops_cached_geometry_when_a_surviving_depth_moves() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
+    let top = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", Vector3::ZERO))));
+    let _ = scene.entity_wires_arc();
+    let generation = scene.draw_depth_generation();
+    let first = scene.draw_depth_map()[&top.value()];
+    // A copy left behind by REFSET changes model space, too.
+    scene.add_entity(line());
+    let redraw = block_service::purge_refedit_blocks(&mut scene, &Default::default(), Some("Site"));
+    assert!(redraw.is_some());
+    scene.rebuild_after_refedit(redraw);
+    assert_ne!(first, scene.draw_depth_map()[&top.value()]);
+    assert_ne!(generation, scene.draw_depth_generation());
+}
+
+#[test]
+fn refedit_reload_uses_full_refresh_for_an_external_parent() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
+    scene.define_block_raw("Site", Vector3::ZERO, vec![line]);
+    scene.define_block_raw("Parent", Vector3::ZERO, vec![insert("Site")]);
+    scene.add_entity(insert("Parent"));
+    scene.add_entity(insert("Site"));
+    let _ = scene.entity_wires_arc();
+    let redraw = block_service::purge_refedit_blocks(&mut scene, &Default::default(), Some("Site"));
+    assert!(redraw.is_none());
+}
+
+#[test]
+fn refedit_checkout_keeps_existing_block_depths_and_admits_new_definitions() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    scene.define_block_raw("Existing", Vector3::ZERO, vec![line()]);
+    // As in the host drawing, xref fading already keys the cache by background.
+    scene.session.document.block_records.get_mut("Existing").unwrap().flags.is_xref = true;
+    scene.display_settings.display_options.xref = 50;
+    let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Existing", Vector3::ZERO))));
+    scene.add_entities((0..100).map(|_| line()).collect());
+    let original = scene.active_block_cache_arc();
+    let generation = scene.draw_depth_generation();
+    let before = scene.draw_depth_map();
+    let existing = original.defn("Existing").unwrap();
+
+    crate::entities::doc_edit::define_block_raw_doc(
+        &mut scene.session.document, "$0$Nested", Vector3::ZERO, &[line()],
+    );
+    let mut entities: Vec<_> = (0..3_999).map(|_| line()).collect();
+    entities.push(EntityType::Insert(Box::new(Insert::new("$0$Nested", Vector3::ZERO))));
+    let copies = scene.add_entities(entities);
+    scene.set_refedit_hidden(Some(insert));
+    scene.begin_refedit_display(copies.iter().copied().collect(), vec!["$0$Nested".into()]);
+
+    let after = scene.draw_depth_map();
+    assert_eq!(scene.draw_depth_generation(), generation);
+    assert_eq!(before[&insert.value()], after[&insert.value()]);
+    assert!(copies.windows(2).all(|pair| after[&pair[0].value()][0] < after[&pair[1].value()][0]));
+    let nested = scene.session.document.block_records.get("$0$Nested").unwrap();
+    assert!(nested.entity_handles.iter().all(|h| after.contains_key(&h.value())));
+    assert!(!after.contains_key(&nested.block_entity_handle.value()));
+    assert!(!after.contains_key(&nested.block_end_handle.value()));
+    let cache = scene.active_block_cache_arc();
+    assert!(cache.defn("$0$Nested").is_some());
+    assert!(Arc::ptr_eq(existing, cache.defn("Existing").unwrap()));
+}
+
+#[test]
+fn refedit_model_base_keeps_the_tile_annotation_context() {
+    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
+    use document::entities::{Insert, Line, Text};
+    use document::objects::Scale;
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
+    let other = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Other", Vector3::ZERO))));
+    let mut label = Text::new();
+    label.value = "Site".into();
+    let text = scene.add_entity(EntityType::Text(Box::new(label)));
+    let doc = &mut scene.session.document;
+    doc.header.current_annotation_scale = "1:50".into();
+    let scale = ensure_scale_object(doc, &Scale::new("1:50", 1.0, 50.0));
+    assert!(create_annotation_context(doc, text, scale));
+    scene.bump_geometry();
+
+    let _ = scene.entity_wires_arc();
+    let guard = scene.tessellation.resident_tess_guard.get();
+    assert!(scene.has_resident_tess_memo(other));
+    let (_, _, excluded) = scene.model_base_wires(None).unwrap();
+    assert!(excluded.contains(&text));
+    assert_eq!(scene.tessellation.resident_tess_guard.get(), guard);
+    // REFEDIT invalidates the dependency index. The next tile must not
+    // interpret the base pass as a change of CANNOSCALE and evict Other.
+    scene.invalidate_dependency_index();
+    scene.discard_refedit_display();
+    let _ = scene.entity_wires_arc();
+    assert_eq!(scene.tessellation.resident_tess_guard.get(), guard);
+}
+
+#[test]
+fn refedit_discard_reuses_unedited_blocks_and_removes_working_depths() {
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
+    scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
+    scene.define_block_raw("Site", Vector3::ZERO, vec![line()]);
+    scene.session.document.block_records.get_mut("Site").unwrap().flags.is_xref = true;
+    scene.display_settings.display_options.xref = 50;
+    scene.add_entity(insert("Other"));
+    let root = scene.add_entity(insert("Site"));
+    let before = scene.entity_wires_arc().all();
+    let original = scene.active_block_cache_arc();
+    let generation = scene.draw_depth_generation();
+
+    crate::entities::doc_edit::define_block_raw_doc(
+        &mut scene.session.document, "$0$Tmp", Vector3::ZERO, &[line()],
+    );
+    let copies = scene.add_entities(vec![line(), insert("$0$Tmp")]);
+    scene.set_refedit_hidden(Some(root));
+    scene.begin_refedit_display(copies.iter().copied().collect(), vec!["$0$Tmp".into()]);
+    let _ = scene.entity_wires_arc();
+    let nested = scene.session.document.block_records.get("$0$Tmp").unwrap().entity_handles[0];
+    assert!(scene.draw_depth_map().contains_key(&nested.value()));
+
+    scene.erase_entities(&copies);
+    block_service::purge_created_blocks(&mut scene, &std::collections::HashSet::from(["$0$Tmp"]));
+    scene.set_refedit_hidden(None);
+    scene.discard_refedit_display();
+    let after = scene.entity_wires_arc().all();
+    let current = scene.active_block_cache_arc();
+    let depths = scene.draw_depth_map();
+    assert_eq!(scene.draw_depth_generation(), generation);
+    assert!(copies.iter().all(|h| !depths.contains_key(&h.value())));
+    assert!(!depths.contains_key(&nested.value()));
+    assert!(Arc::ptr_eq(original.defn("Other").unwrap(), current.defn("Other").unwrap()));
+    assert!(current.defn("$0$Tmp").is_none());
+    assert_eq!(before.len(), after.len());
+    assert!(before.iter().zip(after.iter()).all(|(a, b)| {
+        a.name == b.name && a.geom.same_geometry(&b.geom) && a.color == b.color
+    }));
 }

@@ -53,10 +53,10 @@ fn synthetic_dependent_scale_preserves_geometry_refresh_and_roundtrip() {
     );
 
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             document::types::Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
 
     let p_info = actions::all_parameters(&doc, def)
@@ -236,10 +236,10 @@ fn synthetic_scale_refresh_uses_changed_source_geometry() {
     )
     .unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "ACTIONS",
             document::types::Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let edited = actions::instance::evaluate_frame(
         &doc,

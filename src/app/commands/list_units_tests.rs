@@ -174,7 +174,7 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
             "center (0\",0\",0\")  r=6\"  area=113.0973",
         ),
         (
-            EntityType::Text(Text::with_value("T", at).with_height(3.0)),
+            EntityType::Text(Box::new(Text::with_value("T", at).with_height(3.0))),
             "\"T\"  h=3\"  at (3'-0\",0\")",
         ),
         (
@@ -184,22 +184,22 @@ fn list_writes_each_kind_of_object_in_the_ucs_and_the_drawing_units() {
         // A rotation of 90° in the world is 0° in the UCS turned 90°.
         (
             EntityType::Insert(
-                Insert::new("B", Vector3::new(12.0, 24.0, 0.0))
+                Box::new(Insert::new("B", Vector3::new(12.0, 24.0, 0.0))
                     .with_scale(2.0, 1.0, 1.0)
-                    .with_rotation(90f64.to_radians()),
+                    .with_rotation(90f64.to_radians())),
             ),
             "block=\"B\"  at (0\",0\",0\")  scale=(2.0000,1.0000,1.0000)  rot=0",
         ),
         (
-            EntityType::Ellipse(Ellipse {
+            EntityType::Ellipse(Box::new(Ellipse {
                 center: at,
                 major_axis: Vector3::new(12.0, 0.0, 0.0),
                 minor_axis_ratio: 0.5,
                 ..Default::default()
-            }),
+            })),
             "center (3'-0\",0\")  major_len=1'-0\"  ratio=0.5000",
         ),
-        (EntityType::Spline(Spline::new()), "0 ctrl pts"),
+        (EntityType::Spline(Box::new(Spline::new())), "0 ctrl pts"),
     ];
     for (entity, expected) in cases {
         let handle = app.tabs[i].scene.add_entity(entity);

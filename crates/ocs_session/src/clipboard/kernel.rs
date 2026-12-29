@@ -1009,7 +1009,7 @@ pub fn define_transformed_block_doc(
     let mut block = document::entities::Block::new(&new_name, document::types::Vector3::ZERO);
     block.common.handle = block_handle;
     block.common.owner_handle = br_handle;
-    doc.add_entity(document::EntityType::Block(block)).ok()?;
+    doc.add_entity(document::EntityType::Block(Box::new(block))).ok()?;
     for sub in subs {
         let mut sub = sub.clone();
         crate::entities::dispatch::apply_transform(&mut sub, t);

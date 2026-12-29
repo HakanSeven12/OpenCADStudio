@@ -70,7 +70,7 @@ impl MlineEditCommand {
     }
 
     fn replace(handle: Handle, mline: MLine) -> CmdResult {
-        CmdResult::Edit(DocumentEdit::ReplaceMany(vec![(handle, vec![EntityType::MLine(mline)])], Vec::new()))
+        CmdResult::Edit(DocumentEdit::ReplaceMany(vec![(handle, vec![EntityType::MLine(Box::new(mline))])], Vec::new()))
     }
 
     fn edit_vertex(&self, tool: Tool, handle: Handle, point: DVec3) -> Option<CmdResult> {
@@ -444,8 +444,8 @@ impl MlineEditCommand {
 
         Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
             vec![
-                (first_handle, vec![EntityType::MLine(first)]),
-                (second_handle, vec![EntityType::MLine(second)]),
+                (first_handle, vec![EntityType::MLine(Box::new(first))]),
+                (second_handle, vec![EntityType::MLine(Box::new(second))]),
             ],
             Vec::new(),
         )))

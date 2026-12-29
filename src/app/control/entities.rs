@@ -1242,7 +1242,7 @@ impl OpenCADStudio {
             document::types::Vector3::ZERO,
         );
         let temp_handle = source_doc
-            .add_entity(document::EntityType::Insert(temp_insert))
+            .add_entity(document::EntityType::Insert(Box::new(temp_insert)))
             .map_err(|e| failure("import_failed", e.to_string()))?;
 
         use crate::app::command_driver::clipboard::{

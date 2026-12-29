@@ -679,7 +679,7 @@ pub fn underlays_for_pages(
                 underlay.contrast = 75;
                 underlay.fade = 25;
             }
-            (page.clone(), EntityType::Underlay(underlay))
+            (page.clone(), EntityType::Underlay(Box::new(underlay)))
         })
         .collect()
 }

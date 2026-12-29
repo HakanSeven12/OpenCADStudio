@@ -61,7 +61,7 @@ impl CadCommand for ToleranceCommand {
         let point = self.plane.to_local(pt);
         let ins = Vector3::new(point.x, point.y, point.z);
         let tol = Tolerance::with_text(ins, self.text.clone());
-        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Tolerance(tol))))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Tolerance(Box::new(tol)))))
     }
 
     fn on_enter(&mut self) -> CmdResult {

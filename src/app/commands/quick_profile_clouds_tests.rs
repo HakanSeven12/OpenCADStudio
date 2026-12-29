@@ -425,6 +425,42 @@ fn a_las_cloud_is_cut_with_its_colours_and_classes() {
     let _ = std::fs::remove_file(path);
 }
 
+/// A file with more points than its cloud holds is read again near the line, so
+/// the section has all of them. In classes that were found in the drawing, which
+/// only the points of the cloud have, it has those and says so.
+#[test]
+fn a_section_through_a_large_file_has_every_point_of_it() {
+    use crate::scene::model::point_cloud::las::{TestFile, TestPoint};
+    let _held = point_cloud::test_held_lock();
+    let point = |k: i32| TestPoint { at: [k * 100, 10_000 + k % 3 * 20, 20_000 + k], class: 2, ..Default::default() };
+    let mut file = TestFile::new(2, 3, (0..600).map(point).collect());
+    file.offset = [E, N, 0.0];
+    let path = file.write_compressed("qp-large.laz");
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let placement = PointCloudPlacement { path: path.clone(), insertion: DVec3::ZERO, axes: [DVec3::X, DVec3::Y, DVec3::Z], options: AttachOptions::default() };
+    let task = app.attach_point_cloud(i, "POINTCLOUDATTACH".into(), placement);
+    app.drive_headless_task(task).expect("the attach");
+    let cloud = app.tabs[i].scene.session.document.entities().find(|e| matches!(e, EntityType::Extended(x) if matches!(x.data, ExtendedEntityData::PointCloudEx(_)))).map(|e| e.common().handle).expect("the cloud");
+    point_cloud::test_hold_thinned(&path, 150).expect("a cloud");
+    open(&mut app, i, [E + 5.0, N + 10.0], [E + 45.0, N + 10.0]);
+    tick(&mut app, "0.2");
+    let whole = cut(&app, i);
+    let levels: Vec<_> = whole.points.iter().map(|p| (p.elevation * 1000.0).round() as i32).collect();
+    assert!(levels.iter().copied().eq(20_050..=20_450), "{levels:?}");
+    assert!(whole.read_thinned.is_empty());
+    data_mut(&mut app, i, cloud).stylization_type = 6;
+    assert!(point_cloud::classes::set(&path, vec![6; 150]));
+    send(&mut app, QuickProfileMsg::Thickness("0.2".into()));
+    let some = cut(&app, i);
+    assert_eq!((some.found, some.read_thinned.len()), (100, 1));
+    assert!(some.points.iter().all(|p| p.color == point_cloud::classes::color(6)));
+    point_cloud::classes::clear(&path);
+    point_cloud::release(&path);
+    let _ = std::fs::remove_file(path);
+}
+
 /// A plan at the scale of the grid under heights of their own scale: the
 /// section has the points where the drawing shows them, and every level is
 /// the one of the scan.

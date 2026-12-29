@@ -2940,7 +2940,7 @@ mod block_history_tests {
         );
         let mut ins_keep = Insert::new("KeepDef", Vector3::new(30.0, 0.0, 0.0));
         ins_keep.common.handle = Handle::NULL;
-        let keep_insert = app.tabs[i].scene.add_entity(EntityType::Insert(ins_keep));
+        let keep_insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins_keep)));
 
         app.tabs[i].scene.define_block_raw(
             "EditDef",
@@ -2959,7 +2959,7 @@ mod block_history_tests {
             .entity_handles[0];
         let mut ins_edit = Insert::new("EditDef", Vector3::new(10.0, 0.0, 0.0));
         ins_edit.common.handle = Handle::NULL;
-        let edit_insert = app.tabs[i].scene.add_entity(EntityType::Insert(ins_edit));
+        let edit_insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(ins_edit)));
 
         let _ = app.tabs[i].scene.entity_wires();
         let cache_before = app.tabs[i].scene.active_block_cache_arc();

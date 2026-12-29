@@ -13,10 +13,10 @@ use iced::futures::executor::block_on;
 /// A level square from `x` to 20 at height `z`.
 fn slab(x: f64, z: f64, [r, g, b]: [u8; 3]) -> EntityType {
     let corners = [[x, 0.0], [20.0, 0.0], [20.0, 20.0], [x, 20.0]];
-    let mut slab = EntityType::Mesh(Mesh::from_quads(
+    let mut slab = EntityType::Mesh(Box::new(Mesh::from_quads(
         corners.map(|[x, y]| Vector3::new(x, y, z)).to_vec(),
         &[(0, 1, 2, 3)],
-    ));
+    )));
     slab.common_mut().color = Color::Rgb { r, g, b };
     slab
 }
@@ -112,7 +112,7 @@ fn ground_hides_nothing_of_the_drawing_seen_from_above() {
     const GREEN: [u8; 3] = [0, 255, 0];
     let mut studio = Studio::new();
     let validation = studio.device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let insert = || EntityType::Insert(Insert::new("GROUND", Vector3::ZERO));
+    let insert = || EntityType::Insert(Box::new(Insert::new("GROUND", Vector3::ZERO)));
 
     for mode in [FlatShaded, GouraudShadedWithEdges] {
         let high = || slab(0.0, 8.0, BLUE);

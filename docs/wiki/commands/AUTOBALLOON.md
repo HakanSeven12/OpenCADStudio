@@ -10,7 +10,7 @@ Each balloon goes to the nearest free place beside its part, clear of the model,
 
 ## Notes
 - A subassembly that PARTSLIST lists as one item gets one balloon, which points at one of its solids.
-- Each different part gets one balloon, however many times it is placed.
+- Each block gets one balloon, however many times it is placed. Blocks that PARTSLIST counts as the same item each get theirs, with the same number.
 - A part that others hide, or that is too small to be seen at the viewport's scale, gets no balloon; the command line tells how many. PARTSLIST still lists them.
 - The number is as high as the current dimension style's text.
 - The balloons are ordinary multileaders with a circle block. The grip in the circle moves the circle alone and leaves the arrow on the part; the grip at the arrow moves the arrow alone.

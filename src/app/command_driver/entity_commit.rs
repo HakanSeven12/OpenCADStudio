@@ -1414,7 +1414,7 @@ impl OpenCADStudio {
                         if let Some(document::EntityType::AttributeDefinition(ad)) =
                             doc.get_entity(h)
                         {
-                            Some(ad.clone())
+                            Some(ad.as_ref().clone())
                         } else {
                             None
                         }

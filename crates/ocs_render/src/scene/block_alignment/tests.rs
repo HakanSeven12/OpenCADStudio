@@ -37,10 +37,10 @@ fn fixture() -> (Scene, Handle, Handle) {
     .unwrap();
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "ALIGN",
             Vector3::new(100., 200., 30.),
-        )))
+        ))))
         .unwrap();
     (scene, definition, insert)
 }
@@ -162,9 +162,9 @@ fn block_alignment_exact_curve_targets_cover_native_curve_families() {
         )),
         EntityType::Circle(Circle::from_center_radius(Vector3::ZERO, 10.)),
         EntityType::Arc(arc),
-        EntityType::Ellipse(ellipse),
+        EntityType::Ellipse(Box::new(ellipse)),
         EntityType::LwPolyline(polyline),
-        EntityType::Spline(spline),
+        EntityType::Spline(Box::new(spline)),
         EntityType::Ray(Ray::new(Vector3::ZERO, Vector3::new(1., 2., 0.))),
         EntityType::XLine(XLine::new(Vector3::ZERO, Vector3::new(1., -2., 0.))),
     ];
@@ -217,7 +217,7 @@ fn block_alignment_nested_targets_respect_visibility_and_clips() {
     let target = scene
         .session.document
         .add_entity(EntityType::Insert(
-            Insert::new("TARGET", Vector3::ZERO).with_scale(2., 3., 1.),
+            Box::new(Insert::new("TARGET", Vector3::ZERO).with_scale(2., 3., 1.)),
         ))
         .unwrap();
     let targets = Targets::from_scene(&scene, insert, alignment.plane);
@@ -330,7 +330,7 @@ fn block_alignment_targets_each_multiline_element_line() {
     ]);
     let elements = crate::entities::mline::mline_lines(&mline, &scene.session.document);
     assert!(elements.len() >= 2, "the standard style draws two lines");
-    scene.session.document.add_entity(EntityType::MLine(mline)).unwrap();
+    scene.session.document.add_entity(EntityType::MLine(Box::new(mline))).unwrap();
     let targets = Targets::from_scene(&scene, insert, alignment.plane);
     assert_eq!(targets.curves.len(), elements.len());
     for element in &elements {

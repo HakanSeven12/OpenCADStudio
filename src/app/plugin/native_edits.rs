@@ -127,7 +127,7 @@ pub(crate) fn drawn(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Res
 
 /// Serves `drawing.marks@1`.
 pub(crate) fn marks(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Result<OpResponse, String> {
-    serve(context, request, &["clear", "raised"], |context, args| {
+    serve(context, request, &["clear", "raised", "halo_layers"], |context, args| {
         let clear = match args.get("clear") {
             None => false,
             Some(clear) => clear.as_bool().ok_or("\"clear\" is true or false")?,
@@ -139,8 +139,19 @@ pub(crate) fn marks(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Res
                 .and_then(|list| list.iter().map(raised_object).collect())
                 .ok_or("\"raised\" is a list of [handle, distance along Z]")?,
         };
+        let halo_layers = match args.get("halo_layers") {
+            None => clear.then(Vec::new),
+            Some(list) => Some(
+                list.as_array()
+                    .and_then(|list| list.iter().map(|name| name.as_str().map(str::to_owned)).collect())
+                    .ok_or("\"halo_layers\" is a list of layer names")?,
+            ),
+        };
         if clear {
             context.session.forget_raised(context.plugin_id);
+        }
+        if let Some(layers) = halo_layers {
+            context.session.set_halo_layers(context.plugin_id, &layers);
         }
         let unknown = context.session.note_raised(context.plugin_id, &raised);
         let unknown: Vec<String> = unknown.iter().map(|handle| format!("{:X}", handle.value())).collect();

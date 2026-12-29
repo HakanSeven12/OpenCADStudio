@@ -317,7 +317,7 @@ pub fn layout(
                     _ => Vector3::UNIT_Z,
                 };
                 part.common = part_common(&value);
-                out.push(place(EntityType::Text(part), at));
+                out.push(place(EntityType::Text(Box::new(part)), at));
             }
             None => out.push(place(value.clone(), at)),
         }

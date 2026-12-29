@@ -385,7 +385,7 @@ mod tests {
         let line = doc.add_entity(EntityType::Line(line)).unwrap();
         let mut mask = document::entities::Wipeout::new();
         mask.common.owner_handle = owner;
-        let mask = doc.add_entity(EntityType::Wipeout(mask)).unwrap();
+        let mask = doc.add_entity(EntityType::Wipeout(Box::new(mask))).unwrap();
         doc.header.sort_entities |= 4 | 16;
         let mut order = SortEntitiesTable::for_block(owner);
         order.handle = doc.allocate_handle();
@@ -431,7 +431,7 @@ mod tests {
         doc.block_records.add(inner).unwrap();
 
         let insert = document::entities::Insert::new("INNER", Vector3::new(100.0, 200.0, 0.0));
-        let insert_handle = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert_handle = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let mut outer = document::tables::BlockRecord::new("OUTER");
         outer.entity_handles.push(insert_handle);
         doc.block_records.add(outer).unwrap();
@@ -461,7 +461,7 @@ mod tests {
         doc.block_records.add(part).unwrap();
 
         let insert = document::entities::Insert::new("PART", Vector3::new(100.0, 100.0, 0.0));
-        let insert_handle = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert_handle = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 
         let mut out = extract_entities_to_doc(&doc, &[insert_handle]).expect("selection extract");
         normalize_to_origin(&mut out);
@@ -634,7 +634,7 @@ mod tests {
             crate::scene::annotative::ensure_scale_object(&mut doc, &Scale::new("1:50", 1.0, 50.0));
         let mut note = document::entities::Text::new();
         note.value = "NOTE".to_string();
-        let note = doc.add_entity(EntityType::Text(note)).unwrap();
+        let note = doc.add_entity(EntityType::Text(Box::new(note))).unwrap();
         assert!(crate::scene::annotative::create_annotation_context(&mut doc, note, at_50));
         let mut detail = document::tables::BlockRecord::new("DETAIL".to_string());
         detail.entity_handles.push(note);

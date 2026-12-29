@@ -338,7 +338,7 @@ pub fn tessellate_entity(
         view_aabb,
         world_per_pixel,
         viewport_lt.map(viewport_walk::ViewportLt::plain).as_ref(),
-        ocs_session::EntityMarks { reference_only, attached: None },
+        ocs_session::EntityMarks { reference_only, attached: None, text_halos: None },
         display_options,
     )
 }
@@ -397,7 +397,7 @@ pub fn tessellate_entity_in(
                 let mut boundaries = Vec::new();
                 if let Ok(ocs_solid::LoftSection::Profile { plane, wires, .. }) =
                     ocs_solid::loft_section_geometry(&[document::entities::EmbeddedEntity::Region(
-                        region.clone(),
+                        region.as_ref().clone(),
                     )])
                 {
                     let (color, _, _, line_weight_px, _) =
@@ -497,6 +497,14 @@ pub fn tessellate_entity_in(
                 marks.reference_only,
                 display_options,
             ));
+        }
+    }
+    // The text of a block knows it already (`BlockCache::text_halos`).
+    if let Some(layers) = marks.text_halos {
+        let own = layers.has(&entity.common().layer);
+        for wire in wires.iter_mut().filter(|wire| !wire.text_verts.is_empty()) {
+            let halo = wire.effective_layer_str().map_or(own, |layer| layers.has(layer));
+            wire.set_text_halo(halo);
         }
     }
     wires
@@ -1430,6 +1438,13 @@ fn civil_follows_annotation_scale(entity: &EntityType) -> bool {
         if matches!(&x.data, document::entities::ExtendedEntityData::Civil(data) if data.civil_kind().is_some()))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AnnotationWires {
+    None,
+    WalksOnly,
+    Whole,
+}
+
 #[derive(Default)]
 #[cfg_attr(test, derive(PartialEq))]
 struct SceneDependencyIndex {
@@ -1545,6 +1560,19 @@ fn wire_meets_xy_box(wire: &WireModel, query: [f64; 4]) -> bool {
         }
     }
     aabb.iter().all(|value| value.is_finite()) && meets(aabb)
+}
+
+/// The style a viewport plots in: its shade plot (1 wireframe, 2 hidden,
+/// 3 rendered), or the style it displays.
+fn viewport_plot_mode(
+    viewport: &document::entities::Viewport,
+) -> document::entities::ViewportRenderMode {
+    match viewport.shade_plot_mode {
+        1 => document::entities::ViewportRenderMode::Wireframe2D,
+        2 => document::entities::ViewportRenderMode::HiddenLine,
+        3 => document::entities::ViewportRenderMode::GouraudShaded,
+        _ => viewport.render_mode,
+    }
 }
 
 fn mesh_list(models: Vec<MeshLodSet>) -> Arc<MeshList> {
@@ -2433,7 +2461,11 @@ fn seed_draw_depth_entries(order: Vec<(u64, u64)>) -> Vec<DrawDepthEntry> {
     entries
 }
 
-fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Option<(i32, i32)> {
+fn inserted_draw_depth_label(
+    order: &[DrawDepthEntry],
+    position: usize,
+    remaining: usize,
+) -> Option<(i32, i32)> {
     match (
         position.checked_sub(1).and_then(|index| order.get(index)),
         order.get(position),
@@ -2457,8 +2489,8 @@ fn inserted_draw_depth_label(order: &[DrawDepthEntry], position: usize) -> Optio
             // stride ran out of range after an addition or two, and every
             // later one relabelled the whole drawing (~60 ms) and rebuilt each
             // viewport's buffers. Its tail grows by the empty-block stride,
-            // and never by more than half the room left.
-            let room = (DRAW_DEPTH_LABEL_MAX as i64 - left.label as i64) / 2;
+            // sharing half the room left among the remaining checkout copies.
+            let room = (DRAW_DEPTH_LABEL_MAX as i64 - left.label as i64) / 2 / (remaining as i64 + 1);
             let stride = (stride as i64).min(DRAW_DEPTH_EMPTY_BLOCK_STRIDE as i64).min(room) as i32;
             if stride < 1 {
                 return None;
@@ -2562,6 +2594,9 @@ fn keeps_true_depth(entity: &EntityType) -> bool {
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
+    /// Only the first depth rebuild for this exact xref reload may keep
+    /// unchanged placements. Any intervening geometry edit cancels it.
+    refedit_reload: Option<u64>,
     depths: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// The same for the objects that keep their true depth
     /// ([`keeps_true_depth`]) and the block references that can hold them:
@@ -5250,6 +5285,9 @@ pub struct ViewState {
     /// scene-render cache). See [`Scene::navigating_lod`].
     nav_last_gen: std::cell::Cell<u64>,
     nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    /// A picture is being built, off the screen. It has no later frame to catch
+    /// up on a move that just ended, so it is of a view at rest.
+    picture: std::cell::Cell<bool>,
     /// The geometry epoch last seen and when it changed: see
     /// [`Scene::geometry_settling`].
     geometry_seen: std::cell::Cell<(u64, Option<iced::time::Instant>)>,
@@ -5304,6 +5342,7 @@ impl ViewState {
             viewcube_opacity: std::cell::Cell::new(0.5),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
+            picture: std::cell::Cell::new(false),
             geometry_seen: std::cell::Cell::new((0, None)),
             nav_perf_pending: std::cell::Cell::new(None),
             fit_cover: std::cell::Cell::new(None),
@@ -5517,12 +5556,12 @@ pub struct RenderCaches {
     hidden_cloud_wires: RefCell<HashMap<usize, hidden_clouds::HiddenCloudWires>>,
     /// Point clouds shown by the model content, keyed by target block,
     /// frozen-layer signature, view, the clouds the view hides and its look, per
-    /// geometry epoch and view focus.
+    /// geometry epoch, points that came for close views and view focus.
     point_cloud_cache: RefCell<
         HashMap<
             (Handle, u64, u64, hidden_clouds::HiddenClouds, u64),
             (
-                u64,
+                (u64, u64),
                 Option<crate::scene::model::point_cloud::ViewFocus>,
                 Arc<crate::scene::model::point_cloud::PointCloudSet>,
             ),
@@ -5692,6 +5731,8 @@ pub struct RenderCaches {
     /// source and, for large plans, viewport. A small pan reuses the upload.
     pub(in crate::scene) overlay_cache:
         RefCell<HashMap<(u64, Option<u64>), view::render::CachedOverlay>>,
+    /// The active model's REFEDIT partition, shared by its plan tiles.
+    refedit_base: RefCell<Option<view::render::RefeditBase>>,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]
@@ -5834,6 +5875,7 @@ impl RenderCaches {
             base_walk_cut: RefCell::new(None),
             plan_images: RefCell::new(HashMap::default()),
             overlay_cache: RefCell::new(HashMap::default()),
+            refedit_base: RefCell::new(None),
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),
             viewport_frozen_member_cache: RefCell::new(HashMap::default()),
@@ -6478,6 +6520,10 @@ impl Scene {
         self.draw_depth_map();
         key = key.rotate_left(13) ^ self.draw_depth_generation();
         key ^= u64::from(self.tessellation.off_plan.get()) << 63;
+        let text_halos = self.session.visibility.text_halos.layers();
+        if !text_halos.is_empty() {
+            key = key.rotate_left(13) ^ std::hash::BuildHasher::hash_one(&rustc_hash::FxBuildHasher, text_halos);
+        }
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -6603,6 +6649,7 @@ impl Scene {
             built.disable_prototypes();
         }
         built.scale_handle = annotation_scale_handle;
+        built.text_halos = Arc::clone(text_halos);
         let arc = Arc::new(built);
         let mut cache = self.caches.block_defn_cache.borrow_mut();
         cache.retain(|_, (epoch, _)| *epoch == self.epochs.block_epoch);
@@ -7212,11 +7259,50 @@ impl Scene {
     /// bright); everything else renders faded. Re-tessellates wires and
     /// recolours solids so the change shows immediately. (#136)
     pub fn set_refedit_keep(&mut self, keep: Option<HashSet<Handle>>) {
+        self.caches.refedit_base.get_mut().take();
         self.session.visibility.refedit_keep = keep;
         self.recolor_meshes();
         // Fading is applied after the raw per-entity tessellation memo is read;
         // keep those expensive wires and only rebuild the resident assembly.
         self.bump_geometry_no_blocks();
+    }
+
+    /// The named blocks imported for REFEDIT were created directly in the
+    /// document. Include their members in the draw-order update alongside the
+    /// working copies, before the fade requests a full redraw.
+    pub fn begin_refedit_display(&mut self, keep: HashSet<Handle>, blocks: Vec<String>) {
+        if !blocks.is_empty() {
+            let mut members = Vec::new();
+            for name in &blocks {
+                if let Some(record) = self.session.document.block_records.get(name) {
+                    // A full depth map uses Document::entities(), which
+                    // excludes the BLOCK and ENDBLK markers.
+                    members.extend(record.entity_handles.iter().map(|&h| (h, ChangeKind::Added)));
+                }
+            }
+            self.mark_block_definitions_dirty(blocks);
+            self.bump_entities_restyled(&members);
+        }
+        self.set_refedit_fade_preserving_depth(Some(keep));
+    }
+
+    /// Discard removes working copies and temporary definitions through the
+    /// normal erase journal. The edited reference itself was never replaced.
+    pub fn discard_refedit_display(&mut self) {
+        self.set_refedit_fade_preserving_depth(None);
+    }
+
+    fn set_refedit_fade_preserving_depth(&mut self, keep: Option<HashSet<Handle>>) {
+        // A recolour doesn't reorder anything. Settle a warm depth map while
+        // additions and removals are replayable so unchanged block definitions
+        // retain their cached depths. Leave a cold map lazy.
+        if self.caches.draw_depth_cache.get_mut().is_some() {
+            self.update_draw_depth_map(keep.is_some());
+        }
+        self.set_refedit_keep(keep);
+        if let Some(cache) = self.caches.draw_depth_cache.get_mut() {
+            cache.epoch = self.epochs.geometry_epoch;
+        }
     }
 
     /// Enter / leave the COUNT colouring; a no-op when nothing changed.
@@ -7589,6 +7675,7 @@ impl Scene {
         if self.session.visibility.refedit_hidden == handle {
             return;
         }
+        self.caches.refedit_base.get_mut().take();
         let old = std::mem::replace(&mut self.session.visibility.refedit_hidden, handle);
         self.refresh_single_hidden(old, handle);
     }
@@ -8062,8 +8149,10 @@ impl Scene {
         self.session.visibility.reference_only = Default::default();
         self.session.visibility.attached_graphics = Default::default();
         self.session.visibility.raised = Default::default();
+        self.session.visibility.text_halos = Default::default();
         self.session.erased_dictionaries.clear();
         self.session.native_edits.forget(self.epochs.document_epoch());
+        self.caches.refedit_base.get_mut().take();
     }
 
     /// First content viewport handle in the current layout, used as fallback target
@@ -8954,12 +9043,7 @@ impl Scene {
             if viewport.common.owner_handle != paper_block || !viewport.is_on() {
                 continue;
             }
-            let mode = render_mode_override.unwrap_or(match viewport.shade_plot_mode {
-                1 => document::entities::ViewportRenderMode::Wireframe2D,
-                2 => document::entities::ViewportRenderMode::HiddenLine,
-                3 => document::entities::ViewportRenderMode::GouraudShaded,
-                _ => viewport.render_mode,
-            });
+            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
             // The raster is the viewport as the screen draws it, so only a
             // viewport plotting in its own displayed mode can use it.
             let flags = view::render::render_mode_flags(mode);
@@ -9056,14 +9140,7 @@ impl Scene {
             if viewport.common.owner_handle != paper_block || !viewport.is_on() || skip.contains(&handle) {
                 continue;
             }
-            // The viewport's shade plot: 1 wireframe, 2 hidden, 3 rendered;
-            // anything else plots as displayed.
-            let mode = render_mode_override.unwrap_or(match viewport.shade_plot_mode {
-                1 => document::entities::ViewportRenderMode::Wireframe2D,
-                2 => document::entities::ViewportRenderMode::HiddenLine,
-                3 => document::entities::ViewportRenderMode::GouraudShaded,
-                _ => viewport.render_mode,
-            });
+            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
             let mut wires =
                 self.viewport_content_wires(paper_block, Some(handle), None, true, Some(mode));
             apply_mode(&mut wires, mode);
@@ -9137,6 +9214,12 @@ impl Scene {
 
     #[doc(hidden)]
     pub fn draw_depth_map(&self) -> Arc<crate::scene::slot_table::DrawDepthMap> {
+        self.update_draw_depth_map(false)
+    }
+
+    /// Only a REFEDIT checkout needs to fit the whole temporary batch at
+    /// once. Ordinary edits keep their normal spacing and respread policy.
+    fn update_draw_depth_map(&self, checkout: bool) -> Arc<crate::scene::slot_table::DrawDepthMap> {
         {
             let cache = self.caches.draw_depth_cache.borrow();
             if let Some(cache) = cache.as_ref() {
@@ -9153,6 +9236,10 @@ impl Scene {
         // their exact prior label without shifting a sibling.
         let stale_cache = self.caches.draw_depth_cache.borrow_mut().take();
         let handed_out = stale_cache.is_some() || self.epochs.draw_depth_generation.get() != 0;
+        let previous_depths = stale_cache
+            .as_ref()
+            .filter(|cache| cache.refedit_reload == Some(self.epochs.geometry_epoch))
+            .map(|cache| (Arc::clone(&cache.depths), Arc::clone(&cache.solids)));
         let mut fallback = if stale_cache.is_some() { "journal" } else { "no-cache" };
         if let Some(mut cache) = stale_cache {
             if let Some(mut deltas) = self.replay_spatial_changes_since(cache.epoch) {
@@ -9207,7 +9294,7 @@ impl Scene {
                 let mut defined: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
                 let mut tables: HashMap<Handle, Option<&document::objects::SortEntitiesTable>> =
                     HashMap::default();
-                for &(handle, kind) in &deltas {
+                for (index, &(handle, kind)) in deltas.iter().enumerate() {
                     match kind {
                         ChangeKind::Modified | ChangeKind::Record => {}
                         ChangeKind::Removed => {
@@ -9278,8 +9365,9 @@ impl Scene {
                             let order = cache.blocks.entry(block).or_default();
                             let position =
                                 order.partition_point(|entry| entry.sort_key(&cache.keys) <= (value, value));
+                            let remaining = if checkout { deltas.len() - index - 1 } else { 0 };
                             let Some((label, half_label)) =
-                                inserted_draw_depth_label(order, position)
+                                inserted_draw_depth_label(order, position, remaining)
                             else {
                                 // Pathological middle insertion exhausted the
                                 // reserved label gap. A full rebuild is the safe
@@ -9428,7 +9516,15 @@ impl Scene {
         }
         let first = self.epochs.draw_depth_generation.get() == 0;
         let held = self.epochs.draw_depth_prints.get();
-        if first || prints != held {
+        // A reloaded xref gets fresh handles and may bring its own SORTENTS
+        // table. Recompute the exact order, but keep the depth generation if
+        // no surviving entity moved. Changed definitions and placements have
+        // already been evicted by the REFEDIT reference scan.
+        let unchanged = previous_depths.is_some_and(|(old, old_solids)| {
+            depth_map.iter().all(|(h, d)| old.get(&h).is_none_or(|prior| prior == d))
+                && solids.iter().all(|(h, d)| old_solids.get(&h).is_none_or(|prior| prior == d))
+        });
+        if first || (prints != held && !unchanged) {
             let next = self.epochs.draw_depth_generation.get().wrapping_add(1);
             self.epochs.draw_depth_generation.set(next);
             if handed_out {
@@ -9441,11 +9537,12 @@ impl Scene {
                 }
             }
             self.epochs.draw_depth_side_generations.set(sides);
-            self.epochs.draw_depth_prints.set(prints);
         }
+        self.epochs.draw_depth_prints.set(prints);
         let arc = Arc::new(depth_map);
         *self.caches.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
             epoch: self.epochs.geometry_epoch,
+            refedit_reload: None,
             depths: Arc::clone(&arc),
             solids: Arc::new(solids),
             blocks,
@@ -10181,7 +10278,10 @@ impl Scene {
             all_visible,
             viewport,
             false,
-            |image, _, _| image,
+            |mut image, context, _| {
+                image.cuts = image.cuts_among(&context.clips);
+                image
+            },
         )
     }
 
@@ -10219,8 +10319,8 @@ impl Scene {
             viewport,
             plotting,
             |image, context, entity| crate::scene::project::PlotImage {
+                clips: image.cuts_among(&context.clips),
                 image,
-                clips: context.clips.clone(),
                 raster_fade: match entity {
                     EntityType::RasterImage(raster) => raster.fade.min(100),
                     _ => 0,
@@ -11269,7 +11369,7 @@ impl Scene {
                 solid.common = entity.common().clone();
                 solid.point_of_reference = reference;
                 solid.wires = wires;
-                entity = EntityType::Solid3D(solid);
+                entity = EntityType::Solid3D(Box::new(solid));
             }
             _ => return Err(()),
         }
@@ -11851,10 +11951,9 @@ impl Scene {
             look.stamp(),
         );
         let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
-        if let Some((epoch, shown, arc)) = &previous {
-            if *epoch == self.epochs.geometry_epoch
-                && (*shown == focus || self.navigating_lod())
-            {
+        let now = (self.epochs.geometry_epoch, point_cloud::detail::arrivals());
+        if let Some((then, shown, arc)) = &previous {
+            if then.0 == now.0 && ((then, shown) == (&now, &focus) || self.navigating_lod()) {
                 return Arc::clone(arc);
             }
         }
@@ -11887,8 +11986,8 @@ impl Scene {
         // The same clouds again (a move that kept their samples) keep the
         // set, so the view is not drawn again for nothing.
         let arc = match previous {
-            Some((epoch, _, old))
-                if epoch == self.epochs.geometry_epoch
+            Some((then, _, old))
+                if then.0 == now.0
                     && old.point_size == arc.point_size
                     && old.entities == arc.entities
                     && old.clouds.iter().map(|c| c.key).eq(arc.clouds.iter().map(|c| c.key)) =>
@@ -11901,7 +12000,7 @@ impl Scene {
         // A view keeps the points of the clouds it shows now, not those of
         // every choice made in it.
         cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || (&kept.3, kept.4) == (&key.3, key.4));
-        cache.insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
+        cache.insert(key, (now, focus, Arc::clone(&arc)));
         arc
     }
 
@@ -12381,7 +12480,7 @@ impl Scene {
 
     fn mesh_inherit_for_path(&self, path: &[DxfInsert]) -> Option<BlockMeshInherit> {
         let first = path.first()?;
-        let entity = EntityType::Insert(first.clone());
+        let entity = EntityType::Insert(Box::new(first.clone()));
         let bg = self.current_bg();
         let insert_color = crate::scene::view::render::adapt_to_bg(
             crate::scene::view::render::render_style_for(&self.session.document, &entity).0,
@@ -12436,7 +12535,7 @@ impl Scene {
         use document::types::Color;
         let bg = self.current_bg();
         let on_l0 = crate::scene::view::render::is_effective_layer_zero(&ins.common.layer);
-        let insert_entity = EntityType::Insert(ins.clone());
+        let insert_entity = EntityType::Insert(Box::new(ins.clone()));
         let has_book_color =
             crate::scene::view::render::has_resolved_book_color(&self.session.document, &insert_entity);
         let child_ins_color = if !has_book_color && ins.common.color == Color::ByBlock {
@@ -12447,7 +12546,7 @@ impl Scene {
             crate::scene::view::render::adapt_to_bg(
                 crate::scene::view::render::render_style_for(
                     &self.session.document,
-                    &EntityType::Insert(ins.clone()),
+                    &EntityType::Insert(Box::new(ins.clone())),
                 )
                 .0,
                 bg,
@@ -17311,6 +17410,116 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         )
     }
 
+    /// The full dependency index and a REFEDIT tile must partition
+    /// annotative content identically, including symbols in nested blocks.
+    fn annotation_wire_dependency<'a>(
+        &'a self,
+        entity: &'a EntityType,
+        block_member: bool,
+        defines_complex: bool,
+        complex_linetypes: &mut HashMap<&'a str, bool>,
+    ) -> (AnnotationWires, bool) {
+        // A complex linetype bakes the annotation scale into its wires, so
+        // changing the scale has to re-tessellate it like annotative content.
+        let mut is_complex = |name| {
+            *complex_linetypes.entry(name).or_insert_with(|| {
+                crate::catalog::linetypes::resolve_complex_lt(&self.session.document, name).is_some()
+            })
+        };
+        let lt_name = view::render::linetype_name_for_viewport(&self.session.document, entity, None);
+        let complex_linetype = is_complex(lt_name);
+        // An MLINE draws its elements' linetypes, read off its style; a style
+        // without elements draws two ByLayer lines.
+        let complex_mline = defines_complex
+            && match entity {
+                EntityType::MLine(mline) => {
+                    let layer = mline.common.layer.as_str();
+                    match crate::entities::mline::resolved_mline_style(mline, &self.session.document)
+                        .filter(|style| !style.elements.is_empty())
+                    {
+                        Some(style) => style.elements.iter().any(|element| {
+                            is_complex(crate::entities::mline::element_linetype_name(
+                                &self.session.document,
+                                layer,
+                                &element.linetype,
+                                None,
+                            ))
+                        }),
+                        None => is_complex(crate::entities::mline::element_linetype_name(
+                            &self.session.document,
+                            layer,
+                            "ByLayer",
+                            None,
+                        )),
+                    }
+                }
+                _ => false,
+            };
+        let hatch = matches!(entity, EntityType::Hatch(_));
+        let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
+            || matches!(entity, EntityType::Insert(insert)
+                if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
+        // A civil object rebuilt from its record sizes its markers and
+        // labels by the current annotation scale (#5112).
+        // So does an object whose attached graphics follow the scale (#6054).
+        let civil = self.scale_reaches_plain_object(entity);
+        let scale = if complex_mline || annotative || civil {
+            AnnotationWires::Whole
+        } else if !complex_linetype {
+            AnnotationWires::None
+        } else if block_member && cache::block_cache::linetype_follows_path(entity) {
+            // Only the walks need to be drawn again at the view's scale.
+            AnnotationWires::WalksOnly
+        } else {
+            AnnotationWires::Whole
+        };
+        (scale, complex_linetype)
+    }
+
+    /// Resolve just the roots in the assembled Model tile. The faded XREFs
+    /// already belong to the overlay, so their definitions (usually almost
+    /// the entire drawing) need neither a walk nor a new dependency index.
+    fn refedit_overlay_roots(&self, roots: HashSet<Handle>) -> HashSet<Handle> {
+        let doc = &self.session.document;
+        let defines_complex = crate::catalog::linetypes::defines_complex_lt(doc);
+        let mut complex = HashMap::default();
+        let locked = |layer: &str| doc.layers.get(layer).is_some_and(|layer| layer.is_locked());
+        let mut plain_blocks = HashSet::default();
+        let mut seen = HashSet::default();
+        let mut pending = Vec::new();
+        let mut overlay = HashSet::default();
+        'root: for root in roots {
+            pending.clear();
+            seen.clear();
+            pending.push(root);
+            while let Some(handle) = pending.pop() {
+                let Some(entity) = doc.get_entity(handle) else { continue };
+                if locked(&entity.common().layer)
+                    || matches!(entity, EntityType::Insert(i) if i.attributes.iter().any(|a| locked(&a.common.layer)))
+                    || self.annotation_wire_dependency(entity, handle != root, defines_complex, &mut complex).0
+                        == AnnotationWires::Whole
+                {
+                    overlay.insert(root);
+                    continue 'root;
+                }
+                for usage in render_graph::entity_block_uses(doc, entity, 1.0) {
+                    let Some(record) = doc.block_records.get(&usage.insert.block_name) else { continue };
+                    if record.flags.is_xref || record.flags.is_xref_overlay {
+                        overlay.insert(root);
+                        continue 'root;
+                    }
+                    if !plain_blocks.contains(&record.handle) && seen.insert(record.handle) {
+                        pending.extend(record.entity_handles.iter().copied());
+                    }
+                }
+            }
+            // A complete walk also proves every visited definition plain.
+            // A partial walk, including one through a cycle, proves no such thing.
+            plain_blocks.extend(seen.drain());
+        }
+        overlay
+    }
+
     fn rebuild_dependency_index(&self) -> SceneDependencyIndex {
         self.caches.dependency_dirty.borrow_mut().clear();
         let mut layout_blocks: HashSet<Handle> = self
@@ -17493,55 +17702,16 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             {
                 render_handles.extend_into(&mut index.text_geometry, common.handle);
             }
-            // A complex linetype bakes the annotation scale into its wires, so
-            // changing the scale has to re-tessellate it like annotative content.
-            let mut is_complex = |name| {
-                *complex_linetypes.entry(name).or_insert_with(|| {
-                    crate::catalog::linetypes::resolve_complex_lt(&self.session.document, name).is_some()
-                })
-            };
-            let lt_name = view::render::linetype_name_for_viewport(&self.session.document, entity, None);
-            let complex_linetype = is_complex(lt_name);
-            // An MLINE draws its elements' linetypes, read off its style; a style
-            // without elements draws two ByLayer lines.
-            let complex_mline = defines_complex
-                && match entity {
-                    EntityType::MLine(mline) => {
-                        let layer = mline.common.layer.as_str();
-                        match crate::entities::mline::resolved_mline_style(mline, &self.session.document)
-                            .filter(|style| !style.elements.is_empty())
-                        {
-                            Some(style) => style.elements.iter().any(|element| {
-                                is_complex(crate::entities::mline::element_linetype_name(
-                                    &self.session.document,
-                                    layer,
-                                    &element.linetype,
-                                    None,
-                                ))
-                            }),
-                            None => is_complex(crate::entities::mline::element_linetype_name(
-                                &self.session.document,
-                                layer,
-                                "ByLayer",
-                                None,
-                            )),
-                        }
-                    }
-                    _ => false,
-                };
-            let hatch = matches!(entity, EntityType::Hatch(_));
-            let annotative = (!hatch && crate::scene::annotative::is_annotative(&self.session.document, entity))
-                || matches!(entity, EntityType::Insert(insert)
-                    if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
-            // A civil object rebuilt from its record sizes its markers and
-            // labels by the current annotation scale (#5112).
-            // So does an object whose attached graphics follow the scale (#6054).
-            let civil = self.scale_reaches_plain_object(entity);
-            let wires_follow_scale = complex_linetype || complex_mline || annotative || civil;
-            if wires_follow_scale || hatch {
+            let (scale, complex_linetype) = self.annotation_wire_dependency(
+                entity,
+                matches!(render_handles, RenderHandles::Block(_)),
+                defines_complex,
+                &mut complex_linetypes,
+            );
+            if scale != AnnotationWires::None || matches!(entity, EntityType::Hatch(_)) {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);
             }
-            if wires_follow_scale {
+            if scale != AnnotationWires::None {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
                 // What a multileader draws through a block is not indexed by
                 // the block's members, so one with a block may hold a walk.
@@ -17561,15 +17731,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 if !annotation_only {
                     render_handles.extend_into(&mut index.linetype_wires, common.handle);
                 }
-                // A block member whose complex linetype is walked when its
-                // reference is expanded reaches only the walked wires.
-                let walked_only = complex_linetype
-                    && !complex_mline
-                    && !annotative
-                    && !civil
-                    && matches!(render_handles, RenderHandles::Block(_))
-                    && cache::block_cache::linetype_follows_path(entity);
-                if !walked_only {
+                if scale == AnnotationWires::Whole {
                     render_handles.extend_into(&mut index.annotation_whole_wires, common.handle);
                 }
             }
@@ -18658,20 +18820,46 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// gives them one by one. A long list is worked out on all cores: a block
     /// holding tens of thousands of objects takes seconds on one.
     fn tessellate_all(&self, entities: &[&EntityType]) -> Vec<WireModel> {
+        self.tessellate_all_with_block(entities, None)
+    }
+
+    fn tessellate_all_with_block(&self, entities: &[&EntityType], isolated: Option<&str>) -> Vec<WireModel> {
         const MIN_PARALLEL: usize = 256;
-        let context = std::cell::OnceCell::new();
+        if entities.is_empty() {
+            return Vec::new();
+        }
+        let context = self.tessellation_context();
+        let (bg, anno, annotation_scale_handle, blk_cache, paper) = &context;
+        if entities.iter().any(|e| entity_uses_block_cache(e)) {
+            let cache = if let Some(name) = isolated {
+                // A thumbnail has no depth test. Its references need only
+                // the definitions reachable from this block.
+                Arc::new(cache::block_cache::BlockCache::build_for_block(
+                    &self.session.document,
+                    name,
+                    1.0,
+                    *annotation_scale_handle,
+                    self.annotation_all_visible(),
+                    *bg,
+                    self.session.active_viewport,
+                    &Default::default(),
+                    self.display_options(),
+                ))
+            } else {
+                self.block_cache_arc_for(
+                    *annotation_scale_handle,
+                    self.annotation_all_visible(),
+                    self.session.active_viewport,
+                )
+            };
+            let _ = blk_cache.set(cache);
+        }
         if entities.len() < MIN_PARALLEL {
+            let context = std::cell::OnceCell::from(context);
             return entities.iter().flat_map(|e| self.tessellate_one_in(&context, e)).collect();
         }
         use crate::par::prelude::*;
-        let (bg, anno, annotation_scale_handle, blk_cache, paper) = self.tessellation_context();
-        if entities.iter().any(|e| entity_uses_block_cache(e)) {
-            let _ = blk_cache.set(self.block_cache_arc_for(
-                annotation_scale_handle,
-                self.annotation_all_visible(),
-                self.session.active_viewport,
-            ));
-        }
+        let (bg, anno, annotation_scale_handle, paper) = (*bg, *anno, *annotation_scale_handle, *paper);
         let blk_cache = blk_cache.get().map(Arc::as_ref);
         let document = &self.session.document;
         let selected = &self.session.selection_set.selected;
@@ -19156,6 +19344,8 @@ pub fn is_locked_point_cloud(entity: &EntityType) -> bool {
     )
 }
 
+#[cfg(test)]
+mod text_halo_tests;
 #[cfg(test)]
 mod viewport_edge_text_tests;
 

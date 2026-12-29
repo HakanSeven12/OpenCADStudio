@@ -184,7 +184,7 @@ fn a_new_attribute_follows_a_backward_style() {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     let mut attribute = AttributeDefinition::new("TAG".to_string(), String::new(), String::new());
     attribute.text_style = "Notes".to_string();
-    let mut entity = EntityType::AttributeDefinition(attribute);
+    let mut entity = EntityType::AttributeDefinition(Box::new(attribute));
     crate::scene::creation_style::apply_current_creation_styles(doc, &mut entity);
     let EntityType::AttributeDefinition(attribute) = entity else {
         unreachable!()

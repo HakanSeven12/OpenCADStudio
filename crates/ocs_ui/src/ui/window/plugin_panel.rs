@@ -22,12 +22,13 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, HostPickers, Marks, PickerMessages, SearchChoices, Sketches,
-    TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
-    current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
-    format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select, marked_input, marked_pick_list,
-    list_row, only_in_a_dialog, list_row_content, list_tree_row, scrolled, search_field, sized_width, sketch_view, sort_message, sortable,
-    stacked, styled_text, svg_image, text_area_field, typed_table_cell,
+    apply_control_value_updates, collect_svg_handles, column_width, current_cad_color,
+    display_order, fill_table_column, find_choice_option_in_controls, format_slider_value, grouped,
+    header_title, host_color_field, host_name_field, is_listbox_multi_select, list_row,
+    list_row_content, list_tree_row, marked_input, marked_pick_list, only_in_a_dialog, preview,
+    scrolled, search_field, sized_width, sketch_view, sort_message, sortable, stacked, styled_text,
+    svg_image, text_area_field, typed_table_cell, ChoiceOption, FormControlView, HostPickers,
+    Marks, PickerMessages, SearchChoices, Sketches, TableSorts, TextAreas, Units,
 };
 
 /// Height cap of a table's scroll box in a dock panel.
@@ -995,6 +996,7 @@ impl PluginPanelState {
                 marks: &self.marks,
                 submits: &[],
                 steps: &self.def.steps,
+                pointer: &self.def.pointer,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1322,13 +1324,19 @@ impl PluginPanelState {
                 width,
                 height,
                 items,
-            } => container(sketch_view(
-                self.sketches.get(id).unwrap_or(items),
-                *width,
-                *height,
-            ))
-            .padding([4.0, km::CELL_PAD_X])
-            .into(),
+            } => {
+                let picture = sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height);
+                let on = self.def.pointer.get(id).copied().filter(|_| !is_disabled);
+                container(preview(
+                    Some(&self.def.id),
+                    id,
+                    on,
+                    picture,
+                    Units::Marks(*width),
+                ))
+                .padding([4.0, km::CELL_PAD_X])
+                .into()
+            }
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..
@@ -1372,7 +1380,19 @@ impl PluginPanelState {
                 };
                 styled_text(shown, *style, *align_h)
             }
-            DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
+            DialogControl::Svg { id, height, .. } => {
+                let image = self.svg_handles.get(id);
+                let picture = svg_image(image, *height);
+                let Some(image) = image else { return picture };
+                let on = self.def.pointer.get(id).copied().filter(|_| !is_disabled);
+                preview(
+                    Some(&self.def.id),
+                    id,
+                    on,
+                    picture,
+                    Units::Parts(image.clone()),
+                )
+            }
             DialogControl::ImageButton {
                 id,
                 label,
@@ -2425,6 +2445,9 @@ pub enum PluginPanelMsg {
     /// The triangle (`toggle`) or the button (`button`) of a list row (API
     /// v92): panel, row, action.
     RowPart(String, String, &'static str),
+    /// A click or a drag in a preview (API v114): panel, control, action,
+    /// points.
+    Pointer(String, String, &'static str, Vec<[f32; 2]>),
     ChoiceSelect(String, String, usize, String),
     SliderChange(String, String, f64),
     ListSelect(String, String, usize),
@@ -2603,6 +2626,12 @@ pub fn edit_panels(
             event(panel_id, control_id, "change", Some(DialogValue::Bool(checked)))
         }
         PluginPanelMsg::RowPart(panel_id, control_id, action) => event(panel_id, control_id, action, None),
+        PluginPanelMsg::Pointer(panel_id, control_id, action, points) => event(
+            panel_id,
+            control_id,
+            action,
+            Some(DialogValue::PreviewPoints(points)),
+        ),
         PluginPanelMsg::ChoiceSelect(panel_id, control_id, index, text) => {
             let panel = panels.get_mut(&panel_id);
             let text = if text.is_empty() {

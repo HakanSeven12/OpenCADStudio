@@ -199,7 +199,7 @@ impl CadCommand for BlendCommand {
                 endpoint: first,
             } => self
                 .blend_for(first_handle, first, handle, click)
-                .map(EntityType::Spline)
+                .map(|v| EntityType::Spline(Box::new(v)))
                 .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
                 .unwrap_or_else(not_blended),
             BlendStep::Continuity { .. } => CmdResult::NeedPoint,

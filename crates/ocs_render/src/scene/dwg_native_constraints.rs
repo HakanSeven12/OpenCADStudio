@@ -4927,7 +4927,7 @@ mod tests {
     fn spline_smoothness_round_trips_as_a_standard_composite_graph() {
         for ext in ["dwg", "dxf"] {
             let mut scene = Scene::new();
-            let first = scene.add_entity(EntityType::Spline(Spline::from_control_points(
+            let first = scene.add_entity(EntityType::Spline(Box::new(Spline::from_control_points(
                 3,
                 vec![
                     Vector3::new(0.0, 0.0, 0.0),
@@ -4935,7 +4935,7 @@ mod tests {
                     Vector3::new(4.0, 2.0, 0.0),
                     Vector3::new(6.0, 2.0, 0.0),
                 ],
-            )));
+            ))));
             let second = line_entity(&mut scene, (6.0, 2.0), (12.0, 2.0));
             scene
                 .parametric_constraint_set_mut(ParametricScope::ModelSpace)
@@ -5237,10 +5237,10 @@ mod tests {
         let point = scene.add_entity(EntityType::Point(document::entities::Point::at(
             Vector3::new(1.0, 2.0, 0.0),
         )));
-        let insert = scene.add_entity(EntityType::Insert(Insert::new(
+        let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "fixture",
             Vector3::new(3.0, 4.0, 0.0),
-        )));
+        ))));
         let line = line_entity(&mut scene, (5.0, 7.0), (10.0, 9.0));
         let set = scene.parametric_constraint_set_mut(ParametricScope::ModelSpace);
         set.add(
@@ -5915,11 +5915,11 @@ mod tests {
         for ext in ["dxf", "dwg"] {
             let mut scene = Scene::new();
             let ellipse = scene.add_entity(EntityType::Ellipse(
-                document::entities::Ellipse::from_center_axes(
+                Box::new(document::entities::Ellipse::from_center_axes(
                     Vector3::new(0.0, 0.0, 0.0),
                     Vector3::new(4.0, 0.0, 0.0),
                     0.5,
-                ),
+                )),
             ));
             let circle = circle_entity(&mut scene, (10.0, 10.0), 2.0);
 

@@ -32,7 +32,7 @@ fn add_reference_on_red(document: &mut Document, attributes: Vec<AttributeEntity
     let mut insert = Insert::new("B", Vector3::new(100.0, 0.0, 0.0));
     insert.common.layer = "ROJO".to_string();
     insert.attributes = attributes;
-    document.add_entity(EntityType::Insert(insert)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 }
 
 /// The colours of every glyph the scene draws.

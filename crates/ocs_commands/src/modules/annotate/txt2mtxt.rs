@@ -463,7 +463,7 @@ mod tests {
         lines.height = 2.0;
         let mut line = document::entities::Text::with_value("EF", Vector3::new(10.0, 20.0, 0.0));
         line.height = 2.0;
-        let level = [EntityType::MText(Box::new(lines)), EntityType::Text(line)];
+        let level = [EntityType::MText(Box::new(lines)), EntityType::Text(Box::new(line))];
         for combine in [false, true] {
             let made = |texts: &[EntityType]| {
                 let selected: Vec<_> = texts.iter().map(|text| (Handle::NULL, text)).collect();

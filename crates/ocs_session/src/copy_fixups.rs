@@ -58,6 +58,9 @@ pub fn remap_copied_reactors(
         let Some(entity) = document.get_entity_mut(copy) else {
             continue;
         };
+        if entity.common().reactors.is_empty() {
+            continue;
+        }
         let reactors = &mut entity.common_mut().reactors;
         *reactors = reactors
             .iter()

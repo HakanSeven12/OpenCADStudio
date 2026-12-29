@@ -58,7 +58,7 @@ fn sheet_a(scene: &mut Scene) -> SheetA {
         0.0,
     );
     mask.common.layer = HIDDEN.to_string();
-    let wipeout = scene.add_entity(EntityType::Wipeout(mask));
+    let wipeout = scene.add_entity(EntityType::Wipeout(Box::new(mask)));
     let mut viewport = Viewport::new();
     viewport.center = Vector3::new(150.0, 50.0, 0.0);
     viewport.width = 60.0;

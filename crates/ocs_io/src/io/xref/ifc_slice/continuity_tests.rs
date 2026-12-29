@@ -411,7 +411,7 @@ fn attached_read(
     host::ensure_block_entities(&mut doc, "IFC");
     let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
     view.set_on_insert(&mut insert);
-    let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut infos = vec![];
     host::merge_xref_reads(
         &mut doc,
@@ -875,10 +875,10 @@ fn parent_insert_move_invalidates_upgrade_preview() {
         .common_mut()
         .owner_handle = owner;
     let parent = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "PARENT",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
     let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
@@ -1968,7 +1968,7 @@ fn v4_first_attach_can_keep_honest_partial_quality_without_replacing_old_state()
     host::ensure_block_entities(&mut doc, "IFC");
     let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
     view.set_on_insert(&mut insert);
-    doc.add_entity(EntityType::Insert(insert)).unwrap();
+    doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut infos = vec![];
     host::merge_xref_reads(
         &mut doc,

@@ -674,7 +674,7 @@ impl OpenCADStudio {
             mask.common.handle = document::Handle::NULL;
             let mask = self.tabs[i]
                 .scene
-                .add_entity_clone(document::EntityType::Wipeout(mask));
+                .add_entity_clone(document::EntityType::Wipeout(Box::new(mask)));
             if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(mask) {
                 let mut record = ExtendedDataRecord::new(TEXTMASK_APP);
                 record.add_value(XDataValue::Handle(*handle));

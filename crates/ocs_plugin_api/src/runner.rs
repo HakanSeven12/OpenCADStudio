@@ -549,6 +549,7 @@ fn handle_host_request(
                             s,
                             CommandStep::Done
                                 | CommandStep::Cancel
+                                | CommandStep::Dispatch(_)
                                 | CommandStep::CommitAndEnd(_)
                                 | CommandStep::CommitManyAndEnd(_)
                         );
@@ -888,6 +889,7 @@ fn handle_host_request_v4(
                             s,
                             CommandStep::Done
                                 | CommandStep::Cancel
+                                | CommandStep::Dispatch(_)
                                 | CommandStep::CommitAndEnd(_)
                                 | CommandStep::CommitManyAndEnd(_)
                         );

@@ -31,7 +31,7 @@ fn spike_kernel_body_round_trip() {
     let mut doc = document::Document::new();
     let solid = make(&boxed);
     report("created box", &solid);
-    let handle = doc.add_entity(EntityType::Solid3D(solid.clone())).unwrap();
+    let handle = doc.add_entity(EntityType::Solid3D(Box::new(solid.clone()))).unwrap();
 
     // Round trip both formats and compare payloads.
     let dwg =
@@ -129,7 +129,7 @@ fn spike_kernel_body_round_trip() {
         lifted.is_some(),
         lifted.as_ref().map(sm::volume)
     );
-    let bh = doc.add_entity(EntityType::Body(body_entity)).unwrap();
+    let bh = doc.add_entity(EntityType::Body(Box::new(body_entity))).unwrap();
     let dwg =
         crate::io::load_bytes("b.dwg", document::DwgWriter::write_to_vec(&doc).unwrap()).unwrap();
     let dxf = crate::io::load_bytes(
@@ -400,7 +400,7 @@ fn audit_python_solid3d_lifecycle_over_real_ipc() {
     let count_before = solids(&host).len();
     let undo_now = host.app.tabs[0].history.undo_stack.len();
     let empty_payload = document::entities::Solid3D::new();
-    let unliftable = host.add_entity(EntityType::Solid3D(empty_payload.clone()));
+    let unliftable = host.add_entity(EntityType::Solid3D(Box::new(empty_payload.clone())));
     let unliftable_before = host.document().get_entity(unliftable).unwrap().clone();
     for (command, message) in [
         (
@@ -595,7 +595,7 @@ fn audit_python_body_transform_over_real_ipc() {
     let mut body = document::entities::Body::new();
     body.set_sat_document(&crate::scene::convert::acis_export::solid_to_sat(&boxed).unwrap());
     body.wires = sm::edge_wires(&boxed);
-    let handle = host.add_entity(EntityType::Body(body));
+    let handle = host.add_entity(EntityType::Body(Box::new(body)));
     let process = ocs_plugin_api::process::PluginProcess::spawn(
         std::path::Path::new(&plugin_path),
         &mut host,
@@ -1517,7 +1517,7 @@ fn audit_python_boolean_lifecycle_over_real_ipc() {
         document::types::Vector3::ZERO,
         document::types::Vector3::new(1.0, 0.0, 0.0),
     )));
-    let unliftable = host.add_entity(EntityType::Solid3D(document::entities::Solid3D::new()));
+    let unliftable = host.add_entity(EntityType::Solid3D(Box::new(document::entities::Solid3D::new())));
     let mut plane = document::entities::Surface::new(document::entities::SurfaceKind::Plane);
     plane.acis_data = document::entities::AcisData::new();
     let surface = host.add_entity(EntityType::Surface(Box::new(plane)));

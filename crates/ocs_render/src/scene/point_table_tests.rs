@@ -431,10 +431,10 @@ fn the_points_of_a_block_definition_stay_on_wires() {
             glam::DVec3::ZERO,
         )
         .expect("the definition is created");
-    let placed = scene.add_entity(EntityType::Insert(document::entities::Insert::new(
+    let placed = scene.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
         "MARK",
         Vector3::ZERO,
-    )));
+    ))));
     let set = scene.entity_wires_arc();
     assert!(set.points.is_empty());
     assert!(!set.wires_of(placed).is_empty());
@@ -792,7 +792,7 @@ fn a_point_marker_has_no_lineweight() {
         let mut insert = Insert::new("MARK", Vector3::new(0.0, 20.0, 0.0));
         insert.common.layer = "BOLD".into();
         insert.common.line_weight = LineWeight::Value(100);
-        scene.add_entity(EntityType::Insert(insert));
+        scene.add_entity(EntityType::Insert(Box::new(insert)));
 
         let (wires, _) = scene.plot_wire_groups(None);
         let (thin, bold): (Vec<_>, Vec<_>) = wires

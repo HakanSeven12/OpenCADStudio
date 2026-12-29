@@ -8,12 +8,12 @@ fn a_plugin_image_of_a_region_decoded_format_takes_the_decoders_size() {
     let mut host = HostSession::new(&mut app, 0);
 
     let image = |path: &str| {
-        EntityType::RasterImage(document::entities::RasterImage::new(
+        EntityType::RasterImage(Box::new(document::entities::RasterImage::new(
             path,
             document::types::Vector3::new(0.0, 0.0, 0.0),
             1.0,
             1.0,
-        ))
+        )))
     };
     let handles = host.add_entities(vec![
         image("orthophoto-40x20.pattern"),

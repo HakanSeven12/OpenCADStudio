@@ -398,7 +398,7 @@ impl OpenCADStudio {
                 view.set_on_insert(&mut insert);
                 app.refresh_layer_panel();
                 let _ =
-                    app.commit_entity_handle_with_units(document::EntityType::Insert(insert), true);
+                    app.commit_entity_handle_with_units(document::EntityType::Insert(Box::new(insert)), true);
                 let tab = &mut app.tabs[i];
                 if let Some(base) = tab.current_path.as_deref().and_then(Path::parent) {
                     tab.ifc_reload_cache.remember_attached(

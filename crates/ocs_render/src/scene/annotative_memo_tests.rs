@@ -51,7 +51,7 @@ fn sheet_at_two_scales() -> (Scene, Handle, Handle, Handle) {
     let at_1 = ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
     let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
     let insert = document
-        .add_entity(EntityType::Insert(Insert::new("MARK", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("MARK", Vector3::ZERO))))
         .unwrap();
     assert!(create_annotation_context(document, insert, at_1));
     assert!(create_annotation_context(document, insert, at_50));

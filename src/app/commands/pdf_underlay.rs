@@ -17,7 +17,7 @@ impl OpenCADStudio {
                         .first()
                         .is_none_or(|(_, first)| first.underlay_type == u.underlay_type) =>
                 {
-                    out.push((handle, u.clone()));
+                    out.push((handle, u.as_ref().clone()));
                 }
                 _ => return Vec::new(),
             }

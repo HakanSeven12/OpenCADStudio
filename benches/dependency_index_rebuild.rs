@@ -72,11 +72,11 @@ fn fixture() -> Scene {
             Vector3::new(0.0, index as f64, 0.0),
         );
         text.common.layer = "NOTES".to_string();
-        scene.add_entity(EntityType::Text(text));
+        scene.add_entity(EntityType::Text(Box::new(text)));
     }
     for index in 0..INSERTS {
         let insert = Insert::new("Bracket", Vector3::new(index as f64 * 20.0, 0.0, 0.0));
-        scene.add_entity(EntityType::Insert(insert));
+        scene.add_entity(EntityType::Insert(Box::new(insert)));
     }
     scene
 }

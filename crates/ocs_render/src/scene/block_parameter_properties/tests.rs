@@ -73,7 +73,7 @@ fn fixture(kind: usize, action: bool) -> (Document, Handle, Handle, Parameter) {
     reference.set_x_scale(-2.);
     reference.set_y_scale(2.);
     reference.set_z_scale(2.);
-    let insert = doc.add_entity(EntityType::Insert(reference)).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(reference))).unwrap();
     let p = actions::all_parameters(doc, def)
         .into_iter()
         .find(|p| p.handle == handle)
@@ -114,7 +114,7 @@ fn block_reference_properties_all_components_drive_frames_and_isolate_native_geo
             let (mut doc, _def, insert, p) = fixture(kind, with_action);
             let original = doc.clone();
             let other = doc
-                .add_entity(EntityType::Insert(Insert::new("VALUES", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("VALUES", Vector3::ZERO))))
                 .unwrap();
             let other_before = doc.get_entity(other).unwrap().clone();
             let mut current = instance::frame(&doc, insert, &p).unwrap();

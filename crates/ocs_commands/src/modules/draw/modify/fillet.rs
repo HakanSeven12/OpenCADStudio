@@ -2192,7 +2192,7 @@ fn trim_to_tangent(
                     let (low, high) = super::spline_ops::spline_range(spline)?;
                     let (head, tail) =
                         super::spline_ops::spline_cut(spline, low + at * (high - low))?;
-                    Some(EntityType::Spline(if keep_end { tail } else { head }))
+                    Some(EntityType::Spline(if keep_end { Box::new(tail) } else { Box::new(head) }))
                 }
                 _ => None,
             }

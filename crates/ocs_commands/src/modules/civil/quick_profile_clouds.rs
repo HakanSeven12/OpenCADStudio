@@ -160,11 +160,16 @@ pub fn cut(clouds: &[CloudView], path: &[[f64; 2]], thickness: f64, stop: &Atomi
             continue;
         };
         found.clouds += 1;
-        if cloud.step > 1 {
-            found.read_thinned.push((view.name.clone(), cloud.step));
-        }
+        let near = |lo, hi| slicer.near(lo, hi);
         let pick = |w: [f64; 3]| Some((slicer.station([w[0], w[1]])?, w[2]));
-        let points = view.points(&cloud, |lo, hi| slicer.near(lo, hi), pick, stop)?;
+        let mut points = view.points(&cloud, near, pick, stop)?;
+        if cloud.step > 1 {
+            // The points of a large file that are not in the cloud.
+            match view.others(&cloud, near, pick, stop)? {
+                Some(others) => points.extend(others),
+                None => found.read_thinned.push((view.name.clone(), cloud.step)),
+            }
+        }
         all.extend(points.into_iter().map(|((chainage, elevation), color)| CloudPoint { chainage, elevation, color }));
     }
     all.sort_by(|a, b| a.chainage.total_cmp(&b.chainage));

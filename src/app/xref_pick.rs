@@ -1155,18 +1155,18 @@ mod tests {
         // Place `Site|Marker` on `Site|ControlPoints` at origin.
         let mut sym_ins = Insert::new("Site|Marker", Vector3::ZERO);
         sym_ins.common.layer = "Site|ControlPoints".into();
-        add_to_block(&mut doc, EntityType::Insert(sym_ins), site_h, "Site");
+        add_to_block(&mut doc, EntityType::Insert(Box::new(sym_ins)), site_h, "Site");
 
         // Place `Site|Roads` at origin.
         let mut road_ins = Insert::new("Site|Roads", Vector3::ZERO);
         road_ins.common.layer = "0".into();
-        add_to_block(&mut doc, EntityType::Insert(road_ins), site_h, "Site");
+        add_to_block(&mut doc, EntityType::Insert(Box::new(road_ins)), site_h, "Site");
 
         // Place top-level `Site` in model space.
         let top_ins = Insert::new("Site", Vector3::ZERO);
         let top_h = add_to_block(
             &mut doc,
-            EntityType::Insert(top_ins),
+            EntityType::Insert(Box::new(top_ins)),
             model_h,
             "*Model_Space",
         );
@@ -1240,7 +1240,7 @@ mod tests {
         doc.objects.insert(def_h, ObjectType::ImageDefinition(def));
         let mut img = RasterImage::new("grid.tif", Vector3::new(0.0, -10.0, 0.0), 20.0, 20.0);
         img.definition_handle = Some(def_h);
-        add_to_block(&mut doc, EntityType::RasterImage(img), site_h, "Site");
+        add_to_block(&mut doc, EntityType::RasterImage(Box::new(img)), site_h, "Site");
 
         let img_key = child_key(site_key, "\0IMAGE:99", "grid.tif");
         let mut img_entry = ReferenceEntry::new(img_key, "grid.tif", RefKind::Image);

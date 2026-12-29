@@ -11,12 +11,12 @@ use crate::scene::Scene;
 #[test]
 fn a_solid_in_a_viewport_is_filled_once() {
     let mut scene = Scene::new();
-    let solid = scene.add_entity(EntityType::Solid(Solid::new(
+    let solid = scene.add_entity(EntityType::Solid(Box::new(Solid::new(
         Vector3::new(0.0, 0.0, 0.0),
         Vector3::new(5.0, 0.0, 0.0),
         Vector3::new(0.0, 5.0, 0.0),
         Vector3::new(5.0, 5.0, 0.0),
-    )));
+    ))));
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let mut viewport = Viewport::new();

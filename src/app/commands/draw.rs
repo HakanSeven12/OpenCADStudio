@@ -1172,7 +1172,7 @@ fn start_edge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         .entities()
         .filter_map(|entity| match entity {
             document::EntityType::Face3D(face) => {
-                Some((face.common.handle, face.clone()))
+                Some((face.common.handle, face.as_ref().clone()))
             }
             _ => None,
         })

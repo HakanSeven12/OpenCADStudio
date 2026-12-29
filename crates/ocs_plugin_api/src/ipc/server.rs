@@ -72,7 +72,7 @@ fn addressable_document_snapshot(host: &dyn HostApi) -> document::Document {
             _ => None,
         })
         .flatten()
-        .map(document::EntityType::AttributeEntity)
+        .map(|v| document::EntityType::AttributeEntity(Box::new(v)))
         .collect::<Vec<_>>();
     for attribute in attributes {
         // Attribute entities remain canonical children of INSERT in the host
@@ -1286,7 +1286,7 @@ mod tests {
         let mut insert = Insert::new("XREF|LAMP", Vector3::ZERO);
         insert.attributes = vec![clash, own];
         host.document
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
             .unwrap();
 
         let snapshot = addressable_document_snapshot(&host);

@@ -8,6 +8,8 @@
 - Attaching a point cloud reads its file once. It was read twice, for the prompt or the window and again to place it, which took twice the memory (#6109).
 
 - `POINTCLOUDATTACH`, `ATTACH` and `XATTACH` take a **LAZ file** (`.laz`), a compressed LAS file, and give the cloud of its LAS file. `POINTCLOUDWEED` reads it too, and writes a LAS file (#6183).
+- A cloud of a **LAS or LAZ file with more than 50 million points** shows all its points up close: a view that comes near reads the missing ones from the file and shows them a moment later. `QUICKPROFILE` reads them near its line too. `POINTCLOUDCACHESIZE` is the memory for them (#4627, #6198).
+- **Plots** show the points of a cloud in every view that shows them on the screen: viewports in 3D Wireframe and Hidden, the Model tab, a window of a sheet and the frames of a batch plot. Only viewports that plot shaded had them. The points lie under the lines, and a plot waits for a cloud that is still being read (#6202).
 - `POINTCLOUDCOMPARE` also measures **along the cloud's own normals**, from the mean of the points around, which averages the noise of the scan. It can leave out a part of the surface that looks another way than the cloud (#6117).
 - `POINTCLOUDCOMPARE` keeps long lists of limits whole, sees that the scan file was replaced, and **Keep in drawing** and **Save report…** work only while the colours on show are those of the settings as typed (#6136).
 - **Find normals only** in the same window gives normals to a cloud whose file has none, so that `POINTCLOUDSTYLIZE` › Normals works for it. **Pick scanner…** says where the scanner stood, and the normals look towards it (#6117).
@@ -16,6 +18,7 @@
 ## Layouts
 
 - `VIEWDETAIL` also takes a detail of a **viewport** or of the **model**, so of 2D drawings too: pick the center and the radius, type the scale, and click where it goes. The detail is a round viewport with a title. Its circle and letter stay right when the scale of a viewport changes.
+- **IFC sections and elevations as drawing views:** on a layout, the IFC window has a new choice, **Drawing view**, with a scale. The view keeps its link to the file: `VIEWUPDATE` draws it again when the file has changed, and dimensions on it follow their lines. `VIEWPROJ`, `VIEWSECTION` and `VIEWDETAIL` make further views from it, as from a view of solids (#5821).
 - `PLANSHEETS`: plugins can offer **title blocks** for the sheets. A list in the window shows the ones that fit the paper. The chosen one sets the margins, so the views stay clear of it, and one undo takes back the sheets with their title blocks (#6195).
 
 ## Property sets
@@ -23,12 +26,20 @@
 - **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).
 - The tags in drawings from architectural CAD programs show their texts, such as a room number or a door mark. Only their frames were drawn. They follow a change of the property too, and go along when their object is moved, copied or erased (#2475).
 
+## Architectural drawings
+
+- **Wall hatches:** a wall from an architectural CAD program shows in plan the hatches of its style, layer by layer: patterns, plain or crossed lines and solid fills, with the colors the style or the material gives them. Only the outlines were drawn. Low walls that a plan does not cut stay empty, as they do there (#6205).
+- **Architectural walls:** a niche or a part that stands out, made with a wall modifier, is drawn in plan and in 3D when it goes over the whole height of the wall's right face at the size its style is drawn (#6205).
+- **Doors, windows and wall layers** show in plan the colors, linetypes and lineweights of their parts, such as a dashed swing or glass in a color of its own, and leave out what the style hides. All of an object had one look (#6205).
+- **Windows and openings:** the lines of the wall that run on across a window follow the faces of the wall, also where the frame does not stand in its middle, as in a wall with several layers (#6205).
+
 ## Speed
 
 - **First drawing:** its window shows sooner after the start of the program. The shaders are made ready while the Start page is up, except with OpenGL (#6177).
 - **First hover in a viewport:** in a large site plan with references, finding what can be picked under the cursor looked at every object in them. It now looks only at the blocks that hold fills, on all processor cores (#5862).
 - **REGENALL and opening:** a drawing made of few, very large references is drawn again on all processor cores. One core did all of it (#5862).
 - **Large clipped references:** opening and `REGENALL` take less time and memory, because the parts outside the clip boundary are no longer kept until the end. Going back to Model after the cursor was over the drawing is faster too (#6144).
+- **Memory of an open drawing:** the lists of objects read from a DWG or DXF take 11 to 16 % less in the drawings measured, and more in a drawing of plain points (codec #1990). A drawing of many simple objects, such as one made from a PDF, takes another quarter less (codec #1991).
 - **Memory:** after a drawing is opened or saved, the program gives the memory it no longer needs back to the system within seconds. The processor cores that had done the work held on to it (#6141).
 - **Between Model and a layout:** the lines of the blocks are prepared for the graphics card on all processor cores (#5862).
 - **Text editor:** typing keeps up in a long text. Spell checking read the whole dictionary again for every word on every key (#6122).
@@ -73,6 +84,8 @@
 
 ## Plugins
 
+- A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
+- A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).
 - Plugin API 109: `DialogControl::Scroll`, a column of controls that scrolls past a height of its own, in a panel, a dialog or a popup. A search field above it stays in place (#6132).
 
 ## Polar tracking
@@ -86,6 +99,7 @@
 
 ## Fixes
 
+- `OFFSET` works on an object that stands upright or lies tilted, such as a rectangle on the front face of a cube. A polyline gave nothing there, and a line moved out of the face instead of along it. Lines now move in the plane of the current UCS (#6204).
 - **Colour of part of a text:** with the editor's own toolbar on show (`MTEXTTOOLBAR` 1), both colour lists opened at once and closed at the click, so no colour was taken and *Select Color…* did nothing. Each list opens by itself now (#6192).
 - **Keynote legend:** right-click the selected legend and choose **Update Legend** to bring it up to date with the tags of its sheet.
 - **Viewport height:** a height typed in Properties keeps the scale of the viewport, as a typed width did. A sheet at 1:500 became another scale without a word (#6189).
@@ -118,6 +132,7 @@
 - **Lists of the ribbon:** a button that no choice was made in yet shows the command it runs. The measuring tools showed **Quick** and started **Distance** (#6138).
 - **Palettes:** the menu of the **+** button stays open when you add a palette, as it does when you hide one, so several can be picked in a row. A click beside it closes it (#6148).
 - **Dimensions:** the arrows stay between the extension lines whenever the text and the arrows fit there. The width of the text was estimated from its number of characters, so with a narrow font they turned outside too early (#4367).
+- **Dimensions and multileaders:** an arrowhead made from a block of your own shows the colors of its parts, such as a magenta stroke in a tick. The whole arrowhead took the color of the dimension line. `EXPLODE` and saved files keep the colors too, and they plot with their own pens (#4367).
 - **Annotative blocks:** the text in a tag changes its size with the frame around it when the annotation scale changes. A scale added to a block gives it, and its text, the size for that scale; the block kept the size it had (#4367).
 - **Balloons (multileaders with a block):** drawn where the drawing stores them, and the leader ends where it meets the block, also for a triangle or a turned box. `MLEADERCOLLECT` puts the balloons where you pick, and a balloon that loses its leader stays (#6146).
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
@@ -141,8 +156,16 @@
 - **Surface contours:** no contour runs along the edge of a flat area when that edge lies exactly east-west (#6119).
 - **Customize User Interface:** its window stops at a size where every page still shows its fields and buttons (#6112), and the table of the keyboard shortcuts takes the width of the window (#6113).
 - **Menus:** the pointer stays on the menu over a greyed row or a separator. It disappeared there, and the drawing's crosshair moved behind the menu (#6110).
+- **REFEDIT:** editing a large external reference starts sooner, and `REFCLOSE` takes seconds instead of minutes. Saving keeps the names of its dimension styles, and lines of `FOLLOWLINE` stay with their source (#6197).
+- **Parts lists:** the same part in several blocks, such as `NUT`, `NUT_1` and `NUT_2`, is one item of `PARTSLIST` with one number for its balloons (#6196).
 - **Quad menu:** Tab goes round all tabs, **Recent** too (#6143).
 - **DXF R12:** a multileader keeps its balloon with the number, and an arrowhead that is a block (hakanaktt/acadrust#1966).
 - **Multileaders:** a mirrored balloon stands at the end of its leader, and its number is in the middle of the circle and can be read (#6096).
 - **Plugins:** a click in a plugin's own command no longer waits half a second when the plugin asked the program for something just before (#6140).
 - **VBA project:** a drawing that holds a VBA project keeps it when it is saved as a DWG of 2004 or later (hakanaktt/acadrust#1974).
+- **LISP:** `nentselp` with a point finds polylines and ellipses too, also in a turned or moved UCS. `entget` lists the groups of an `LWPOLYLINE` in the usual order, with the thickness (39) always there (#6209).
+- **LISP:** `vla-GetInterfaceObject` gives `AutoCAD.AcCmColor` objects, and entities have `TrueColor`, with the name of a color book. `vla-put-Color` works on an entity with a true color: it had no effect there (#6207).
+- **LISP:** when an interactive routine ends, its changes are in the drawing at once. The program could stop at "LSPFLUSH is running …", or refuse the changes with `SCRIPTCOMMANDS` 0 (#6201).
+- **LISP:** `princ` shows its text at once while a routine asks for input. `entmake` and `entmod` skip `nil` in their list, `entsel` sets `ERRNO` to 52 on Enter, `UNDOCTL` tells of an open undo group, and `ssget` finds flat splines drawn here by their planar flag (#6201).
+- **Shaded and hidden-line views:** a 3D face hides what is behind it as a solid does: the edges of solids, pictures, texts and point clouds, on the screen and in a plot. A see-through face shows what is behind it, and a see-through solid tints the face behind it (#6210).
+- **Pictures:** a picture keeps every cut, on the screen and in a plot: a clip of its own, the clip of the block it is in, and the viewport. Seen at an angle, a block that lies at a height cuts its picture in the right place (#6211).

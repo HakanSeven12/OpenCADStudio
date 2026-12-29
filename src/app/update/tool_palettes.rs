@@ -97,7 +97,7 @@ impl OpenCADStudio {
                 .is_some();
         let annotative =
             crate::scene::annotative::block_is_annotative(&tab.scene.session.document, &canonical_name);
-        let probe = EntityType::Insert(Insert::new(canonical_name.clone(), Vector3::ZERO));
+        let probe = EntityType::Insert(Box::new(Insert::new(canonical_name.clone(), Vector3::ZERO)));
         let captured = ClipboardDeps::capture(&tab.scene.session.document, &[probe]);
         let wires = tab.scene.block_preview_wires(&canonical_name);
         let preview = BlockPreview::default();

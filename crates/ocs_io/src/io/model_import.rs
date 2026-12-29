@@ -134,7 +134,7 @@ fn placed_insert(block: &str, placement: &[[f64; 4]; 3]) -> EntityType {
         m.m[r] = placement[r];
     }
     insert.apply_transform(&Transform::from_matrix(m));
-    EntityType::Insert(insert)
+    EntityType::Insert(Box::new(insert))
 }
 
 /// `each` of `items` in their order, on every core where the platform has
@@ -321,7 +321,7 @@ pub fn read(
                 crate::entities::spline::replace_with_nurbs(&mut spline, curve);
                 spline.common.color = *color;
                 spline.common.layer = layer.clone();
-                entities.push(EntityType::Spline(spline));
+                entities.push(EntityType::Spline(Box::new(spline)));
             }
             entities.extend(model.wires);
             Imported {

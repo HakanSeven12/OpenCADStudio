@@ -62,7 +62,7 @@ fn explode_polyline_family_golden_all_lines() {
         Vertex2D::new(Vector3::new(5.0, 0.0, 0.0)),
         Vertex2D::new(Vector3::new(5.0, 5.0, 0.0)),
     ];
-    let pieces = explode_entity(&EntityType::Polyline2D(p2), &doc);
+    let pieces = explode_entity(&EntityType::Polyline2D(Box::new(p2)), &doc);
     assert_eq!(pieces.len(), 2);
     assert!(pieces.iter().all(|p| matches!(p, EntityType::Line(_))));
 
@@ -81,7 +81,7 @@ fn explode_polyline_family_golden_all_lines() {
             ..Default::default()
         },
     ];
-    let pieces = explode_entity(&EntityType::Polyline3D(p3), &doc);
+    let pieces = explode_entity(&EntityType::Polyline3D(Box::new(p3)), &doc);
     assert_eq!(pieces.len(), 2);
     assert!(pieces.iter().all(|p| matches!(p, EntityType::Line(_))));
 
@@ -101,7 +101,7 @@ fn explode_insert_golden_block_members() {
     let mut doc = Document::new();
     add_test_block(&mut doc);
     let insert = Insert::new(BLOCK_NAME, Vector3::new(0.0, 0.0, 0.0));
-    let pieces = explode_entity(&EntityType::Insert(insert), &doc);
+    let pieces = explode_entity(&EntityType::Insert(Box::new(insert)), &doc);
     assert_eq!(
         pieces.len(),
         6,
@@ -119,7 +119,7 @@ fn explode_mline_golden_two_lines_per_segment() {
         Vector3::new(4.0, 4.0, 0.0),
         Vector3::new(8.0, 4.0, 0.0),
     ]);
-    let pieces = explode_entity(&EntityType::MLine(ml), &doc);
+    let pieces = explode_entity(&EntityType::MLine(Box::new(ml)), &doc);
     // One Line per Standard element per segment, as drawn; there is no spine
     // (#2538). Element placement is covered by the explode `mline_tests`.
     assert_eq!(pieces.len(), 6, "3 segments × 2 Standard elements");
@@ -354,17 +354,17 @@ fn build_differential_scene() -> (Scene, FixtureHandles) {
     ];
     let poly = scene.add_entity(EntityType::LwPolyline(pl));
 
-    let mline = scene.add_entity(EntityType::MLine(MLine::from_points(&[
+    let mline = scene.add_entity(EntityType::MLine(Box::new(MLine::from_points(&[
         Vector3::new(20.0, 0.0, 0.0),
         Vector3::new(25.0, 0.0, 0.0),
         Vector3::new(25.0, 5.0, 0.0),
         Vector3::new(30.0, 5.0, 0.0),
-    ])));
+    ]))));
 
-    let insert = scene.add_entity(EntityType::Insert(Insert::new(
+    let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         BLOCK_NAME,
         Vector3::new(0.0, 20.0, 0.0),
-    )));
+    ))));
 
     let mut line = Line::new();
     line.start = Vector3::new(0.0, 50.0, 0.0);
@@ -374,12 +374,12 @@ fn build_differential_scene() -> (Scene, FixtureHandles) {
     let mut l1 = Leader::new();
     l1.vertices = vec![Vector3::new(1.0, 1.0, 0.0), Vector3::new(2.0, 2.0, 0.0)];
     l1.annotation_handle = poly;
-    let leader1 = scene.add_entity(EntityType::Leader(l1));
+    let leader1 = scene.add_entity(EntityType::Leader(Box::new(l1)));
 
     let mut l2 = Leader::new();
     l2.vertices = vec![Vector3::new(3.0, 3.0, 0.0), Vector3::new(4.0, 4.0, 0.0)];
     l2.annotation_handle = poly;
-    let leader2 = scene.add_entity(EntityType::Leader(l2));
+    let leader2 = scene.add_entity(EntityType::Leader(Box::new(l2)));
 
     // User-style selection: survivor + three explodable sources; the two
     // leaders ride along through annotation expansion when poly is selected
@@ -560,7 +560,7 @@ fn explode_region_acis_sat_and_binary_sab_with_hole_and_style() {
         region.common.linetype = "DASHED".to_string();
         region.common.xdictionary_handle = Some(Handle::new(999));
 
-        let pieces = explode_entity(&EntityType::Region(region), &doc);
+        let pieces = explode_entity(&EntityType::Region(Box::new(region)), &doc);
         let lines: Vec<_> = pieces
             .iter()
             .filter_map(|p| match p {
@@ -637,7 +637,7 @@ fn explode_region_tilted_plane_arc_and_multi_island() {
     region.acis_data = AcisData::from_sat(&sat.to_sat_string());
 
     let doc = Document::new();
-    let pieces = explode_entity(&EntityType::Region(region), &doc);
+    let pieces = explode_entity(&EntityType::Region(Box::new(region)), &doc);
     assert_eq!(pieces.len(), 2, "D-region must explode to 1 Line + 1 Arc");
 
     let line = pieces
@@ -692,7 +692,7 @@ fn explode_region_tilted_plane_arc_and_multi_island() {
     ocs_solid::append(&union_body, &mut union_sat).unwrap();
     let mut multi_region = Region::new();
     multi_region.acis_data = AcisData::from_sat(&union_sat.to_sat_string());
-    let multi_pieces = explode_entity(&EntityType::Region(multi_region), &doc);
+    let multi_pieces = explode_entity(&EntityType::Region(Box::new(multi_region)), &doc);
     assert_eq!(
         multi_pieces.len(),
         8,
@@ -707,7 +707,7 @@ fn explode_region_tilted_plane_arc_and_multi_island() {
         Vector3::new(4.0, 3.0, 0.0),
         Vector3::new(0.0, 0.0, 0.0),
     ])];
-    let wire_pieces = explode_entity(&EntityType::Region(wire_region), &doc);
+    let wire_pieces = explode_entity(&EntityType::Region(Box::new(wire_region)), &doc);
     assert_eq!(
         wire_pieces.len(),
         3,
@@ -758,7 +758,7 @@ fn explode_region_acis_with_body_transform() {
     region.common.layer = "TRANSFORMED".to_string();
 
     let doc = Document::new();
-    let pieces = explode_entity(&EntityType::Region(region), &doc);
+    let pieces = explode_entity(&EntityType::Region(Box::new(region)), &doc);
     assert_eq!(pieces.len(), 4, "placed region must explode to 4 lines");
 
     let lines: Vec<_> = pieces
@@ -808,7 +808,7 @@ fn explode_region_elliptical_and_spline_boundaries() {
     region.acis_data = AcisData::from_sat(&sat.to_sat_string());
     region.common.layer = "ELLIPSES".to_string();
 
-    let pieces = explode_entity(&EntityType::Region(region), &doc);
+    let pieces = explode_entity(&EntityType::Region(Box::new(region)), &doc);
     assert_eq!(
         pieces.len(),
         1,
@@ -847,7 +847,7 @@ fn explode_region_elliptical_and_spline_boundaries() {
     region_spline.acis_data = AcisData::from_sat(&sat_spline.to_sat_string());
     region_spline.common.layer = "SPLINES".to_string();
 
-    let pieces_spline = explode_entity(&EntityType::Region(region_spline), &doc);
+    let pieces_spline = explode_entity(&EntityType::Region(Box::new(region_spline)), &doc);
     assert_eq!(
         pieces_spline.len(),
         2,
@@ -894,7 +894,7 @@ fn explode_region_elliptical_and_spline_boundaries() {
     let mut region_arc = Region::new();
     region_arc.acis_data = AcisData::from_sat(&sat_arc.to_sat_string());
 
-    let pieces_arc = explode_entity(&EntityType::Region(region_arc), &doc);
+    let pieces_arc = explode_entity(&EntityType::Region(Box::new(region_arc)), &doc);
     assert_eq!(pieces_arc.len(), 3, "must yield 2 lines and 1 arc");
     let arc_piece = pieces_arc
         .iter()

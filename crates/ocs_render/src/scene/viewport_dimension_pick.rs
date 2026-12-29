@@ -404,10 +404,10 @@ mod tests {
         use document::entities::{Insert, Line, Solid3D};
         use document::types::Vector3;
         let mut scene = crate::scene::Scene::new();
-        let mut members = vec![EntityType::Solid3D(Solid3D::new())];
+        let mut members = vec![EntityType::Solid3D(Box::new(Solid3D::new()))];
         members.push(EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0))));
         scene.define_block_from_owned_entities(members, "PART", DVec3::ZERO).unwrap();
-        let insert = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::new(5.0, 0.0, 0.0))));
+        let insert = scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", Vector3::new(5.0, 0.0, 0.0)))));
         let end = DVec3::new(15.0, 0.0, 0.0);
         let found = scene.resolve_measurable_feature(insert, end, None, Some(crate::snap::SnapType::Endpoint));
         let (entity, path) = found.expect("the line");

@@ -51,20 +51,20 @@ fn fixture(declare: bool) -> Fixture {
     // Owned by the sheet, so it is not a model-space reference.
     let mut paper_owned = Insert::new("ViewRep", Vector3::new(0.0, 0.0, 0.0));
     paper_owned.view_rep_handle = Some(first);
-    let paper_owned = scene.add_entity(EntityType::Insert(paper_owned));
+    let paper_owned = scene.add_entity(EntityType::Insert(Box::new(paper_owned)));
 
     scene.set_current_layout("Model".to_string());
     let bound = |vp: Handle, x: f64| {
         let mut insert = Insert::new("ViewRep", Vector3::new(x, 0.0, 0.0));
         insert.view_rep_handle = Some(vp);
-        EntityType::Insert(insert)
+        EntityType::Insert(Box::new(insert))
     };
     let to_first = scene.add_entity(bound(first, 0.0));
     let to_second = scene.add_entity(bound(second, 10.0));
-    let unbound = scene.add_entity(EntityType::Insert(Insert::new(
+    let unbound = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "ViewRep",
         Vector3::new(20.0, 0.0, 0.0),
-    )));
+    ))));
     if declare {
         scene.session.document.classes.add_or_update(DxfClass {
             dxf_name: "ACIDBLOCKREFERENCE".to_string(),
@@ -164,7 +164,7 @@ fn a_reference_added_or_rebound_after_a_lookup_is_seen() {
     scene.set_current_layout("Model".to_string());
     let mut late = Insert::new("ViewRep", Vector3::new(30.0, 0.0, 0.0));
     late.view_rep_handle = Some(second);
-    let late = scene.add_entity(EntityType::Insert(late));
+    let late = scene.add_entity(EntityType::Insert(Box::new(late)));
     scene.set_current_layout("Sheet".to_string());
     assert_eq!(scene.viewport_hidden_handles(first), literal(&scene, first));
     assert!(scene.viewport_hidden_handles(first).contains(&late));

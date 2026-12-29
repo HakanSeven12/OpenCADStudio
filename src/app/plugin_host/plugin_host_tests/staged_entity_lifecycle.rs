@@ -593,7 +593,7 @@ fn staged_python_attribute_definition_lifecycle_over_real_ipc() {
     block.common.handle = block_handle;
     block.common.owner_handle = block_record_handle;
     host.document_mut()
-        .add_entity(EntityType::Block(block))
+        .add_entity(EntityType::Block(Box::new(block)))
         .unwrap();
     let mut block_end = document::entities::BlockEnd::new();
     block_end.common.handle = block_end_handle;
@@ -605,7 +605,7 @@ fn staged_python_attribute_definition_lifecycle_over_real_ipc() {
         document::entities::Insert::new("TAGBLOCK", document::types::Vector3::new(10.0, 0.0, 0.0));
     let insert_handle = host
         .document_mut()
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
 
     let process = ocs_plugin_api::process::PluginProcess::spawn(
@@ -869,7 +869,7 @@ fn staged_python_attribute_entity_lifecycle_over_real_ipc() {
     block.common.handle = block_handle;
     block.common.owner_handle = record_handle;
     host.document_mut()
-        .add_entity(EntityType::Block(block))
+        .add_entity(EntityType::Block(Box::new(block)))
         .unwrap();
     let mut end = document::entities::BlockEnd::new();
     end.common.handle = end_handle;
@@ -886,14 +886,14 @@ fn staged_python_attribute_entity_lifecycle_over_real_ipc() {
     definition.insertion_point = document::types::Vector3::new(0.0, 2.0, 0.0);
     let definition_handle = host
         .document_mut()
-        .add_entity(EntityType::AttributeDefinition(definition))
+        .add_entity(EntityType::AttributeDefinition(Box::new(definition)))
         .unwrap();
     let insert_handle = host
         .document_mut()
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "TAGBLOCK",
             document::types::Vector3::new(10.0, 0.0, 0.0),
-        )))
+        ))))
         .unwrap();
 
     let process = ocs_plugin_api::process::PluginProcess::spawn(

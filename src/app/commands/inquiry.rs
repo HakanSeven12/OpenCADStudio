@@ -950,7 +950,7 @@ mod find_replace_command_tests {
             text.value = search.into();
             let handle = app.tabs[i]
                 .scene
-                .add_entity(document::EntityType::Text(text));
+                .add_entity(document::EntityType::Text(Box::new(text)));
             let _ = app.dispatch_families(cmd, i);
             let entity = app.tabs[i]
                 .scene
@@ -1422,7 +1422,7 @@ fn start_mledit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             Some((
                 entity.common().handle.value(),
                 MlineEditTarget {
-                    entity: mline.clone(),
+                    entity: mline.as_ref().clone(),
                     style,
                 },
             ))

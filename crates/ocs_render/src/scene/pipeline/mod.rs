@@ -25,6 +25,11 @@ macro_rules! draw_order_shader {
                 "/../../src/shaders/screen_palette.wgsl"
             )),
             "\n",
+            include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../src/shaders/text_halo.wgsl"
+            )),
+            "\n",
             include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../src/shaders/", $file))
         )
     };
@@ -802,6 +807,12 @@ pub struct Pipeline {
     /// writes depth). Paired with `mesh_depth_pipeline` for HiddenLine.
     face3d_depth_pipeline: wgpu::RenderPipeline,
     block_face3d_depth_pipeline: wgpu::RenderPipeline,
+    /// See-through 3-D faces: colour without depth.
+    face3d_see_through_pipeline: wgpu::RenderPipeline,
+    block_face3d_see_through_pipeline: wgpu::RenderPipeline,
+    /// The 3-D faces in `mesh_depth_view`, beside the filled meshes.
+    face3d_occluder_pipeline: wgpu::RenderPipeline,
+    block_face3d_occluder_pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
     frame_bgl: wgpu::BindGroupLayout,
     uniform_bind_group: wgpu::BindGroup,
@@ -814,14 +825,17 @@ pub struct Pipeline {
     /// but with a placeholder at the mesh depth slot, which a pass cannot
     /// sample while it draws into it.
     mesh_depth_bind_group: wgpu::BindGroup,
-    /// The depth of the filled meshes alone, one sample per pixel, written
-    /// before any 2D is drawn. 2D behind it is not drawn, whatever its draw
-    /// order (`behind_meshes` in draw_order.wgsl).
+    /// The depth of the filled meshes and 3-D faces alone, one sample per
+    /// pixel, written before any 2D is drawn. 2D behind it is not drawn,
+    /// whatever its draw order (`behind_meshes` in draw_order.wgsl).
     mesh_depth_texture: wgpu::Texture,
     mesh_depth_view: wgpu::TextureView,
     /// Whether the visual style draws faces opaque. See-through faces leave
     /// what is behind them visible, so they hide no 2D.
     meshes_hide_2d: bool,
+    /// Whether transparency is displayed. Without it a see-through 3-D face is
+    /// drawn opaque, and hides what is behind it.
+    transparency_shown: bool,
     /// The mesh depth target can be copied out (`COPY_SRC`): set on the
     /// headless pipeline of a device that copies depth
     /// ([`MultiPipeline::enable_mesh_depth_copy`]).
@@ -1173,6 +1187,8 @@ pub struct Pipeline {
     hover_text_gpu_cache: Option<HoverTextGpuCache>,
     /// Face upload key; keeps the resident wire Arc uniquely owned by Scene.
     pub cached_face3d_key: (u64, bool, bool, u64),
+    /// Whether the wires of this content hold 3-D faces, as those of blocks do.
+    faces_among_wires: (u64, bool),
     /// Cached planar-solid visibility for `(wire_content_id, view direction)`.
     pub cached_solid_visibility: (u64, [u32; 3], u64),
     /// Handle → indices into the resident wire set, built once per wire upload
@@ -1207,6 +1223,9 @@ pub struct Pipeline {
     /// Skip the canvas entirely — no clear colour, no background pass — so
     /// whatever was drawn underneath this viewport shows through it.
     pub skip_background: bool,
+    /// Draw the points of the clouds and nothing else. The rest of the view
+    /// still hides those behind it.
+    pub points_alone: bool,
     /// HiddenLine with occluded edges on (VSOCCLUDEDEDGES, or the visual
     /// style's obscured edge flag): solid edges behind faces draw dashed.
     pub occluded_edges: bool,
@@ -3061,6 +3080,21 @@ impl Pipeline {
             .collect();
     }
 
+    /// Whether the `wires` of the content `id` hold 3-D faces. Looked for once
+    /// per content.
+    pub(in crate::scene) fn faces_among_wires(
+        &mut self,
+        id: u64,
+        wires: impl FnOnce() -> Option<std::sync::Arc<Vec<WireModel>>>,
+    ) -> bool {
+        if self.faces_among_wires.0 != id {
+            if let Some(wires) = wires() {
+                self.faces_among_wires = (id, face3d_gpu::hold_faces(&wires));
+            }
+        }
+        self.faces_among_wires.1
+    }
+
     /// Upload all 3DFACE entities as two batched GPU objects:
     /// - `gpu_face3d_fill`: filled triangles (1 buffer, 1 draw call)
     /// - `gpu_face3d_edges`: merged edge wires (1 buffer, 1 draw call)
@@ -3098,10 +3132,7 @@ impl Pipeline {
         let has_any_2d_fill = all_wires
             .par_iter()
             .any(|w| !w.fill_tris.is_empty() && !w.fill_is_3d && !solid_fill_hidden(w));
-        let has_any_3d_fill = !face3d_wires.is_empty()
-            || all_wires
-                .par_iter()
-                .any(|w| !w.fill_tris.is_empty() && w.fill_is_3d);
+        let has_any_3d_fill = !face3d_wires.is_empty() || face3d_gpu::hold_faces(all_wires);
         let has_fills = has_any_2d_fill || (keep_3d_mesh_fills && has_any_3d_fill);
         if !has_fills {
             self.gpu_face3d_fill = None;
@@ -4202,6 +4233,7 @@ impl Pipeline {
     ) {
         self.shadow_enabled = uniforms.shadow_params[0] > 0.5;
         self.meshes_hide_2d = uniforms.visual_style[1] >= 1.0;
+        self.transparency_shown = uniforms.transparency_enable > 0.5;
         self.sync_shadow_target(device);
         let mut uniforms = *uniforms;
         if self.shadow_full.is_none() {
@@ -4867,18 +4899,60 @@ impl Pipeline {
         }
     }
 
+    /// The points of the clouds, over what `color` keeps of the view.
+    fn draw_point_clouds(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raster: Rectangle,
+        stencil_ref: u32,
+        color: wgpu::LoadOp<wgpu::Color>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("point_cloud.render_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.msaa_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: color,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+        pass.set_pipeline(&self.point_cloud_pipeline);
+        pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        pass.set_stencil_reference(stencil_ref);
+        self.gpu_point_clouds.draw(&mut pass);
+    }
+
     /// Render geometry at its fractional pixel rectangle and blit the resolve
     /// to `surface_dest` on the swap-chain. The UV crop is read from the
     /// blit uniform buffer (written by `upload_blit_uv` during `prepare`)
     /// so a viewport that hangs off the canvas still composites the correct
     /// sub-rectangle to the visible portion of the surface.
-    /// Pass 0: the depth of the filled meshes, into `mesh_depth_view`, before
-    /// any 2D is drawn. Draw order moves 2D towards the camera to sort it
-    /// among itself, by far more than a model's height; the 2D shaders check
-    /// their real depth against this one, so the meshes in front still hide
-    /// them. Faces drawn as wires or see-through hide nothing: the target is
-    /// only cleared. A hidden-line view hides with every face, the way its own
-    /// depth pass does; a shaded one with the opaque faces it fills.
+    /// Pass 0: the depth of the filled meshes and 3-D faces, into
+    /// `mesh_depth_view`, before any 2D is drawn. Draw order moves 2D towards
+    /// the camera to sort it among itself, by far more than a model's height;
+    /// the 2D shaders check their real depth against this one, so the meshes in
+    /// front still hide them. Faces drawn as wires or see-through hide nothing:
+    /// the target is only cleared. A hidden-line view hides with every face,
+    /// the way its own depth pass does; a shaded one with the opaque faces it
+    /// fills.
     fn draw_mesh_depth(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -4951,6 +5025,35 @@ impl Pipeline {
                 }
             }
         }
+        let pipelines = [
+            &self.face3d_occluder_pipeline,
+            &self.block_face3d_occluder_pipeline,
+        ];
+        self.draw_faces(&mut pass, pipelines, |see_through| {
+            hidden_line || !see_through
+        });
+    }
+
+    /// The 3-D faces that `take` picks, by whether they show what is behind them,
+    /// with a pipeline for the loose ones and another for those of blocks.
+    fn draw_faces(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        [loose, in_blocks]: [&wgpu::RenderPipeline; 2],
+        take: impl Fn(bool) -> bool,
+    ) {
+        let Some(fill) = &self.gpu_face3d_fill else {
+            return;
+        };
+        let take = |see_through: bool| take(see_through && self.transparency_shown);
+        pass.set_pipeline(loose);
+        for chunk in fill.chunks_3d.iter().filter(|chunk| take(chunk.see_through)) {
+            pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
+            pass.draw(0..chunk.vertex_count, 0..1);
+        }
+        pass.set_pipeline(in_blocks);
+        let chunks = fill.block_chunks_3d.iter();
+        draw_block_face3d_chunks(pass, chunks.filter(|chunk| take(chunk.see_through)));
     }
 
     pub fn render(
@@ -5152,41 +5255,17 @@ impl Pipeline {
 
             // ── Pass 3: point clouds ──────────────────────────────────────────
             if !self.gpu_point_clouds.is_empty() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("point_cloud.render_pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: msaa,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                pass.set_pipeline(&self.point_cloud_pipeline);
-                pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-                pass.set_stencil_reference(stencil_ref);
-                self.gpu_point_clouds.draw(&mut pass);
+                self.draw_point_clouds(encoder, raster, stencil_ref, wgpu::LoadOp::Load);
             }
 
-            // ── Pass 4: solid meshes (batched) ────────────────────────────────
-            if !self.gpu_mesh_batch.is_empty() || !self.gpu_mesh_dynamic.is_empty() {
+            // ── Pass 4: solid meshes (batched) and the 3-D faces ──────────────
+            // The faces hide the edges of the solids, and the see-through ones of
+            // both blend over what is opaque of both.
+            let faces = self.gpu_face3d_fill.as_ref();
+            if !self.gpu_mesh_batch.is_empty()
+                || !self.gpu_mesh_dynamic.is_empty()
+                || faces.is_some_and(face3d_gpu::Face3DGpu::has_faces)
+            {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("mesh.render_pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -5220,8 +5299,9 @@ impl Pipeline {
                 //  - Solid:           `mesh_pipeline` + triangle index buf.
                 //  - Wireframe:       `mesh_wireframe_pipeline` + the
                 //                     pre-built expanded wire vertex buffer.
-                //  - HiddenLine:      depth prepass (`mesh_depth_pipeline`,
-                //                     writes Z, no colour) → wire overlay.
+                //  - HiddenLine:      depth prepass (`mesh_depth_pipeline` and
+                //                     `face3d_depth_pipeline`, write Z, no
+                //                     colour) → wire overlay.
                 //  - Solid+Edges:     `mesh_pipeline` shaded fill → wire
                 //                     overlay; LessEqual depth test on the
                 //                     wire pass keeps the edges crisp on
@@ -5262,6 +5342,10 @@ impl Pipeline {
                             pass.draw_indexed(0..c.transp_index_count, 0, 0..c.instance_count);
                         }
                     }
+                    // The 3-D faces hide the edges behind them as well.
+                    let pipelines =
+                        [&self.face3d_depth_pipeline, &self.block_face3d_depth_pipeline];
+                    self.draw_faces(&mut pass, pipelines, |_| true);
                     pass.set_pipeline(&self.mesh_wireframe_pipeline);
                     pass.set_bind_group(1, &self.mesh_default_material_bind_group, &[]);
                     for (_, c) in self.shown_mesh_chunks_indexed() {
@@ -5392,6 +5476,8 @@ impl Pipeline {
                                 );
                             }
                         }
+                        let pipelines = [&self.face3d_pipeline, &self.block_face3d_pipeline];
+                        self.draw_faces(&mut pass, pipelines, |see_through| !see_through);
                         // Transparent fills last, with depth writes disabled, so they
                         // blend over the opaque geometry behind them instead of
                         // culling it via the depth buffer.
@@ -5419,6 +5505,11 @@ impl Pipeline {
                             );
                             pass.draw_indexed(0..c.transp_index_count, 0, 0..c.instance_count);
                         }
+                        let pipelines = [
+                            &self.face3d_see_through_pipeline,
+                            &self.block_face3d_see_through_pipeline,
+                        ];
+                        self.draw_faces(&mut pass, pipelines, |see_through| see_through);
                     }
                     // *WithEdges variants: overlay edge segments on top of the shaded
                     // fill in black (mesh_edge_black_pipeline). The LessEqual depth
@@ -5453,16 +5544,10 @@ impl Pipeline {
                 }
             }
 
-            // ── Pass 5a: 3DFACE fills (3D + 2D split) ─────────────────────────
-            // 3D quads + PolyfaceMesh face tris go through the depth-only
-            // pipeline in HiddenLine so wires hidden behind them disappear.
-            // 2D fills (text greek, MultiLeader bg) always draw with colour.
+            // ── Pass 5a: 2D fills ─────────────────────────────────────────────
+            // Text greek, MultiLeader backgrounds: always drawn with colour.
             if let Some(ref fill) = self.gpu_face3d_fill {
-                if !fill.chunks_3d.is_empty()
-                    || !fill.chunks_2d.is_empty()
-                    || !fill.block_chunks_3d.is_empty()
-                    || !fill.block_chunks_2d.is_empty()
-                {
+                if !fill.chunks_2d.is_empty() || !fill.block_chunks_2d.is_empty() {
                     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("face3d.render_pass"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -5492,25 +5577,6 @@ impl Pipeline {
                     pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
                     pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                     pass.set_stencil_reference(stencil_ref);
-                    if !fill.chunks_3d.is_empty() {
-                        if hidden_line {
-                            pass.set_pipeline(&self.face3d_depth_pipeline);
-                        } else {
-                            pass.set_pipeline(&self.face3d_pipeline);
-                        }
-                        for c in &fill.chunks_3d {
-                            pass.set_vertex_buffer(0, c.vertex_buffer.slice(..));
-                            pass.draw(0..c.vertex_count, 0..1);
-                        }
-                    }
-                    if !fill.block_chunks_3d.is_empty() {
-                        if hidden_line {
-                            pass.set_pipeline(&self.block_face3d_depth_pipeline);
-                        } else {
-                            pass.set_pipeline(&self.block_face3d_pipeline);
-                        }
-                        draw_block_face3d_chunks(&mut pass, &fill.block_chunks_3d);
-                    }
                     if !fill.chunks_2d.is_empty() {
                         pass.set_pipeline(&self.face3d_pipeline);
                         for c in &fill.chunks_2d {
@@ -5520,7 +5586,7 @@ impl Pipeline {
                     }
                     if !fill.block_chunks_2d.is_empty() {
                         pass.set_pipeline(&self.block_face3d_pipeline);
-                        draw_block_face3d_chunks(&mut pass, &fill.block_chunks_2d);
+                        draw_block_face3d_chunks(&mut pass, fill.block_chunks_2d.iter());
                     }
                 }
             }
@@ -5854,6 +5920,14 @@ impl Pipeline {
                 );
             }
 
+            // ── Pass 7: the points alone ──────────────────────────────────────
+            // All that was drawn leaves its depth and none of its colour, so
+            // only the points in sight are left.
+            if self.points_alone {
+                let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                self.draw_point_clouds(encoder, raster, stencil_ref, clear);
+            }
+
             // ── Resolve MSAA → resolve texture ────────────────────────────────
             // Both are the same (rounded `alloc_size`) offscreen texture, so the
             // resolve never touches the surface. Only the drawn [0, render_size]
@@ -6109,6 +6183,7 @@ impl Pipeline {
         self.mesh_orders.clear();
         self.mesh_order_source = None;
         self.cached_face3d_key = (u64::MAX, false, false, u64::MAX);
+        self.faces_among_wires = (u64::MAX, false);
         self.cached_solid_visibility = (u64::MAX, [u32::MAX; 3], u64::MAX);
         self.cached_hatch_source = None;
         self.cached_preview_hatch_source = None;
@@ -7238,7 +7313,7 @@ pub struct MeshDepthSource<'a> {
 }
 
 impl MultiPipeline {
-    /// The depth of the filled meshes of the viewport drawn as
+    /// The depth of the filled meshes and 3-D faces of the viewport drawn as
     /// `instance_id` in the last render, the same depth that hid what lies
     /// behind them in its image. `None` when no slot drew it.
     ///
@@ -8982,9 +9057,9 @@ pub fn analytic_patch_enabled() -> bool {
 
 /// Draw block fills that share their buffers, binding a vertex buffer only
 /// when it changes.
-fn draw_block_face3d_chunks(
+fn draw_block_face3d_chunks<'a>(
     pass: &mut wgpu::RenderPass<'_>,
-    chunks: &[face3d_gpu::BlockFace3DChunk],
+    chunks: impl Iterator<Item = &'a face3d_gpu::BlockFace3DChunk>,
 ) {
     let mut bound: Option<&wgpu::Buffer> = None;
     for c in chunks {

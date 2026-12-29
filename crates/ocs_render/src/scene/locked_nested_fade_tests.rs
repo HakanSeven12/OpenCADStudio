@@ -37,15 +37,15 @@ fn document() -> Document {
     let mut red = Insert::new("INNER", Vector3::ZERO);
     red.common.layer = "RED".to_string();
     red.common.owner_handle = outer;
-    document.add_entity(EntityType::Insert(red)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(red))).unwrap();
     let mut byblock = Insert::new("INNER", Vector3::new(0.0, 5.0, 0.0));
     byblock.common.layer = "FREE".to_string();
     byblock.common.color = Color::ByBlock;
     byblock.common.owner_handle = outer;
-    document.add_entity(EntityType::Insert(byblock)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(byblock))).unwrap();
     let mut placed = Insert::new("OUTER", Vector3::ZERO);
     placed.common.layer = "LOCKED".to_string();
-    document.add_entity(EntityType::Insert(placed)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(placed))).unwrap();
     document
 }
 

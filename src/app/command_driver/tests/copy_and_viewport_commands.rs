@@ -1278,7 +1278,7 @@ mod copy_and_viewport_commands {
         variable.height = 2.5;
         variable.common.owner_handle = owner;
         let variable_handle = doc
-            .add_entity(document::EntityType::AttributeDefinition(variable.clone()))
+            .add_entity(document::EntityType::AttributeDefinition(Box::new(variable.clone())))
             .unwrap();
 
         let mut constant = AttributeDefinition::new("SHEET".into(), String::new(), "A-101".into());
@@ -1287,7 +1287,7 @@ mod copy_and_viewport_commands {
         constant.flags.constant = true;
         constant.common.owner_handle = owner;
         let constant_handle = doc
-            .add_entity(document::EntityType::AttributeDefinition(constant))
+            .add_entity(document::EntityType::AttributeDefinition(Box::new(constant)))
             .unwrap();
 
         let record = doc.block_records.get_mut("TAGBLOCK").unwrap();
@@ -1299,7 +1299,7 @@ mod copy_and_viewport_commands {
         attribute.alignment_point = attribute.insertion_point;
         insert.attributes.push(attribute);
         let insert_handle = doc
-            .add_entity(document::EntityType::Insert(insert))
+            .add_entity(document::EntityType::Insert(Box::new(insert)))
             .unwrap();
 
         let _ = app.run_command_line("SELECTALL");
@@ -1367,7 +1367,7 @@ mod copy_and_viewport_commands {
         definition.common.owner_handle = owner;
         let definition_handle = doc
             .add_entity(document::EntityType::AttributeDefinition(
-                definition.clone(),
+                Box::new(definition.clone()),
             ))
             .unwrap();
         doc.block_records
@@ -1381,7 +1381,7 @@ mod copy_and_viewport_commands {
         attribute.alignment_point = attribute.insertion_point;
         insert.attributes.push(attribute);
         let insert_handle = doc
-            .add_entity(document::EntityType::Insert(insert))
+            .add_entity(document::EntityType::Insert(Box::new(insert)))
             .unwrap();
 
         // The reference is the authority: its value and placement changed.
@@ -1459,7 +1459,7 @@ mod copy_and_viewport_commands {
             definition.alignment_point = definition.insertion_point;
             definition.common.owner_handle = owner;
             let handle = doc
-                .add_entity(document::EntityType::AttributeDefinition(definition))
+                .add_entity(document::EntityType::AttributeDefinition(Box::new(definition)))
                 .unwrap();
             handles.push(handle);
         }
@@ -1482,7 +1482,7 @@ mod copy_and_viewport_commands {
             .unwrap();
         let insert = Insert::new("XUNIT", Vector3::new(5.0, 5.0, 0.0));
         let insert_handle = doc
-            .add_entity(document::EntityType::Insert(insert))
+            .add_entity(document::EntityType::Insert(Box::new(insert)))
             .unwrap();
         app.tabs[i].scene.session.selection_set.selected.insert(insert_handle);
 
@@ -1543,7 +1543,7 @@ mod copy_and_viewport_commands {
             Some("KEPT".into()),
         ));
         let insert_handle = doc
-            .add_entity(document::EntityType::Insert(insert))
+            .add_entity(document::EntityType::Insert(Box::new(insert)))
             .unwrap();
 
         let _ = app.run_command_line("BLOCKREPLACE");

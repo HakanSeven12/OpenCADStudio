@@ -7,7 +7,7 @@ fn attach(doc: &mut Document, name: &str, path: &Path) {
     record.flags.is_xref = true;
     record.xref_path = path.to_string_lossy().into_owned();
     doc.block_records.add(record).unwrap();
-    doc.add_entity(EntityType::Insert(Insert::new(name, Vector3::ZERO)))
+    doc.add_entity(EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO))))
         .unwrap();
 }
 

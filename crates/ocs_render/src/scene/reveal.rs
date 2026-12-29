@@ -514,10 +514,10 @@ mod tests {
         scene.define_block_raw("LINE", Vector3::new(0.0, 0.0, 0.0), vec![line]);
         let h: Vec<Handle> = (0..2)
             .map(|n| {
-                scene.add_entity(EntityType::Insert(Insert::new(
+                scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                     "LINE",
                     Vector3::new(0.0, 20.0 * n as f64, 0.0),
-                )))
+                ))))
             })
             .collect();
         on_layer(&mut scene, &h, "F", |l| l.flags.frozen = true);
@@ -534,10 +534,10 @@ mod tests {
         scene.define_block_raw("FILLED", Vector3::new(0.0, 0.0, 0.0), vec![square_hatch()]);
         let h: Vec<Handle> = (0..2)
             .map(|n| {
-                scene.add_entity(EntityType::Insert(Insert::new(
+                scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                     "FILLED",
                     Vector3::new(20.0 * n as f64, 0.0, 0.0),
-                )))
+                ))))
             })
             .collect();
         on_layer(&mut scene, &h[1..], "F", |l| l.flags.frozen = true);
@@ -557,10 +557,10 @@ mod tests {
         scene.define_block_raw("FILLED", Vector3::new(0.0, 0.0, 0.0), vec![square_hatch()]);
         let h: Vec<Handle> = (0..4)
             .map(|n| {
-                scene.add_entity(EntityType::Insert(Insert::new(
+                scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                     "FILLED",
                     Vector3::new(20.0 * n as f64, 0.0, 0.0),
-                )))
+                ))))
             })
             .collect();
         on_layer(&mut scene, &h[..2], "F", |l| l.flags.frozen = true);

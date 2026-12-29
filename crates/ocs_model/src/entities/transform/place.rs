@@ -555,7 +555,7 @@ mod tests {
         (line.height, line.rotation) = (2.5, 0.3);
         let mut lines = MText::with_value("Lamp F\\PRow 7", Vector3::new(4.0, 9.0, 0.0));
         (lines.height, lines.rotation) = (2.5, 0.3);
-        let texts = [EntityType::Text(line), EntityType::MText(Box::new(lines))];
+        let texts = [EntityType::Text(Box::new(line)), EntityType::MText(Box::new(lines))];
         for (sx, sy, turn) in [(1.0, 1.0, 0.5), (-1.0, 1.0, 0.0), (1.0, -1.0, 0.0), (-2.0, 2.0, 0.5)] {
             let mut insert = Insert::new("LAMP", Vector3::new(20.0, 5.0, 0.0));
             insert.set_x_scale(sx);
@@ -606,8 +606,8 @@ mod tests {
         let mut lines = MText::with_value("Lamp F\\PRow 7", Vector3::new(4.0, 9.0, 0.0));
         (lines.height, lines.rotation) = (2.5, 0.3);
         let texts = [
-            EntityType::Text(line),
-            EntityType::Text(centred),
+            EntityType::Text(Box::new(line)),
+            EntityType::Text(Box::new(centred)),
             EntityType::MText(Box::new(lines)),
         ];
         for (sx, sy, turn, angle, at, corner) in [

@@ -1294,7 +1294,7 @@ fn materialize_missing_block_markers(doc: &mut Document) {
                 marker.common.handle = w.block_handle;
             }
             marker.common.owner_handle = w.record_handle;
-            if let Ok(handle) = doc.add_entity(EntityType::Block(marker)) {
+            if let Ok(handle) = doc.add_entity(EntityType::Block(Box::new(marker))) {
                 if handle != w.block_handle {
                     if let Some(record) = doc.block_records.get_mut(&w.name) {
                         record.block_entity_handle = handle;
@@ -5003,7 +5003,7 @@ mod prepare_save_tests {
         let mut marker = document::entities::Block::new(name, Vector3::ZERO);
         marker.common.handle = doc.allocate_handle();
         marker.common.owner_handle = owner;
-        doc.add_entity(EntityType::Block(marker)).unwrap();
+        doc.add_entity(EntityType::Block(Box::new(marker))).unwrap();
         if let Some(tag) = attribute_tag {
             let mut attdef = document::entities::AttributeDefinition::new(
                 tag.into(),
@@ -5012,7 +5012,7 @@ mod prepare_save_tests {
             );
             attdef.common.handle = doc.allocate_handle();
             attdef.common.owner_handle = owner;
-            doc.add_entity(EntityType::AttributeDefinition(attdef))
+            doc.add_entity(EntityType::AttributeDefinition(Box::new(attdef)))
                 .unwrap();
         }
         let mut end = document::entities::BlockEnd::new();
@@ -5387,14 +5387,14 @@ mod justified_attribute_save_tests {
         kept.insertion_point = Vector3::new(7.0, 19.0, 0.0);
         insert.attributes.push(stale);
         insert.attributes.push(kept);
-        doc.add_entity(EntityType::Insert(insert)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let mut def = AttributeDefinition::new("IDX".into(), "Index".into(), "0".into());
         def.horizontal_alignment = HA::Center;
         def.vertical_alignment = VA::Middle;
         def.height = 2.5;
         def.insertion_point = at;
         def.alignment_point = at;
-        doc.add_entity(EntityType::AttributeDefinition(def)).unwrap();
+        doc.add_entity(EntityType::AttributeDefinition(Box::new(def))).unwrap();
 
         let saved = prepare_document_for_save(doc, document::DxfVersion::AC1032);
         let insert = saved
@@ -5440,7 +5440,7 @@ mod justified_attribute_save_tests {
         let mut text = Text::with_value("ABCD", at).with_height(25.0);
         text.horizontal_alignment = TextHorizontalAlignment::Center;
         text.alignment_point = Some(at);
-        let text = doc.add_entity(EntityType::Text(text)).unwrap();
+        let text = doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
         for scale in [small, large] {
             assert!(create_annotation_context(&mut doc, text, scale));
         }
@@ -5491,7 +5491,7 @@ mod justified_attribute_save_tests {
         let mut marker = Block::new("CABINET", Vector3::ZERO);
         marker.common.handle = doc.allocate_handle();
         marker.common.owner_handle = owner;
-        doc.add_entity(EntityType::Block(marker)).unwrap();
+        doc.add_entity(EntityType::Block(Box::new(marker))).unwrap();
         let centre = Vector3::new(0.0, 200.0, 0.0);
         let mut def = AttributeDefinition::new("CAB".into(), "Cabinet".into(), String::new());
         def.horizontal_alignment = HA::Center;
@@ -5503,7 +5503,7 @@ mod justified_attribute_save_tests {
         def.common.handle = doc.allocate_handle();
         def.common.owner_handle = owner;
         let expected_def = crate::entities::attribute::definition_text_start_in(&def, &style);
-        doc.add_entity(EntityType::AttributeDefinition(def))
+        doc.add_entity(EntityType::AttributeDefinition(Box::new(def)))
             .unwrap();
 
         let at = Vector3::new(30000.0, 29710.0, 0.0);
@@ -5514,14 +5514,14 @@ mod justified_attribute_save_tests {
         value.text_style = "Labels".into();
         let expected_value = crate::entities::attribute::attribute_text_start_in(&value, &style);
         insert.attributes.push(value);
-        doc.add_entity(EntityType::Insert(insert)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 
         let mut text = Text::with_value("Symbol", at).with_height(60.0);
         text.style = "Labels".into();
         text.horizontal_alignment = THA::Center;
         text.vertical_alignment = TVA::Middle;
         text.alignment_point = Some(at);
-        doc.add_entity(EntityType::Text(text)).unwrap();
+        doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
 
         assert!(
             expected_value.x < at.x - 50.0,

@@ -371,7 +371,7 @@ fn drawing(z: f64, base: Vec<Vector3>) -> (Document, Handle, Handle) {
     let mut doc = Document::new();
     let target = target_surface(&mut doc, z);
     let polyline = Polyline3D::from_points(base);
-    let base = doc.add_entity(EntityType::Polyline3D(polyline)).unwrap();
+    let base = doc.add_entity(EntityType::Polyline3D(Box::new(polyline))).unwrap();
     (doc, base, target)
 }
 
@@ -403,7 +403,7 @@ fn strings(doc: &Document, insert: Handle) -> Vec<Polyline3D> {
         .entity_handles
         .iter()
         .filter_map(|h| match doc.get_entity(*h) {
-            Some(EntityType::Polyline3D(p)) => Some(p.clone()),
+            Some(EntityType::Polyline3D(p)) => Some(p.as_ref().clone()),
             _ => None,
         })
         .collect()

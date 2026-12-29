@@ -142,7 +142,7 @@ impl ImageCommand {
         img.flags = document::entities::ImageDisplayFlags::SHOW_IMAGE
             | document::entities::ImageDisplayFlags::SHOW_NOT_ALIGNED
             | document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
-        Some(EntityType::RasterImage(img))
+        Some(EntityType::RasterImage(Box::new(img)))
     }
 
     /// A paste's width: the cursor's distance from the insertion point, in
@@ -172,7 +172,7 @@ impl ImageCommand {
                 img.flags = document::entities::ImageDisplayFlags::SHOW_IMAGE
                     | document::entities::ImageDisplayFlags::SHOW_NOT_ALIGNED
                     | document::entities::ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
-                self.plane.place_entity(EntityType::RasterImage(img))
+                self.plane.place_entity(EntityType::RasterImage(Box::new(img)))
             }
             ImageSource::Embedded(image) => {
                 let (upper_left, lower_right) =
@@ -351,7 +351,7 @@ mod paste_tests {
         let CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::RasterImage(img))) = result else {
             panic!("the image must be placed");
         };
-        img
+        *img
     }
 
     /// A pasted clipboard image follows the cursor, asks for its insertion

@@ -516,7 +516,7 @@ fn make_rect_wipeout(first: DVec3, second: DVec3, plane: Plane) -> Option<Entity
     wipeout.insertion_point = vector(plane.point_at(frame.origin));
     wipeout.u_vector = vector(plane.x_axis) * frame.size[0];
     wipeout.v_vector = vector(plane.y_axis) * frame.size[1];
-    Some(EntityType::Wipeout(wipeout))
+    Some(EntityType::Wipeout(Box::new(wipeout)))
 }
 
 /// A wipeout over the polygon `points` of `plane`; `None` for one that has no
@@ -542,7 +542,7 @@ pub fn make_poly_wipeout(points: &[[f64; 2]], plane: Plane) -> Option<EntityType
         })
         .collect();
     wipeout.clipping_enabled = true;
-    Some(EntityType::Wipeout(wipeout))
+    Some(EntityType::Wipeout(Box::new(wipeout)))
 }
 
 fn explicitly_closed(points: &[[f64; 2]]) -> bool {

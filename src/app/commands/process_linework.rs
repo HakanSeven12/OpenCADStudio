@@ -125,7 +125,7 @@ fn add_polyline(scene: &mut crate::scene::Scene, line: &Line) -> Handle {
         pl.close();
     }
     pl.common.layer = line.layer.clone();
-    scene.add_entity(EntityType::Polyline3D(pl))
+    scene.add_entity(EntityType::Polyline3D(Box::new(pl)))
 }
 
 /// The survey figure `shape` named `name` in the drawing's survey database `db`, on `layer`
@@ -324,7 +324,7 @@ fn copy_from_library(
         .iter()
         .map(|(block, name, _)| {
             let mut e = if *block {
-                EntityType::Insert(Insert::new(name.clone(), Vector3::ZERO))
+                EntityType::Insert(Box::new(Insert::new(name.clone(), Vector3::ZERO)))
             } else {
                 let mut line = CadLine::new();
                 line.common.linetype = name.clone();
@@ -717,7 +717,7 @@ impl OpenCADStudio {
             if let Some(c) = p.style.colour {
                 insert.common.color = colour(c);
             }
-            let h = scene.add_entity(EntityType::Insert(insert));
+            let h = scene.add_entity(EntityType::Insert(Box::new(insert)));
             added.push((h, crate::scene::ChangeKind::Added));
         }
         work.warnings.extend(warnings);

@@ -105,7 +105,7 @@ fn fixture() -> (Scene, Handle) {
     for (index, &vp) in viewports.iter().enumerate() {
         let mut insert = Insert::new("ViewRep", Vector3::new(index as f64 * 10.0, 0.0, 0.0));
         insert.view_rep_handle = Some(vp);
-        references.push(scene.add_entity(EntityType::Insert(insert)));
+        references.push(scene.add_entity(EntityType::Insert(Box::new(insert))));
     }
     scene.session.document.classes.add_or_update(DxfClass {
         dxf_name: "ACIDBLOCKREFERENCE".to_string(),

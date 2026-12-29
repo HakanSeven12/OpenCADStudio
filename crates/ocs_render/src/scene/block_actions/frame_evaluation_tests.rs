@@ -5,10 +5,10 @@ use instance::ParameterFrame;
 use std::io::Cursor;
 
 fn insert(doc: &mut Document) -> Handle {
-    doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+    doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
         "ACTIONS",
         Vector3::ZERO,
-    )))
+    ))))
     .unwrap()
 }
 

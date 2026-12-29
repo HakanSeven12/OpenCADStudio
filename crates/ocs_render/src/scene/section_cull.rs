@@ -215,7 +215,7 @@ impl Scene {
                                 break;
                             };
                             clipped.common.handle = handle;
-                            mesh = EntityType::Mesh(clipped);
+                            mesh = EntityType::Mesh(Box::new(clipped));
                         }
                         cull.clipped.push(mesh);
                     }

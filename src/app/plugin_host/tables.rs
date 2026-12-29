@@ -953,7 +953,7 @@ impl<'a> HostSession<'a> {
                                     if insert.common.owner_handle == model
                                         && insert.block_name.eq_ignore_ascii_case(&entry.name) =>
                                 {
-                                    Some(insert)
+                                    Some(insert.as_ref())
                                 }
                                 _ => None,
                             })

@@ -971,7 +971,7 @@ mod paste_entities_kernel_tests {
         let mut solid = document::entities::Solid3D::new();
         solid.set_sat_document(&sat);
         (solid.common.material_flags, solid.common.material_handle) = (3, Some(steel));
-        let source = seed.add_entity(document::EntityType::Solid3D(solid)).unwrap();
+        let source = seed.add_entity(document::EntityType::Solid3D(Box::new(solid))).unwrap();
         let (entities, deps) = copy_to_clipboard_kernel(&seed, &[source]);
 
         // The target has a Steel of its own and no Oak.
@@ -1014,7 +1014,7 @@ mod paste_entities_kernel_tests {
         );
         image.definition_handle = Some(definition);
         let source = seed
-            .add_entity(document::EntityType::RasterImage(image))
+            .add_entity(document::EntityType::RasterImage(Box::new(image)))
             .unwrap();
         let reactor = seed.allocate_handle();
         let mut image_reactor = ImageDefinitionReactor::new(source);
@@ -1136,12 +1136,12 @@ mod paste_entities_kernel_tests {
         let source = app.tabs[source_tab]
             .scene
             .add_entity(document::EntityType::RasterImage(
-                document::entities::RasterImage::new(
+                Box::new(document::entities::RasterImage::new(
                     "fx.bmp",
                     document::types::Vector3::ZERO,
                     8.0,
                     8.0,
-                ),
+                )),
             ));
         let (source_definition, source_reactor) =
             assert_pasted_image_reactor(&app.tabs[source_tab].scene.session.document, source);
@@ -1238,10 +1238,10 @@ mod paste_entities_kernel_tests {
         );
         let source = app.tabs[tab]
             .scene
-            .add_entity(document::EntityType::Insert(Insert::new(
+            .add_entity(document::EntityType::Insert(Box::new(Insert::new(
                 "PART",
                 Vector3::ZERO,
-            )));
+            ))));
         let (entities, deps) = copy_to_clipboard_kernel(&app.tabs[tab].scene.session.document, &[source]);
         assert!(
             !deps.blocks.is_empty(),
@@ -1290,7 +1290,7 @@ mod paste_entities_kernel_tests {
                     Vector3::ZERO,
                     Vector3::new(10.0, 0.0, 0.0),
                 )),
-                EntityType::AttributeDefinition(definition),
+                EntityType::AttributeDefinition(Box::new(definition)),
             ],
         );
         let attdef = app.tabs[source_tab]
@@ -1316,7 +1316,7 @@ mod paste_entities_kernel_tests {
         let source = app.tabs[source_tab]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
             .expect("the seeded reference");
 
         app.copy_entities_to_clipboard(source_tab, &[source], glam::DVec3::ZERO);
@@ -1474,7 +1474,7 @@ mod paste_entities_kernel_tests {
             &mut seed,
             "CONTENT",
             document::types::Vector3::ZERO,
-            &[document::EntityType::AttributeDefinition(att)],
+            &[document::EntityType::AttributeDefinition(Box::new(att))],
         );
         let block = seed.block_records.get("CONTENT").unwrap().handle;
         let attribute = crate::scene::block_authoring::members(&seed, block)
@@ -1528,7 +1528,7 @@ mod paste_entities_kernel_tests {
         );
         let insert = seed
             .add_entity(document::EntityType::Insert(
-                document::entities::Insert::new("OUTER", document::types::Vector3::ZERO),
+                Box::new(document::entities::Insert::new("OUTER", document::types::Vector3::ZERO)),
             ))
             .unwrap();
         let (entities, deps) = copy_to_clipboard_kernel(&seed, &[source, insert]);
@@ -1795,12 +1795,12 @@ mod paste_entities_kernel_tests {
             document::types::Vector3::ZERO,
             &[
                 document::EntityType::Table(Box::new(table)),
-                document::EntityType::RasterImage(image),
+                document::EntityType::RasterImage(Box::new(image)),
             ],
         );
         let insert = seed
             .add_entity(document::EntityType::Insert(
-                document::entities::Insert::new("OUTER", document::types::Vector3::ZERO),
+                Box::new(document::entities::Insert::new("OUTER", document::types::Vector3::ZERO)),
             ))
             .unwrap();
         let (entities, deps) = copy_to_clipboard_kernel(&seed, &[insert]);
@@ -1872,7 +1872,7 @@ mod paste_entities_kernel_tests {
         let mut leader = document::entities::Leader::default();
         leader.annotation_handle = note;
         let leader_handle = seed
-            .add_entity(document::EntityType::Leader(leader))
+            .add_entity(document::EntityType::Leader(Box::new(leader)))
             .unwrap();
         let (entities, deps) = copy_to_clipboard_kernel(&seed, &[leader_handle, note]);
 
@@ -2347,7 +2347,7 @@ mod paste_assoc_array_tests {
             Vector3::ZERO,
             vec![EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0))],
         );
-        let source = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::ZERO)));
+        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", Vector3::ZERO))));
         let mut att = AttributeEntity::new("NO".into(), "1".into());
         att.common.handle = scene.session.document.allocate_handle();
         att.common.owner_handle = source;
@@ -2496,7 +2496,7 @@ mod paste_assoc_array_tests {
 
         let mut ins = Insert::new("DOOR_SYM", Vector3::new(10.0, 20.0, 0.0));
         ins.attributes.push(att);
-        let src_handle = src_doc.add_entity(document::EntityType::Insert(ins)).unwrap();
+        let src_handle = src_doc.add_entity(document::EntityType::Insert(Box::new(ins))).unwrap();
         let copied_entities = vec![src_doc.get_entity(src_handle).unwrap().clone()];
         let deps = crate::app::ClipboardDeps::capture(&src_doc, &copied_entities);
 

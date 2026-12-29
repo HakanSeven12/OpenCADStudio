@@ -156,10 +156,10 @@ fn open_attman(rows: usize) -> OpenCADStudio {
     let i = app.active_tab;
     let definitions = (0..rows)
         .map(|n| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 height: 1.0 + n as f64,
                 ..AttributeDefinition::new(format!("ROW{n}"), String::new(), String::new())
-            })
+            }))
         })
         .collect();
     app.tabs[i]
@@ -180,7 +180,7 @@ fn open_attribute_editor(rows: usize) -> OpenCADStudio {
             format!("value {n}"),
         ));
     }
-    let handle = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+    let handle = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
     let _ = app.update(Message::Attr(AttrMsg::EditorOpen(handle)));
     assert_eq!(app.active_modal, Some(ModalKind::AttributeEditor));
     app
@@ -195,7 +195,7 @@ fn block_editor() -> OpenCADStudio {
         .scene
         .define_block_raw("EDITED", Vector3::ZERO, vec![EntityType::Line(line)]);
     let insert = Insert::new("EDITED", Vector3::ZERO);
-    let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+    let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     app
 }

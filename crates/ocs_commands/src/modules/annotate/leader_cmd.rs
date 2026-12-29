@@ -146,7 +146,7 @@ impl LeaderCommand {
 
         if annotation.is_none() {
             leader.creation_type = LeaderCreationType::NoAnnotation;
-            return CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Leader(leader))));
+            return CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Leader(Box::new(leader)))));
         }
 
         let mtext = build_mtext(
@@ -161,7 +161,7 @@ impl LeaderCommand {
 
         CmdResult::Edit(DocumentEdit::CommitManyAndEditText {
             entities: vec![
-                self.plane.place_entity(EntityType::Leader(leader)),
+                self.plane.place_entity(EntityType::Leader(Box::new(leader))),
                 self.plane.place_entity(EntityType::MText(Box::new(mtext))),
             ],
             edit_index: 1,

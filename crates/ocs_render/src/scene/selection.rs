@@ -2100,7 +2100,7 @@ mod tests {
         let mut leader_on = |target: Handle| {
             let mut leader = Leader::default();
             leader.annotation_handle = target;
-            scene.add_entity(EntityType::Leader(leader))
+            scene.add_entity(EntityType::Leader(Box::new(leader)))
         };
         // Two leaders share one annotation; a third points nowhere.
         let first = leader_on(annotation);

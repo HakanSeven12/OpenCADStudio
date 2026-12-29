@@ -141,7 +141,7 @@ fn an_attribute_is_drawn_at_its_height() {
     (value.insertion_point, value.alignment_point, value.height) = (at, at, 2.0);
     let mut definition = AttributeDefinition::new("N".into(), "Number".into(), "B-07".into());
     (definition.insertion_point, definition.alignment_point, definition.height) = (at, at, 2.0);
-    for text in [EntityType::AttributeEntity(value), EntityType::AttributeDefinition(definition)] {
+    for text in [EntityType::AttributeEntity(Box::new(value)), EntityType::AttributeDefinition(Box::new(definition))] {
         let drawn: Vec<DVec3> = drawn(&text, 1.0).iter().flat_map(points).collect();
         assert!(!drawn.is_empty(), "nothing drawn");
         assert!(drawn.iter().all(|at| (at.z - 50.0).abs() < 1e-6), "{drawn:?}");

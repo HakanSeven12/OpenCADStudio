@@ -221,21 +221,21 @@ fn a_dimension_follows_the_corners_of_every_flat_shape() {
     let [a, b, c, d] = square;
     let ellipse = Ellipse::from_center_axes(v(0.0, 0.0), v(10.0, 0.0), 0.5);
     for at in [[10.0, 0.0], [0.0, 5.0], [-10.0, 0.0], [0.0, -5.0]] {
-        follows_the_corner(EntityType::Ellipse(ellipse.clone()), SnapType::Quadrant, at);
+        follows_the_corner(EntityType::Ellipse(Box::new(ellipse.clone())), SnapType::Quadrant, at);
     }
     let mut arc = ellipse;
     arc.start_parameter = std::f64::consts::FRAC_PI_4;
     arc.end_parameter = 3.0;
     let half = std::f64::consts::FRAC_1_SQRT_2;
-    follows_the_corner(EntityType::Ellipse(arc), SnapType::Endpoint, [10.0 * half, 5.0 * half]);
+    follows_the_corner(EntityType::Ellipse(Box::new(arc)), SnapType::Endpoint, [10.0 * half, 5.0 * half]);
     let end = SnapType::Endpoint;
-    follows_the_corner(EntityType::Polyline3D(Polyline3D::from_points(square.into())), end, [10.0, 5.0]);
-    follows_the_corner(EntityType::MLine(MLine::from_points(&square)), end, [10.0, 0.0]);
-    follows_the_corner(EntityType::Face3D(Face3D::new(a, b, c, d)), end, [0.0, 5.0]);
-    follows_the_corner(EntityType::Solid(Solid::new(a, b, d, c)), end, [10.0, 5.0]);
-    follows_the_corner(EntityType::Wipeout(Wipeout::from_corners(a, c)), end, [10.0, 5.0]);
+    follows_the_corner(EntityType::Polyline3D(Box::new(Polyline3D::from_points(square.into()))), end, [10.0, 5.0]);
+    follows_the_corner(EntityType::MLine(Box::new(MLine::from_points(&square))), end, [10.0, 0.0]);
+    follows_the_corner(EntityType::Face3D(Box::new(Face3D::new(a, b, c, d))), end, [0.0, 5.0]);
+    follows_the_corner(EntityType::Solid(Box::new(Solid::new(a, b, d, c))), end, [10.0, 5.0]);
+    follows_the_corner(EntityType::Wipeout(Box::new(Wipeout::from_corners(a, c))), end, [10.0, 5.0]);
     let outline = [Vector2::new(0.0, 0.0), Vector2::new(8.0, 1.0), Vector2::new(3.0, 6.0)];
-    follows_the_corner(EntityType::Wipeout(Wipeout::polygonal(&outline, 0.0)), end, [3.0, 6.0]);
+    follows_the_corner(EntityType::Wipeout(Box::new(Wipeout::polygonal(&outline, 0.0))), end, [3.0, 6.0]);
 }
 
 #[test]

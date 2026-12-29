@@ -197,7 +197,7 @@ fn break_polyline3d(p: &document::entities::Polyline3D, p1: DVec3, p2: DVec3) ->
                     vertex
                 })
                 .collect();
-            EntityType::Polyline3D(piece)
+            EntityType::Polyline3D(Box::new(piece))
         })
         .collect()
 }
@@ -305,10 +305,10 @@ fn break_lwpolyline(p: &LwPolyline, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
 }
 fn break_ellipse(ell: &EllipseEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     let Some(curve) = crate::entities::curve::ellipse_curve(ell) else {
-        return vec![EntityType::Ellipse(ell.clone())];
+        return vec![EntityType::Ellipse(Box::new(ell.clone()))];
     };
     let Some(spans) = picked_spans(&curve, p1, p2) else {
-        return vec![EntityType::Ellipse(ell.clone())];
+        return vec![EntityType::Ellipse(Box::new(ell.clone()))];
     };
     let ocs_geom::geom2d::Curve::Ellipse(geometry) = &curve.curve else {
         unreachable!()
@@ -320,7 +320,7 @@ fn break_ellipse(ell: &EllipseEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
             result.common.handle = Handle::NULL;
             result.start_parameter = geometry.start_parameter + from * geometry.sweep();
             result.end_parameter = geometry.start_parameter + to * geometry.sweep();
-            EntityType::Ellipse(result)
+            EntityType::Ellipse(Box::new(result))
         })
         .collect()
 }
@@ -337,15 +337,15 @@ fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     // Find the two nearest parameters to p1 and p2 (DXF XY: world x, z).
     let t1 = match spline_nearest_t(spl, p1.x, p1.y) {
         Some(t) => t,
-        None => return vec![EntityType::Spline(spl.clone())],
+        None => return vec![EntityType::Spline(Box::new(spl.clone()))],
     };
     let t2 = match spline_nearest_t(spl, p2.x, p2.y) {
         Some(t) => t,
-        None => return vec![EntityType::Spline(spl.clone())],
+        None => return vec![EntityType::Spline(Box::new(spl.clone()))],
     };
 
     let Some((t0, t_end)) = spline_range(spl) else {
-        return vec![EntityType::Spline(spl.clone())];
+        return vec![EntityType::Spline(Box::new(spl.clone()))];
     };
 
     let (ta, tb) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
@@ -354,9 +354,9 @@ fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     if (tb - ta).abs() < 1e-9 {
         return match spline_cut(spl, ta) {
             Some((left, right)) => {
-                vec![EntityType::Spline(left), EntityType::Spline(right)]
+                vec![EntityType::Spline(Box::new(left)), EntityType::Spline(Box::new(right))]
             }
-            None => vec![EntityType::Spline(spl.clone())],
+            None => vec![EntityType::Spline(Box::new(spl.clone()))],
         };
     }
 
@@ -365,13 +365,13 @@ fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     // Left piece [t0, ta]
     if ta - t0 > 1e-9 {
         if let Some((left, _)) = spline_cut(spl, ta) {
-            result.push(EntityType::Spline(left));
+            result.push(EntityType::Spline(Box::new(left)));
         }
     }
     // Right piece [tb, t_end]
     if t_end - tb > 1e-9 {
         if let Some((_, right)) = spline_cut(spl, tb) {
-            result.push(EntityType::Spline(right));
+            result.push(EntityType::Spline(Box::new(right)));
         }
     }
     result
@@ -644,7 +644,7 @@ mod tests {
             corners.iter().map(|c| Vector3::new(c[0], c[1], c[2])).collect(),
         );
         let cut = |p: &document::entities::Polyline3D, a: DVec3, b: DVec3| -> Vec<Vec<[f64; 3]>> {
-            break_entity(&EntityType::Polyline3D(p.clone()), a, b)
+            break_entity(&EntityType::Polyline3D(Box::new(p.clone())), a, b)
                 .expect("3D polylines break")
                 .into_iter()
                 .map(|piece| {

@@ -458,7 +458,7 @@ fn constant_text(entity: &EntityType) -> Option<EntityType> {
     };
     let shown = AttributeEntity::from_definition(definition, None);
     let shows = definition.flags.constant && !shown.value.trim().is_empty();
-    shows.then_some(EntityType::AttributeEntity(shown))
+    shows.then_some(EntityType::AttributeEntity(Box::new(shown)))
 }
 
 /// What the block `name` holds as lines and curves, in its own coordinates. `within`

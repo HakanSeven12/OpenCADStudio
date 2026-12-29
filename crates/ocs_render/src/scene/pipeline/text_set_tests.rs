@@ -9,7 +9,7 @@ const TEXTS: usize = 3000;
 fn text(value: &str, x: f64, y: f64) -> EntityType {
     let mut text = Text::with_value(value, Vector3::new(x, y, 0.0));
     text.height = 1.0;
-    EntityType::Text(text)
+    EntityType::Text(Box::new(text))
 }
 
 fn drawing() -> (Scene, Vec<Handle>) {
@@ -203,10 +203,10 @@ fn an_edit_of_a_text_leaves_the_block_text() {
         )
         .expect("the definition is created");
     let plain = scene.add_entity(text("plain", 0.0, 0.0));
-    let reference = scene.add_entity(EntityType::Insert(Insert::new(
+    let reference = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "NOTE",
         Vector3::new(20.0, 0.0, 0.0),
-    )));
+    ))));
     // Without a patch the whole set is new, its block text with it.
     let block_text_changed = |scene: &Scene| {
         drop(scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0));

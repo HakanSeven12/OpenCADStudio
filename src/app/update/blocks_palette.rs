@@ -770,10 +770,10 @@ impl OpenCADStudio {
         if source.block_records.get(name).is_none() {
             return Err(crate::tf!("Block \"{}\" not found.", name).into_owned());
         }
-        let probe = document::EntityType::Insert(document::entities::Insert::new(
+        let probe = document::EntityType::Insert(Box::new(document::entities::Insert::new(
             name.to_string(),
             document::types::Vector3::ZERO,
-        ));
+        )));
         let deps = crate::app::ClipboardDeps::capture(source, std::slice::from_ref(&probe));
         let i = self.active_tab;
         self.push_undo_snapshot(i, "INSERT");

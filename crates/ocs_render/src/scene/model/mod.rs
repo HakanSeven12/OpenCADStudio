@@ -1,4 +1,5 @@
 pub mod gdi;
+pub(in crate::scene) mod image_cut;
 pub mod image_model;
 pub mod loft_command_model;
 pub mod mass;

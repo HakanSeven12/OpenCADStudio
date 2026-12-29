@@ -631,7 +631,7 @@ mod closed_gap_tests {
         arc.minor_axis_ratio = 0.5;
         arc.start_parameter = 0.;
         arc.end_parameter = 1.5;
-        let arc = EntityType::Ellipse(arc);
+        let arc = EntityType::Ellipse(Box::new(arc));
         let from = [10. * 1.5f64.cos(), 5. * 1.5f64.sin()];
         let across = line([0., 0.], [0., 8.]);
         assert_eq!(

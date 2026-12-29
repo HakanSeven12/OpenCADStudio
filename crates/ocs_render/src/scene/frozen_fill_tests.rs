@@ -28,7 +28,7 @@ fn square(layer: &str, x: f64) -> EntityType {
 fn reference(scene: &mut Scene, block: &str, layer: &str, x: f64) -> Handle {
     let mut insert = Insert::new(block, Vector3::new(x, 0.0, 0.0));
     insert.common.layer = layer.to_string();
-    scene.add_entity(EntityType::Insert(insert))
+    scene.add_entity(EntityType::Insert(Box::new(insert)))
 }
 
 struct Sheet {
@@ -51,7 +51,7 @@ fn sheet() -> Sheet {
     scene.define_block_raw(
         "POST",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("SIGN", Vector3::new(0.0, 5.0, 0.0)))],
+        vec![EntityType::Insert(Box::new(Insert::new("SIGN", Vector3::new(0.0, 5.0, 0.0))))],
     );
     let refs = [
         reference(&mut scene, "TREE", "VISIBLE", 0.0),

@@ -1227,7 +1227,7 @@ pub fn build_entity(
             if let Some(value) = spec["linear"].as_bool() {
                 spline.flags.linear = value;
             }
-            EntityType::Spline(spline)
+            EntityType::Spline(Box::new(spline))
         }
         "LWPOLYLINE" | "POLYLINE" => {
             let vertices = spec["vertices"]
@@ -1356,7 +1356,7 @@ pub fn build_entity(
                     (end.y - text.insertion_point.y).atan2(end.x - text.insertion_point.x);
             }
             crate::entities::text::sync_text_alignment_point(&mut text);
-            EntityType::Text(text)
+            EntityType::Text(Box::new(text))
         }
         "MTEXT" => {
             let raw_value = spec["value"].as_str().unwrap_or("");
@@ -1430,7 +1430,7 @@ pub fn build_entity(
             if let Some(values) = spec.get("attributes") {
                 insert.attributes = insert_attributes(&insert, values, document)?;
             }
-            EntityType::Insert(insert)
+            EntityType::Insert(Box::new(insert))
         }
         "SOLID" => {
             let raw_corners = spec["corners"]
@@ -1459,7 +1459,7 @@ pub fn build_entity(
                 [first, second, third, fourth] => Solid::new(*first, *second, *third, *fourth),
                 _ => unreachable!("corner count was validated above"),
             };
-            EntityType::Solid(solid)
+            EntityType::Solid(Box::new(solid))
         }
         "HATCH" => {
             let boundary = spec["boundary"]
@@ -1618,7 +1618,7 @@ pub fn build_entity(
                 [first, second, third, fourth] => document::entities::Face3D::new(*first, *second, *third, *fourth),
                 _ => unreachable!("corner count was validated above"),
             };
-            EntityType::Face3D(face)
+            EntityType::Face3D(Box::new(face))
         }
         "TABLE" => {
             let pos = point_field(spec, "position")?;
@@ -1885,7 +1885,7 @@ fn polyface_from_spec(spec: &Value) -> Parsed<document::EntityType> {
             _ => return Err(invalid(&path, format!("faces[{n}] needs 3 or 4 vertex indices"))),
         }
     }
-    Ok(document::EntityType::PolyfaceMesh(mesh))
+    Ok(document::EntityType::PolyfaceMesh(Box::new(mesh)))
 }
 
 /// A REGION bounded by closed vertex loops, built by the geometry kernel the
@@ -1931,5 +1931,5 @@ fn region_from_loops(spec: &Value) -> Parsed<document::EntityType> {
         document::types::Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
     region.wires = crate::scene::model::solid_model::edge_wires(&body);
     region.set_sat_document(&sat);
-    Ok(document::EntityType::Region(region))
+    Ok(document::EntityType::Region(Box::new(region)))
 }

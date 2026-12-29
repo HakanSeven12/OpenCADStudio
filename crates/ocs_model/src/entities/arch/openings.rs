@@ -2,6 +2,8 @@
 //! boxes it is made of.
 
 use super::shape::{self, Ring};
+use super::look::PlanPart;
+use super::walls::Wall;
 use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
 use document::classes::aec::AecRecord;
 use document::classes::ToolsetEntity;
@@ -25,6 +27,8 @@ pub(super) struct Opening {
     /// The width of the first leaf of a door whose leaves differ.
     leaf: f64,
     wall_width: Option<f64>,
+    /// Across the wall, where its two faces run beside the opening.
+    faces: Option<[f64; 2]>,
     /// Of the frame around it; 0 without one.
     frame_width: f64,
     /// Of a leaf, or of a sash.
@@ -166,9 +170,15 @@ impl Opening {
     pub(super) fn read(data: &ToolsetEntity, document: &Document) -> Option<Self> {
         let record = data.native_record().ok()?;
         let body = record.body()?;
-        let wall_width = on_wall(body, document)
-            .and_then(|(wall, _)| arch_entity(document, wall)?.native_record().ok()?.body()?.real("width"));
-        Self::of(&data.dxf_name, body, document, wall_width)
+        let wall = on_wall(body, document).and_then(|(wall, _)| arch_entity(document, wall));
+        let wall_width = wall.and_then(|wall| wall.native_record().ok()?.body()?.real("width"));
+        let mut opening = Self::of(&data.dxf_name, body, document, wall_width)?;
+        // The frame need not stand in the middle of a wall with several layers.
+        opening.faces = wall.and_then(|wall| Wall::read(wall, document)).map(|wall| {
+            let middle = DVec3::from(opening.frame.at(DVec2::new(opening.total / 2.0, opening.middle())));
+            wall.faces_beside(middle).map(|p| opening.frame.local(p).y)
+        });
+        Some(opening)
     }
 
     /// The opening of the class `class` with the body `body`, in a wall
@@ -186,6 +196,7 @@ impl Opening {
                 open: 0.0,
                 leaf: 0.0,
                 wall_width,
+                faces: None,
                 frame_width: 0.0,
                 thickness: 0.0,
                 sash_width: 0.0,
@@ -221,6 +232,7 @@ impl Opening {
             open: body.real("open_percent").or_else(|| body.integer("open_percent").map(f64::from))?.clamp(0.0, 100.0) / 100.0,
             leaf: body.real("leaf").unwrap_or(0.0),
             wall_width,
+            faces: None,
             frame_width: size("frame_width")?.max(0.0),
             thickness,
             sash_width: size("sash_width").unwrap_or(0.0),
@@ -249,41 +261,49 @@ impl Opening {
         let Some(wall) = self.wall_width else {
             return Vec::new();
         };
-        [-0.5, 0.5]
-            .map(|side| self.middle() + side * wall)
+        self.faces
+            .unwrap_or_else(|| [-0.5, 0.5].map(|side| self.middle() + side * wall))
             .map(|y| vec![DVec2::new(0.0, y), DVec2::new(self.total, y)])
             .to_vec()
     }
 
     /// What it draws in plan.
     pub(super) fn lines(&self) -> Option<Vec<Line>> {
-        let mut outlines = self.jambs();
-        let lines = match self.kind {
-            Kind::Opening => self.wall_faces(),
+        Some(self.part_lines()?.into_iter().map(|(_, line)| line).collect())
+    }
+
+    /// The same, with the part each line belongs to.
+    pub(super) fn part_lines(&self) -> Option<Vec<(PlanPart, Line)>> {
+        let mut outlines: Vec<(PlanPart, Quad)> = self.jambs().into_iter().map(|jamb| (PlanPart::Frame, jamb)).collect();
+        let of = |part: PlanPart| move |line: Vec<DVec2>| (part, line);
+        let lines: Vec<(PlanPart, Vec<DVec2>)> = match self.kind {
+            Kind::Opening => self.wall_faces().into_iter().map(of(PlanPart::Face)).collect(),
             Kind::Door(kind) => {
                 let door = self.door(kind)?;
-                outlines.extend(door.leaves.iter().map(Leaf::quad));
-                door.lines
+                outlines.extend(door.leaves.iter().map(|leaf| (PlanPart::Leaf, leaf.quad())));
+                door.lines.into_iter().map(of(PlanPart::Swing)).collect()
             }
             Kind::Window(kind) => {
                 let mut lines = Vec::new();
                 for sash in self.sashes(kind) {
                     let ([left, right], [near, far]) = (sash.x, sash.y);
-                    outlines.push(quad(sash.x, sash.y));
+                    outlines.push((PlanPart::Leaf, quad(sash.x, sash.y)));
                     let (left, right) = (left + self.sash_width, right - self.sash_width);
                     let middle = (near + far) / 2.0;
-                    for [x0, y0, x1, y1] in
-                        [[left, near, left, far], [right, near, right, far], [left, middle, right, middle]]
-                    {
-                        lines.push(vec![DVec2::new(x0, y0), DVec2::new(x1, y1)]);
+                    for (part, [x0, y0, x1, y1]) in [
+                        (PlanPart::Leaf, [left, near, left, far]),
+                        (PlanPart::Leaf, [right, near, right, far]),
+                        (PlanPart::Glass, [left, middle, right, middle]),
+                    ] {
+                        lines.push((part, vec![DVec2::new(x0, y0), DVec2::new(x1, y1)]));
                     }
                 }
-                lines.extend(self.wall_faces());
+                lines.extend(self.wall_faces().into_iter().map(of(PlanPart::Face)));
                 lines
             }
         };
-        let closed = outlines.into_iter().map(|[a, b, c, d]| vec![a, b, c, d, a]);
-        Some(closed.chain(lines).map(|line| self.frame.line(line)).collect())
+        let closed = outlines.into_iter().map(|(part, [a, b, c, d])| (part, vec![a, b, c, d, a]));
+        Some(closed.chain(lines).map(|(part, line)| (part, self.frame.line(line))).collect())
     }
 
     /// The boxes it is made of, where it is a rectangle.

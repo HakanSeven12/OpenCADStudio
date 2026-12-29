@@ -32,7 +32,7 @@ fn editing(raw: &str, height: f64) -> OpenCADStudio {
     text.height = 2.5;
     text.width_factor = 0.8;
     text.oblique_angle = 15f64.to_radians();
-    doc.add_entity(EntityType::Text(text)).unwrap();
+    doc.add_entity(EntityType::Text(Box::new(text))).unwrap();
     doc.header.current_text_style_name = "Notes".to_string();
     app.tabs[app.active_tab].dirty = false;
     app.open_mtext_editor(DVec3::ZERO, None, raw, height, None);

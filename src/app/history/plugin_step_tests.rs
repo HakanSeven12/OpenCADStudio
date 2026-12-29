@@ -30,7 +30,7 @@ impl Random {
 fn insert(at: Vector3) -> EntityType {
     let mut insert = Insert::new("PLUGIN_BLOCK", at);
     insert.common.handle = Handle::NULL;
-    EntityType::Insert(insert)
+    EntityType::Insert(Box::new(insert))
 }
 
 fn own_data(application: usize, value: usize) -> ExtendedDataRecord {
@@ -43,12 +43,12 @@ fn own_data(application: usize, value: usize) -> ExtendedDataRecord {
 fn entity(random: &mut Random) -> EntityType {
     let at = random.point();
     match random.below(6) {
-        5 => EntityType::Solid(Solid::new(
+        5 => EntityType::Solid(Box::new(Solid::new(
             at,
             random.point(),
             random.point(),
             random.point(),
-        )),
+        ))),
         0 => EntityType::Circle(Circle::from_center_radius(at, 5.0)),
         1 => EntityType::Point(Point::from_coords(at.x, at.y, at.z)),
         2 => EntityType::MText(Box::new(MText::with_value("text", at))),

@@ -3,7 +3,7 @@
 //! in walls and the pictures other programs show kept in step.
 
 use super::openings::Opening;
-use super::walls::{keep_plans, wall_shift, walls_redrawn, Path};
+use super::walls::{keep_plans, modifiers_follow, wall_shift, walls_redrawn, Path};
 use super::{arch_entity, arch_object, extents, lines, object_record, on_wall, Frame, Line};
 use crate::entities::bounds::civil_drawn_cache;
 use crate::entities::proxy_graphics::{decode, encode, Decoded, ProxyPolyline};
@@ -138,6 +138,9 @@ fn place(class: &str, body: &mut AecRecord, map: &Map) -> Option<()> {
     set_frame(body, &placed);
     if map.scale != 1.0 {
         scale_sizes(body, map.scale);
+    }
+    if class == "AEC_WALL" && !map.is_rigid() {
+        modifiers_follow(body, map.scale, map.mirrored);
     }
     Some(())
 }

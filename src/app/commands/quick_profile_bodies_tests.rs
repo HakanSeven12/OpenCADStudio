@@ -173,7 +173,7 @@ fn solids_are_cut_with_the_ifc_and_a_missing_file_is_named() {
     let (mut app, i, dir) = app_with_ifc(put);
     // A box 1 m by 4 m by 2 m standing on level 18 at the site's x 5.
     let body = crate::scene::model::solid_model::box_solid([SITE[0] + 5., SITE[1], 19.], 1., 4., 2.).unwrap();
-    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(Box::new(document::entities::Solid3D::new())), &body).unwrap();
     let scene = &mut app.tabs[i].scene;
     let solid = scene.add_entity(entity);
     scene.models.solid_models.insert(solid, body);
@@ -231,7 +231,7 @@ fn a_solid_read_from_a_saved_drawing_is_cut() {
     let put = Put { at: [0., 0., 0.], degrees: 0., times: 1. };
     let (mut app, i, dir) = app_with_ifc(put);
     let body = crate::scene::model::solid_model::box_solid([SITE[0] + 5., SITE[1], 19.], 1., 4., 2.).unwrap();
-    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(Box::new(document::entities::Solid3D::new())), &body).unwrap();
     let scene = &mut app.tabs[i].scene;
     let solid = scene.add_entity(entity);
     scene.models.solid_models.insert(solid, body);

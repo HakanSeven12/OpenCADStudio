@@ -68,12 +68,12 @@ fn drawing() -> (OpenCADStudio, Drawing) {
             .value(),
         arc: scene.add_entity(EntityType::Arc(arc)).value(),
         polyline: scene.add_entity(EntityType::LwPolyline(polyline)).value(),
-        text: scene.add_entity(EntityType::Text(text)).value(),
+        text: scene.add_entity(EntityType::Text(Box::new(text))).value(),
         insert: scene
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "BLK",
                 Vector3::new(40.0, 0.0, 0.0),
-            )))
+            ))))
             .value(),
     };
     app.tabs[tab].history = Default::default();

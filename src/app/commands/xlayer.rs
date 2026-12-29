@@ -353,10 +353,10 @@ mod tests {
 
         let mut sym_ins = Insert::new("Site|Marker", Vector3::ZERO);
         sym_ins.common.layer = "Site|ControlPoints".into();
-        add_to_block(doc, EntityType::Insert(sym_ins), site_h, "Site");
+        add_to_block(doc, EntityType::Insert(Box::new(sym_ins)), site_h, "Site");
 
         let top_ins = Insert::new("Site", Vector3::ZERO);
-        let top_h = add_to_block(doc, EntityType::Insert(top_ins), model_h, "*Model_Space");
+        let top_h = add_to_block(doc, EntityType::Insert(Box::new(top_ins)), model_h, "*Model_Space");
 
         app.tabs[i].scene.bump_geometry();
         (app, top_h, site_h.value())
@@ -526,7 +526,7 @@ mod tests {
             .insert(image, ObjectType::ImageDefinition(def));
         let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 20., 20.);
         raster.definition_handle = Some(image);
-        sheet.add_entity(EntityType::RasterImage(raster)).unwrap();
+        sheet.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         let bytes = crate::io::save_to_bytes(&sheet, "dwg", sheet.version).unwrap();
         std::fs::write(&path, &bytes).unwrap();
         std::fs::write(dir.path().join("tile.tif"), b"path lookup only").unwrap();
@@ -542,10 +542,10 @@ mod tests {
             br.flags.is_xref = true;
             br.xref_path = path.to_string_lossy().into_owned();
             doc.block_records.add(br).unwrap();
-            doc.add_entity(EntityType::Insert(Insert::new(
+            doc.add_entity(EntityType::Insert(Box::new(Insert::new(
                 name,
                 Vector3::new(x, 0., 0.),
-            )))
+            ))))
             .unwrap();
         }
         crate::io::xref::resolve_xrefs(doc, dir.path());

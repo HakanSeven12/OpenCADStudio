@@ -712,7 +712,7 @@ mod invented {
         let corridor = add_corridor(&mut doc, "Corridor", "B", "R", alignment, profile, assembly, None).unwrap();
         // To the right of the road, from 50 up 2 %, as far as station 50.
         let string = document::entities::Polyline3D::from_points(vec![Vector3::new(0.0, -5.0, 50.0), Vector3::new(50.0, -5.0, 51.0)]);
-        let string = doc.add_entity(EntityType::Polyline3D(string)).unwrap();
+        let string = doc.add_entity(EntityType::Polyline3D(Box::new(string))).unwrap();
         let site = document::classes::aec::civil::create::add_site(&mut doc, "Site", "").unwrap();
         let vertices = |rise: f64| {
             let at = |x: f64, z: f64| document::classes::aec::civil::create::FeatureLineVertex { point: Vector3::new(x, -6.0, z), bulge: 0.0, elevation_point: false };

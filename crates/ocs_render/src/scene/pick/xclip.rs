@@ -818,6 +818,16 @@ fn wire_position(wire: &WireModel, poly: &[[f64; 2]], bounds: Option<&ClipBounds
     {
         return ClipPosition::Outside;
     }
+    if box_lies_inside(lo, hi, poly) {
+        ClipPosition::Inside
+    } else {
+        ClipPosition::Cut
+    }
+}
+
+/// Whether the box from `lo` to `hi` lies inside the closed ring `poly`, clear of
+/// its edges.
+pub(in crate::scene) fn box_lies_inside(lo: [f64; 2], hi: [f64; 2], poly: &[[f64; 2]]) -> bool {
     let edge_meets_box = |a: [f64; 2], b: [f64; 2]| {
         let (mut from, mut to) = (0.0f64, 1.0f64);
         for axis in 0..2 {
@@ -836,21 +846,16 @@ fn wire_position(wire: &WireModel, poly: &[[f64; 2]], bounds: Option<&ClipBounds
     };
     let edges = || poly.iter().copied().zip(poly.iter().copied().cycle().skip(1));
     if edges().any(|(a, b)| edge_meets_box(a, b)) {
-        return ClipPosition::Cut;
+        return false;
     }
     // No edge meets the box, so one point answers for all of it.
     let [x, y] = lo;
-    if edges()
+    edges()
         .filter(|(a, b)| (a[1] > y) != (b[1] > y))
         .filter(|(a, b)| x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
         .count()
         % 2
         == 1
-    {
-        ClipPosition::Inside
-    } else {
-        ClipPosition::Cut
-    }
 }
 
 /// Double-single split of an f64 into (high, low) f32 — mirrors

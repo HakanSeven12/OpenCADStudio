@@ -13,7 +13,7 @@ pub fn reversed(entity: &EntityType) -> Option<EntityType> {
             Some(EntityType::Line(out))
         }
         EntityType::LwPolyline(pl) => Some(EntityType::LwPolyline(reverse_lwpolyline(pl))),
-        EntityType::Polyline2D(pl) => Some(EntityType::Polyline2D(reverse_polyline2d(pl))),
+        EntityType::Polyline2D(pl) => Some(EntityType::Polyline2D(Box::new(reverse_polyline2d(pl)))),
         EntityType::Polyline(pl) => {
             let mut out = pl.clone();
             out.vertices.reverse();
@@ -24,7 +24,7 @@ pub fn reversed(entity: &EntityType) -> Option<EntityType> {
             out.vertices.reverse();
             Some(EntityType::Polyline3D(out))
         }
-        EntityType::Spline(sp) => Some(EntityType::Spline(reverse_spline(sp))),
+        EntityType::Spline(sp) => Some(EntityType::Spline(Box::new(reverse_spline(sp)))),
         EntityType::Helix(helix) => crate::entities::helix::reversed(helix)
             .map(|helix| EntityType::Helix(Box::new(helix))),
         _ => None,

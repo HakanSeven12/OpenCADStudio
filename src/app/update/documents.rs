@@ -1422,7 +1422,7 @@ impl OpenCADStudio {
                             .map(|mesh| {
                                 self.tabs[i]
                                     .scene
-                                    .add_entity(document::EntityType::Mesh(mesh))
+                                    .add_entity(document::EntityType::Mesh(Box::new(mesh)))
                             })
                             .filter(|handle| !handle.is_null())
                             .count();

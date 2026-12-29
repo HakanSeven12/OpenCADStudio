@@ -38,7 +38,7 @@ fn region_snap_insert_keeps_boundary_wires_hidden() {
         document.add_entity(EntityType::Line(line)).unwrap();
         let insert = Insert::new("REGION_SNAPS", Vector3::ZERO);
         let handle = document
-            .add_entity(EntityType::Insert(insert.clone()))
+            .add_entity(EntityType::Insert(Box::new(insert.clone())))
             .unwrap();
         let cache = BlockCache::build(
             &document,
@@ -199,7 +199,7 @@ fn native_region_binary_without_wires_is_pickable_at_circular_boundary() {
         ..Default::default()
     };
     assert!(region.wires.is_empty() && region.silhouettes.is_empty());
-    assert_region_boundary_clicks(&EntityType::Region(region));
+    assert_region_boundary_clicks(&EntityType::Region(Box::new(region)));
 }
 
 #[test]
@@ -675,7 +675,7 @@ fn region_snap_wire_only_fallback_and_sibling_line_behavior() {
         Vector3::new(0.0, 10.0, 0.0),
         Vector3::new(0.0, 0.0, 0.0),
     ])];
-    let region_wires = wires(&EntityType::Region(region));
+    let region_wires = wires(&EntityType::Region(Box::new(region)));
     assert_snap(
         &region_wires,
         SnapType::Endpoint,

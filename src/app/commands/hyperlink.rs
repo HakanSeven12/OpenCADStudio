@@ -521,7 +521,7 @@ impl OpenCADStudio {
             rectangle.close();
             rectangle.common.layer = AREA_LAYER.to_string();
             if let Some(handle) = self
-                .commit_entity_handle_preserve_layer(document::EntityType::Polyline3D(rectangle))
+                .commit_entity_handle_preserve_layer(document::EntityType::Polyline3D(Box::new(rectangle)))
             {
                 handles = vec![handle];
             }

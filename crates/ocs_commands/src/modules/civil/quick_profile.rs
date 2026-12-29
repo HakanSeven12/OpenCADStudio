@@ -582,7 +582,7 @@ mod tests {
             kerb.add_vertex(Vector3::new(o.0 + 20.0, o.1, 10.0));
             kerb.add_vertex(Vector3::new(o.0 + 20.0, o.1 + 100.0, 11.0));
             kerb.common.layer = "KERB".into();
-            doc.add_entity(EntityType::Polyline3D(kerb)).unwrap();
+            doc.add_entity(EntityType::Polyline3D(Box::new(kerb))).unwrap();
             // A 2D line at elevation 0 (a plan line): a crossing with no elevation.
             let mut fence = Line::from_points(Vector3::new(o.0 + 70.0, o.1, 0.0), Vector3::new(o.0 + 70.0, o.1 + 100.0, 0.0));
             fence.common.layer = "FENCE".into();

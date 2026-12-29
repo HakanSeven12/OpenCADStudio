@@ -1037,12 +1037,12 @@ mod tests {
         let mut mesh = document::entities::Mesh::new();
         mesh.vertices.reserve_exact(100_000);
         assert!(
-            entity_bytes(&EntityType::Mesh(mesh))
+            entity_bytes(&EntityType::Mesh(Box::new(mesh)))
                 >= 100_000 * size_of::<document::types::Vector3>()
         );
         let mut solid = document::entities::Solid3D::new();
         solid.acis_data.sab_data.reserve_exact(1_000_000);
-        assert!(entity_bytes(&EntityType::Solid3D(solid)) >= 1_000_000);
+        assert!(entity_bytes(&EntityType::Solid3D(Box::new(solid))) >= 1_000_000);
         let mut text = document::entities::MText::new();
         text.value.reserve_exact(1_000_000);
         assert!(entity_bytes(&EntityType::MText(Box::new(text))) >= 1_000_000);

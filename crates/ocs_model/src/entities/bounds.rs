@@ -975,7 +975,7 @@ mod tests {
             old.vertices.push(document::entities::Vertex2D::new(at));
         }
         old.vertices[0].bulge = 1.0;
-        let old = document::EntityType::Polyline2D(old);
+        let old = document::EntityType::Polyline2D(Box::new(old));
         assert_box(old, [0.0, -5.0, 0.0], [10.0, 0.0, 0.0]);
     }
 
@@ -1032,9 +1032,9 @@ mod tests {
 
         let mut upright = Text::with_value("HELLO", Vector3::new(5.0, 5.0, 0.0));
         upright.height = 2.0;
-        let flat = entity_bounds_in(&doc, &document::EntityType::Text(upright.clone()));
+        let flat = entity_bounds_in(&doc, &document::EntityType::Text(Box::new(upright.clone())));
         upright.rotation = std::f64::consts::FRAC_PI_2;
-        let turned = entity_bounds_in(&doc, &document::EntityType::Text(upright.clone()));
+        let turned = entity_bounds_in(&doc, &document::EntityType::Text(Box::new(upright.clone())));
         let (length, height) = (flat.1[0] - 5.0, flat.1[1] - 5.0);
         assert!(length > height && height > 1.0, "{flat:?}");
         assert!((turned.1[1] - 5.0 - length).abs() < 1e-3, "{turned:?}");
@@ -1043,7 +1043,7 @@ mod tests {
         upright.rotation = 0.0;
         upright.horizontal_alignment = TextHorizontalAlignment::Center;
         upright.alignment_point = Some(Vector3::new(5.0, 5.0, 0.0));
-        let centred = entity_bounds_in(&doc, &document::EntityType::Text(upright));
+        let centred = entity_bounds_in(&doc, &document::EntityType::Text(Box::new(upright)));
         let middle = (centred.0[0] + centred.1[0]) * 0.5;
         assert!((middle - 5.0).abs() < 0.5, "{centred:?}");
     }
@@ -1124,7 +1124,7 @@ mod tests {
                 Vector3::new(10.0, 10.0, 0.0),
                 Vector3::new(40.0, 20.0, 0.0),
             )),
-            document::EntityType::Text(text),
+            document::EntityType::Text(Box::new(text)),
         ];
         crate::entities::doc_edit::define_block_raw_doc(
             &mut doc,

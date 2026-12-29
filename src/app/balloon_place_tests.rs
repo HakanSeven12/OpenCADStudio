@@ -645,7 +645,7 @@ fn write_a_seven(app: &mut OpenCADStudio, handle: Handle) {
     number.vertical_alignment = VerticalAlignment::Middle;
     number.height = 2.0;
     let number = document
-        .add_entity(EntityType::AttributeDefinition(number))
+        .add_entity(EntityType::AttributeDefinition(Box::new(number)))
         .expect("a new definition");
     match document.get_entity_mut(handle) {
         Some(EntityType::MultiLeader(ml)) => set_block_attribute_value(ml, number, 0, "7"),

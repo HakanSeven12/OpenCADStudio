@@ -108,7 +108,7 @@ pub(super) fn groups(mt: &MText) -> [(i16, DxfValue); 3] {
 
 #[cfg(test)]
 mod tests {
-    use ocs_plugin_api::host::codec::entities::{AttributeDefinition, MText};
+    use ocs_plugin_api::host::codec::entities::MText;
     use ocs_plugin_api::host::codec::types::Vector3;
     use ocs_plugin_api::host::codec::EntityType;
     use ocs_plugin_api::host::HostApi;
@@ -288,9 +288,7 @@ mod tests {
         );
         let paragraph = |host: &DebugHost| {
             let found = host.document().entities().find_map(|e| match e {
-                EntityType::AttributeDefinition(AttributeDefinition { embedded_mtext, .. }) => {
-                    embedded_mtext.clone()
-                }
+                EntityType::AttributeDefinition(definition) => definition.embedded_mtext.clone(),
                 _ => None,
             });
             *found.expect("an attribute of several lines")

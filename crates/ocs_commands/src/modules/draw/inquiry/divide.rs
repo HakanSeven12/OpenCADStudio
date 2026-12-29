@@ -347,7 +347,7 @@ fn make_marker(
         insert.rotation = tangent.y.atan2(tangent.x);
     }
     insert.apply_transform(&marker.plane.to_world_transform());
-    EntityType::Insert(insert)
+    EntityType::Insert(Box::new(insert))
 }
 
 enum MeasuredCurve {

@@ -272,6 +272,7 @@ pub fn append_dim_arrow(g: &mut DimGeom, tip: Vec3, dir: Vec3, arrow: &ArrowKind
         g.arrow_lines.extend(head.dim_lines);
     }
     g.arrow_fill.extend(head.arrow_fill);
+    g.arrow_parts.extend(head.arrow_parts);
     g.arrow_bases.extend(head.arrow_bases);
 }
 

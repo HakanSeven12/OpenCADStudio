@@ -133,7 +133,7 @@ impl PdfClipCommand {
     fn finish_image(&self, image: RasterImage) -> CmdResult {
         CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: self.handle,
-            entity: EntityType::RasterImage(image),
+            entity: EntityType::RasterImage(Box::new(image)),
         })
     }
 
@@ -241,7 +241,7 @@ impl PdfClipCommand {
     fn finish(&self, underlay: Underlay) -> CmdResult {
         CmdResult::Edit(DocumentEdit::UpdateEntityAndFinish {
             handle: self.handle,
-            entity: EntityType::Underlay(underlay),
+            entity: EntityType::Underlay(Box::new(underlay)),
         })
     }
 
@@ -450,7 +450,7 @@ impl CadCommand for PdfClipCommand {
             Step::Select if self.image_mode => match picked {
                 Some(EntityType::RasterImage(image)) => {
                     self.handle = handle;
-                    self.image = Some(image);
+                    self.image = Some(*image);
                     self.step = Step::Option;
                     CmdResult::NeedPoint
                 }
@@ -460,7 +460,7 @@ impl CadCommand for PdfClipCommand {
             Step::Select => match picked {
                 Some(EntityType::Underlay(u)) if u.underlay_type == self.kind => {
                     self.handle = handle;
-                    self.underlay = Some(u);
+                    self.underlay = Some(*u);
                     self.step = Step::Option;
                     CmdResult::NeedPoint
                 }

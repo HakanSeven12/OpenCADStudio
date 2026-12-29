@@ -105,6 +105,7 @@ impl OpenCADStudio {
     ) -> Option<Task<Message>> {
         if self.plugins.plugin_frame_pass
             || self.windows.main_window.is_none()
+            || Self::is_lisp_flush_line(line)
             || !crate::plugin::registry::advertises(self, line)
         {
             return None;
@@ -475,6 +476,39 @@ mod tests {
         assert_eq!(frame.label, "EX_A");
         assert_eq!(frame.resumes.len(), 2);
         let _ = app.resume_plugin_frame();
+        assert!(app.plugins.plugin_frame.is_none());
+        clear();
+    }
+
+    #[test]
+    fn internal_lisp_flush_never_waits_for_a_frame_or_blocks_on_script_commands() {
+        let mut app = with_window(&["LSPFLUSH"]);
+        assert!(OpenCADStudio::is_lisp_flush_line("LSPFLUSH"));
+        assert!(OpenCADStudio::is_lisp_flush_line("LSPFLUSH 42"));
+        assert!(!OpenCADStudio::is_lisp_flush_line("LSPFLUSH foo"));
+        assert!(OpenCADStudio::is_valid_py_resume_script("LSPFLUSH"));
+        assert!(OpenCADStudio::is_valid_py_resume_script("LSPFLUSH 7"));
+
+        // Even with a window and LSPFLUSH advertised, it never waits for a frame.
+        let lines: VecDeque<String> = ["LSPFLUSH".to_string()].into();
+        let _ = app.run_script_lines(lines, false);
+        assert!(
+            app.plugins.plugin_frame.is_none(),
+            "LSPFLUSH must not display 'LSPFLUSH is running …'"
+        );
+        assert!(app.plugins.plugin_run.is_none());
+
+        // Even with SCRIPTCOMMANDS = 0, handle_script("LSPFLUSH") is never rejected by SCRIPTCOMMANDS.
+        app.prefs.script_commands = false;
+        let _ = app.handle_script("LSPFLUSH".to_string());
+        assert!(app.script_command_rejected.is_none());
+        assert!(
+            !app.command_line
+                .history
+                .iter()
+                .any(|e| e.text.contains("SCRIPTCOMMANDS")),
+            "LSPFLUSH must not be blocked by SCRIPTCOMMANDS"
+        );
         assert!(app.plugins.plugin_frame.is_none());
         clear();
     }

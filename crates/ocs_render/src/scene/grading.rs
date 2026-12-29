@@ -3636,8 +3636,6 @@ mod ring_tests {
                 create(&mut document, link, "0").unwrap();
             }
             set_group_surfaces(&mut document, group, Some(surface), None, TESSELLATION).unwrap();
-            // A face of four points on one circle may be cut along either
-            // diagonal: the ground is compared, not the triangles.
             let faces = |document: &Document| {
                 let tin = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_surface()).unwrap();
                 let shown = tin.triangles.iter().filter(|t| t.is_visible());
@@ -3652,13 +3650,17 @@ mod ring_tests {
             // Three points well inside each face.
             let inside: Vec<Vector3> = before.iter().flat_map(|&[a, b, c]| [a, b, c].map(|p| (a + b + c) * 0.2 + p * 0.4)).collect();
             assert_eq!(clear_group_surface(&mut document, group, None, false), Ok(Some(surface)));
+            assert_eq!(faces(&document), before, "{pads} pads");
+            let (definitions, auto) = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_definitions()).unwrap();
+            // Built again from its definitions, a face of four points on one
+            // circle may be cut along either diagonal: the ground is the same.
+            c3d::set_tin_surface_definitions(&mut document, surface, &definitions, auto).unwrap();
             let after = faces(&document);
             assert!((area(&after) - area(&before)).abs() < 1e-6, "{pads} pads: {} {}", area(&after), area(&before));
             let plan: Vec<[f64; 2]> = inside.iter().map(|p| [p.x, p.y]).collect();
             for (p, z) in inside.iter().zip(surface_elevations(&document, surface, &plan)) {
                 assert!(z.is_some_and(|z| (z - p.z).abs() < 1e-6), "{pads} pads: {p:?} {z:?}");
             }
-            let (definitions, auto) = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_definitions()).unwrap();
             assert!(auto);
             assert_eq!(group_surfaces(&document, group).0, None);
             assert!(pads < 6 || definitions.len() > 31, "{}", definitions.len());

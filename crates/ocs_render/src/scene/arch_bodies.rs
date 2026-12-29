@@ -151,6 +151,7 @@ impl Scene {
         .with_annotation_scale(self.display_settings.annotation_scale)
         .with_viewport(viewport);
         let mut memo = std::collections::HashMap::new();
+        let mut cut_solids = model::mesh_cut::CutSolids::default();
         graph.walk_root(
             self.render_scene_root(block),
             |entity, context| {
@@ -165,6 +166,9 @@ impl Scene {
                 let inherit = self.mesh_inherit_for_path(&context.insert_path);
                 let layer: Arc<str> = Arc::from(context.effective_layer(&entity.common().layer));
                 for Placed { paint, set, .. } in parts {
+                    let Some(set) = cut_solids.shown(set, context) else {
+                        continue;
+                    };
                     let mut placed = transform_block_mesh_lod_set(set, &context.transform);
                     let mut color = self
                         .block_mesh_override_color(&painted(entity, paint), handle, inherit.as_ref(), 1.0)

@@ -270,6 +270,8 @@ mod xclip;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod upright_clip_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod clip_depth_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod frame_in_block_tests;
 mod xref_attach;
 

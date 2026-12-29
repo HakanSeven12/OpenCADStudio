@@ -226,6 +226,8 @@ mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
 #[cfg(test)]
+mod clip_gradient_tests;
+#[cfg(test)]
 mod model_view_plot_tests;
 #[cfg(test)]
 mod viewport_fill_colour_tests;
@@ -4009,6 +4011,7 @@ fn transform_block_mesh_lod_set(
             edge_verts_low: set.edge_verts_low.clone(),
             curved_gens: set.curved_gens.clone(),
             display_lods: set.display_lods.clone(),
+            cut: None,
         })
     });
     let mut bounds = [
@@ -12321,6 +12324,13 @@ impl Scene {
         true
     }
 
+    /// The box of a solid in a block definition, as that has it, by what is drawn of it.
+    pub fn block_solid_bounds(&self, handle: Handle) -> Option<([f64; 3], [f64; 3])> {
+        let set = self.models.block_meshes.get(&handle)?;
+        let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+        Some(([x0, y0, z0].map(f64::from), [x1, y1, z1].map(f64::from)))
+    }
+
     /// One transformed mesh per block-definition solid instance reached from an
     /// INSERT owned by `layout_block`. Nested INSERTs accumulate their
     /// transform. Empty when no block solids exist. (#123)
@@ -12389,6 +12399,7 @@ impl Scene {
         // blocks carry no solids is ~795 ms spent producing nothing. The
         // presence test is memoised across instances by block name.
         let mut mesh_block_memo = std::collections::HashMap::new();
+        let mut cut_solids = model::mesh_cut::CutSolids::default();
         graph.walk_root(
             self.render_scene_root(layout_block),
             |entity, context| {
@@ -12465,6 +12476,9 @@ impl Scene {
                     }
                 } else {
                     original
+                };
+                let Some(set) = cut_solids.shown(set, context) else {
+                    return;
                 };
                 let inherit = self.mesh_inherit_for_path(&context.insert_path);
                 let own_alpha = set.display_color().map_or(1.0, |color| color[3]);
@@ -15441,7 +15455,7 @@ impl Scene {
                 if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
                     return None;
                 }
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 if edges.is_empty() {
                     return None;
                 }
@@ -15473,7 +15487,7 @@ impl Scene {
             .iter()
             .filter_map(|set| {
                 let handle = set.entity_handle()?;
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 let distance =
                     pick::hit_test::mesh_edge_plan_distance((handle, edges, edges_low, set.instance_transform), point)?;
                 (distance <= reach).then_some((distance, handle))
@@ -15522,7 +15536,7 @@ impl Scene {
                 if candidate_handles.is_some_and(|handles| !handles.contains(&handle)) {
                     return None;
                 }
-                let (edges, edges_low) = set.geometry_edges();
+                let (edges, edges_low) = set.outline_edges();
                 (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
             }),
             view_rot,
@@ -19490,7 +19504,17 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
             _ => false,
         }
     }
-    use model::hatch_model::{FillPlane, HatchPattern};
+    use model::hatch_model::{FillPlane, GradientArea, HatchPattern};
+    fn same_area(x: &Option<GradientArea>, y: &Option<GradientArea>) -> bool {
+        match (x, y) {
+            (Some(GradientArea::Frame(x)), Some(GradientArea::Frame(y))) => x == y,
+            (Some(GradientArea::Outline(x)), Some(GradientArea::Outline(y))) => {
+                Arc::ptr_eq(x, y) || same_points(x, y)
+            }
+            (None, None) => true,
+            _ => false,
+        }
+    }
     fn same_plane(x: &Option<FillPlane>, y: &Option<FillPlane>) -> bool {
         match (x, y) {
             (Some(x), Some(y)) => x.origin == y.origin && x.x_axis == y.x_axis && x.y_axis == y.y_axis,
@@ -19513,14 +19537,14 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
                     })
             }
             (
-                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, .. },
+                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, frame },
                 HatchPattern::Gradient {
                     angle_deg: other_angle,
                     color2: other_color2,
                     kind: other_kind,
                     invert: other_invert,
                     shift: other_shift,
-                    ..
+                    frame: other_frame,
                 },
             ) => {
                 angle_deg == other_angle
@@ -19528,6 +19552,7 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
                     && kind == other_kind
                     && invert == other_invert
                     && shift == other_shift
+                    && same_area(frame, other_frame)
             }
             _ => false,
         }

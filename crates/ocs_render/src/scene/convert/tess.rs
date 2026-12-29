@@ -472,15 +472,15 @@ pub fn expand_block_object(
     };
     let is_xref = defn.is_xref;
     let clip = if options.apply_xclip {
-        pick::xclip::insert_spatial_filter(document, insert).map(|filter| {
+        pick::xclip::insert_spatial_filter(document, insert).and_then(|filter| {
             let transform = crate::scene::render_graph::insert_transform_with_policy(
                 document,
                 insert,
                 anno_scale,
                 options.scale_policy,
             );
-            let clip = pick::xclip::Clip::of(filter, &transform);
-            (filter, transform, clip)
+            let clip = pick::xclip::Clip::of_reference(document, insert, &transform)?;
+            Some((filter, transform, clip))
         })
     } else {
         None
@@ -590,16 +590,15 @@ pub fn reference_walks(
         complex_linetype_anno(document, anno_scale, Some(viewport_lt.factor)),
         display_options,
     )?;
-    let Some(filter) = pick::xclip::insert_spatial_filter(document, insert) else {
-        return Some(walks);
-    };
     let transform = crate::scene::render_graph::insert_transform_with_policy(
         document,
         insert,
         anno_scale,
         crate::scene::BlockScalePolicy::default(),
     );
-    let clip = pick::xclip::Clip::of(filter, &transform);
+    let Some(clip) = pick::xclip::Clip::of_reference(document, insert, &transform) else {
+        return Some(walks);
+    };
     let cache = std::sync::Arc::clone(block_cache);
     Some(Box::new(move || {
         let mut wires = walks();

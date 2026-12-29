@@ -1412,7 +1412,8 @@ impl Scene {
                 continue;
             };
             let mut points: Vec<[f64; 3]> = Vec::new();
-            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match hiding {
+            let painted = flags.is_some_and(|flags| flags.mesh_fill);
+            mesh_set_edges(set, view, EdgelessMesh::Triangles, painted, |a, b, through| match hiding {
                 Some(hiding) => hiding.edge_parts(a, b, through, &mut points),
                 None => points.extend([a, b, [f64::NAN; 3]]),
             });
@@ -1574,14 +1575,16 @@ const FEATURE_CREASE_DEG: f64 = 30.0;
 
 /// The edges a plot draws for one mesh set, in absolute WCS, as `a, b, NaN`
 /// triples: its feature edges (for a mesh with none, as `edgeless` says) and
-/// the silhouettes of its curved faces seen along `view`.
+/// the silhouettes of its curved faces seen along `view`. A view that has its
+/// faces `painted` also shows where a clipped block cuts them.
 pub(super) fn mesh_set_edge_points(
     set: &MeshLodSet,
     view: [f64; 3],
     edgeless: EdgelessMesh,
+    painted: bool,
 ) -> Vec<[f64; 3]> {
     let mut points = Vec::new();
-    mesh_set_edges(set, view, edgeless, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
+    mesh_set_edges(set, view, edgeless, painted, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
     points
 }
 
@@ -1591,6 +1594,7 @@ fn mesh_set_edges(
     set: &MeshLodSet,
     view: [f64; 3],
     edgeless: EdgelessMesh,
+    painted: bool,
     mut emit: impl FnMut([f64; 3], [f64; 3], Option<[[f64; 3]; 3]>),
 ) {
     use document::types::Vector3;
@@ -1606,7 +1610,13 @@ fn mesh_set_edges(
     };
     let mut segment = |a: [f64; 3], b: [f64; 3]| emit(place(a), place(b), None);
     let (edges, edges_low) = set.geometry_edges();
-    if edges.len() >= 2 {
+    if let Some(cut) = set.cut().filter(|_| painted) {
+        for (i, pair) in cut.border.chunks_exact(2).enumerate() {
+            let end = |k: usize| ds(pair[k], cut.border_low.get(2 * i + k));
+            segment(end(0), end(1));
+        }
+    }
+    if set.has_edges() {
         for (i, pair) in edges.chunks_exact(2).enumerate() {
             let a = ds(pair[0], edges_low.get(2 * i));
             let b = ds(pair[1], edges_low.get(2 * i + 1));
@@ -1655,7 +1665,7 @@ fn mesh_set_edges(
     // A mesh without edges takes its outline from its own faces (above):
     // the contour through its smooth triangles would add the stubs where it
     // turns behind a thin rim.
-    let own_outline = edges.len() < 2
+    let own_outline = !set.has_edges()
         && !set.geometry_lods().is_empty()
         && matches!(edgeless, EdgelessMesh::Features { .. });
     for generator in generators.iter().filter(|_| !own_outline) {
@@ -2155,6 +2165,8 @@ where
         }
     };
     let gradient_angle = projected_gradient_angle(&fill, project);
+    // The outline a clipped block cut the fill from.
+    let uncut = fill.take_gradient_outline();
     if let (Some(plane), Some(boundary)) = (fill.fill_plane, fill.fill_plane_boundary.as_deref()) {
         let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
         for &[x, y] in boundary {
@@ -2178,6 +2190,12 @@ where
         return None;
     }
     fill.world_origin = [0.0, 0.0];
+    if let Some(uncut) = uncut {
+        whole.clear();
+        for ring in uncut.split(|at| !at.iter().all(|v| v.is_finite())) {
+            whole.extend(in_sight(ring.to_vec()).into_iter().filter_map(project));
+        }
+    }
     if gradient {
         fill.boundary = std::sync::Arc::new(whole);
         fill.keep_gradient_box(gradient_angle);

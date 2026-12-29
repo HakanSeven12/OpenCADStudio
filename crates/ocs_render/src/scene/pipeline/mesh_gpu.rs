@@ -422,6 +422,9 @@ pub struct MeshBatchChunk {
     /// buffer (pairs of endpoints), drawn non-indexed. Empty for plain meshes.
     pub edge_vertex_buffer: wgpu::Buffer,
     pub edge_vertex_count: u32,
+    /// Vertices after the edges in the same buffer: where the faces of a solid in a
+    /// clipped block end at the cut. A view that paints the faces draws them too.
+    pub border_vertex_count: u32,
     pub instance_buffer: wgpu::Buffer,
     pub instance_count: u32,
     pub highlight_ranges: Vec<MeshBatchRange>,
@@ -447,6 +450,13 @@ pub struct MeshBatchChunk {
     pub bounds: Option<[f32; 6]>,
     /// The upload this chunk came with.
     pub upload: MeshUpload,
+}
+
+impl MeshBatchChunk {
+    /// How many vertices of the edge buffer a view that paints the faces draws.
+    pub fn painted_edge_count(&self) -> u32 {
+        self.edge_vertex_count + self.border_vertex_count
+    }
 }
 
 /// One packing of objects into chunks, and how many objects it packed. Chunks
@@ -639,6 +649,7 @@ fn make_chunk(
         edge_vertex_buffer: edge_buffer_override
             .unwrap_or_else(|| mk_edge_vertex(edge_verts, "mesh.batch.edge_vbuf")),
         edge_vertex_count: edge_verts.len() as u32,
+        border_vertex_count: 0,
         lod_entries: Vec::new(),
         lod_index_buffers: Vec::new(),
         instance_lod_bounds: None,
@@ -1796,7 +1807,7 @@ fn build_instanced_chunks(
     let mesh = first.mesh;
     let material = first.material;
     let color = first.color;
-    let source_handle = source.handle.value();
+    let source_key = source.key();
     let compact_vertices = !material_has_textures(material);
     let material_identity = if material_has_textures(material) {
         material.map_or(0, |material| {
@@ -1811,7 +1822,7 @@ fn build_instanced_chunks(
         0
     };
     let vertex_key = InstancedVertexKey {
-        source: source_handle,
+        source: source_key,
         material: material_identity,
         compact: compact_vertices,
     };
@@ -1819,7 +1830,7 @@ fn build_instanced_chunks(
     // A mesh made from a B-rep (its curved faces give silhouettes) draws its
     // B-rep edges or nothing: its triangulation is no edge of the part.
     let from_brep = !source.curved_gens.is_empty();
-    let needs_wire_vertices = first.include_edges && source.edge_verts.is_empty() && !from_brep;
+    let needs_wire_vertices = first.include_edges && !first.set.has_edges() && !from_brep;
     let split_geometry = (first.include_faces && material_has_box_projection(material))
         || mesh
             .verts
@@ -1848,7 +1859,10 @@ fn build_instanced_chunks(
         .flatten();
 
     let has_normals = mesh.normals.len() == mesh.verts.len();
-    let bounds = mesh_bounds(mesh);
+    let bounds = match &source.cut {
+        Some(cut) => std::array::from_fn(|i| cut.whole[i / 3][i % 3]),
+        None => mesh_bounds(mesh),
+    };
     let vertex = |index: usize, mapping_normal: Option<[f32; 3]>| {
         let normal = if has_normals {
             mesh.normals[index]
@@ -1897,28 +1911,28 @@ fn build_instanced_chunks(
         .visual_style
         .as_ref()
         .map_or(edge_base, |style| style.edge_color(edge_base));
-    let edge_key = (source_handle, edge_color.map(f32::to_bits));
+    let edge_key = (source_key, edge_color.map(f32::to_bits));
     let shared_edge_buffer = (first.include_edges && !split_geometry)
         .then(|| buffers.edges.get(&edge_key).cloned())
         .flatten();
     let edge_verts: Vec<_> = if first.include_edges && shared_edge_buffer.is_none() {
         let color = spaced(edge_color, edge_spacing(first.set));
-        (0..source.edge_verts.len())
-            .map(|index| MeshEdgeVertex {
-                position: source.edge_verts[index],
-                color,
-                position_low: source
-                    .edge_verts_low
-                    .get(index)
-                    .copied()
-                    .unwrap_or([0.0; 3]),
-                order: 0.0,
-            })
-            .collect()
+        let end = |high: &[[f32; 3]], low: &[[f32; 3]], index: usize| MeshEdgeVertex {
+            position: high[index],
+            color,
+            position_low: low.get(index).copied().unwrap_or([0.0; 3]),
+            order: 0.0,
+        };
+        let edges = (0..source.edge_verts.len())
+            .map(|index| end(&source.edge_verts, &source.edge_verts_low, index));
+        let border = source.cut.iter().flat_map(|cut| {
+            (0..cut.border.len()).map(move |index| end(&cut.border, &cut.border_low, index))
+        });
+        edges.chain(border).collect()
     } else {
         Vec::new()
     };
-    let has_feature_edges = first.include_edges && !source.edge_verts.is_empty();
+    let has_feature_edges = first.include_edges && first.set.has_edges();
     let mut wire_indices = Vec::new();
     if first.include_edges && !has_feature_edges && !from_brep && !split_geometry {
         wire_indices.reserve(first.indices.len() * 2);
@@ -2053,10 +2067,11 @@ fn build_instanced_chunks(
                 ));
             }
         }
-        for edges in edge_verts.chunks(super::gpu_budget::max_elements_grouped::<MeshEdgeVertex>(
-            device, 2,
-        )) {
-            geometry.push(make_chunk(
+        let at_once = super::gpu_budget::max_elements_grouped::<MeshEdgeVertex>(device, 2);
+        let (edges, border) = edge_verts.split_at(source.edge_verts.len().min(edge_verts.len()));
+        let edges = edges.chunks(at_once).map(|edges| (edges, false));
+        for (edges, border) in edges.chain(border.chunks(at_once).map(|border| (border, true))) {
+            let mut chunk = make_chunk(
                 device,
                 queue,
                 stubs,
@@ -2073,7 +2088,11 @@ fn build_instanced_chunks(
                 color,
                 None,
                 None,
-            ));
+            );
+            if border {
+                chunk.border_vertex_count = std::mem::take(&mut chunk.edge_vertex_count);
+            }
+            geometry.push(chunk);
         }
     } else {
         let mut chunk = make_chunk(
@@ -2097,6 +2116,7 @@ fn build_instanced_chunks(
         if first.include_edges {
             // Cached buffers still carry the complete source edge count.
             chunk.edge_vertex_count = source.edge_verts.len() as u32;
+            chunk.border_vertex_count = source.cut.as_ref().map_or(0, |cut| cut.border.len() as u32);
             buffers
                 .edges
                 .entry(edge_key)
@@ -2515,7 +2535,7 @@ pub fn build_mesh_batch_filtered(
         let display_color = set.display_color().unwrap_or(mesh.color);
         let source_identity = set.instance_source.as_ref().map_or_else(
             || (false, mesh as *const MeshModel as usize as u64),
-            |source| (true, source.handle.value()),
+            |source| (true, source.key()),
         );
         let triangle_count = mesh.indices.len() / 3;
         let has_face_materials = mesh.triangle_material_handles.len() == triangle_count
@@ -2743,8 +2763,7 @@ pub fn build_mesh_batch_filtered(
                 .instance_source
                 .as_ref()
                 .expect("checked above")
-                .handle
-                .value();
+                .key();
             instance_groups
                 .entry(InstanceGroupKey {
                     material: material_key(part.material, part.color),

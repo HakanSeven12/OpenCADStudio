@@ -12,4 +12,4 @@ related: ADDPOINTTABLE, CREATEPARCELBYLAYOUT, ADDPARCELSEGMENTLABEL
 - **Area** and **Perimeter** are measured on the parcel's outline in drawing units, with the drawing's linear precision (LUPREC). An arc side is measured along its chords.
 - **Points** lists the numbers of the COGO points that sit on the parcel's corners, in order around the parcel; consecutive numbers are shortened to a range (`1,2,3-12,31`).
 - The table uses the current table style, as ADDPOINTTABLE does. It is an ordinary table: it does not update when the parcels change.
-- The command is also in the Civil tab's **Parcel** list.
+- The command is also in the **Tables** list of the Annotate tab in the Civil workspace.

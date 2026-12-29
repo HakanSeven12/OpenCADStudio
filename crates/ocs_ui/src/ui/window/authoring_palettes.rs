@@ -1,7 +1,7 @@
 //! The Block Editor's authoring catalogs, using the shared dock chrome.
 
 use crate::ui::message::Message;
-use crate::modules::{IconKind, ToolDef, parametric};
+use crate::modules::{IconKind, ToolDef};
 use crate::ui::dock::{self, Chrome, PanelId};
 use crate::ui::icons;
 use crate::ui::kit;
@@ -348,11 +348,7 @@ fn constraint_row(tool: ToolDef) -> Element<'static, Message> {
         IconKind::Svg(bytes) => icons::semantic(bytes, TOOL_ICON),
         IconKind::Glyph(glyph) => text(glyph).size(TOOL_ICON).into(),
     };
-    let label = if tool.id == "LCONSTRAINT" {
-        "Collinear"
-    } else {
-        tool.label
-    };
+    let label = tool.label;
     let description = match &tool.event {
         crate::modules::ModuleEvent::Command(command) => command.clone(),
         _ => tool.id.to_owned(),
@@ -370,30 +366,48 @@ fn constraint_row(tool: ToolDef) -> Element<'static, Message> {
     .into()
 }
 
+/// A constraint tool of the palette: its id, the command it runs and its
+/// label. The picture comes from the command table, as on the ribbon.
+fn constraint_tool((id, command, label): (&'static str, &'static str, &'static str)) -> ToolDef {
+    let icon =
+        crate::ui::command_table::command_icon(command).map_or(IconKind::Glyph("?"), IconKind::Svg);
+    ToolDef {
+        id,
+        label,
+        icon,
+        event: crate::modules::ModuleEvent::Command(command.to_string()),
+    }
+}
+
+/// The geometric constraints of the palette, in the order it lists them.
+const GEOMETRIC: [(&str, &str, &str); 12] = [
+    ("CCONSTRAINT", "CCONSTRAINT", "Coincident"),
+    ("QCONSTRAINT", "GCPERPENDICULAR", "Perpendicular"),
+    ("PCONSTRAINT", "PCONSTRAINT", "Parallel"),
+    ("TCONSTRAINT", "TCONSTRAINT", "Tangent"),
+    ("GCHORIZONTAL", "GCHORIZONTAL", "Horizontal"),
+    ("VCONSTRAINT", "VCONSTRAINT", "Vertical"),
+    ("LCONSTRAINT", "LCONSTRAINT", "Collinear"),
+    ("GCCONCENTRIC", "GCCONCENTRIC", "Concentric"),
+    ("GCSMOOTH", "GCSMOOTH", "Smooth"),
+    ("SYCONSTRAINT", "SYCONSTRAINT", "Symmetric"),
+    ("ECONSTRAINT", "ECONSTRAINT", "Equal"),
+    ("FXCONSTRAINT", "FXCONSTRAINT", "Fix"),
+];
+
+/// The dimensional constraints of the palette.
+const DIMENSIONAL: [(&str, &str, &str); 6] = [
+    ("DCALIGNED", "DCALIGNED", "Aligned"),
+    ("DCHORIZONTAL", "DCHORIZONTAL", "Horizontal"),
+    ("DCVERTICAL", "DCVERTICAL", "Vertical"),
+    ("DCANGULAR", "DCANGULAR", "Angular"),
+    ("DCRADIUS", "DCRADIUS", "Radius"),
+    ("DCDIAMETER", "DCDIAMETER", "Diameter"),
+];
+
 fn constraints() -> Element<'static, Message> {
-    // Reuse the ribbon definitions, including their command events and icons.
-    let geometric = [
-        parametric::coincident_tool::tool(),
-        parametric::perpendicular::tool(),
-        parametric::parallel::tool(),
-        parametric::tangent::tool(),
-        parametric::horizontal::tool(),
-        parametric::vertical::tool(),
-        parametric::colinear::tool(),
-        parametric::concentric_tool::tool(),
-        parametric::smooth_tool(),
-        parametric::symmetric::tool(),
-        parametric::equal::tool(),
-        parametric::fixed::tool(),
-    ];
-    let dimensional = [
-        parametric::dimensional_tools::aligned(),
-        parametric::dimensional_tools::horizontal(),
-        parametric::dimensional_tools::vertical(),
-        parametric::dimensional_tools::angular(),
-        parametric::dimensional_tools::radius(),
-        parametric::dimensional_tools::diameter(),
-    ];
+    let geometric = GEOMETRIC.map(constraint_tool);
+    let dimensional = DIMENSIONAL.map(constraint_tool);
     column![
         kit::section_bar(crate::t!("Geometric Constraints").into_owned(), Vec::new()),
         column(geometric.into_iter().map(constraint_row)).spacing(km::line()),

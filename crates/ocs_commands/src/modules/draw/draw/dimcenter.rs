@@ -8,23 +8,12 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::draw::draw::centerline::CenterLayerOption;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::centerline::{
     center_measure_is_relative, resolve_center_measure, CenterLineSettings,
 };
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
-
-#[allow(dead_code)] // ribbon definition ready for wiring; command works via the command line
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "CENTERMARK",
-        label: "Center Mark",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/centermark.svg")),
-        event: ModuleEvent::Command("CENTERMARK".to_string()),
-    }
-}
 
 // ── Command implementation ────────────────────────────────────────────────
 

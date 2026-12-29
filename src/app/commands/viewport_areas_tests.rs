@@ -95,33 +95,6 @@ fn the_view_menu_grays_out_viewport_areas_with_nothing_to_show() {
     );
 }
 
-#[test]
-fn the_keyboard_menu_follows_the_menu_state() {
-    let app = fresh_app();
-    let (view, _) = crate::ui::menu_bar::menu_for_letter('V', false).expect("the View menu");
-    let item = |state: &crate::ui::menu_bar::MenuState| {
-        let menu = crate::ui::menu_bar::keyboard_menu(view, &app.command_aliases, state, None)
-            .expect("the menu");
-        menu.rows
-            .into_iter()
-            .find_map(|row| match row {
-                crate::ui::popup::context_menu::MenuRow::Item(item)
-                    if item.label == "Viewport Areas" =>
-                {
-                    Some(item)
-                }
-                _ => None,
-            })
-            .expect("the View menu lists Viewport Areas")
-    };
-    let mut state = crate::ui::menu_bar::MenuState::default();
-    assert!(item(&state).enabled && !item(&state).checked);
-    state.disabled.push("VPAREAS");
-    state.checked.push("VPAREAS");
-    assert!(!item(&state).enabled, "grayed out with nothing to show");
-    assert!(item(&state).checked, "checked when on");
-}
-
 /// An app with one viewport area and VPAREAS on, the Model view fitted
 /// round the area, and the window point on its bottom edge.
 fn app_with_area_shown() -> (OpenCADStudio, iced::Point) {

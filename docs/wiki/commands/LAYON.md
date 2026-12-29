@@ -1,7 +1,7 @@
 ---
 summary: Turns on every layer in the drawing.
 related: LAYOFF, LAYTHW, LAYULK, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

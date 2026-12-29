@@ -1,7 +1,7 @@
 ---
 summary: In the Block Editor, links an action that has lost its parameter to a compatible parameter.
 related: BACTION, BPARAMETER, BACTIONSET, BACTIONBAR
-ribbon: Block Editor tab › Manage panel
+ribbon: Block Editor tab › Manage panel (slide-out)
 ---
 
 ## Usage

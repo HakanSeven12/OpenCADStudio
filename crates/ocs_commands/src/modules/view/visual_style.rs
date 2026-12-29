@@ -14,8 +14,22 @@ use crate::modules::IconKind;
 
 const WIREFRAME_ICON: IconKind =
     IconKind::Svg(include_bytes!("../../../../../assets/icons/wireframe.svg"));
-const HIDDEN_ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/hidden.svg"));
-const SHADED_ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/solid.svg"));
+const HIDDEN_ICON: IconKind =
+    IconKind::Svg(include_bytes!("../../../../../assets/icons/hidden.svg"));
+const SHADED_ICON: IconKind =
+    IconKind::Svg(include_bytes!("../../../../../assets/icons/solid.svg"));
+const WIREFRAME_2D_ICON: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../assets/icons/wireframe_2d.svg"
+));
+const FLAT_ICON: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../assets/icons/shaded_flat.svg"
+));
+const SMOOTH_ICON: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../assets/icons/shaded_smooth.svg"
+));
+const SMOOTH_EDGES_ICON: IconKind = IconKind::Svg(include_bytes!(
+    "../../../../../assets/icons/shaded_smooth_edges.svg"
+));
 
 pub struct VisualStyle {
     pub mode: Mode,
@@ -36,7 +50,7 @@ pub const VISUAL_STYLES: &[VisualStyle] = &[
         mode: Mode::Wireframe2D,
         label: "Wireframe 2D",
         command: "VISUALSTYLES WIREFRAME2D",
-        icon: WIREFRAME_ICON,
+        icon: WIREFRAME_2D_ICON,
     },
     VisualStyle {
         mode: Mode::Wireframe3D,
@@ -54,13 +68,13 @@ pub const VISUAL_STYLES: &[VisualStyle] = &[
         mode: Mode::FlatShaded,
         label: "Flat Shaded",
         command: "VISUALSTYLES FLATSHADED",
-        icon: SHADED_ICON,
+        icon: FLAT_ICON,
     },
     VisualStyle {
         mode: Mode::GouraudShaded,
         label: "Gouraud Shaded",
         command: "VISUALSTYLES GOURAUDSHADED",
-        icon: SHADED_ICON,
+        icon: SMOOTH_ICON,
     },
     VisualStyle {
         mode: Mode::FlatShadedWithEdges,
@@ -72,7 +86,7 @@ pub const VISUAL_STYLES: &[VisualStyle] = &[
         mode: Mode::GouraudShadedWithEdges,
         label: "Gouraud Shaded + Edges",
         command: "VISUALSTYLES GOURAUDSHADEDWITHEDGES",
-        icon: SHADED_ICON,
+        icon: SMOOTH_EDGES_ICON,
     },
 ];
 

@@ -1,6 +1,7 @@
 ---
 summary: Exports the current layout or model space straight to a DWF file, using the current plot settings.
 related: EXPORT, EXPORTPDF, EXPORTSVG, DWFATTACH, PLOT
+ribbon: Output tab › Export panel
 web: Not available in the web app.
 ---
 

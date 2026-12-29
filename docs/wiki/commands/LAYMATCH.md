@@ -1,7 +1,7 @@
 ---
 summary: Moves the selected objects to the layer of an object you pick.
 related: LAYCUR, COPYTOLAYER, MATCHPROP, LAYMCUR
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

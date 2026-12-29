@@ -1,7 +1,7 @@
 ---
 summary: Creates a wipeout, a polygon that masks the objects behind it with the background color.
 related: TEXTMASK, DRAWORDER, REVCLOUD
-ribbon: Annotate tab › Markup panel
+ribbon: Annotate tab › Markup panel; Home tab › Draw panel (expanded)
 ---
 
 ## Usage

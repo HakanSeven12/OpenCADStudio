@@ -1,7 +1,7 @@
 ---
 summary: Dissolves the groups that contain the selected objects; the objects themselves stay in the drawing.
 related: GROUP
-ribbon: Draw tab › Groups panel
+ribbon: Home tab › Groups panel
 ---
 ## Usage
 1. At `Select grouped objects:`, select an object of each group you want to dissolve, then press Enter. You can also select them before you start.

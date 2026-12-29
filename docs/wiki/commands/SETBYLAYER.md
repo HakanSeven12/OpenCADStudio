@@ -1,7 +1,7 @@
 ---
 summary: Resets the color, linetype, lineweight, transparency, material and plot style of selected objects to ByLayer.
 related: SETBYLAYERMODE, MATCHPROP, CHPROP, PROPERTIES
-ribbon: Draw tab › Modify panel (slide-out)
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

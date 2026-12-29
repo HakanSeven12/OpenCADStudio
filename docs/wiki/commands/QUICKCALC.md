@@ -1,6 +1,7 @@
 ---
 summary: Shows or hides the QuickCalc calculator panel.
 related: CAL
+ribbon: Home tab › Utilities panel; View tab › Palettes panel
 ---
 
 ## Usage

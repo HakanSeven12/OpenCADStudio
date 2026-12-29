@@ -21,6 +21,7 @@ ribbon: View tab › Palettes panel; Manage tab › Customization panel
 | **Explode** | When on, the block is exploded after insertion. |
 
 ## Notes
+- The **Tool Palettes** button on the ribbon opens the palette, and closes it when it is open. The command only opens it.
 - A tool stores a full copy of its block definition, so you can insert it into any drawing, also after a restart.
 - Dynamic and annotative blocks show a badge next to their name, and a tool with a layer of its own shows that layer.
 - The panel's open state and its palettes are saved with your settings.

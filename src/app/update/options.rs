@@ -94,8 +94,7 @@ impl OpenCADStudio {
             }
             OptionsMsg::RestoreDefaults => {
                 self.options_dialog.options_restore_confirm = false;
-                self.options_restore_defaults();
-                Task::none()
+                self.options_restore_defaults()
             }
             OptionsMsg::RestoreSection(section) => self.options_restore_section(section),
             #[cfg(not(target_arch = "wasm32"))]

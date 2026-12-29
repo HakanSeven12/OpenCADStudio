@@ -1,6 +1,7 @@
 ---
 summary: Shows the X, Y and Z coordinates of a point you pick.
 related: DIST, LIST
+ribbon: Home tab › Utilities panel (expanded)
 ---
 ## Usage
 1. Specify a point (you can use object snaps).

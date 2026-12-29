@@ -1,7 +1,7 @@
 ---
 summary: Enlarges or reduces selected objects about a base point by a scale factor or by reference lengths.
 related: ROTATE, MOVE, STRETCH, SCALETEXT, MOCORO
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

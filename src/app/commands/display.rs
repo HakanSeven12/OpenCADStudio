@@ -1,23 +1,25 @@
 use super::*;
-use crate::ui::window::print_all::PrintMsg;
-use crate::ui::window::multiplot::MultiPlotMsg;
-use crate::ui::window::plot::PlotMsg;
-use crate::ui::window::drafting_settings::DraftingMsg;
+use crate::ui::messages::FileImportMsg;
+use crate::ui::messages::ModelExchangeMsg;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::StatusBarMsg;
+use crate::ui::messages::{LandXmlData, LandXmlSurface};
 use crate::ui::window::annotation_data::DataLinkMsg;
 pub use crate::ui::window::annotation_data::{DataLinkCsv, DataLinkRead};
-use crate::ui::messages::StatusBarMsg;
-use crate::ui::messages::PanelsMsg;
+use crate::ui::window::drafting_settings::DraftingMsg;
 use crate::ui::window::drawing_units::DrawingUnitsMsg;
-use crate::ui::messages::ModelExchangeMsg;
-use crate::ui::messages::{LandXmlData, LandXmlSurface};
-use crate::ui::messages::FileImportMsg;
+use crate::ui::window::multiplot::MultiPlotMsg;
+use crate::ui::window::plot::PlotMsg;
+use crate::ui::window::print_all::PrintMsg;
 
 // The system variables answered here, for HELP, the `VAR` badge and
 // `SETVAR ?` (`modules::registry::VariableNames`).
-inventory::submit!(crate::modules::registry::VariableNames(|| vec!["FILETAB", "LAYOUTTAB"]));
+inventory::submit!(crate::modules::registry::VariableNames(|| vec![
+    "FILETAB",
+    "LAYOUTTAB"
+]));
 
 impl OpenCADStudio {
-
     /// DATALINK with a typed path: reads the file off the UI thread; the
     /// table's placement starts when the read ends
     /// ([`Self::finish_data_link_csv_read`]).
@@ -146,7 +148,8 @@ impl OpenCADStudio {
     fn print_scale_list(&mut self, i: usize) {
         let current = self.tabs[i]
             .scene
-            .session.document
+            .session
+            .document
             .header
             .current_annotation_scale
             .clone();
@@ -238,7 +241,11 @@ impl OpenCADStudio {
         crate::app::update::background_task(
             "LANDXMLIMPORT",
             move || reader(&worker_path),
-            move |result| Message::FileImport(FileImportMsg::LandXmlImportFinished(tab_id, generation, path, result)),
+            move |result| {
+                Message::FileImport(FileImportMsg::LandXmlImportFinished(
+                    tab_id, generation, path, result,
+                ))
+            },
         )
     }
 
@@ -285,13 +292,18 @@ impl OpenCADStudio {
                 .add_entity_clone(document::EntityType::Point(p));
         }
         let layer = self.tabs[i].active_layer.clone();
-        let mut taken: Vec<String> = super::surfaces::surfaces(&self.tabs[i].scene.session.document)
-            .into_iter()
-            .map(|s| s.0)
-            .collect();
+        let mut taken: Vec<String> =
+            super::surfaces::surfaces(&self.tabs[i].scene.session.document)
+                .into_iter()
+                .map(|s| s.0)
+                .collect();
         let mut changes = Vec::new();
         for s in &data.surfaces {
-            let base = if s.name.is_empty() { "Surface" } else { s.name.as_str() };
+            let base = if s.name.is_empty() {
+                "Surface"
+            } else {
+                s.name.as_str()
+            };
             let name = match taken.iter().any(|t| t == base) {
                 true => super::surfaces::numbered(base, &taken),
                 false => base.to_string(),
@@ -319,8 +331,12 @@ impl OpenCADStudio {
                         e => e.to_string(),
                     };
                     self.command_line.push_error(
-                        crate::tf!("LANDXMLIMPORT: surface \"{}\" was not imported: {}", name, e)
-                            .as_ref(),
+                        crate::tf!(
+                            "LANDXMLIMPORT: surface \"{}\" was not imported: {}",
+                            name,
+                            e
+                        )
+                        .as_ref(),
                     );
                 }
             }
@@ -461,7 +477,10 @@ pub(super) fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, S
             let mut ids = std::collections::HashMap::new();
             let mut vertices: Vec<[f64; 3]> = Vec::new();
             for (p_attrs, p) in xml_elements(def, "P") {
-                let nums: Vec<f64> = p.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+                let nums: Vec<f64> = p
+                    .split_whitespace()
+                    .filter_map(|s| s.parse().ok())
+                    .collect();
                 if let (Some(id), [n, e, z, ..]) = (xml_attr(p_attrs, "id"), nums.as_slice()) {
                     ids.insert(id, vertices.len());
                     vertices.push([*e, *n, *z]);
@@ -470,9 +489,15 @@ pub(super) fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, S
             let mut triangles = Vec::new();
             let mut hidden = Vec::new();
             for (f_attrs, f) in xml_elements(def, "F") {
-                let face: Option<Vec<usize>> = f.split_whitespace().map(|id| ids.get(id).copied()).collect();
+                let face: Option<Vec<usize>> = f
+                    .split_whitespace()
+                    .map(|id| ids.get(id).copied())
+                    .collect();
                 let Some(&[a, b, c]) = face.as_deref() else {
-                    return Err(format!("surface \"{name}\": the face \"{}\" does not name three of its points", f.trim()));
+                    return Err(format!(
+                        "surface \"{name}\": the face \"{}\" does not name three of its points",
+                        f.trim()
+                    ));
                 };
                 let (pa, pb, pc) = (vertices[a], vertices[b], vertices[c]);
                 let cross = (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]);
@@ -488,7 +513,12 @@ pub(super) fn parse_landxml_surfaces(xml: &str) -> Result<Vec<LandXmlSurface>, S
                 hidden.push(xml_attr(f_attrs, "i") == Some("1"));
             }
             if !triangles.is_empty() {
-                out.push(LandXmlSurface { name: name.clone(), vertices, triangles, hidden });
+                out.push(LandXmlSurface {
+                    name: name.clone(),
+                    vertices,
+                    triangles,
+                    hidden,
+                });
             }
         }
     }
@@ -795,7 +825,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── NAVVCUBE — toggle ViewCube visibility ────────────────────────────
-fn start_navvcube(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_navvcube(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Panels(PanelsMsg::ToggleViewCube)))
 }
 
@@ -805,7 +839,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── PROPERTIES — toggle Properties panel visibility ──────────────────
-fn start_properties(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_properties(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Panels(PanelsMsg::ToggleProperties)))
 }
 
@@ -815,8 +853,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── GRAPHICATTRIBUTES — toggle Graphic Attributes palette ───────────
-fn start_graphicattributes(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Panels(PanelsMsg::ToggleGraphicAttributes)))
+fn start_graphicattributes(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(Task::done(Message::Panels(
+        PanelsMsg::ToggleGraphicAttributes,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -825,7 +869,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── FILETAB — toggle file/document tabs ──────────────────────────────
-fn start_filetab(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_filetab(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Panels(PanelsMsg::ToggleFileTabs)))
 }
 
@@ -835,7 +883,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── LAYOUTTAB — toggle layout/paper-space tabs ───────────────────────
-fn start_layouttab(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_layouttab(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Panels(PanelsMsg::ToggleLayoutTabs)))
 }
 
@@ -867,11 +919,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// REDRAWALL — force re-rasterize of every generated viewport.
-fn start_redrawall(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_redrawall(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     use crate::scene::ViewportRefreshScope;
-    app.tabs[i]
-        .scene
-        .request_refresh(ViewportRefreshScope::All);
+    app.tabs[i].scene.request_refresh(ViewportRefreshScope::All);
     app.command_line
         .push_output(crate::t!("REDRAWALL: viewports refreshed.").as_ref());
     Some(Task::none())
@@ -1031,8 +1085,14 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
 /// settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).
-fn start_dsettings(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)))
+fn start_dsettings(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(Task::done(Message::StatusBar(
+        StatusBarMsg::ToggleSnapPopup,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1042,11 +1102,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// OSNAP opens it on the Object Snap tab.
 fn start_osnap(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)).chain(Task::done(
-        Message::Drafting(DraftingMsg::SettingsTabChanged(
-            crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
+    Some(
+        Task::done(Message::StatusBar(StatusBarMsg::ToggleSnapPopup)).chain(Task::done(
+            Message::Drafting(DraftingMsg::SettingsTabChanged(
+                crate::ui::window::drafting_settings::DraftingSettingsTab::ObjectSnap,
+            )),
         )),
-    )))
+    )
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1058,7 +1120,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// status-bar button covers the length format alone; everything else
 /// about how this drawing writes numbers is here.
 fn start_units(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::DrawingUnits(DrawingUnitsMsg::OpenDrawingUnits)))
+    Some(Task::done(Message::DrawingUnits(
+        DrawingUnitsMsg::OpenDrawingUnits,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1067,7 +1131,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── INTERFACESETTINGS — the Interface Settings popover ──────────────
-fn start_interfacesettings(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_interfacesettings(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(app.on_interface(crate::ui::interface_settings::InterfaceMsg::Open))
 }
 
@@ -1077,8 +1145,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── QUICKPROPERTIES — toggle the floating quick-properties readout ───
-fn start_quickproperties(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleQuickProperties)))
+fn start_quickproperties(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(Task::done(Message::StatusBar(
+        StatusBarMsg::ToggleQuickProperties,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1086,7 +1160,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_quickproperties
 ));
 
-fn start_bparameters(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_bparameters(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let id = crate::ui::dock::PanelId::ParametersManager;
     let open = cmd == "BPARAMETERS" && !app.dock_panel_visible(id);
@@ -1098,7 +1176,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_bparameters
 ));
 
-fn start_bauthorpalette(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_bauthorpalette(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let id = crate::ui::dock::PanelId::AuthoringPalettes;
     let open = cmd == "BAUTHORPALETTE" && !app.dock_panel_visible(id);
@@ -1111,7 +1193,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── TOOLPALETTES / TOOLPALETTESCLOSE — dockable Tool Palettes panel ──
-fn start_toolpalettes(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_toolpalettes(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let open = cmd == "TOOLPALETTES";
     Some(app.set_tool_palettes_open(open))
@@ -1142,10 +1228,7 @@ fn start_extrude(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         let direction = selected
             .iter()
             .find_map(|(_, entity)| {
-                crate::scene::model::sweep_model::extrusion_axis(
-                    entity,
-                    ucs.z.to_array(),
-                )
+                crate::scene::model::sweep_model::extrusion_axis(entity, ucs.z.to_array())
             })
             .map(glam::DVec3::from_array);
         cmd.set_preselection(
@@ -1267,7 +1350,8 @@ fn start_sweep(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         .filter_map(|handle| {
             app.tabs[i]
                 .scene
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity))
@@ -1305,7 +1389,8 @@ fn start_loft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         .filter_map(|handle| {
             app.tabs[i]
                 .scene
-                .session.document
+                .session
+                .document
                 .get_entity(handle)
                 .cloned()
                 .map(|entity| (handle, entity))
@@ -1313,7 +1398,8 @@ fn start_loft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         .collect();
     let available = app.tabs[i]
         .scene
-        .session.document
+        .session
+        .document
         .entities()
         .map(|entity| (entity.common().handle, entity.clone()))
         .collect();
@@ -1324,8 +1410,7 @@ fn start_loft(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
         selected,
         available,
     );
-    app.command_line
-        .push_info(&cmd.wire_density_line(isolines));
+    app.command_line.push_info(&cmd.wire_density_line(isolines));
     app.command_line.push_info(&cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(cmd));
     Some(app.finish_dispatch(command_text))
@@ -1337,8 +1422,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── OBJ import ───────────────────────────────────────────────
-fn start_importobj(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::ObjImport)))
+fn start_importobj(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(Task::done(Message::ModelExchange(
+        ModelExchangeMsg::ObjImport,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1348,7 +1439,9 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// ── STL export ────────────────────────────────────────────────
 fn start_stlout(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::StlExport)))
+    Some(Task::done(Message::ModelExchange(
+        ModelExchangeMsg::StlExport,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1386,11 +1479,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// FBXEXPORT — export 3D meshes to FBX for visualisation tools. The file
 /// comes from the save dialog, or with FILEDIA 0 from the command line.
-fn start_fbxexport(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_fbxexport(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     if crate::sys::file_dia() {
-        return Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExport)));
+        return Some(Task::done(Message::ModelExchange(
+            ModelExchangeMsg::FbxExport,
+        )));
     }
-    let command = crate::command::FreeTextValuePromptCommand::new("FBXEXPORT", "Enter FBX file name:");
+    let command =
+        crate::command::FreeTextValuePromptCommand::new("FBXEXPORT", "Enter FBX file name:");
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(Task::none())
@@ -1403,20 +1503,29 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// FBXEXPORT with the file named after it (a script, the automation
 /// server, or the FILEDIA 0 prompt): exports there without a dialog.
-fn start_fbxexport_file(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let rest = command_text.split_once(' ').map_or("", |(_, rest)| rest.trim().trim_matches('"'));
+fn start_fbxexport_file(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let rest = command_text
+        .split_once(' ')
+        .map_or("", |(_, rest)| rest.trim().trim_matches('"'));
     if rest.is_empty() {
         return Some(Task::none());
     }
     if app.tabs[i].scene.models.meshes.is_empty() {
-        app.command_line.push_error(crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref());
+        app.command_line
+            .push_error(crate::t!("FBXEXPORT: no 3D mesh data in this drawing.").as_ref());
         return Some(Task::none());
     }
     let mut path = std::path::PathBuf::from(rest);
     if path.extension().is_none() {
         path.set_extension("fbx");
     }
-    Some(Task::done(Message::ModelExchange(ModelExchangeMsg::FbxExportPath(Some(path)))))
+    Some(Task::done(Message::ModelExchange(
+        ModelExchangeMsg::FbxExportPath(Some(path)),
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
@@ -1430,7 +1539,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// ── Plot Style Editor GUI ─────────────────────────────────────
-fn start_plotstylepanel(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_plotstylepanel(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Plot(PlotMsg::StylePanelOpen)))
 }
 
@@ -1489,7 +1602,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// EXPORTSVG — the same direct export, but the save dialog
 /// proposes the SVG device's defaults (`stem.svg`).
-fn start_exportsvg(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_exportsvg(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.plot_ui.plot_dialog.to_file = true;
     app.plot_ui.plot_dialog.file_svg = true;
     app.plot_ui.plot_dialog.file_dwf = false;
@@ -1502,7 +1619,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_exportsvg
 ));
 
-fn start_pagesetup(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_pagesetup(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Plot(PlotMsg::DialogOpen)))
 }
 
@@ -1512,7 +1633,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// IMAGEADJUST: chosen images (pickfirst first), then the dialog.
-fn start_imageadjust(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_imageadjust(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let keep = crate::modules::insert::xadjust::keeps("I");
     let chosen: Vec<document::Handle> = app.tabs[i]
         .scene
@@ -1548,7 +1673,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_imageadjust
 ));
 
-fn start_imageadjustsel(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_imageadjustsel(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     app.open_image_adjust(i);
     Some(app.finish_dispatch("IMAGEADJUST"))
 }
@@ -1563,7 +1692,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
 /// UCSICON OFF      — hide UCS icon in all viewports
 /// UCSICON NOORIGIN — show icon but not at origin (show at corner)
 /// UCSICON ORIGIN   — show icon at UCS origin
-fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_ucsicon_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let sub = cmd.split_whitespace().nth(1).unwrap_or("").to_uppercase();
     match sub.as_str() {
@@ -1579,7 +1712,8 @@ fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             }
             app.tabs[i]
                 .scene
-                .session.set_active_vport_ucs_icon(app.prefs.show_ucs_icon, app.prefs.ucs_icon_at_origin);
+                .session
+                .set_active_vport_ucs_icon(app.prefs.show_ucs_icon, app.prefs.ucs_icon_at_origin);
             let mut count = 0usize;
             for entity in app.tabs[i].scene.session.document.entities_mut() {
                 if let document::EntityType::Viewport(vp) = entity {
@@ -1592,8 +1726,7 @@ fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             }
             app.tabs[i].dirty = true;
             app.command_line.push_output(
-                crate::tf!("UCSICON {sub}: updated {count} viewport(s) + model space.")
-                    .as_ref(),
+                crate::tf!("UCSICON {sub}: updated {count} viewport(s) + model space.").as_ref(),
             );
         }
         "" | "TOGGLE" => {
@@ -1605,7 +1738,8 @@ fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             app.ribbon.set_ucs_icon(visible);
             app.tabs[i]
                 .scene
-                .session.set_active_vport_ucs_icon(visible, app.prefs.ucs_icon_at_origin);
+                .session
+                .set_active_vport_ucs_icon(visible, app.prefs.ucs_icon_at_origin);
             for entity in app.tabs[i].scene.session.document.entities_mut() {
                 if let document::EntityType::Viewport(vp) = entity {
                     vp.status.ucs_icon_visible = visible;
@@ -1630,30 +1764,30 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_ucsicon_args,
 });
 
-fn start_limits_set_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_limits_set_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let tokens: Vec<&str> = cmd["LIMITS SET ".len()..].split_whitespace().collect();
-    let values: Result<Vec<f64>, _> =
-        tokens.iter().map(|value| value.parse()).collect();
+    let values: Result<Vec<f64>, _> = tokens.iter().map(|value| value.parse()).collect();
     let Ok(values) = values else {
-        app.command_line.push_error(
-            crate::t!("LIMITS: four numeric coordinates required.").as_ref(),
-        );
+        app.command_line
+            .push_error(crate::t!("LIMITS: four numeric coordinates required.").as_ref());
         return Some(Task::none());
     };
     if tokens.len() != 4 || !values.iter().all(|value| value.is_finite()) {
-        app.command_line.push_error(
-            crate::t!("LIMITS: four finite numeric coordinates required.").as_ref(),
-        );
+        app.command_line
+            .push_error(crate::t!("LIMITS: four finite numeric coordinates required.").as_ref());
     } else {
         let first = glam::DVec2::new(values[0], values[1]);
         let opposite = glam::DVec2::new(values[2], values[3]);
         let min = first.min(opposite);
         let max = first.max(opposite);
         if min.x == max.x || min.y == max.y {
-            app.command_line.push_error(
-                crate::t!("LIMITS: corners must define a non-zero area.").as_ref(),
-            );
+            app.command_line
+                .push_error(crate::t!("LIMITS: corners must define a non-zero area.").as_ref());
         } else {
             app.push_undo_snapshot(i, "LIMITS");
             app.tabs[i].scene.set_current_drawing_limits(min, max);
@@ -1678,7 +1812,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_limits_set_args,
 });
 
-fn start_isoplane_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_isoplane_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let plane = match cmd.trim_start_matches("ISOPLANE").trim() {
         "LEFT" | "L" => Some(crate::app::settings::IsoPlane::Left),
@@ -1687,7 +1825,9 @@ fn start_isoplane_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         _ => None,
     };
     if let Some(plane) = plane {
-        return Some(Task::done(Message::StatusBar(StatusBarMsg::SetIsoPlane(plane))));
+        return Some(Task::done(Message::StatusBar(StatusBarMsg::SetIsoPlane(
+            plane,
+        ))));
     }
     app.command_line
         .push_error(crate::t!("ISOPLANE: expected Left, Top, or Right.").as_ref());
@@ -1699,7 +1839,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_isoplane_args,
 });
 
-fn start_isodraft_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_isodraft_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let requested = match cmd.trim_start_matches("ISODRAFT").trim() {
         "1" | "ON" => Some(true),
@@ -1708,7 +1852,9 @@ fn start_isodraft_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
     };
     match requested {
         Some(value) if value != app.prefs.isometric_drafting => {
-            return Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)));
+            return Some(Task::done(Message::StatusBar(
+                StatusBarMsg::ToggleIsometricDrafting,
+            )));
         }
         Some(_) => {}
         None => app
@@ -1723,7 +1869,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_isodraft_args,
 });
 
-fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_xdata_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     use document::xdata::{ExtendedDataRecord, XDataValue};
     let rest = cmd.trim_start_matches("XDATA").trim();
@@ -1745,9 +1895,8 @@ fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*sh) {
                         let xd = &entity.common().extended_data;
                         if xd.is_empty() {
-                            app.command_line.push_output(
-                                crate::tf!("  {:x}: no xdata.", sh.value()).as_ref(),
-                            );
+                            app.command_line
+                                .push_output(crate::tf!("  {:x}: no xdata.", sh.value()).as_ref());
                         } else {
                             for rec in xd.records() {
                                 app.command_line.push_output(
@@ -1760,9 +1909,8 @@ fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                                     .as_ref(),
                                 );
                                 for v in &rec.values {
-                                    app.command_line.push_output(
-                                        crate::tf!("    {:?}", v).as_ref(),
-                                    );
+                                    app.command_line
+                                        .push_output(crate::tf!("    {:?}", v).as_ref());
                                 }
                             }
                         }
@@ -1779,16 +1927,13 @@ fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     .collect();
                 if editable.is_empty() {
                     app.command_line.push_error(
-                        crate::t!("XDATA: selected entities are on locked layers.")
-                            .as_ref(),
+                        crate::t!("XDATA: selected entities are on locked layers.").as_ref(),
                     );
                     return Some(Task::none());
                 }
                 app.push_undo_snapshot(i, "XDATA SET");
                 for sh in &editable {
-                    if let Some(entity) =
-                        app.tabs[i].scene.session.document.get_entity_mut(*sh)
-                    {
+                    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(*sh) {
                         let mut rec = ExtendedDataRecord::new(app_name);
                         rec.add_value(XDataValue::String(val.to_string()));
                         entity.common_mut().extended_data.add_record(rec);
@@ -1812,16 +1957,13 @@ fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     .collect();
                 if editable.is_empty() {
                     app.command_line.push_error(
-                        crate::t!("XDATA: selected entities are on locked layers.")
-                            .as_ref(),
+                        crate::t!("XDATA: selected entities are on locked layers.").as_ref(),
                     );
                     return Some(Task::none());
                 }
                 app.push_undo_snapshot(i, "XDATA CLEAR");
                 for sh in &editable {
-                    if let Some(entity) =
-                        app.tabs[i].scene.session.document.get_entity_mut(*sh)
-                    {
+                    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(*sh) {
                         let xd = &mut entity.common_mut().extended_data;
                         if let Some(app_name) = app_filter {
                             // Rebuild without the matching app_name.
@@ -1863,7 +2005,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// PRINTERS <name> — what that printer reports about its sheets
 /// and printable area (asks the driver; may take a moment for an
 /// offline network queue).
-fn start_printers_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_printers_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let name = cmd["PRINTERS ".len()..].trim();
     for line in crate::output::print_to_printer::printer_media_report(name) {
@@ -1879,7 +2025,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// EXPORTDWF <file.dwf> [ALL] — the direct form of EXPORTPDF,
 /// writing a DWF with one sheet for each page.
-fn start_exportdwf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_exportdwf_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
         .split_once(' ')
@@ -1915,7 +2065,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_exportdwf_args,
 });
 
-fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_underlay_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let sub = cmd
         .split_once(' ')
@@ -1929,9 +2083,8 @@ fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
         .collect();
     if handles.is_empty() {
-        app.command_line.push_error(
-            crate::t!("UNDERLAY: select underlay entities first.").as_ref(),
-        );
+        app.command_line
+            .push_error(crate::t!("UNDERLAY: select underlay entities first.").as_ref());
     } else {
         let parts: Vec<&str> = sub.splitn(2, char::is_whitespace).collect();
         let action = parts.first().copied().unwrap_or("");
@@ -1941,7 +2094,8 @@ fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         for h in &handles {
             if let Some(document::EntityType::Underlay(ul)) = app.tabs[i]
                 .scene
-                .session.document
+                .session
+                .document
                 .entities_mut()
                 .find(|e| e.common().handle == *h)
             {
@@ -1968,8 +2122,7 @@ fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                     }
                     "CLIP" => match arg {
                         "ON" => {
-                            ul.flags |=
-                                document::entities::UnderlayDisplayFlags::CLIPPING;
+                            ul.flags |= document::entities::UnderlayDisplayFlags::CLIPPING;
                             changed += 1;
                         }
                         "OFF" => {
@@ -1991,15 +2144,18 @@ fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                     },
                     _ => {
                         // No sub-command: print status.
-                        app.command_line.push_output(crate::tf!(
-                            "Underlay {:x}: fade={}, contrast={}, on={}, clip={}, mono={}",
-                            h.value(),
-                            ul.fade,
-                            ul.contrast,
-                            ul.is_on(),
-                            ul.is_clipping(),
-                            ul.is_monochrome(),
-                        ).as_ref());
+                        app.command_line.push_output(
+                            crate::tf!(
+                                "Underlay {:x}: fade={}, contrast={}, on={}, clip={}, mono={}",
+                                h.value(),
+                                ul.fade,
+                                ul.contrast,
+                                ul.is_on(),
+                                ul.is_clipping(),
+                                ul.is_monochrome(),
+                            )
+                            .as_ref(),
+                        );
                     }
                 }
             }
@@ -2010,7 +2166,8 @@ fn start_underlay_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 .push_info(crate::tf!("Updated {changed} underlay(s).").as_ref());
         } else if !action.is_empty() {
             app.command_line.push_error(
-                crate::t!("Usage: UNDERLAY [FADE <n>|CONTRAST <n>|ON|OFF|CLIP ON|OFF|MONO ON|OFF]").as_ref()
+                crate::t!("Usage: UNDERLAY [FADE <n>|CONTRAST <n>|ON|OFF|CLIP ON|OFF|MONO ON|OFF]")
+                    .as_ref(),
             );
         }
     }
@@ -2023,7 +2180,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// The gathered objects: one kind at a time, then the option.
-fn start_adjustsel_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_adjustsel_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let c = command_text;
     use crate::command::CadCommand;
     use crate::modules::insert::xadjust::{self, AdjustCommand};
@@ -2060,7 +2221,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 
 /// `_ADJUSTAPPLY <BRIGHTNESS|CONTRAST|FADE|MONOCHROME> <value> <handles…>`
 /// writes the value to every listed image or underlay, one undo step.
-fn start_adjustapply_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_adjustapply_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let c = command_text;
     let mut parts = c.split_whitespace().skip(1);
     let prop = parts.next().unwrap_or("").to_string();
@@ -2125,7 +2290,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_adjustapply_args,
 });
 
-fn start_annoallvisible_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_annoallvisible_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let value = cmd.split_whitespace().nth(1).unwrap_or("");
     match value {
@@ -2149,14 +2318,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_annoallvisible_args,
 });
 
-fn start_annoautoscale_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_annoautoscale_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let value = cmd.split_whitespace().nth(1).unwrap_or("");
     match value.parse::<i8>() {
         Ok(mode @ -4..=4) => app.anno_scale.annotation_auto_scale = mode,
-        _ => app.command_line.push_error(
-            crate::t!("ANNOAUTOSCALE: enter an integer from -4 through 4.").as_ref(),
-        ),
+        _ => app
+            .command_line
+            .push_error(crate::t!("ANNOAUTOSCALE: enter an integer from -4 through 4.").as_ref()),
     }
     Some(app.finish_dispatch(command_text))
 }
@@ -2167,7 +2340,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_datalink_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let path = cmd.trim_start_matches("DATALINK").trim();
     if path.is_empty() {
@@ -2185,16 +2362,12 @@ fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         // redirect looks like the input was lost.
         if !path.trim().is_empty() {
             app.command_line.push_info(
-                crate::t!(
-                    "The browser cannot open a typed path; pick the file instead."
-                )
-                .as_ref(),
+                crate::t!("The browser cannot open a typed path; pick the file instead.").as_ref(),
             );
         }
-        return Some(Task::perform(
-            crate::io::pick_datalink_csv_web(),
-            |v0| Message::DataLink(DataLinkMsg::CsvPicked(v0)),
-        ));
+        return Some(Task::perform(crate::io::pick_datalink_csv_web(), |v0| {
+            Message::DataLink(DataLinkMsg::CsvPicked(v0))
+        }));
     }
     #[cfg(not(target_arch = "wasm32"))]
     Some(app.read_data_link_csv(i, cmd, path))
@@ -2205,7 +2378,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_datalink_args,
 });
 
-fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_landxmlimport_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let path = cmd.trim_start_matches("LANDXMLIMPORT").trim().trim_matches('"');
     if path.is_empty() {
@@ -2256,200 +2433,75 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_landxmlimport_args,
 });
 
-/// The built-in workspaces (#4930): each one's name, whether it is the
-/// Toolbar layout, and the ribbon tabs it hides of [`WORKSPACE_TABS`].
-pub(in crate::app) const BUILT_IN_WORKSPACES: &[(&str, bool, &[&str])] = &[
-    ("Drafting & Annotation", false, &["model", "mesh", "surface"]),
-    ("3D Basics", false, &["annotate", "layout", "parametric", "mesh", "surface"]),
-    ("3D Modeling", false, &[]),
-    ("Classic", true, &[]),
-];
-
-/// The ribbon tabs a built-in workspace decides. The others (Civil, a
-/// plugin's tabs) keep what the user chose.
-const WORKSPACE_TABS: &[&str] = &[
-    "draw",
-    "annotate",
-    "insert",
-    "layout",
-    "manage",
-    "mesh",
-    "model",
-    "parametric",
-    "surface",
-    "view",
-];
-
-/// A name as typed, for matching: letters and digits only, upper case
-/// ("3dmodeling" names "3D Modeling").
-fn workspace_key(name: &str) -> String {
-    name.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_uppercase())
-        .collect()
+/// The name of the workspace with ID `id`, or the ID itself to report
+/// when there is none.
+fn workspace_named_by_id(app: &OpenCADStudio, id: &str) -> Option<String> {
+    Some(
+        app.cui
+            .resolved()
+            .workspace_by_id(id)
+            .map_or_else(|| id.to_string(), |w| w.name.clone()),
+    )
 }
 
-impl OpenCADStudio {
-    /// Every workspace offered: the built-in ones, then the saved ones.
-    pub(in crate::app) fn workspace_names(&self) -> Vec<String> {
-        BUILT_IN_WORKSPACES
-            .iter()
-            .map(|(name, ..)| (*name).to_owned())
-            .chain(self.prefs.saved_workspaces.iter().map(|w| w.name.clone()))
-            .collect()
-    }
-
-    /// What the status bar's workspace menu shows.
-    pub(in crate::app) fn workspace_menu(&self) -> crate::ui::popup::workspace_popup::WorkspaceMenu {
-        crate::ui::popup::workspace_popup::WorkspaceMenu {
-            current: self.prefs.workspace.clone(),
-            names: self.workspace_names(),
-            show_label: self.prefs.workspace_label,
+/// ── WSCURRENT — the workspace: its menu bar, ribbon tabs, toolbars and
+/// palettes, by name.
+pub(super) fn start_wscurrent_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    let cmd = command_text;
+    let value = cmd.trim_start_matches("WSCURRENT").trim().trim_matches('"');
+    let wanted = match value.to_ascii_uppercase().as_str() {
+        // Short forms of Classic and of Drafting & Annotation (Ribbon).
+        "C" => workspace_named_by_id(app, crate::ui::cui::CLASSIC_WORKSPACE),
+        "R" => workspace_named_by_id(app, crate::ui::cui::RIBBON_WORKSPACE),
+        // The name of a workspace OCS had before.
+        "RIBBON" if app.find_workspace(value).is_none() => {
+            workspace_named_by_id(app, crate::ui::cui::RIBBON_WORKSPACE)
         }
-    }
-
-    /// The workspace a typed name stands for: the one it names, else the
-    /// only one it starts.
-    fn find_workspace(&self, typed: &str) -> Option<String> {
-        let key = workspace_key(typed);
-        if key.is_empty() {
-            return None;
+        "" => None,
+        _ => Some(value.to_string()),
+    };
+    match wanted {
+        None => {
+            let names: Vec<String> = app
+                .cui
+                .resolved()
+                .workspaces
+                .iter()
+                .map(|w| crate::ui::cui::workspace_title(&w.name))
+                .collect();
+            super::workspace_cmd::list_workspaces(app, &names);
         }
-        let names = self.workspace_names();
-        if let Some(name) = names.iter().find(|name| workspace_key(name) == key) {
-            return Some(name.clone());
-        }
-        let mut starts = names.iter().filter(|name| workspace_key(name).starts_with(&key));
-        match (starts.next(), starts.next()) {
-            (Some(name), None) => Some(name.clone()),
-            _ => None,
-        }
-    }
-
-    /// Make `name` the current workspace: its layout and its ribbon tabs.
-    pub(in crate::app) fn set_workspace(&mut self, name: &str) {
-        let mut layout = self.ribbon.layout().clone();
-        let toolbar = if let Some((_, toolbar, hidden)) =
-            BUILT_IN_WORKSPACES.iter().find(|(n, ..)| *n == name)
-        {
-            for tab in WORKSPACE_TABS {
-                if hidden.contains(tab) {
-                    layout.hidden_tabs.insert((*tab).to_owned());
-                } else {
-                    layout.hidden_tabs.remove(*tab);
-                }
-            }
-            *toolbar
-        } else if let Some(saved) = self.prefs.saved_workspaces.iter().find(|w| w.name == name) {
-            layout.hidden_tabs = saved.hidden_tabs.clone();
-            layout.hidden_panels = saved.hidden_panels.clone();
-            saved.toolbar
-        } else {
-            return;
-        };
-        self.ribbon.set_layout(layout);
-        self.set_interface_layout(toolbar);
-        self.prefs.workspace = name.to_owned();
-        self.save_config();
-    }
-
-    /// WSSAVE: keep the current layout and ribbon tabs under `name`.
-    fn save_workspace(&mut self, name: &str) {
-        let name = name.trim();
-        if name.is_empty() {
-            return;
-        }
-        if BUILT_IN_WORKSPACES
-            .iter()
-            .any(|(n, ..)| workspace_key(n) == workspace_key(name))
-        {
-            self.command_line
-                .push_error(crate::t!("A built-in workspace has that name.").as_ref());
-            return;
-        }
-        let layout = self.ribbon.layout();
-        let saved = ocs_prefs::settings::SavedWorkspace {
-            name: name.to_owned(),
-            toolbar: self.prefs.ribbon_closed,
-            hidden_tabs: layout.hidden_tabs.clone(),
-            hidden_panels: layout.hidden_panels.clone(),
-        };
-        let workspaces = &mut self.prefs.saved_workspaces;
-        match workspaces
-            .iter_mut()
-            .find(|w| workspace_key(&w.name) == workspace_key(name))
-        {
-            Some(existing) => *existing = saved,
-            None => workspaces.push(saved),
-        }
-        self.prefs.workspace = name.to_owned();
-        self.save_config();
-        self.command_line
-            .push_output(&format!("{} {name}", crate::t!("Workspace saved:")));
-    }
-}
-
-/// ── WSCURRENT — the workspace: a built-in one (Drafting & Annotation,
-/// 3D Basics, 3D Modeling, Classic) or one saved with WSSAVE. Ribbon keeps
-/// the ribbon tabs as they are. Classic shows the Draw, Modify, Layers and
-/// Properties toolbars when no toolbar is shown yet.
-fn start_wscurrent_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let value = command_text.trim_start_matches("WSCURRENT").trim();
-    if value.is_empty() {
-        let current = if !app.prefs.workspace.is_empty() {
-            app.prefs.workspace.clone()
-        } else if app.prefs.ribbon_closed {
-            "Classic".to_owned()
-        } else {
-            "Ribbon".to_owned()
-        };
-        app.command_line.push_output(&crate::tr!(
-            "toolbar",
-            "workspace",
-            current = current
-        ));
-    } else if let Some(name) = app.find_workspace(value) {
-        app.set_workspace(&name);
-    } else if matches!(value.to_ascii_uppercase().as_str(), "RIBBON" | "R") {
-        // The Ribbon layout of Interface Settings, the tabs as they are.
-        app.set_interface_layout(false);
-        if app.prefs.workspace == "Classic" {
-            app.prefs.workspace.clear();
-        }
-    } else {
-        app.command_line
-            .push_error(&format!("{} {value}", crate::t!("No workspace is named")));
+        Some(wanted) => match app.find_workspace(&wanted) {
+            Some(name) => return Some(app.switch_workspace(&name)),
+            None => app.command_line.push_error(&crate::tr!(
+                "toolbar",
+                "workspace-unknown",
+                name = wanted
+            )),
+        },
     }
     Some(Task::none())
 }
-
-/// ── WSSAVE — save the current layout and ribbon tabs as a workspace.
-fn start_wssave_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let name = command_text.trim_start_matches("WSSAVE").trim().to_owned();
-    app.save_workspace(&name);
-    Some(Task::none())
-}
-
-fn start_wssave(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let c = crate::command::FreeTextValuePromptCommand::new("WSSAVE", "WSSAVE  Save workspace as:");
-    app.command_line.push_info(&c.prompt());
-    app.tabs[i].active_cmd = Some(Box::new(c));
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(&["WSSAVE"], start_wssave));
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "WSSAVE ",
-    start: start_wssave_args,
-});
 
 /// Bare WSCURRENT names the current workspace and asks for a new one.
 fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let _ = start_wscurrent_args(app, command_text, i);
+    // The options are the workspaces the switch lists show.
+    let names: Vec<String> = app
+        .cui
+        .resolved()
+        .switch_list()
+        .into_iter()
+        .filter(|entry| !entry.is_separator())
+        .map(|entry| crate::ui::cui::workspace_title(&entry.name))
+        .collect();
     let c = crate::command::FreeTextValuePromptCommand::new(
         "WSCURRENT",
-        "WSCURRENT  Enter new value [Drafting & Annotation/3D Basics/3D Modeling/Classic/Ribbon]:",
+        format!("WSCURRENT  Enter new value [{}]:", names.join("/")),
     );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
@@ -2466,7 +2518,62 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_wscurrent_args,
 });
 
-fn start_exportpdf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+/// ── WSSAVE — what is on screen kept as a workspace: asks its name.
+pub(super) fn start_wssave_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    let title = command_text.trim_start_matches("WSSAVE").trim();
+    match app.save_workspace_as(title) {
+        Some(name) => app.command_line.push_output(&crate::tr!(
+            "toolbar",
+            "workspace-saved",
+            name = crate::ui::cui::workspace_title(&name)
+        )),
+        None => app
+            .command_line
+            .push_error(&crate::tr!("toolbar", "workspace-bad-name")),
+    }
+    Some(Task::none())
+}
+
+inventory::submit!(crate::command::CommandStart {
+    names: &["WSSAVE"],
+    start: || {
+        Box::new(crate::command::FreeTextValuePromptCommand::new(
+            "WSSAVE",
+            "WSSAVE  Enter name of workspace to save:",
+        ))
+    },
+    internal: false,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "WSSAVE ",
+    start: start_wssave_args,
+});
+
+/// ── WSSETTINGS — the workspaces, in the Customize window.
+pub(super) fn start_wssettings(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(app.open_workspace_settings())
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart {
+    names: &["WSSETTINGS"],
+    start: start_wssettings,
+    internal: false,
+});
+
+fn start_exportpdf_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd
         .split_once(' ')
@@ -2511,7 +2618,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// PLOTSTYLE — load or clear CTB/STB plot style table
-fn start_plotstyle_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_plotstyle_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let sub = cmd
         .split_once(' ')
@@ -2523,7 +2634,8 @@ fn start_plotstyle_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         }
         "" | "LOAD" => {
             let active = app
-                .plot_style_panel.active_plot_style
+                .plot_style_panel
+                .active_plot_style
                 .as_ref()
                 .map(|t| crate::tf!("Active: {}", t.name).into_owned())
                 .unwrap_or_else(|| crate::t!("No plot style loaded.").into_owned());
@@ -2532,7 +2644,8 @@ fn start_plotstyle_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
         }
         "?" | "STATUS" => {
             let msg = app
-                .plot_style_panel.active_plot_style
+                .plot_style_panel
+                .active_plot_style
                 .as_ref()
                 .map(|t| {
                     crate::tf!(
@@ -2542,15 +2655,12 @@ fn start_plotstyle_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
                     )
                     .into_owned()
                 })
-                .unwrap_or_else(|| {
-                    crate::t!("No plot style table loaded.").into_owned()
-                });
+                .unwrap_or_else(|| crate::t!("No plot style table loaded.").into_owned());
             app.command_line.push_output(&msg);
         }
         _ => {
-            app.command_line.push_error(
-                crate::t!("Usage: PLOTSTYLE [LOAD | CLEAR | STATUS]").as_ref(),
-            );
+            app.command_line
+                .push_error(crate::t!("Usage: PLOTSTYLE [LOAD | CLEAR | STATUS]").as_ref());
         }
     }
     Some(app.finish_dispatch(command_text))
@@ -2566,7 +2676,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_plotstyle_args,
 });
 
-fn start_annoscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_annoscale_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let arg = cmd
         .split_whitespace()
@@ -2647,15 +2761,16 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                         crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
                     ),
                 },
-                None => app.command_line.push_error(
-                    crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref(),
-                ),
+                None => app
+                    .command_line
+                    .push_error(crate::t!("SCALELISTEDIT ADD: use a ratio like 1:50.").as_ref()),
             }
         }
         "DELETE" | "REMOVE" => {
             let current = app.tabs[i]
                 .scene
-                .session.document
+                .session
+                .document
                 .header
                 .current_annotation_scale
                 .clone();
@@ -2663,9 +2778,7 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 .split_once(char::is_whitespace)
                 .map(|(first, rest)| (first, rest.trim()))
             {
-                Some((first, rest)) if first.eq_ignore_ascii_case("FORCE") => {
-                    (true, rest)
-                }
+                Some((first, rest)) if first.eq_ignore_ascii_case("FORCE") => (true, rest),
                 _ => (false, arg),
             };
             if name.is_empty() {
@@ -2674,8 +2787,7 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 );
             } else if name.eq_ignore_ascii_case(&current) {
                 app.command_line.push_error(
-                    crate::tf!("Cannot delete the current annotation scale ({name}).")
-                        .as_ref(),
+                    crate::tf!("Cannot delete the current annotation scale ({name}).").as_ref(),
                 );
             } else {
                 let in_use = app.tabs[i].scene.scale_in_use_count(name);
@@ -2700,9 +2812,8 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                     app.push_undo_snapshot(i, "SCALELISTEDIT");
                     if app.tabs[i].scene.remove_scale(name) {
                         app.tabs[i].dirty = true;
-                        app.command_line.push_output(
-                            crate::tf!("Removed annotation scale {name}.").as_ref(),
-                        );
+                        app.command_line
+                            .push_output(crate::tf!("Removed annotation scale {name}.").as_ref());
                     } else {
                         app.discard_last_undo_entry(i);
                         app.command_line.push_error(
@@ -2714,8 +2825,7 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
         }
         "LIST" | "?" | "" => app.print_scale_list(i),
         _ => app.command_line.push_error(
-            crate::t!("SCALELISTEDIT: use LIST, ADD <ratio> or DELETE <ratio>.")
-                .as_ref(),
+            crate::t!("SCALELISTEDIT: use LIST, ADD <ratio> or DELETE <ratio>.").as_ref(),
         ),
     }
     Some(app.finish_dispatch(command_text))
@@ -2732,7 +2842,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// ── TABLE structure and cell editing ───────────────────────────────
-fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_table_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd.trim_start_matches("TABLE").trim();
     #[derive(Clone)]
@@ -2784,16 +2898,10 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         }
         Some("INSERTROW") => integer(1).map(TableAction::InsertRow),
         Some("DELETEROW") => integer(1).map(TableAction::DeleteRow),
-        Some("INSERTCOLUMN") | Some("INSERTCOL") => {
-            integer(1).map(TableAction::InsertColumn)
-        }
-        Some("DELETECOLUMN") | Some("DELETECOL") => {
-            integer(1).map(TableAction::DeleteColumn)
-        }
+        Some("INSERTCOLUMN") | Some("INSERTCOL") => integer(1).map(TableAction::InsertColumn),
+        Some("DELETECOLUMN") | Some("DELETECOL") => integer(1).map(TableAction::DeleteColumn),
         Some("MERGE") => match (integer(1), integer(2), integer(3), integer(4)) {
-            (Some(r1), Some(c1), Some(r2), Some(c2)) => {
-                Some(TableAction::Merge(r1, c1, r2, c2))
-            }
+            (Some(r1), Some(c1), Some(r2), Some(c2)) => Some(TableAction::Merge(r1, c1, r2, c2)),
             _ => None,
         },
         Some("UNMERGE") => match (integer(1), integer(2)) {
@@ -2801,9 +2909,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             _ => None,
         },
         Some("ROWHEIGHT") => match (integer(1), real(2)) {
-            (Some(row), Some(height)) if height > 0.0 => {
-                Some(TableAction::RowHeight(row, height))
-            }
+            (Some(row), Some(height)) if height > 0.0 => Some(TableAction::RowHeight(row, height)),
             _ => None,
         },
         Some("COLUMNWIDTH") | Some("COLWIDTH") => match (integer(1), real(2)) {
@@ -2832,9 +2938,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         Some("FORMULA") => {
             let parts: Vec<&str> = rest.splitn(4, char::is_whitespace).collect();
             match (integer(1), integer(2), parts.get(3)) {
-                (Some(row), Some(column), Some(expression))
-                    if !expression.trim().is_empty() =>
-                {
+                (Some(row), Some(column), Some(expression)) if !expression.trim().is_empty() => {
                     Some(TableAction::Formula(
                         row,
                         column,
@@ -2848,9 +2952,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             (Some(row), Some(column), Some(value)) => {
                 u64::from_str_radix(value.trim_start_matches("0x"), 16)
                     .ok()
-                    .map(|handle| {
-                        TableAction::Field(row, column, document::Handle::new(handle))
-                    })
+                    .map(|handle| TableAction::Field(row, column, document::Handle::new(handle)))
             }
             _ => None,
         },
@@ -2877,7 +2979,8 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     let block_handle = if let TableAction::Block(_, _, name) = &action {
         app.tabs[i]
             .scene
-            .session.document
+            .session
+            .document
             .block_records
             .iter()
             .find(|record| record.name.eq_ignore_ascii_case(name))
@@ -2893,7 +2996,8 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     if let TableAction::Field(_, _, field_handle) = &action {
         if !app.tabs[i]
             .scene
-            .session.document
+            .session
+            .document
             .fields
             .contains_key(field_handle)
         {
@@ -2917,8 +3021,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 if let Some(cell) = table.cell_mut(*row, *column) {
                     use document::entities::table::CellStateFlags;
                     if !cell.state.intersects(
-                        CellStateFlags::CONTENT_LOCKED
-                            | CellStateFlags::CONTENT_READ_ONLY,
+                        CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY,
                     ) {
                         cell.set_text(text);
                         changed = true;
@@ -2935,9 +3038,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 }
                 changed = true;
             }
-            TableAction::DeleteRow(row)
-                if table.row_count() > 1 && *row < table.row_count() =>
-            {
+            TableAction::DeleteRow(row) if table.row_count() > 1 && *row < table.row_count() => {
                 table.remove_row(*row);
                 changed = true;
             }
@@ -2978,9 +3079,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 table.set_row_height(*row, *height);
                 changed = true;
             }
-            TableAction::ColumnWidth(column, width)
-                if *column < table.column_count() =>
-            {
+            TableAction::ColumnWidth(column, width) if *column < table.column_count() => {
                 table.set_column_width(*column, *width);
                 changed = true;
             }
@@ -2993,15 +3092,10 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 }
             }
             TableAction::Block(row, column, _) => {
-                if let (Some(handle), Some(cell)) =
-                    (block_handle, table.cell_mut(*row, *column))
-                {
-                    use document::entities::table::{
-                        CellContent, CellStateFlags, CellType,
-                    };
+                if let (Some(handle), Some(cell)) = (block_handle, table.cell_mut(*row, *column)) {
+                    use document::entities::table::{CellContent, CellStateFlags, CellType};
                     if !cell.state.intersects(
-                        CellStateFlags::CONTENT_LOCKED
-                            | CellStateFlags::CONTENT_READ_ONLY,
+                        CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY,
                     ) {
                         cell.contents.clear();
                         cell.contents.push(CellContent::block(handle));
@@ -3014,8 +3108,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 if let Some(cell) = table.cell_mut(*row, *column) {
                     use document::entities::table::CellStateFlags;
                     if !cell.state.intersects(
-                        CellStateFlags::CONTENT_LOCKED
-                            | CellStateFlags::CONTENT_READ_ONLY,
+                        CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY,
                     ) {
                         let formula = if expression.starts_with('=') {
                             expression.clone()
@@ -3030,12 +3123,9 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             TableAction::Field(row, column, field_handle) => {
                 let mut attached = false;
                 if let Some(cell) = table.cell_mut(*row, *column) {
-                    use document::entities::table::{
-                        CellContent, CellStateFlags, CellType,
-                    };
+                    use document::entities::table::{CellContent, CellStateFlags, CellType};
                     if !cell.state.intersects(
-                        CellStateFlags::CONTENT_LOCKED
-                            | CellStateFlags::CONTENT_READ_ONLY,
+                        CellStateFlags::CONTENT_LOCKED | CellStateFlags::CONTENT_READ_ONLY,
                     ) {
                         let mut content = CellContent::text("");
                         content.field_handle = Some(*field_handle);
@@ -3069,18 +3159,14 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     first: *row,
                     last: *row,
                 }),
-                TableAction::InsertColumn(column) => {
-                    Some(TableLineEdit::InsertColumns {
-                        at: *column,
-                        count: 1,
-                    })
-                }
-                TableAction::DeleteColumn(column) => {
-                    Some(TableLineEdit::DeleteColumns {
-                        first: *column,
-                        last: *column,
-                    })
-                }
+                TableAction::InsertColumn(column) => Some(TableLineEdit::InsertColumns {
+                    at: *column,
+                    count: 1,
+                }),
+                TableAction::DeleteColumn(column) => Some(TableLineEdit::DeleteColumns {
+                    first: *column,
+                    last: *column,
+                }),
                 _ => None,
             };
             if let Some(edit) = line_edit {
@@ -3101,8 +3187,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             .push_output(crate::t!("TABLE: edit applied.").as_ref());
     } else {
         app.command_line.push_error(
-            crate::t!("TABLE: row/column is out of range or the cell is locked.")
-                .as_ref(),
+            crate::t!("TABLE: row/column is out of range or the cell is locked.").as_ref(),
         );
     }
     Some(app.finish_dispatch(command_text))
@@ -3116,7 +3201,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// PUBLISH <file.pdf> [sheets…] — batch publish without the dialog:
 /// every named layout (or all paper layouts) into one multi-page
 /// PDF, each sheet with its own page setup, with per-sheet status.
-fn start_publish_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_publish_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let line = cmd.trim_start_matches('-');
     let rest = line
@@ -3186,15 +3275,13 @@ fn start_publish_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     }
     let path = std::path::PathBuf::from(path_text);
     app.command_line.push_output(
-        crate::tf!("Publishing {} sheet(s) to {}", names.len(), path.display())
-            .as_ref(),
+        crate::tf!("Publishing {} sheet(s) to {}", names.len(), path.display()).as_ref(),
     );
     match app.export_pdf_layout_names(&path, &names) {
         Ok((pages, bytes, sheets)) => {
             for (name, (_, width, height)) in names.iter().zip(sheets.iter()) {
-                app.command_line.push_output(
-                    crate::tf!("  {name}: {width:.1}×{height:.1} mm").as_ref(),
-                );
+                app.command_line
+                    .push_output(crate::tf!("  {name}: {width:.1}×{height:.1} mm").as_ref());
             }
             app.command_line.push_output(
                 crate::tf!(
@@ -3229,7 +3316,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// -PAGESETUP RENAME <old> <new>
 /// -PAGESETUP LIST
 /// -PAGESETUP DELETE <name>
-fn start_pagesetup_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_pagesetup_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd.trim_start_matches("-PAGESETUP").trim();
     let mut words = rest.split_whitespace();
@@ -3388,16 +3479,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// DATALINKUPDATE _RUN <U|W> <ALL|SEL|NAME name> — the end of the
 /// interactive command: update the chosen linked tables from their
 /// sources, or write them back.
-fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_datalinkupdate_run_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let args = cmd.trim_start_matches("DATALINKUPDATE _RUN").trim();
     if args == "NONE" {
-        app.command_line.push_output(
-            crate::t!("No data links exist in the current drawing.").as_ref(),
-        );
-        app.command_line.push_output(
-            crate::t!("To create a data link, use the DATALINK command.").as_ref(),
-        );
+        app.command_line
+            .push_output(crate::t!("No data links exist in the current drawing.").as_ref());
+        app.command_line
+            .push_output(crate::t!("To create a data link, use the DATALINK command.").as_ref());
         return Some(Task::none());
     }
     let write = args.starts_with('W');
@@ -3460,26 +3553,18 @@ fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i:
         let mut written = 0usize;
         for (table_handle, link_handle, _) in &jobs {
             let document = &app.tabs[i].scene.session.document;
-            if !crate::app::annotation_data::data_link_allows_write(
-                document,
-                *link_handle,
-            ) {
+            if !crate::app::annotation_data::data_link_allows_write(document, *link_handle) {
                 refused += 1;
                 continue;
             }
-            let Some(document::EntityType::Table(table)) =
-                document.get_entity(*table_handle)
+            let Some(document::EntityType::Table(table)) = document.get_entity(*table_handle)
             else {
                 continue;
             };
             let csv = table_to_csv(table);
-            match crate::app::annotation_data::data_link_write_path(
-                document,
-                *link_handle,
-            )
-            .and_then(|path| {
-                std::fs::write(path, csv).map_err(|error| error.to_string())
-            }) {
+            match crate::app::annotation_data::data_link_write_path(document, *link_handle)
+                .and_then(|path| std::fs::write(path, csv).map_err(|error| error.to_string()))
+            {
                 Ok(()) => written += 1,
                 Err(error) => app.command_line.push_error(&error),
             }
@@ -3493,9 +3578,8 @@ fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i:
                 .as_ref(),
             );
         }
-        app.command_line.push_output(
-            crate::tf!("{} data link(s) written out successfully.", written).as_ref(),
-        );
+        app.command_line
+            .push_output(crate::tf!("{} data link(s) written out successfully.", written).as_ref());
         return Some(Task::none());
     }
     let mut updates = Vec::new();
@@ -3530,13 +3614,11 @@ fn start_datalinkupdate_run_args(app: &mut OpenCADStudio, command_text: &str, i:
     }
     let updated = app.apply_link_updates(i, updates);
     if failed > 0 {
-        app.command_line.push_output(
-            crate::tf!("{} object(s) could not be updated.", failed).as_ref(),
-        );
+        app.command_line
+            .push_output(crate::tf!("{} object(s) could not be updated.", failed).as_ref());
     }
-    app.command_line.push_output(
-        crate::tf!("{} object(s) updated successfully.", updated).as_ref(),
-    );
+    app.command_line
+        .push_output(crate::tf!("{} object(s) updated successfully.", updated).as_ref());
     Some(app.finish_dispatch(command_text))
 }
 
@@ -3588,7 +3670,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ISOPLANE — cycle the isometric drafting axis pair (F5).
-fn start_isoplane(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_isoplane(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::StatusBar(StatusBarMsg::CycleIsoPlane)))
 }
 
@@ -3598,8 +3684,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ISODRAFT — enable or disable isometric drafting.
-fn start_isodraft(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleIsometricDrafting)))
+fn start_isodraft(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    Some(Task::done(Message::StatusBar(
+        StatusBarMsg::ToggleIsometricDrafting,
+    )))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -3646,7 +3738,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// PUBLISH: the layouts of the drawing, each with its own page
 /// setup, into one multi-page PDF or to the printer.
-fn start_printall(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_printall(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::Print(PrintMsg::AllOpen)))
 }
 
@@ -3656,7 +3752,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// MULTIPLOT: automatically detect Model Space drawing frames and batch export PDFs.
-fn start_multiplot(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_multiplot(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::done(Message::MultiPlot(MultiPlotMsg::Open)))
 }
 
@@ -3681,7 +3781,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_printers
 ));
 
-fn start_exportpdf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_exportpdf(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.plot_ui.plot_dialog.file_svg = false;
     app.plot_ui.plot_dialog.file_dwf = false;
     app.plot_ui.plot_dialog.file_image = false;
@@ -3695,7 +3799,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// EXPORTDWF — the same direct export, with the save dialog
 /// proposing `stem.dwf`.
-fn start_exportdwf(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_exportdwf(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.plot_ui.plot_dialog.to_file = true;
     Some(Task::done(Message::Plot(PlotMsg::ExportDwf)))
 }
@@ -3707,7 +3815,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// TRANSPARENCY — raster images show transparent pixels (ON) or
 /// draw every pixel in its colour (OFF).
-fn start_transparency(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_transparency(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let c = crate::modules::insert::image_transparency::TransparencyCommand::new();
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
@@ -3719,7 +3831,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_transparency
 ));
 
-fn start_transparency_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_transparency_mode(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     use document::entities::ImageDisplayFlags;
     let images: Vec<(document::Handle, bool)> = app.tabs[i]
@@ -3727,21 +3843,20 @@ fn start_transparency_mode(app: &mut OpenCADStudio, command_text: &str, i: usize
         .selected_entities()
         .iter()
         .filter(|(handle, _)| !app.tabs[i].scene.is_layer_locked(*handle))
-        .filter_map(|(handle, _)| {
-            match app.tabs[i].scene.session.document.get_entity(*handle) {
+        .filter_map(
+            |(handle, _)| match app.tabs[i].scene.session.document.get_entity(*handle) {
                 Some(document::EntityType::RasterImage(image)) => Some((
                     *handle,
                     image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
                 )),
                 _ => None,
-            }
-        })
+            },
+        )
         .collect();
     let Some(&(_, first_on)) = images.first() else {
         return Some(Task::none());
     };
-    let handles: Vec<document::Handle> =
-        images.iter().map(|(handle, _)| *handle).collect();
+    let handles: Vec<document::Handle> = images.iter().map(|(handle, _)| *handle).collect();
     if cmd == "TRANSPARENCY MODE" {
         let c = crate::modules::insert::image_transparency::TransparencyCommand::mode(
             handles, first_on,
@@ -3809,10 +3924,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// ANNOSCALE / CANNOSCALE <ratio> — set the current annotation scale
 /// (e.g. 1:50, 2:1, or a plain factor). Drives annotative-object size
 /// in model space and is written to the drawing header.
-fn start_annoallvisible(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_annoallvisible(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     use crate::command::ValuePromptCommand;
-    let c =
-        ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
+    let c = ValuePromptCommand::new("ANNOALLVISIBLE", "ANNOALLVISIBLE  new value [0/1]:");
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -3823,10 +3941,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_annoallvisible
 ));
 
-fn start_annoautoscale(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_annoautoscale(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     use crate::command::ValuePromptCommand;
-    let c =
-        ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
+    let c = ValuePromptCommand::new("ANNOAUTOSCALE", "ANNOAUTOSCALE  new value [-4..4]:");
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -3848,14 +3969,16 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_datalink
 ));
 
-fn start_datalinkupdate(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let names =
-        crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.session.document)
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-    let command =
-        crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
+fn start_datalinkupdate(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let names = crate::app::annotation_data::data_link_entries(&app.tabs[i].scene.session.document)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let command = crate::modules::annotate::data_link::DataLinkUpdateCommand::new(names);
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -3867,12 +3990,19 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// Import from File reads the station/offset file first.
-fn start_createpointimportfromfile(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createpointimportfromfile(
+    _app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(Task::perform(
         async {
             let handle = crate::sys::file_dialog()
                 .set_title(crate::t!("Import Alignment Station and Offset File").as_ref())
-                .add_filter(crate::t!("Text/Template/Extract File (*.txt)").as_ref(), &["txt"])
+                .add_filter(
+                    crate::t!("Text/Template/Extract File (*.txt)").as_ref(),
+                    &["txt"],
+                )
                 .pick_file()
                 .await?;
             Some(String::from_utf8_lossy(&handle.read().await).into_owned())
@@ -3908,7 +4038,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── CLEANSCREEN — collapse the surrounding panels for a full canvas ──
-fn start_cleanscreen(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_cleanscreen(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let want = match cmd {
         "CLEANSCREENON" => true,
@@ -3929,7 +4063,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// ── COMMANDLINE / COMMANDLINEHIDE — show or hide the command line ──
 /// Hidden, it still takes the typing; Dynamic Input shows the
 /// prompt and what is typed at the cursor.
-fn start_commandline(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_commandline(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     app.prefs.command_line_hidden = match cmd {
         "COMMANDLINE" => false,
@@ -3999,7 +4137,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_adjust
 ));
 
-fn start_createpointmanual(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_createpointmanual(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     use crate::modules::civil::point_manual::{CreatePointManualCommand, Mode};
     let mode = match cmd {
@@ -4030,7 +4172,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// A sheet list PUBLISH's step between two drawings.
 #[cfg(not(target_arch = "wasm32"))]
-fn start_next_step(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_next_step(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(app.sheet_publish_step())
 }
 
@@ -4040,7 +4186,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_next_step
 ));
 
-fn start_open_command(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_open_command(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(app.toggle_points_pallet())
 }
 
@@ -4049,7 +4199,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_open_command
 ));
 
-fn start_crop_area_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_crop_area_picked(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     app.crop_area_picked(&cmd[crate::modules::civil::surface_pick::CROP_AREA_PICKED.len()..]);
     Some(app.finish_dispatch(command_text))
@@ -4060,9 +4214,16 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_crop_area_picked,
 });
 
-fn start_corridor_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_corridor_picked(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
-    if let Ok(h) = u64::from_str_radix(cmd[crate::modules::civil::point_pick::CORRIDOR_PICKED.len()..].trim(), 16) {
+    if let Ok(h) = u64::from_str_radix(
+        cmd[crate::modules::civil::point_pick::CORRIDOR_PICKED.len()..].trim(),
+        16,
+    ) {
         app.open_corridor_points(document::Handle::new(h));
     }
     Some(app.finish_dispatch(command_text))
@@ -4073,9 +4234,15 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_corridor_picked,
 });
 
-fn start_corridor_range_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_corridor_range_picked(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
-    app.corridor_range_picked(&cmd[crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED.len()..]);
+    app.corridor_range_picked(
+        &cmd[crate::modules::civil::point_pick::CORRIDOR_RANGE_PICKED.len()..],
+    );
     Some(app.finish_dispatch(command_text))
 }
 
@@ -4084,7 +4251,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_corridor_range_picked,
 });
 
-fn start_window_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_window_picked(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     app.point_blocks_window(&cmd[crate::modules::civil::point_pick::WINDOW_PICKED.len()..]);
     Some(app.finish_dispatch(command_text))
@@ -4095,7 +4266,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_window_picked,
 });
 
-fn start_legacy_gathered(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_legacy_gathered(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.legacy_points_gathered();
     Some(app.finish_dispatch(command_text))
 }
@@ -4111,7 +4286,10 @@ fn start_gathered(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         .selected_entities()
         .into_iter()
         .filter_map(|(h, e)| match e {
-            document::EntityType::Point(p) => Some((h, glam::DVec3::new(p.location.x, p.location.y, p.location.z))),
+            document::EntityType::Point(p) => Some((
+                h,
+                glam::DVec3::new(p.location.x, p.location.y, p.location.z),
+            )),
             _ => None,
         })
         .collect();
@@ -4132,7 +4310,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_gathered
 ));
 
-fn start_pick_include(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_pick_include(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.point_group_picked(false);
     Some(app.finish_dispatch(command_text))
 }
@@ -4142,7 +4324,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_pick_include
 ));
 
-fn start_pick_exclude(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_pick_exclude(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.point_group_picked(true);
     Some(app.finish_dispatch(command_text))
 }
@@ -4152,7 +4338,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     start_pick_exclude
 ));
 
-fn start_point_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_point_object(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_object::Kind::of(cmd).unwrap();
     let c = crate::modules::civil::point_object::ObjectPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
@@ -4166,10 +4356,17 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_object,
 });
 
-fn start_point_slope(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_point_slope(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_slope::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_slope::SlopePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    let c = crate::modules::civil::point_slope::SlopePointCommand::new(
+        kind,
+        &app.tabs[i].scene.session.document,
+    );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -4180,10 +4377,17 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_slope,
 });
 
-fn start_point_surface(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_point_surface(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_surface::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_surface::SurfacePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    let c = crate::modules::civil::point_surface::SurfacePointCommand::new(
+        kind,
+        &app.tabs[i].scene.session.document,
+    );
     if let Some(line) = c.intro() {
         app.command_line.push_output(&line);
     }
@@ -4230,10 +4434,17 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_alignment,
 });
 
-fn start_point_interp(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_point_interp(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_interp::Kind::of(cmd).unwrap();
-    let c = crate::modules::civil::point_interp::InterpolatePointCommand::new(kind, &app.tabs[i].scene.session.document);
+    let c = crate::modules::civil::point_interp::InterpolatePointCommand::new(
+        kind,
+        &app.tabs[i].scene.session.document,
+    );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));
     Some(app.finish_dispatch(command_text))
@@ -4244,7 +4455,11 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_interp,
 });
 
-fn start_point_intersect(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_point_intersect(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let kind = crate::modules::civil::point_intersect::Kind::of(cmd).unwrap();
     let c = crate::modules::civil::point_intersect::IntersectionPointCommand::new(kind).with_precisions(&app.tabs[i].scene.session.document);
@@ -4258,7 +4473,11 @@ inventory::submit!(crate::app::commands::AppCommandMatch {
     start: start_point_intersect,
 });
 
-fn start_pending_points(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_pending_points(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     app.command_line
         .push_info(crate::tf!("{cmd}: not yet implemented.").as_ref());
@@ -4266,7 +4485,8 @@ fn start_pending_points(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {
-    matches: |cmd| crate::ui::points_menu::is_pending(cmd) || crate::modules::civil::SURFACES_PENDING.contains(&cmd),
+    matches: |cmd| crate::ui::points_menu::is_pending(cmd)
+        || crate::modules::civil::SURFACES_PENDING.contains(&cmd),
     start: start_pending_points,
 });
 
@@ -4292,7 +4512,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_ulayers
 ));
 
-fn start_createpointgroup(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createpointgroup(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.open_point_group_window(None);
     Some(app.finish_dispatch(command_text))
 }
@@ -4302,7 +4526,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createpointgroup
 ));
 
-fn start_createpointsfromcorridor(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createpointsfromcorridor(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_corridor_points();
     Some(app.finish_dispatch(command_text))
 }
@@ -4312,7 +4540,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createpointsfromcorridor
 ));
 
-fn start_createsurface(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createsurface(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.open_create_surface(crate::ui::window::surface_dialogs::Purpose::Create);
     Some(app.finish_dispatch(command_text))
 }
@@ -4322,7 +4554,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createsurface
 ));
 
-fn start_createdetachedgradingsurf(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createdetachedgradingsurf(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_detached_grading_surface();
     Some(app.finish_dispatch(command_text))
 }
@@ -4332,7 +4568,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createdetachedgradingsurf
 ));
 
-fn start_corridorextractsurfaces(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_corridorextractsurfaces(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_corridor_extract();
     Some(app.finish_dispatch(command_text))
 }
@@ -4342,7 +4582,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_corridorextractsurfaces
 ));
 
-fn start_createcropsurface(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createcropsurface(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_crop_surface();
     Some(app.finish_dispatch(command_text))
 }
@@ -4352,7 +4596,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createcropsurface
 ));
 
-fn start_createsurfacefrompointcloud(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createsurfacefrompointcloud(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_cloud_surface();
     Some(app.finish_dispatch(command_text))
 }
@@ -4362,8 +4610,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createsurfacefrompointcloud
 ));
 
-fn start_cloud_area_picked(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.cloud_area_picked(&command_text[crate::modules::civil::cloud_pick::CLOUD_AREA_PICKED.len()..]);
+fn start_cloud_area_picked(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
+    app.cloud_area_picked(
+        &command_text[crate::modules::civil::cloud_pick::CLOUD_AREA_PICKED.len()..],
+    );
     Some(app.finish_dispatch(command_text))
 }
 
@@ -4372,7 +4626,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_cloud_area_picked,
 });
 
-fn start_createsurfacegridfromdem(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createsurfacegridfromdem(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     Some(app.start_dem_surface())
 }
 
@@ -4381,7 +4639,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createsurfacegridfromdem
 ));
 
-fn start_createblocksfrompoints(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_createblocksfrompoints(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.open_point_blocks();
     Some(app.finish_dispatch(command_text))
 }
@@ -4391,7 +4653,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_createblocksfrompoints
 ));
 
-fn start_replacelegacypointblocks(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+fn start_replacelegacypointblocks(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    _i: usize,
+) -> Option<Task<Message>> {
     app.start_legacy_points();
     Some(app.finish_dispatch(command_text))
 }
@@ -4402,7 +4668,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// Needs the drawing's coordinate system (refused without one).
-fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_createptgeodeticdir(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     match crate::io::crs::document_crs(&app.tabs[i].scene.session.document) {
     Ok(Some(crs)) if !crs.is_geographic() => {
         use crate::modules::civil::point_geodetic::{Formats, GeodeticDirectCommand, LocalGrid};
@@ -4424,103 +4694,6 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["CREATEPTGEODETICDIR"],
     start_createptgeodeticdir
 ));
-
-/// ── TOOLBAR — the ribbon's panels as floating toolbars ──────────────
-/// TOOLBAR lists them; TOOLBAR / -TOOLBAR <tab/panel | panel>
-/// [Show|Hide|Left|Right|Top|Bottom|Float] shows one over the drawing, docks
-/// it at a window side or puts it back (a bare name toggles it).
-/// They stay while the ribbon is closed.
-fn start_toolbar_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let rest = cmd
-        .trim_start_matches('-')
-        .trim_start_matches("TOOLBAR")
-        .trim();
-    if rest.is_empty() {
-        let list: Vec<String> = app
-            .ribbon
-            .toolbars()
-            .into_iter()
-            .map(|(module, title, shown)| {
-                format!("{}{module}/{title}", if shown { "● " } else { "  " })
-            })
-            .collect();
-        app.command_line
-            .push_output(&crate::tr!("toolbar", "list"));
-        for line in list {
-            app.command_line.push_output(&line);
-        }
-        return Some(Task::none());
-    }
-    let words: Vec<&str> = rest.split_whitespace().collect();
-    let (name, action) = match words.last().map(|w| w.to_ascii_uppercase()) {
-        Some(last)
-            if words.len() > 1
-                && matches!(
-                    last.as_str(),
-                    "SHOW" | "S" | "HIDE" | "H" | "LEFT" | "L" | "RIGHT" | "R"
-                        | "TOP" | "T" | "BOTTOM" | "B" | "FLOAT" | "F"
-                ) =>
-        {
-            (words[..words.len() - 1].join(" "), Some(last))
-        }
-        _ => (words.join(" "), None),
-    };
-    // A name with spaces may come quoted, as in a script.
-    let name = name.trim_matches('"').to_string();
-    match app.ribbon.find_toolbar(&name) {
-        Some((module, title)) => {
-            let shown = app
-                .ribbon
-                .toolbars()
-                .into_iter()
-                .any(|(m, t, shown)| m == module && t == title && shown);
-            let origin = app.toolbar_origin();
-            use crate::ui::ribbon::ToolbarEdge;
-            let changed = match action.as_deref().and_then(|a| a.chars().next()) {
-                Some('L') => {
-                    app.ribbon.dock_toolbar(module, title, ToolbarEdge::Left)
-                }
-                Some('R') => {
-                    app.ribbon.dock_toolbar(module, title, ToolbarEdge::Right)
-                }
-                Some('T') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Top),
-                Some('B') => app.ribbon.dock_toolbar(module, title, ToolbarEdge::Bottom),
-                // Show keeps a docked toolbar where it is.
-                Some('S') if shown => false,
-                Some('S' | 'F') => {
-                    app.ribbon.show_toolbar(module, title, true, origin)
-                }
-                Some(_) => app.ribbon.show_toolbar(module, title, false, origin),
-                None => app.ribbon.show_toolbar(module, title, !shown, origin),
-            };
-            if changed {
-                app.save_config();
-            }
-        }
-        None => app.command_line.push_error(&crate::tr!(
-            "toolbar",
-            "not-found",
-            name = name.clone()
-        )),
-    }
-    Some(Task::none())
-}
-
-inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &["TOOLBAR", "-TOOLBAR"],
-    start_toolbar_args
-));
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "TOOLBAR ",
-    start: start_toolbar_args,
-});
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "-TOOLBAR ",
-    start: start_toolbar_args,
-});
 
 /// PREVIEW opens the Plot Preview of the current layout or model view.
 /// `PREVIEW path` and `-PREVIEW [path]` render the plot page to SVG through
@@ -4575,7 +4748,11 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 /// no preselection, gather one through the regular selection engine
 /// before applying the action; a bare ADD/DELETE acts on the drawing's
 /// active annotation scale, `ADD|DELETE <scale>` on that named scale.
-fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_objectscale_add_args(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let cmd = command_text;
     let adding = cmd == "OBJECTSCALE ADD" || cmd.starts_with("OBJECTSCALE ADD ");
     let explicit: Option<String> = if adding {
@@ -4597,8 +4774,7 @@ fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: us
     };
     let Some(scale) = scale else {
         app.command_line.push_error(
-            crate::t!("OBJECTSCALE: the active annotation scale is unavailable.")
-                .as_ref(),
+            crate::t!("OBJECTSCALE: the active annotation scale is unavailable.").as_ref(),
         );
         return Some(Task::none());
     };
@@ -4614,10 +4790,15 @@ fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: us
         .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
         .collect();
     if selected.is_empty() {
-        let command = crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
-            "OBJECTSCALE",
-            if adding { "OBJECTSCALE ADD" } else { "OBJECTSCALE DELETE" },
-        );
+        let command =
+            crate::modules::annotate::annotation_scale::AnnotationScaleSelectionCommand::new(
+                "OBJECTSCALE",
+                if adding {
+                    "OBJECTSCALE ADD"
+                } else {
+                    "OBJECTSCALE DELETE"
+                },
+            );
         app.command_line
             .push_info(&crate::command::CadCommand::prompt(&command));
         app.tabs[i].active_cmd = Some(Box::new(command));
@@ -4634,9 +4815,12 @@ fn start_objectscale_add_args(app: &mut OpenCADStudio, command_text: &str, i: us
             let member = memberships.iter().any(|(_, current)| *current == scale);
             if adding {
                 !member
-                    && app.tabs[i].scene.session.document.get_entity(*handle).is_some_and(
-                        crate::scene::annotative::supports_annotation_context,
-                    )
+                    && app.tabs[i]
+                        .scene
+                        .session
+                        .document
+                        .get_entity(*handle)
+                        .is_some_and(crate::scene::annotative::supports_annotation_context)
             } else {
                 member
             }
@@ -4756,28 +4940,30 @@ fn start_stepout_any_case(app: &mut OpenCADStudio, command_text: &str, i: usize)
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {
-    matches: |cmd| ["STEPOUT", "EXPORTSTEP", "STPOUT"].contains(&cmd.split_whitespace().next().unwrap_or("")),
+    matches: |cmd| ["STEPOUT", "EXPORTSTEP", "STPOUT"]
+        .contains(&cmd.split_whitespace().next().unwrap_or("")),
     start: start_stepout_any_case,
 });
 
-fn start_annoupdate_any_case(app: &mut OpenCADStudio, _command_text: &str, i: usize) -> Option<Task<Message>> {
+fn start_annoupdate_any_case(
+    app: &mut OpenCADStudio,
+    _command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene
-        .session.document
+        .session
+        .document
         .entities()
         .filter(|entity| {
-            crate::scene::annotative::is_annotative(
-                &app.tabs[i].scene.session.document,
-                entity,
-            )
+            crate::scene::annotative::is_annotative(&app.tabs[i].scene.session.document, entity)
         })
         .map(|entity| entity.common().handle)
         .filter(|handle| !app.tabs[i].scene.is_layer_locked(*handle))
         .collect();
     if handles.is_empty() {
-        app.command_line.push_output(
-            crate::t!("ANNOUPDATE: no annotative objects in this drawing.").as_ref(),
-        );
+        app.command_line
+            .push_output(crate::t!("ANNOUPDATE: no annotative objects in this drawing.").as_ref());
         return Some(Task::none());
     }
     app.apply_annoupdate(i, handles);
@@ -4785,7 +4971,8 @@ fn start_annoupdate_any_case(app: &mut OpenCADStudio, _command_text: &str, i: us
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {
-    matches: |cmd| cmd.eq_ignore_ascii_case("ANNOUPDATE ALL") || cmd.eq_ignore_ascii_case("ANNOUPDATE A"),
+    matches: |cmd| cmd.eq_ignore_ascii_case("ANNOUPDATE ALL")
+        || cmd.eq_ignore_ascii_case("ANNOUPDATE A"),
     start: start_annoupdate_any_case,
 });
 
@@ -4811,7 +4998,11 @@ mod tests {
             .document
             .vports
             .iter()
-            .filter(|v| v.name.trim_start_matches('*').eq_ignore_ascii_case("active"))
+            .filter(|v| {
+                v.name
+                    .trim_start_matches('*')
+                    .eq_ignore_ascii_case("active")
+            })
             .map(|v| (v.ucsicon_lower, v.ucsicon_origin))
             .collect()
     }
@@ -4824,7 +5015,10 @@ mod tests {
         let i = app.active_tab;
         for (on, origin) in [(true, false), (false, true), (true, true)] {
             for v in app.tabs[i].scene.session.document.vports.iter_mut() {
-                if v.name.trim_start_matches('*').eq_ignore_ascii_case("active") {
+                if v.name
+                    .trim_start_matches('*')
+                    .eq_ignore_ascii_case("active")
+                {
                     v.ucsicon_lower = on;
                     v.ucsicon_origin = origin;
                 }
@@ -4866,7 +5060,12 @@ mod tests {
 
         let mut app = fresh_app();
         let i = app.active_tab;
-        app.tabs[i].scene.session.document.add_layout("Sheet").unwrap();
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .add_layout("Sheet")
+            .unwrap();
         // The viewport a new layout opens with is OCS's own.
         app.tabs[i].scene.set_current_layout("Sheet".into());
         app.tabs[i].scene.add_layout_default_viewport("Sheet");
@@ -4886,12 +5085,12 @@ mod tests {
     // highlight follows) instead of opening the UCSICON prompt.
     #[test]
     fn the_ucs_icon_ribbon_button_toggles_the_icon() {
-        use crate::modules::{CadModule, ModuleEvent, RibbonItem};
+        use crate::modules::{ModuleEvent, RibbonItem};
         let mut app = fresh_app();
         let i = app.active_tab;
-        let view = crate::modules::view::ViewModule;
-        let event = view
-            .ribbon_groups()
+        let ribbon = crate::ui::ribbon::Ribbon::new();
+        let event = ribbon
+            .module_groups("view")
             .iter()
             .flat_map(|g| g.tools.iter())
             .find_map(|item| match item {
@@ -5027,7 +5226,9 @@ mod tests {
         let stale = seed(&mut app, i);
 
         for value in [4i16, 3, 2, 1, 0] {
-            let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesChanged(value)));
+            let _ = app.update(Message::Options(
+                crate::ui::window::options::OptionsMsg::IsolinesChanged(value),
+            ));
         }
         assert!(
             app.tabs[i].scene.models.meshes.contains_key(&stale),
@@ -5035,15 +5236,21 @@ mod tests {
         );
         assert_eq!(app.tabs[i].scene.session.document.header.isolines, 0);
 
-        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesReleased));
+        let _ = app.update(Message::Options(
+            crate::ui::window::options::OptionsMsg::IsolinesReleased,
+        ));
         assert!(
             !app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing after a change rebuilds them",
         );
 
         let stale = seed(&mut app, i);
-        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesChanged(0)));
-        let _ = app.update(Message::Options(crate::ui::window::options::OptionsMsg::IsolinesReleased));
+        let _ = app.update(Message::Options(
+            crate::ui::window::options::OptionsMsg::IsolinesChanged(0),
+        ));
+        let _ = app.update(Message::Options(
+            crate::ui::window::options::OptionsMsg::IsolinesReleased,
+        ));
         assert!(
             app.tabs[i].scene.models.meshes.contains_key(&stale),
             "releasing without a change must rebuild nothing",
@@ -5276,7 +5483,8 @@ mod landxml_read_tests {
     fn points(app: &OpenCADStudio, i: usize) -> Vec<[f64; 3]> {
         app.tabs[i]
             .scene
-            .session.document
+            .session
+            .document
             .entities()
             .filter_map(|entity| match entity {
                 document::EntityType::Point(p) => Some([p.location.x, p.location.y, p.location.z]),

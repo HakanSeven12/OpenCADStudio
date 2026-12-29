@@ -5,6 +5,12 @@
 use crate::app::OpenCADStudio;
 
 impl OpenCADStudio {
+    /// GROUPDISPLAYMODE; the ribbon shows whether the box is on.
+    pub(crate) fn set_group_display_mode(&mut self, mode: i16) {
+        self.prefs.group_display_mode = mode;
+        self.ribbon.group_box = mode == 2;
+    }
+
     /// `GROUPDISPLAYMODE [value]`: a value outside 0–2 is refused and
     /// asked for again. Grips already shown keep their look until the
     /// selection is next made, as in the reference.
@@ -21,10 +27,23 @@ impl OpenCADStudio {
             ask(self);
             return;
         };
+        // The ribbon's button: the box on, or the centre grip by itself. A
+        // picked group shows it at once.
+        if value.eq_ignore_ascii_case("TOGGLE") {
+            let mode = if self.prefs.group_display_mode == 2 {
+                1
+            } else {
+                2
+            };
+            self.set_group_display_mode(mode);
+            self.save_config();
+            self.refresh_selected_grips();
+            return;
+        }
         match value.parse::<i16>() {
             Ok(mode @ 0..=2) => {
                 if mode != self.prefs.group_display_mode {
-                    self.prefs.group_display_mode = mode;
+                    self.set_group_display_mode(mode);
                     self.save_config();
                 }
             }

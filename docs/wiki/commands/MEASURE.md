@@ -1,7 +1,7 @@
 ---
 summary: Places points or blocks along an object at a fixed distance from each other.
 related: DIVIDE, PTYPE
-ribbon: Draw tab › Draw panel (expanded)
+ribbon: Home tab › Draw panel (expanded)
 ---
 
 ## Usage

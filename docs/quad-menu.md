@@ -119,7 +119,7 @@ from: current `hover_handle`, `scene.selected`, and last cursor position.
 ### 3.3 Panels and applicability data
 
 No applicability metadata exists today, so phase 1 ships a curated side table in
-`src/modules/registry.rs` (same style as `COMMAND_ICON_ALIASES`, zero impact on
+`src/modules/registry.rs` (a static table, zero impact on
 `ToolDef` wire shape):
 
 ```rust

@@ -1,7 +1,7 @@
 ---
 summary: Draws every drawing view on the layouts again from the current 3D model.
 related: VIEWBASE, VIEWPROJ, VIEWSECTION, VIEWDETAIL, VIEWUPDATEAUTO
-ribbon: Model tab › Drawing Views panel
+ribbon: Layout tab › Drawing Views panel
 ---
 
 ## Usage

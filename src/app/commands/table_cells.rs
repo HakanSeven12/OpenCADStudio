@@ -28,6 +28,20 @@ fn clear_cells(t: &mut Table, (r0, c0, r1, c1): (usize, usize, usize, usize)) {
     }
 }
 
+/// Take apart the merged cells of `range`. Whether there were any.
+fn unmerge_cells(table: &mut Table, (r0, c0, r1, c1): (usize, usize, usize, usize)) -> bool {
+    let merged: Vec<(usize, usize)> = (r0..=r1)
+        .flat_map(|r| (c0..=c1).map(move |c| (r, c)))
+        .filter(|&(r, c)| {
+            crate::entities::table::widen_to_merged(table, (r, c, r, c)) != (r, c, r, c)
+        })
+        .collect();
+    for &(row, column) in &merged {
+        table.unmerge_cell(row, column);
+    }
+    !merged.is_empty()
+}
+
 impl OpenCADStudio {
     pub(in crate::app) fn dispatch_table_cells(
         &mut self,
@@ -120,7 +134,7 @@ impl OpenCADStudio {
                     Some((r0, column, r0, column))
                 }),
             ),
-            "_TCELLMERGE" => (
+            "_TCELLMERGE" | "_TCELLMERGE ALL" => (
                 "TABLE MERGE",
                 Box::new(move |t| {
                     if r0 == r1 && c0 == c1 {
@@ -130,24 +144,65 @@ impl OpenCADStudio {
                     Some((r0, c0, r1, c1))
                 }),
             ),
-            "_TCELLUNMERGE" => (
-                "TABLE UNMERGE",
+            // Each picked row, or column, becomes one cell; cells merged
+            // another way before are taken apart first.
+            "_TCELLMERGE ROW" => (
+                "TABLE MERGE",
                 Box::new(move |t| {
-                    let merged: Vec<(usize, usize)> = (r0..=r1)
-                        .flat_map(|r| (c0..=c1).map(move |c| (r, c)))
-                        .filter(|&(r, c)| {
-                            crate::entities::table::widen_to_merged(t, (r, c, r, c)) != (r, c, r, c)
-                        })
-                        .collect();
-                    if merged.is_empty() {
+                    if c0 == c1 {
                         return None;
                     }
-                    for (row, column) in merged {
-                        t.unmerge_cell(row, column);
+                    unmerge_cells(t, (r0, c0, r1, c1));
+                    for r in r0..=r1 {
+                        t.merge_cells(CellRange::new(r, c0, r, c1));
                     }
                     Some((r0, c0, r1, c1))
                 }),
             ),
+            "_TCELLMERGE COLUMN" => (
+                "TABLE MERGE",
+                Box::new(move |t| {
+                    if r0 == r1 {
+                        return None;
+                    }
+                    unmerge_cells(t, (r0, c0, r1, c1));
+                    for c in c0..=c1 {
+                        t.merge_cells(CellRange::new(r0, c, r1, c));
+                    }
+                    Some((r0, c0, r1, c1))
+                }),
+            ),
+            "_TCELLUNMERGE" => (
+                "TABLE UNMERGE",
+                Box::new(move |t| unmerge_cells(t, (r0, c0, r1, c1)).then_some((r0, c0, r1, c1))),
+            ),
+            "_TCELLLOCK NONE" | "_TCELLLOCK CONTENT" | "_TCELLLOCK FORMAT" | "_TCELLLOCK BOTH" => {
+                let lock = match cmd {
+                    "_TCELLLOCK CONTENT" => CellStateFlags::CONTENT_LOCKED,
+                    "_TCELLLOCK FORMAT" => CellStateFlags::FORMAT_LOCKED,
+                    "_TCELLLOCK BOTH" => {
+                        CellStateFlags::CONTENT_LOCKED | CellStateFlags::FORMAT_LOCKED
+                    }
+                    _ => CellStateFlags::empty(),
+                };
+                (
+                    "TABLE CELL LOCK",
+                    Box::new(move |t| {
+                        for r in r0..=r1 {
+                            for c in c0..=c1 {
+                                if let Some(cell) = t.cell_mut(r, c) {
+                                    cell.state.remove(
+                                        CellStateFlags::CONTENT_LOCKED
+                                            | CellStateFlags::FORMAT_LOCKED,
+                                    );
+                                    cell.state.insert(lock);
+                                }
+                            }
+                        }
+                        Some((r0, c0, r1, c1))
+                    }),
+                )
+            }
             "_TCELLLOCK" => (
                 "TABLE CELL LOCK",
                 Box::new(move |t| {

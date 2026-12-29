@@ -1,7 +1,7 @@
 ---
 summary: Measures the distance and angles between two points, and their X, Y and Z offsets.
 related: MEASUREGEOM, AREA, ID, LIST
-ribbon: Draw tab › Measure panel
+ribbon: Home tab › Utilities panel
 ---
 
 ## Usage

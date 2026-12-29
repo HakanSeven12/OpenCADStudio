@@ -1,6 +1,7 @@
 ---
 summary: Sets the user coordinate system (UCS) you draw in: move its origin, rotate it, align it to a face, object or the view, and save or restore it by name.
 related: UCSICON, PLAN, RENAME, CREATESKETCH
+ribbon: View tab › Coordinates panel; Home tab (3D) › Coordinates panel
 ---
 ## Usage
 1. At `UCS specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:`, do one of these:

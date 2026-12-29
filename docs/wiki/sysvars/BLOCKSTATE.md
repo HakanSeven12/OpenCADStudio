@@ -1,16 +1,17 @@
 ---
-summary: Tells whether a block or external reference is being edited in place.
+summary: Tells whether the Blocks palette is open.
 type: On/Off (0/1) read-only
 saved: Not saved
-default: 0 (No)
-related: REFEDIT, BLOCKEDITOR
+default: 0 (Closed)
+related: BLOCKPALETTE, BLOCKSPALETTECLOSE
 ---
 
 ## Values
 | Value | Meaning |
 |---|---|
-| 0 | No in-place edit is active |
-| 1 | An in-place edit started with REFEDIT is active |
+| 0 | The Blocks palette is closed |
+| 1 | The Blocks palette is open |
 
 ## Notes
-- [`REFEDIT`](REFEDIT-Command) starts an in-place edit.
+- [`BLOCKPALETTE`](BLOCKPALETTE-Command) and [`BLOCKSPALETTECLOSE`](BLOCKSPALETTECLOSE-Command) open and close the palette.
+- [`REFEDITNAME`](REFEDITNAME-System-Variable) tells whether a block or external reference is being edited in place.

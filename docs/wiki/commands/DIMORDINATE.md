@@ -1,7 +1,7 @@
 ---
 summary: Creates an ordinate dimension that shows the X or Y distance of a point from the origin of the current UCS.
 related: DIMBASELINE, DIMCONTINUE, UCS, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

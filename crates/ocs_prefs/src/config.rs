@@ -34,14 +34,25 @@ pub struct AppConfig {
     pub start: StartConfig,
     /// Which status-bar pills the user has hidden.
     pub statusbar: StatusBarConfig,
-    /// General edge-stack dock layout (which panels are docked, side, order,
-    /// width and auto-collapse) for the Properties panel and block palette.
+    /// The pallets' own settings (width, auto-hide, windows of their own).
+    /// Where they are docked or float is kept in the workspace: read from
+    /// older settings once, no longer written.
+    #[serde(serialize_with = "dock_settings_only")]
     pub dock: crate::ui::dock::DockState,
     /// Whether the optional Graphic Attributes palette is visible.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_graphic_attributes: bool,
     /// Whether the Tool Palettes panel is visible.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_tool_palettes: bool,
     /// Whether the Command History pallet is open.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_command_history: bool,
     /// The Geometry Cleanup settings, in the form of a `.gcs` file. `None`
     /// until the user saves them: each drawing then uses its proposed
@@ -60,12 +71,24 @@ pub struct AppConfig {
     pub geometry_cleanup_kept:
         std::collections::BTreeMap<String, Vec<crate::ui::window::geometry_cleanup::KeptError>>,
     /// Whether the Layer Manager pallet is open.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_layers: bool,
     /// Whether the Blocks palette is open.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_block_palette: bool,
     /// Whether the Files palette is open.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_files_palette: bool,
     /// Whether the External References pallet is open.
+    /// Kept in the workspace now (whether it shows): read from older
+    /// settings once, no longer written.
+    #[serde(skip_serializing)]
     pub show_external_references: bool,
     /// Whether the document file tabs are shown (FILETAB).
     pub show_file_tabs: bool,
@@ -93,7 +116,10 @@ pub struct AppConfig {
     pub shortcuts: ShortcutConfig,
     /// Model space background, grid, and selection appearance.
     pub model_space: ModelSpaceThemeConfig,
-    /// The user's changes to the right-click menu.
+    /// The user's changes to the right-click menu. Kept in the
+    /// customization file now: read from older settings once, to move them
+    /// there, and no longer written.
+    #[serde(skip_serializing)]
     pub context_menu: crate::ui::popup::context_menu::MenuCustomization,
     /// MCP control is on at start (the MCP button's last state).
     pub mcp_enabled: bool,
@@ -146,6 +172,10 @@ pub struct ShortcutConfig {
     /// struct's default (every current key).
     #[serde(default)]
     pub known_defaults: std::collections::BTreeSet<String>,
+    /// The keys of the customization file's commands moved from here into
+    /// the user's customization file. A table saved before has not.
+    #[serde(default)]
+    pub keys_in_cui: bool,
 }
 
 impl Default for ShortcutConfig {
@@ -153,6 +183,7 @@ impl Default for ShortcutConfig {
         Self {
             bindings: crate::shortcuts::default_bindings(),
             known_defaults: crate::shortcuts::default_bindings().into_keys().collect(),
+            keys_in_cui: true,
         }
     }
 }
@@ -269,9 +300,33 @@ impl AppConfig {
         (config, notice)
     }
 
+    /// What the customization file keeps, taken from `own`: the workspace in
+    /// use with its ribbon, toolbars and Quick Access Toolbar. It is no
+    /// preference.
+    pub fn keep_workspace(&mut self, own: &Self) {
+        let (old, new) = (&own.ribbon.layout, &mut self.ribbon.layout);
+        new.hidden_tabs = old.hidden_tabs.clone();
+        new.hidden_panels = old.hidden_panels.clone();
+        new.panel_order = old.panel_order.clone();
+        new.qat = old.qat.clone();
+        new.qat_position = old.qat_position;
+        new.qat_hidden = old.qat_hidden;
+        new.custom_panels = old.custom_panels.clone();
+        new.user_commands = old.user_commands.clone();
+        let (old, new) = (&own.settings, &mut self.settings);
+        new.workspace = old.workspace.clone();
+        new.workspace_switched = old.workspace_switched.clone();
+        new.saved_workspaces = old.saved_workspaces.clone();
+        new.layout_in_cui = old.layout_in_cui;
+        new.show_menu_bar = old.show_menu_bar;
+        new.ribbon_closed = old.ribbon_closed;
+        new.toolbar_layouts = old.toolbar_layouts.clone();
+        new.toolbar_button_sizes = old.toolbar_button_sizes.clone();
+    }
+
     /// These settings with what belongs to a person or a computer taken from
-    /// `own`: recent files, window places, folders, plugins, and everything
-    /// that says whom to trust. Used both ways, so that an exported file does
+    /// `own`: recent files, the workspace, window places, folders, plugins,
+    /// and everything that says whom to trust. Used both ways, so that an exported file does
     /// not hold them and an imported one cannot change them.
     pub fn portable(mut self, own: &Self) -> Self {
         macro_rules! keep {
@@ -289,8 +344,8 @@ impl AppConfig {
             gpu_warning_silenced,
         );
         self.recent = own.recent.clone();
-        self.dock.tool_windows = own.dock.tool_windows.clone();
-        self.dock.detached = own.dock.detached.clone();
+        self.dock = own.dock.clone();
+        self.keep_workspace(own);
         self.geometry_cleanup_file = own.geometry_cleanup_file.clone();
         self.geometry_cleanup_kept = own.geometry_cleanup_kept.clone();
         self.mcp_enabled = own.mcp_enabled;
@@ -317,12 +372,6 @@ impl AppConfig {
     pub fn migrate(&mut self) {
         if self.ribbon.layout.migrate_legacy() && self.settings.show_menu_bar {
             self.settings.menu_bar_position = crate::settings::MenuBarPosition::TitleBar;
-        }
-        // The toolbars shown belong to the layout shown: the Toolbar layout
-        // while the ribbon is closed.
-        let layout = &mut self.ribbon.layout;
-        if layout.toolbar_sets_for_toolbar.is_none() {
-            layout.toolbar_sets_for_toolbar = Some(self.settings.ribbon_closed);
         }
     }
 
@@ -380,6 +429,28 @@ pub(crate) fn write_settings(path: &std::path::Path, json: &str) {
 
 /// A field that is `None` when its value cannot be read, so that one bad
 /// value does not reset the whole profile.
+/// The pallets' own settings, without where they are (the workspace keeps
+/// that). A plugin's pallets, which a workspace does not name, keep their
+/// places here.
+fn dock_settings_only<S: serde::Serializer>(
+    dock: &crate::ui::dock::DockState,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let mut value = serde_json::to_value(dock).map_err(serde::ser::Error::custom)?;
+    if let Some(fields) = value.as_object_mut() {
+        for field in crate::ui::dock::LAYOUT_FIELDS {
+            fields.remove(field);
+        }
+        if let Some(places) = dock.with_plugin_places_only() {
+            let mut places = serde_json::to_value(places).map_err(serde::ser::Error::custom)?;
+            for field in ["left", "right", "floating"] {
+                fields.insert(field.to_string(), places[field].take());
+            }
+        }
+    }
+    value.serialize(serializer)
+}
+
 fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -620,15 +691,13 @@ mod tests {
     }
 
     #[test]
-    fn graphic_attributes_visibility_defaults_off_and_round_trips() {
+    fn graphic_attributes_visibility_defaults_off_and_is_read_once() {
         let missing: AppConfig = serde_json::from_str("{}").expect("deserialize old config");
         assert!(!missing.show_graphic_attributes);
-
-        let mut original = AppConfig::default();
-        original.show_graphic_attributes = true;
-        let serialized = serde_json::to_string(&original).expect("serialize config");
-        let restored: AppConfig = serde_json::from_str(&serialized).expect("deserialize config");
-        assert!(restored.show_graphic_attributes);
+        // An older file's value is read; the workspace keeps it from then on.
+        let old: AppConfig = serde_json::from_str(r#"{"show_graphic_attributes":true}"#)
+            .expect("deserialize old config");
+        assert!(old.show_graphic_attributes);
     }
 
     // All four plot flags are serde-defaulted to false and round-trip through
@@ -687,11 +756,47 @@ mod tests {
         let serialized = serde_json::to_string(&original).expect("serialize config");
         // The fields sit directly in the ribbon section.
         let value: serde_json::Value = serde_json::from_str(&serialized).expect("json");
-        assert_eq!(value["ribbon"]["hidden_tabs"][0], "manage");
         assert_eq!(value["ribbon"]["minimize"], "PanelTitles");
         assert_eq!(value["ribbon"]["search_expanded"], false);
-        let restored: AppConfig = serde_json::from_str(&serialized).expect("deserialize config");
+        // Hidden tabs and panels and the panel order live in the
+        // customization file now: read from an older file, not written.
+        for field in ["hidden_tabs", "hidden_panels", "panel_order"] {
+            assert!(value["ribbon"].get(field).is_none(), "{field}");
+        }
+        let mut restored: AppConfig =
+            serde_json::from_str(&serialized).expect("deserialize config");
+        restored.ribbon.layout.hidden_tabs = original.ribbon.layout.hidden_tabs.clone();
+        restored.ribbon.layout.hidden_panels = original.ribbon.layout.hidden_panels.clone();
+        restored.ribbon.layout.panel_order = original.ribbon.layout.panel_order.clone();
         assert!(restored.ribbon == original.ribbon);
+        let old: AppConfig =
+            serde_json::from_str(r#"{"ribbon":{"hidden_tabs":["manage"]}}"#).expect("old");
+        assert!(old.ribbon.layout.hidden_tabs.contains("manage"));
+    }
+
+    /// Where the pallets are is the workspace's: the settings keep only
+    /// the pallets' own settings, and still read an older layout.
+    #[test]
+    fn the_dock_layout_is_not_written() {
+        let config = AppConfig::default();
+        let value = serde_json::to_value(&config).expect("serialize config");
+        for field in crate::ui::dock::LAYOUT_FIELDS {
+            assert!(value["dock"].get(field).is_none(), "{field}");
+        }
+        assert!(value["dock"].get("panels").is_some());
+        for field in [
+            "show_layers",
+            "show_tool_palettes",
+            "show_graphic_attributes",
+        ] {
+            assert!(value.get(field).is_none(), "{field}");
+        }
+        let old: AppConfig =
+            serde_json::from_str(
+                r#"{"dock":{"folded":[true,false],"auto_hide":[false,true]},"show_layers":true}"#,
+            )
+                .expect("old");
+        assert!(old.dock.folded.0 && old.dock.auto_hide.1 && old.show_layers);
     }
 
     #[test]
@@ -719,20 +824,34 @@ mod tests {
             QatItem::Builtin(QatBuiltin::DimStyle),
         ];
         layout.qat_position = crate::ui::ribbon::QatPosition::BeforeTabs;
+        layout.qat_hidden = true;
         layout
             .qat_faces
             .insert("MEASURE_MENU".into(), "AREA".into());
         let serialized = serde_json::to_string(&original).expect("serialize config");
         let value: serde_json::Value = serde_json::from_str(&serialized).expect("json");
-        assert_eq!(value["ribbon"]["qat"][0]["Command"], "QSAVE");
-        assert_eq!(value["ribbon"]["qat"][1], "Separator");
-        assert_eq!(value["ribbon"]["qat"][2]["Builtin"], "LayerCombo");
-        assert_eq!(value["ribbon"]["qat"][4]["Builtin"], "DimStyle");
-        assert_eq!(value["ribbon"]["qat_position"], "BeforeTabs");
+        // The items live in the customization file now: not written here.
+        assert!(value["ribbon"].get("qat").is_none());
+        // So does its place (the workspace keeps it).
+        assert!(value["ribbon"].get("qat_position").is_none());
+        assert!(value["ribbon"].get("qat_hidden").is_none());
+        // The variant last chosen of a split item is the session's.
+        assert!(value["ribbon"].get("qat_faces").is_none());
         // The setting it replaced is no longer written.
         assert!(value["ribbon"].get("qat_below").is_none());
-        let restored: AppConfig = serde_json::from_str(&serialized).expect("deserialize config");
+        let mut restored: AppConfig =
+            serde_json::from_str(&serialized).expect("deserialize config");
+        assert_eq!(restored.ribbon.layout.qat, crate::ui::ribbon::default_qat());
+        restored.ribbon.layout.qat = original.ribbon.layout.qat.clone();
+        restored.ribbon.layout.qat_position = original.ribbon.layout.qat_position;
+        restored.ribbon.layout.qat_hidden = true;
+        restored.ribbon.layout.qat_faces = original.ribbon.layout.qat_faces.clone();
         assert!(restored.ribbon == original.ribbon);
+        // An older file that has them is still read, to move them.
+        let old: AppConfig =
+            serde_json::from_str(r#"{"ribbon":{"qat":[{"Command":"QSAVE"},"Separator"]}}"#)
+                .expect("old config");
+        assert_eq!(old.ribbon.layout.qat.len(), 2);
     }
 
     #[test]
@@ -771,17 +890,26 @@ mod tests {
         assert!(!old.ribbon.layout.qat_hidden);
         assert_eq!(old.settings.menu_bar_position, MenuBarPosition::OwnRow);
         assert!(!old.settings.status_bar_hidden);
-        assert!(old.ribbon.layout.floating_other_layout.is_empty());
         assert!(!old.ribbon.layout.toolbar_layout_seeded);
-        assert_eq!(old.ribbon.layout.toolbar_sets_for_toolbar, Some(false));
 
-        // A closed ribbon's floating panels are the Toolbar layout's.
-        let mut old: AppConfig =
-            serde_json::from_str(r#"{"settings":{"ribbon_closed":true},"ribbon":{"floating":[]}}"#)
-                .expect("old config");
-        assert_eq!(old.ribbon.layout.toolbar_sets_for_toolbar, None);
+        // The ribbon panels the Toolbar layout floated as its toolbars go,
+        // once; a panel the user floated stays.
+        let panels = r#"[{"key":"draw/Draw"},{"key":"draw/Layers"},{"key":"draw/Block"}]"#;
+        let json = format!(
+            r#"{{"settings":{{"ribbon_closed":true}},"ribbon":{{"toolbar_layout_seeded":true,"floating":{panels}}}}}"#
+        );
+        let mut old: AppConfig = serde_json::from_str(&json).expect("old config");
         old.migrate();
-        assert_eq!(old.ribbon.layout.toolbar_sets_for_toolbar, Some(true));
+        let keys: Vec<&str> = old
+            .ribbon
+            .layout
+            .floating
+            .iter()
+            .map(|p| p.key.as_str())
+            .collect();
+        assert_eq!(keys, ["draw/Block"]);
+        let saved = serde_json::to_value(&old).expect("json");
+        assert!(saved["ribbon"].get("toolbar_layout_seeded").is_none());
     }
 
     #[test]

@@ -279,6 +279,8 @@ fn select(app: &mut OpenCADStudio, handles: &[Handle]) {
     for h in handles {
         scene.select_entity(*h, false);
     }
+    // The right-click menus of the objects picked, as a pick finds them.
+    app.note_object_menus();
 }
 
 /// The Composite Surface rows the Properties panel shows, as label = value.
@@ -304,8 +306,9 @@ fn rows(app: &mut OpenCADStudio) -> Vec<String> {
 fn a_whole_line_does_not_open_the_palette() {
     let (mut app, _) = app();
     job(&mut app);
-    let _ = app
-        .run_command_line(r#"CREATECOMPOSITESURFACE NAME "Low" METHOD LOWEST SOURCE "Ground" SOURCE "Dig""#);
+    let _ = app.run_command_line(
+        r#"CREATECOMPOSITESURFACE NAME "Low" METHOD LOWEST SOURCE "Ground" SOURCE "Dig""#,
+    );
     assert!(handle(&app, "Low").is_some());
     assert!(app.dialogs.composite_surface_dialog.is_none());
     assert_eq!(app.active_modal, None);
@@ -383,10 +386,15 @@ fn properties_show_a_composite_and_no_plain_surface() {
 fn the_menu_edits_the_selected_composite() {
     use crate::ui::popup::context_menu::{MenuAction, MenuRow};
     let offered = |app: &OpenCADStudio| {
-        app.current_context_menu().rows.into_iter().find_map(|row| match row {
-            MenuRow::Item(item) if item.label == "Edit Composite Surface..." => Some(item.action),
-            _ => None,
-        })
+        app.current_context_menu()
+            .rows
+            .into_iter()
+            .find_map(|row| match row {
+                MenuRow::Item(item) if item.label == "Edit Composite Surface..." => {
+                    Some(item.action)
+                }
+                _ => None,
+            })
     };
     let (mut app, _) = app();
     let (ground, ..) = job(&mut app);

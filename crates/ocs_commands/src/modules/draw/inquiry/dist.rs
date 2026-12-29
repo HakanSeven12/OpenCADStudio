@@ -5,7 +5,6 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::entities::common::{format_angle, format_length, unit_context};
-use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;
 pub struct DistCommand {
     // Keep the picked point in full f64 precision. Downcasting to f32 here
@@ -14,7 +13,6 @@ pub struct DistCommand {
     first: Option<DVec3>,
     plane: WorkingPlane,
 }
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure.svg"));
 impl Default for DistCommand {
     fn default() -> Self {
         Self::new()

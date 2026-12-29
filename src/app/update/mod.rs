@@ -706,21 +706,6 @@ impl OpenCADStudio {
                 self.hyperlink_dialog.hyperlink_editor_dirty = false;
                 self.hyperlink_dialog.hyperlink_options = Default::default();
             }
-            // Closing (✕) discards edits made since the last Apply — matching the
-            // style editors. Committing happens only through the Apply button.
-            Some(Aliases) => {
-                self.alias_editor.alias_editor_rows.clear();
-                self.alias_editor.alias_pending_add = false;
-                self.alias_editor.alias_reset_confirm = false;
-                self.alias_editor.alias_close_confirm = false;
-            }
-            Some(Shortcuts) => {
-                self.shortcut_editor.shortcut_editor_rows.clear();
-                self.shortcut_editor.shortcut_capture_row = None;
-                self.shortcut_editor.shortcut_pending_add = false;
-                self.shortcut_editor.shortcut_reset_confirm = false;
-                self.shortcut_editor.shortcut_close_confirm = false;
-            }
             Some(LayerStateEditor) => self.layer_manager.layer_state.close_editor(),
             Some(PluginDialog) => self.plugins.plugin_dialog_state = None,
             Some(Recovery) => self.file_jobs.recovery_report = None,
@@ -1091,6 +1076,12 @@ impl OpenCADStudio {
             }
         }
         self.refresh_layer_counts();
+        self.ribbon.constraint_annotational = self.constraint_ui.constraint_form_annotational;
+        if !pointer_motion {
+            self.ribbon.palettes_on = crate::ui::ribbon::widgets::PALETTE_COMMANDS
+                .map(|(_, panel)| self.dock_panel_wanted(panel));
+            self.refresh_ribbon_toggles();
+        }
         if let Some(tab) = self.tabs.get_mut(self.active_tab) {
             let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
@@ -1342,9 +1333,9 @@ impl OpenCADStudio {
             }
             (
                 kind @ (super::ModalKind::FindReplace
+                | super::ModalKind::Cui
                 | super::ModalKind::PluginManager
                 | super::ModalKind::PointGroup
-                | super::ModalKind::RibbonCustomize
                 | super::ModalKind::Spell
                 | super::ModalKind::SurfaceList
                 | super::ModalKind::ViewTemplates),
@@ -1426,6 +1417,27 @@ impl OpenCADStudio {
         if let Some(task) = self.modal_list_arrow(&msg) {
             return task;
         }
+        // F3 and Shift+F3 do nothing while the Customize window is open.
+        if self.active_modal == Some(super::ModalKind::Cui)
+            && matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key))
+                if matches!(key.as_str(), "F3" | "SHIFT+F3"))
+        {
+            return Task::none();
+        }
+        // Esc while a toolbar is dragged puts it back where it was, and
+        // closes an open flyout.
+        if self.toolbars_ui.open_flyout.is_some()
+            && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
+                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE")))
+        {
+            return self.update_toolbars(crate::ui::toolbars::Msg::FlyoutClose);
+        }
+        if self.toolbars_ui.gesture.is_some()
+            && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
+                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE")))
+        {
+            return self.update_toolbars(crate::ui::toolbars::Msg::Cancel);
+        }
         if let Some(kind) = self.active_modal {
             // Tab and Shift+Tab move between the dialog's text fields; the
             // key is not swallowed with the other shortcuts below.
@@ -1453,6 +1465,18 @@ impl OpenCADStudio {
                     if matches!(key.as_str(), "ENTER" | "RETURN")))
             {
                 return self.choose_spreadsheet_drop(false);
+            }
+            // Customize: Enter imports what is ticked. Its other dialogs have
+            // a field that takes Enter itself.
+            if kind == super::ModalKind::Cui
+                && (matches!(msg, Message::CommandLine(CommandLineMsg::Submit))
+                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key == "ENTER"))
+                && self.cui_editor.as_ref().is_some_and(|state| {
+                    use crate::ui::window::cui_editor::Dialog;
+                    matches!(state.dialog, Some(Dialog::Import(_)))
+                })
+            {
+                return self.update_cui_editor(crate::ui::window::cui_editor::Msg::DialogOk);
             }
             if self.active_modal == Some(super::ModalKind::Unsaved) {
                 let letter = match &msg {
@@ -1493,12 +1517,36 @@ impl OpenCADStudio {
                 if let Some(cancel) = self.dialog_escape_answer(kind) {
                     return self.update(cancel);
                 }
-                // Esc backs out of a pending ALIASEDIT draft first, mirroring
-                // the shortcut editor's capture cancel; the next Esc closes.
-                if self.active_modal == Some(super::ModalKind::Aliases)
-                    && self.alias_editor.alias_pending_add
-                {
-                    return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
+                // Customize: Esc closes its open dialog or menu first; the
+                // next Esc closes the window.
+                if self.active_modal == Some(super::ModalKind::Cui) {
+                    if let Some(state) = self.cui_editor.as_ref() {
+                        let close = if state.dialog.is_some() {
+                            Some(crate::ui::window::cui_editor::Msg::Dialog(None))
+                        } else if state.tree_menu.is_some() || state.add_menu {
+                            Some(crate::ui::window::cui_editor::Msg::MenuClose)
+                        } else if state.list.is_some() {
+                            Some(crate::ui::window::cui_editor::Msg::List(None))
+                        } else {
+                            None
+                        };
+                        if let Some(close) = close {
+                            return self.update_cui_editor(close);
+                        }
+                        // On the keys and aliases pages it first takes out a
+                        // new row that is not finished.
+                        use crate::ui::window::cui_editor::Node;
+                        match state.node {
+                            Node::Aliases if self.alias_editor.alias_pending_add => {
+                                return self.update(Message::Alias(AliasMsg::EditorDraftCancel));
+                            }
+                            Node::Keyboard if self.shortcut_editor.shortcut_pending_add => {
+                                return self
+                                    .update(Message::Shortcut(ShortcutMsg::CaptureCancel));
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 if self.active_modal == Some(super::ModalKind::BlockDefinition) {
                     if let Some(ref mut state) = self.block_dialogs.block_definition {
@@ -1565,13 +1613,6 @@ impl OpenCADStudio {
             }
             if is_modal_blocked_key_msg(&msg) {
                 return Task::none();
-            }
-        }
-        // The Shift+right-click snap menu owns the keyboard too: a snap's
-        // letter picks it, and no other key reaches the command line.
-        if self.snap_ui.snap_override_popup.is_some() {
-            if let Some(task) = self.intercept_snap_override_key(&msg) {
-                return task;
             }
         }
         // Tab in a Properties field applies it and moves to the next field
@@ -1972,6 +2013,14 @@ impl OpenCADStudio {
 
 mod blocks;
 mod command_line;
+mod cui;
+#[cfg(test)]
+pub(in crate::app) use cui::customization_file_lock;
+mod cui_commands;
+mod cui_tools;
+mod cui_editor;
+mod cui_ribbon;
+mod cui_workspaces;
 mod dispatch;
 mod documents;
 mod layers;
@@ -1988,6 +2037,10 @@ pub(in crate::app) use shell::check_for_update;
 mod small_dialogs;
 mod styles;
 mod tool_list_keys;
+mod toolbars;
+pub(in crate::app) use toolbars::float_at;
+pub(crate) mod workspace_ribbon;
+mod workspace_switch;
 
 impl OpenCADStudio {
     /// Tell plugins the active tab's command when it changed since they
@@ -2466,6 +2519,7 @@ mod style_list_keys_tests;
 
 #[cfg(test)]
 mod shortcut_suggestion_tests;
+
 #[cfg(test)]
 mod tool_list_keys_tests;
 

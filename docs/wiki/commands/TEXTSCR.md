@@ -1,6 +1,7 @@
 ---
 summary: Opens the text window, the Command History pallet with the full text of the command line.
 related: COMMANDHISTORY, COMMANDLINE
+ribbon: View tab › Palettes panel (slide-out)
 ---
 
 ## Usage

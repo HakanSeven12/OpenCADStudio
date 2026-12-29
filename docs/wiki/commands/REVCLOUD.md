@@ -1,7 +1,7 @@
 ---
 summary: Draws a revision cloud along a rectangle, a polygon or a freehand path, turns an existing object into a cloud, or reshapes part of a cloud.
 related: WIPEOUT, REVERSE, PEDIT
-ribbon: Annotate tab › Markup panel
+ribbon: Annotate tab › Markup panel; Home tab › Draw panel (expanded)
 ---
 
 ## Usage

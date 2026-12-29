@@ -7265,7 +7265,6 @@ fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
             OpItemOutcome::Applied { .. } => panic!("the dependents {args} is refused"),
         }
     };
-    let revision = app.tabs[tab].edit_revision;
     let handle = format!("{:X}", alignment.value());
     let dependents_args = |token: Option<&str>| {
         let token_part = match token {

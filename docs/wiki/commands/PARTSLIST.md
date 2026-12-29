@@ -1,6 +1,7 @@
 ---
 summary: Places a table of the parts of the assemblies a layout viewport shows, with item numbers and quantities.
 related: PARTSLISTEDIT, AUTOBALLOON, COUNTTABLE, DATAEXTRACTION, STEPIN
+ribbon: Annotate tab › Parts panel
 ---
 
 ## Usage

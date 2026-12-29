@@ -3,8 +3,8 @@
 //! selection changes. Contrast and fade stay in the Properties panel.
 
 use super::*;
-use crate::modules::{ModuleEvent, ToolDef};
 pub use crate::modules::table_cell::table_cell_alignments;
+use crate::modules::{ModuleEvent, ToolDef};
 
 /// The switches of the selected underlay (the first one) the toolbar shows
 /// as on.

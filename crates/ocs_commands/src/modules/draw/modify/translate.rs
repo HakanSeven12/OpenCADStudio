@@ -10,20 +10,10 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, EntityTransform};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::{DocumentEdit, HostRequest};
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "MOVE",
-        label: "Move",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/move.svg")),
-        event: ModuleEvent::Command("MOVE".to_string()),
-    }
-}
 
 // ── Command implementation ─────────────────────────────────────────────────
 

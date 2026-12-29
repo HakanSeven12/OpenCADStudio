@@ -1,7 +1,7 @@
 ---
 summary: Measures the angle between two lines, the angle of an arc, an angle on a circle, or an angle given by three points.
 related: DIMARC, DIMBASELINE, DIMCONTINUE, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

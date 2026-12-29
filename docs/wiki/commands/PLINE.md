@@ -1,7 +1,7 @@
 ---
 summary: Draws a 2D polyline: one object made of connected straight and arc segments, with constant or tapering width.
 related: PEDIT, LINE, 3DPOLY, RECTANG, POLYGON, EXPLODE, JOIN
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

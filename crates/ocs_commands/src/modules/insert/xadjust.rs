@@ -22,18 +22,7 @@ use document::types::Handle;
 use document::EntityType;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/xadjust.svg"));
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "ADJUST",
-        label: "Adjust",
-        icon: ICON,
-        event: ModuleEvent::Command("ADJUST".to_string()),
-    }
-}
 
 /// What a command takes: `A` images or underlays, `I` images, `P` / `W` /
 /// `G` PDF / DWF / DGN underlays.

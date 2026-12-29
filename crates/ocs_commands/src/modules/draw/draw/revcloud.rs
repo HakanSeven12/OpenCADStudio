@@ -10,29 +10,8 @@ use ocs_geom::space::{PlanarCurve, Vec3};
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
 use crate::entities::curve::{curve_points, entity_curve, ocs_plane};
 use crate::entities::revcloud::{self as cloud, OnCloud};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
-
-/// The rectangular cloud: the Revision Cloud face and its Rectangular type.
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/revcloud.svg"));
-/// The Polygonal type: a five-sided cloud.
-pub const ICON_POLYGONAL: IconKind = IconKind::Svg(include_bytes!(
-    "../../../../../../assets/icons/revcloud_polygonal.svg"
-));
-/// The Freehand type: an irregular cloud.
-pub const ICON_FREEHAND: IconKind = IconKind::Svg(include_bytes!(
-    "../../../../../../assets/icons/revcloud_freehand.svg"
-));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "REVCLOUD",
-        label: "Rev Cloud",
-        icon: ICON,
-        event: ModuleEvent::Command("REVCLOUD".to_string()),
-    }
-}
 
 thread_local! {
     /// The calligraphy style of the clouds REVCLOUD draws, kept for the session.

@@ -1,7 +1,7 @@
 ---
 summary: Opens the text style manager, where you create, edit, copy, import and delete text styles and set the current one.
 related: TEXT, MTEXT, RENAME, PURGE
-ribbon: Annotate tab › Text panel
+ribbon: Annotate tab › Text panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage
@@ -29,6 +29,7 @@ ribbon: Annotate tab › Text panel
 The style then becomes the current text style.
 
 ## Notes
+- The text style lists on the ribbon and the Quick Access Toolbar set the current style. With texts selected, they show and set the style of those texts.
 - Styles that come from an attached reference are read only.
 - Before you apply, the manager shows how many properties and styles will change, and blocks Apply while a field has a bad value.
 - In scripts, `STYLE` can also be followed by words: `STYLE LIST` (or `?`) lists the styles; `STYLE NEW <name>` creates one; `STYLE FONT <style> <font file>`, `STYLE WIDTH <style> <factor>` and `STYLE OBLIQUE <style> <degrees>` change one setting. The factor takes arithmetic (`=3/2`); the angle takes any angle unit (`50g`); see [Typing numbers](Precision-Drawing#typing-numbers).

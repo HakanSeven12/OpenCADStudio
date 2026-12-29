@@ -92,9 +92,11 @@ fn start_surfaceexplorer(app: &mut OpenCADStudio, command_text: &str, _i: usize)
 
 impl OpenCADStudio {
     /// Makes the pallet's list again when the tab in front or its drawing
-    /// changed since it was made.
+    /// changed since it was made. Behind another pallet it waits until it
+    /// is on screen.
     pub(in crate::app) fn refresh_surface_explorer(&mut self) {
-        if !self.palettes.surface_explorer.show {
+        let id = PanelId::SurfaceExplorer;
+        if !self.dock_panel_visible(id) || !self.dock_panel_on_screen(id) {
             return;
         }
         let Some(tab) = self.tabs.get(self.active_tab) else { return };

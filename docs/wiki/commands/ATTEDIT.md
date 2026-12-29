@@ -1,7 +1,7 @@
 ---
 summary: Opens the attribute editor for a block reference, where you change its attribute values, text options and properties.
 related: ATTDEF, EATTEDIT, ATTMAN, ATTSYNC, ATTDISP
-ribbon: Insert tab › Block panel (Edit Attribute drop-down); Draw tab › Block panel
+ribbon: Insert tab › Block panel (Edit Attribute drop-down); Home tab › Block panel (Edit Attribute drop-down)
 ---
 
 ## Usage

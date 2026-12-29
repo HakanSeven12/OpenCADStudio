@@ -1,7 +1,7 @@
 ---
 summary: Edits 2D polylines and polygon meshes, and turns lines and arcs into polylines.
 related: PLINE, JOIN, SPLINEDIT, EXPLODE, 3DMESH
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

@@ -1,7 +1,7 @@
 ---
 summary: Locks the layers of the objects you select.
 related: LAYULK, LAYFRZ, LAYOFF, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

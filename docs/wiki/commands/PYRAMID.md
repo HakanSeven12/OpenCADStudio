@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid pyramid with 3 to 32 sides, pointed or with a flat top.
 related: CONE, BOX, POLYGON
-ribbon: Model tab › Create panel (primitives drop-down)
+ribbon: Solid tab › Primitive panel (Polysolid drop-down)
 ---
 
 ## Usage

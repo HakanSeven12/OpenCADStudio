@@ -1,7 +1,7 @@
 ---
 summary: Creates a named group from the selected objects, or lists, renames and edits groups.
 related: UNGROUP
-ribbon: Draw tab › Groups panel
+ribbon: Home tab › Groups panel
 ---
 
 ## Usage

@@ -17,15 +17,22 @@ use document::types::{Color as AcadColor, LineWeight};
 use iced::widget::{button, column, container, mouse_area, row, text, Space};
 use iced::{Background, Border, Color, Element, Fill, Length, Padding, Theme};
 
-use crate::ui::message::Message;
 use crate::modules::{CadModule, IconKind, RibbonGroup, RibbonItem, ToolDef};
+use crate::ui::message::Message;
 use crate::ui::properties::{
     acad_color_display, linetype_display_name, lw_options, LinetypeItem, LwItem,
 };
 
 mod draw_panel;
+pub mod native;
+mod user_panel;
+mod user_tabs;
+pub use widgets::{command_help, tool_tip};
+pub use user_panel::{command_verb, tab_module_id, tool_label, PanelPick};
 pub mod widgets;
-pub use crate::modules::panel_extras as extras;
+#[cfg(test)]
+mod main_cui_tests;
+pub mod extras;
 mod color_dropdown;
 mod context_tools;
 mod visibility_panel;
@@ -33,17 +40,18 @@ pub use context_tools::{
     pdf_underlay_tools, point_cloud_tools, table_cell_alignments, table_cell_tools, xref_tools,
     UnderlayContext,
 };
+pub use widgets::{
+    history_base, set_disabled_tools, tool_enabled, REDO_HISTORY_ID, UNDO_HISTORY_ID,
+};
 use widgets::{StyleContext, *};
-pub use widgets::{set_disabled_tools, tool_enabled, REDO_HISTORY_ID, UNDO_HISTORY_ID};
 mod app_menu;
 mod collapse;
 mod floating;
 mod keytips;
+pub use keytips::menu_title_anchor;
 pub use keytips::text_width;
-mod docked;
-pub use docked::VIEWPORT_BOUNDS_ID;
 mod layout;
-mod locate;
+pub(crate) mod locate;
 mod minimize;
 mod panel_frame;
 mod preview;
@@ -57,8 +65,11 @@ pub mod layout_tab;
 pub mod text_editor;
 mod wheel;
 use crate::t;
+use crate::ui::messages::HistoryMsg;
+use crate::ui::messages::PanelsMsg;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::user_commands::UserCommand;
+use crate::ui::window::layers::LayerMsg;
 use crate::ui::wrap_bar::{CenterSpan, PosReport, WrapBar, WrapFlow};
 pub use app_menu::{works_without_drawing, APP_MENU_ID};
 pub use collapse::CollapseMode;
@@ -74,33 +85,14 @@ pub use keytips::{
 };
 pub use layout::CustomPanel;
 pub use layout::{
-    default_qat, DockedToolbar, FloatingPanel, MinimizePref, QatBuiltin, QatItem, QatPosition,
-    RibbonLayout, RibbonMinimize, ToolbarEdge,
+    default_qat, FloatingPanel, MinimizePref, QatBuiltin, QatItem, QatPosition, RibbonLayout,
+    RibbonMinimize,
 };
 pub use minimize::{MinimizeMsg, Opener};
-pub use qat::{list_source as qat_list_source, QAT_SWITCH_ID};
-pub use qat::{QatMsg, QatOutcome, QAT_PICKER_INPUT};
+pub use qat::{list_source as qat_list_source, toolbar_list_id, workspace_actions, QAT_SWITCH_ID};
+pub use qat::{QatMsg, QatOutcome};
 pub use ribbon_menu::{MenuTarget, RibbonMenuMsg, Submenu};
 pub use search::{results_scroll_id, SearchMsg, SearchOutcome, SEARCH_INPUT_ID};
-use crate::ui::window::layers::LayerMsg;
-use crate::ui::messages::PanelsMsg;
-use crate::ui::messages::HistoryMsg;
-
-/// A line over the items of a split button whose face names the chosen item.
-fn dropdown_header(id: &str) -> Option<&'static str> {
-    (id == "IMPORT_FILE").then_some("Import File — the face runs the last one chosen")
-}
-
-/// The items a dropdown's list sets apart with a line above them.
-fn dropdown_breaks(id: &str) -> &'static [&'static str] {
-    match id {
-        "SURFACES_DROPDOWN" => &["CREATESURFACEGRIDFROMDEM", "CREATEDETACHEDGRADINGSURF"],
-        "PARCEL_DROPDOWN" => &["CREATEPARCELFROMOBJECTS"],
-        "FEATURE_LINE_DROPDOWN" => &["CREATEFEATURELINES"],
-        "GRADING_DROPDOWN" => &["CREATEGRADINGGROUP"],
-        _ => &[],
-    }
-}
 
 fn hash_tool_layout(tool: &ToolDef, hasher: &mut impl Hasher) {
     tool.id.hash(hasher);
@@ -246,11 +238,17 @@ fn panel_measure_key_at(
     }
     combined.hash(&mut hasher);
     for (names, active) in [
-        (style_ctx.text_style_names, style_ctx.active_text_style),
-        (style_ctx.dim_style_names, style_ctx.active_dim_style),
+        (
+            style_ctx.text_style_names,
+            style_ctx.shown_for(crate::modules::StyleKey::TextStyle),
+        ),
+        (
+            style_ctx.dim_style_names,
+            style_ctx.shown_for(crate::modules::StyleKey::DimStyle),
+        ),
         (
             style_ctx.mleader_style_names,
-            style_ctx.active_mleader_style,
+            style_ctx.shown_for(crate::modules::StyleKey::MLeaderStyle),
         ),
         (style_ctx.table_style_names, style_ctx.active_table_style),
     ] {
@@ -303,8 +301,6 @@ const DD_PAD: Padding = Padding {
     left: 6.0,
 };
 const DD_GAP: f32 = 6.0;
-/// The least width of a list with a header, which wraps within it.
-const DD_HEADER_MIN_W: f32 = 190.0;
 /// Width of the accent outline of a contextual tab: a hairline, one
 /// physical pixel like every other line.
 fn tab_outline_w() -> f32 {
@@ -376,11 +372,12 @@ fn panel_height(titles: bool) -> f32 {
     }
 }
 
-
 // ── Ribbon state ───────────────────────────────────────────────────────────
 
 pub struct Ribbon {
     modules: Vec<Box<dyn CadModule>>,
+    /// The menu bar's menus, from the customization in effect.
+    pub menu_set: crate::ui::menu_bar::MenuSet,
     active: usize,
     active_tool: Option<String>,
     pub wireframe: bool,
@@ -390,6 +387,10 @@ pub struct Ribbon {
     pub closed: bool,
     /// ViewCube (NAVVCUBE) visibility — drives the View Cube button highlight.
     pub show_viewcube: bool,
+    /// The workspaces (name, title) the Quick Access Toolbar's workspace
+    /// list offers, and the one in use.
+    pub workspaces: Vec<crate::ui::cui::SwitchItem>,
+    pub current_workspace: String,
     /// UCS icon (UCSICON) visibility — drives the UCS Icon button highlight.
     pub show_ucs_icon: bool,
     /// VPHIGHLIGHT: the hovered Model viewport is outlined.
@@ -411,9 +412,12 @@ pub struct Ribbon {
     /// The command line is hidden (COMMANDLINEHIDE), for the Quick Access
     /// User Interface menu; the app's state, mirrored after each update.
     pub command_line_hidden: bool,
-    /// The width set for the toolbar's layer list, and the one it has: less
-    /// where the title bar is short of room.
-    qat_layer_w: std::cell::Cell<[f32; 2]>,
+    /// The widths the customization file sets for the Quick Access
+    /// Toolbar's lists, in its order ([`Ribbon::set_qat_widths`]).
+    qat_widths: Vec<(QatBuiltin, Option<u16>)>,
+    /// How much of the width set beyond their own those lists give up where
+    /// the title bar is short of room: 0 none, 1 all.
+    qat_give: std::cell::Cell<f32>,
     /// The status bar is hidden (STATUSBAR 0), mirrored like the above.
     pub status_bar_hidden: bool,
     /// Layout tabs (LAYOUTTAB) visibility — drives the Layout Tabs button highlight.
@@ -423,12 +427,55 @@ pub struct Ribbon {
     /// PICKSTYLE group selection of the drawing — drives the Group Selection
     /// button highlight.
     pub group_selection: bool,
+    /// GROUPDISPLAYMODE 2 — drives the Group Bounding Box button highlight.
+    pub group_box: bool,
+    /// CCONSTRAINTFORM 1: new dimensional constraints are annotational —
+    /// drives which of the two constraint mode buttons is lit.
+    pub constraint_annotational: bool,
+    /// Which palettes of [`widgets::PALETTE_COMMANDS`] show, set by the app.
+    pub palettes_on: [bool; widgets::PALETTE_COMMANDS.len()],
     /// SURFACEASSOCIATIVITY, for its button on the Surface tab.
     pub surface_associativity: bool,
     pub open_dropdown: Option<String>,
     /// Title of the collapsed or minimized panel whose peek is open, if any.
     pub collapsed_open: Option<String>,
     last_cmd: HashMap<&'static str, &'static str>,
+    /// The user's own panels in effect, from the customization file.
+    user_panels: Vec<crate::ui::cui::ribbon::RibbonPanelDef>,
+    /// The user's own tabs on the ribbon, each holding at least one panel.
+    user_tabs: Vec<crate::ui::cui::ribbon::RibbonTabDef>,
+    /// How each tab's panels give way in a narrow row (see `user_tabs`).
+    collapses: Collapses,
+    /// Changes with every new set of user panels: their measured widths
+    /// are kept until it does.
+    user_generation: u64,
+    /// The texts of the user's panels handed out as `'static`, each once
+    /// for the whole run (see `user_panel`).
+    user_names: std::cell::RefCell<std::collections::HashMap<String, &'static str>>,
+    /// The split buttons whose face stays their first tool.
+    no_follow: std::cell::RefCell<std::collections::HashSet<&'static str>>,
+    /// The lists on the user's panels, with their id in the customization:
+    /// one that shows a drawing setting follows it as OCS's own list does.
+    list_ids: std::cell::RefCell<std::collections::HashMap<&'static str, &'static str>>,
+    /// The items a split button's list draws a line above, by their place
+    /// in it; only the lists that have such lines.
+    list_breaks: std::cell::RefCell<std::collections::HashMap<&'static str, Vec<usize>>>,
+    /// The states (DIESEL) of the user's toggle buttons, each once; a
+    /// toggle's id carries its state's place here.
+    toggle_states: std::cell::RefCell<Vec<String>>,
+    /// Which of `toggle_states` gave `!.` (on), by place.
+    toggles_on: Vec<bool>,
+    /// The user's panels as the ribbon draws them, with their tab's id.
+    user_built: Vec<(&'static str, user_panel::Built)>,
+    /// The key tips the customization gives the tabs that come with OCS,
+    /// their panels and buttons, by (scope, target) (`keytips::cui_codes`).
+    shipped_codes: CodeMap,
+    /// The tabs that come with OCS as the customization holds them, in its
+    /// order (see `user_tabs::read_shipped_tabs`).
+    shipped_cui: Vec<crate::ui::cui::ribbon::RibbonTabDef>,
+    /// The tabs shown only while each state holds (text being edited, table
+    /// cells picked, a block open), by module id.
+    context_tabs: Vec<(crate::ui::cui::ribbon::ContextRule, Vec<&'static str>)>,
     /// Layer displayed for the selection, or the creation default when empty.
     pub active_layer: String,
     /// Drawing creation default; selection changes must not move its tick.
@@ -469,8 +516,9 @@ pub struct Ribbon {
     pub active_dim_style: String,
     pub mleader_style_names: Vec<String>,
     pub active_mleader_style: String,
+    /// The style of the selected objects, when all are of one kind that has
+    /// one: its list shows it.
     pub property_style_selection: Option<(crate::modules::StyleKey, String)>,
-    pub property_selection_active: bool,
     pub table_style_names: Vec<String>,
     pub active_table_style: String,
     /// Measured tab-bar height (28 on one row, 56 when tabs wrap). Written by
@@ -501,6 +549,9 @@ pub struct Ribbon {
     /// it shows, and the undo and redo counts the rest are drawn with in
     /// the customize menu.
     title_qat_overflow: std::cell::RefCell<Option<(usize, usize, usize)>>,
+    /// The Quick Access Toolbar's lists the app fills from the drawing
+    /// (views, UCSs, scales, visual and plot styles), set before each view.
+    qat_lists: std::cell::RefCell<Vec<(crate::ui::toolbars::controls::ListControl, bool)>>,
     /// The app draws the main window's title bar, which holds the logo, the
     /// Quick Access Toolbar and the search box; the tab row holds the tabs.
     in_title_bar: bool,
@@ -521,6 +572,9 @@ pub struct Ribbon {
     min: minimize::MinState,
     /// Where the pointer is, for closing a slide-out.
     slide: draw_panel::SlideState,
+    /// A list opened from inside the open slide-out (a layer or style
+    /// list): it shows over the slide-out, which stays open.
+    slide_list: Option<String>,
     /// The command search.
     search: search::SearchState,
     /// The window size, for the search box and its results.
@@ -554,6 +608,13 @@ pub struct Ribbon {
     layout_open: Option<usize>,
     /// Plugin tabs (API v27) shown only while the selection matches them.
     plugin_contextual: rustc_hash::FxHashSet<&'static str>,
+    /// The tabs that come with OCS the current workspace shows, when it
+    /// lists them (`None`: all). Apart from the tabs the user hid, and
+    /// never saved: the workspace sets it each time it becomes current.
+    workspace_tabs: Option<Vec<String>>,
+    /// Tabs (by module) the user showed that the workspace does not list,
+    /// until they are in it (see [`Ribbon::take_added_tabs`]).
+    added_tabs: Vec<String>,
     /// The plugin contextual tabs the selection matches now, and the tab
     /// that was active before the first of them showed.
     plugin_context_on: rustc_hash::FxHashSet<&'static str>,
@@ -577,9 +638,6 @@ pub struct Ribbon {
     wheel: wheel::WheelState,
     /// Open key tips (Alt).
     keytips: Option<keytips::State>,
-    /// What More Commands searches for, and what it found.
-    qat_query: String,
-    qat_found: Vec<search::QatCandidate>,
     /// What each Quick Access command item is, worked out once.
     qat_cache: qat::QatLooks,
     /// The floating panels' moves and extra tools.
@@ -648,6 +706,15 @@ fn position_ribbon_dropdown<'a>(
     c.into()
 }
 
+use crate::ui::cui::ribbon::ContextRule;
+
+/// By module id, then panel title: how the panel gives way.
+type Collapses =
+    std::collections::HashMap<String, std::collections::HashMap<String, crate::ui::cui::ribbon::Collapse>>;
+
+/// Key tip codes by (scope, target), see `keytips::cui_codes`.
+type CodeMap = HashMap<(String, String), String>;
+
 impl Ribbon {
     /// What the colour list shows: the name and the swatch, which for ByLayer
     /// is the layer's colour and which *VARIES* does not have.
@@ -687,22 +754,36 @@ impl Ribbon {
             .map(|(_, name)| name.clone())
     }
 
-    /// The ribbon with the core tabs only.
+    /// The ribbon with the tabs that come with OCS only.
     pub fn new() -> Self {
-        Self::with_modules(crate::modules::registry::all_modules())
+        Self::with_modules(Vec::new())
     }
 
-    /// The ribbon with `modules` as its tabs: the core ones plus those the
-    /// loaded plugins contribute.
+    /// The ribbon with the tabs of `main.cui`, then `modules`: the ones the
+    /// host keeps in code (Layout) and those the loaded plugins contribute.
     pub fn with_modules(modules: Vec<Box<dyn CadModule>>) -> Self {
+        let mut ribbon = Self::bare(modules);
+        let main = crate::ui::cui::main_cui();
+        ribbon.set_user_ribbon(&main.ribbon_tabs, &main.ribbon_panels, |_| true);
+        ribbon.set_context_rules(&main.tab_rules);
+        // The host's modules came first while the tabs were read: the first
+        // tab comes up, not Layout's.
+        ribbon.show_first_tab();
+        ribbon
+    }
+
+    fn bare(modules: Vec<Box<dyn CadModule>>) -> Self {
         Self {
             modules,
+            menu_set: Default::default(),
             active: 0,
             active_tool: None,
             wireframe: false,
             closed: false,
             ortho_mode: true,
             show_viewcube: true,
+            workspaces: Vec::new(),
+            current_workspace: String::new(),
             show_ucs_icon: true,
             show_viewport_highlight: true,
             show_properties: true,
@@ -714,15 +795,33 @@ impl Ribbon {
             show_parameters_manager: false,
             show_file_tabs: true,
             command_line_hidden: false,
-            qat_layer_w: std::cell::Cell::new([metrics::QAT_COMBO_W; 2]),
+            qat_widths: Vec::new(),
+            qat_give: std::cell::Cell::new(0.0),
             status_bar_hidden: false,
             show_layout_tabs: true,
             show_table_cell_panel: false,
             group_selection: true,
+            group_box: true,
+            constraint_annotational: false,
+            palettes_on: [false; widgets::PALETTE_COMMANDS.len()],
             surface_associativity: true,
             open_dropdown: None,
             collapsed_open: None,
             last_cmd: HashMap::default(),
+            user_panels: Vec::new(),
+            user_tabs: Vec::new(),
+            collapses: Default::default(),
+            user_generation: 0,
+            user_names: Default::default(),
+            no_follow: Default::default(),
+            list_ids: Default::default(),
+            list_breaks: Default::default(),
+            toggle_states: Default::default(),
+            toggles_on: Vec::new(),
+            user_built: Vec::new(),
+            shipped_codes: CodeMap::default(),
+            shipped_cui: Vec::new(),
+            context_tabs: Vec::new(),
             // Empty until a document is open — populated by sync_ribbon_layers.
             active_layer: String::new(),
             current_layer: String::new(),
@@ -752,7 +851,6 @@ impl Ribbon {
             mleader_style_names: vec![],
             active_mleader_style: String::new(),
             property_style_selection: None,
-            property_selection_active: false,
             table_style_names: vec![],
             active_table_style: String::new(),
             tab_bar_h: Arc::new(AtomicU32::new(TAB_ROW_H.to_bits())),
@@ -766,6 +864,7 @@ impl Ribbon {
             title_qat_w: Arc::new(AtomicU32::new(f32::NAN.to_bits())),
             qat_item_w: Default::default(),
             title_qat_overflow: Default::default(),
+            qat_lists: Default::default(),
             narrow_shown: AtomicBool::new(false),
             tool_bar_h: Arc::new(AtomicU32::new(TOOL_BAR_H.to_bits())),
             collapse_mode: CollapseMode::default(),
@@ -773,6 +872,7 @@ impl Ribbon {
             menu: None,
             min: minimize::MinState::default(),
             slide: draw_panel::SlideState::default(),
+            slide_list: None,
             search: search::SearchState::default(),
             win_w: f32::INFINITY,
             win_h: f32::INFINITY,
@@ -782,6 +882,8 @@ impl Ribbon {
             point_cloud_ctx: None,
             block_editing: None,
             table_cell_open: None,
+            workspace_tabs: None,
+            added_tabs: Vec::new(),
             text_editor_open: None,
             hatch_open: None,
             image_open: None,
@@ -800,8 +902,6 @@ impl Ribbon {
             wheel: wheel::WheelState::default(),
             mleader_layer: String::new(),
             keytips: None,
-            qat_query: String::new(),
-            qat_found: Vec::new(),
             qat_cache: qat::QatLooks::default(),
             float_ui: floating::FloatUi::default(),
         }
@@ -849,22 +949,12 @@ impl Ribbon {
     /// consolidated app config (`save_config`).
     pub fn set_layout(&mut self, layout: RibbonLayout) {
         self.layout = layout;
-        self.refresh_user_tab();
-        self.layout.dedupe_qat();
+        self.refresh_user_commands();
+        // An item may repeat (each copy is drawn); stray separators go.
+        self.layout.tidy_qat_separators();
         self.layout
             .clamp_floating((self.win_w, self.win_h), Self::floating_size);
         self.show_a_visible_tab();
-    }
-
-    /// The user's own panels.
-    pub fn custom_panels(&self) -> &[CustomPanel] {
-        &self.layout.custom_panels
-    }
-
-    /// Change the user's panels and rebuild their tab.
-    pub fn set_custom_panels(&mut self, panels: Vec<CustomPanel>) {
-        self.layout.custom_panels = panels;
-        self.refresh_user_tab();
     }
 
     /// The commands the user made.
@@ -875,104 +965,14 @@ impl Ribbon {
     /// Change the user's commands and everything that shows them.
     pub fn set_user_commands(&mut self, commands: Vec<UserCommand>) {
         self.layout.user_commands = commands;
-        self.refresh_user_tab();
+        self.refresh_user_commands();
     }
 
-    /// The user's command `from` is now `to`, or gone: the panels and the
-    /// Quick Access Toolbar follow.
-    pub fn follow_user_command(&mut self, from: &str, to: Option<&str>) {
-        let follow = |held: &mut String| {
-            if !held.trim().eq_ignore_ascii_case(from) {
-                return true;
-            }
-            if let Some(to) = to {
-                *held = to.to_string();
-            }
-            to.is_some()
-        };
-        for panel in &mut self.layout.custom_panels {
-            panel.commands.retain_mut(follow);
-        }
-        self.layout.qat.retain_mut(|item| match item {
-            QatItem::Command(held) => follow(held),
-            _ => true,
-        });
-        self.refresh_user_tab();
-    }
-
-    /// Whether a panel of the user's has `command`.
-    pub fn my_tools_has(&self, command: &str) -> bool {
-        let command = command.trim();
-        self.layout
-            .custom_panels
-            .iter()
-            .any(|panel| panel.commands.iter().any(|c| c.trim().eq_ignore_ascii_case(command)))
-    }
-
-    /// Take `command` off the user's panels, or add it to the last one (a
-    /// first panel is made for it).
-    pub fn my_tools_toggle(&mut self, command: &str) {
-        if self.my_tools_has(command) {
-            let command = command.trim();
-            for panel in &mut self.layout.custom_panels {
-                panel
-                    .commands
-                    .retain(|c| !c.trim().eq_ignore_ascii_case(command));
-            }
-        } else {
-            if self.layout.custom_panels.is_empty() {
-                self.layout.custom_panels.push(CustomPanel {
-                    title: crate::tr!("ribbon-customize", "default-title", n = 1),
-                    commands: Vec::new(),
-                });
-            }
-            if let Some(panel) = self.layout.custom_panels.last_mut() {
-                panel.commands.push(command.trim().to_string());
-            }
-        }
-        self.refresh_user_tab();
-    }
-
-    /// The My Tools tab, rebuilt from the user's panels; gone without any.
-    fn refresh_user_tab(&mut self) {
+    /// The user's commands made known again to everything that shows a
+    /// command by its name.
+    fn refresh_user_commands(&mut self) {
         crate::ui::user_commands::publish(&self.layout.user_commands);
         self.forget_qat_looks();
-        let active_id = self.modules.get(self.active).map(|module| module.id());
-        self.modules.retain(|module| module.id() != USER_TAB_ID);
-        let panels: Vec<_> = self
-            .layout
-            .custom_panels
-            .iter()
-            .filter(|panel| !panel.commands.is_empty())
-            .collect();
-        if !panels.is_empty() {
-            let module = UserModule::new(&panels, |command| self.dropdown_item(command));
-            self.modules.push(Box::new(module));
-        }
-        if let Some(index) = active_id.and_then(|id| self.modules.iter().position(|m| m.id() == id))
-        {
-            self.active = index;
-        } else if self.active >= self.modules.len() {
-            self.active = self.modules.len().saturating_sub(1);
-        }
-    }
-
-    /// The ribbon dropdown `id` as a full-height dropdown, for My Tools.
-    fn dropdown_item(&self, id: &str) -> Option<crate::modules::RibbonItem> {
-        use crate::modules::RibbonItem;
-        let (dd, label, items, default) = self.ribbon_dropdown(id)?;
-        let icon = items
-            .iter()
-            .find(|(cmd, _, _)| *cmd == default)
-            .or(items.first())
-            .map(|(_, _, icon)| icon.clone())?;
-        Some(RibbonItem::LargeDropdown {
-            id: dd,
-            label,
-            icon,
-            items: items.to_vec(),
-            default,
-        })
     }
 
     /// The current layout (for saving into the app config).
@@ -984,6 +984,7 @@ impl Ribbon {
     /// and panels, and panel titles.
     pub fn is_default_layout(&self) -> bool {
         self.layout.is_default(&self.modules)
+            && crate::ui::cui::edit_ribbon::reordered_tabs(&self.shipped_cui).is_empty()
     }
 
     /// Center the tabs and panels, or keep them at the left edge.
@@ -1012,14 +1013,62 @@ impl Ribbon {
     fn tab_hidden(&self, index: usize) -> bool {
         index != self.active
             && self.modules.get(index).is_some_and(|module| {
-                module.id() != "block_editor"
-                    && self.layout.hidden_tabs.contains(module.id())
+                module.id() != "block_editor" && self.left_out(module.id())
             })
+    }
+
+    /// Whether tab `id` is left out: the user hid it, or the current
+    /// workspace lists the tabs that come with OCS and not this one (a
+    /// contextual tab or one of the user's is never left out that way).
+    fn left_out(&self, id: &str) -> bool {
+        // The Close panel of a tested block is on this one.
+        if id == "draw" && self.block_testing.is_some() {
+            return false;
+        }
+        self.layout.hidden_tabs.contains(id) || self.unlisted(id)
+    }
+
+    /// Whether the current workspace does not list tab `id`. One that lists
+    /// none shows them all, but for those made for other workspaces.
+    pub(super) fn unlisted(&self, id: &str) -> bool {
+        match &self.workspace_tabs {
+            None => native::is_workspace_tab(id),
+            Some(tabs) => {
+                !self.is_contextual(id)
+                    && !user_tabs::is_user_tab(id)
+                    && !tabs.iter().any(|tab| tab.eq_ignore_ascii_case(id))
+            }
+        }
+    }
+
+    /// The tabs that come with OCS the current workspace shows (`None`:
+    /// all of them).
+    pub fn set_workspace_tabs(&mut self, tabs: Option<Vec<String>>) {
+        // A tab that comes with OCS is listed by its CUI ID (`rtDraw`); the
+        // ribbon knows it by its module (`draw`).
+        let tabs = tabs.map(|tabs| {
+            tabs.into_iter()
+                .map(|id| match native::tab_module(&id) {
+                    Some(module) if self.modules.iter().any(|m| m.id() == module) => module,
+                    _ => id,
+                })
+                .collect()
+        });
+        if self.workspace_tabs != tabs {
+            self.workspace_tabs = tabs;
+            self.show_a_visible_tab();
+        }
+    }
+
+    /// The tabs (by module) the user showed that the workspace does not
+    /// list yet, once.
+    pub fn take_added_tabs(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.added_tabs)
     }
 
     /// Move off a tab the user hid onto the first one still shown.
     fn show_a_visible_tab(&mut self) {
-        let hidden = |module: &dyn CadModule| self.layout.hidden_tabs.contains(module.id());
+        let hidden = |module: &dyn CadModule| self.left_out(module.id());
         if !self
             .modules
             .get(self.active)
@@ -1028,9 +1077,12 @@ impl Ribbon {
             return;
         }
         if let Some(index) = self.modules.iter().position(|module| {
-            !hidden(module.as_ref()) && !matches!(module.id(), "layout" | "block_editor")
+            !hidden(module.as_ref())
+                && module.id() != "block_editor"
+                && !self.is_contextual(module.id())
         }) {
             self.active = index;
+            self.show_first_tab();
         }
     }
 
@@ -1128,135 +1180,146 @@ impl Ribbon {
         self.available_linetypes = items;
     }
 
-    /// Show the Block Editor tab while a block is being edited, and return to
-    /// the previous tab when the editing ends.
+    /// Show the Block Editor's tabs while a block is being edited, and
+    /// return to the previous tab when the editing ends.
     pub fn set_block_editing(&mut self, editing: bool) {
-        let Some(index) = self
-            .modules
-            .iter()
-            .position(|module| module.id() == "block_editor")
-        else {
-            return;
-        };
-        match (editing, self.block_editing) {
-            (true, None) => {
-                self.block_editing = Some(self.active);
-                self.active = index;
-            }
-            (false, Some(previous)) => {
-                self.block_editing = None;
-                if self.active == index {
-                    self.active = previous.min(self.modules.len().saturating_sub(1));
-                }
-            }
-            _ => {}
-        }
+        self.set_context(&ContextRule::BlockEdit, editing);
     }
 
-    /// Show the Table Cell tab while table cells are picked, and return to
-    /// the previous tab when the pick ends.
+    /// Show the Table Cell's tabs while table cells are picked, and return
+    /// to the previous tab when the pick ends.
     pub fn set_table_cell_context(&mut self, picked: bool) {
-        let Some(index) = self
-            .modules
-            .iter()
-            .position(|module| module.id() == "table_cell")
-        else {
-            return;
-        };
-        match (picked, self.table_cell_open) {
-            (true, None) => {
-                self.table_cell_open = Some(self.active);
-                self.active = index;
-            }
-            (false, Some(previous)) => {
-                self.table_cell_open = None;
-                if self.active == index {
-                    self.active = previous.min(self.modules.len().saturating_sub(1));
-                }
-            }
-            _ => {}
-        }
+        self.set_context(&ContextRule::TableCell, picked);
     }
 
-    /// Show the Text Editor tab while a multiline text is edited, and return
-    /// to the previous tab when the editor closes.
+    /// Show the Text Editor's tabs while a multiline text is edited, and
+    /// return to the previous tab when the editor closes.
     pub fn set_text_editor_context(&mut self, editing: bool) {
-        let Some(index) = self
-            .modules
-            .iter()
-            .position(|module| module.id() == "text_editor")
-        else {
-            return;
-        };
-        match (editing, self.text_editor_open) {
-            (true, None) => {
-                self.text_editor_open = Some(self.active);
-                self.active = index;
-            }
-            (false, Some(previous)) => {
-                self.text_editor_open = None;
-                if self.active == index {
-                    self.active = previous.min(self.modules.len().saturating_sub(1));
-                }
-            }
-            _ => {}
-        }
+        self.set_context(&ContextRule::TextEdit, editing);
     }
 
     /// Show the Hatch tab while a hatch is made, edited or selected, and
     /// return to the previous tab after it.
     pub fn set_hatch_context(&mut self, hatching: bool) {
+        self.set_context(&ContextRule::HatchEdit, hatching);
+    }
+
+    /// Show the Image tab while only raster images are selected, and return
+    /// to the previous tab when the selection changes.
+    pub fn set_image_context(&mut self, selected: bool) {
+        self.set_context(&ContextRule::ImageSelect, selected);
+    }
+
+    /// The tab on show before `rule` came on, while it holds.
+    fn context_slot(&mut self, rule: &ContextRule) -> Option<&mut Option<usize>> {
+        match rule {
+            ContextRule::TextEdit => Some(&mut self.text_editor_open),
+            ContextRule::TableCell => Some(&mut self.table_cell_open),
+            ContextRule::BlockEdit => Some(&mut self.block_editing),
+            ContextRule::HatchEdit => Some(&mut self.hatch_open),
+            ContextRule::ImageSelect => Some(&mut self.image_open),
+            ContextRule::LayoutOpen => Some(&mut self.layout_open),
+            ContextRule::Other(_) => None,
+        }
+    }
+
+    /// `rule` comes on (its first tab comes forward) or goes off (the tab
+    /// shown before comes back, if one of its tabs is on show).
+    fn set_context(&mut self, rule: &ContextRule, on: bool) {
         let Some(index) = self
             .modules
             .iter()
-            .position(|module| module.id() == crate::modules::hatch_editor::ID)
+            .position(|module| self.in_context(rule, module.id()))
         else {
             return;
         };
-        match (hatching, self.hatch_open) {
+        let active = self.active;
+        let showing = self
+            .modules
+            .get(active)
+            .is_some_and(|module| self.in_context(rule, module.id()));
+        let last = self.modules.len().saturating_sub(1);
+        // A selection's tab the user hid is not brought forward.
+        let hidden = matches!(rule, ContextRule::ImageSelect | ContextRule::HatchEdit)
+            && self
+                .layout
+                .hidden_tabs
+                .contains(self.modules[index].id());
+        let Some(slot) = self.context_slot(rule) else {
+            return;
+        };
+        match (on, *slot) {
             (true, None) => {
-                self.hatch_open = Some(self.active);
-                // A tab the user hid is not brought forward.
-                if !self.layout.hidden_tabs.contains(crate::modules::hatch_editor::ID) {
+                *slot = Some(active);
+                if !hidden {
                     self.active = index;
                 }
             }
             (false, Some(previous)) => {
-                self.hatch_open = None;
-                if self.active == index {
-                    self.active = previous.min(self.modules.len().saturating_sub(1));
+                *slot = None;
+                if showing {
+                    self.active = previous.min(last);
                 }
             }
             _ => {}
         }
     }
 
-    /// Show the Image tab while only raster images are selected, and return
-    /// to the previous tab when the selection changes.
-    pub fn set_image_context(&mut self, selected: bool) {
-        let Some(index) = self
-            .modules
+    /// Whether tab `id` shows while `rule` holds.
+    fn in_context(&self, rule: &ContextRule, id: &str) -> bool {
+        self.context_tabs
             .iter()
-            .position(|module| module.id() == crate::modules::image_tab::ID)
-        else {
-            return;
-        };
-        match (selected, self.image_open) {
-            (true, None) => {
-                self.image_open = Some(self.active);
-                // A tab the user hid is not brought forward.
-                if !self.layout.hidden_tabs.contains(crate::modules::image_tab::ID) {
-                    self.active = index;
-                }
-            }
-            (false, Some(previous)) => {
-                self.image_open = None;
-                if self.active == index {
-                    self.active = previous.min(self.modules.len().saturating_sub(1));
-                }
-            }
-            _ => {}
+            .any(|(r, tabs)| r == rule && tabs.contains(&id))
+    }
+
+    /// Whether `rule` holds now.
+    fn context_on(&self, rule: &ContextRule) -> bool {
+        match rule {
+            ContextRule::TextEdit => self.text_editor_open.is_some(),
+            ContextRule::TableCell => self.table_cell_open.is_some(),
+            ContextRule::BlockEdit => self.block_editing.is_some(),
+            ContextRule::HatchEdit => self.hatch_open.is_some(),
+            ContextRule::ImageSelect => self.image_open.is_some(),
+            ContextRule::LayoutOpen => self.layout_open.is_some(),
+            ContextRule::Other(_) => false,
         }
+    }
+
+    /// The tabs each state shows, as the customization's rules say (the
+    /// tab aliases of `rules`); none at all: no tab waits for a state.
+    pub fn set_context_rules(&mut self, rules: &[crate::ui::cui::ribbon::TabRule]) {
+        // A tab the workspace lists that a rule OCS does not know names too
+        // is an ordinary tab: such a rule never holds, so it would never show.
+        let listed = |alias: &str| {
+            let tabs = self.workspace_tabs.as_deref().unwrap_or_default();
+            tabs.iter().any(|tab| tab.eq_ignore_ascii_case(alias))
+        };
+        self.context_tabs = rules
+            .iter()
+            .map(|rule| {
+                let unknown = matches!(rule.rule, ContextRule::Other(_));
+                let tabs = rule
+                    .tabs
+                    .iter()
+                    .filter(|alias| !(unknown && listed(alias)))
+                    .map(|alias| match user_tabs::shipped_module(alias) {
+                        Some(id) => self.name(&id),
+                        None => self.name(&user_panel::tab_module_id(alias)),
+                    })
+                    .collect();
+                (rule.rule.clone(), tabs)
+            })
+            .collect();
+    }
+
+    /// The module the ribbon knows tab `alias` of the customization by:
+    /// a tab that comes with OCS by its module (`rtDraw` → `draw`), one of
+    /// the user's as `user:alias`, a plugin's by its own id.
+    pub fn tab_module_name(&self, alias: &str) -> String {
+        if self.modules.iter().any(|m| m.id() == alias) {
+            return alias.to_string();
+        }
+        user_tabs::shipped_module(alias).unwrap_or_else(|| user_panel::tab_module_id(alias))
     }
 
     /// Whether the Layout tab's panels are in view: the tab is the current one
@@ -1267,14 +1330,16 @@ impl Ribbon {
             && self
                 .modules
                 .get(self.active)
-                .is_some_and(|module| module.id() == crate::modules::layout::ID)
+                .is_some_and(|module| self.in_context(&ContextRule::LayoutOpen, module.id()))
     }
 
     /// Show the Layout tab while a layout is current, and return to the
     /// previous tab when the drawing goes back to Model.
     pub fn set_layout_context(&mut self, in_layout: bool) {
-        let id = crate::modules::layout::ID;
-        let Some(index) = self.modules.iter().position(|module| module.id() == id) else {
+        let own: Vec<usize> = (0..self.modules.len())
+            .filter(|&at| self.in_context(&ContextRule::LayoutOpen, self.modules[at].id()))
+            .collect();
+        let Some(&index) = own.first() else {
             return;
         };
         match (in_layout, self.layout_open) {
@@ -1299,7 +1364,7 @@ impl Ribbon {
                 .unwrap_or(0);
                 self.layout_open = Some(previous);
                 // A tab the user hid is not brought forward.
-                if !self.layout.hidden_tabs.contains(id) {
+                if !self.layout.hidden_tabs.contains(self.modules[index].id()) {
                     self.active = index;
                 }
             }
@@ -1316,11 +1381,11 @@ impl Ribbon {
                     &mut self.block_testing,
                     &mut self.plugin_context_prev,
                 ] {
-                    if *back == Some(index) {
+                    if back.is_some_and(|tab| own.contains(&tab)) {
                         *back = Some(previous);
                     }
                 }
-                if self.active == index {
+                if own.contains(&self.active) {
                     self.active = previous;
                 }
             }
@@ -1332,7 +1397,10 @@ impl Ribbon {
     /// leaves out its own toolbar, MTEXTTOOLBAR 2).
     pub fn text_editor_tab_shown(&self) -> bool {
         self.text_editor_open.is_some()
-            && self.modules.get(self.active).is_some_and(|m| m.id() == "text_editor")
+            && self
+                .modules
+                .get(self.active)
+                .is_some_and(|m| self.in_context(&ContextRule::TextEdit, m.id()))
     }
 
     /// The id of the tab shown now, and whether the tab `id` is in the bar.
@@ -1344,28 +1412,27 @@ impl Ribbon {
 
     /// A contextual tab whose context is not on: it is not shown.
     fn contextual_off(&self, id: &str) -> bool {
-        (id == "block_editor" && self.block_editing.is_none())
-            || (id == "table_cell" && self.table_cell_open.is_none())
-            || (id == "text_editor" && self.text_editor_open.is_none())
-            || (id == "hatch_editor" && self.hatch_open.is_none())
-            || (id == crate::modules::image_tab::ID && self.image_open.is_none())
-            || (id == crate::modules::layout::ID && self.layout_open.is_none())
+        let mut rules = self
+            .context_tabs
+            .iter()
+            .filter(|(_, tabs)| tabs.contains(&id))
+            .peekable();
+        (rules.peek().is_some() && !rules.any(|(rule, _)| self.context_on(rule)))
             || (self.plugin_contextual.contains(id) && !self.plugin_context_on.contains(id))
     }
 
     /// Whether module `id`'s tab is contextual: shown only while its context
     /// lasts (a block being edited, a plugin object selected).
     fn is_contextual(&self, id: &str) -> bool {
-        matches!(
-            id,
-            "block_editor" | "table_cell" | "text_editor" | "hatch_editor" | "image_tab" | "layout"
-        ) || self.plugin_contextual.contains(id)
+        self.context_tabs.iter().any(|(_, tabs)| tabs.contains(&id))
+            || self.plugin_contextual.contains(id)
     }
 
     /// The plugin tabs that are contextual (API v27).
     pub fn set_plugin_contextual(&mut self, ids: rustc_hash::FxHashSet<&'static str>) {
         self.plugin_contextual = ids;
-        self.plugin_context_on.retain(|id| self.plugin_contextual.contains(id));
+        self.plugin_context_on
+            .retain(|id| self.plugin_contextual.contains(id));
     }
 
     /// Show the plugin contextual tabs `on` matches, bringing the first one
@@ -1378,7 +1445,7 @@ impl Ribbon {
         let first = self
             .modules
             .iter()
-            .position(|module| on.contains(module.id()) && !self.layout.hidden_tabs.contains(module.id()));
+            .position(|module| on.contains(module.id()) && !self.left_out(module.id()));
         let active_id = self.modules.get(self.active).map(|module| module.id());
         let active_was_on = active_id.is_some_and(|id| self.plugin_context_on.contains(id));
         match (first, self.plugin_context_prev) {
@@ -1448,7 +1515,6 @@ impl Ribbon {
         groups.retain(|group| {
             !self.layout.panel_hidden(module_id, group.title)
                 && self.layout.floating_panel(module_id, group.title).is_none()
-                && self.layout.docked_toolbar(module_id, group.title).is_none()
         });
         groups.into_iter()
     }
@@ -1515,8 +1581,9 @@ impl Ribbon {
     /// Replace the tab list (e.g. after a plugin is enabled/disabled in the
     /// Plugin Manager). Clamps the active tab so it stays in range.
     pub fn set_modules(&mut self, modules: Vec<Box<dyn CadModule>>) {
+        crate::ui::command_table::publish_loaded(&modules);
         self.modules = modules;
-        self.refresh_user_tab();
+        self.push_user_modules();
         self.forget_qat_looks();
         if self.active >= self.modules.len() {
             self.active = self.modules.len().saturating_sub(1);
@@ -1581,7 +1648,7 @@ impl Ribbon {
     /// The Block Palette highlight is threaded in from the app's authoritative
     /// `show_block_palette` rather than a ribbon copy, so it can't drift from
     /// the panel's true visibility.
-    fn toggle_state(&self, show_block_palette: bool) -> widgets::ToggleState {
+    fn toggle_state(&self, show_block_palette: bool) -> widgets::ToggleState<'_> {
         use widgets::ToggleState;
         ToggleState {
             ortho_mode: self.ortho_mode,
@@ -1600,8 +1667,46 @@ impl Ribbon {
             show_layout_tabs: self.show_layout_tabs,
             show_table_cell_panel: self.show_table_cell_panel,
             group_selection: self.group_selection,
+            group_box: self.group_box,
+            constraint_annotational: self.constraint_annotational,
             surface_associativity: self.surface_associativity,
+            palettes_on: self.palettes_on,
+            toggles_on: &self.toggles_on,
         }
+    }
+
+    /// The states of the user's toggle buttons, for the app to work out
+    /// with DIESEL; [`Ribbon::set_toggles_on`] takes the answers back.
+    pub fn toggle_states(&self) -> std::cell::Ref<'_, Vec<String>> {
+        self.toggle_states.borrow()
+    }
+
+    /// Whether a toggle's state worked out to `value` is on: it starts
+    /// with `!.`, as a menu item's tick does.
+    pub fn toggle_is_on(value: &str) -> bool {
+        value.trim_start().starts_with("!.")
+    }
+
+    /// Which of [`Ribbon::toggle_states`] are on (gave `!.`), in order.
+    pub fn set_toggles_on(&mut self, on: impl IntoIterator<Item = bool>) {
+        self.toggles_on.clear();
+        self.toggles_on.extend(on);
+    }
+
+    /// The id of a toggle button of the user's with state `state` and
+    /// command line `line`: it carries the state's place.
+    pub(super) fn toggle_id(&self, state: &str, line: &str) -> &'static str {
+        let place = {
+            let mut states = self.toggle_states.borrow_mut();
+            match states.iter().position(|s| s == state) {
+                Some(place) => place,
+                None => {
+                    states.push(state.to_string());
+                    states.len() - 1
+                }
+            }
+        };
+        self.name(&format!("{}{place}:{line}", widgets::TOGGLE_ID))
     }
 
     /// One panel in its four densities; `lead` adds controls before the
@@ -1610,9 +1715,12 @@ impl Ribbon {
         &'a self,
         module_id: &str,
         g: &'a RibbonGroup,
-        ts: widgets::ToggleState,
+        ts: widgets::ToggleState<'a>,
         style_ctx: StyleContext<'a>,
     ) -> Panel<'a> {
+        if let Some(built) = self.user_layout(module_id, g.title) {
+            return self.user_ribbon_panel(module_id, built, ts, style_ctx);
+        }
         let key = extras::panel_key(module_id, g.title);
         let button_key = key.clone();
         let strip = if self.layout.show_panel_titles {
@@ -1621,6 +1729,7 @@ impl Ribbon {
             Strip::Thin
         };
         let look = self.slide_look(&key);
+        let follow = self.follows_pointer();
         let group = move |compact: bool| {
             render_group(
                 compact,
@@ -1628,6 +1737,7 @@ impl Ribbon {
                 &key,
                 strip,
                 look,
+                follow,
                 Vec::new(),
                 self.lit_tool(),
                 &self.open_dropdown,
@@ -1658,7 +1768,8 @@ impl Ribbon {
         };
         // The contextual tabs' panels and the test-block Close panel stay in
         // the ribbon.
-        let floatable = !self.is_contextual(module_id) && !(module_id == "draw" && g.title == "Close");
+        let floatable =
+            !self.is_contextual(module_id) && !(module_id == "draw" && g.title == "Close");
         // Each form reports where it is, for docking a floating panel
         // between two.
         let row_id = row_panel_id(module_id, g.title);
@@ -1680,6 +1791,7 @@ impl Ribbon {
             PosReport::owned(row_id.clone(), element).into()
         })
         .floatable(floatable)
+        .collapse(self.panel_collapse(module_id, g.title))
     }
 
     /// Float the panel `title` of module `module` with its top-left corner
@@ -1693,7 +1805,10 @@ impl Ribbon {
             .ordered_groups(index)
             .iter()
             .any(|group| group.title == title);
-        if !known || self.is_contextual(module) || self.layout.floating_panel(module, title).is_some() {
+        if !known
+            || self.is_contextual(module)
+            || self.layout.floating_panel(module, title).is_some()
+        {
             return false;
         }
         let z = self.top_float_z() + 1;
@@ -1720,10 +1835,23 @@ impl Ribbon {
     }
 
     pub fn toggle_dropdown(&mut self, id: &str) {
-        // A slide-out tool's submenu that was open goes.
-        self.slide.closed(false);
+        // A list inside the open slide-out opens over it; the slide-out
+        // stays.
+        if self.open_slide_out().is_some()
+            && self.open_dropdown.as_deref() != Some(id)
+            && !self.owns_dropdown(id)
+            && self.user_slide_key(id).is_none()
+        {
+            self.slide_list = if self.slide_list.as_deref() == Some(id) {
+                None
+            } else {
+                Some(id.to_string())
+            };
+            return;
+        }
+        self.slide_list = None;
         // The extra tools of a peek's panel open inside the peek.
-        if self.peek_extras().is_some_and(|panel| panel.id == id) {
+        if self.peek_slide() == Some(id) {
             self.toggle_peek_extras();
             return;
         }
@@ -1741,9 +1869,7 @@ impl Ribbon {
             // ribbon minimized to tabs holds the panel, so it stays open
             // under the slide-out (#5324).
             let in_tool_area = self.layout.minimize == RibbonMinimize::Tabs && self.popup_open();
-            if !in_tool_area
-                && draw_panel::panel_for_dropdown(id).is_some_and(|panel| panel.id == id)
-            {
+            if !in_tool_area && self.owns_dropdown(id) {
                 self.close_popup();
             }
         }
@@ -1754,37 +1880,47 @@ impl Ribbon {
         if self.open_dropdown.is_none() {
             return false;
         }
-        self.close_dropdown();
+        self.close_inner_dropdown();
         true
     }
 
+    /// Close the list open over a slide-out, else the open dropdown.
+    pub fn close_inner_dropdown(&mut self) {
+        if self.slide_list.take().is_none() {
+            self.close_dropdown();
+        }
+    }
+
+    /// Whether dropdown `id` is open, on its own or over a slide-out.
+    pub(super) fn dropdown_open(&self, id: &str) -> bool {
+        self.open_dropdown.as_deref() == Some(id) || self.slide_list.as_deref() == Some(id)
+    }
+
     pub fn close_dropdown(&mut self) {
+        self.slide_list = None;
         self.open_dropdown = None;
         self.collapsed_open = None;
         self.layer_filter.clear();
         self.layer_matches.clear();
-        self.slide.closed(true);
+        self.slide.closed();
     }
 
+    /// Escape on the open slide-out: a list open over it closes first.
     pub fn escape_extension(&mut self) -> bool {
+        if self.slide_list.take().is_some() {
+            return true;
+        }
         let Some(id) = self.open_dropdown.as_deref() else {
             return false;
         };
-        let Some(parent) = draw_panel::parent_panel(id) else {
+        if !self.owns_dropdown(id) {
             return false;
-        };
-        // From a submenu back to its slide-out, unless that one is pinned
-        // and shows anyway.
-        let pinned = draw_panel::panel_for_dropdown(parent)
-            .is_some_and(|panel| self.slide_out_pinned(panel.key));
-        self.slide.closed(false);
-        // In a peek, from a submenu back to the peek.
+        }
+        // In a peek, back to the peek.
         if self.collapsed_open.is_some() {
             self.open_dropdown = None;
-        } else if id == parent || pinned {
-            self.close_dropdown();
         } else {
-            self.open_dropdown = Some(parent.to_string());
+            self.close_dropdown();
         }
         true
     }
@@ -1800,9 +1936,12 @@ impl Ribbon {
     }
 
     pub fn select_dropdown_item(&mut self, dropdown_id: &'static str, cmd: &'static str) {
-        // A style manager at the foot of a list opens its window; the face
-        // keeps the tool last drawn with (#5216).
-        if !matches!(cmd, "STYLE" | "DIMSTYLE" | "MLEADERSTYLE") {
+        // A split button of the user's that does not follow keeps its face,
+        // and so does a list whose style manager at its foot was picked: it
+        // opens its window (#5216).
+        if !self.no_follow.borrow().contains(dropdown_id)
+            && !matches!(cmd, "STYLE" | "DIMSTYLE" | "MLEADERSTYLE" | "DDPTYPE")
+        {
             self.last_cmd.insert(dropdown_id, cmd);
         }
         self.close_dropdown();
@@ -1813,6 +1952,17 @@ impl Ribbon {
     pub fn set_dropdown_current(&mut self, dropdown_id: &'static str, cmd: &'static str) {
         if self.last_cmd.get(dropdown_id) != Some(&cmd) {
             self.last_cmd.insert(dropdown_id, cmd);
+        }
+        // The same list on a panel of the user's or of a loaded file.
+        for (list, _) in self
+            .list_ids
+            .get_mut()
+            .iter()
+            .filter(|(_, id)| **id == dropdown_id)
+        {
+            if self.last_cmd.get(list) != Some(&cmd) {
+                self.last_cmd.insert(list, cmd);
+            }
         }
     }
 
@@ -1860,96 +2010,95 @@ impl Ribbon {
         // header with a faint wash of the button's blue, pointing at where the
         // button lives without competing with the selected tab's outline.
         let holding_tab = self.tab_holding_active_tool();
-        let tab_items = self.modules.iter().enumerate().fold(
-            Vec::<Element<'_, Message>>::new(),
-            |mut acc, (i, module)| {
-                // The Layout module no longer has a ribbon tab — its paper-space
-                // tools live in the right-edge side toolbar (see ui::side_toolbar).
-                if !self.tab_shows(i, module.id()) {
-                    return acc;
-                }
+        // The Layout module has no ribbon tab: its paper-space tools live in
+        // the right-edge side toolbar (see ui::side_toolbar).
+        let tab_items =
+            self.shown_tabs()
+                .into_iter()
+                .fold(Vec::<Element<'_, Message>>::new(), |mut acc, i| {
+                    let module = &self.modules[i];
 
-                let is_active = i == self.active;
-                let is_contextual = self.is_contextual(module.id());
-                let holds_tool = holding_tab == Some(i);
-                let tab = button(
-                    container(
-                        text(crate::i18n::ribbon_module_title(
-                            module.id(),
-                            module.title(),
-                        ))
-                        .size(TAB_TEXT_SIZE)
-                        .line_height(crate::ui::style::text::large_line())
-                        .wrapping(iced::widget::text::Wrapping::None),
+                    let is_active = i == self.active;
+                    let is_contextual = self.is_contextual(module.id());
+                    let holds_tool = holding_tab == Some(i);
+                    let tab = button(
+                        container(
+                            text(crate::i18n::ribbon_module_title(
+                                module.id(),
+                                module.title(),
+                            ))
+                            .size(TAB_TEXT_SIZE)
+                            .line_height(crate::ui::style::text::large_line())
+                            .wrapping(iced::widget::text::Wrapping::None),
+                        )
+                        .center_y(Fill)
+                        .padding(Padding {
+                            bottom: metrics::TAB_TEXT_RAISE,
+                            ..Padding::ZERO
+                        }),
                     )
-                    .center_y(Fill)
-                    .padding(Padding {
-                        bottom: metrics::TAB_TEXT_RAISE,
-                        ..Padding::ZERO
-                    }),
-                )
-                .on_press(Message::Ribbon(RibbonMsg::SelectTab(i)))
-                .style(move |theme: &Theme, status| {
-                    let hovered =
-                        matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    let background = if is_active || hovered {
-                        Some(chrome::panel(theme))
-                    } else if holds_tool {
-                        Some(chrome::lit(theme))
-                    } else {
-                        None
-                    };
-                    button::Style {
-                        background: background.map(Background::Color),
-                        text_color: if is_active || hovered || holds_tool {
-                            chrome::strong(theme)
+                    .on_press(Message::Ribbon(RibbonMsg::SelectTab(i)))
+                    .style(move |theme: &Theme, status| {
+                        let hovered =
+                            matches!(status, button::Status::Hovered | button::Status::Pressed);
+                        let background = if is_active || hovered {
+                            Some(chrome::panel(theme))
+                        } else if holds_tool {
+                            Some(chrome::lit(theme))
                         } else {
-                            chrome::tab_text(theme)
-                        },
-                        ..Default::default()
-                    }
-                })
-                .height(TAB_H)
-                .padding([0, 9]);
-                // The active tab shares the tool area's colour and opens into
-                // it. A contextual tab is outlined on three sides, also while
-                // another tab is on show, so it is easy to find again.
-                let tab: Element<'_, Message> = if is_contextual {
-                    // The tool area's accent line leaves a gap under it.
-                    PosReport::new(CONTEXTUAL_TAB_ID, tab_outline(tab.into())).into()
-                } else {
-                    tab.into()
-                };
-                // On the Start tab each tab fades like the tool area: the
-                // active one toward the colour the tool area fades to, the
-                // others toward the tab row's.
-                let tab: Element<'_, Message> = if is_start {
-                    let colour: fn(&Theme) -> Color =
-                        if is_active { chrome::page } else { chrome::bar };
-                    iced::widget::stack![tab, start_shield(colour)].into()
-                } else {
-                    tab
-                };
-                // Tabs stand on the bottom of the tab row, on the tool area.
-                let row_h = self.tab_row_h();
-                let btn = container(tab).height(row_h).align_bottom(row_h);
-                // Minimized to tabs, resting on a tab opens its tool area.
-                let btn: Element<'_, Message> = if self.layout.minimize == RibbonMinimize::Tabs {
-                    mouse_area(btn)
-                        .on_enter(Message::RibbonMinimize(MinimizeMsg::EnterOpener(
-                            Opener::Tab(i),
-                        )))
-                        .on_exit(Message::RibbonMinimize(MinimizeMsg::LeaveOpener(
-                            Opener::Tab(i),
-                        )))
-                        .into()
-                } else {
-                    btn.into()
-                };
-                acc.push(keytips::anchor_with(|| format!("tab:{}", module.id()), btn));
-                acc
-            },
-        );
+                            None
+                        };
+                        button::Style {
+                            background: background.map(Background::Color),
+                            text_color: if is_active || hovered || holds_tool {
+                                chrome::strong(theme)
+                            } else {
+                                chrome::tab_text(theme)
+                            },
+                            ..Default::default()
+                        }
+                    })
+                    .height(TAB_H)
+                    .padding([0, 9]);
+                    // The active tab shares the tool area's colour and opens into
+                    // it. A contextual tab is outlined on three sides, also while
+                    // another tab is on show, so it is easy to find again.
+                    let tab: Element<'_, Message> = if is_contextual {
+                        // The tool area's accent line leaves a gap under it.
+                        PosReport::new(CONTEXTUAL_TAB_ID, tab_outline(tab.into())).into()
+                    } else {
+                        tab.into()
+                    };
+                    // On the Start tab each tab fades like the tool area: the
+                    // active one toward the colour the tool area fades to, the
+                    // others toward the tab row's.
+                    let tab: Element<'_, Message> = if is_start {
+                        let colour: fn(&Theme) -> Color =
+                            if is_active { chrome::page } else { chrome::bar };
+                        iced::widget::stack![tab, start_shield(colour)].into()
+                    } else {
+                        tab
+                    };
+                    // Tabs stand on the bottom of the tab row, on the tool area.
+                    let row_h = self.tab_row_h();
+                    let btn = container(tab).height(row_h).align_bottom(row_h);
+                    // Minimized to tabs, resting on a tab opens its tool area.
+                    let btn: Element<'_, Message> = if self.layout.minimize == RibbonMinimize::Tabs
+                    {
+                        mouse_area(btn)
+                            .on_enter(Message::RibbonMinimize(MinimizeMsg::EnterOpener(
+                                Opener::Tab(i),
+                            )))
+                            .on_exit(Message::RibbonMinimize(MinimizeMsg::LeaveOpener(
+                                Opener::Tab(i),
+                            )))
+                            .into()
+                    } else {
+                        btn.into()
+                    };
+                    acc.push(keytips::anchor_with(|| format!("tab:{}", module.id()), btn));
+                    acc
+                });
         let mut tab_items = tab_items;
         // A minimized ribbon has no tool row to be tight.
         if self.layout.minimize != RibbonMinimize::Off
@@ -2040,7 +2189,7 @@ impl Ribbon {
             .width(Length::Fill);
 
         // Right-clicked, the tab row also offers where the toolbar shows.
-        let tab_bar = ribbon_menu::RightPress::for_target(ribbon_menu::MenuTarget::TabRow, tab_bar);
+        let tab_bar = ribbon_menu::menu_on_right_press(ribbon_menu::MenuTarget::TabRow, tab_bar);
         let tab_bar = PosReport::new(minimize::TAB_BAR_ID, tab_bar);
         let top: Element<'a, Message> = match menu_row {
             // The title bar holds the logo and the search box: the menu row
@@ -2108,7 +2257,7 @@ impl Ribbon {
         // changed the room for the search box: the redraw asks for a view
         // that knows.
         let wheel_on = !closed && self.layout.wheel_switches_tabs;
-        keytips::ribbon_area(ribbon_menu::RightPress::new(PosReport::new(
+        keytips::ribbon_area(ribbon_menu::menu_on_right_press(ribbon_menu::MenuTarget::Ribbon, PosReport::new(
             RIBBON_ID,
             wheel::WheelTabs::new(ribbon, wheel_on).refit_when(|| self.search_fit_stale()),
         )))
@@ -2191,13 +2340,13 @@ impl Ribbon {
             // Not there: unmeasured again for when it comes back.
             self.title_qat_w
                 .store(f32::NAN.to_bits(), Ordering::Relaxed);
-            // Its own row wraps; the list is no wider than the window.
-            let [set, _] = self.qat_layer_w.get();
-            self.qat_layer_w.set([set, set.min(self.win_w - 80.0).max(metrics::QAT_COMBO_W)]);
+            // Its own row wraps, so its lists have the width set for them,
+            // as far as the window has it.
+            self.qat_give.set(self.qat_row_give(self.win_w - 80.0));
         }
         // Right-clicked, the logo and the toolbar offer where the toolbar
         // shows, as the tab row does; the menus keep their own presses.
-        let mut start = row![ribbon_menu::RightPress::for_target(
+        let mut start = row![ribbon_menu::menu_on_right_press(
             ribbon_menu::MenuTarget::TabRow,
             own
         )]
@@ -2233,8 +2382,10 @@ impl Ribbon {
         } else {
             0.0
         };
-        let start =
-            app_menu::COMPACT_W + TAB_ROW_GAP + qat + crate::ui::menu_bar::menus_width(is_start);
+        let start = app_menu::COMPACT_W
+            + TAB_ROW_GAP
+            + qat
+            + crate::ui::menu_bar::menus_width(&self.menu_set, is_start);
         crate::ui::title_bar::name_room(self.win_w, start, search::MAGNIFIER_W)
             >= metrics::TITLE_NAME_MIN
     }
@@ -2279,7 +2430,6 @@ impl Ribbon {
     fn style_context(&self) -> StyleContext<'_> {
         StyleContext {
             property_style_selection: self.property_style_selection.as_ref(),
-            property_selection_active: self.property_selection_active,
             text_style_names: &self.text_style_names,
             active_text_style: &self.active_text_style,
             dim_style_names: &self.dim_style_names,
@@ -2324,7 +2474,8 @@ impl Ribbon {
 
             // Adaptive tool area: panels sit on one row; when they don't all
             // fit they degrade from the right — a panel's large buttons first
-            // shrink to compact icon columns, then it collapses to a ▾ flyout
+            // shrink to compact icon columns and its small ones lose their
+            // names, then it collapses to a ▾ flyout
             // button. See `CollapsePanels`.
             let ts = self.toggle_state(show_block_palette);
             let measure_key = if mode == CollapseMode::Auto {
@@ -2361,16 +2512,17 @@ impl Ribbon {
                 metrics::THIN_STRIP_H
             };
             let collapse = CollapsePanels::new(panels, self.panel_h())
-                .draggable(strip, move |titles| Message::Ribbon(RibbonMsg::ReorderPanels {
-                    module,
-                    titles,
-                }))
-                .on_float(move |title, at| Message::Ribbon(RibbonMsg::FloatPanel {
-                    module,
-                    title,
-                    x: at.x,
-                    y: at.y,
-                }))
+                .draggable(strip, move |titles| {
+                    Message::Ribbon(RibbonMsg::ReorderPanels { module, titles })
+                })
+                .on_float(move |title, at| {
+                    Message::Ribbon(RibbonMsg::FloatPanel {
+                        module,
+                        title,
+                        x: at.x,
+                        y: at.y,
+                    })
+                })
                 .measure_key(measure_key)
                 .report_height(self.tool_bar_h.clone())
                 .report_tight(self.collapse_tight.clone())
@@ -2491,6 +2643,46 @@ impl Ribbon {
         drawings: &[(usize, String, bool)],
     ) -> Option<Element<'_, Message>> {
         let open_id = self.open_dropdown.as_deref()?;
+        let overlay = |id: &str| {
+            self.overlay_for(
+                id,
+                undo_labels,
+                redo_labels,
+                win,
+                is_start,
+                recent_colors,
+                recent_files,
+                recent_pinned,
+                drawings,
+            )
+        };
+        let base = overlay(open_id)?;
+        // A list opened inside the slide-out shows over it.
+        match self.slide_list.as_deref().and_then(overlay) {
+            Some(list) => Some(
+                iced::widget::stack([base, list])
+                    .width(iced::Fill)
+                    .height(iced::Fill)
+                    .into(),
+            ),
+            None => Some(base),
+        }
+    }
+
+    /// The overlay of dropdown `open_id`.
+    #[allow(clippy::too_many_arguments)]
+    fn overlay_for(
+        &self,
+        open_id: &str,
+        undo_labels: &[String],
+        redo_labels: &[String],
+        win: (f32, f32),
+        is_start: bool,
+        recent_colors: &[AcadColor],
+        recent_files: &[std::path::PathBuf],
+        recent_pinned: usize,
+        drawings: &[(usize, String, bool)],
+    ) -> Option<Element<'_, Message>> {
         if open_id == APP_MENU_ID {
             return Some(self.app_menu(recent_files, recent_pinned, win));
         }
@@ -2506,48 +2698,18 @@ impl Ribbon {
             return None;
         }
 
-        if draw_panel::owns_dropdown(open_id) {
+        if self.owns_dropdown(open_id) {
             return Some(draw_panel::overlay(self, open_id, win));
         }
+        if let Some(overlay) = self.user_slide_overlay(open_id, win) {
+            return Some(overlay);
+        }
 
-        if open_id == UNDO_HISTORY_ID || open_id == REDO_HISTORY_ID {
-            let is_undo = open_id == UNDO_HISTORY_ID;
+        let history = widgets::history_base(open_id);
+        if history == UNDO_HISTORY_ID || history == REDO_HISTORY_ID {
+            let is_undo = history == UNDO_HISTORY_ID;
             let labels = if is_undo { undo_labels } else { redo_labels };
-            if labels.is_empty() {
-                return None;
-            }
-
-            use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-            let rows: Vec<DropdownRow<Message>> = labels
-                .iter()
-                .enumerate()
-                .map(|(idx, label)| {
-                    let step = idx + 1;
-                    let msg = if is_undo {
-                        Message::History(HistoryMsg::UndoMany(step))
-                    } else {
-                        Message::History(HistoryMsg::RedoMany(step))
-                    };
-                    let btn = button(text(label.clone()).size(ui_text::UI))
-                        .on_press(msg.clone())
-                        .style(crate::ui::kit::dropdown_row_style)
-                        .width(Fill)
-                        .padding([5, 10]);
-                    DropdownRow::item(btn, label.clone(), msg)
-                })
-                .collect();
-
-            let list = DropdownList::new(rows)
-                .selected(Some(0))
-                .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-            let panel = container(list)
-                .style(crate::ui::kit::menu::frame_style)
-                .width(Length::Fixed(170.0));
-
-            let (align_right, h_pad, top) = self.dd_anchor(open_id, 170.0, win.0);
-            let positioned = position_ribbon_dropdown(panel.into(), align_right, h_pad, top);
-
-            return Some(dropdown_backdrop(positioned));
+            return self.history_overlay(open_id, is_undo, labels, win);
         }
 
         // A list on the Quick Access Toolbar opens its ribbon list's
@@ -2579,6 +2741,14 @@ impl Ribbon {
                 open_id,
                 &self.dim_layer,
                 |v0| Message::Ribbon(RibbonMsg::DimLayer(v0)),
+                win,
+            ));
+        }
+        if list == widgets::TEXT_LAYER_COMBO {
+            return Some(self.annotation_layer_overlay(
+                open_id,
+                &self.text_layer,
+                |v0| Message::Ribbon(RibbonMsg::TextLayer(v0)),
                 win,
             ));
         }
@@ -2616,64 +2786,128 @@ impl Ribbon {
             return Some(ov);
         }
 
+        self.tool_dropdown_list(open_id, win)
+    }
+
+    /// The undo or redo history list under its split button: a press on a
+    /// row undoes or redoes every step down to it.
+    fn history_overlay(
+        &self,
+        open_id: &str,
+        is_undo: bool,
+        labels: &[String],
+        win: (f32, f32),
+    ) -> Option<Element<'_, Message>> {
+        if labels.is_empty() {
+            return None;
+        }
+
+        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
+        let rows: Vec<DropdownRow<Message>> = labels
+            .iter()
+            .enumerate()
+            .map(|(idx, label)| {
+                let step = idx + 1;
+                let msg = if is_undo {
+                    Message::History(HistoryMsg::UndoMany(step))
+                } else {
+                    Message::History(HistoryMsg::RedoMany(step))
+                };
+                let btn = button(text(label.clone()).size(ui_text::UI))
+                    .on_press(msg.clone())
+                    .style(crate::ui::kit::dropdown_row_style)
+                    .width(Fill)
+                    .padding([5, 10]);
+                DropdownRow::item(btn, label.clone(), msg)
+            })
+            .collect();
+
+        let list = DropdownList::new(rows)
+            .selected(Some(0))
+            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
+        let panel = container(list)
+            .style(crate::ui::kit::menu::frame_style)
+            .width(Length::Fixed(170.0));
+
+        let (align_right, h_pad, top) = self.dd_anchor(open_id, 170.0, win.0);
+        let positioned = position_ribbon_dropdown(panel.into(), align_right, h_pad, top);
+
+        Some(dropdown_backdrop(positioned))
+    }
+
+    /// Remember where the list of split button `id` draws its lines.
+    fn keep_breaks(&self, id: &'static str, breaks: &[usize]) {
+        let mut kept = self.list_breaks.borrow_mut();
+        if breaks.is_empty() {
+            kept.remove(id);
+        } else {
+            kept.insert(id, breaks.to_vec());
+        }
+    }
+
+    /// The items the list of split button `id` draws a line above.
+    fn breaks_of(&self, id: &str) -> Vec<usize> {
+        self.list_breaks
+            .borrow()
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The list of the tool dropdown `open_id` of the tab on show or of a
+    /// floating panel, under it.
+    pub(super) fn tool_dropdown_list(
+        &self,
+        open_id: &str,
+        win: (f32, f32),
+    ) -> Option<Element<'_, Message>> {
         // The tab's panels, and the floating ones, whose dropdowns open from
         // any tab.
         let floating = self.floating_groups();
-        let docked = self.docked_groups();
-        let groups = self
+        let tools = self
             .groups_for(self.active)
             .chain(floating.iter().map(|(_, group, _)| *group))
-            .chain(docked.iter().map(|(group, _)| *group));
+            .flat_map(|group| &group.tools)
+            .chain(self.slide_out_lists());
         let mut items_list: Option<Vec<(&'static str, &'static str, IconKind)>> = None;
         let mut dd_default = "";
         let mut dd_id: &'static str = "";
 
-        'outer: for group in groups {
-            for item in &group.tools {
-                let (id, items, default) = match item {
-                    RibbonItem::Dropdown {
-                        id, items, default, ..
-                    }
-                    | RibbonItem::LabeledDropdown {
-                        id, items, default, ..
-                    }
-                    | RibbonItem::LargeDropdown {
-                        id, items, default, ..
-                    } => (*id, items, *default),
-                    _ => continue,
-                };
-                if id == open_id {
-                    items_list = Some(items.clone());
-                    dd_default = default;
-                    dd_id = id;
-                    break 'outer;
+        for item in tools {
+            let (id, items, default) = match item {
+                RibbonItem::Dropdown {
+                    id, items, default, ..
                 }
+                | RibbonItem::LabeledDropdown {
+                    id, items, default, ..
+                }
+                | RibbonItem::LargeDropdown {
+                    id, items, default, ..
+                } => (*id, items, *default),
+                _ => continue,
+            };
+            if id == open_id {
+                items_list = Some(items.clone());
+                dd_default = default;
+                dd_id = id;
+                break;
             }
         }
         let items = items_list?;
         // A list whose face does not follow the choice lights no item.
         let last_cmd = match dd_default {
             "" => "",
+            _ if self.no_follow.borrow().contains(dd_id) => "",
             _ => self.last_cmd.get(dd_id).copied().unwrap_or(dd_default),
         };
 
-        let (panel, panel_w) = dropdown_list(
-            dd_id,
-            &items,
-            last_cmd,
-            dropdown_header(dd_id).map(|header| t!(header).into_owned()),
-            |cmd| Message::DropdownSelectItem {
-                dropdown_id: dd_id,
-                cmd,
-            },
-        );
-        if let Some(anchor) =
-            crate::ui::wrap_bar::dropdown_bounds(open_id).filter(|_| self.docked_dropdown(open_id))
-        {
-            return Some(dropdown_backdrop(docked::place_at_arrow(
-                panel, anchor, panel_w, win,
-            )));
-        }
+        let (panel, panel_w) =
+            dropdown_list(dd_id, &items, &self.breaks_of(dd_id), last_cmd, |cmd| {
+                Message::DropdownSelectItem {
+                    dropdown_id: dd_id,
+                    cmd,
+                }
+            });
         let (align_right, h_pad, top) = self.dd_anchor(open_id, panel_w, win.0);
         Some(dropdown_backdrop(position_ribbon_dropdown(
             panel,
@@ -2951,56 +3185,22 @@ impl Ribbon {
         anchor: &str,
         win: (f32, f32),
     ) -> Option<Element<'_, Message>> {
-        // The tab's panels, and the floating ones, whose dropdowns open from
-        // any tab. A toolbar copy opens from any tab, even with its panel
-        // hidden: every tab's panels.
-        let floating = self.floating_groups();
-        let groups: Vec<&RibbonGroup> = if anchor == open_id {
-            self.groups_for(self.active)
-                .chain(floating.iter().map(|(_, group, _)| *group))
-                .collect()
-        } else {
-            (0..self.modules.len())
-                .flat_map(|index| self.ordered_groups(index))
-                .collect()
-        };
-
-        // Locate the open style combo; capture its style key + manager command.
-        let mut found: Option<(crate::modules::StyleKey, Option<&'static str>)> = None;
-        'outer: for group in groups {
-            for item in &group.tools {
-                if matches!(item, RibbonItem::PropertiesGroup { .. }) {
-                    if let Some((_, key, command)) = widgets::PROP_STYLE_COMBOS
-                        .into_iter()
-                        .find(|(id, _, _)| *id == open_id)
-                    {
-                        found = Some((key, Some(command)));
-                        break 'outer;
-                    }
-                }
-                if let RibbonItem::StyleComboGroup {
-                    style_key,
-                    combo_id,
-                    manager_cmd,
-                    ..
-                } = item
-                {
-                    if *combo_id == open_id {
-                        found = Some((*style_key, *manager_cmd));
-                        break 'outer;
-                    }
-                }
-            }
-        }
+        // The style list `open_id` names, wherever it is drawn: a panel's
+        // list, a toolbar's or the Quick Access Toolbar's copy.
+        let found = [
+            crate::ui::cui::ControlKind::TextStyle,
+            crate::ui::cui::ControlKind::DimStyle,
+            crate::ui::cui::ControlKind::MleaderStyle,
+            crate::ui::cui::ControlKind::TableStyle,
+        ]
+        .into_iter()
+        .filter_map(native::style_combo)
+        .find(|(_, combo_id, _)| *combo_id == open_id)
+        .map(|(style_key, _, manager)| (style_key, Some(manager)));
         let (style_key, manager_cmd) = found?;
 
         let ctx = self.style_context();
-        let properties = widgets::PROP_STYLE_COMBOS.iter().any(|(id, _, _)| *id == open_id);
-        let active = if properties {
-            ctx.property_style(style_key)?
-        } else {
-            ctx.active_for(style_key)
-        };
+        let active = ctx.shown_for(style_key);
 
         use crate::ui::dropdown_list::{DropdownList, DropdownRow};
         let mut initial_selected: Option<usize> = None;
@@ -3014,10 +3214,9 @@ impl Ribbon {
                     initial_selected = Some(idx);
                 }
                 let n = name.clone();
-                let msg = Message::Ribbon(if properties {
-                    RibbonMsg::PropertyStyleChanged { key: style_key, name: n }
-                } else {
-                    RibbonMsg::StyleChanged { key: style_key, name: n }
+                let msg = Message::Ribbon(RibbonMsg::StyleChanged {
+                    key: style_key,
+                    name: n,
                 });
                 let checkmark: Element<Message> = crate::ui::icons::themed_check_cell(is_sel);
                 let btn = button(
@@ -3210,32 +3409,22 @@ enum Strip {
 }
 
 /// The list of the ribbon dropdown `dd_id`: each of `items` with its large
-/// icon and name, `current` lit, under an optional `header`. Returns the
-/// list and its width, as wide as the longest name.
+/// icon and name, `current` lit, a line above those at `breaks`. Returns
+/// the list and its width, as wide as the longest name.
 fn dropdown_list<'a>(
     dd_id: &'static str,
     items: &[(&'static str, &'static str, IconKind)],
+    breaks: &[usize],
     current: &str,
-    header: Option<String>,
     pick: impl Fn(&'static str) -> Message,
 ) -> (Element<'a, Message>, f32) {
     use crate::ui::dropdown_list::{DropdownList, DropdownRow};
     let last_cmd = current;
     let mut rows: Vec<DropdownRow<Message>> = Vec::with_capacity(items.len() + 1);
-    if let Some(header) = &header {
-        rows.push(DropdownRow::header(
-            container(
-                text(header.clone())
-                    .size(ui_text::UI_SMALL)
-                    .style(muted_text_style),
-            )
-            .padding([4, 10]),
-        ));
-    }
     let mut initial_selected: Option<usize> = None;
     // Each item: its large icon and its name, the current one lit.
-    for (cmd, label, item_icon) in items {
-        if dropdown_breaks(dd_id).contains(cmd) {
+    for (index, (cmd, label, item_icon)) in items.iter().enumerate() {
+        if index > 0 && breaks.contains(&index) {
             rows.push(DropdownRow::header(crate::ui::kit::menu::entry(
                 crate::ui::kit::menu::Item::Separator,
             )));
@@ -3301,18 +3490,12 @@ fn dropdown_list<'a>(
             rows.push(DropdownRow::header(anchored));
         }
     }
-    // As wide as the longest name, as the right-click menus are; a
-    // header wraps rather than widening the list.
+    // As wide as the longest name, as the right-click menus are.
     let longest = items
         .iter()
         .map(|(_, label, _)| crate::ui::style::text_metrics::width(&t!(*label), DD_LABEL, false))
         .fold(0.0, f32::max);
     let panel_w = DD_PAD.left + LARGE_ICON + DD_GAP + longest + DD_PAD.right + 2.0;
-    let panel_w = if header.is_some() {
-        panel_w.max(DD_HEADER_MIN_W)
-    } else {
-        panel_w
-    };
 
     let list = DropdownList::new(rows)
         .selected(initial_selected)
@@ -3324,7 +3507,8 @@ fn dropdown_list<'a>(
 }
 
 /// Render a single ribbon panel (tools + group label), fixed `TOOL_BAR_H` tall.
-/// When `compact`, large tools/dropdowns are drawn as small icon columns.
+/// When `compact`, large tools/dropdowns are drawn as small icon columns and
+/// the small ones without their names.
 #[allow(clippy::too_many_arguments)]
 fn render_group<'a>(
     compact: bool,
@@ -3332,11 +3516,12 @@ fn render_group<'a>(
     key: &str,
     strip: Strip,
     look: draw_panel::SlideLook,
+    follow: bool,
     lead: Vec<Element<'a, Message>>,
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
-    state: widgets::ToggleState,
+    state: widgets::ToggleState<'_>,
     layer_infos: &'a [LayerInfo],
     active_layer: &'a str,
     active_color: Option<AcadColor>,
@@ -3361,14 +3546,6 @@ fn render_group<'a>(
         compact,
     };
 
-    // A compact panel whose small tools carry their names.
-    let labeled_column = compact
-        && group.tools.iter().any(|item| {
-            matches!(
-                item,
-                RibbonItem::LabeledTool(_) | RibbonItem::LabeledDropdown { .. }
-            )
-        });
     let mut tools = group.tools.iter().peekable();
     while let Some(item) = tools.next() {
         // Dimensions: the small tools after the style / layer lists are their
@@ -3413,32 +3590,16 @@ fn render_group<'a>(
         if is_large {
             flush_small_col(&mut small_buf, &mut items_row);
             items_row.push(render_large(item, &ctx));
-        } else if let (
-            true,
-            RibbonItem::LargeDropdown {
-                id,
-                label,
-                icon,
-                items,
-                default,
-            },
-        ) = (labeled_column, item)
-        {
-            // Beside labeled tools an icon-only face would stretch over their
-            // width and say nothing: it names its action like them.
-            let labeled = RibbonItem::LabeledDropdown {
-                id: *id,
-                label: *label,
-                icon: *icon,
-                items: items.clone(),
-                default: *default,
-            };
-            small_buf.push(render_small(&labeled, active_tool, open_dd, last_cmd, state));
-            if small_buf.len() == 3 {
-                flush_small_col(&mut small_buf, &mut items_row);
-            }
         } else {
-            small_buf.push(render_small(item, active_tool, open_dd, last_cmd, state));
+            // A compact panel drops the names before it folds into a button.
+            let short = compact.then(|| widgets::without_name(item));
+            small_buf.push(render_small(
+                short.as_ref().unwrap_or(item),
+                active_tool,
+                open_dd,
+                last_cmd,
+                state,
+            ));
             if small_buf.len() == 3 {
                 flush_small_col(&mut small_buf, &mut items_row);
             }
@@ -3501,13 +3662,7 @@ fn render_group<'a>(
             .then(|| Background::Color(crate::ui::style::chrome::open_panel(theme))),
         ..Default::default()
     });
-    let panel = mouse_area(panel)
-        .on_enter(Message::RibbonSlideOut(
-            draw_panel::SlideOutMsg::EnterPanel(extras.key),
-        ))
-        .on_exit(Message::RibbonSlideOut(
-            draw_panel::SlideOutMsg::LeavePanel(extras.key),
-        ));
+    let panel = draw_panel::told_of_pointer(panel, extras.key, follow);
     PosReport::owned(draw_panel::panel_box_id(key), panel).into()
 }
 
@@ -3568,8 +3723,9 @@ pub(super) fn collapsed_button<'a>(
     let (content, height, strip) = if titles {
         let content = column![icon, crate::ui::icons::dropdown_arrow()];
         // The title opens the peek too, as it did inside the button.
-        let strip = mouse_area(container(label).center_y(PANEL_TITLE_H))
-            .on_press(Message::RibbonMinimize(minimize::MinimizeMsg::Click(opener)));
+        let strip = mouse_area(container(label).center_y(PANEL_TITLE_H)).on_press(
+            Message::RibbonMinimize(minimize::MinimizeMsg::Click(opener)),
+        );
         (content, LARGE_H, Some(strip))
     } else {
         let content = column![icon, label, crate::ui::icons::dropdown_arrow()];
@@ -3635,7 +3791,6 @@ impl Default for Ribbon {
     }
 }
 
-
 /// The ribbon: its tabs, panels, quick access toolbar and controls: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum RibbonMsg {
@@ -3674,6 +3829,11 @@ pub enum RibbonMsg {
         tool_id: String,
         event: crate::modules::ModuleEvent,
     },
+    /// Put this command on the My Tools tab, or take it off the user's
+    /// panels (handled by the app: the customization file changes).
+    MyToolsToggle(String),
+    /// Put this list on the My Tools tab, or take it off the user's panels.
+    MyToolsControl(crate::ui::cui::ControlKind),
     /// Restore a saved layer state picked in the ribbon's layer dropdown.
     LayerStateRestore(String),
     // ── Ribbon ────────────────────────────────────────────────────────────
@@ -3694,12 +3854,9 @@ pub enum RibbonMsg {
     LinetypeChanged(String),
     /// User changed the active lineweight in the Properties toolbar.
     LineweightChanged(LineWeight),
-    /// User selected a style from a style combobox in the ribbon.
+    /// User selected a style from a style combobox in the ribbon: the
+    /// selected objects it is for take it, else it becomes current.
     StyleChanged {
-        key: crate::modules::StyleKey,
-        name: String,
-    },
-    PropertyStyleChanged {
         key: crate::modules::StyleKey,
         name: String,
     },
@@ -3713,6 +3870,8 @@ pub enum RibbonMsg {
     TextHeight(String),
     TextHeightSubmit,
     TextHeightFocus,
+    /// The menu bar's `n`th menu opens under its title, from its key tip.
+    OpenMenuBarMenu(usize),
     /// Annotate > Text slide-out: TEXTLAYER picked (empty: Use Current).
     TextLayer(String),
     /// Annotate > Dimensions: DIMLAYER picked (empty: Use Current).
@@ -3731,13 +3890,11 @@ pub enum RibbonMsg {
 
 #[cfg(test)]
 mod tests {
+    use super::widgets::is_active_tool;
+    use super::{panel_measure_key_at, QatPosition, Ribbon, RibbonLayout, StyleContext};
+    use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
     use crate::ui::messages::PanelsMsg;
     use crate::ui::ribbon::RibbonMsg;
-    use super::widgets::is_active_tool;
-    use super::{
-        panel_measure_key_at, QatPosition, Ribbon, RibbonLayout, StyleContext,
-    };
-    use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
     use rustc_hash::FxHashMap;
 
     #[test]
@@ -3924,7 +4081,8 @@ mod tests {
             ui.point_at(iced::Point::new(label.x - 20., label.center_y()));
             ui.simulate(iced_test::simulator::click());
             let messages: Vec<_> = ui.into_messages().collect();
-            let [Message::Panels(PanelsMsg::ToggleRibbonDropdown(target))] = messages.as_slice() else {
+            let [Message::Panels(PanelsMsg::ToggleRibbonDropdown(target))] = messages.as_slice()
+            else {
                 panic!("The colour button must open only its own palette");
             };
             assert_eq!(target, &format!("LAYER_COLOR:{id}:Walls"));
@@ -3972,7 +4130,6 @@ mod tests {
         }];
         let style_ctx = StyleContext {
             property_style_selection: None,
-            property_selection_active: false,
             text_style_names: &[],
             active_text_style: "",
             dim_style_names: &[],
@@ -4158,8 +4315,7 @@ mod tests {
         // Logo and toolbar 200 px wide: the box shows while the name keeps
         // its room between the two ends, as the title bar places it.
         ribbon.title_start_w.store(200f32.to_bits(), Relaxed);
-        let need = 200.0
-            + crate::ui::style::ribbon_metrics::TITLE_NAME_ROOM
+        let need = 200.0 + crate::ui::style::ribbon_metrics::TITLE_NAME_ROOM
             - crate::ui::title_bar::name_room(200.0, 200.0, super::search::BOX_W);
         ribbon.set_window_size((need, 768.0));
         assert!(!ribbon.narrow());
@@ -4342,85 +4498,17 @@ mod tests {
     }
 
     #[test]
-    fn escape_returns_from_an_extension_submenu_then_closes_the_panel() {
+    fn escape_returns_from_a_list_in_a_slide_out_then_closes_the_panel() {
         let mut ribbon = Ribbon::default();
-        ribbon.open_dropdown = Some("DRAWORDER_FRONT".to_string());
+        ribbon.toggle_dropdown("modify_extension");
+        ribbon.toggle_dropdown("DRAWORDER_TYPES");
+        assert!(ribbon.dropdown_open("DRAWORDER_TYPES"));
 
         assert!(ribbon.escape_extension());
+        assert!(!ribbon.dropdown_open("DRAWORDER_TYPES"));
         assert_eq!(ribbon.open_dropdown.as_deref(), Some("modify_extension"));
         assert!(ribbon.escape_extension());
         assert_eq!(ribbon.open_dropdown, None);
-    }
-}
-
-/// Module id of the tab holding the user's own panels.
-pub const USER_TAB_ID: &str = "user";
-
-/// The My Tools tab: one ribbon panel per panel of the user's, a labelled
-/// button per command, with the command's ribbon icon and name when the
-/// ribbon has it.
-struct UserModule {
-    groups: Vec<RibbonGroup>,
-}
-
-impl UserModule {
-    fn new(
-        panels: &[&CustomPanel],
-        dropdown: impl Fn(&str) -> Option<crate::modules::RibbonItem>,
-    ) -> Self {
-        use crate::modules::{IconKind, ModuleEvent, RibbonItem, ToolDef};
-        // ponytail: labels are leaked to the 'static the ribbon types want;
-        // a few bytes per edit of the user's panels.
-        let leak = |text: &str| -> &'static str { Box::leak(text.to_string().into_boxed_str()) };
-        let known = crate::modules::registry::ribbon_commands();
-        let groups = panels
-            .iter()
-            .map(|panel| RibbonGroup {
-                title: leak(&panel.title),
-                tools: panel
-                    .commands
-                    .iter()
-                    .map(|command| {
-                        if let Some(item) = dropdown(command) {
-                            return item;
-                        }
-                        let verb = command
-                            .split_whitespace()
-                            .next()
-                            .unwrap_or("")
-                            .to_ascii_uppercase();
-                        let (label, icon) = crate::ui::user_commands::face(command)
-                            .map(|(label, icon)| (leak(&label), IconKind::Svg(icon)))
-                            .or_else(|| known.get(&command.to_ascii_uppercase()).copied())
-                            .or_else(|| known.get(&verb).copied())
-                            .unwrap_or_else(|| {
-                                (leak(command), IconKind::Svg(crate::ui::icons::LIST))
-                            });
-                        RibbonItem::LargeTool(ToolDef {
-                            id: leak(command),
-                            label,
-                            icon,
-                            event: ModuleEvent::Command(command.clone()),
-                        })
-                    })
-                    .collect(),
-            })
-            .collect();
-        Self { groups }
-    }
-}
-
-impl CadModule for UserModule {
-    fn id(&self) -> &'static str {
-        USER_TAB_ID
-    }
-
-    fn title(&self) -> &'static str {
-        "My Tools"
-    }
-
-    fn ribbon_groups(&self) -> &[RibbonGroup] {
-        &self.groups
     }
 }
 

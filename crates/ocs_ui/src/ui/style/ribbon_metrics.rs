@@ -56,9 +56,13 @@ pub const QAT_GAP: f32 = 2.0;
 pub const QAT_TEXT_PAD: f32 = 5.0;
 /// Width of the arrow part of a Quick Access split button.
 pub const QAT_SPLIT_ARROW_W: f32 = 11.0;
+/// The layer list's width, on the ribbon, the Quick Access Toolbar and
+/// toolbars alike: wide enough for a typical layer name (about 25
+/// characters).
+pub const LAYER_LIST_W: f32 = 250.0;
 /// The Quick Access layer combo: as high as a Quick Access button, this
 /// wide, with this margin on each side.
-pub const QAT_COMBO_W: f32 = crate::ui::prefs::QAT_LAYER_WIDTH_MIN as f32;
+pub const QAT_COMBO_W: f32 = LAYER_LIST_W;
 pub const QAT_COMBO_MARGIN: f32 = 3.0;
 /// The toolbar's copies of Home > Properties' lists (colour, linetype,
 /// lineweight), as wide as on the ribbon.
@@ -74,6 +78,9 @@ pub const QAT_SEPARATOR_MARGIN: f32 = 4.0;
 /// The Quick Access menu buttons (Switch Windows, User Interface): icon
 /// and arrow.
 pub const QAT_MENU_BUTTON_W: f32 = QAT_BUTTON + QAT_SPLIT_ARROW_W;
+/// The Quick Access Toolbar's workspace list: room for a workspace's
+/// title and the ▾.
+pub const QAT_WORKSPACE_W: f32 = 150.0;
 /// The Quick Access Toolbar's own row below the ribbon: its height and
 /// the room at either end.
 pub const QAT_ROW_H: f32 = 26.0;
@@ -87,23 +94,8 @@ pub const QAT_MENU_TITLE_SIZE: f32 = super::text::UI;
 /// shown by its name), and the gap between an icon and its ▾.
 pub const QAT_MENU_TITLE_PAD: [f32; 2] = [4.0, 12.0];
 pub const QAT_MENU_SEP_PAD: [f32; 2] = [3.0, 6.0];
-pub const QAT_MENU_CHECK: f32 = 10.0;
 pub const QAT_TEXT_SIZE: f32 = 11.0;
 pub const QAT_ARROW_GAP: f32 = 2.0;
-/// More Commands: its width, the most its result list grows to, a result
-/// row's height and room, the gap after a result's icon, its name and
-/// place sizes, the search field's text size and room, and the room
-/// around "no matches".
-pub const QAT_PICKER_W: f32 = 340.0;
-pub const QAT_PICKER_LIST_H: f32 = 320.0;
-pub const QAT_PICKER_ROW_H: f32 = 34.0;
-pub const QAT_PICKER_ROW_PAD: [f32; 2] = [3.0, 10.0];
-pub const QAT_PICKER_ICON_GAP: f32 = 8.0;
-pub const QAT_PICKER_LABEL_SIZE: f32 = 12.0;
-pub const QAT_PICKER_PATH_SIZE: f32 = 10.0;
-pub const QAT_PICKER_INPUT_SIZE: f32 = super::text::UI;
-pub const QAT_PICKER_INPUT_PAD: [f32; 2] = [4.0, 6.0];
-pub const QAT_PICKER_EMPTY_PAD: [f32; 2] = [6.0, 10.0];
 /// Gap between a ribbon control and its tooltip.
 pub const TIP_GAP: f32 = 6.0;
 /// Gap between two tabs: none, so a hovered tab meets the active one.
@@ -143,6 +135,10 @@ pub const SLIDE_OUT_TOP: f32 = TITLE_STRIP_H + 1.0;
 pub const THIN_STRIP_H: f32 = 10.0;
 pub const THIN_LAUNCHER_H: f32 = 9.0;
 pub const SLIDE_OUT_TOP_THIN: f32 = THIN_STRIP_H + 1.0;
+
+/// Width of the gap a spacer puts between two buttons of a panel row, on
+/// top of the row's own gap.
+pub const SPACER_W: f32 = 2.0;
 
 // ── Floating panels ────────────────────────────────────────────────────────
 
@@ -201,6 +197,8 @@ pub const COMBO_H: f32 = 22.0;
 pub const GAP: f32 = 2.0;
 /// Height of a large button: exactly three small rows.
 pub const LARGE_H: f32 = 3.0 * ROW_H + 2.0 * GAP;
+/// A large button with its name beside the picture: two rows high.
+pub const WIDE_H: f32 = 2.0 * ROW_H + GAP;
 /// Width of an icon-only small button, and of the face of a small split
 /// button; the icon sits `SMALL_PAD` from every side.
 pub const SMALL_W: f32 = SMALL_ICON + 2.0 * SMALL_PAD;

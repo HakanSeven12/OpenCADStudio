@@ -1,7 +1,7 @@
 ---
 summary: Draws rays, lines that start at a point and run endlessly in one direction.
 related: XLINE, LINE
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

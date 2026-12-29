@@ -1,6 +1,7 @@
 ---
 summary: Opens the Layer States Manager, where you save, restore, edit and delete named sets of layer settings.
 related: LAYERS, LAYER, LAYWALK, LAYISO
+ribbon: Home tab › Layers panel (expanded)
 ---
 
 ## Usage

@@ -1,7 +1,7 @@
 ---
 summary: Creates a multileader: an arrowhead, a leader line and a landing that point to text or a block.
 related: MLEADERSTYLE, MLEADEREDIT, MLEADERALIGN, MLEADERCOLLECT, LEADER, QLEADER
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel
 ---
 
 ## Usage

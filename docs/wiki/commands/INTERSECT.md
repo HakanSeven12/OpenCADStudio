@@ -1,7 +1,7 @@
 ---
 summary: Replaces two or more overlapping solids, regions or coplanar surfaces with the shape they have in common.
 related: UNION, SUBTRACT, INTERFERE, REGION
-ribbon: Model tab › Boolean panel
+ribbon: Solid tab › Boolean panel
 ---
 ## Usage
 1. Select the objects. With objects already selected, the command runs at once.

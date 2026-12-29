@@ -10,7 +10,7 @@ Check the units first: type `UNITS` and set the length type, precision and the i
 
 ## 2. Draw a rectangle
 
-1. On the **Draw** tab, click <img src="images/icons/shapes/rect.svg" width="20" alt=""> **Rectangle**, or type `REC` and press Enter.
+1. On the **Home** tab, click <img src="images/icons/shapes/rect.svg" width="20" alt=""> **Rectangle**, or type `REC` and press Enter.
 2. Type `0,0` and press Enter for the first corner.
 3. Type `100,60` and press Enter for the opposite corner.
 

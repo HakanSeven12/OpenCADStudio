@@ -1,6 +1,7 @@
 ---
 summary: Exports the 3D objects of the drawing to a binary FBX file for visualization tools.
 related: EXPORTSTL, EXPORTSTEP, EXPORT
+ribbon: Output tab › Export panel
 web: In the web app the file is downloaded by the browser instead of saved to a folder you pick.
 ---
 

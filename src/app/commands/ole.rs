@@ -2498,6 +2498,7 @@ mod tests {
             .selection_set
             .selected
             .insert(ole_handle);
+        app.note_object_menus();
         let menu = app.current_context_menu();
         let commands: Vec<&str> = menu
             .rows

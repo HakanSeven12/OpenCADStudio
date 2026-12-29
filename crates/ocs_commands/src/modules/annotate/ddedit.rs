@@ -11,20 +11,8 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
 use crate::command::result::HostRequest;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/ddedit.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DDEDIT",
-        label: "Edit Text",
-        icon: ICON,
-        event: ModuleEvent::Command("DDEDIT".to_string()),
-    }
-}
 
 pub struct DdeditCommand;
 

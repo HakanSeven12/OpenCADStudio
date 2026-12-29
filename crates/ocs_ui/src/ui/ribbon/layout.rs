@@ -78,6 +78,8 @@ pub enum QatBuiltin {
     LayerCombo,
     SwitchWindows,
     UserInterface,
+    /// The workspace list: switch, save the current one, customize.
+    Workspace,
     /// The ribbon's other lists (Home > Properties, the Annotate styles
     /// and layers), each opening the same list as on the ribbon.
     Color,
@@ -90,6 +92,17 @@ pub enum QatBuiltin {
     DimLayer,
     MleaderLayer,
     CenterLayer,
+    /// Lists the app fills from the drawing, drawn as on a toolbar.
+    PlotStyle,
+    VisualStyle,
+    NamedView,
+    Ucs,
+    ViewportScale,
+    /// The ribbon's own boxes and lists.
+    TextLayer,
+    TextFind,
+    TextHeight,
+    XrefFade,
 }
 
 fn lenient_qat<'de, D: serde::Deserializer<'de>>(
@@ -110,19 +123,14 @@ fn lenient_qat<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
-/// The toolbar a user with no saved one sees: the file commands, then Undo
-/// and Redo.
+/// The toolbar a user with no saved one sees: the shipped customization
+/// file's (the file commands, Undo and Redo, then the workspace list).
 pub fn default_qat() -> Vec<QatItem> {
-    let command = |cmd: &str| QatItem::Command(cmd.to_string());
-    vec![
-        command("QNEW"),
-        command("OPEN"),
-        command("SAVE"),
-        command("SAVEAS"),
-        command("PRINT"),
-        QatItem::Builtin(QatBuiltin::Undo),
-        QatItem::Builtin(QatBuiltin::Redo),
-    ]
+    let main = crate::ui::cui::main_cui();
+    main.qat
+        .as_ref()
+        .map(|def| crate::ui::cui::qat::to_ribbon(def, main))
+        .unwrap_or_default()
 }
 
 /// A ribbon panel dragged out of the ribbon, floating over the drawing.
@@ -191,36 +199,23 @@ impl FloatingPanel {
     }
 }
 
-/// The edge of the drawing a docked toolbar runs along.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum ToolbarEdge {
-    Left,
-    Right,
-    Top,
-    Bottom,
-}
-
-/// A ribbon panel docked as a one-column toolbar at a window edge, beside
-/// the drawing. Like a floating panel it leaves its ribbon row.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct DockedToolbar {
-    /// Its panel key (`extras::panel_key`).
-    pub key: String,
-    /// The module id of the tab it belongs to.
-    pub module_id: String,
-    pub edge: ToolbarEdge,
-}
-
 /// The ribbon's persisted layout. Panels are named by their panel key
 /// (`extras::panel_key`), tabs by their module id.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RibbonLayout {
-    /// Module ids of the tabs the user hid.
+    /// Module ids of the tabs the user hid. The current workspace keeps
+    /// them (its tab references): read from older settings once, to move
+    /// them there, and no longer written.
+    #[serde(skip_serializing)]
     pub hidden_tabs: BTreeSet<String>,
-    /// Panel keys of the panels the user hid.
+    /// Panel keys of the panels the user hid; kept in the workspace too.
+    #[serde(skip_serializing)]
     pub hidden_panels: BTreeSet<String>,
-    /// Per module id, its panel keys in the user's order.
+    /// Per module id, its panel keys in the user's order, until the tab
+    /// in the customization file takes it (a plugin's tab keeps it for
+    /// the session). Read from older settings once, no longer written.
+    #[serde(skip_serializing)]
     pub panel_order: BTreeMap<String, Vec<String>>,
     pub show_panel_titles: bool,
     pub minimize: RibbonMinimize,
@@ -233,43 +228,45 @@ pub struct RibbonLayout {
     /// The Quick Access Toolbar, left to right. An item this build does not
     /// know (saved by a newer one) is dropped rather than failing the whole
     /// settings file.
-    #[serde(deserialize_with = "lenient_qat")]
+    /// Kept in the customization file now: read from older settings once,
+    /// to move it there, and no longer written.
+    #[serde(deserialize_with = "lenient_qat", skip_serializing)]
     pub qat: Vec<QatItem>,
-    /// Where the Quick Access Toolbar shows while the ribbon is open.
+    /// Where the Quick Access Toolbar shows while the ribbon is open. Kept
+    /// in the workspace now: read from older settings once, no longer
+    /// written.
+    #[serde(skip_serializing)]
     pub qat_position: QatPosition,
-    /// The Quick Access Toolbar is hidden everywhere.
+    /// The Quick Access Toolbar is hidden. Kept in the workspace like
+    /// `qat_position`.
+    #[serde(skip_serializing)]
     pub qat_hidden: bool,
     /// The setting `qat_position` replaced: a settings file that has it
     /// moves the toolbar below the ribbon (see [`Self::migrate_legacy`]).
     /// Read, never written.
     #[serde(skip_serializing)]
     pub qat_below: bool,
-    /// Per split item, the command its face runs (the last one chosen).
+    /// Per split item, the command its face runs (the last one chosen this
+    /// session).
+    #[serde(skip)]
     pub qat_faces: BTreeMap<String, String>,
     /// The panels floating over the drawing.
     pub floating: Vec<FloatingPanel>,
-    /// The floating panels of the other layout (Ribbon or Toolbar): the two
-    /// sets swap when the layout changes, so each keeps its own toolbars.
-    pub floating_other_layout: Vec<FloatingPanel>,
-    /// The Toolbar layout was shown once and got its default toolbars, so
-    /// closing all of them does not bring them back.
+    /// The Toolbar layout once floated four ribbon panels (Draw, Modify,
+    /// Layers, Properties) as its toolbars; real toolbars took their place
+    /// (see [`Self::migrate_legacy`]). Read, never written.
+    #[serde(skip_serializing)]
     pub toolbar_layout_seeded: bool,
-    /// Which layout `floating` and `docked` belong to: the Toolbar layout
-    /// (`Some(true)`) or the Ribbon layout (`Some(false)`; `None` until a
-    /// settings file from before it is migrated, see `AppConfig::migrate`).
-    /// RIBBON and RIBBONCLOSE open or close the ribbon without swapping the
-    /// sets, so this, not whether the ribbon is closed, says when a layout
-    /// change swaps them.
-    #[serde(default)]
-    pub toolbar_sets_for_toolbar: Option<bool>,
-    /// The panels docked as toolbars at the window's edges, top to bottom.
-    pub docked: Vec<DockedToolbar>,
-    /// The docked toolbars of the other layout, swapped with `docked` as
-    /// `floating_other_layout` is with `floating`.
-    pub docked_other_layout: Vec<DockedToolbar>,
-    /// The user's own panels, shown on the My Tools tab.
+    /// The user's own panels, shown on the My Tools tab. Kept in the
+    /// customization file now: read from older settings once, to move them
+    /// there, and no longer written.
+    #[serde(skip_serializing)]
     pub custom_panels: Vec<CustomPanel>,
-    /// The commands the user made. Panels and toolbars hold them by name.
+    /// The commands the user made, as the customization file has them
+    /// ([`crate::ui::cui::command::user_commands`]). Panels and toolbars
+    /// hold them by name. Read from an older settings file to move them
+    /// into the customization file; never written.
+    #[serde(skip_serializing)]
     pub user_commands: Vec<crate::ui::user_commands::UserCommand>,
     /// The tabs and the panels sit in the middle of the ribbon instead of
     /// at its left edge, closer to the pointer on a wide screen.
@@ -278,9 +275,6 @@ pub struct RibbonLayout {
     pub wheel_switches_tabs: bool,
     /// Tooltips of commands that have one play a short preview.
     pub animated_tips: bool,
-    /// Docked toolbars show small buttons, so more of them fit beside the
-    /// drawing.
-    pub small_toolbar_buttons: bool,
 }
 
 /// A panel of the user's: a title and the commands its buttons run.
@@ -308,17 +302,12 @@ impl Default for RibbonLayout {
             qat_below: false,
             qat_faces: BTreeMap::new(),
             floating: Vec::new(),
-            floating_other_layout: Vec::new(),
             toolbar_layout_seeded: false,
-            toolbar_sets_for_toolbar: None,
-            docked: Vec::new(),
-            docked_other_layout: Vec::new(),
             custom_panels: Vec::new(),
             user_commands: Vec::new(),
             centered: false,
             wheel_switches_tabs: true,
             animated_tips: true,
-            small_toolbar_buttons: false,
         }
     }
 }
@@ -335,11 +324,26 @@ impl RibbonLayout {
     /// toolbar it kept below the ribbon (`qat_below`) keeps its place.
     /// Whether there was anything to move.
     pub fn migrate_legacy(&mut self) -> bool {
+        self.drop_old_toolbar_panels();
         if !std::mem::take(&mut self.qat_below) {
             return false;
         }
         self.qat_position = QatPosition::BelowRibbon;
         true
+    }
+
+    /// The ribbon panels the Toolbar layout floated as its toolbars go: the
+    /// classic workspace's own toolbars show instead.
+    fn drop_old_toolbar_panels(&mut self) {
+        if !std::mem::take(&mut self.toolbar_layout_seeded) {
+            return;
+        }
+        let old = |panel: &FloatingPanel| {
+            ["Draw", "Modify", "Layers", "Properties"]
+                .iter()
+                .any(|title| is_key(&panel.key, "draw", title))
+        };
+        self.floating.retain(|panel| !old(panel));
     }
 
     /// `groups` of module `module_id` in the user's order. The panels the
@@ -412,19 +416,6 @@ impl RibbonLayout {
         }
     }
 
-    /// Keep the first of any repeated Quick Access item (a hand-edited
-    /// config may repeat one), so no two items share a key tip anchor.
-    pub(super) fn dedupe_qat(&mut self) {
-        let mut kept: Vec<QatItem> = Vec::with_capacity(self.qat.len());
-        for item in self.qat.drain(..) {
-            if item == QatItem::Separator || !kept.iter().any(|held| held.same(&item)) {
-                kept.push(item);
-            }
-        }
-        self.qat = kept;
-        self.tidy_qat_separators();
-    }
-
     /// Drop separators at the ends of the toolbar and doubled ones.
     pub(super) fn tidy_qat_separators(&mut self) {
         let mut tidy: Vec<QatItem> = Vec::with_capacity(self.qat.len());
@@ -446,13 +437,6 @@ impl RibbonLayout {
         self.floating
             .iter()
             .find(|panel| is_key(&panel.key, module_id, title))
-    }
-
-    /// The panel `title` of module `module_id`, if it is docked.
-    pub(super) fn docked_toolbar(&self, module_id: &str, title: &str) -> Option<&DockedToolbar> {
-        self.docked
-            .iter()
-            .find(|toolbar| is_key(&toolbar.key, module_id, title))
     }
 
     /// Keep each floating panel's title strip inside a window `win` big;
@@ -505,6 +489,26 @@ impl RibbonLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The default toolbar is the shipped customization file's.
+    #[test]
+    fn the_default_quick_access_toolbar_comes_from_the_shipped_file() {
+        let command = |cmd: &str| QatItem::Command(cmd.to_string());
+        assert_eq!(
+            default_qat(),
+            vec![
+                command("QNEW"),
+                command("OPEN"),
+                command("SAVE"),
+                command("SAVEAS"),
+                command("PRINT"),
+                QatItem::Builtin(QatBuiltin::Undo),
+                QatItem::Builtin(QatBuiltin::Redo),
+                QatItem::Separator,
+                QatItem::Builtin(QatBuiltin::Workspace),
+            ]
+        );
+    }
 
     fn group(title: &'static str) -> RibbonGroup {
         RibbonGroup {

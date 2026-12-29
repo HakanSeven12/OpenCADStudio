@@ -1,7 +1,7 @@
 ---
 summary: Gathers several block multileaders into one group with a single leader, in a row, a column or wrapped rows.
 related: MLEADER, MLEADERALIGN, MLEADEREDIT
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel
 ---
 
 ## Usage

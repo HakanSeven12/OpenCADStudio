@@ -830,9 +830,8 @@ impl OpenCADStudio {
             self.command_line.push_info(crate::t!("*Cancel*").as_ref());
             return Task::none();
         }
-        // Esc drops an unconsumed one-shot snap override and closes
-        // its menu (#337). Falls through — Esc keeps its usual effect.
-        self.snap_ui.snap_override_popup = None;
+        // Esc drops an unconsumed one-shot snap override (#337). Falls
+        // through — Esc keeps its usual effect.
         self.snapper.clear_override();
         // Clear the deferred snap dwell — the command is being cancelled.
         self.snap_ui.snap_dwell = None;

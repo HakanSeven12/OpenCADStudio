@@ -44,7 +44,7 @@ This wiki explains how to use it, from the first line you draw to plotting a set
 |---|---|
 | <img src="images/icons/blocks/block.svg" width="24" alt=""> | **[Blocks and Attributes](Blocks-and-Attributes)**: blocks, attributes, dynamic blocks and the Block Editor. |
 | <img src="images/icons/xclip.svg" width="24" alt=""> | **[References and Underlays](References-and-Underlays)**: external drawings, images, PDF and point clouds. |
-| <img src="images/icons/constrain/parallel.svg" width="24" alt=""> | **[Parametric Constraints](Parametric-Constraints)**: geometric and dimensional constraints. |
+| <img src="images/icons/constrain/gc_parallel.svg" width="24" alt=""> | **[Parametric Constraints](Parametric-Constraints)**: geometric and dimensional constraints. |
 
 ## Present and share
 

@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects in rows and columns, as an associative array or as separate copies.
 related: ARRAYPOLAR, ARRAYPATH, ARRAYEDIT, 3DARRAY, COPY
-ribbon: Draw tab › Modify panel (Array drop-down)
+ribbon: Home tab › Modify panel (Array drop-down)
 ---
 
 ## Usage

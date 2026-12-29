@@ -105,33 +105,13 @@ pub fn refedit_header(name: &str, count: usize) -> Element<'static, Message> {
 
 /// One tool's icon button with its label tip on the left.
 fn tool_button(t: &ToolDef, on: bool) -> Element<'static, Message> {
-    sized_button(t, on, BTN_SIZE, ICON_SIZE, tooltip::Position::Left)
-}
-
-/// A docked toolbar's smaller button, its tip on the drawing's side.
-pub fn compact_button(t: &ToolDef, tip: tooltip::Position) -> Element<'static, Message> {
-    sized_button(t, false, 28.0, 18.0, tip)
-}
-
-/// A docked toolbar's button when it shows small buttons.
-pub fn small_button(t: &ToolDef, tip: tooltip::Position) -> Element<'static, Message> {
-    sized_button(t, false, 22.0, 16.0, tip)
-}
-
-fn sized_button(
-    t: &ToolDef,
-    on: bool,
-    btn_size: f32,
-    icon_size: f32,
-    tip: tooltip::Position,
-) -> Element<'static, Message> {
-    let btn = button(icon_el(t.icon, icon_size))
+    let btn = button(icon_el(t.icon, ICON_SIZE))
         .on_press(Message::Ribbon(RibbonMsg::ToolClick {
             tool_id: t.id.to_string(),
             event: t.event.clone(),
         }))
-        .width(Length::Fixed(btn_size))
-        .height(Length::Fixed(btn_size))
+        .width(Length::Fixed(BTN_SIZE))
+        .height(Length::Fixed(BTN_SIZE))
         .style(move |theme: &Theme, status| {
             let palette = theme.palette();
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -151,7 +131,7 @@ fn sized_button(
             }
         });
     // Label tooltip toward the drawing so it never runs off the window.
-    tooltip(btn, tip_panel(t.label), tip).gap(6).into()
+    tooltip(btn, tip_panel(t.label), tooltip::Position::Left).gap(6).into()
 }
 
 /// One tool of a [`view_panel`] section: its icon with the label beside it,

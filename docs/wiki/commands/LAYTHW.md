@@ -1,7 +1,7 @@
 ---
 summary: Thaws every frozen layer in the drawing.
 related: LAYFRZ, LAYON, LAYULK, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

@@ -165,6 +165,7 @@ impl OpenCADStudio {
             "SEPARATE" => HatchPanelMsg::Separate(!settings.separate),
             "KEEP" => HatchPanelMsg::KeepBoundaries(!settings.keep_boundaries),
             "PANEL" => return Some(self.update(Message::Panels(PanelsMsg::ToggleHatchPanel))),
+            "INHERIT" => HatchPanelMsg::Inherit,
             "REMOVE" => HatchPanelMsg::RemoveBoundaries,
             "OK" => HatchPanelMsg::Accept,
             "CANCEL" => HatchPanelMsg::Cancel,

@@ -1,7 +1,7 @@
 ---
 summary: Fills enclosed areas or selected closed objects with a hatch pattern, a solid fill or a gradient.
 related: GRADIENT, HATCHEDIT, BOUNDARY, GAPCHECK, HATCHTOBACK, HPNAME, HPSCALE, HPANG
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

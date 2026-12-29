@@ -1,7 +1,7 @@
 ---
 summary: Draws an arc from three points, or from a start point, center, end point, angle, chord length, direction or radius.
 related: CIRCLE, PLINE, ELLIPSE, FILLET
-ribbon: Draw tab › Draw panel (Arc drop-down)
+ribbon: Home tab › Draw panel (Arc drop-down)
 ---
 
 ## Usage

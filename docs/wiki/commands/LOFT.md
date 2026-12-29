@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid or surface through a series of cross-section curves, optionally guided by guide curves or a path.
 related: EXTRUDE, SWEEP, REVOLVE
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Solids panel (Sweep drop-down)
 ---
 
 ## Usage

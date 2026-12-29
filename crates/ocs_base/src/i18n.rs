@@ -393,6 +393,12 @@ fn catalog_ids(source: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
+/// Whether the catalogs have a key for the English text `source`, so that a
+/// language can translate it.
+pub fn in_catalog(source: &str) -> bool {
+    catalog_ids(source).is_some()
+}
+
 /// Translate an application-facing source label from the complete UI catalog.
 ///
 /// Stable semantic ids remain preferable for new code. This compatibility
@@ -705,16 +711,18 @@ fn format_values(template: &str, rendered: &str) -> Option<Vec<String>> {
 /// until they provide their own localization bundle.
 pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
     match id {
-        "draw" => crate::tr!("ribbon-tab", "draw"),
+        "draw" | "home3d" | "home3d_basics" | "home_civil" => crate::tr!("ribbon-tab", "home"),
         "parametric" => crate::tr!("ribbon-tab", "parametric"),
-        "annotate" => crate::tr!("ribbon-tab", "annotate"),
-        "insert" => crate::tr!("ribbon-tab", "insert"),
-        "model" => crate::tr!("ribbon-tab", "model"),
+        "annotate" | "annotate_civil" => crate::tr!("ribbon-tab", "annotate"),
+        "insert" | "insert_civil" => crate::tr!("ribbon-tab", "insert"),
+        "model" => crate::tr!("ribbon-tab", "solid"),
         "surface" => crate::tr!("ribbon-tab", "surface"),
         "mesh" => crate::tr!("ribbon-tab", "mesh"),
-        "civil" => crate::tr!("ribbon-tab", "civil"),
+        "modify_civil" => crate::tr!("ribbon-tab", "modify"),
+        "analyze_civil" => crate::tr!("ribbon-tab", "analyze"),
         "layout" => crate::tr!("ribbon-tab", "layout"),
         "manage" => crate::tr!("ribbon-tab", "manage"),
+        "output" | "output_civil" => crate::tr!("ribbon-tab", "output"),
         "view" => crate::tr!("ribbon-tab", "view"),
         "block_editor" => crate::tr!("ribbon-tab", "block-editor"),
         "user" => crate::tr!("ribbon-tab", "user"),
@@ -1284,8 +1292,6 @@ mod tests {
             "status-bar",
             "customize-qat",
             "more-commands",
-            "more-commands-title",
-            "find-command-to-add",
             "show-below",
             "show-above",
             "qat-place-unavailable",
@@ -1531,7 +1537,7 @@ mod tests {
         let chinese = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
         load_language(&chinese, Language::ZhCn).expect("Chinese Fluent resources must parse");
         let cache = RefCell::new(LanguageLabelMap::default());
-        let source = "Draw";
+        let source = "Home";
         let english_label = cached_translation_with(
             &english,
             &cache,
@@ -1539,7 +1545,7 @@ mod tests {
             0,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
         let chinese_label = cached_translation_with(
             &chinese,
@@ -1548,7 +1554,7 @@ mod tests {
             1,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
         let english_again = cached_translation_with(
             &english,
@@ -1557,10 +1563,10 @@ mod tests {
             2,
             source,
             "ribbon-tab",
-            "draw",
+            "home",
         );
-        assert_eq!(english_label, "Draw");
-        assert_eq!(chinese_label, chinese.get_attr("ribbon-tab", "draw"));
+        assert_eq!(english_label, "Home");
+        assert_eq!(chinese_label, chinese.get_attr("ribbon-tab", "home"));
         assert_ne!(
             english_label, chinese_label,
             "the memo must serve the active language"

@@ -1,6 +1,7 @@
 ---
 summary: Shows the current layout or model view as it will plot, without opening the Plot dialog first.
 related: PLOT, PAGESETUP, PLOTWINDOW, PRINTALL
+ribbon: Output tab › Plot panel; Layout tab › Plot panel
 web: The web app shows the preview over the page.
 ---
 

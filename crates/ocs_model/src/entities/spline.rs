@@ -781,6 +781,45 @@ pub fn tangent_grip(spline: &Spline, grip_id: usize) -> Option<usize> {
     }
 }
 
+/// Whether the fit point `grip_id` can be taken out: an open spline keeps two
+/// points and a closed one three. Where the first point is stored again as
+/// the last one, that pair closes the curve and stays.
+fn can_remove_fit_point(spline: &Spline, grip_id: usize) -> bool {
+    let points = &spline.fit_points;
+    let closed = spline.flags.closed || spline.flags.periodic;
+    let doubled = closed && points.len() > 1 && points.first() == points.last();
+    let least = if closed { 3 + usize::from(doubled) } else { 2 };
+    grip_id < points.len()
+        && points.len() > least
+        && !(doubled && (grip_id == 0 || grip_id + 1 == points.len()))
+}
+
+/// Put a fit point after `grip_id`: halfway to the next one, or past the end
+/// of an open spline.
+fn add_fit_point(spline: &mut Spline, grip_id: usize) {
+    let points = &spline.fit_points;
+    let (n, closed) = (points.len(), spline.flags.closed || spline.flags.periodic);
+    if n < 2 || grip_id >= n {
+        return;
+    }
+    let at = points[grip_id];
+    let (other, share) = match points.get(grip_id + 1) {
+        Some(next) => (*next, 0.5),
+        None if closed => (points[0], 0.5),
+        None => (points[grip_id - 1], -0.5),
+    };
+    let new = document::types::Vector3::new(
+        at.x + (other.x - at.x) * share,
+        at.y + (other.y - at.y) * share,
+        at.z + (other.z - at.z) * share,
+    );
+    // After a stored closing point the curve starts again at its first one.
+    let doubled_end = closed && grip_id + 1 == n && points[0] == at;
+    if !doubled_end && (uses_fit_method(spline) || convert_to_fit_method(spline)) {
+        spline.fit_points.insert(grip_id + 1, new);
+    }
+}
+
 fn control_vertices(spline: &Spline) -> Vec<document::types::Vector3> {
     if !uses_fit_method(spline) {
         return spline.control_points.clone();
@@ -1461,11 +1500,23 @@ impl crate::entities::traits::Grippable for Spline {
                 action: GripMenuAction::TangentDirection,
             });
         }
+        if shows_fit_points(self) {
+            items.push(GripMenuItem {
+                label: "Add Fit Point",
+                action: GripMenuAction::AddFitPoint,
+            });
+            if can_remove_fit_point(self, grip_id) {
+                items.push(GripMenuItem {
+                    label: "Remove Fit Point",
+                    action: GripMenuAction::RemoveFitPoint,
+                });
+            }
+        }
         items
     }
     fn apply_grip_menu(
         &mut self,
-        _grip_id: usize,
+        grip_id: usize,
         action: crate::entities::object::GripMenuAction,
     ) {
         use crate::entities::object::GripMenuAction as A;
@@ -1480,6 +1531,15 @@ impl crate::entities::traits::Grippable for Spline {
                     && control_vertices(self).len() >= 2 =>
             {
                 self.cv_frame_visible = true;
+            }
+            A::AddFitPoint if shows_fit_points(self) => add_fit_point(self, grip_id),
+            A::RemoveFitPoint
+                if shows_fit_points(self)
+                    && can_remove_fit_point(self, grip_id)
+                    && (uses_fit_method(self) || convert_to_fit_method(self)) =>
+            {
+                self.fit_points.remove(grip_id);
+                self.flags.planar = crate::entities::curve::spline_is_planar(self);
             }
             _ => {}
         }
@@ -1850,6 +1910,46 @@ mod tests {
             spline.begin_tangent,
             document::types::Vector3::new(0.0, 2.5, 0.0)
         );
+    }
+
+    #[test]
+    fn fit_points_are_added_and_removed_from_the_grip_menu() {
+        use crate::entities::object::GripMenuAction::{AddFitPoint, RemoveFitPoint};
+        use crate::entities::traits::Grippable;
+        let xs = |spline: &Spline| spline.fit_points.iter().map(|p| p.x).collect::<Vec<_>>();
+        let offers = |spline: &Spline, id| spline.grip_menu(id).iter().any(|item| item.action == RemoveFitPoint);
+        let spline = |xs: &[f64], closed: bool| {
+            let mut spline = Spline::new();
+            spline.fit_points =
+                xs.iter().map(|x| document::types::Vector3::new(*x, x * x / 10.0, 0.0)).collect();
+            spline.dwg_flags1 |= 1;
+            spline.flags.closed = closed;
+            spline
+        };
+        let mut open = spline(&[0.0, 4.0, 10.0], false);
+        open.apply_grip_menu(0, AddFitPoint);
+        assert_eq!(xs(&open), [0.0, 2.0, 4.0, 10.0]);
+        open.apply_grip_menu(3, AddFitPoint);
+        assert_eq!(xs(&open), [0.0, 2.0, 4.0, 10.0, 13.0], "past the end");
+        open.apply_grip_menu(1, RemoveFitPoint);
+        assert_eq!(xs(&open), [0.0, 4.0, 10.0, 13.0]);
+
+        let mut two = spline(&[0.0, 4.0], false);
+        assert!(!offers(&two, 0), "a curve keeps two points");
+        two.apply_grip_menu(0, RemoveFitPoint);
+        assert_eq!(xs(&two), [0.0, 4.0]);
+
+        let mut ring = spline(&[0.0, 4.0, 10.0], true);
+        assert!(!offers(&ring, 1));
+        ring.apply_grip_menu(2, AddFitPoint);
+        assert_eq!(xs(&ring), [0.0, 4.0, 10.0, 5.0], "between the last and the first");
+        assert!(offers(&ring, 1));
+
+        // The first point stored again as the last one closes the curve.
+        let mut doubled = spline(&[0.0, 4.0, 10.0, 6.0, 0.0], true);
+        assert!(!offers(&doubled, 0) && offers(&doubled, 2) && !offers(&doubled, 4));
+        doubled.apply_grip_menu(4, AddFitPoint);
+        assert_eq!(xs(&doubled), [0.0, 4.0, 10.0, 6.0, 0.0]);
     }
 
     #[test]

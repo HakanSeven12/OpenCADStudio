@@ -68,10 +68,13 @@ fn a_splines_end_tangents_follow_the_cursor_from_the_grip_menu() {
         let i = app.active_tab;
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let spline = document::entities::Spline { degree: 3, fit_points: points.to_vec(), ..Default::default() };
-        assert_eq!(spline.grip_menu(1).len(), 1, "a point between has no tangent");
+        let tangent = |spline: &document::entities::Spline, id| {
+            spline.grip_menu(id).iter().any(|item| item.action == GripMenuAction::TangentDirection)
+        };
+        assert!(!tangent(&spline, 1), "a point between has no tangent");
         let mut closed = spline.clone();
         closed.flags.closed = true;
-        assert_eq!(closed.grip_menu(id).len(), 1);
+        assert!(!tangent(&closed, id));
         let handle = app.tabs[i].scene.add_entity(EntityType::Spline(Box::new(spline.clone())));
         let _ = app.run_command_line("ZOOM W -20,-20 20,20");
         app.tabs[i].scene.session.selection_set.selected.insert(handle);
@@ -96,4 +99,44 @@ fn a_splines_end_tangents_follow_the_cursor_from_the_grip_menu() {
         assert_eq!(now(&app).0, Vector3::ZERO);
         assert_eq!(now(&app).1, Vector3::ZERO);
     }
+}
+
+/// Add Fit Point follows the cursor to the next click; Escape leaves the
+/// spline as it was, and one undo takes a placed point back.
+#[test]
+fn a_fit_point_added_from_the_grip_menu_is_placed_with_a_click() {
+    let points = [(0.0, 0.0), (5.0, 5.0), (10.0, 0.0)].map(|(x, y)| Vector3::new(x, y, 0.0));
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    let spline = document::entities::Spline { degree: 3, fit_points: points.to_vec(), ..Default::default() };
+    let handle = app.tabs[i].scene.add_entity(EntityType::Spline(Box::new(spline.clone())));
+    let _ = app.run_command_line("ZOOM W -20,-20 20,20");
+    app.tabs[i].scene.session.selection_set.selected.insert(handle);
+    let fit = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.get_entity(handle) {
+        Some(EntityType::Spline(s)) => s.fit_points.clone(),
+        other => panic!("{other:?}"),
+    };
+    let add = |app: &mut OpenCADStudio| {
+        app.refresh_selected_grips();
+        let items = spline.grip_menu(1);
+        let index = items.iter().position(|item| item.action == GripMenuAction::AddFitPoint).expect("Add Fit Point");
+        app.grip_edit.grip_popup =
+            Some(crate::app::GripPopup { handle, grip_id: 1, anchor: iced::Point::ORIGIN, items, selected: index, pinned: true });
+        let _ = app.update(Message::Grip(GripMsg::MenuPick(index)));
+        assert!(app.tabs[i].active_grip.is_some(), "the new point follows the cursor");
+    };
+    add(&mut app);
+    let _ = app.update(Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape));
+    assert_eq!(fit(&app), points);
+
+    add(&mut app);
+    crate::app::hatch_tab_tests::click(&mut app, 8.0, 8.0);
+    assert!(app.tabs[i].active_grip.is_none(), "one click places it");
+    let now = fit(&app);
+    assert_eq!(now.len(), 4);
+    assert!((now[2].x - 8.0).abs() + (now[2].y - 8.0).abs() < 1e-2, "{:?}", now[2]);
+    let _ = app.run_command_line("U");
+    assert_eq!(fit(&app), points);
 }

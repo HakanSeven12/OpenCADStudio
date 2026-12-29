@@ -101,6 +101,7 @@ fn polyline_vertex_count(entity: &AcadEntityType) -> Option<usize> {
         AcadEntityType::RasterImage(image) => {
             Some(crate::entities::traits::Grippable::grips(image).len())
         }
+        AcadEntityType::Spline(spline) => Some(spline.fit_points.len()),
         _ => None,
     }
 }
@@ -747,7 +748,7 @@ impl OpenCADStudio {
         // original entity.
         if matches!(
             item.action,
-            GripMenuAction::AddVertex | GripMenuAction::ExtendVertex
+            GripMenuAction::AddVertex | GripMenuAction::ExtendVertex | GripMenuAction::AddFitPoint
         ) {
             let placement = self.tabs[i]
                 .scene
@@ -757,6 +758,8 @@ impl OpenCADStudio {
                 .and_then(|original| {
                     let target = if item.action == GripMenuAction::ExtendVertex {
                         polyline_extend_vertex_target(&original, popup.grip_id)
+                    } else if let document::EntityType::Spline(spline) = &original {
+                        Some((popup.grip_id + 1, spline.fit_points.len()))
                     } else {
                         polyline_add_vertex_target(&original, popup.grip_id)
                     };
@@ -805,8 +808,12 @@ impl OpenCADStudio {
                     self.grip_edit.grip_dirty_before = Some(dirty_before);
                     self.tabs[i].active_grip =
                         Some(GripEdit::single(popup.handle, new_gid, false, grip_world));
-                    self.command_line
-                        .push_info(crate::t!("Specify new vertex location:").as_ref());
+                    if item.action == GripMenuAction::AddFitPoint {
+                        self.command_line.push_info("Specify new fit point:");
+                    } else {
+                        self.command_line
+                            .push_info(crate::t!("Specify new vertex location:").as_ref());
+                    }
                 } else {
                     if let Some(entity) = self.tabs[i].scene.session.document.get_entity_mut(popup.handle) {
                         *entity = original;

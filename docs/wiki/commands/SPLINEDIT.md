@@ -48,4 +48,5 @@ Refine options:
 - Splines on locked layers cannot be edited.
 - When converting to a polyline, the original spline is kept if [`DELOBJ`](DELOBJ-System-Variable) is 0.
 - Refine and Move vertex edits remove the fit data, because the spline is then defined by its control vertices.
+- The grips of the fit points have a menu too: hover over one and choose **Add Fit Point**, which you place with the next click, or **Remove Fit Point**.
 - The tangent at an end can also be set with the cursor: select an open spline that shows its fit points, hover over the first or last one and choose **Tangent Direction**.

@@ -55,6 +55,7 @@ pub(crate) mod locate;
 mod minimize;
 mod panel_frame;
 mod preview;
+pub mod plugin_tools;
 pub mod qat;
 mod ribbon_menu;
 mod search;
@@ -619,6 +620,8 @@ pub struct Ribbon {
     /// that was active before the first of them showed.
     plugin_context_on: rustc_hash::FxHashSet<&'static str>,
     plugin_context_prev: Option<usize>,
+    /// The loaded plugins' tools, for the Customize window.
+    plugin_tools: Vec<plugin_tools::PluginBox>,
     block_testing: Option<usize>,
     /// XDWGFADECTL as the Reference slide-out shows it (negative = off).
     pub xref_fade: i32,
@@ -891,6 +894,7 @@ impl Ribbon {
             plugin_contextual: Default::default(),
             plugin_context_on: Default::default(),
             plugin_context_prev: None,
+            plugin_tools: Vec::new(),
             block_testing: None,
             xref_fade: 70,
             text_find: String::new(),

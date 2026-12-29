@@ -32,6 +32,42 @@ pub fn ribbon_modules_enabled(disabled: &rustc_hash::FxHashSet<String>) -> Vec<B
     tabs
 }
 
+/// The tools of each loaded plugin whose id is **not** in `disabled`, for
+/// the Customize window: those on its ribbon tabs, then its declared
+/// commands without a button. A plugin without tools is left out.
+pub(crate) fn plugin_tools(
+    disabled: &rustc_hash::FxHashSet<String>,
+) -> Vec<crate::ui::ribbon::plugin_tools::PluginBox> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use crate::ui::ribbon::plugin_tools::PluginBox;
+        let plugins = crate::plugin::external::with_manager(|manager| {
+            manager.plugin_modules(|id| disabled.contains(id))
+        });
+        plugins
+            .into_iter()
+            .map(|(process, modules)| {
+                let mut tools = PluginBox::new(process.manifest().name.clone());
+                for module in &modules {
+                    tools.add_tab(module);
+                }
+                for command in process.commands() {
+                    let prefix = ocs_plugin_api::ops::PLUGIN_COMMAND_PREFIX;
+                    let line = format!("{prefix}{}:{}", process.id(), command.id);
+                    tools.add_command(&line, &command.title);
+                }
+                tools
+            })
+            .filter(|tools| !tools.tools.is_empty())
+            .collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = disabled;
+        Vec::new()
+    }
+}
+
 /// Whether `entity` matches a contextual plugin tab's rule (API v27): an
 /// XDATA record of the rule's application, holding a string that starts
 /// with the rule's prefix when it has one.

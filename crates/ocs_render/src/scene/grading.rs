@@ -2575,7 +2575,8 @@ pub fn set_group_surfaces(
         if base != record_base(document, group) {
             c3d::create::set_grading_group_base(document, group, base).map_err(tie::refused)?;
         }
-        return rebuild(document, group).map(|_| ());
+        // The base is not one of the surface's definitions.
+        return Ok(());
     }
     let kind_on = |document: &Document, h: Handle| {
         document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {

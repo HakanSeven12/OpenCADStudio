@@ -9,6 +9,7 @@
 
 - `POINTCLOUDATTACH`, `ATTACH` and `XATTACH` take a **LAZ file** (`.laz`), a compressed LAS file, and give the cloud of its LAS file. `POINTCLOUDWEED` reads it too, and writes a LAS file (#6183).
 - A cloud of a **LAS or LAZ file with more than 50 million points** shows all its points up close: a view that comes near reads the missing ones from the file and shows them a moment later. `QUICKPROFILE` reads them near its line too. `POINTCLOUDCACHESIZE` is the memory for them (#4627, #6198).
+- **Plots** show the points of a cloud in every view that shows them on the screen: viewports in 3D Wireframe and Hidden, the Model tab, a window of a sheet and the frames of a batch plot. Only viewports that plot shaded had them. The points lie under the lines, and a plot waits for a cloud that is still being read (#6202).
 - `POINTCLOUDCOMPARE` also measures **along the cloud's own normals**, from the mean of the points around, which averages the noise of the scan. It can leave out a part of the surface that looks another way than the cloud (#6117).
 - `POINTCLOUDCOMPARE` keeps long lists of limits whole, sees that the scan file was replaced, and **Keep in drawing** and **Save report…** work only while the colours on show are those of the settings as typed (#6136).
 - **Find normals only** in the same window gives normals to a cloud whose file has none, so that `POINTCLOUDSTYLIZE` › Normals works for it. **Pick scanner…** says where the scanner stood, and the normals look towards it (#6117).

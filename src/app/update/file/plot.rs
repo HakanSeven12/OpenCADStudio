@@ -5044,6 +5044,8 @@ impl OpenCADStudio {
                 .unwrap_or_else(|| scene.active_model_tile_render_mode());
             let clouds = match mode {
                 document::entities::ViewportRenderMode::Wireframe2D => Vec::new(),
+                // The GPU starts only for a drawing with a cloud.
+                _ if !scene.has_point_cloud_definition() => Vec::new(),
                 _ if !crate::app::control::plots_points() => Vec::new(),
                 _ => scene.plotted_cloud_corners(),
             };

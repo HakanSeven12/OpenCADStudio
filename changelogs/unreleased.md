@@ -126,6 +126,7 @@
 
 ## External References
 
+* **Attach DWG and DXF from the palette:** The menu beside **Attach** in the External References palette has a row for every kind of file OCS can attach: **Attach DWG**, **Attach DXF**, **Attach DWF**, **Attach DGN** and **Attach Point Cloud** are new. The palette's menus now close when a row is picked. ([#6231](https://github.com/HakanSeven12/OpenCADStudio/issues/6231))
 - After `XLA` or `XLAYER` reports the reference and layer under the cursor, **Hide layer** turns off just that reference layer. **Unload reference** asks for confirmation before unloading the named reference. Enter keeps the drawing as it was. Undo restores either change.
 
 - `FOLLOWLINE` draws a line that follows a line of an external reference, a block or the drawing at a fixed distance, such as a finish 15 mm from a wall. It goes along when the reference is reloaded or moved, also after a save, and stays an ordinary line for other programs. Properties shows its source and whether it was found (#3765).

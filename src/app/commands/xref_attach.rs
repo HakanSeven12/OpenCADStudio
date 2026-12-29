@@ -1480,6 +1480,37 @@ mod xref_attach_read_tests {
         );
     }
 
+    /// The palette's Attach menu has a row for each kind of drawing, and a
+    /// picked row closes the menu.
+    #[test]
+    fn the_palettes_attach_menu_picks_dwg_and_dxf_and_closes() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut app = OpenCADStudio::new_for_test();
+        for (row, extension) in [("Attach DWG", "dwg"), ("Attach DXF", "dxf")] {
+            app.xref_ui.xref_manager.attach_open = true;
+            let i = app.active_tab;
+            let view = app.xref_ui.xref_manager.view(
+                500.0,
+                Default::default(),
+                0,
+                &app.tabs[i].scene.session.document,
+            );
+            let mut ui =
+                iced_test::Simulator::with_size(iced::Settings::default(), (500.0, 800.0), view);
+            ui.click(crate::t!(row).as_ref()).expect("the menu's row");
+            let picked: Vec<Message> = ui.into_messages().collect();
+            let [Message::Xref(XrefMsg::ManagerMenuPick(inner))] = picked.as_slice() else {
+                panic!("one pick, not {picked:?}");
+            };
+            assert!(matches!(
+                **inner,
+                Message::AttachFile(AttachFileMsg::XAttachPickType(e)) if e == extension
+            ));
+            let _ = app.update(picked[0].clone());
+            assert!(!app.xref_ui.xref_manager.attach_open, "{row} closes the menu");
+        }
+    }
+
     /// The attach waits for the read: nothing is attached until the worker
     /// ends, then the reference and its INSERT come in one undo step.
     #[test]

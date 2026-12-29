@@ -5099,6 +5099,7 @@ insert =
     .xref-new-path-prefix = tiền tố đường dẫn mới
     .xref-old-path-prefix = tiền tố đường dẫn cũ
     .xref-attach-dwg = Đính kèm DWG
+    .xref-attach-dxf = Đính kèm DXF
     .xref-attach-image = Đính kèm hình ảnh
     .select-images = Chọn (các) hình ảnh:
     .adjust-select-image-or-underlay = Chọn hình ảnh hoặc lớp nền:

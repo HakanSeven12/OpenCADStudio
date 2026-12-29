@@ -5085,6 +5085,7 @@ insert =
     .xref-new-path-prefix = nová předpona cesty
     .xref-old-path-prefix = stará předpona cesty
     .xref-attach-dwg = Připojit DWG
+    .xref-attach-dxf = Připojit DXF
     .xref-attach-image = Připojit obrázek
     .select-images = Vyberte obrázky:
     .adjust-select-image-or-underlay = Vyberte obrázek nebo podklad:

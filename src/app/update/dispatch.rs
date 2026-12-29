@@ -76,6 +76,25 @@ impl OpenCADStudio {
                 }
             }
 
+            Message::AttachFile(AttachFileMsg::XAttachPickType(extension)) => Task::perform(
+                async move {
+                    let (filter, extensions): (_, &[&str]) = match extension {
+                        "dxf" => (crate::t!("DXF Files"), &["dxf", "DXF"]),
+                        _ => (crate::t!("DWG Files"), &["dwg", "DWG"]),
+                    };
+                    let handle = crate::sys::file_dialog()
+                        .set_title(crate::t!("Select External Reference File").as_ref())
+                        .add_filter(filter.as_ref(), extensions)
+                        .pick_file()
+                        .await;
+                    match handle {
+                        Some(h) => Ok(crate::sys::handle_path(&h)),
+                        None => Err("Cancelled".to_string()),
+                    }
+                },
+                |v0| Message::AttachFile(AttachFileMsg::XAttachPickResult(v0)),
+            ),
+
             Message::AttachFile(AttachFileMsg::XAttachPickResult(Ok(path))) => self.open_xref_attach_dialog(path),
             message @ (Message::AttachFile(AttachFileMsg::AttachPick)
             | Message::AttachFile(AttachFileMsg::UnderlayAttachPick(_))

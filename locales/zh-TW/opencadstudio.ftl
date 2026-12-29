@@ -5077,6 +5077,7 @@ insert =
     .xref-new-path-prefix = 新路徑前綴
     .xref-old-path-prefix = 舊路徑前綴
     .xref-attach-dwg = 附加 DWG
+    .xref-attach-dxf = 附加 DXF
     .xref-attach-image = 附加影像
     .select-images = 選取影像：
     .adjust-select-image-or-underlay = 選取影像或底圖：

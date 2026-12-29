@@ -2400,6 +2400,8 @@ pub enum AttachFileMsg {
     // ── XREF ──────────────────────────────────────────────────────────────
     /// Open file-picker dialog for XATTACH command (async).
     XAttachPick,
+    /// The same picker for one kind of drawing, by extension ("dwg" or "dxf").
+    XAttachPickType(&'static str),
     /// Result of the XATTACH file picker.
     XAttachPickResult(Result<std::path::PathBuf, String>),
     /// ATTACH: pick a drawing, image or PDF to reference.

@@ -830,17 +830,10 @@ fn double_click_note(
 
 #[test]
 fn double_click_on_a_note_opens_the_note_dialog() {
-    for attedit in [true, false] {
-        let mut app = app();
-        app.prefs.double_click_block_attedit = attedit;
-        let note = place(&mut app, 0.0, "First.");
-        assert!(double_click_note(&mut app, note).is_some());
-        assert_eq!(
-            app.active_modal,
-            Some(crate::app::ModalKind::ReviewNote),
-            "ATTEDIT double-click {attedit}"
-        );
-    }
+    let mut app = app();
+    let note = place(&mut app, 0.0, "First.");
+    assert!(double_click_note(&mut app, note).is_some());
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::ReviewNote));
 }
 
 #[test]

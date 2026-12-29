@@ -428,6 +428,10 @@ pub fn delete_tool(
     if let Some((index, own)) = partial_of(files.partials, id) {
         let own = own.to_string();
         let partial = &mut files.partials[index];
+        let places = super::command::mouse_places(partial, &own);
+        if !places.is_empty() {
+            return Err(EditError::InUse(places));
+        }
         partial.commands.retain(|c| !same(&c.id, &own));
         for toolbox in &mut partial.toolboxes {
             toolbox.order.retain(|o| !same(o, &own));

@@ -38,6 +38,10 @@ pub enum Part {
     TabRule(String),
     Qat,
     Command(String),
+    /// What a double-click on an object of that kind runs.
+    DoubleClick(String),
+    /// What button `.1` of the mouse button group with alias `.0` runs.
+    MouseButton(String, usize),
     /// The keyboard shortcuts of a command, by its id.
     Keys(String),
     /// A toolbox of the Available tools: added, renamed, reordered or
@@ -59,6 +63,7 @@ pub enum Category {
     Ribbon,
     Qat,
     Commands,
+    Mouse,
     Keys,
 }
 
@@ -73,6 +78,7 @@ impl Part {
             Part::RibbonTab(_) | Part::RibbonPanel(_) | Part::TabRule(_) => Category::Ribbon,
             Part::Qat => Category::Qat,
             Part::Command(_) | Part::Toolbox(_) => Category::Commands,
+            Part::DoubleClick(_) | Part::MouseButton(..) => Category::Mouse,
             Part::Keys(_) => Category::Keys,
             Part::Child(parent, _) => parent.category(),
         }
@@ -125,6 +131,7 @@ pub fn changes(cui: &Cui) -> Vec<Change> {
     ribbon_changes(base, user, &mut out);
     toolbox_changes(cui, &mut out);
     command_changes(cui, &mut out);
+    mouse_changes(cui, &mut out);
     key_changes(cui, &mut out);
     for change in &mut out {
         change.children = children(cui, &change.part);
@@ -634,6 +641,77 @@ fn toolbox_changes(cui: &Cui, out: &mut Vec<Change>) {
     }
 }
 
+/// The double-click actions and mouse buttons the user's file sets.
+fn mouse_changes(cui: &Cui, out: &mut Vec<Change>) {
+    use super::mouse;
+    let (below, user) = (cui.below_user(), cui.user());
+    let name = |id: &str| {
+        cui.resolved()
+            .command(id)
+            .map_or_else(|| id.to_string(), super::command::CommandDef::shown_name)
+    };
+    for action in &user.double_clicks {
+        let before = below.double_click(&action.kind);
+        let same = |b: &mouse::DoubleClick| b.name == action.name && b.command == action.command;
+        if before.is_some_and(same) {
+            continue;
+        }
+        let command = |a: &mouse::DoubleClick| {
+            if a.command.is_empty() {
+                crate::tr!("cui", "do-nothing")
+            } else {
+                name(&a.command)
+            }
+        };
+        out.push(Change {
+            part: Part::DoubleClick(action.kind.clone()),
+            heading: None,
+            children: Vec::new(),
+            title: format!("{}: {}", crate::tr!("cui", "double-click"), action.title()),
+            kind: kind_of(before.is_some()),
+            positional: false,
+            props: vec![
+                prop(
+                    "prop-name",
+                    before.map(mouse::DoubleClick::title),
+                    action.title(),
+                ),
+                prop("prop-command", before.map(command), command(action)),
+                prop(
+                    "prop-dxf-name",
+                    before.map(|a| mouse::file_kind(&a.kind).to_string()),
+                    mouse::file_kind(&action.kind).to_string(),
+                ),
+            ],
+        });
+    }
+    for group in &user.mouse_buttons {
+        for button in mouse::BUTTONS {
+            let Some(slot) = group.slot(button) else {
+                continue;
+            };
+            let before = below.mouse_button(&group.alias, button);
+            let was = before.map(|s| s.command.as_str()).unwrap_or_default();
+            if was.eq_ignore_ascii_case(&slot.command) {
+                continue;
+            }
+            out.push(Change {
+                part: Part::MouseButton(group.alias.clone(), button),
+                heading: None,
+                children: Vec::new(),
+                title: format!(
+                    "{}: {}",
+                    mouse::group_title(&group.alias),
+                    mouse::button_title(button)
+                ),
+                kind: Kind::Modified,
+                positional: false,
+                props: vec![prop("prop-command", Some(name(was)), name(&slot.command))],
+            });
+        }
+    }
+}
+
 /// The commands the user's file gives other keys than the files below.
 fn key_changes(cui: &Cui, out: &mut Vec<Change>) {
     let (below, user) = (cui.below_user(), cui.user());
@@ -817,6 +895,10 @@ pub fn revert(user: &mut CuiFile, below: &CuiFile, part: &Part) {
         Part::Command(id) => user.commands.retain(|c| !same(&c.id, id)),
         Part::Keys(id) => user.accelerators.retain(|a| !same(&a.command, id)),
         Part::Toolbox(name) => user.toolboxes.retain(|t| !same(&t.name, name)),
+        Part::DoubleClick(kind) => user.double_clicks.retain(|d| !same(&d.kind, kind)),
+        Part::MouseButton(alias, button) => {
+            super::mouse::drop_slot(&mut user.mouse_buttons, alias, *button);
+        }
     }
 }
 

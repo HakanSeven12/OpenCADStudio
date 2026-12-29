@@ -1,5 +1,5 @@
 ---
-summary: Opens the Customize window, where you change toolbars, menus, the Quick Access Toolbar, the right-click menus, keyboard shortcuts and command aliases.
+summary: Opens the Customize window, where you change toolbars, menus, the Quick Access Toolbar, the right-click menus, the mouse buttons, double-clicks, keyboard shortcuts and command aliases.
 related: CUILOAD, CUIUNLOAD, TOOLBAR, WSCURRENT, ALIASEDIT
 ribbon: Manage tab › Customization panel
 web: Available in the web app.
@@ -8,16 +8,17 @@ web: Available in the web app.
 ## Usage
 Start the command, or right-click a toolbar and choose **Customize…** to open the window on that toolbar. **Customize…** at the bottom of the right-click menu in the drawing opens it on that menu, and **Customize…** in Interface Settings opens it on the ribbon or the toolbars, as the layout shows. **Customize…** in the ribbon's right-click menu opens it on your ribbon panels, with the panel of your tab on show picked.
 
-The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Keyboard shortcuts** and **Command aliases**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
+The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Mouse**, **Keyboard shortcuts** and **Command aliases**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
 
 A section of properties you changed is marked *edited*; its button puts it back as it was.
 
-Changes show in the window first. **Apply** puts them in effect and keeps them in your own customization file; **OK** does the same and closes the window. If you close the window with **Cancel**, ✕ or Esc while changes are not applied, it asks whether to apply them, close without them, or go back.
+Changes show in the window first. **Apply** puts them in effect and keeps them, in your own customization file; **OK** does the same and closes the window. If you close the window with **Cancel**, ✕ or Esc while changes are not applied, it asks whether to apply them, close without them, or go back. Keyboard shortcuts and command aliases wait for Apply too; while one is used twice, the window says which and applies nothing.
 
 ## Command List
 Each command is defined once: its name, macro, help and images. Toolbar buttons, menu items, the Quick Access Toolbar and your ribbon panels refer to it, so a change to the command shows everywhere it is used. The command line, the right-click menus, the quad menu and the keyboard shortcuts show the name and picture you gave a command too, and the command line shows your Help text instead of its own description. The small list at the cursor cannot draw a picture file of your own; it keeps the picture OCS has.
 
 - The **Command List** is a tree: the main file (OCS) and each partial file you loaded, with their **toolboxes** (Draw, Modify, Dimensions, …) and the tools in each. A shipped tool you changed is marked *edited*. Each row folds by its caret; the search above narrows the tree and opens what it finds, commands without a button or menu item too.
+- **Plugins**, at the end of the tree, has a toolbox for each loaded plugin, with the commands and lists of its ribbon tabs and the commands it has no button for. Drag or double-click them like the other tools. They belong to the plugin, so they have no properties here, and they are gone when the plugin is.
 - Click a tool to see its properties. Drag it into the tree of the page, or double-click it to add it after the picked row; the new button or menu item refers to that tool.
 - Click a file to see its name and where it is kept; click a toolbox to rename it (type the name, press Enter).
 - A row's right-click menu also opens from the **⋯** button at its end, shown while the pointer is on the row or the row is picked.
@@ -25,7 +26,7 @@ Each command is defined once: its name, macro, help and images. Toolbar buttons,
 - Drag a tool onto another toolbox to move it there (the toolbox opens), or onto a tool to put it in that place.
 - Changes to the main file's toolboxes are kept in your customization file; a partial file's toolboxes go in that file (see [Partial files](#partial-files)).
 
-A command's properties are **Name**, **Command ID** (fixed), **Command** (the macro), **Command name** (a name of its own to type it by at the command line; empty: it is typed as the command its macro starts), **Help**, **Small** and **Large image** (the button beside it opens the **Tool image** dialog: a built-in icon, a picture file of your own, up to three letters, or none), and **Used in** (the toolbars, menus and panels that use it). Changing them changes every place. A shipped command you changed has **Revert to default**; a tool of your own, or a partial file's, has **Delete tool**, as in its right-click menu. Picking a button or menu item in the tree shows its command's properties, with its own properties above them.
+A command's properties are **Name**, **Command ID** (fixed), **Command** (the macro), **Command name** (a name of its own to type it by at the command line; empty: it is typed as the command its macro starts), **Help**, **Small** and **Large image** (the button beside it opens the **Tool image** dialog: a built-in icon, a picture file of your own, up to three letters, or none), and **Used in** (how many places use it and, per kind, which: toolbars, ribbon panels, menus, double-clicks and mouse buttons; a click on **+25** shows the rest of a long row, a double-click on a place opens it). Changing them changes every place. A shipped command you changed has **Revert to default**; a tool of your own, or a partial file's, has **Delete tool**, as in its right-click menu. Picking a button or menu item in the tree shows its command's properties, with its own properties above them.
 
 ## Toolbars
 - **New toolbar…**: type a name and press Enter. The new toolbar floats and shows.
@@ -97,6 +98,25 @@ OCS has object menus for text, blocks, xrefs, polylines, splines, arrays, dimens
 - Some parts are filled in when the menu opens and are not in the list: the running command's options, **Recent Input** and **Snap Overrides** in Command; the last command in **Repeat**, Recent Input after it, what **Undo** and **Redo** undo, your saved selection filters after **Filter…**, and a picked constraint's row in Default and Edit. A row whose command cannot run now is greyed, and so is a row whose command OCS does not have yet.
 - A partial file's right-click menus are listed under that file. In a workspace of the file its menu shows alone, or OCS's when the file has none for it. In OCS's and your own workspaces OCS's menu shows, followed by the file's rows that it lacks and that OCS can run. A menu the current workspace does not use says so in its properties.
 - Changes you made to the right-click menu in an earlier version are carried over into your Default and Edit menus.
+
+## Mouse
+What the mouse buttons run, and what a double-click on an object does.
+
+**Mouse buttons** has four groups, a click with no key, with <kbd>Shift</kbd>, with <kbd>Ctrl</kbd> and with both, each with the **Right** and the **Middle** button. A button without a command is grey and does what it does by itself.
+
+- By default <kbd>Shift</kbd>, <kbd>Ctrl</kbd> (not on macOS) and both with the right button open the snap menu ([`SNAPMENU`](SNAPMENU-Command)).
+- A command on the plain right button replaces the shortcut menu, Enter and the quad menu. It runs when you let go of the button without dragging.
+- The middle button runs a command only while [`MBUTTONPAN`](MBUTTONPAN-System-Variable) is 0; its properties say how that stands. With the plain middle button that is the snap menu.
+
+**Double-click actions** has a row for each kind of object: a text opens for editing, a hatch in **Hatch Edit**, a block in the Block Editor, a line or circle shows its properties. A double-click on the border of a viewport maximizes it; inside it you still enter the viewport.
+
+- Drag a command onto a row, or right-click it and choose **Change command…**. A double-click on a tool of the Command List gives it to the picked row.
+- **Do nothing** leaves a double-click on that kind of object without an effect. **Clear** takes the command off a button.
+- **Add double-click action…** picks the kind of object and its command. **Other…** at the end of the list takes the DXF name of an object OCS does not list. A kind that has an action already gets the new one instead.
+- **Name** is the text of the row; empty, it is the name of the kind of object.
+- `PROPERTIES` opens the palette and never closes it. `QUICKPROPERTIES` shows Quick Properties for that object and leaves the setting as it is.
+- **Revert to default** puts back what OCS has. An action you added yourself has **Delete**.
+- A partial file's buttons and actions are listed under that file. They count only where OCS and you have none; a grey row is not in use.
 
 ## Ribbon
 The ribbon's tabs and panels come from the main customization file, like the toolbars and menus. On the **Ribbon** page you change them and build your own:
@@ -195,5 +215,5 @@ New elements get such an ID from their name, with a number added when it is take
 ## Notes
 - A toolbar that comes with OCS cannot be deleted; hide it from the toolbars' right-click menu or revert your changes.
 - Changing a toolbar that comes with OCS keeps your version of the whole toolbar: tools added to it by a later version of OCS show only after **Revert to default**.
-- **Keyboard shortcuts** lists the keys: pick a row, press the keys, add or remove a shortcut. **Command aliases** lists the aliases. Both keep their changes as you make them; [`SHORTCUTS`](SHORTCUTS-Command) and [`ALIASEDIT`](ALIASEDIT-Command) open the window on these pages.
+- **Keyboard shortcuts** lists the keys: pick a row, press the keys, add or remove a shortcut. **Command aliases** lists the aliases. Both wait for **Apply**, as the other pages do; [`SHORTCUTS`](SHORTCUTS-Command) and [`ALIASEDIT`](ALIASEDIT-Command) open the window on these pages.
 - Commands you made in an earlier version are moved into your customization file once, as commands of your own in the **Custom** group, typed by the names they had.

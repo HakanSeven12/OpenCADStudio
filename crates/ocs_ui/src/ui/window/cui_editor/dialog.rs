@@ -30,6 +30,7 @@ pub(super) fn category_name(category: Category) -> String {
         Category::ShortcutMenus => crate::tr!("cui", "node-shortcut-menus"),
         Category::Ribbon => crate::tr!("cui", "tab-ribbon"),
         Category::Qat => crate::tr!("cui", "node-qat"),
+        Category::Mouse => crate::tr!("cui", "tab-mouse"),
         Category::Commands => crate::tr!("cui", "manage-commands"),
         Category::Keys => crate::tr!("ribbon-customize", "shortcuts"),
     }
@@ -255,7 +256,7 @@ fn manage_dialog<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
             .into()
     };
     let body = column![
-        kit::form::hint(crate::tr!("cui", "manage-intro"), false),
+        kit::form::note(crate::tr!("cui", "manage-intro"), false),
         row![frame(column(list).into()), frame(details.into()),].spacing(10),
         row![
             kit::form::check(
@@ -371,9 +372,12 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
                 if !along.is_empty() {
                     let list = along.join(", ");
                     let text = crate::tr!("cui", "ws-copy-along", list = list);
-                    rows.push(kit::form::hint(text, false));
+                    rows.push(kit::form::label_note(text, false));
                 }
-                rows.push(kit::form::hint(crate::tr!("cui", "ws-copy-not"), false));
+                rows.push(kit::form::label_note(
+                    crate::tr!("cui", "ws-copy-not"),
+                    false,
+                ));
             }
             popover(
                 heading,
@@ -387,7 +391,16 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             picked,
             draft,
             ..
-        } => tool_dialog(ctx, *create, picked.as_ref(), draft, None),
+        } => tool_dialog(ctx, *create, picked.as_ref(), draft, None, None),
+        Dialog::Mouse {
+            place,
+            create,
+            picked,
+            draft,
+        } => {
+            let top = super::mouse::dialog_top(ctx, place);
+            tool_dialog(ctx, *create, picked.as_ref(), draft, None, Some(top))
+        }
         Dialog::Manage => manage_dialog(ctx),
         Dialog::ContextMenu(draft) => super::context_menu::view(draft),
         Dialog::Picture(draft) => super::picture::view(draft),
@@ -397,11 +410,11 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             picked,
             draft,
             ..
-        } => tool_dialog(ctx, *create, picked.as_ref(), draft, Some(into)),
+        } => tool_dialog(ctx, *create, picked.as_ref(), draft, Some(into), None),
         Dialog::Notice(heading, text) => popover(
             heading.clone(),
             close.clone(),
-            kit::form::rows(vec![kit::form::hint(text.clone(), false)]),
+            kit::form::rows(vec![kit::form::note(text.clone(), false)]),
             Some(look::footer(vec![look::btn(
                 crate::tr!("cui", "ok"),
                 close,
@@ -491,13 +504,14 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
 /// "Add tool…": a switch between picking an available tool, from one box
 /// holding the search and the tools with the picked one summed up under
 /// it, and making a new one in a short form. The main button names what
-/// it does.
+/// it does. `top` holds the rows of the place it is for, on the Mouse page.
 fn tool_dialog<'a>(
     ctx: &Ctx<'a>,
     create: bool,
     picked: Option<&ToolDraft>,
     draft: &ToolDraft,
     into: Option<&str>,
+    top: Option<super::mouse::DialogTop<'a>>,
 ) -> Element<'a, Message> {
     let close = msg(Msg::Dialog(None));
     let mode = pl::segmented(
@@ -536,20 +550,37 @@ fn tool_dialog<'a>(
     } else {
         (picked.is_some(), crate::tr!("cui", "add"))
     };
+    let mut content = column![].spacing(12);
+    let mut height = TOOL_BODY_H;
+    let (title, ok, label) = match top {
+        Some(top) => {
+            content = content.push(look::form_surface(top.rows));
+            if let Some(note) = top.note {
+                content = content.push(kit::form::note(note, false));
+            }
+            // The rows on top take their room from the list.
+            height = PICK_H;
+            let label = if top.change {
+                crate::tr!("cui", "ok")
+            } else {
+                label
+            };
+            (top.title, ok && top.ready, label)
+        }
+        None if ctx.state.node == super::Node::Workspaces => {
+            (crate::tr!("cui", "ws-add-onswitch"), ok, label)
+        }
+        None => (crate::tr!("cui", "add-tool"), ok, label),
+    };
+    let content = content.push(mode).push(
+        container(body)
+            .height(Length::Fixed(height))
+            .align_y(iced::Top),
+    );
     look::popover(
-        if ctx.state.node == super::Node::Workspaces {
-            crate::tr!("cui", "ws-add-onswitch")
-        } else {
-            crate::tr!("cui", "add-tool")
-        },
+        title,
         close.clone(),
-        column![
-            mode,
-            container(body)
-                .height(Length::Fixed(TOOL_BODY_H))
-                .align_y(iced::Top)
-        ]
-        .spacing(12),
+        content,
         Some(look::footer(vec![
             look::btn_if(label, msg(Msg::DialogOk), ok),
             look::btn(crate::tr!("cui", "cancel"), close),
@@ -641,7 +672,7 @@ fn ask_dialog<'a>(
     popover(
         heading,
         back.clone(),
-        kit::form::rows(vec![kit::form::hint(text, false)]),
+        kit::form::rows(vec![kit::form::note(text, false)]),
         Some(look::footer(vec![
             look::btn(yes, msg(answer(Some(true)))),
             look::btn(no, msg(answer(Some(false)))),
@@ -656,7 +687,7 @@ fn confirm_dialog<'a>(heading: String, text: String) -> Element<'a, Message> {
     popover(
         heading,
         back.clone(),
-        kit::form::rows(vec![kit::form::hint(text, false)]),
+        kit::form::rows(vec![kit::form::note(text, false)]),
         Some(look::footer(vec![
             look::btn(crate::tr!("cui", "delete"), msg(Msg::DeleteAnswer(true))),
             look::btn(crate::tr!("cui", "cancel"), back),
@@ -740,7 +771,7 @@ fn confirm_workspace_dialog<'a>(ctx: &Ctx<'a>, index: usize) -> Element<'a, Mess
     use super::workspaces::WsEdit;
     let back = msg(Msg::Ws(WsEdit::DeleteAnswer(false)));
     let name = super::workspaces::entry_workspace(ctx.cui, index).unwrap_or_default();
-    let mut rows = vec![kit::form::hint(
+    let mut rows = vec![kit::form::note(
         crate::tr!(
             "cui",
             "ws-confirm-delete",
@@ -749,7 +780,7 @@ fn confirm_workspace_dialog<'a>(ctx: &Ctx<'a>, index: usize) -> Element<'a, Mess
         false,
     )];
     if ctx.cui.workspace(&name).is_some_and(|w| w.default) {
-        rows.push(kit::form::hint(
+        rows.push(kit::form::note(
             crate::tr!("cui", "ws-confirm-default"),
             true,
         ));

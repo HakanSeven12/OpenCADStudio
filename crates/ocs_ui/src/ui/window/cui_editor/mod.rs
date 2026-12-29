@@ -16,6 +16,7 @@ pub mod import_view;
 mod layout;
 pub use layout::view_window;
 mod look;
+pub mod mouse;
 pub mod picture;
 mod props;
 pub mod ribbon;
@@ -49,6 +50,10 @@ pub enum Node {
     RibbonTabs,
     RibbonPanels,
     Workspaces,
+    /// What the mouse buttons run.
+    MouseButtons,
+    /// What a double-click on an object runs.
+    DoubleClick,
     /// The keys that run commands.
     Keyboard,
     /// The short names typed for commands.
@@ -56,7 +61,7 @@ pub enum Node {
 }
 
 impl Node {
-    pub const ALL: [Node; 9] = [
+    pub const ALL: [Node; 11] = [
         Node::Toolbars,
         Node::Menus,
         Node::Qat,
@@ -64,6 +69,8 @@ impl Node {
         Node::RibbonTabs,
         Node::RibbonPanels,
         Node::Workspaces,
+        Node::MouseButtons,
+        Node::DoubleClick,
         Node::Keyboard,
         Node::Aliases,
     ];
@@ -78,6 +85,8 @@ impl Node {
             Node::RibbonTabs => "ribbon-tabs",
             Node::RibbonPanels => "ribbon-panels",
             Node::Workspaces => "workspaces",
+            Node::MouseButtons => "mouse-buttons",
+            Node::DoubleClick => "double-click",
             Node::Keyboard => "keyboard",
             Node::Aliases => "aliases",
         }
@@ -97,6 +106,8 @@ impl Node {
             Node::RibbonTabs => crate::tr!("cui", "node-ribbon-tabs"),
             Node::RibbonPanels => crate::tr!("cui", "node-ribbon-panels"),
             Node::Workspaces => crate::tr!("cui", "node-workspaces"),
+            Node::MouseButtons => crate::tr!("cui", "node-mouse-buttons"),
+            Node::DoubleClick => crate::tr!("cui", "node-double-click"),
             Node::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Node::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -113,13 +124,14 @@ impl Node {
             Node::Qat => Tab::Qat,
             Node::RibbonTabs | Node::RibbonPanels => Tab::Ribbon,
             Node::Workspaces => Tab::Workspaces,
+            Node::MouseButtons | Node::DoubleClick => Tab::Mouse,
             Node::Keyboard => Tab::Keyboard,
             Node::Aliases => Tab::Aliases,
         }
     }
 }
 
-/// The window's pages, in the column on its left. Mouse, Quad and
+/// The window's pages, in the column on its left. Quad and
 /// Properties are not customized here yet, so they are left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -129,18 +141,20 @@ pub enum Tab {
     Qat,
     Menus,
     ShortcutMenus,
+    Mouse,
     Keyboard,
     Aliases,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Workspaces,
         Tab::Ribbon,
         Tab::Toolbars,
         Tab::Qat,
         Tab::Menus,
         Tab::ShortcutMenus,
+        Tab::Mouse,
         Tab::Keyboard,
         Tab::Aliases,
     ];
@@ -153,6 +167,7 @@ impl Tab {
             Tab::Qat => crate::tr!("cui", "node-qat"),
             Tab::Ribbon => crate::tr!("cui", "tab-ribbon"),
             Tab::Workspaces => crate::tr!("cui", "node-workspaces"),
+            Tab::Mouse => crate::tr!("cui", "tab-mouse"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -167,6 +182,7 @@ impl Tab {
             Tab::Qat => crate::tr!("cui", "page-qat-hint"),
             Tab::Ribbon => crate::tr!("cui", "page-ribbon-hint"),
             Tab::Workspaces => crate::tr!("cui", "page-workspaces-hint"),
+            Tab::Mouse => crate::tr!("cui", "page-mouse-hint"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "keys-hint"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases-hint"),
         }
@@ -182,6 +198,7 @@ impl Tab {
             Tab::Qat => art::ZAP,
             Tab::Menus => art::MENU,
             Tab::ShortcutMenus => art::POINTER,
+            Tab::Mouse => art::MOUSE,
             Tab::Keyboard => art::KEYBOARD,
             Tab::Aliases => art::ALIAS,
         }
@@ -196,6 +213,7 @@ impl Tab {
             Tab::Qat => &[Node::Qat],
             Tab::Ribbon => &[Node::RibbonTabs, Node::RibbonPanels],
             Tab::Workspaces => &[Node::Workspaces],
+            Tab::Mouse => &[Node::MouseButtons, Node::DoubleClick],
             Tab::Keyboard => &[Node::Keyboard],
             Tab::Aliases => &[Node::Aliases],
         }
@@ -238,6 +256,11 @@ pub enum TreeTarget {
     WsSide(String, crate::ui::cui::edit_workspace::PaletteSide),
     /// Entry `n` of a list of workspace `name`.
     WsItem(String, crate::ui::cui::edit_workspace::WsList, usize),
+    /// What a double-click on an object of that kind runs, with the group
+    /// of the partial file it is from in front (see `mouse`).
+    DoubleClick(String),
+    /// What button `.1` of mouse button group `.0` runs, likewise.
+    MouseButton(String, usize),
     /// A file of the Command List: the main file (`None`) or a loaded
     /// partial file, by its group.
     FileGroup(Option<String>),
@@ -390,6 +413,14 @@ pub enum Dialog {
         create: bool,
         picked: Option<ToolDraft>,
         toolbox: String,
+        draft: ToolDraft,
+    },
+    /// The same window for a row of the Mouse page: what a double-click or
+    /// a mouse button runs.
+    Mouse {
+        place: mouse::Place,
+        create: bool,
+        picked: Option<ToolDraft>,
         draft: ToolDraft,
     },
     /// "Manage your customizations…": the partial files, and the user's
@@ -573,6 +604,8 @@ pub struct State {
     pub qat_item: Option<usize>,
     /// The picked row on the Workspaces page.
     pub ws_pick: Option<TreeTarget>,
+    /// The picked row on the Mouse page.
+    pub mouse_pick: Option<TreeTarget>,
     /// Workspaces and their lists folded open (see `workspaces::fold_key`).
     pub open_ws: BTreeSet<String>,
     /// A Workspaces property as typed, before Enter.
@@ -613,6 +646,8 @@ pub struct State {
     /// The rows of the tree and of the Command List as last shown, for
     /// Up and Down (see `kit::Guides::keyed`).
     pub key_rows: std::cell::RefCell<[kit::Guides; 2]>,
+    /// The Mouse page's lists, worked out once per change.
+    pub mouse_lists: std::cell::RefCell<mouse::Lists>,
 }
 
 /// The lists of the window that Up and Down step through.
@@ -857,6 +892,8 @@ pub enum Msg {
     SelectQat(usize),
     /// An edit on the Workspaces page.
     Ws(workspaces::WsEdit),
+    /// An edit on the Mouse page.
+    Mouse(mouse::MouseEdit),
 }
 
 fn msg(m: Msg) -> Message {
@@ -908,6 +945,8 @@ pub struct Ctx<'a> {
     pub main_file: String,
     /// The user's changes, while "Manage your customizations…" is open.
     pub changes: Vec<crate::ui::cui::changes::Change>,
+    /// MBUTTONPAN: the middle button pans, and runs no command.
+    pub mbutton_pan: bool,
     /// The workspace in use.
     pub current_workspace: String,
     /// The working copy differs from what is in effect: Apply is lit.

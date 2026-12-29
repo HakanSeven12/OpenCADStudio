@@ -44,7 +44,7 @@ An **attribute** is a labelled value stored in a block reference: a door number,
 | | Tool | Command | What it does |
 |---|---|---|---|
 | <img src="images/icons/attdef.svg" width="24" alt=""> | Define Attributes | `ATTDEF` (`ATT`) | Creates an attribute definition: a tag, a prompt, a default value and text settings. Include it when you create the block. |
-| <img src="images/icons/attedit.svg" width="24" alt=""> | Edit Attributes | `ATTEDIT` (`ATE`) | Edits the values of a reference. Double-clicking a reference does the same. |
+| <img src="images/icons/attedit.svg" width="24" alt=""> | Edit Attributes | `ATTEDIT` (`ATE`) | Edits the values of a reference. Double-clicking a reference with attributes does the same. |
 | <img src="images/icons/attman.svg" width="24" alt=""> | Attribute Manager | `ATTMAN` | Edits, reorders and removes the attribute definitions of a block. |
 | <img src="images/icons/attsync.svg" width="24" alt=""> | Synchronize | `ATTSYNC` | Updates existing references after the block's attribute definitions changed. |
 | | Redefine | `ATTREDEF` | Redefines a block from the objects you select, keeping the attribute values of existing references. |

@@ -86,7 +86,12 @@ pub(super) fn description_of(doc: &document::Document, h: Handle) -> String {
 pub(in crate::app) fn selected_composite(scene: &crate::scene::Scene) -> Option<Handle> {
     let selected = &scene.session.selection_set.selected;
     let handle = selected.iter().next().filter(|_| selected.len() == 1)?;
-    composite::composite_of(&scene.session.document, *handle).map(|_| *handle)
+    is_composite(scene, *handle).then_some(*handle)
+}
+
+/// Whether `handle` is a composite surface.
+pub(in crate::app) fn is_composite(scene: &crate::scene::Scene, handle: Handle) -> bool {
+    composite::composite_of(&scene.session.document, handle).is_some()
 }
 
 /// The Properties section of the composite surface `handle`: its method,

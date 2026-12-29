@@ -1051,6 +1051,16 @@ impl OpenCADStudio {
                 self.shortcut_editor.shortcut_bindings.entry(key).or_insert(action);
             }
         }
+        // The settings had a key for Ctrl+right-click; taken out there, the
+        // button is cleared as it moves into the customization file (see
+        // `migrate_mouse`). Shift+right-click opened the snap menu anyway.
+        let ctrl_right = "CTRL+RIGHTCLICK";
+        if known.contains(ctrl_right) {
+            self.shortcut_editor
+                .shortcut_bindings
+                .entry(ctrl_right.to_string())
+                .or_default();
+        }
         // Cmd+W was selection cycling before it closed the drawing (#4113);
         // a table still holding that old default moves it to Ctrl+W.
         #[cfg(target_os = "macos")]

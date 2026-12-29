@@ -103,3 +103,5 @@ A ring shows the control that has the focus. A click anywhere removes the ring.
 | Middle button double-click | Zoom extents |
 | Shift + middle button drag | Orbit |
 | Right-click | Context menu |
+| Shift + right-click | Snap menu |
+| Double-click on an object | Edit it, or show its properties |

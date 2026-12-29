@@ -294,7 +294,7 @@ fn main_view<'a>(draft: &CtxDraft) -> Element<'a, Message> {
         draft.picked.is_some(),
     ));
     let mut parts: Vec<Element<'a, Message>> = vec![
-        kit::form::hint(crate::tr!("cui", "ctx-use"), false),
+        kit::form::label_note(crate::tr!("cui", "ctx-use"), false),
         kit::form::radio(
             crate::tr!("cui", "ctx-regular"),
             !draft.entities,
@@ -361,7 +361,7 @@ fn add_view<'a>(add: &CtxAdd) -> Element<'a, Message> {
             (
                 crate::tr!("cui", "ctx-add-context-title"),
                 vec![
-                    kit::form::hint(crate::tr!("cui", "ctx-alias"), false),
+                    kit::form::note(crate::tr!("cui", "ctx-alias"), false),
                     list(rows, km::FORM_PICK_LIST_H * 0.6),
                 ],
             )
@@ -379,7 +379,7 @@ fn add_view<'a>(add: &CtxAdd) -> Element<'a, Message> {
             (
                 crate::tr!("cui", "ctx-add-entities-title"),
                 vec![
-                    kit::form::hint(crate::tr!("cui", "ctx-add-for"), false),
+                    kit::form::label_note(crate::tr!("cui", "ctx-add-for"), false),
                     kit::form::check(
                         crate::tr!("cui", "ctx-one"),
                         *one,
@@ -407,7 +407,7 @@ fn add_view<'a>(add: &CtxAdd) -> Element<'a, Message> {
                         .style(field_style)
                         .into(),
                 ),
-                kit::form::hint(crate::tr!("cui", "ctx-custom-hint"), false),
+                kit::form::label_note(crate::tr!("cui", "ctx-custom-hint"), false),
             ],
         ),
     };

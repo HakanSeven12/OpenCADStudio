@@ -72,6 +72,34 @@ fn elsewhere(cui: &Cui) -> Cui {
     Cui::new(main_cui().clone(), vec![file], CuiFile::default())
 }
 
+/// A double-click action for a kind OCS has none for, with a command of the
+/// user's own: both go, and work where only the file is loaded.
+#[test]
+fn a_double_click_moves_with_its_command() {
+    let mut cui = setup(CuiFile {
+        commands: vec![CommandDef {
+            macro_: "^C^C_ERASE".into(),
+            ..own("mine")
+        }],
+        double_clicks: vec![crate::ui::cui::mouse::DoubleClick {
+            kind: "AECC_POINT".into(),
+            name: "My point".into(),
+            command: "mine".into(),
+            ..Default::default()
+        }],
+        ..CuiFile::default()
+    });
+    let taken = put(&mut cui, What::DoubleClick("AECC_POINT".into()));
+    assert_eq!(taken.alias, "ET:AECC_POINT");
+    assert!(cui.user().double_clicks.is_empty());
+    for cui in [&cui, &elsewhere(&cui)] {
+        let action = cui.resolved().double_click("AECC_POINT").expect("kept");
+        assert_eq!(action.name, "My point");
+        let command = cui.resolved().command(&action.command).expect("there");
+        assert_eq!(command.macro_, "^C^C_ERASE");
+    }
+}
+
 #[test]
 fn a_toolbar_moves_with_its_commands_and_flyouts() {
     let shown = |alias: &str| WorkspaceToolbar {

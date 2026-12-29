@@ -2147,7 +2147,13 @@ fn start_shortcuts_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
                 if key.is_empty() {
                     app.command_line.push_error(crate::t!("Usage: SHORTCUTS SET <key> <command>  e.g. SHORTCUTS SET CTRL+D DIST").as_ref());
                 } else {
-                    app.shortcut_editor.shortcut_bindings.insert(key.clone(), cmd_str.clone());
+                    if crate::ui::cui::mouse::button_of_key(&key).is_some() {
+                        app.set_mouse_keys(&[(key.clone(), cmd_str.clone())]);
+                    } else {
+                        app.shortcut_editor
+                            .shortcut_bindings
+                            .insert(key.clone(), cmd_str.clone());
+                    }
                     crate::app::shortcuts::sync_space_dispatch_flag(
                         &app.shortcut_editor.shortcut_bindings,
                     );
@@ -2163,6 +2169,16 @@ fn start_shortcuts_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
             if key.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: SHORTCUTS CLEAR <key>").as_ref());
+            } else if let Some((group, button)) = crate::ui::cui::mouse::button_of_key(&key) {
+                let slot = app.cui.resolved().mouse_button(group, button);
+                if slot.is_some_and(|slot| !slot.command.is_empty()) {
+                    app.set_mouse_keys(&[(key.clone(), String::new())]);
+                    app.command_line
+                        .push_output(crate::tf!("Shortcut '{key}' removed.").as_ref());
+                } else {
+                    app.command_line
+                        .push_error(crate::tf!("Shortcut '{key}' not found.").as_ref());
+                }
             } else if app
                 .shortcut_editor.shortcut_bindings
                 .remove(&crate::app::shortcuts::normalize_key(&key))

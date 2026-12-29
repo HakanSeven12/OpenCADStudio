@@ -203,6 +203,7 @@ mod block_palette_library_tests;
 pub(super) mod blocks_palette;
 pub(in crate::app) mod command;
 pub(crate) mod context_menu;
+mod mouse_buttons;
 mod dialog;
 mod dimstyle_dialog;
 mod dynamic;
@@ -1721,7 +1722,7 @@ impl OpenCADStudio {
         let panel = &self.tabs[self.active_tab].properties;
         let shown = |quick: bool| {
             if quick {
-                self.prefs.quick_properties
+                self.quick_properties_shown(self.active_tab)
             } else {
                 let id = crate::ui::dock::PanelId::Properties;
                 self.dock_panel_visible(id) && self.dock_panel_on_screen(id)
@@ -2019,6 +2020,8 @@ pub(in crate::app) use cui::customization_file_lock;
 mod cui_commands;
 mod cui_tools;
 mod cui_editor;
+mod cui_keys;
+mod cui_mouse;
 mod cui_ribbon;
 mod cui_workspaces;
 mod dispatch;

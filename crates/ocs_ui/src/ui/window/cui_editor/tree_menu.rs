@@ -153,6 +153,10 @@ fn append_items(ctx: &Ctx<'_>, into: Option<String>, out: &mut Vec<Item>) {
             out.push(Item::Separator);
             out.push(item!(dialog "new-context-menu", append_context_menu(into)));
         }
+        Node::MouseButtons | Node::DoubleClick => {
+            out.push(Item::Separator);
+            out.push(super::mouse::add_item(into));
+        }
         _ => {}
     }
 }
@@ -170,7 +174,8 @@ pub fn has_items(ctx: &Ctx<'_>, target: &TreeTarget) -> bool {
 
 pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     let page = super::ribbon::menu_items(ctx, target)
-        .or_else(|| super::workspaces::menu_items(ctx, target));
+        .or_else(|| super::workspaces::menu_items(ctx, target))
+        .or_else(|| super::mouse::menu_items(ctx, target));
     if let Some(items) = page {
         // Every page's main-file row loads or starts a partial file first.
         if !matches!(target, TreeTarget::Group | TreeTarget::WsRoot) {
@@ -271,7 +276,9 @@ pub fn items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         | TreeTarget::WsEntry(_)
         | TreeTarget::WsNode(..)
         | TreeTarget::WsSide(..)
-        | TreeTarget::WsItem(..) => Vec::new(),
+        | TreeTarget::WsItem(..)
+        | TreeTarget::DoubleClick(_)
+        | TreeTarget::MouseButton(..) => Vec::new(),
     }
 }
 
@@ -298,6 +305,7 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
         Node::Qat => state.qat_item.map(TreeTarget::QatItem),
         Node::RibbonTabs | Node::RibbonPanels => state.ribbon_pick.clone(),
         Node::Workspaces => return state.ws_pick.clone().unwrap_or(TreeTarget::WsRoot),
+        Node::MouseButtons | Node::DoubleClick => state.mouse_pick.clone(),
         Node::Keyboard | Node::Aliases => None,
     };
     picked.unwrap_or_else(|| match &state.tools_pick {
@@ -410,6 +418,7 @@ fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
         Node::ShortcutMenus => {
             vec![item!(dialog "new-context-menu", append_context_menu(into))]
         }
+        Node::MouseButtons | Node::DoubleClick => vec![super::mouse::add_item(into)],
         Node::Keyboard | Node::Aliases => Vec::new(),
     }
 }
@@ -430,7 +439,7 @@ pub(super) fn icon_of(key: &str) -> Option<&'static [u8]> {
         "export" => art::UPLOAD,
         "import" => art::DOWNLOAD,
         "show-file" => art::EXTERNAL,
-        "edit-panel" => art::EDIT,
+        "edit-panel" | "change-command" => art::EDIT,
         "add-panel" => art::PANELS,
         "delete" | "ws-delete" | "ws-delete-tool" => art::TRASH,
         "remove" | "ws-remove" | "remove-from-state" => art::MINUS,
@@ -456,6 +465,7 @@ fn is_danger(key: &str) -> bool {
 const ROW_KEYS: &[&str] = &[
     "add-command",
     "add-control",
+    "add-double-click",
     "add-flyout",
     "add-item",
     "add-panel",
@@ -466,6 +476,7 @@ const ROW_KEYS: &[&str] = &[
     "add-submenu",
     "add-toggle",
     "add-tool",
+    "change-command",
     "copy",
     "delete",
     "duplicate",

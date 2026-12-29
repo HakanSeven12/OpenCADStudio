@@ -29,17 +29,11 @@ impl OpenCADStudio {
             );
         }
 
-        // A paper entity drawn over the viewport can have its own editor.
-        // A selected viewport frame itself never needs a model geometry pick.
-        let picked_frame = hit.is_some_and(|handle| {
-            scene.session.selection_set.selected.len() == 1
-                && scene.session.selection_set.selected.contains(&handle)
-        });
-        if !picked_frame {
-            let bounds = iced::Rectangle::with_size(iced::Size::new(canvas.0, canvas.1));
-            if let Some(editor) = self.double_click_edit(i, p, &None, bounds) {
-                return Some(editor);
-            }
+        // A paper entity drawn over the viewport, and the viewport's own
+        // border, have an action of their own.
+        let bounds = iced::Rectangle::with_size(iced::Size::new(canvas.0, canvas.1));
+        if let Some(editor) = self.double_click_edit(i, p, &None, bounds) {
+            return Some(editor);
         }
         hit.map(|handle| self.switch_viewport_at(SpaceMsg::EnterViewport(handle), p))
     }
@@ -53,11 +47,11 @@ impl OpenCADStudio {
         task
     }
 
-    /// What a double-click on an object opens: a table cell, a constraint
-    /// value, a text editor, HATCHEDIT, the attribute editor, or BEDIT /
-    /// REFEDIT for a block. `None` when nothing under the cursor has an
-    /// editor. Shared by model space, paper space and a viewport's model
-    /// space, which picks through the viewport's own view.
+    /// What a double-click on an object does: the command its kind has in
+    /// the customization file ([`crate::ui::cui::mouse`]). `None` when
+    /// nothing under the cursor has an action. Shared by model space, paper
+    /// space and a viewport's model space, which picks through the
+    /// viewport's own view.
     pub(in crate::app) fn double_click_edit(
         &mut self,
         i: usize,
@@ -141,13 +135,16 @@ impl OpenCADStudio {
                 .map(|(table, _)| table)
         });
         let handle = hit?;
-        // A locked frame layer still permits entering its viewport.
-        if matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(AcadEntityType::Viewport(_))) {
-            return None;
-        }
         // Locked layer: double-click must not open any editor
         // (text / attribute / in-place block edit).
         if let Some(layer) = self.tabs[i].scene.session.locked_layer_name(handle) {
+            // A locked frame layer still permits entering its viewport.
+            if matches!(
+                self.tabs[i].scene.session.document.get_entity(handle),
+                Some(AcadEntityType::Viewport(_))
+            ) {
+                return None;
+            }
             self.command_line.push_info(
                 crate::tf!("Object is on locked layer \"{layer}\" — unlock the layer to edit it.")
                     .as_ref(),
@@ -159,26 +156,6 @@ impl OpenCADStudio {
         if self.plugin_double_click(i, handle, click_world.to_array()) {
             return Some(Task::none());
         }
-        // An embedded document opens in its own program.
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(task) = self.ask_open_ole_package(i, handle) {
-            return Some(task);
-        }
-        // A parts list and its balloons are edited together, in the list's
-        // window: what is typed in a cell would not last.
-        if let Some(viewport) = crate::app::commands::listed_viewport(&self.tabs[i].scene, handle) {
-            return Some(self.dispatch_command(&format!("_PARTSLISTFOR PARTSLISTEDIT {:X}", viewport.value())));
-        }
-        // Table double-click: shared TABLEDIT editor setup. A
-        // grid miss returns NoCell and falls through to the
-        // other text/entity editors below; an editable cell or
-        // a locked cell (indicator armed, no editor) ends the
-        // double-click handling here.
-        if self.begin_table_cell_edit(i, handle, click_world)
-            != crate::modules::annotate::table_cmd::TableCellEditStart::NoCell
-        {
-            return Some(self.focus_cmd_input());
-        }
         // A constraint dimension edits its parameter from the
         // command line, standing in for the reference's in-place
         // value editor.
@@ -188,111 +165,216 @@ impl OpenCADStudio {
             self.tabs[i].active_cmd = Some(Box::new(prompt));
             return Some(Task::none());
         }
-        // Any text-bearing entity opens its in-place editor
-        // (plain box or rich MText editor, per type). A
-        // Leader resolves to the entity it annotates.
-        let is_editable_text = self.tabs[i]
-            .scene
-            .session.document
-            .get_entity(handle)
-            .is_some_and(|e| {
-                crate::app::text_inline::read_text_field(e).is_some()
-                    || matches!(e, AcadEntityType::Leader(_))
-            });
-        if is_editable_text {
-            return Some(self.begin_text_edit(handle));
+        self.run_double_click(i, handle, click_world)
+    }
+
+    /// The kind of object `handle` is, as a double-click action names it:
+    /// that of its right-click menu, told apart further, or the DXF name of
+    /// one OCS does not list.
+    fn double_click_kind(&self, i: usize, handle: document::Handle) -> Option<&str> {
+        use crate::app::update::context_menu::{array_kind, object_kind};
+        let scene = &self.tabs[i].scene;
+        let doc = &scene.session.document;
+        let entity = doc.get_entity(handle)?;
+        // A parts list and its balloons are edited together, in the list's
+        // window: what is typed in a cell would not last.
+        if crate::app::commands::listed_viewport(scene, handle).is_some() {
+            return Some("LISTED_VIEWPORT");
         }
-        // A hatch starts HATCHEDIT on itself; selected, the
-        // command skips its pick. (The reference program's
-        // default double-click action for a hatch is Quick
-        // Properties, but Properties already follows a single
-        // click here, so the double-click edits.)
-        // A polyline starts PEDIT the same way (#4322).
-        let edit_command = match self.tabs[i].scene.session.document.get_entity(handle) {
-            Some(AcadEntityType::Hatch(_)) => Some("HATCHEDIT"),
-            Some(AcadEntityType::LwPolyline(_) | AcadEntityType::Polyline2D(_)) => Some("PEDIT"),
-            _ => None,
-        };
-        if let Some(command) = edit_command {
-            self.tabs[i].scene.session.deselect_all();
-            self.tabs[i].scene.select_entity(handle, true);
-            self.tabs[i].selected_handle = Some(handle);
-            self.refresh_properties();
-            return Some(self.dispatch_command(command));
-        }
-        // A review note opens its own dialog, whatever the attribute
-        // double-click option says: its attributes are its conversation.
-        if self.tabs[i].active_block_edit.is_none() && self.review_note_insert(i, handle).is_some()
-        {
-            self.tabs[i].scene.session.deselect_all();
-            self.tabs[i].scene.select_entity(handle, true);
-            self.tabs[i].selected_handle = Some(handle);
-            self.refresh_properties();
-            self.open_review_note(crate::ui::window::review_note::ReviewNoteTarget::Existing(
-                handle,
-            ));
-            return Some(Task::none());
-        }
-        // Double-clicking a block with attributes opens the
-        // attribute editor (edit its values). For blocks without
-        // attributes, Options > Drawing chooses BEDIT (default)
-        // or in-place REFEDIT. (#136, #192, #261)
-        let insert_has_attrs = matches!(
-            self.tabs[i].scene.session.document.get_entity(handle),
-            Some(AcadEntityType::Insert(ins)) if !ins.attributes.is_empty()
-        );
-        if insert_has_attrs
-            && self.prefs.double_click_block_attedit
-            && self.tabs[i].active_block_edit.is_none()
-        {
-            let open = Task::done(Message::Attr(AttrMsg::EditorOpen(handle)));
-            // The list opens on the attribute that was double-clicked (#4518).
-            return Some(match self.attr_row_near(i, handle, click_world) {
-                Some(row) => open.chain(Task::done(Message::Attr(AttrMsg::EditorSelect(row)))),
-                None => open,
-            });
-        }
-        let is_insert = matches!(
-            self.tabs[i].scene.session.document.get_entity(handle),
-            Some(AcadEntityType::Insert(_))
-        );
-        if is_insert && self.tabs[i].refedit_session.is_none() {
-            if self.prefs.block_editor.locked && !self.prefs.double_click_block_refedit {
-                self.tabs[i].scene.session.deselect_all();
-                self.tabs[i].scene.select_entity(handle, true);
-                self.tabs[i].selected_handle = Some(handle);
-                self.refresh_properties();
-                return Some(self.dock_set_open(crate::ui::dock::PanelId::Properties, true));
+        let dynamic = || doc.dynamic_definition_for_insert(handle).is_some();
+        let kind = object_kind(doc, entity);
+        Some(match kind {
+            // A review note's attributes are its conversation.
+            "BLOCKREF" | "ATTBLOCKREF"
+                if self.tabs[i].active_block_edit.is_none()
+                    && self.review_note_insert(i, handle).is_some() =>
+            {
+                "REVIEWNOTE"
             }
-            let command = if self.prefs.double_click_block_refedit {
-                "REFEDIT_BEGIN"
-            } else {
-                "BEDIT_BEGIN"
-            };
-            return Some(Task::done(Message::Command(format!(
-                "{}:{}",
-                command,
-                handle.value()
-            ))));
+            "BLOCKREF" => match array_kind(doc, handle) {
+                Some(array) => array,
+                None if dynamic() => "DYNBLOCKREF",
+                None => kind,
+            },
+            "ATTBLOCKREF" if dynamic() => "ATTDYNBLOCKREF",
+            "ACAD_TABLE" if ocs_session::keynotes::is_legend(entity.common()) => "KEYNOTE_LEGEND",
+            _ if crate::app::commands::composite_surface::is_composite(scene, handle) => {
+                "COMPOSITE_SURFACE"
+            }
+            "ENTITY" => match entity {
+                AcadEntityType::Unknown(unknown) => &unknown.dxf_name,
+                AcadEntityType::Extended(extended) => match &extended.data {
+                    document::entities::ExtendedEntityData::Civil(civil) => &civil.dxf_name,
+                    _ => kind,
+                },
+                _ => kind,
+            },
+            kind => kind,
+        })
+    }
+
+    /// Run the double-click action of `handle`'s kind, the object selected.
+    /// The commands that edit one object start on it, at the point clicked;
+    /// any other runs as from a menu.
+    fn run_double_click(
+        &mut self,
+        i: usize,
+        handle: document::Handle,
+        at: glam::DVec3,
+    ) -> Option<Task<Message>> {
+        let kind = self.double_click_kind(i, handle)?;
+        let cui = self.cui.resolved();
+        let macro_of = |kind: &str| {
+            let action = cui.double_click_for(kind)?;
+            let command = cui.command(&action.command);
+            Some(
+                command
+                    .map(|command| command.macro_.clone())
+                    .unwrap_or_default(),
+            )
+        };
+        let verb_of =
+            |macro_: &str| crate::app::shortcuts::macro_action(macro_).unwrap_or_default();
+        let Some(mut macro_) = macro_of(kind) else {
+            self.tell_activated(i, handle);
+            return None;
+        };
+        let mut verb = verb_of(&macro_);
+        // In the block editor the attributes of a nested block are not
+        // there to fill in: it opens as one without.
+        if verb == "EATTEDIT" && self.tabs[i].active_block_edit.is_some() {
+            macro_ = macro_of("BLOCKREF").unwrap_or_default();
+            verb = verb_of(&macro_);
         }
-        // The double-click resolved this entity and took none of the
-        // editors above: no command started and no table cell was edited,
-        // the double-click's own result stays untouched. The plugins are
-        // told the entity was activated (best-effort, never merged or
-        // dropped between qualifying double-clicks), so one of them can
-        // open its own editor for it: the kind id is the registry's id of
-        // the object (`unknown` when the registry holds no kind for it).
+        let entity = self.tabs[i].scene.session.document.get_entity(handle)?;
+        let is_insert = matches!(entity, AcadEntityType::Insert(_));
+        let is_table = matches!(entity, AcadEntityType::Table(_));
+        let is_viewport = matches!(entity, AcadEntityType::Viewport(_));
+        let is_text = crate::app::text_inline::read_text_field(entity).is_some()
+            || matches!(entity, AcadEntityType::Leader(_));
+        let has_attributes =
+            matches!(entity, AcadEntityType::Insert(insert) if !insert.attributes.is_empty());
+        match verb.as_str() {
+            // Do nothing.
+            _ if macro_.trim().is_empty() => {
+                self.tell_activated(i, handle);
+                return Some(Task::none());
+            }
+            "TABLEDIT" if is_table => {
+                // A cell that is locked shows as the one in hand, without
+                // an editor; a click beside the cells is on no object.
+                let start = self.begin_table_cell_edit(i, handle, at);
+                if start == crate::modules::annotate::table_cmd::TableCellEditStart::NoCell {
+                    self.tell_activated(i, handle);
+                    return None;
+                }
+                return Some(self.focus_cmd_input());
+            }
+            // The in-place editor (plain box or rich MText editor, per
+            // type). A Leader resolves to the entity it annotates.
+            "DDEDIT" | "TEXTEDIT" | "TEDIT" if is_text => {
+                return Some(self.begin_text_edit(handle));
+            }
+            "EATTEDIT" if has_attributes => {
+                let open = Task::done(Message::Attr(AttrMsg::EditorOpen(handle)));
+                // The list opens on the attribute that was double-clicked (#4518).
+                return Some(match self.attr_row_near(i, handle, at) {
+                    Some(row) => open.chain(Task::done(Message::Attr(AttrMsg::EditorSelect(row)))),
+                    None => open,
+                });
+            }
+            // One block at a time is edited in place.
+            "BEDIT" | "REFEDIT" if is_insert && self.tabs[i].refedit_session.is_some() => {
+                self.tell_activated(i, handle);
+                return None;
+            }
+            "BEDIT" if is_insert && !self.prefs.block_editor.locked => {
+                return Some(Task::done(Message::Command(format!(
+                    "BEDIT_BEGIN:{}",
+                    handle.value()
+                ))));
+            }
+            "REFEDIT" if is_insert => {
+                return Some(Task::done(Message::Command(format!(
+                    "REFEDIT_BEGIN:{}",
+                    handle.value()
+                ))));
+            }
+            // An embedded document opens in its own program.
+            #[cfg(not(target_arch = "wasm32"))]
+            "OLEOPEN" => {
+                if let Some(task) = self.ask_open_ole_package(i, handle) {
+                    return Some(task);
+                }
+            }
+            "PARTSLISTEDIT" => {
+                let viewport = crate::app::commands::listed_viewport(&self.tabs[i].scene, handle);
+                if let Some(viewport) = viewport {
+                    let line = format!("_PARTSLISTFOR PARTSLISTEDIT {:X}", viewport.value());
+                    return Some(self.dispatch_command(&line));
+                }
+            }
+            "VPMAX" if is_viewport => {
+                return crate::app::commands::view::maximize_viewport(self, i, Some(handle));
+            }
+            _ => {}
+        }
+        self.tabs[i].scene.session.deselect_all();
+        self.tabs[i].scene.select_entity(handle, true);
+        self.tabs[i].selected_handle = Some(handle);
+        self.refresh_properties();
+        Some(match verb.as_str() {
+            "REVIEWNOTE" if self.review_note_insert(i, handle).is_some() => {
+                self.open_review_note(crate::ui::window::review_note::ReviewNoteTarget::Existing(
+                    handle,
+                ));
+                Task::none()
+            }
+            // The command shows and hides the palette; a double-click only
+            // shows it. A locked block editor (BLOCKEDITLOCK) too.
+            "PROPERTIES" | "BEDIT" if verb == "PROPERTIES" || is_insert => {
+                self.tell_activated(i, handle);
+                self.dock_set_open(crate::ui::dock::PanelId::Properties, true)
+            }
+            // For this object, whatever the setting says.
+            "QUICKPROPERTIES" => {
+                self.tell_activated(i, handle);
+                self.quick_properties_anchor = self.tabs[i].last_cursor_screen;
+                self.quick_properties_for = Some((self.tabs[i].id, handle));
+                Task::none()
+            }
+            _ => self.update(Message::MenuCommand(macro_)),
+        })
+    }
+
+    /// Tell the plugins the entity was activated by a double-click that
+    /// started no editor (best-effort, never merged or dropped between
+    /// qualifying double-clicks), so one of them can open its own for it:
+    /// the kind id is the registry's id of the object (`unknown` when the
+    /// registry holds no kind for it).
+    fn tell_activated(&self, i: usize, handle: document::Handle) {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let kind = crate::plugin::reads::kind_of_handle(
-                &self.tabs[i].scene.session.document,
-                handle,
-            )
-            .map(|kind| kind.id.to_owned())
-            .unwrap_or_else(|| "unknown".to_owned());
+            let kind =
+                crate::plugin::reads::kind_of_handle(&self.tabs[i].scene.session.document, handle)
+                    .map(|kind| kind.id.to_owned())
+                    .unwrap_or_else(|| "unknown".to_owned());
             crate::plugin::v4_support::publish_entity_activated(self.tabs[i].id, handle, kind);
         }
-        None
+        #[cfg(target_arch = "wasm32")]
+        let _ = (i, handle);
+    }
+
+    /// Whether Quick Properties shows in drawing `i`: always when it is
+    /// switched on, else for the one object a double-click opened it for,
+    /// while that is what is selected.
+    pub(in crate::app) fn quick_properties_shown(&self, i: usize) -> bool {
+        self.prefs.quick_properties
+            || self.quick_properties_for.is_some_and(|(tab, handle)| {
+                let tab_now = &self.tabs[i];
+                let selected = &tab_now.scene.session.selection_set.selected;
+                tab_now.id == tab && selected.len() == 1 && selected.contains(&handle)
+            })
     }
 
     /// Remove cursor-derived highlights and cancel a queued rollover pick before

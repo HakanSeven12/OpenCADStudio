@@ -9,6 +9,7 @@ use crate::ui::cui::edit::{self, EditError};
 use crate::ui::cui::partial_move::What;
 use crate::ui::cui::{partial, ControlKind, CuiFile, Image, Toolbar, ToolbarItem};
 use crate::ui::message::Message;
+use crate::ui::window::cui_editor::mouse::MouseEdit;
 use crate::ui::window::cui_editor::tree::menu_key;
 use crate::ui::window::cui_editor::workspaces::WsEdit;
 use crate::ui::window::cui_editor::{
@@ -23,9 +24,13 @@ pub(super) fn reveal_picked_icon() -> Task<Message> {
 /// The tool dialog's image button: the picture dialog opens on the tool's
 /// images, and goes back to the tool dialog when it closes.
 fn pick_tool_image(state: &mut crate::ui::window::cui_editor::State) {
-    if let Some(back @ (Dialog::Tool { .. } | Dialog::NewTool { .. })) = state.dialog.take() {
+    if let Some(back @ (Dialog::Tool { .. } | Dialog::NewTool { .. } | Dialog::Mouse { .. })) =
+        state.dialog.take()
+    {
         let (small, large) = match &back {
-            Dialog::Tool { draft, .. } | Dialog::NewTool { draft, .. } => {
+            Dialog::Tool { draft, .. }
+            | Dialog::NewTool { draft, .. }
+            | Dialog::Mouse { draft, .. } => {
                 (draft.small.clone(), draft.large_or_small().to_string())
             }
             _ => Default::default(),
@@ -82,6 +87,12 @@ fn dialog_edit(state: &mut crate::ui::window::cui_editor::State, msg: Msg) {
                     picked,
                     draft,
                     ..
+                }
+                | Dialog::Mouse {
+                    create,
+                    picked,
+                    draft,
+                    ..
                 },
             ) = state.dialog.as_mut()
             {
@@ -106,12 +117,17 @@ fn dialog_edit(state: &mut crate::ui::window::cui_editor::State, msg: Msg) {
                 *picked = Some(tool);
                 *toolbox = from;
             }
-            Some(Dialog::NewTool { picked, .. }) => *picked = Some(tool),
+            Some(Dialog::NewTool { picked, .. } | Dialog::Mouse { picked, .. }) => {
+                *picked = Some(tool)
+            }
             _ => {}
         },
         Msg::DialogField(field, text) => {
-            if let Some(Dialog::Tool { draft, .. } | Dialog::NewTool { draft, .. }) =
-                state.dialog.as_mut()
+            if let Some(
+                Dialog::Tool { draft, .. }
+                | Dialog::NewTool { draft, .. }
+                | Dialog::Mouse { draft, .. },
+            ) = state.dialog.as_mut()
             {
                 match field {
                     ToolField::Title => draft.title = text,
@@ -324,7 +340,7 @@ impl OpenCADStudio {
         out
     }
 
-    /// The window's working copy differs from what is in effect.
+    /// The window has changes that are not in effect yet.
     pub(in crate::app) fn cui_draft_changed(&self) -> bool {
         self.cui_editor.as_ref().is_some_and(|state| {
             // A typed value waiting for Enter: Apply takes it.
@@ -332,25 +348,61 @@ impl OpenCADStudio {
                 || state.ribbon_draft.is_some()
                 || !state.import_keys.is_empty()
                 || !state.import_aliases.is_empty()
-                || state.draft.as_ref().is_some_and(|draft| {
-                    draft.cui.user() != self.cui.user()
-                        || draft.cui.partials() != self.cui.partials()
-                        || draft.cui.origins() != self.cui.origins()
-                        || draft.layouts != self.prefs.toolbar_layouts
-                        || draft.sizes != self.prefs.toolbar_button_sizes
-                })
+        }) || self.cui_copy_changed()
+            || self.cui_pages_changed()
+    }
+
+    /// The window's working copy differs from what is in effect.
+    fn cui_copy_changed(&self) -> bool {
+        let draft = self
+            .cui_editor
+            .as_ref()
+            .and_then(|state| state.draft.as_ref());
+        draft.is_some_and(|draft| {
+            draft.cui.user() != self.cui.user()
+                || draft.cui.partials() != self.cui.partials()
+                || draft.cui.origins() != self.cui.origins()
+                || draft.layouts != self.prefs.toolbar_layouts
+                || draft.sizes != self.prefs.toolbar_button_sizes
         })
     }
 
-    /// Apply: the working copy goes in effect, and is written.
-    fn apply_cui_draft(&mut self) -> Task<Message> {
-        let mut shown = Task::none();
+    /// Apply: what the window changed goes in effect, and is written. `None`
+    /// when a key or an alias is used twice: nothing is applied, and the
+    /// window says which.
+    fn apply_cui_draft(&mut self) -> Option<Task<Message>> {
         if !self.cui_draft_changed() {
-            return shown;
+            return Some(Task::none());
         }
-        // What the keys and aliases pages still hold goes first: their rows
-        // are read again below, and must not undo what Apply brings.
-        self.keep_cui_keys_and_aliases();
+        if self.refuse_used_twice() {
+            return None;
+        }
+        // The working copy first, so a key can go to a command made in it.
+        let (mut keys, aliases) = self.cui_page_edits();
+        let shown = if self.cui_copy_changed() {
+            self.apply_cui_copy(&mut keys)
+        } else {
+            Task::none()
+        };
+        self.take_in_page_edits(&keys, &aliases);
+        if let Some(state) = self.cui_editor.as_mut() {
+            let keys = std::mem::take(&mut state.import_keys);
+            let aliases = std::mem::take(&mut state.import_aliases);
+            self.take_in_keys(&keys);
+            self.take_in_aliases(&aliases);
+        }
+        self.reload_cui_keys_and_aliases();
+        self.show_applied_cui();
+        Some(shown)
+    }
+
+    /// The working copy goes in effect, and is written. `keys`, about to be
+    /// applied, follow the commands it renames.
+    fn apply_cui_copy(
+        &mut self,
+        keys: &mut std::collections::BTreeMap<String, String>,
+    ) -> Task<Message> {
+        let mut shown = Task::none();
         let Some(mut draft) = self
             .cui_editor
             .as_ref()
@@ -376,15 +428,8 @@ impl OpenCADStudio {
         self.prefs.toolbar_button_sizes = draft.sizes;
         self.cui_changed();
         if user_changed {
-            self.keys_follow_names(&old_user);
+            self.keys_follow_names(&old_user, keys);
             self.save_cui_user();
-        }
-        if let Some(state) = self.cui_editor.as_mut() {
-            let keys = std::mem::take(&mut state.import_keys);
-            let aliases = std::mem::take(&mut state.import_aliases);
-            self.take_in_keys(&keys);
-            self.take_in_aliases(&aliases);
-            self.reload_cui_keys_and_aliases();
         }
         if partials_changed {
             self.save_cui_partials();
@@ -415,18 +460,18 @@ impl OpenCADStudio {
     }
 
     /// Apply, for what acts on the customization in effect: with the window
-    /// closed there is nothing to do.
-    pub(in crate::app) fn apply_open_customize(&mut self) {
+    /// closed there is nothing to do. False when it could not be applied (see
+    /// [`Self::apply_cui_draft`]).
+    pub(in crate::app) fn apply_open_customize(&mut self) -> bool {
         if self.cui_editor.is_none() {
-            return;
+            return true;
         }
         // A property typed and not entered counts as entered.
         self.with_cui_draft(|app| {
             app.commit_ribbon_draft();
             app.commit_ws_draft();
         });
-        let _ = self.apply_cui_draft();
-        self.keep_cui_keys_and_aliases();
+        self.apply_cui_draft().is_some()
     }
 
     /// What was changed in effect, just after an Apply, shows in the
@@ -450,7 +495,6 @@ impl OpenCADStudio {
 
     /// Close the window; edits not applied are dropped.
     fn close_cui_editor(&mut self) -> Task<Message> {
-        self.keep_cui_keys_and_aliases();
         // It opens on the same page next time.
         if let Some(state) = self.cui_editor.take() {
             let page = state.node.key();
@@ -561,7 +605,11 @@ impl OpenCADStudio {
             app.cui_editor.as_ref().map(|state| {
                 (
                     (state.toolbar.clone(), state.item, state.menu.clone()),
-                    (state.qat_item, state.ws_pick.clone()),
+                    (
+                        state.qat_item,
+                        state.ws_pick.clone(),
+                        state.mouse_pick.clone(),
+                    ),
                     (state.ribbon_pick.clone(), state.tools_pick.clone()),
                 )
             })
@@ -579,6 +627,7 @@ impl OpenCADStudio {
                         || now.0 .2.is_some()
                         || now.1 .0.is_some()
                         || now.1 .1.is_some()
+                        || now.1 .2.is_some()
                         || now.2 .0.is_some());
                 let state = self.cui_editor.as_mut().filter(|_| made);
                 if let Some(state) = state.filter(|s| s.tools_pick == before.2 .1) {
@@ -685,6 +734,10 @@ impl OpenCADStudio {
             (Node::Workspaces, _, Some(TreeTarget::WsEntry(index))) => {
                 crate::ui::window::cui_editor::workspaces::entry_workspace(resolved, *index)
             }
+            (Node::MouseButtons | Node::DoubleClick, ..) => {
+                self.unfold_mouse_row();
+                return crate::ui::kit::reveal_picked(tree::TREE_ID);
+            }
             _ => None,
         };
         let group = key
@@ -780,14 +833,12 @@ impl OpenCADStudio {
         // every other message edits the working copy.
         match msg {
             Msg::Ok => {
-                let shown = self.apply_cui_draft();
+                let Some(shown) = self.apply_cui_draft() else {
+                    return Task::none();
+                };
                 Task::batch([shown, self.close_cui_editor()])
             }
-            Msg::Apply => {
-                let shown = self.apply_cui_draft();
-                self.keep_cui_keys_and_aliases();
-                shown
-            }
+            Msg::Apply => self.apply_cui_draft().unwrap_or_else(Task::none),
             // Cancel, ✕ and Esc close the window, asking first when there
             // are changes not applied.
             Msg::Cancel | Msg::Close => {
@@ -813,7 +864,10 @@ impl OpenCADStudio {
                         let shown = if apply {
                             self.apply_cui_draft()
                         } else {
-                            Task::none()
+                            Some(Task::none())
+                        };
+                        let Some(shown) = shown else {
+                            return Task::none();
                         };
                         Task::batch([shown, self.close_cui_editor()])
                     }
@@ -990,6 +1044,15 @@ impl OpenCADStudio {
             };
             return self.ws_add_tool(draft, target);
         }
+        // On the Mouse page: the picked row runs it.
+        if let Some(state) = self.cui_editor.as_ref() {
+            if matches!(state.node, Node::MouseButtons | Node::DoubleClick) {
+                if let Some(target) = state.mouse_pick.clone() {
+                    self.give_mouse_command(target, &draft, None);
+                }
+                return Task::none();
+            }
+        }
         // On the Ribbon page, from "Add … button…".
         if let Some(kind) = self
             .cui_editor
@@ -1035,6 +1098,10 @@ impl OpenCADStudio {
             TreeTarget::WsRoot | TreeTarget::WsEntry(_) => return Task::none(),
             target @ (TreeTarget::WsNode(..) | TreeTarget::WsItem(..)) => {
                 return self.ws_add_tool(tool, Some(target))
+            }
+            target @ (TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..)) => {
+                self.give_mouse_command(target, &tool, None);
+                return Task::none();
             }
             target => return self.ribbon_drop_tool(tool, target),
         }
@@ -1298,6 +1365,9 @@ impl OpenCADStudio {
             TreeTarget::WsEntry(_) | TreeTarget::WsNode(..) | TreeTarget::WsItem(..) => {
                 Some(Msg::Ws(WsEdit::Select(target.clone())))
             }
+            TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => {
+                Some(Msg::Mouse(MouseEdit::Select(target.clone())))
+            }
             // The Command List's rows: picked there, not dragged.
             TreeTarget::FileGroup(_) | TreeTarget::Toolbox(_) => {
                 state.tools_pick = Some(target.clone());
@@ -1328,7 +1398,10 @@ impl OpenCADStudio {
         let Some(state) = self.cui_editor.as_mut() else {
             return Task::none();
         };
+        use crate::ui::window::cui_editor::mouse;
         use crate::ui::window::cui_editor::ribbon::RibbonEdit;
+        // What a partial file filled in shows under that file.
+        let target = mouse::row_of(&self.cui, target);
         let (node, select) = match &target {
             TreeTarget::Toolbar(alias) => (Node::Toolbars, Msg::SelectToolbar(alias.clone())),
             TreeTarget::ToolbarItem(alias, index) => {
@@ -1348,6 +1421,10 @@ impl OpenCADStudio {
                 };
                 (node, Msg::SelectMenu((top.clone(), path.clone())))
             }
+            TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => (
+                mouse::node_of(&target),
+                Msg::Mouse(MouseEdit::Select(target.clone())),
+            ),
             TreeTarget::RibbonTab(_) | TreeTarget::RibbonTabPanel(..) => (
                 Node::RibbonTabs,
                 Msg::Ribbon(RibbonEdit::Select(target.clone())),
@@ -1399,11 +1476,72 @@ impl OpenCADStudio {
         // An item's tool shows in the Command List, as a click on its row
         // shows it.
         match target {
+            TreeTarget::DoubleClick(_) | TreeTarget::MouseButton(..) => {
+                self.unfold_mouse_row();
+                Task::batch([tree, self.reveal_tool()])
+            }
             TreeTarget::ToolbarItem(..) | TreeTarget::QatItem(_) | TreeTarget::PanelPart(..) => {
                 Task::batch([tree, self.reveal_tool()])
             }
             _ => tree,
         }
+    }
+
+    /// OK in the dialog that asks for a title: what it was for gets it; an
+    /// empty one keeps the dialog open.
+    fn cui_title_ok(&mut self, kind: TitleFor, title: String) -> Task<Message> {
+        let Some(state) = self.cui_editor.as_mut() else {
+            return Task::none();
+        };
+        if title.trim().is_empty() {
+            state.dialog = Some(Dialog::Title(kind, title));
+            return Task::none();
+        }
+        let append = match kind {
+            TitleFor::Workspace(at) => {
+                self.ws_add_workspace(&title, at);
+                return Task::none();
+            }
+            TitleFor::Toolbox(group) => {
+                self.cui_add_toolbox(group, &title);
+                return Task::none();
+            }
+            TitleFor::WorkspaceCopy { from, group, along } => {
+                let what = What::Workspace {
+                    name: from.clone(),
+                    title: title.clone(),
+                };
+                // A name that cannot be used: the dialog stays.
+                if !self.put_in_partial(&what, &group) {
+                    if let Some(state) = self.cui_editor.as_mut() {
+                        let kind = TitleFor::WorkspaceCopy { from, group, along };
+                        state.dialog = Some(Dialog::Title(kind, title));
+                    }
+                }
+                return Task::none();
+            }
+            TitleFor::Toolbar(Some(group)) => {
+                self.cui_append_in_partial(&group, &title, true);
+                return Task::none();
+            }
+            TitleFor::Menu(Some(group)) => {
+                self.cui_append_in_partial(&group, &title, false);
+                return Task::none();
+            }
+            TitleFor::Toolbar(None) => {
+                state.toolbar_draft = title;
+                Msg::AppendToolbar
+            }
+            TitleFor::Menu(None) => {
+                state.menu_draft = title;
+                Msg::AppendMenu
+            }
+            TitleFor::Submenu => {
+                state.menu_draft = title;
+                Msg::AppendSubmenu
+            }
+        };
+        self.update_cui_node(append)
     }
 
     /// OK in a tree dialog: the title or tool it asked for is added; an
@@ -1416,57 +1554,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         match dialog {
-            Dialog::Title(kind, title) => {
-                if title.trim().is_empty() {
-                    state.dialog = Some(Dialog::Title(kind, title));
-                    return Task::none();
-                }
-                let append = match kind {
-                    TitleFor::Workspace(at) => {
-                        self.ws_add_workspace(&title, at);
-                        return Task::none();
-                    }
-                    TitleFor::Toolbox(group) => {
-                        self.cui_add_toolbox(group, &title);
-                        return Task::none();
-                    }
-                    TitleFor::WorkspaceCopy { from, group, along } => {
-                        let what = What::Workspace {
-                            name: from.clone(),
-                            title: title.clone(),
-                        };
-                        // A name that cannot be used: the dialog stays.
-                        if !self.put_in_partial(&what, &group) {
-                            if let Some(state) = self.cui_editor.as_mut() {
-                                let kind = TitleFor::WorkspaceCopy { from, group, along };
-                                state.dialog = Some(Dialog::Title(kind, title));
-                            }
-                        }
-                        return Task::none();
-                    }
-                    TitleFor::Toolbar(Some(group)) => {
-                        self.cui_append_in_partial(&group, &title, true);
-                        return Task::none();
-                    }
-                    TitleFor::Menu(Some(group)) => {
-                        self.cui_append_in_partial(&group, &title, false);
-                        return Task::none();
-                    }
-                    TitleFor::Toolbar(None) => {
-                        state.toolbar_draft = title;
-                        Msg::AppendToolbar
-                    }
-                    TitleFor::Menu(None) => {
-                        state.menu_draft = title;
-                        Msg::AppendMenu
-                    }
-                    TitleFor::Submenu => {
-                        state.menu_draft = title;
-                        Msg::AppendSubmenu
-                    }
-                };
-                return self.update_cui_node(append);
-            }
+            Dialog::Title(kind, title) => return self.cui_title_ok(kind, title),
             Dialog::Tool {
                 create,
                 picked,
@@ -1483,6 +1571,28 @@ impl OpenCADStudio {
                             toolbox: String::new(),
                             draft: ToolDraft::default(),
                         })
+                    }
+                }
+            }
+            Dialog::Mouse {
+                place,
+                create,
+                picked,
+                draft,
+            } => {
+                let tool = if create {
+                    Some(&draft)
+                } else {
+                    picked.as_ref()
+                };
+                if !self.mouse_dialog_ok(&place, tool) {
+                    if let Some(state) = self.cui_editor.as_mut() {
+                        state.dialog = Some(Dialog::Mouse {
+                            place,
+                            create,
+                            picked,
+                            draft,
+                        });
                     }
                 }
             }
@@ -1589,6 +1699,10 @@ impl OpenCADStudio {
                 Err(msg) => msg,
             },
             Node::RibbonTabs | Node::RibbonPanels => match self.update_cui_ribbon(msg) {
+                Ok(task) => return task,
+                Err(msg) => msg,
+            },
+            Node::MouseButtons | Node::DoubleClick => match self.update_cui_mouse(msg) {
                 Ok(task) => return task,
                 Err(msg) => msg,
             },

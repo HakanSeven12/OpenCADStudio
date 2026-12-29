@@ -15,12 +15,9 @@ pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
     ("CMD+W", "CLOSE"),
     ("CTRL+W", "TOGGLESELECTIONCYCLING"),
 ];
-/// Ctrl+click is the right-click of a one-button macOS mouse, so only the
-/// other platforms give Ctrl+right-click the snap menu. Ctrl+F4 closes the
-/// active drawing, the document-window key there (#4418).
+/// Ctrl+F4 closes the active drawing, the document-window key there (#4418).
 #[cfg(not(target_os = "macos"))]
 pub const PLATFORM_BINDINGS: &[(&str, &str)] = &[
-    ("CTRL+RIGHTCLICK", "SNAPMENU"),
     ("CTRL+F4", "CLOSE"),
     ("CTRL+W", "TOGGLESELECTIONCYCLING"),
 ];
@@ -48,8 +45,6 @@ pub fn default_bindings() -> BTreeMap<String, String> {
         // application mirrors), so the quad's master toggle rides the
         // nearest free seat beside it: Shift+F12.
         ("SHIFT+F12".to_string(), "QUADTOGGLE"),
-        // Right-click with a modifier, the CUI mouse buttons (#3955).
-        ("SHIFT+RIGHTCLICK".to_string(), "SNAPMENU"),
         // The next and the previous open drawing.
         ("CTRL+TAB".to_string(), "NEXTDRAWING"),
         ("CTRL+SHIFT+TAB".to_string(), "PREVDRAWING"),

@@ -5041,6 +5041,14 @@
       </MenuMacro>
     </MacroGroup>
     <MacroGroup Name="Entity Snaps">
+      <MenuMacro UID="snapmenu">
+        <Macro>
+          <Name>Snap Menu</Name>
+          <Command>'_SNAPMENU</Command>
+          <Image ID="osnap"/>
+          <CLICommand>SNAPMENU</CLICommand>
+        </Macro>
+      </MenuMacro>
       <MenuMacro UID="from">
         <Macro>
           <Name>From</Name>
@@ -24619,6 +24627,406 @@
           </QuickAccessToolbar>
         </QuickAccessToolbarRoot>
       </RibbonRoot>
+      <MouseButtonRoot>
+        <ButtonGroup>
+          <Alias>AUX1</Alias>
+          <ButtonItem BlankLine="true"/>
+          <ButtonItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="snapmenu"/>
+            </MenuItem>
+          </ButtonItem>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Alias>AUX2</Alias>
+          <ButtonItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="snapmenu"/>
+            </MenuItem>
+          </ButtonItem>
+          <ButtonItem BlankLine="true"/>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Alias>AUX3</Alias>
+          <ButtonItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="snapmenu"/>
+            </MenuItem>
+          </ButtonItem>
+          <ButtonItem BlankLine="true"/>
+        </ButtonGroup>
+        <ButtonGroup>
+          <Alias>AUX4</Alias>
+          <ButtonItem>
+            <MenuItem>
+              <MacroRef MenuMacroID="snapmenu"/>
+            </MenuItem>
+          </ButtonItem>
+          <ButtonItem BlankLine="true"/>
+        </ButtonGroup>
+      </MouseButtonRoot>
+      <DoubleClickRoot>
+        <DoubleClickAction DxfName="2DPOLYLINE">
+          <Name>2D Polyline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="pedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="3DFACE">
+          <Name>3D Face</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="3DPOLYLINE">
+          <Name>3D Polyline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="pedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="3DSOLID">
+          <Name>3D Solid</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ARC">
+          <Name>Arc</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ATTDEF">
+          <Name>Attribute Definition</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="BLOCKREF">
+          <Name>Block</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="bedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ATTBLOCKREF">
+          <Name>Block with Attributes</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="eattedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="BODY">
+          <Name>Body</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="CENTERMARK">
+          <Name>Center Mark</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="CENTERLINE">
+          <Name>Centerline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="CIRCLE">
+          <Name>Circle</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="COMPOSITE_SURFACE">
+          <Name>Composite Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="XLINE">
+          <Name>Construction Line</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="DGNUNDERLAY">
+          <Name>DGN Underlay</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="dgnadjust"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="DIMENSION">
+          <Name>Dimension</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="DWFUNDERLAY">
+          <Name>DWF Underlay</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="dwfadjust"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="DYNBLOCKREF">
+          <Name>Dynamic Block</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="bedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ATTDYNBLOCKREF">
+          <Name>Dynamic Block with Attributes</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="eattedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ELLIPSE">
+          <Name>Ellipse</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="XREF">
+          <Name>External Reference</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="refedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="EXTRUDEDSURFACE">
+          <Name>Extruded Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="HATCH">
+          <Name>Hatch</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="hatchedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="HELIX">
+          <Name>Helix</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LEADER">
+          <Name>Leader</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="KEYNOTE_LEGEND">
+          <Name>Legend</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="tabledit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LIGHT">
+          <Name>Light</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LINE">
+          <Name>Line</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LOFTEDSURFACE">
+          <Name>Lofted Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="MESH">
+          <Name>Mesh</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="MULTILEADER">
+          <Name>Multileader</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="MLINE">
+          <Name>Multiline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="mledit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="MTEXT">
+          <Name>Multiline Text</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="NURBSURFACE">
+          <Name>NURBS Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="OLE2FRAME">
+          <Name>OLE Object</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="oleopen"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="PATHARRAY">
+          <Name>Path Array</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="arrayedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="PDFUNDERLAY">
+          <Name>PDF Underlay</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="pdfadjust"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="PLANESURFACE">
+          <Name>Planar Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="POINT">
+          <Name>Point</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ACDBPOINTCLOUDEX">
+          <Name>Point Cloud</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="POLARARRAY">
+          <Name>Polar Array</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="arrayedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LWPOLYLINE">
+          <Name>Polyline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="pedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="IMAGE">
+          <Name>Raster Image</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="imageadjust"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="RAY">
+          <Name>Ray</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="ARRAY">
+          <Name>Rectangular Array</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="arrayedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="REGION">
+          <Name>Region</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="REVIEWNOTE">
+          <Name>Review Note</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="reviewnote"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="REVOLVEDSURFACE">
+          <Name>Revolved Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SECTIONOBJECT">
+          <Name>Section Object</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SHAPE">
+          <Name>Shape</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SOLID">
+          <Name>Solid</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SPLINE">
+          <Name>Spline</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="splinedit_2"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SURFACE">
+          <Name>Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="SWEPTSURFACE">
+          <Name>Swept Surface</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="TABLE">
+          <Name>Table</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="tabledit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="TEXT">
+          <Name>Text</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="TOLERANCE">
+          <Name>Tolerance</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="ddedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="VIEWPORT">
+          <Name>Viewport</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="vpmax"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="LISTED_VIEWPORT">
+          <Name>Viewport Labels and Parts</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="partslistedit"/>
+          </MenuItem>
+        </DoubleClickAction>
+        <DoubleClickAction DxfName="WIPEOUT">
+          <Name>Wipeout</Name>
+          <MenuItem>
+            <MacroRef MenuMacroID="properties"/>
+          </MenuItem>
+        </DoubleClickAction>
+      </DoubleClickRoot>
     </MenuRoot>
   </MenuGroup>
 </CustSection>

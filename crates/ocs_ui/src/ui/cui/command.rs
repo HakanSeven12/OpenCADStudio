@@ -330,6 +330,8 @@ pub enum PlaceKind {
     RibbonPanel,
     Menu,
     ShortcutMenu,
+    DoubleClick,
+    MouseButton,
 }
 
 /// Where in it the command is: the first of its buttons or items there.
@@ -343,6 +345,10 @@ pub enum PlaceAt {
     Panel(String, Vec<usize>, usize, Option<usize>),
     /// The item at path `.1` in the menu (or shortcut menu) with alias `.0`.
     Menu(String, Vec<usize>),
+    /// The double-click action for that kind of object.
+    DoubleClick(String),
+    /// Button `.1` of the mouse button group with alias `.0`.
+    MouseButton(String, usize),
 }
 
 /// A place that uses a command.
@@ -353,7 +359,8 @@ pub struct Place {
     pub at: PlaceAt,
 }
 
-/// Where a command is used: once per toolbar, panel or menu that has it.
+/// Where a command is used: once per toolbar, panel or menu that has it,
+/// and for each double-click action and mouse button.
 pub fn uses_of(file: &CuiFile, id: &str) -> Vec<Place> {
     let mut out = Vec::new();
     let uses = |tool: &Tool| tool.cmd.eq_ignore_ascii_case(id);
@@ -423,7 +430,7 @@ pub fn uses_of(file: &CuiFile, id: &str) -> Vec<Place> {
         if let Some((path, index, entry)) = in_rows(&panel.rows, &[], 0, &uses) {
             out.push(Place {
                 kind: PlaceKind::RibbonPanel,
-                title: panel.title.clone(),
+                title: title(panel.tree_title()),
                 at: PlaceAt::Panel(panel.alias.clone(), path, index, entry),
             });
         }
@@ -455,7 +462,52 @@ pub fn uses_of(file: &CuiFile, id: &str) -> Vec<Place> {
             });
         }
     }
+    mouse_uses(&file.double_clicks, &file.mouse_buttons, id, &mut out);
     out
+}
+
+/// The double-click actions and mouse buttons that run a command.
+fn mouse_uses(
+    double_clicks: &[super::mouse::DoubleClick],
+    groups: &[super::mouse::ButtonGroup],
+    id: &str,
+    out: &mut Vec<Place>,
+) {
+    use super::mouse;
+    for action in double_clicks {
+        if action.command.eq_ignore_ascii_case(id) {
+            out.push(Place {
+                kind: PlaceKind::DoubleClick,
+                title: action.title(),
+                at: PlaceAt::DoubleClick(action.kind.clone()),
+            });
+        }
+    }
+    for group in groups {
+        for button in mouse::BUTTONS {
+            let runs = |slot: &mouse::ButtonSlot| slot.command.eq_ignore_ascii_case(id);
+            if group.slot(button).is_some_and(runs) {
+                out.push(Place {
+                    kind: PlaceKind::MouseButton,
+                    title: format!(
+                        "{}: {}",
+                        mouse::group_title(&group.alias),
+                        mouse::button_title(button)
+                    ),
+                    at: PlaceAt::MouseButton(group.alias.clone(), button),
+                });
+            }
+        }
+    }
+}
+
+/// The names of the double-click actions and mouse buttons of `file` that
+/// run command `id`, by the name the file gives it: they are not in effect
+/// while another file's go first, and still need it.
+pub fn mouse_places(file: &CuiFile, id: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    mouse_uses(&file.double_clicks, &file.mouse_buttons, id, &mut out);
+    out.into_iter().map(|place| place.title).collect()
 }
 
 /// Where a command is used: one name per place, as [`uses_of`] finds them.

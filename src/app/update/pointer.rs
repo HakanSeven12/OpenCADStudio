@@ -278,20 +278,12 @@ impl OpenCADStudio {
                 let i = self.active_tab;
                 self.tabs[i].measurement.dismiss_result();
                 self.ribbon.close_dropdown();
-                // Shift/Ctrl+RMB run what the CUI binds to them (#3955); an
-                // unbound Shift+RMB is still the one-shot snap override menu
-                // at the cursor — a snap for just the next point (#337).
+                // Shift/Ctrl+RMB run what the CUI gives them (#3955): as OCS
+                // comes, the one-shot snap override menu at the cursor — a
+                // snap for just the next point (#337).
                 if self.keys.shift_down || self.keys.ctrl_down {
-                    let key = crate::app::shortcuts::normalize_key(&format!(
-                        "{}{}RIGHTCLICK",
-                        if self.keys.ctrl_down { "CTRL+" } else { "" },
-                        if self.keys.shift_down { "SHIFT+" } else { "" },
-                    ));
-                    let action = self.shortcut_editor.shortcut_bindings.get(&key).cloned();
-                    match action {
-                        Some(action) => return self.run_action(&action),
-                        None if self.keys.shift_down => return self.run_action("SNAPMENU"),
-                        None => {}
+                    if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::RIGHT) {
+                        return task;
                     }
                 }
                 let mut sel = self.tabs[i].scene.selection.borrow_mut();
@@ -345,6 +337,11 @@ impl OpenCADStudio {
                     return self.on_viewport_left_release();
                 }
                 let was_click = !sel.input.right_dragging;
+                // Moved further than a click's tremble.
+                let moved = sel.input.right_press_pos.is_some_and(|press| {
+                    let (dx, dy) = (click_pos.x - press.x, click_pos.y - press.y);
+                    dx * dx + dy * dy > 9.0
+                });
                 // How long the button was held, for the time-sensitive mode.
                 let held_ms = sel
                     .input
@@ -382,6 +379,17 @@ impl OpenCADStudio {
                 // answers everything else (a command running keeps it
                 // entirely).
                 drop(sel);
+                // A command the user gave the plain right button goes in
+                // place of all that, after a click: a drag does nothing.
+                if !self.keys.shift_down && !self.keys.ctrl_down {
+                    let right = crate::ui::cui::mouse::RIGHT;
+                    if moved && self.mouse_button_runs(right) {
+                        return Task::none();
+                    }
+                    if let Some(task) = self.run_mouse_button(right) {
+                        return task;
+                    }
+                }
                 if self.prefs.quad && self.tabs[i].active_cmd.is_none() {
                     // The takeover needs the press duration the time-sensitive
                     // modes use below: a quick click launches, a hold opens
@@ -436,10 +444,17 @@ impl OpenCADStudio {
 
             Message::Viewport(ViewportMsg::MiddlePress) => {
                 self.palettes.graphic_attributes.open_menu = None;
-                // MBUTTONPAN 0: the middle button opens the snap override
-                // menu at the cursor instead of panning.
+                // MBUTTONPAN 0: the middle button runs what the CUI gives it
+                // instead of panning: as OCS comes, the snap override menu
+                // at the cursor. With Shift or Ctrl and nothing given, it
+                // navigates as ever.
                 if !self.prefs.mbutton_pan {
-                    return self.run_action("SNAPMENU");
+                    if let Some(task) = self.run_mouse_button(crate::ui::cui::mouse::MIDDLE) {
+                        return task;
+                    }
+                    if !self.keys.shift_down && !self.keys.ctrl_down {
+                        return Task::none();
+                    }
                 }
                 let i = self.active_tab;
                 self.nav_resync_held();

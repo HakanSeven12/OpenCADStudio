@@ -11,7 +11,7 @@ use super::merge::{put, same_key, Cui};
 use super::rename::{menu_ids, renamed, Renames};
 use super::ribbon::{ContextRule, MY_TOOLS};
 use super::share::{self, Shared};
-use super::{command, main_cui, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef};
+use super::{command, main_cui, mouse, xml, CuiFile, Menu, ToolbarItem, WsListEntry, WsRef};
 
 /// A row of the list to pick from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -92,7 +92,10 @@ impl Incoming {
         Incoming::of(file, shared.unwrap_or_default(), exported)
     }
 
-    pub(super) fn of(file: CuiFile, shared: Shared, exported: bool) -> Incoming {
+    pub(super) fn of(mut file: CuiFile, shared: Shared, exported: bool) -> Incoming {
+        if !exported {
+            mouse::only_usable(&mut file, main_cui());
+        }
         let cui = Cui::new(main_cui().clone(), Vec::new(), file);
         let mut found: Vec<(Part, String, Kind)> = Vec::new();
         for change in changes::changes(&cui) {
@@ -300,6 +303,16 @@ impl Incoming {
         if file.qat.is_some() {
             user.qat = file.qat;
         }
+        for action in file.double_clicks {
+            mouse::put_double_click(&mut user.double_clicks, action);
+        }
+        for group in file.mouse_buttons {
+            for (button, slot) in group.slots.into_iter().enumerate() {
+                if !slot.inherit {
+                    mouse::set_slot(&mut user.mouse_buttons, &group.alias, button, slot);
+                }
+            }
+        }
         self.put_workspaces(user, resolved, file.workspaces, &mut summary);
         if ticked.contains(&Item::Part(Part::SwitchList)) && (!had_list || clash == Clash::Replace)
         {
@@ -438,6 +451,9 @@ impl Incoming {
             }
             out.extend(workspace.on_switch.iter().filter_map(|id| command(id)));
         }
+        out.extend(one.double_clicks.iter().filter_map(|d| command(&d.command)));
+        let slots = one.mouse_buttons.iter().flat_map(|g| &g.slots);
+        out.extend(slots.filter_map(|slot| command(&slot.command)));
         out
     }
 
@@ -590,6 +606,7 @@ impl Taken {
         file.ribbon_tabs.append(&mut one.ribbon_tabs);
         file.workspaces.append(&mut one.workspaces);
         file.tab_rules.append(&mut one.tab_rules);
+        mouse::lay_over(file, one.double_clicks, one.mouse_buttons);
         if one.qat.is_some() {
             file.qat = one.qat;
         }
@@ -755,7 +772,12 @@ fn can_copy(part: &Part) -> bool {
     !is_my_tools(part)
         && !matches!(
             part,
-            Part::Qat | Part::TabRule(_) | Part::Toolbox(_) | Part::SwitchList
+            Part::Qat
+                | Part::TabRule(_)
+                | Part::Toolbox(_)
+                | Part::SwitchList
+                | Part::DoubleClick(_)
+                | Part::MouseButton(..)
         )
 }
 
@@ -786,6 +808,11 @@ fn only(part: &Part, file: &CuiFile) -> Option<CuiFile> {
         Part::Toolbox(name) => out.toolboxes.push(file.toolbox(name)?.clone()),
         Part::Qat => out.qat = Some(file.qat.clone()?),
         Part::SwitchList => out.workspace_list = Some(file.workspace_list.clone()?),
+        Part::DoubleClick(kind) => out.double_clicks.push(file.double_click(kind)?.clone()),
+        Part::MouseButton(alias, button) => {
+            let slot = file.mouse_button(alias, *button)?.clone();
+            mouse::set_slot(&mut out.mouse_buttons, alias, *button, slot);
+        }
         Part::Keys(_) | Part::Partial(_) | Part::Child(..) => return None,
     }
     Some(out)
@@ -819,6 +846,15 @@ fn text_of(part: &Part, file: &CuiFile) -> Option<String> {
         workspace.known_menus.clear();
         workspace.known_tabs.clear();
         workspace.follows_tabs = false;
+    }
+    for action in &mut one.double_clicks {
+        action.uid.clear();
+    }
+    for group in &mut one.mouse_buttons {
+        group.uid.clear();
+        for slot in &mut group.slots {
+            slot.uid.clear();
+        }
     }
     Some(xml::write(&one))
 }

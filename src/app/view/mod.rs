@@ -3822,7 +3822,8 @@ bg={bg_ms:.1}ms n={view_count}"
             // it as needed to remain inside the visible drawing area.
             // Floating (QPLOCATION 1): where it was last dragged.
             // It steps aside once a command runs or something is typed (#2458).
-            if i == self.active_tab && self.prefs.quick_properties
+            if i == self.active_tab
+                && self.quick_properties_shown(i)
                 && !tab.is_start
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()

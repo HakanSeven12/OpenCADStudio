@@ -19,6 +19,7 @@ pub mod ids;
 pub mod legacy_panels;
 pub mod import;
 pub mod merge;
+pub mod mouse;
 pub mod rename;
 pub mod palette_layout;
 pub mod partial;
@@ -219,6 +220,10 @@ pub struct CuiFile {
     /// The keyboard shortcuts of commands (`AcceleratorRoot`), the ones
     /// for every platform; those for one platform stay in `extra`.
     pub accelerators: Vec<Accelerator>,
+    /// What a double-click on an object runs, by kind of object.
+    pub double_clicks: Vec<mouse::DoubleClick>,
+    /// What the mouse buttons run, by the keys held with them.
+    pub mouse_buttons: Vec<mouse::ButtonGroup>,
     /// Elements this version does not know, kept as their source text so a
     /// file from a later version survives a save.
     pub extra: Vec<String>,

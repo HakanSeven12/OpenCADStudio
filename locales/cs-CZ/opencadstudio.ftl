@@ -4032,6 +4032,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ Křížení: protilehlý roh:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Přes čáru: body [umístěno: __ocs_fmt_1__, Enter = prodloužit protnuté]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Klikněte na stranu, která se má oříznout:
+    .extrim-erase-uncut-objects-no = Vymazat neoříznuté objekty: Ne
+    .extrim-erase-uncut-objects-yes = Vymazat neoříznuté objekty: Ano
     .extrim-select-cutting-boundary = EXTRIM  Vyberte řeznou hranici:
     .edge-extend-title-case = Hrana: Prodloužit
     .erase = Vymazat

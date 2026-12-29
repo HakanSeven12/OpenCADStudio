@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ Risteys: vastakkainen kulma:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ Aita: poimintapisteet [__ocs_fmt_1__ sijoitettu, Enter = jatketaan ristissä]:
     .extrim-click-the-side-to-trim-away = EXTRIM Napsauta sivua leikataksesi pois:
+    .extrim-erase-uncut-objects-no = Poista leikkaamattomat objektit: Ei
+    .extrim-erase-uncut-objects-yes = Poista leikkaamattomat objektit: Kyllä
     .extrim-select-cutting-boundary = EXTRIM Valitse leikkausraja:
     .edge-extend-title-case = Reuna: Pidennä
     .erase = Poista

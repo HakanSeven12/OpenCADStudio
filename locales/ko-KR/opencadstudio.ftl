@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 교차점: 반대편 코너:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 울타리: 선택 점 [__ocs_fmt_1__ 배치, Enter = 연장 교차]:
     .extrim-click-the-side-to-trim-away = EXTRIM 잘라낼 측면을 클릭합니다.
+    .extrim-erase-uncut-objects-no = 잘리지 않은 객체 지우기: 아니요
+    .extrim-erase-uncut-objects-yes = 잘리지 않은 객체 지우기: 예
     .extrim-select-cutting-boundary = EXTRIM 절단 경계 선택:
     .edge-extend-title-case = 가장자리: 확장
     .erase = 지우기

@@ -4028,6 +4028,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Crossing: ມຸມກົງກັນຂ້າມ:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Fence: ເລືອກຈຸດ [ວາງແລ້ວ __ocs_fmt_1__ ຈຸດ, ກົດ Enter = ຍືດເສັ້ນທີ່ຖືກຕັດຜ່ານ]:
     .extrim-click-the-side-to-trim-away = EXTRIM  ກົດຄລິກເລືອກດ້ານທີ່ຈະຕັດອອກ:
+    .extrim-erase-uncut-objects-no = ລຶບວັດຖຸທີ່ບໍ່ຖືກຕັດ: ບໍ່
+    .extrim-erase-uncut-objects-yes = ລຶບວັດຖຸທີ່ບໍ່ຖືກຕັດ: ແມ່ນ
     .extrim-select-cutting-boundary = EXTRIM  ເລືອກຂອບເຂດທີ່ຈະໃຊ້ຕັດ:
     .edge-extend-title-case = ຂອບ: ຍືດເສັ້ນ
     .erase = ລຶບ

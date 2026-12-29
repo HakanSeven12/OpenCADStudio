@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ Incrocio: angolo opposto:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ Recinzione: punti di selezione [__ocs_fmt_1__ posizionato, Enter = estensione incrociata]:
     .extrim-click-the-side-to-trim-away = EXTRIM Fare clic sul lato per ritagliare:
+    .extrim-erase-uncut-objects-no = Cancella oggetti non tagliati: No
+    .extrim-erase-uncut-objects-yes = Cancella oggetti non tagliati: Sì
     .extrim-select-cutting-boundary = EXTRIM Selezionare il limite di taglio:
     .edge-extend-title-case = Bordo: Estendi
     .erase = Cancella

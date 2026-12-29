@@ -4027,6 +4027,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Cruzamento: canto oposto:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Cerca: escolha pontos [__ocs_fmt_1__ colocados, Enter = estender cruzados]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Clique no lado a aparar:
+    .extrim-erase-uncut-objects-no = Apagar objetos não cortados: Não
+    .extrim-erase-uncut-objects-yes = Apagar objetos não cortados: Sim
     .extrim-select-cutting-boundary = EXTRIM  Selecione o limite de corte:
     .edge-extend-title-case = Aresta: Estender
     .erase = Apagar

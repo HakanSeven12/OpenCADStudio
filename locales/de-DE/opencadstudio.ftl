@@ -4027,6 +4027,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ Kreuzung: gegenüberliegende Ecke:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ Kreuzen: Punkte angeben [__ocs_fmt_1__ gesetzt, Eingabe=kreuzende Objekte verlängern]:
     .extrim-click-the-side-to-trim-away = EXTRIM Klicken Sie auf die Seite, um wegzuschneiden:
+    .extrim-erase-uncut-objects-no = Nicht geschnittene Objekte löschen: Nein
+    .extrim-erase-uncut-objects-yes = Nicht geschnittene Objekte löschen: Ja
     .extrim-select-cutting-boundary = EXTRIM Schneidegrenze auswählen:
     .edge-extend-title-case = Rand: Verlängern
     .erase = Löschen

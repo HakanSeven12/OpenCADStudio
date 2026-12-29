@@ -4014,6 +4014,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  交差: 反対側のコーナー:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  フェンス: 点を選択 [__ocs_fmt_1__ 点、Enter=交差を延長]:
     .extrim-click-the-side-to-trim-away = EXTRIM  トリムする側をクリック:
+    .extrim-erase-uncut-objects-no = 切断されないオブジェクトを消去: いいえ
+    .extrim-erase-uncut-objects-yes = 切断されないオブジェクトを消去: はい
     .extrim-select-cutting-boundary = EXTRIM  切断境界を選択:
     .edge-extend-title-case = エッジ: 延長
     .erase = 消去

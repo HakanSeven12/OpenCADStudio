@@ -4027,6 +4027,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Captura: esquina opuesta:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Borde: designe puntos [__ocs_fmt_1__ colocados, Enter = alargar cruzados]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Pulse el lado que desea recortar:
+    .extrim-erase-uncut-objects-no = Borrar objetos no cortados: No
+    .extrim-erase-uncut-objects-yes = Borrar objetos no cortados: Sí
     .extrim-select-cutting-boundary = EXTRIM  Seleccione el contorno de corte:
     .edge-extend-title-case = Arista: Alargar
     .erase = Borrar

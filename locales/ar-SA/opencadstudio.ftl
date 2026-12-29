@@ -4043,6 +4043,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  تقاطع: الزاوية المقابلة:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  سياج: اختر النقاط [وُضعت __ocs_fmt_1__، Enter = تمديد المتقاطعة]:
     .extrim-click-the-side-to-trim-away = EXTRIM  انقر الجانب المراد قصه:
+    .extrim-erase-uncut-objects-no = مسح الكائنات غير المقطوعة: لا
+    .extrim-erase-uncut-objects-yes = مسح الكائنات غير المقطوعة: نعم
     .extrim-select-cutting-boundary = EXTRIM  حدد حد القطع:
     .edge-extend-title-case = الحافة: تمديد
     .erase = مسح

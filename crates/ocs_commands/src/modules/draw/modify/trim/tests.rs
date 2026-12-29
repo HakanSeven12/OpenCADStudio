@@ -3353,3 +3353,147 @@ fn trimmed_cutting_edge_keeps_cutting_for_the_other_line() {
         "{far:?}"
     );
 }
+
+/// EXTRIM of `target` against the square 0,0–10,10, picked at its middle: the
+/// pieces, or `None` when the object is left alone.
+fn extrim_in_square(target: EntityType, erase: bool) -> Option<Vec<EntityType>> {
+    let mut square = LwPolyline::new();
+    square.common.handle = Handle::new(1);
+    square.is_closed = true;
+    square.vertices = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+        .map(|p| LwVertex::from_coords(p[0], p[1]))
+        .to_vec();
+    let mut target = target;
+    target.common_mut().handle = Handle::new(2);
+    target.common_mut().color = document::types::Color::from_index(2);
+    let all = vec![
+        (Handle::new(1), EntityType::LwPolyline(square)),
+        (Handle::new(2), target),
+    ];
+    let mut cmd = ExtrimCommand::new(all);
+    cmd.on_entity_pick(Handle::new(1), DVec3::ZERO);
+    if erase {
+        assert!(cmd.on_text_input("E").is_some());
+    }
+    match cmd.on_point(DVec3::new(5.1, 4.9, 0.0)) {
+        CmdResult::Edit(DocumentEdit::ReplaceMany(mut edits, added)) => {
+            assert!(added.is_empty() && edits.len() == 1 && edits[0].0 == Handle::new(2));
+            let pieces = edits.remove(0).1;
+            for piece in &pieces {
+                assert_eq!(piece.common().color, document::types::Color::from_index(2));
+                assert!(piece.common().handle.is_null());
+            }
+            Some(pieces)
+        }
+        CmdResult::ReportError(_) => None,
+        _ => panic!("EXTRIM neither edits nor says why"),
+    }
+}
+
+fn extrim_circle_at(x: f64, y: f64, radius: f64) -> EntityType {
+    let mut circle = CircleEnt::new();
+    circle.center = Vector3::new(x, y, 0.0);
+    circle.radius = radius;
+    EntityType::Circle(circle)
+}
+
+fn extrim_line_between(a: [f64; 2], b: [f64; 2]) -> EntityType {
+    let mut line = LineEnt::new();
+    line.start = Vector3::new(a[0], a[1], 0.0);
+    line.end = Vector3::new(b[0], b[1], 0.0);
+    EntityType::Line(line)
+}
+
+#[test]
+fn extrim_leaves_objects_the_boundary_does_not_cut() {
+    let inside = || {
+        [
+            extrim_circle_at(3.0, 3.0, 1.0),
+            extrim_line_between([1.0, 1.0], [4.0, 2.0]),
+        ]
+    };
+    for target in inside() {
+        assert!(extrim_in_square(target, false).is_none());
+    }
+    for target in inside() {
+        assert_eq!(extrim_in_square(target, true).map(|pieces| pieces.len()), Some(0));
+    }
+    // Outside, also touching a corner: never cut, never erased.
+    for target in [
+        extrim_circle_at(20.0, 3.0, 1.0),
+        extrim_line_between([-5.0, 5.0], [5.0, -5.0]),
+    ] {
+        assert!(extrim_in_square(target, true).is_none());
+    }
+}
+
+#[test]
+fn extrim_pieces_keep_type_and_shape() {
+    let on_edge = |p: [f64; 2]| {
+        assert!(p[0].abs() < 1e-6 || p[0] > 10.0 - 1e-6 || p[1].abs() < 1e-6, "{p:?}");
+    };
+    // A line through the square: two lines.
+    let pieces = extrim_in_square(extrim_line_between([-5.0, 5.0], [15.0, 5.0]), false).unwrap();
+    assert_eq!(pieces.len(), 2);
+    assert!(pieces.iter().all(|p| matches!(p, EntityType::Line(_))));
+
+    // A circle round the corner 0,0: one arc over its own seam at 0 degrees
+    // of three quarters.
+    let pieces = extrim_in_square(extrim_circle_at(0.0, 0.0, 3.0), false).unwrap();
+    let [EntityType::Arc(arc)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert!((arc.start_angle - PI / 2.0).abs() < 1e-6 && norm(arc.end_angle) < 1e-6, "{arc:?}");
+    let pieces = extrim_in_square(extrim_circle_at(10.0, 5.0, 3.0), false).unwrap();
+    let [EntityType::Arc(arc)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert!((norm(arc.start_angle) - 1.5 * PI).abs() < 1e-6, "{arc:?}");
+    assert!((norm(arc.end_angle) - 0.5 * PI).abs() < 1e-6, "{arc:?}");
+
+    // The same with a closed ellipse.
+    let mut ellipse = EllipseEnt::new();
+    ellipse.center = Vector3::new(10.0, 5.0, 0.0);
+    ellipse.major_axis = Vector3::new(4.0, 0.0, 0.0);
+    ellipse.minor_axis_ratio = 0.5;
+    ellipse.start_parameter = 0.0;
+    ellipse.end_parameter = TAU;
+    let pieces = extrim_in_square(EntityType::Ellipse(Box::new(ellipse)), false).unwrap();
+    let [EntityType::Ellipse(half)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert!((norm(half.start_parameter) - 1.5 * PI).abs() < 1e-6, "{half:?}");
+    assert!((norm(half.end_parameter) - 0.5 * PI).abs() < 1e-6, "{half:?}");
+
+    // A closed polyline whose second segment is an arc outside the square:
+    // one open polyline, the arc still an arc.
+    let mut poly = LwPolyline::new();
+    poly.is_closed = true;
+    poly.vertices = [[5.0, 3.0], [15.0, 3.0], [15.0, 7.0], [5.0, 7.0]]
+        .map(|p| LwVertex::from_coords(p[0], p[1]))
+        .to_vec();
+    poly.vertices[1].bulge = 1.0;
+    let pieces = extrim_in_square(EntityType::LwPolyline(poly), false).unwrap();
+    let [EntityType::LwPolyline(open)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    assert!(!open.is_closed && open.vertices.len() == 4, "{open:?}");
+    assert_eq!(open.vertices[1].bulge, 1.0);
+    for end in [&open.vertices[0], &open.vertices[3]] {
+        on_edge([end.location.x, end.location.y]);
+    }
+
+    // A construction line keeps both endless ends.
+    let xline = XLineEnt::new(Vector3::new(5.0, 5.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+    let pieces = extrim_in_square(EntityType::XLine(xline), false).unwrap();
+    assert_eq!(pieces.len(), 2);
+    for piece in &pieces {
+        let EntityType::Ray(ray) = piece else { panic!("{piece:?}") };
+        on_edge([ray.base_point.x, ray.base_point.y]);
+        assert!((ray.base_point.x - 5.0) * ray.direction.x > 0.0);
+    }
+
+    // A spline stays one.
+    let mut spline = SplineEnt::new();
+    spline.degree = 3;
+    spline.control_points = [[-4.0, 5.0], [0.0, 9.0], [4.0, 1.0], [8.0, 5.0]]
+        .map(|p| Vector3::new(p[0], p[1], 0.0))
+        .to_vec();
+    spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    let pieces = extrim_in_square(EntityType::Spline(Box::new(spline)), false).unwrap();
+    let [EntityType::Spline(rest)] = pieces.as_slice() else { panic!("{pieces:?}") };
+    let end = rest.control_points.last().unwrap();
+    on_edge([end.x, end.y]);
+}

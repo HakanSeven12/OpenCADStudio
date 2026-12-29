@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 框選：對角點：
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 籬選：拾取點 [已放置 __ocs_fmt_1__ 個，Enter=延伸相交物件]：
     .extrim-click-the-side-to-trim-away = EXTRIM 按一下要修剪掉的一側：
+    .extrim-erase-uncut-objects-no = 刪除未被修剪的物件：否
+    .extrim-erase-uncut-objects-yes = 刪除未被修剪的物件：是
     .extrim-select-cutting-boundary = EXTRIM 選取切割邊界：
     .edge-extend-title-case = 邊緣：延伸
     .erase = 刪除

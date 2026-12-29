@@ -3549,6 +3549,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "ARRAYEDIT  Base point:" => Some(("modify", "arrayedit-base-point")),
         "ARRAYEDIT  Second point:" => Some(("modify", "arrayedit-second-point")),
         "Move item" => Some(("modify", "arrayedit-move-item")),
+        "Erase uncut objects: No" => Some(("modify", "extrim-erase-uncut-objects-no")),
+        "Erase uncut objects: Yes" => Some(("modify", "extrim-erase-uncut-objects-yes")),
         "Erase item" => Some(("modify", "arrayedit-erase-item")),
         "ARRAYEDIT: no array item there." => Some(("modify", "arrayedit-no-item")),
         "ARRAYEDIT: {error}" => Some(("modify", "arrayedit-error")),

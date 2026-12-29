@@ -4027,6 +4027,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Τέμνουσα: απέναντι γωνία:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Διαδρομή: επιλέξτε σημεία [__ocs_fmt_1__ τοποθετημένα, Enter = επέκταση των τεμνόμενων]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Κάντε κλικ στην πλευρά που θα αποκοπεί:
+    .extrim-erase-uncut-objects-no = Διαγραφή αντικειμένων που δεν τέμνονται: Όχι
+    .extrim-erase-uncut-objects-yes = Διαγραφή αντικειμένων που δεν τέμνονται: Ναι
     .extrim-select-cutting-boundary = EXTRIM  Επιλέξτε όριο κοπής:
     .edge-extend-title-case = Ακμή: Επέκταση
     .erase = Διαγραφή

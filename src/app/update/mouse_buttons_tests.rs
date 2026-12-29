@@ -146,6 +146,20 @@ fn a_double_click_on_a_line_shows_its_properties() {
         assert!(app.dock_panel_visible(PanelId::Properties));
         assert_eq!(app.tabs[0].selected_handle, Some(handle));
     }
+    // What else is selected stays so, and Shift only picks.
+    let other = document::EntityType::Line(document::entities::Line::from_points(
+        document::types::Vector3::new(-5.0, 5.0, 0.0),
+        document::types::Vector3::new(5.0, 5.0, 0.0),
+    ));
+    let other = app.tabs[0].scene.add_entity(other);
+    let selected = |app: &OpenCADStudio| app.tabs[0].scene.selected_handles_in_order();
+    app.tabs[0].scene.select_entity(other, true);
+    app.keys.shift_down = true;
+    assert!(app.double_click_edit(0, at, &None, bounds).is_none());
+    assert_eq!(selected(&app), [other]);
+    app.keys.shift_down = false;
+    assert!(app.double_click_edit(0, at, &None, bounds).is_some());
+    assert_eq!(selected(&app), [other, handle]);
     let _ = app.dock_set_open(PanelId::Properties, false);
     let user = CuiFile {
         double_clicks: vec![mouse::DoubleClick {

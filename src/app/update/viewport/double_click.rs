@@ -319,8 +319,18 @@ impl OpenCADStudio {
             }
             _ => {}
         }
-        self.tabs[i].scene.session.deselect_all();
-        self.tabs[i].scene.select_entity(handle, true);
+        if verb == "PROPERTIES" {
+            // Two quick Shift-clicks only change what is selected.
+            if self.keys.shift_down {
+                self.tell_activated(i, handle);
+                return None;
+            }
+            // The palette shows all that is selected: the object joins it.
+            self.tabs[i].scene.select_entity(handle, false);
+        } else {
+            self.tabs[i].scene.session.deselect_all();
+            self.tabs[i].scene.select_entity(handle, true);
+        }
         self.tabs[i].selected_handle = Some(handle);
         self.refresh_properties();
         Some(match verb.as_str() {

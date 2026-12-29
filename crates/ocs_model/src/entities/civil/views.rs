@@ -45,8 +45,16 @@ pub(super) fn civil_of(document: &document::Document, handle: u64) -> Option<&To
 /// The objects a view shows that it does not name itself: they change it
 /// with them.
 pub fn view_sources(data: &ToolsetEntity, document: &document::Document) -> Vec<u64> {
+    let handles = data.decode().handles;
     let mut found = Vec::new();
-    for handle in data.decode().handles {
+    // Profiles that follow a surface change with it, in the view, its labels
+    // and its bands.
+    if data.dxf_name == "AECC_PROFILE_VIEW" || data.dxf_name.contains("LABEL") {
+        found.extend(super::ground::ground_sources(document, &handles));
+        let views = handles.iter().filter_map(|h| arch_of(document, *h, CivilKind::ProfileView));
+        found.extend(views.flat_map(|view| super::ground::ground_sources(document, &view.decode().handles)));
+    }
+    for handle in handles {
         let Some(named) = civil_of(document, handle) else { continue };
         match (data.dxf_name.as_str(), named.dxf_name.as_str()) {
             ("AECC_GRAPH_SECTION_VIEW", "AECC_SAMPLE_LINE") => {
@@ -135,7 +143,7 @@ pub(super) fn mass_haul_line(data: &ToolsetEntity, handle: u64, document: &docum
 }
 
 /// The parts of `run` between the first coordinates `low` and `high`.
-fn between(run: &[[f64; 2]], low: f64, high: f64) -> Vec<Vec<[f64; 2]>> {
+pub(super) fn between(run: &[[f64; 2]], low: f64, high: f64) -> Vec<Vec<[f64; 2]>> {
     let mut out: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut open = false;
     for w in run.windows(2) {

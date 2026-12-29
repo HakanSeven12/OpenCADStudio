@@ -311,3 +311,4 @@
 - `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
 - **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
 - Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
+- `CREATESURFACEPROFILE`: a profile view draws the ground also at an offset from the alignment and on a surface with holes, open where the surface is missing. The line follows edits of the surface and the alignment, also after the drawing is saved and opened again.

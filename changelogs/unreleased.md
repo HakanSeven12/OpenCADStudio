@@ -171,3 +171,7 @@
 - **LISP:** `princ` shows its text at once while a routine asks for input. `entmake` and `entmod` skip `nil` in their list, `entsel` sets `ERRNO` to 52 on Enter, `UNDOCTL` tells of an open undo group, and `ssget` finds flat splines drawn here by their planar flag (#6201).
 - **Shaded and hidden-line views:** a 3D face hides what is behind it as a solid does: the edges of solids, pictures, texts and point clouds, on the screen and in a plot. A see-through face shows what is behind it, and a see-through solid tints the face behind it (#6210).
 - **Pictures:** a picture keeps every cut, on the screen and in a plot: a clip of its own, the clip of the block it is in, and the viewport. Seen at an angle, a block that lies at a height cuts its picture in the right place (#6211).
+- **Plots in Hidden:** lines, dimensions, texts, pattern hatches, masks and pictures end where a solid or a 3D face hides them, as on the screen, in every format. A 3D face plots empty, solid and gradient hatches are left out, and the edges of a solid with a material keep the solid's colour (#6215).
+- `XCLIP` cuts blocks that **stand upright** or on a slope, such as a facade: put the `UCS` on the block and draw the boundary there. Nothing was left of such a block before. With a turned `UCS` on the plan, a rectangle now follows its axes (#6215).
+- `IMAGEFRAME`, `WIPEOUTFRAME` and `FRAME` reach pictures and masks inside blocks at once, without a `REGEN` (#6215).
+- An **SVG** has only the letters that show of a text cut by `XCLIP` (#6215).

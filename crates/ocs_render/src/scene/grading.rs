@@ -2594,7 +2594,7 @@ pub fn set_group_surfaces(
         }
     }
     if recorded.is_some() && base != record_base(document, group) {
-        c3d::create::set_grading_group_base(document, group, base).map_err(tie::refused)?;
+        c3d::create::set_grading_group_surfaces(document, group, recorded, base).map_err(tie::refused)?;
     }
     // Unlink what the group had: a link left behind would speak before the
     // record.

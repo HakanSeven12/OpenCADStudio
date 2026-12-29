@@ -4854,6 +4854,9 @@ pub struct Epochs {
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
     pub geometry_epoch: u64,
+    /// Last uninterrupted run of camera-only edits in a floating viewport.
+    /// (latest geometry epoch, moved viewport, epoch before the run).
+    viewport_motion: Option<(u64, Handle, u64)>,
     /// The geometry epoch [`Scene::show_arrived`] raised, and the epoch of
     /// the drawing it shows.
     shown_of: Option<(u64, u64)>,
@@ -4908,6 +4911,24 @@ pub struct Epochs {
 }
 
 impl Epochs {
+    fn record_viewport_motion(&mut self, previous: u64, moved: Handle) {
+        let start = match self.viewport_motion {
+            Some((last, handle, start)) if last == previous && handle == moved => start,
+            _ => previous,
+        };
+        self.viewport_motion = Some((self.geometry_epoch, moved, start));
+    }
+
+    /// The other floating viewports still show exactly the same model.
+    /// Any intervening edit, including a change to a dependent entity,
+    /// ends reuse without needing to inspect or retain the change journal.
+    fn viewport_frame_epoch(&self, viewport: Handle) -> u64 {
+        match self.viewport_motion {
+            Some((last, moved, start)) if last == self.geometry_epoch && moved != viewport => start,
+            _ => self.geometry_epoch,
+        }
+    }
+
     /// Advances with every change to the document, drawn or not.
     pub fn document_epoch(&self) -> u64 {
         self.geometry_epoch.max(self.record_epoch)
@@ -4917,6 +4938,7 @@ impl Epochs {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            viewport_motion: None,
             shown_of: None,
             record_epoch: 0,
             projection_bounds_epoch: std::cell::Cell::new(0),

@@ -4,7 +4,7 @@
 use crate::scene::{ViewportInstance, WireModel};
 use std::sync::Arc;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct OverlayWindow {
     bounds: [f64; 4],
     world_per_pixel: f64,
@@ -53,6 +53,17 @@ impl OverlayWindow {
         )
             .hash(&mut hash);
         hash.finish() | 1
+    }
+
+    /// Only thin strokes (at most eight logical pixels in half-width) are
+    /// indexed. Leave room for their scaled caps and antialiasing, including
+    /// the model lineweight boost and the rounding of the view transform.
+    pub(super) fn draw_bounds(self, weight_scale: f32) -> [f64; 4] {
+        let [x0, y0, x1, y1] = self.bounds;
+        let pixels = 64.0 * f64::from(weight_scale.abs()).max(1.0);
+        let rounding = x0.abs().max(y0.abs()).max(x1.abs()).max(y1.abs());
+        let pad = pixels * self.world_per_pixel + rounding * 16.0 * f64::from(f32::EPSILON);
+        [x0 - pad, y0 - pad, x1 + pad, y1 + pad]
     }
 
     pub(super) fn padded(self) -> Self {

@@ -1050,6 +1050,7 @@ pub struct Pipeline {
     gpu_overlay_late: Vec<WireGpu>,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) overlay_blocks: wire_gpu::OverlayBlocks,
+    pub(in crate::scene) block_view: Option<[f64; 4]>,
     pub(in crate::scene) gpu_overlay_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
     /// The overlay those lists hold (0 for none).
@@ -4620,9 +4621,20 @@ impl Pipeline {
                 bind_block_arena(pass, wire);
                 bound_arena = Some(arena);
             }
-            match self.block_lod.level_of(wire) {
-                Some((level, range)) => draw_block_wire_level(pass, wire, level, range),
-                None => draw_block_wire(pass, wire),
+            if let Some((level, range)) = self.block_lod.level_of(wire) {
+                draw_block_wire_level(pass, wire, level, range);
+            } else if let (Some(index), Some(view)) = (&wire.arena.draw_bounds, self.block_view) {
+                let mut bound = false;
+                let vertices = wire.first_vertex..wire.first_vertex + wire.vertex_count;
+                index.visible(wire.lod_batch as usize, vertices, view, |run| {
+                    if !bound {
+                        pass.set_bind_group(1, wire.arena.bind_group.as_ref(), &[wire.const_offset]);
+                        bound = true;
+                    }
+                    pass.draw(run, wire.first_instance..wire.first_instance + wire.instance_count);
+                });
+            } else {
+                draw_block_wire(pass, wire);
             }
         }
         // Analytical GPU circles and ellipses (instanced screen-space quads)
@@ -8442,6 +8454,7 @@ fn duplicate_analytic(
                     bytes: gpu.arena.bytes,
                     // Same records, own placements: the same levels.
                     lod: gpu.arena.lod.clone(),
+                    draw_bounds: None,
                 });
                 arenas.insert(key, std::sync::Arc::clone(&arena));
                 arena

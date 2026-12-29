@@ -2569,6 +2569,14 @@ pub fn set_group_surfaces(
     base: Option<Handle>,
     tessellation: (f64, f64),
 ) -> Result<(), String> {
+    // A group whose record keeps its automatic surface keeps its volume
+    // base surface in the record too.
+    if surface.is_none() && record_surface(document, group).is_some() {
+        if base != record_base(document, group) {
+            c3d::create::set_grading_group_base(document, group, base).map_err(tie::refused)?;
+        }
+        return rebuild(document, group).map(|_| ());
+    }
     let kind_on = |document: &Document, h: Handle| {
         document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {
             Some(XDataValue::String(k)) => Some(k.clone()),

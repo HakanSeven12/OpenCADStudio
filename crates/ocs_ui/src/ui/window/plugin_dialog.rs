@@ -880,6 +880,29 @@ pub enum PluginDialogMsg {
     ControlEvent(String, String, Option<ocs_plugin_api::dialog::DialogValue>),
 }
 
+impl PluginDialogMsg {
+    /// The control this message uses, for the messages that a client of the
+    /// automation API can cause.
+    pub fn used_control(&self) -> Option<&str> {
+        match self {
+            Self::ButtonClick(id, ..)
+            | Self::ControlEvent(id, ..)
+            | Self::TextChange(id, ..)
+            | Self::FieldSubmit(id)
+            | Self::FileTextChange(id, ..)
+            | Self::BoolToggle(id, ..)
+            | Self::RowMark(id, ..)
+            | Self::ChoiceSelect(id, ..)
+            | Self::ListSelect(id, ..)
+            | Self::SliderChange(id, ..)
+            | Self::ColorChange(id, ..)
+            | Self::CadColorPick(id, ..) => Some(id),
+            Self::Submit => Some(ocs_plugin_api::dialog::CONFIRM_ID),
+            _ => None,
+        }
+    }
+}
+
 /// A number typed into a plugin's number box: a plain number with
 /// arithmetic (`=3/2`). The control carries no unit, so a unit name is
 /// refused; a plugin's label names its own unit.

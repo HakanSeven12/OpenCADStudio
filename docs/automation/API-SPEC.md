@@ -294,6 +294,7 @@ and stable; branch on it, not on message text.
 | `interactive_pending` | Another person-pick (§6.12) is already waiting for the user | wait for it, or retract it with `cancel` |
 | `user_input_busy` | The person is mid-command or in a dialog; their keystrokes own Enter/Esc | wait, then retry |
 | `invalid_detail` | `user_select` `detail` outside `summary`/`geometry`/`full` | no |
+| `person_only` | A plugin keeps this button or field for the person at the screen; `person_only` in `state` lists them per panel and dialog | no — ask that person |
 | `selection_changed` | Precondition `selection[]` no longer matches | re-read and confirm |
 | `name_required`, `window_required`, `entities_required`, `selection_required`, `app_required`, `path_required`, `handles_required`, `block_required` | Missing mandatory field | no |
 | `unknown_entity_type`, `invalid_radius`, `invalid_vertices`, `invalid_point`, `invalid_text`, `invalid_scale`, `invalid_paper`, `invalid_handle`, `invalid_xdata`, `invalid_sysvar_value`, `invalid_layout_name`, `invalid_orientation`, `invalid_area`, `invalid_offset`, `invalid_window` | Validation failures — nothing commits | no |

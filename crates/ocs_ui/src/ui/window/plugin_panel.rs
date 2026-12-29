@@ -2551,6 +2551,27 @@ pub enum PluginPanelMsg {
     HostTableFetchNext(String, String),
 }
 
+impl PluginPanelMsg {
+    /// The panel and the control this message uses, for the messages that a
+    /// client of the automation API can cause.
+    pub fn used_control(&self) -> Option<(&str, &str)> {
+        match self {
+            Self::ButtonClick(panel, id, ..)
+            | Self::RowPart(panel, id, ..)
+            | Self::TextChange(panel, id, ..)
+            | Self::Submit(panel, id)
+            | Self::BoolToggle(panel, id, ..)
+            | Self::ChoiceSelect(panel, id, ..)
+            | Self::ListSelect(panel, id, ..)
+            | Self::ListRightClick(panel, id, ..)
+            | Self::ListToggle(panel, id, ..)
+            | Self::SliderChange(panel, id, ..)
+            | Self::CadColorPick(panel, id, ..) => Some((panel, id)),
+            _ => None,
+        }
+    }
+}
+
 mod fill_column;
 mod host_pickers;
 mod search_choice;

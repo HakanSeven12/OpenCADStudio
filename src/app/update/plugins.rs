@@ -652,6 +652,13 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_plugin_dialog(&mut self, msg: PluginDialogMsg) -> Task<Message> {
+        let person_only = match &self.plugins.plugin_dialog_state {
+            Some(state) => msg.used_control().filter(|id| state.def.person_only.iter().any(|kept| kept == id)),
+            None => None,
+        };
+        if person_only.is_some_and(|id| self.control_refuses_person_only(id)) {
+            return Task::none();
+        }
         let msg = match self.plugins.plugin_dialog_state.as_mut() {
             Some(state) => match state.edit(msg) {
                 Ok(Some((id, action, value))) => {
@@ -972,7 +979,7 @@ impl OpenCADStudio {
                         .is_some_and(|s| s.def.validate_on_submit);
                 if should_validate {
                     return self.dispatch_plugin_dialog_action(
-                        "accept".to_string(),
+                        ocs_plugin_api::dialog::CONFIRM_ID.to_string(),
                         "submit".to_string(),
                         None,
                     );
@@ -993,6 +1000,13 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_plugin_panel(&mut self, msg: PluginPanelMsg) -> Task<Message> {
+        let person_only = msg.used_control().filter(|(panel, id)| {
+            let panel = self.plugin_panels.get(*panel);
+            panel.is_some_and(|panel| panel.def.person_only.iter().any(|kept| kept == id))
+        });
+        if person_only.is_some_and(|(_, id)| self.control_refuses_person_only(id)) {
+            return Task::none();
+        }
         let msg = match crate::ui::window::plugin_panel::edit_panels(&mut self.plugin_panels, msg) {
             Ok(Some(event)) if event.action == crate::ui::window::plugin_panel::SUBMIT => {
                 crate::plugin::v4_support::publish_panel_submit(

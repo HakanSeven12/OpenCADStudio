@@ -668,8 +668,12 @@
 /// `DialogValue::PreviewPoints` (wire tag 21, #6013): a `Sketch` or an `Svg`
 /// reports clicks and drags.
 ///
+/// v115 adds `person_only` at the end of `DialogDef` and `PanelDef`: the
+/// controls the automation API refuses to its clients. An older host ignores
+/// it, so a plugin that relies on it declares v115.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 114;
+pub const API_VERSION: u32 = 115;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

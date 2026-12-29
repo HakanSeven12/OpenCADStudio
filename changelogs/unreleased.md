@@ -105,6 +105,7 @@
 - `PLANSHEETS`: plugins can offer **title blocks** for the sheets. A list in the window shows the ones that fit the paper. The chosen one sets the margins, so the views stay clear of it, and one undo takes back the sheets with their title blocks (#6195).
 
 * **Your own viewport scales:** The scale menu of the status bar has a **Custom…** field for a viewport: type a ratio such as `1:33` and press Enter. The scale joins the drawing's list, so other viewports can use it too. **Manage...** opens that list from a layout as well, and the viewport scales on a toolbar are the drawing's own (#6240).
+* **Layout tabs in one row:** With many layouts, tick **Tabs in one row** in the ☰ menu of the status bar or in a tab's right-click menu. **Model** stays in place, the other tabs scroll beside it with the mouse wheel, and the current layout is always in view (#6245).
 
 ## Property sets
 
@@ -196,6 +197,7 @@
 
 ## Fixes
 
+- **Status bar menus:** with many layouts the list of the ☰ menu no longer ends in an empty space; it fits above the bar however many rows of tabs that has (#6246).
 - **Paste between drawings with a different UCS:** `PASTECLIP` and `PASTEBLOCK` place the objects along the axes of the current UCS, as they lay in the UCS they were copied in; the preview shows it. `PASTEBLOCK` no longer turns objects in a drawing whose UCS is turned. `PASTEORIG` keeps the world coordinates (#6235).
 - `DIMANGULAR` measures angles above 180° for an arc, a circle and three points, and a straight angle of 180°. The arc was drawn on the outer side while its text gave the smaller angle (#6242).
 - **Hatch grip:** the fill follows the cursor for **Hatch Angle** and **Hatch Scale** in the menu of a hatch's middle grip, not only after the click (#6176).

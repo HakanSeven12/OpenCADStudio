@@ -1068,6 +1068,103 @@ fn the_tab_bar_scrolls_to_the_drawing_in_front() {
     }
 }
 
+/// Many layouts with their tabs in one row: Model stays on show, the current
+/// layout scrolls into view, and stays there once Model is current (#6245).
+#[test]
+fn layout_tabs_in_one_row_show_model_and_the_last_layout() {
+    use crate::ui::statusbar::{show_layout_tab, LAYOUT_TAB_KEY};
+    use iced_test::core::{shell, window};
+    use iced_test::core::widget::{operation::Outcome, Operation};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::Selector;
+    let mut app = dock_app();
+    let _ = app.update(Message::Tab(TabMsg::New));
+    for _ in 0..40 {
+        let _ = app.update(Message::Layout(LayoutMsg::Create));
+    }
+    let names = app.tabs[app.active_tab].scene.layout_names();
+    let last = names.last().unwrap().clone();
+    app.panels_shown.show_layout_tabs = true;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch(last.clone())));
+    app.note_last_layout();
+    let mut renderer = headless_renderer();
+    let mut laid_out = |app: &OpenCADStudio| {
+        let mut ui =
+            UserInterface::build(app.view_main(), VIEW_SIZE, Cache::default(), &mut renderer);
+        let mut place = |name: &str, scroll: bool| {
+            let key = format!("{LAYOUT_TAB_KEY}:{name}");
+            let mut next: Option<Box<dyn Operation<()>>> =
+                scroll.then(|| Box::new(show_layout_tab(key.clone())) as _);
+            while let Some(mut operation) = next.take() {
+                ui.operate(&renderer, operation.as_mut());
+                if let Outcome::Chain(more) = operation.finish() {
+                    next = Some(more);
+                }
+            }
+            let mut find = Selector::find(iced::advanced::widget::Id::from(key));
+            ui.operate(&renderer, &mut iced_test::core::widget::operation::black_box(&mut find));
+            match Operation::finish(&find) {
+                Outcome::Some(found) => found.and_then(|target| {
+                    let seen = target.visible_bounds()?;
+                    (seen.width >= target.bounds().width - 0.5).then_some(seen)
+                }),
+                _ => None,
+            }
+        };
+        let shown = (place(&last, false), place(&last, true));
+        ui.draw(
+            &mut renderer,
+            &iced::Theme::Dark,
+            &iced_test::core::renderer::Style { text_color: iced::Color::WHITE },
+            iced_test::core::mouse::Cursor::Unavailable,
+        );
+        let tab = |name: &str| {
+            crate::ui::wrap_bar::fresh_bounds(&format!("{LAYOUT_TAB_KEY}:{name}")).unwrap()
+        };
+        // The wheel over the row, just scrolled: each turn counts.
+        let model = tab("Model");
+        let at = iced::Point::new(model.x + model.width + 60.0, model.center_y());
+        let turn = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+        });
+        let mut messages = Vec::new();
+        let _ = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[turn.clone(), turn],
+            iced::mouse::Cursor::Available(at),
+            &mut renderer,
+            &mut messages,
+        );
+        let turns = messages
+            .iter()
+            .filter(|m| matches!(m, Message::Chrome(ChromeMsg::ScrollLayoutTabs(dx)) if *dx < 0.0))
+            .count();
+        (shown, model, tab(&names[1]), tab(&last), turns)
+    };
+    // As it comes the tabs wrap onto more rows.
+    let (_, _, first, end, _) = laid_out(&app);
+    assert!(end.y > first.y + 10.0, "{first:?} {end:?}");
+    // The bar's menus open above all of its rows, and end there (#6246).
+    let room = app.status_bar.menu_room(700.0);
+    assert!(room <= 700.0 - (end.y - first.y), "{room}");
+
+    app.panels_shown.layout_tabs_one_row = true;
+    for current in [last.as_str(), "Model"] {
+        let _ = app.update(Message::Layout(LayoutMsg::Switch(current.into())));
+        app.note_last_layout();
+        assert_eq!(app.tabs[app.active_tab].last_layout.as_ref(), Some(&last));
+        let ((before, after), model, first, end, turns) = laid_out(&app);
+        assert_eq!(turns, 2);
+        assert!(before.is_none(), "{last} is past the end of the row");
+        let seen = after.expect("the last layout scrolled into view");
+        assert!((end.y - first.y).abs() < 0.5 && (model.y - first.y).abs() < 0.5);
+        assert!(seen.x >= model.x + model.width, "{seen:?} beside {model:?}");
+        assert!(seen.x + seen.width <= VIEW_SIZE.width);
+        assert!(app.status_bar.menu_room(700.0) > room);
+    }
+}
+
 /// Centre of the first text `label` in the real view, if it is there.
 fn try_find_in_view(app: &OpenCADStudio, label: &str) -> Option<iced::Point> {
     use iced_test::core::widget;
@@ -3659,6 +3756,7 @@ use crate::ui::messages::BlockWindowsMsg;
 use crate::ui::messages::ChromeMsg;
 use crate::ui::messages::OsWindowMsg;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::TabMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::WindowMsg;

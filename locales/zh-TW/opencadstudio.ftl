@@ -11182,6 +11182,9 @@ anno-scale-prompt =
     .dont-ask = 不再詢問
     .ok = 確定
 
+layout-tabs =
+    .one-row = 頁籤顯示為一列
+
 doc-tabs =
     .above-palettes = 頁籤位於選項板上方
 

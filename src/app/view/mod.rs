@@ -4837,6 +4837,8 @@ bg={bg_ms:.1}ms n={view_count}"
                             viewport_count: tab.scene.viewport_count(),
                             in_mspace: tab.scene.session.active_viewport.is_some(),
                             show_layout_tabs: self.panels_shown.show_layout_tabs,
+                            layout_tabs_one_row: self.panels_shown.layout_tabs_one_row,
+                            last_layout: tab.last_layout.as_deref(),
                             annotation_scale: tab.scene.display_settings.annotation_scale,
                             scale_pill_enabled,
                             annotation_all_visible: tab.scene.annotation_all_visible(),

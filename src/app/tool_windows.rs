@@ -339,6 +339,7 @@ impl OpenCADStudio {
         let msg = self.route_tool_keyboard(msg);
         let front = |app: &Self| app.tabs.get(app.active_tab).map(|tab| tab.id);
         let front_before = front(self);
+        let layout_before = self.layout_tab_in_row();
         let blocked_before = self.plugin_dialog_blocks();
         let windows_before = (
             self.tool_ui.tool_windows.len(),
@@ -392,13 +393,51 @@ impl OpenCADStudio {
             }
             _ => Task::none(),
         };
+        self.note_last_layout();
+        let shown_layout = match self.layout_tab_in_row() {
+            Some(key) if layout_before.as_ref() != Some(&key) => {
+                iced::advanced::widget::operate(crate::ui::statusbar::show_layout_tab(key.1))
+            }
+            _ => Task::none(),
+        };
         // A field of the main window must not go on typing under the shade.
         let released = if self.plugin_dialog_blocks() && !blocked_before {
             self.unfocus_widgets()
         } else {
             Task::none()
         };
-        Task::batch([task, settled, shown, released])
+        Task::batch([task, settled, shown, shown_layout, released])
+    }
+
+    /// Keep which layout was current last, for when Model is.
+    pub(in crate::app) fn note_last_layout(&mut self) {
+        if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+            let current = &tab.scene.session.current_layout;
+            if current != "Model" && tab.last_layout.as_ref() != Some(current) {
+                tab.last_layout = Some(current.clone());
+            }
+        }
+    }
+
+    /// The drawing in front and the tab its one row of layout tabs has to
+    /// show: that of the block edited, of the current layout, or of the last
+    /// one while Model is current. `None` when the tabs wrap.
+    fn layout_tab_in_row(&self) -> Option<(u64, String)> {
+        use crate::ui::statusbar::{BLOCK_TAB_KEY, LAYOUT_TAB_KEY};
+        let shown = &self.panels_shown;
+        let tab = self.tabs.get(self.active_tab)?;
+        if !shown.layout_tabs_one_row || !shown.show_layout_tabs || tab.is_start {
+            return None;
+        }
+        let current = &tab.scene.session.current_layout;
+        let key = match tab.active_block_edit_session() {
+            Some(session) => format!("{BLOCK_TAB_KEY}:{}", session.block_name),
+            None if current == "Model" => {
+                format!("{LAYOUT_TAB_KEY}:{}", tab.last_layout.as_ref()?)
+            }
+            None => format!("{LAYOUT_TAB_KEY}:{current}"),
+        };
+        Some((tab.id, key))
     }
 
     /// Whether the active modal may park: the colour picker is drawn over

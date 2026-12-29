@@ -11136,6 +11136,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Καρτέλες σε μία γραμμή
+
 doc-tabs =
     .above-palettes = Καρτέλες πάνω από τις παλέτες
 

@@ -11127,6 +11127,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = ແຖບຢູ່ໃນແຖວດຽວ
+
 doc-tabs =
     .above-palettes = ແຖບຢູ່ເທິງແຜງ
 

@@ -2120,6 +2120,8 @@ pub enum PanelsMsg {
     ToggleFileTabs,
     /// Toggle the layout tabs at the bottom (LAYOUTTAB).
     ToggleLayoutTabs,
+    /// The layout tabs in one row that scrolls, or wrapping onto more.
+    ToggleLayoutTabsOneRow,
     /// Toggle the floating Table Cell panel.
     ToggleTableCellPanel,
     /// Toggle the floating Hatch panel (HPDLGMODE).

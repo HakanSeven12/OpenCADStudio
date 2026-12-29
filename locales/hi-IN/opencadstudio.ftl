@@ -11120,6 +11120,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = टैब एक पंक्ति में
+
 doc-tabs =
     .above-palettes = पैलेट के ऊपर टैब
 

@@ -2142,6 +2142,8 @@ pub(crate) struct PanelsShown {
     show_file_tabs: bool,
     /// Whether the layout/paper-space tabs are shown at the bottom (LAYOUTTAB).
     show_layout_tabs: bool,
+    /// The layout tabs stay on one row, which scrolls.
+    layout_tabs_one_row: bool,
     /// Whether the floating Table Cell panel comes up with picked cells.
     show_table_cell_panel: bool,
 }
@@ -3812,6 +3814,7 @@ impl OpenCADStudio {
                 show_browser: false,
                 show_file_tabs: true,
                 show_layout_tabs: true,
+                layout_tabs_one_row: false,
                 show_table_cell_panel: false,
             },
             pending: Box::new(PendingWork {

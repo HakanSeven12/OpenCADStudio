@@ -157,6 +157,9 @@ pub struct WrapBar<'a> {
     lead: Element<'a, Message>,
     /// Optional Fill filler occupying the gap between `lead` and `trail`.
     middle: Option<Element<'a, Message>>,
+    /// The least width `middle` gets beside the two; with less room `trail`
+    /// goes under them.
+    min_middle: f32,
     trail: Element<'a, Message>,
     /// Gap between adjacent blocks on a shared row.
     spacing: f32,
@@ -182,6 +185,7 @@ impl<'a> WrapBar<'a> {
         Self {
             lead,
             middle: None,
+            min_middle: 0.0,
             trail,
             spacing: 0.0,
             min_row_h: 28.0,
@@ -225,6 +229,12 @@ impl<'a> WrapBar<'a> {
 
     pub fn middle(mut self, middle: Element<'a, Message>) -> Self {
         self.middle = Some(middle);
+        self
+    }
+
+    /// The least width of the `middle` on a row it shares with `trail`.
+    pub fn min_middle(mut self, width: f32) -> Self {
+        self.min_middle = width;
         self
     }
 
@@ -309,8 +319,8 @@ impl<'a> Widget<Message, Theme, Renderer> for WrapBar<'a> {
             lead_sz.width + self.spacing + trail_sz.width
         };
 
-        let fits =
-            max.width.is_finite() && lead_sz.width + self.spacing + trail_sz.width <= max.width;
+        let fits = max.width.is_finite()
+            && lead_sz.width + self.min_middle + self.spacing + trail_sz.width <= max.width;
 
         let row_h = lead_sz.height.max(trail_sz.height).max(self.min_row_h);
         let bounded = layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY));

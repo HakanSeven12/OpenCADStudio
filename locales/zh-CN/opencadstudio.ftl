@@ -11099,6 +11099,9 @@ anno-scale-prompt =
     .dont-ask = 不再询问
     .ok = 确定
 
+layout-tabs =
+    .one-row = 选项卡显示为一行
+
 doc-tabs =
     .above-palettes = 选项卡位于选项板上方
 

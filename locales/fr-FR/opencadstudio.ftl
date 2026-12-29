@@ -11136,6 +11136,9 @@ anno-scale-prompt =
     .dont-ask = Ne plus demander
     .ok = OK
 
+layout-tabs =
+    .one-row = Onglets sur une seule ligne
+
 doc-tabs =
     .above-palettes = Onglets au-dessus des palettes
 

@@ -501,6 +501,8 @@ pub(super) struct DocumentTab {
     pub(super) recent_colors: Vec<document::types::Color>,
     /// The viewport VPMAX maximized in this drawing; `None` while none is.
     pub(super) vpmax_state: Option<super::VpMaxState>,
+    /// The layout that was current last, which Model goes back to.
+    pub(super) last_layout: Option<String>,
 }
 
 /// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
@@ -1294,6 +1296,7 @@ impl DocumentTab {
             last_crossing_window: None,
             recent_colors: Vec::new(),
             vpmax_state: None,
+            last_layout: None,
             layer_walk: None,
             layer_walk_rows: Vec::new(),
             layer_walk_picking: false,

@@ -11143,6 +11143,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = علامات التبويب في صف واحد
+
 doc-tabs =
     .above-palettes = علامات التبويب فوق اللوحات
 

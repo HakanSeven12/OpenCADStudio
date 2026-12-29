@@ -11135,6 +11135,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Schede su una riga
+
 doc-tabs =
     .above-palettes = Schede sopra le tavolozze
 

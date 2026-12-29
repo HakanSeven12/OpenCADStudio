@@ -11111,6 +11111,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = タブを1行に表示
+
 doc-tabs =
     .above-palettes = パレットの上にタブ
 

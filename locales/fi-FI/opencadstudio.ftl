@@ -11133,6 +11133,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Välilehdet yhdellä rivillä
+
 doc-tabs =
     .above-palettes = Välilehdet palettien yläpuolella
 

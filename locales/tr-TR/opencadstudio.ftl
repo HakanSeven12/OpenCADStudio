@@ -11048,6 +11048,9 @@ anno-scale-prompt =
     .dont-ask = Bir daha sorma
     .ok = Tamam
 
+layout-tabs =
+    .one-row = Sekmeler tek satırda
+
 doc-tabs =
     .above-palettes = Sekmeler paletlerin üstünde
 

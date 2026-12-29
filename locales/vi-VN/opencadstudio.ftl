@@ -11133,6 +11133,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Thẻ trên một hàng
+
 doc-tabs =
     .above-palettes = Thẻ phía trên bảng
 

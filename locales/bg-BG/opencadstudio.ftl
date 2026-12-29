@@ -11136,6 +11136,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Раздели на един ред
+
 doc-tabs =
     .above-palettes = Раздели над палитрите
 

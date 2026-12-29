@@ -11135,6 +11135,9 @@ anno-scale-prompt =
     .dont-ask = Qayta söramaslik
     .ok = OK
 
+layout-tabs =
+    .one-row = Yorliqlar bir qatorda
+
 doc-tabs =
     .above-palettes = Palitralar ustidagi yorliqlar
 

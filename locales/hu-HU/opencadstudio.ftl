@@ -11114,6 +11114,9 @@ anno-scale-prompt =
     .dont-ask = Ne kérdezze újra
     .ok = OK
 
+layout-tabs =
+    .one-row = Lapok egy sorban
+
 doc-tabs =
     .above-palettes = Lapok a paletták felett
 

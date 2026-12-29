@@ -11136,6 +11136,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Abas em uma linha
+
 doc-tabs =
     .above-palettes = Abas acima das paletas
 

@@ -11141,6 +11141,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Вкладки в одну строку
+
 doc-tabs =
     .above-palettes = Вкладки над палитрами
 

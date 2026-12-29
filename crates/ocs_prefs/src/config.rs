@@ -100,6 +100,8 @@ pub struct AppConfig {
     pub file_tabs_above_ribbon: bool,
     /// Whether the layout tabs are shown (LAYOUTTAB).
     pub show_layout_tabs: bool,
+    /// The layout tabs stay on one row, which scrolls, instead of wrapping.
+    pub layout_tabs_one_row: bool,
     /// Whether the floating Table Cell panel comes up with picked cells.
     pub show_table_cell_panel: bool,
     /// Graphic Attributes creates fills on the current layer instead of the
@@ -148,6 +150,7 @@ impl Default for AppConfig {
             file_tabs_above_docks: false,
             file_tabs_above_ribbon: false,
             show_layout_tabs: true,
+            layout_tabs_one_row: false,
             show_table_cell_panel: false,
             graphic_fills_on_current_layer: false,
             annotation_auto_scale: -4,

@@ -11138,6 +11138,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Karty w jednym wierszu
+
 doc-tabs =
     .above-palettes = Karty nad paletami
 

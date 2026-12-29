@@ -114,6 +114,11 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            PanelsMsg::ToggleLayoutTabsOneRow => {
+                self.panels_shown.layout_tabs_one_row ^= true;
+                self.save_config();
+                Task::none()
+            }
             PanelsMsg::ToggleTableCellPanel => {
                 self.panels_shown.show_table_cell_panel ^= true;
                 self.ribbon

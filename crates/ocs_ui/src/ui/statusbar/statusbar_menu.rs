@@ -111,9 +111,12 @@ fn fit(
     (vec![Entry::stay(list)], width + km::SCROLLBAR_W)
 }
 
+/// Model and the layouts; `one_row` adds the switch for the tabs in one row
+/// under them, as it stands.
 pub fn layout_entries(
     layouts: &[String],
     current: &str,
+    one_row: Option<bool>,
     max_height: f32,
 ) -> (Vec<Entry<'static>>, f32) {
     let items: Vec<crate::ui::kit::menu::Item> = layouts
@@ -121,7 +124,21 @@ pub fn layout_entries(
         .map(|name| layout_item(name.clone(), name == current))
         .collect();
     let width = crate::ui::kit::menu::width(&items).max(200.0);
-    fit(items, width, max_height, Entry::close)
+    let Some(one_row) = one_row.map(super::one_row_item) else {
+        return fit(items, width, max_height, Entry::close);
+    };
+    let last = vec![one_row];
+    let width = width.max(crate::ui::kit::menu::width(&last));
+    let room = max_height - 2.0 * crate::ui::style::kit_metrics::MENU_ITEM_H;
+    let (mut entries, width) = fit(items, width, room, Entry::close);
+    entries.push(Entry::stay(crate::ui::kit::menu::entry(
+        crate::ui::kit::menu::Item::Separator,
+    )));
+    entries.extend(
+        last.into_iter()
+            .map(|item| Entry::stay(crate::ui::kit::menu::entry(item))),
+    );
+    (entries, width)
 }
 
 /// A layout, the current one marked: a kit menu item.

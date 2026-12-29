@@ -11136,6 +11136,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = Pestañas en una fila
+
 doc-tabs =
     .above-palettes = Pestañas sobre las paletas
 

@@ -11125,6 +11125,9 @@ anno-scale-prompt =
     .dont-ask = Don't ask again
     .ok = OK
 
+layout-tabs =
+    .one-row = 탭을 한 줄로 표시
+
 doc-tabs =
     .above-palettes = 팔레트 위에 탭
 

@@ -11,10 +11,18 @@ use iced::{Background, Border, Color, Element, Length, Theme};
 use iced_aw::ContextMenu;
 use std::sync::Arc;
 
-/// Scrollable id of the status-bar layout-tab strip (retained so the existing
-/// `|v0| Message::Chrome(ChromeMsg::ScrollLayoutTabs(v0))` handler still resolves; the strip now flex-wraps
-/// instead of scrolling).
+/// Scrollable id of the layout tabs while they stay on one row.
 pub const LAYOUT_TABS_SCROLL_ID: &str = "statusbar-layout-tabs";
+
+/// What the id of a layout's tab starts with, a colon and its name after it.
+pub const LAYOUT_TAB_KEY: &str = "SB_LAYOUT_TAB";
+
+/// As [`LAYOUT_TAB_KEY`], for the tab of a block being edited.
+pub const BLOCK_TAB_KEY: &str = "SB_BLOCK_TAB";
+
+/// The least width the one row of layout tabs keeps beside the pills; with
+/// less room the pills go under it.
+const MIN_TAB_STRIP_W: f32 = 240.0;
 
 /// Widget id of the inline layout-rename text input, so the rename can grab
 /// keyboard focus the moment it opens (issue #86).
@@ -69,7 +77,8 @@ pub struct StatusMenuData<'a> {
     /// Switching gear.
     pub workspaces: &'a [crate::ui::cui::SwitchItem],
     pub current_workspace: &'a str,
-    /// The tallest a status-bar menu may grow before its rows scroll: the
+    /// The tallest a status-bar menu may grow before its rows scroll, over a
+    /// bar of one row (see `StatusBar::menu_room`): the
     /// window height less the strips below and around the bar (#5529).
     pub menu_max_height: f32,
 }
@@ -86,6 +95,10 @@ pub struct StatusBarLayoutState<'a> {
     pub viewport_count: usize,
     pub in_mspace: bool,
     pub show_layout_tabs: bool,
+    /// The layout tabs stay on one row and scroll, Model always on show.
+    pub layout_tabs_one_row: bool,
+    /// The layout that was current last, for the row's mark while Model is.
+    pub last_layout: Option<&'a str>,
     pub annotation_scale: f32,
     pub scale_pill_enabled: bool,
     pub annotation_all_visible: bool,
@@ -211,6 +224,9 @@ pub struct StatusBar {
     /// measured in. The pill keeps that width so the bar does not reflow,
     /// and jump the layout tabs between one and two rows, as the cursor moves.
     coords_width: std::cell::Cell<(i16, usize)>,
+    /// How high the bar was laid out last (bits of an `f32`): its rows grow
+    /// with the layout tabs and take that room from its menus.
+    height: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl StatusBar {
@@ -219,7 +235,15 @@ impl StatusBar {
             coord_display: "MODEL".into(),
             quad: Default::default(),
             coords_width: std::cell::Cell::new((0, 0)),
+            height: Default::default(),
         }
+    }
+
+    /// The room of a menu above the bar as it is now, `one_row` being that
+    /// above a bar of one row.
+    pub fn menu_room(&self, one_row: f32) -> f32 {
+        let height = f32::from_bits(self.height.load(std::sync::atomic::Ordering::Relaxed));
+        one_row - (height - ROW_HEIGHT).max(0.0)
     }
 
     /// The character width the coordinates pill reserves for `label`: the
@@ -266,6 +290,8 @@ impl StatusBar {
             viewport_count,
             in_mspace,
             show_layout_tabs,
+            layout_tabs_one_row,
+            last_layout,
             annotation_scale,
             scale_pill_enabled,
             annotation_all_visible,
@@ -326,6 +352,7 @@ impl StatusBar {
             current_workspace,
             menu_max_height,
         } = menu_data;
+        let menu_max_height = self.menu_room(menu_max_height);
 
         // Leftmost hamburger: opens a dropdown listing Model + every layout, so
         // a layout can be picked directly even when the tab strip is scrolled.
@@ -336,7 +363,12 @@ impl StatusBar {
         };
         let menu_button = button(menu_icon).style(button::subtle).padding([4, 8]);
         let (layout_rows, layout_menu_w) =
-            statusbar_menu::layout_entries(&layout_names, current_layout, menu_max_height);
+            statusbar_menu::layout_entries(
+                &layout_names,
+                current_layout,
+                show_layout_tabs.then_some(layout_tabs_one_row),
+                menu_max_height,
+            );
         let menu_btn = if is_start {
             tip(
                 menu_button.into(),
@@ -908,6 +940,8 @@ impl StatusBar {
         // WrapBar adds another right-aligned row.
         let mut left: Vec<Element<'_, Message>> = Vec::new();
         left.push(menu_btn);
+        // In one row: Model stays put, the other tabs scroll beside it.
+        let mut strip: Vec<Element<'_, Message>> = Vec::new();
         if show_layout_tabs {
             // Paper layouts only: `layouts[0]` is always "Model". Derived once
             // from the shared `Arc` and cloned (cheap refcount bump) per tab.
@@ -915,36 +949,52 @@ impl StatusBar {
             // Shared once per frame: block tabs carry no reorder set, so reuse
             // one empty Arc (refcount bump) instead of allocating per tab.
             let empty_reorderable: Arc<[String]> = Arc::from([] as [String; 0]);
-            for name in layouts.iter() {
+            let mut place = |tab: Element<'a, Message>, id: String, fixed: bool| {
+                if fixed || !layout_tabs_one_row {
+                    left.push(tab);
+                } else {
+                    strip.push(container(tab).id(iced::widget::Id::from(id)).into());
+                }
+            };
+            for (index, name) in layouts.iter().enumerate() {
                 let is_active = active_block.is_none() && name.as_str() == current_layout;
                 let renaming = rename_state
                     .filter(|(orig, _)| orig.as_str() == name.as_str())
                     .map(|(_, edit)| edit.as_str());
                 let switch_msg = Message::Layout(LayoutMsg::Switch(name.to_owned()));
-                left.push(space_tab(
+                let tab = space_tab(
                     name.to_owned(),
                     is_active,
+                    // The layout to go back to from Model.
+                    layout_tabs_one_row
+                        && current_layout == "Model"
+                        && last_layout == Some(name.as_str()),
                     renaming,
                     !is_start,
                     reorderable_layouts.clone(),
+                    layout_tabs_one_row,
                     switch_msg,
-                    "SB_LAYOUT_TAB",
-                ));
+                    LAYOUT_TAB_KEY,
+                );
+                place(tab, format!("{LAYOUT_TAB_KEY}:{name}"), index == 0);
             }
             for name in block_tabs.iter() {
                 let is_active = active_block.as_deref() == Some(name.as_str());
                 let switch_msg = Message::BlockEdit(BlockEditMsg::Switch(name.to_owned()));
-                left.push(space_tab(
+                let tab = space_tab(
                     name.to_owned(),
                     is_active,
+                    false,
                     None,
                     !is_start,
                     empty_reorderable.clone(),
+                    layout_tabs_one_row,
                     switch_msg,
-                    "SB_BLOCK_TAB",
-                ));
+                    BLOCK_TAB_KEY,
+                );
+                place(tab, format!("{BLOCK_TAB_KEY}:{name}"), false);
             }
-            left.push(add_btn);
+            place(add_btn, String::new(), false);
         }
         let left_area = iced::widget::Row::with_children(left)
             .spacing(2.0)
@@ -952,9 +1002,13 @@ impl StatusBar {
             .wrap()
             .vertical_spacing(0.0);
 
-        let wrap = WrapBar::new(left_area.into(), right_status.into())
+        let mut wrap = WrapBar::new(left_area.into(), right_status.into())
             .min_row_h(ROW_HEIGHT)
-            .justify_end(true);
+            .justify_end(true)
+            .report_height(self.height.clone());
+        if !strip.is_empty() {
+            wrap = wrap.middle(tab_strip(strip)).min_middle(MIN_TAB_STRIP_W);
+        }
 
         container(wrap)
             .style(|theme: &Theme| {
@@ -1354,8 +1408,56 @@ fn osnap_btn<'a>(
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-fn layout_tab_context_menu(name: String) -> Element<'static, Message> {
+/// The switch between layout tabs that wrap and tabs in one row.
+fn one_row_item(one_row: bool) -> crate::ui::kit::menu::Item {
+    crate::ui::kit::menu::Item::new(
+        crate::tr!("layout-tabs", "one-row"),
+        Message::Panels(PanelsMsg::ToggleLayoutTabsOneRow),
+    )
+    .mark(crate::ui::kit::menu::Mark::Check(one_row))
+}
+
+/// The layout tabs' one row: what does not fit scrolls sideways, with the
+/// wheel too, and the ☰ menu lists all of them.
+fn tab_strip(tabs: Vec<Element<'_, Message>>) -> Element<'_, Message> {
+    use iced::widget::scrollable::{Direction, Scrollbar};
+    let tabs = iced::widget::Row::with_children(tabs)
+        .spacing(2.0)
+        .align_y(iced::Center);
+    // Inside the scrollable, which takes no upright wheel for a sideways row
+    // and swallows the next turn once it was scrolled from outside.
+    let tabs = mouse_area(tabs).on_scroll(|delta| {
+        let dx = match delta {
+            iced::mouse::ScrollDelta::Lines { x, y } => -60.0 * (x + y),
+            iced::mouse::ScrollDelta::Pixels { x, y } => -(x + y),
+        };
+        Message::Chrome(ChromeMsg::ScrollLayoutTabs(dx))
+    });
+    iced::widget::scrollable(tabs)
+        .id(LAYOUT_TABS_SCROLL_ID)
+        .direction(Direction::Horizontal(
+            Scrollbar::new().width(0.0).scroller_width(0.0),
+        ))
+        .width(Length::Fill)
+        .into()
+}
+
+/// Scrolls the row of layout tabs until the tab `key` ([`LAYOUT_TAB_KEY`] or
+/// [`BLOCK_TAB_KEY`], a colon and its name) is in view.
+pub fn show_layout_tab<T: 'static>(key: String) -> impl iced::advanced::widget::Operation<T> {
+    crate::ui::show_in_strip::show_in_strip(LAYOUT_TABS_SCROLL_ID.into(), key.into())
+}
+
+fn layout_tab_context_menu(name: String, one_row: bool) -> Element<'static, Message> {
     use crate::ui::kit::menu::{view as menu, Item};
+    // Model can't be copied, renamed or deleted.
+    if name == "Model" {
+        return menu(vec![
+            Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
+            Item::Separator,
+            one_row_item(one_row),
+        ]);
+    }
     menu(vec![
         Item::new(t!("New Layout"), Message::Layout(LayoutMsg::Create)),
         Item::new(t!("Copy"), Message::Layout(LayoutMsg::Copy(name.clone()))),
@@ -1364,6 +1466,8 @@ fn layout_tab_context_menu(name: String) -> Element<'static, Message> {
         Item::new(t!("Page Setup"), Message::Layout(LayoutMsg::PageSetup(name.clone()))),
         Item::new(t!("Plot"), Message::Layout(LayoutMsg::Plot(name))),
         Item::new(t!("Publish..."), Message::Command("PUBLISH".to_string())),
+        Item::Separator,
+        one_row_item(one_row),
     ])
 }
 
@@ -1372,12 +1476,16 @@ fn layout_tab_context_menu(name: String) -> Element<'static, Message> {
 /// When `rename_edit` is `Some(value)` the tab shows an inline text input
 /// instead of the normal button.  The tab is not renameable when it is the
 /// "Model" tab (callers simply never pass `Some` for that name).
+/// `is_last` outlines the tab of the layout that was current before Model.
+#[allow(clippy::too_many_arguments)]
 fn space_tab<'a>(
     label: String,
     is_active: bool,
+    is_last: bool,
     rename_edit: Option<&'a str>,
     enabled: bool,
     reorderable_layouts: Arc<[String]>,
+    one_row: bool,
     switch_msg: Message,
     report_key_prefix: &'static str,
 ) -> Element<'a, Message> {
@@ -1395,10 +1503,12 @@ fn space_tab<'a>(
             border: Border {
                 color: if is_active {
                     palette.primary.base.color
+                } else if is_last {
+                    palette.background.strong.color
                 } else {
                     Color::TRANSPARENT
                 },
-                width: if is_active { 1.0 } else { 0.0 },
+                width: if is_active || is_last { 1.0 } else { 0.0 },
                 radius: 2.0.into(),
             },
             text_color: Some(text_color),
@@ -1447,17 +1557,18 @@ fn space_tab<'a>(
             .style(tab_style)
             .padding([4, 10]);
 
-        let has_context_menu = reorderable_layouts.contains(&label);
+        let reorders = reorderable_layouts.contains(&label);
+        let has_context_menu = report_key_prefix == LAYOUT_TAB_KEY;
         let report_key = format!("{report_key_prefix}:{label}");
         let tab = mouse_area(display).on_press(switch_msg);
-        let tab: Element<'a, Message> = if has_context_menu {
+        let tab: Element<'a, Message> = if reorders {
             crate::ui::wrap_bar::ReorderTab::layout(label.clone(), reorderable_layouts, tab).into()
         } else {
             tab.into()
         };
 
         let tab = if has_context_menu {
-            ContextMenu::new(tab, move || layout_tab_context_menu(label.clone())).into()
+            ContextMenu::new(tab, move || layout_tab_context_menu(label.clone(), one_row)).into()
         } else {
             tab
         };

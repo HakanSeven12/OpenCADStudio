@@ -5,7 +5,7 @@ mod plan_motion;
 mod view_part;
 pub use view_part::{PlottedView, ViewPart};
 
-use super::overlay_window::OverlayWindow;
+use super::overlay_window::{OverlayIndex, OverlayWindow};
 use crate::catalog::plot_style::PlotStyleTableExt as _;
 use document::types::{Color as AcadColor, LineWeight};
 use document::{Document, EntityType, Handle};
@@ -10008,7 +10008,7 @@ fn a_window_reuses_unchanged_chunks_without_shifting_their_wire_order() {
     let wires = [left, right];
     let mut members = vec![0; OverlayOrder::WINDOW_CHUNK * 8];
     members[1] = 1;
-    let order = OverlayOrder { shared: vec![members], own: vec![0] };
+    let order = OverlayOrder { shared: vec![members], own: vec![0], ..Default::default() };
     let (near, parts) = order.collect_visible(&wires, OverlayWindow::for_view(&view), &mut None, true);
     view.camera.distance *= 1000.;
     let (far, widened) = order.collect_visible(&wires, OverlayWindow::for_view(&view), &mut None, true);
@@ -10279,7 +10279,10 @@ impl WindowOrder {
     }
 }
 
+#[derive(Default)]
 struct OverlayOrder {
+    // Only the close-up worker populates this, once per immutable order.
+    index: std::sync::OnceLock<Option<OverlayIndex>>,
     shared: Vec<Vec<usize>>,
     own: Vec<usize>,
 }
@@ -10321,7 +10324,7 @@ impl Scene {
             groups[group].0 += wire.estimated_resident_bytes();
             groups[group].1.push(index);
         }
-        let mut order = OverlayOrder { shared: Vec::new(), own: Vec::new() };
+        let mut order = OverlayOrder::default();
         for (bytes, members) in groups {
             if bytes >= SHARED_OVERLAY_PART_BYTES {
                 order.shared.push(members);
@@ -10359,11 +10362,10 @@ impl OverlayOrder {
         omitted: &mut Option<Vec<usize>>,
         tile: bool,
     ) -> (Vec<WireModel>, Vec<OverlayPart>) {
-        let mut margins = rustc_hash::FxHashMap::default();
+        let mut test = OverlayIndex::test(self.index.get().and_then(Option::as_ref), wires, window);
         let mut visible = |&slot: &usize| {
-            let wire = &wires[slot];
-            if window.is_none_or(|w| w.intersects(wire, &mut margins)) {
-                return Some(wire.clone());
+            if test(slot) {
+                return Some(wires[slot].clone());
             }
             if let Some(slots) = omitted {
                 if slots.len() < 4096 {

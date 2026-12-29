@@ -510,3 +510,33 @@ fn a_tie_is_refused_for_bad_settings_and_unreadable_inputs() {
     assert!(create(&mut doc, link(target, base), "0", false).is_err());
     assert!(!doc.entities().any(|e| link_of(e).is_some()));
 }
+
+/// A surface detached from its grading group covers what it covered before:
+/// an area with a hole, one graded inside that hole, and so many others that
+/// it takes more than 31 definitions.
+#[test]
+fn a_detached_surface_covers_the_same_ground() {
+    ocs_model::entities::civil::use_surface_engine();
+    let square = |x: f64, y: f64, side: f64, z: f64| -> Vec<Vector3> {
+        [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side), (0.0, 0.0)].map(|(u, v)| Vector3::new(x + u, y + v, z)).to_vec()
+    };
+    let mut faces = vec![vec![square(0.0, 0.0, 40.0, 5.0), square(10.0, 10.0, 20.0, 8.0)], vec![square(15.0, 15.0, 10.0, 9.0)]];
+    faces.extend((0..18).map(|k| vec![square(50.0 + 12.0 * k as f64, 3.0, 10.0, k as f64)]));
+    let expected = 40.0 * 40.0 - 20.0 * 20.0 + 100.0 + 18.0 * 100.0;
+    let corners = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(10.0, 0.0, 2.0), Vector3::new(0.0, 10.0, 3.0)];
+    let covered = |definitions: Vec<c3d::TinDefinition>| {
+        let mut document = Document::new();
+        let surface = c3d::create::add_tin_surface(&mut document, "Pad", &corners, None).unwrap();
+        c3d::set_tin_surface_definitions(&mut document, surface, &definitions, true).unwrap();
+        let tin = document.get_entity(surface).and_then(arch).and_then(|a| a.tin_surface()).expect("the mesh");
+        tin.visible_triangles().map(|t| area(&t).abs()).sum::<f64>()
+    };
+    let attached = surface_definitions_with(&Tie::default(), faces.clone());
+    let none = vec![(Vec::new(), Vec::new()); faces.len()];
+    let mut detached = detached_definitions(&Tie::default(), faces, none);
+    detached.iter_mut().for_each(as_detached);
+    assert!(detached.len() > 31);
+    let (attached, detached) = (covered(attached), covered(detached));
+    assert!((attached - expected).abs() < 1e-6, "{attached} of {expected}");
+    assert!((detached - expected).abs() < 1e-6, "{detached} of {expected}");
+}

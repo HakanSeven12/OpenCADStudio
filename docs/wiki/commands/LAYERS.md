@@ -5,11 +5,11 @@ ribbon: Home tab › Layers panel; View tab › Palettes panel
 ---
 
 ## Usage
-1. Run `LAYERS`, or click **Layers** on the ribbon.
-2. The Layer Manager palette opens.
+1. Run `LAYERS` or `LA`, click **Layers** on the ribbon, or click **Layer Properties Manager** on the Layers toolbar.
+2. In the Layer Manager, click **New** (+), type a layer name and press Enter.
 
 ## Notes
-- The **Layers** button on the ribbon opens the palette, and closes it when it is open. The command only opens it.
+- The **Layers** button on the ribbon opens the palette or reveals it if collapsed. Click it again to close the palette. The command only opens it.
 - The palette lists every layer with its name, status, on, freeze, lock, plot, color, linetype, lineweight, transparency and description. Click a cell to change that property.
 - Use **New** to add a layer, **Set Current** to make the selected layer current, and **Delete** to remove it. **Rename** changes a layer's name.
 - A click on a row selects it, and Ctrl or Shift adds more. **Ctrl+A** (**Cmd+A** on Mac) selects all layers that match the search and filter, including rows outside the visible area. In a text field the shortcut selects the text.

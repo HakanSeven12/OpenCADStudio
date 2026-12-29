@@ -148,6 +148,7 @@
 
 ## Layer Manager
 
+- **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager, and a layer created with `LAYER NEW` appears in both lists right away (#6238).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes

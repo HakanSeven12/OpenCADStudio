@@ -6348,7 +6348,7 @@
       </MenuMacro>
       <MenuMacro UID="layer">
         <Macro>
-          <Name>Layer Properties Manager</Name>
+          <Name>Layer</Name>
           <Command>^C^C_LAYER</Command>
           <Image ID="panel"/>
           <CLICommand>LAYER</CLICommand>
@@ -17284,8 +17284,9 @@
           <Alias>TB_Layers</Alias>
           <Name>Layers</Name>
           <ToolbarButton>
+            <Name>Layer Properties Manager</Name>
             <MenuItem>
-              <MacroRef MenuMacroID="layer"/>
+              <MacroRef MenuMacroID="layers_2"/>
             </MenuItem>
           </ToolbarButton>
           <ToolbarControl Control="LayerControl"/>

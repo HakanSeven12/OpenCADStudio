@@ -12,6 +12,34 @@ mod layer_and_style_commands {
         app
     }
 
+    #[test]
+    fn layer_new_updates_both_lists_without_opening_the_manager() {
+        let mut app = new_app();
+        let _ = app.run_command_line("LAYER NEW Outer walls");
+        let tab = &app.tabs[app.active_tab];
+        assert!(tab.scene.session.document.layers.contains("Outer walls"));
+        assert!(tab.layers.layers.iter().any(|row| row.name == "Outer walls"));
+        assert!(app.ribbon.layer_infos.iter().any(|row| row.name == "Outer walls"));
+        assert!(!app.panels_shown.show_layers);
+        assert!(!out_text(&app).contains("0(on)"));
+        let _ = app.run_command_line("LAYER");
+        assert!(out_text(&app).contains("Outer walls(on)"));
+        assert!(!app.panels_shown.show_layers);
+        let _ = app.run_command_line("LA");
+        assert!(app.panels_shown.show_layers);
+    }
+
+    #[test]
+    fn layer_alias_with_new_creates_a_layer_in_the_same_drawing() {
+        let mut app = new_app();
+        let drawing = app.tabs[app.active_tab].id;
+        let _ = app.run_command_line("LA NEW Walls");
+        let tab = &app.tabs[app.active_tab];
+        assert_eq!(tab.id, drawing);
+        assert!(tab.scene.session.document.layers.contains("Walls"));
+        assert!(!app.panels_shown.show_layers);
+    }
+
     fn add_layer(app: &mut OpenCADStudio, name: &str, color: document::types::Color) -> document::Handle {
         let i = app.active_tab;
         let doc = &mut app.tabs[i].scene.session.document;

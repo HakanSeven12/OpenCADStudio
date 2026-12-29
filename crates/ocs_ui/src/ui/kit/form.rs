@@ -281,11 +281,22 @@ fn check_style(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
         checkbox::Status::Hovered { is_checked } => (is_checked, true, false),
         checkbox::Status::Disabled { is_checked } => (is_checked, false, true),
     };
-    let accent = if disabled {
-        chrome::muted(theme)
-    } else {
-        chrome::accent(theme)
-    };
+    // A disabled box takes no fill: an edge and a muted tick, so a checked
+    // one does not read as live.
+    if disabled {
+        return checkbox::Style {
+            background: Background::Color(chrome::surface(theme)),
+            icon_color: chrome::muted(theme).scale_alpha(0.7),
+            border: Border {
+                color: chrome::hover_border(theme).scale_alpha(0.6),
+                width: km::line(),
+                radius: 0.0.into(),
+            },
+            text_color: None,
+            focus_ring: None,
+        };
+    }
+    let accent = chrome::accent(theme);
     checkbox::Style {
         background: Background::Color(if checked {
             accent

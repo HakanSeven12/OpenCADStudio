@@ -2720,8 +2720,12 @@ pub fn set_group_surfaces(
 pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<Handle>, delete: bool) -> Result<Option<Handle>, String> {
     let (surface, _) = group_surfaces(document, group);
     if let Some(s) = surface.filter(|s| !delete && record_surface(document, group) == Some(*s)) {
-        let definitions = group_definitions(document, group);
-        c3d::set_tin_surface_definitions(document, s, &definitions, false).map_err(tie::refused)?;
+        // Measured: the detached surface is still rebuilt automatically.
+        let (definitions, auto) = match detached_definitions(document, group) {
+            Some(d) => (d, true),
+            None => (group_definitions(document, group), false),
+        };
+        c3d::set_tin_surface_definitions(document, s, &definitions, auto).map_err(tie::refused)?;
         ocs_model::entities::civil::refresh_elevation_ranges(document, s);
     }
     set_group_surfaces(document, group, None, base, TESSELLATION)?;
@@ -2733,12 +2737,14 @@ pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<
 /// graded area shown), then each infill's boundary as a breakline and an
 /// area shown.
 fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
-    definitions_with(document, group, &[], Vec::new(), &[])
+    definitions_with(document, group, &[], Vec::new(), &[], None)
 }
 
 /// [`group_definitions`] with the gradings `records` describe (the
-/// group's gradings the drawing keeps as its own records).
-fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vec<Vector3>>>, taken: &[Handle]) -> Vec<c3d::TinDefinition> {
+/// group's gradings the drawing keeps as its own records); with the
+/// records' `projections`, in the form of a detached surface (see
+/// [`tie::detached_definitions`]).
+fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vec<Vector3>>>, taken: &[Handle], projections: Option<Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>>) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
     let mut infills = Vec::new();
     for link in records {
@@ -2763,7 +2769,11 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
     // The faces the records keep go in with the tie's areas: the first
     // bounds the surface, the rest show in one boundary (a surface holds
     // 31 definitions at most).
-    let mut out = tie::surface_definitions_with(&graded, faces);
+    let detached = projections.is_some();
+    let mut out = match projections {
+        Some(p) => tie::detached_definitions(&graded, faces, p),
+        None => tie::surface_definitions_with(&graded, faces),
+    };
     let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
         objects: 0,
         polylines,
@@ -2786,16 +2796,20 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         // infill there and its inner end a point of it, i1).
         let mut breaklines = vec![ring.clone()];
         breaklines.extend(site.iter().filter(|s| tie::inside_ring(&ring, (s[0] + s[1]) * 0.5)).cloned());
-        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)), "Infill"));
-        let boundary_type = if out.iter().any(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. })) {
-            c3d::TinBoundaryType::Show
-        } else {
-            c3d::TinBoundaryType::Outer
+        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)), if detached { "Boundary" } else { "Infill" }));
+        let shown = out.iter().filter(|d| matches!(d.operation, c3d::TinOperation::Boundary { boundary_type: c3d::TinBoundaryType::Outer | c3d::TinBoundaryType::Show, .. })).count();
+        let boundary_type = if shown > 0 { c3d::TinBoundaryType::Show } else { c3d::TinBoundaryType::Outer };
+        // Measured, a detached surface: an infill's area is one more
+        // secondary boundary.
+        let name = match (detached, shown) {
+            (false, _) => "Infill area".to_string(),
+            (true, 0) => "Outer Boundary".into(),
+            (true, k) => format!("Secondary Boundary: {}", k + 1),
         };
-        out.push(definition(
-            c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(vec![ring]) },
-            "Infill area",
-        ));
+        out.push(definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: detached, lines: lines(vec![ring]) }, &name));
+    }
+    if detached {
+        out.iter_mut().for_each(tie::as_detached);
     }
     // Lines first: a line brought in after a boundary swaps edges of the
     // triangles it has hidden and shows them again.
@@ -2983,14 +2997,23 @@ impl Frame {
     }
 
     fn on_footprint(&self, p: [f64; 2]) -> bool {
-        let tolerance = 1e-6 * (1.0 + p[0].abs().max(p[1].abs()));
-        self.footprint.windows(2).any(|w| {
-            let (a, b) = (w[0], w[1]);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let length = dx * dx + dy * dy;
-            let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-            (a[0] + dx * t - p[0]).hypot(a[1] + dy * t - p[1]) <= tolerance
-        })
+        let f = self.foot(p);
+        (f[0] - p[0]).hypot(f[1] - p[1]) <= 1e-6 * (1.0 + p[0].abs().max(p[1].abs()))
+    }
+
+    /// The footprint's point nearest `p` (`p` itself without a footprint).
+    fn foot(&self, p: [f64; 2]) -> [f64; 2] {
+        self.footprint
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (w[0], w[1]);
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let length = dx * dx + dy * dy;
+                let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+                [a[0] + dx * t, a[1] + dy * t]
+            })
+            .min_by(|f, g| (f[0] - p[0]).hypot(f[1] - p[1]).total_cmp(&(g[0] - p[0]).hypot(g[1] - p[1])))
+            .unwrap_or(p)
     }
 
     /// For each straight daylight side of `ring` (neither end on the
@@ -3105,10 +3128,56 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
 /// from; `None` (with a notice) when a record's faces cannot be read and
 /// it cannot be worked out either.
 fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::TinDefinition>> {
+    let RecordParts { records, faces, taken, mut order, .. } = record_parts(document, group)?;
+    let mut definitions = definitions_with(document, group, &records, faces, &taken, None);
+    // The faces' points go in first, in the order the application adds
+    // them, so a tie between two diagonals falls as there: of four points
+    // on one circle, the last one in keeps the triangle it lies on.
+    let mut seen = std::collections::HashSet::new();
+    order.retain(|p: &Vector3| seen.insert((p.x.to_bits(), p.y.to_bits())));
+    if !order.is_empty() && !definitions.is_empty() {
+        // Each added in turn (a first definition of points is triangulated
+        // in one pass, which settles such ties otherwise): after a line
+        // definition with no lines.
+        let none = c3d::TinLines { objects: 0, polylines: Vec::new(), mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 };
+        definitions.splice(
+            0..0,
+            [
+                c3d::TinDefinition { operation: c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, none), id: [0; 16], texts: vec!["Face points".into()], sources: Vec::new() },
+                c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(order), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
+            ],
+        );
+    }
+    Some(definitions)
+}
+
+/// The definitions the group's surface keeps once it is detached from the
+/// group (see [`tie::detached_definitions`]): the faces [`rebuild_record_surface`]
+/// builds it from, as lines and boundaries alone. `None` as there.
+fn detached_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::TinDefinition>> {
+    let mut written = document.clone();
+    write_grading_records(&mut written);
+    let RecordParts { records, faces, taken, projections, .. } = record_parts(&written, group)?;
+    Some(definitions_with(&written, group, &records, faces, &taken, Some(projections)))
+}
+
+/// What a group's surface is built from: the gradings worked out
+/// (`records`), each record's face rings (`faces`) and projections, the
+/// gradings brought in either way (`taken`) and the faces' points in the
+/// order the application adds them.
+struct RecordParts {
+    records: Vec<Link>,
+    faces: Vec<Vec<Vec<Vector3>>>,
+    taken: Vec<Handle>,
+    order: Vec<Vector3>,
+    projections: Vec<(Vec<[Vector3; 2]>, Vec<[Vector3; 2]>)>,
+}
+
+fn record_parts(document: &Document, group: Handle) -> Option<RecordParts> {
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
     let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut order, mut split) = (Vec::new(), Vec::new());
+    let (mut order, mut split, mut projections) = (Vec::new(), Vec::new(), Vec::new());
     let (spacing, angle) = tessellation_of(document, group);
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
         // The faces the record keeps (measured: the application builds the
@@ -3126,6 +3195,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             let all: Vec<&[([f64; 3], f64)]> = kept.iter().map(|r| r.as_slice()).collect();
             let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points_by(r, &all, spacing, angle, frame.as_ref())).collect();
             put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
+            projections.push(projections_of(&points, frame.as_ref()));
             faces.push(points);
             continue;
         }
@@ -3139,27 +3209,41 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             }
         }
     }
-    let mut definitions = definitions_with(document, group, &records, faces, &taken);
-    // The faces' points go in first, in the order the application adds
-    // them, so a tie between two diagonals falls as there: of four points
-    // on one circle, the last one in keeps the triangle it lies on.
     order.extend(split);
-    let mut seen = std::collections::HashSet::new();
-    order.retain(|p: &Vector3| seen.insert((p.x.to_bits(), p.y.to_bits())));
-    if !order.is_empty() && !definitions.is_empty() {
-        // Each added in turn (a first definition of points is triangulated
-        // in one pass, which settles such ties otherwise): after a line
-        // definition with no lines.
-        let none = c3d::TinLines { objects: 0, polylines: Vec::new(), mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 };
-        definitions.splice(
-            0..0,
-            [
-                c3d::TinDefinition { operation: c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, none), id: [0; 16], texts: vec!["Face points".into()], sources: Vec::new() },
-                c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(order), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
-            ],
-        );
+    Some(RecordParts { records, faces, taken, order, projections })
+}
+
+/// A record's projections, read from its face rings (`points`): the ones
+/// its rings run along from the footprint out (its end and corner
+/// projections, measured: "Legs"), and from every other point of its rings
+/// off the footprint, the line square back to the footprint point there.
+fn projections_of(points: &[Vec<Vector3>], frame: Option<&Frame>) -> (Vec<[Vector3; 2]>, Vec<[Vector3; 2]>) {
+    let Some(frame) = frame else { return (Vec::new(), Vec::new()) };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-6 * (1.0 + a[0].abs().max(a[1].abs()));
+    let on = |p: &Vector3| near(frame.foot([p.x, p.y]), [p.x, p.y]);
+    let same = |l: &[Vector3; 2], m: &[Vector3; 2]| near([l[0].x, l[0].y], [m[0].x, m[0].y]) && near([l[1].x, l[1].y], [m[1].x, m[1].y]);
+    let mut legs: Vec<[Vector3; 2]> = Vec::new();
+    for w in points.iter().flat_map(|r| r.windows(2)) {
+        let leg = match (on(&w[0]), on(&w[1])) {
+            (true, false) => [w[0], w[1]],
+            (false, true) => [w[1], w[0]],
+            _ => continue,
+        };
+        if !legs.iter().any(|l| same(l, &leg)) {
+            legs.push(leg);
+        }
     }
-    Some(definitions)
+    let footprint: Vec<Vector3> = points.iter().flatten().copied().filter(|p| on(p)).collect();
+    let mut others: Vec<[Vector3; 2]> = Vec::new();
+    for d in points.iter().flatten().filter(|p| !on(p)) {
+        let foot = frame.foot([d.x, d.y]);
+        let Some(f) = footprint.iter().find(|f| near([f.x, f.y], foot)) else { continue };
+        let line = [*f, *d];
+        if !legs.iter().chain(&others).any(|l| same(l, &line)) {
+            others.push(line);
+        }
+    }
+    (legs, others)
 }
 
 /// Puts a grading's face points (`points`, of its `rings`) in the order the

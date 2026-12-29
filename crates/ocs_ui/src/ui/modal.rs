@@ -456,21 +456,27 @@ pub fn backdrop<'a>(
     base: impl Into<Element<'a, Message>>,
     on_close: Message,
 ) -> Element<'a, Message> {
-    let shield = mouse_area(
-        container(Space::new())
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(|theme: &Theme| container::Style {
-                background: Some(Background::Color(
-                    theme.palette().background.strongest.color.scale_alpha(0.55),
-                )),
-                ..Default::default()
-            }),
-    )
-    .on_press(on_close)
-    .interaction(iced::mouse::Interaction::Idle);
+    stack![base.into(), shade(on_close)].into()
+}
 
-    stack![base.into(), opaque(shield)].into()
+/// The dimmed layer of [`backdrop`]: it takes every press on what lies under
+/// it and sends `on_press` for one of the left button.
+pub fn shade<'a>(on_press: Message) -> Element<'a, Message> {
+    opaque(
+        mouse_area(
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|theme: &Theme| container::Style {
+                    background: Some(Background::Color(
+                        theme.palette().background.strongest.color.scale_alpha(0.55),
+                    )),
+                    ..Default::default()
+                }),
+        )
+        .on_press(on_press)
+        .interaction(iced::mouse::Interaction::Idle),
+    )
 }
 
 /// A dialog's "unsaved changes" guard: `main` dimmed behind a small panel

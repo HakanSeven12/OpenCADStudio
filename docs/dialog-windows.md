@@ -52,6 +52,14 @@ replaces it while it is up. Closing it brings the first dialog back.
 The colour picker is the exception. It is drawn over the dialog it was opened
 from and answers into it, so while it is up that dialog stays modal.
 
+A plugin dialog with `DialogDef::blocking` (API v115) is the other one. The main
+window, detached drawings and pallets are dimmed under it and take no clicks or
+keys until it is answered. A press there brings the dialog to the front. Dialogs
+opened after it stay usable, so closing the program can still ask to save.
+
+A plugin dialog goes with the command that opened it, also when another command
+replaces that one.
+
 ## How it works
 
 Dialog code keys everything on `active_modal`: the dialog its messages work on

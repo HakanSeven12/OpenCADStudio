@@ -339,6 +339,7 @@ impl OpenCADStudio {
         let msg = self.route_tool_keyboard(msg);
         let front = |app: &Self| app.tabs.get(app.active_tab).map(|tab| tab.id);
         let front_before = front(self);
+        let blocked_before = self.plugin_dialog_blocks();
         let windows_before = (
             self.tool_ui.tool_windows.len(),
             self.os_window_count(),
@@ -391,7 +392,13 @@ impl OpenCADStudio {
             }
             _ => Task::none(),
         };
-        Task::batch([task, settled, shown])
+        // A field of the main window must not go on typing under the shade.
+        let released = if self.plugin_dialog_blocks() && !blocked_before {
+            self.unfocus_widgets()
+        } else {
+            Task::none()
+        };
+        Task::batch([task, settled, shown, released])
     }
 
     /// Whether the active modal may park: the colour picker is drawn over
@@ -586,6 +593,11 @@ impl OpenCADStudio {
             self.close_document_tools(tab);
         }
         self.sync_state_tools();
+        // A plugin command that another command replaced takes its dialog along.
+        if self.plugin_dialog_lost_its_command() && self.focus_dialog(ModalKind::PluginDialog) {
+            self.close_active_modal();
+            self.tool_ui.tool_windows.retain(|tool| tool.kind != ModalKind::PluginDialog);
+        }
         if self.active_modal.is_some() && self.tool_parkable() {
             self.park_active_tool();
         }
@@ -695,7 +707,22 @@ impl OpenCADStudio {
                 return Message::Noop;
             }
         }
-        match self.windows.keyboard_tool {
+        // A plugin dialog that blocks this window has the keyboard until
+        // another dialog takes it.
+        let blocking = self.plugin_dialog_blocks();
+        if blocking
+            && matches!(
+                super::update::unwrap_doc_window(&msg),
+                Message::CommandLine(CommandLineMsg::Submit)
+                    | Message::Ribbon(RibbonMsg::KeyTip(
+                        crate::ui::ribbon::KeyTipInput::AltTap
+                            | crate::ui::ribbon::KeyTipInput::Open { .. }
+                    ))
+            )
+        {
+            return Message::Noop;
+        }
+        match self.windows.keyboard_tool.or(blocking.then_some(ModalKind::PluginDialog)) {
             Some(kind)
                 if self.active_modal.is_none()
                     && (matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
@@ -889,8 +916,17 @@ impl OpenCADStudio {
         base: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let mut layers: Vec<Element<'a, Message>> = vec![base];
-        for tool in self.tool_ui.tool_windows.iter().filter(|tool| tool.in_canvas()) {
+        let blocking = self.plugin_dialog_blocks();
+        for tool in &self.tool_ui.tool_windows {
             let kind = tool.kind;
+            // The shade of a blocking dialog lies right under it, over the
+            // drawing and the dialogs that were open before.
+            if blocking && kind == ModalKind::PluginDialog {
+                layers.push(crate::ui::modal::shade(raise_plugin_dialog()));
+            }
+            if !tool.in_canvas() {
+                continue;
+            }
             let Some(content) = self.modal_content_for(kind, tool.resize) else {
                 continue;
             };
@@ -1019,8 +1055,13 @@ impl OpenCADStudio {
             let tool = self.tool_ui.tool_windows.remove(index);
             self.tool_ui.tool_windows.push(tool);
         }
-        Task::none()
+        self.raise_tool_window(kind).unwrap_or_else(Task::none)
     }
+}
+
+/// A press on what a blocking plugin dialog covers brings the dialog forward.
+fn raise_plugin_dialog() -> Message {
+    Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(ModalKind::PluginDialog))
 }
 
 /// `content` of dialog `kind` in a container with the dialog's focus id, so
@@ -1725,6 +1766,15 @@ impl OpenCADStudio {
             .map(|content| crate::ui::screen_scale::on_screen(window.scale, content))
     }
 
+    /// `body` under the shade of a blocking plugin dialog, when one is open.
+    fn shaded_by_plugin_dialog<'a>(&self, body: Element<'a, Message>) -> Element<'a, Message> {
+        let mut layers = vec![body];
+        if self.plugin_dialog_blocks() {
+            layers.push(crate::ui::modal::shade(raise_plugin_dialog()));
+        }
+        iced::widget::Stack::with_children(layers).width(Fill).height(Fill).into()
+    }
+
     fn os_window_content<'a>(&'a self, window: &'a OsWindow) -> Option<Element<'a, Message>> {
         let id = window.id;
         let body: Element<'_, Message> = match window.content {
@@ -1832,8 +1882,17 @@ impl OpenCADStudio {
                     .into()
             }
             Detached::Document(tab_id) => {
-                return self.view_detached_document(window, tab_id);
+                return self
+                    .view_detached_document(window, tab_id)
+                    .map(|document| self.shaded_by_plugin_dialog(document));
             }
+        };
+        // A pallet or a drawing in a window of its own waits with the main one.
+        // Always a stack, so the scroll positions stay.
+        let body: Element<'_, Message> = if matches!(window.content, Detached::Panel(_)) {
+            self.shaded_by_plugin_dialog(body)
+        } else {
+            body
         };
         // A pallet's window on the pallet surface, as a pallet floating in
         // the main window; a dialog's window as before.

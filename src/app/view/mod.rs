@@ -5133,7 +5133,8 @@ bg={bg_ms:.1}ms n={view_count}"
                 .any(|tool| tool.kind == kind && !tool.in_canvas())
         });
         // A dialog's backdrop covers the title bar (see `with_window_frame`).
-        let mut covered = false;
+        // So does the shade of a plugin dialog that blocks the window.
+        let mut covered = self.plugin_dialog_blocks();
         let base: Element<'_, Message> = match self.modal_content().filter(|_| !in_own_window) {
             Some(content) => {
                 covered = true;

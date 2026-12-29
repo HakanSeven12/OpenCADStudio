@@ -668,8 +668,11 @@
 /// `DialogValue::PreviewPoints` (wire tag 21, #6013): a `Sketch` or an `Svg`
 /// reports clicks and drags.
 ///
+/// v115 appends `DialogDef::blocking` (#6225): the main window waits until the
+/// dialog is answered. An older host opens the dialog beside the drawing.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 114;
+pub const API_VERSION: u32 = 115;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

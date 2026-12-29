@@ -151,3 +151,96 @@ fn escape_empties_a_search_field_before_it_closes_the_dialog() {
     let _ = app.update(escape());
     assert!(app.plugins.plugin_dialog_state.is_none());
 }
+
+/// Holds a dialog open that blocks the main window, or not.
+struct Ask {
+    blocking: bool,
+}
+
+impl InteractiveCommand for Ask {
+    fn prompt(&self) -> String {
+        "Ask".into()
+    }
+
+    fn on_point(&mut self, _: [f64; 3]) -> CommandStep {
+        CommandStep::NeedPoint
+    }
+
+    fn modal_dialog(&self) -> Option<DialogDef> {
+        Some(DialogDef::new("Choose an area").blocking(self.blocking))
+    }
+}
+
+fn asking(blocking: bool) -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    HostSession::new(&mut app, 0).start_interactive(Box::new(Ask { blocking }));
+    let _ = app.update_root(Message::Noop);
+    assert!(app.dialog_open(super::ModalKind::PluginDialog));
+    app
+}
+
+/// Another command that takes the place of the plugin's closes its dialog; a
+/// transparent one, under which the plugin's command waits, does not (#6225).
+#[test]
+fn a_dialog_goes_with_the_command_that_another_one_replaces() {
+    use crate::app::ModalKind::PluginDialog;
+    let mut app = asking(false);
+    app.tabs[0].suspended_cmd = app.tabs[0].active_cmd.take();
+    let _ = app.update_root(Message::Noop);
+    assert!(app.dialog_open(PluginDialog), "its command only waits");
+    app.tabs[0].active_cmd = app.tabs[0].suspended_cmd.take();
+
+    let _ = app.run_command_line("LINE");
+    let _ = app.update_root(Message::Noop);
+    assert!(app.tabs[0].active_cmd.is_some(), "LINE runs");
+    assert!(!app.dialog_open(PluginDialog));
+    assert!(app.plugins.plugin_dialog_state.is_none());
+}
+
+/// Under a blocking dialog the main window's keys do nothing, and the press
+/// on its shade keeps the dialog in front; Esc closes it and frees the window.
+#[test]
+fn a_blocking_dialog_keeps_the_keys_from_the_main_window() {
+    use crate::app::ModalKind::PluginDialog;
+    use crate::ui::command_line::CommandLineMsg;
+    use crate::ui::messages::ToolWindowFrameMsg;
+    assert!(!asking(false).plugin_dialog_blocks());
+    let mut app = asking(true);
+    assert!(app.plugin_dialog_blocks());
+    app.windows.keyboard_tool = None;
+    let _ = app.update_root(Message::CommandLine(CommandLineMsg::AppendChar("L".into())));
+    let _ = app.update_root(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(app.command_line.input, "");
+    let _ = app.update_root(Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(PluginDialog)));
+    assert_eq!(app.windows.keyboard_tool, Some(PluginDialog));
+    assert!(app.dialog_open(PluginDialog));
+    let _ = app.update_root(Message::CommandLine(CommandLineMsg::Escape));
+    assert!(!app.plugin_dialog_blocks());
+}
+
+/// A press on the ribbon reaches it beside an ordinary dialog, and only the
+/// shade under a blocking one.
+#[test]
+fn a_press_beside_a_blocking_dialog_only_brings_it_forward() {
+    use crate::ui::messages::ToolWindowFrameMsg;
+    let press = |app: &OpenCADStudio| {
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1200.0, 800.0),
+            app.view_main(),
+        );
+        ui.point_at(iced::Point::new(600.0, 790.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages().collect::<Vec<_>>()
+    };
+    let raise = |msg: &Message| {
+        matches!(
+            msg,
+            Message::ToolWindowFrame(ToolWindowFrameMsg::Raise(super::ModalKind::PluginDialog))
+        )
+    };
+    assert!(!press(&asking(false)).iter().any(raise));
+    let messages = press(&asking(true));
+    assert!(messages.iter().any(raise) && messages.iter().all(raise), "{messages:?}");
+}

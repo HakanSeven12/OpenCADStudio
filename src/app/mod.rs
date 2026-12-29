@@ -4447,6 +4447,15 @@ impl OpenCADStudio {
                 }
             }
         }
+        // A dialog of the running command, not one that another plugin shows
+        // beside it.
+        let of_command = self
+            .tabs
+            .get(tab)
+            .and_then(|t| t.active_cmd.as_ref()?.plugin_command())
+            .is_some_and(|c| {
+                explicit_plugin_id.is_none() || c.owner_plugin_id() == explicit_plugin_id.as_deref()
+            });
         let (tab_id, plugin_id, command_id) = if let Some(t) = self.tabs.get(tab) {
             let pid = explicit_plugin_id.or_else(|| {
                 t.active_cmd
@@ -4458,11 +4467,36 @@ impl OpenCADStudio {
         } else {
             (None, explicit_plugin_id, None)
         };
-        self.plugins.plugin_dialog_state = Some(
-            crate::ui::window::plugin_dialog::PluginDialogState::new(def)
-                .with_owner(tab_id, plugin_id, command_id),
-        );
+        let mut state = crate::ui::window::plugin_dialog::PluginDialogState::new(def)
+            .with_owner(tab_id, plugin_id, command_id);
+        state.of_command = of_command;
+        self.plugins.plugin_dialog_state = Some(state);
         self.active_modal = Some(ModalKind::PluginDialog);
+    }
+
+    /// Whether a plugin dialog that blocks the main window is open (#6225).
+    pub(crate) fn plugin_dialog_blocks(&self) -> bool {
+        self.dialog_open(ModalKind::PluginDialog)
+            && self
+                .plugins
+                .plugin_dialog_state
+                .as_ref()
+                .is_some_and(|state| state.def.blocking)
+    }
+
+    /// Whether the open plugin dialog belongs to a command that another one
+    /// has replaced. A command that waits under a transparent one still runs.
+    pub(crate) fn plugin_dialog_lost_its_command(&self) -> bool {
+        let Some(state) = self.plugins.plugin_dialog_state.as_ref() else { return false };
+        let Some(tab) = self.dialog_target_tab_index().and_then(|i| self.tabs.get(i)) else {
+            return false;
+        };
+        let owns = |cmd: &Option<Box<dyn crate::command::CadCommand>>| {
+            cmd.as_ref()
+                .and_then(|cmd| cmd.plugin_command())
+                .is_some_and(|cmd| cmd.plugin_command_id() == state.command_id)
+        };
+        state.of_command && !owns(&tab.active_cmd) && !owns(&tab.suspended_cmd)
     }
 
     /// Only ownerless dialogs follow the active tab. A late reply for a
@@ -4614,8 +4648,10 @@ impl OpenCADStudio {
                     let tab_id = state.tab_id;
                     let plugin_id = state.plugin_id.clone();
                     let command_id = state.command_id;
+                    let of_command = state.of_command;
                     *state = crate::ui::window::plugin_dialog::PluginDialogState::new(*new_def)
                         .with_owner(tab_id, plugin_id, command_id);
+                    state.of_command = of_command;
                 }
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::Submit) => {

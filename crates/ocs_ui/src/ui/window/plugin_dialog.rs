@@ -63,6 +63,8 @@ pub struct PluginDialogState {
     pub tab_id: Option<u64>,
     pub plugin_id: Option<String>,
     pub command_id: Option<u64>,
+    /// A running command opened it: the dialog goes when that command does.
+    pub of_command: bool,
     pub text_values: HashMap<String, String>,
     pub bool_values: HashMap<String, bool>,
     pub choice_values: HashMap<String, usize>,
@@ -298,6 +300,7 @@ impl PluginDialogState {
             tab_id: None,
             plugin_id: None,
             command_id: None,
+            of_command: false,
             text_values,
             bool_values,
             choice_values,
@@ -339,7 +342,9 @@ impl PluginDialogState {
         let tab_id = self.tab_id;
         let plugin_id = self.plugin_id.clone();
         let command_id = self.command_id;
+        let of_command = self.of_command;
         *self = Self::new(self.def.clone()).with_owner(tab_id, plugin_id, command_id);
+        self.of_command = of_command;
     }
 
     pub fn choice_option_text(&self, control_id: &str, idx: usize) -> String {

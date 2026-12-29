@@ -1443,6 +1443,11 @@ pub struct DialogDef {
     /// v114). A preview not listed is a picture only.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub pointer: HashMap<String, PointerUse>,
+    /// When true (API v115), the main window is dimmed and takes no clicks or
+    /// keys while the dialog is open. A press there brings the dialog to the
+    /// front. For a dialog that a running command cannot go on without.
+    #[serde(default, deserialize_with = "deserialize_bool_default")]
+    pub blocking: bool,
 }
 
 impl DialogDef {
@@ -1466,6 +1471,7 @@ impl DialogDef {
             hidden: Vec::new(),
             steps: HashMap::new(),
             pointer: HashMap::new(),
+            blocking: false,
         }
     }
 
@@ -1575,6 +1581,12 @@ impl DialogDef {
     /// The preview `id` reports the pointer (API v114).
     pub fn pointer(mut self, id: impl Into<String>, on: PointerUse) -> Self {
         self.pointer.insert(id.into(), on);
+        self
+    }
+
+    /// Blocks the main window while the dialog is open (API v115).
+    pub fn blocking(mut self, blocking: bool) -> Self {
+        self.blocking = blocking;
         self
     }
 }

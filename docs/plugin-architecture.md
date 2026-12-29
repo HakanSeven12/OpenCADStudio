@@ -395,6 +395,23 @@ dialog and in `HostNotification::PanelAction` for a panel. The value is a
 A client of the automation API does the same with the action `plugin_dialog`:
 `picture=10,20` is a click and `picture=10,20>30,40` a drag.
 
+### A dialog that blocks the window (API v115)
+
+A dialog lies beside the drawing: the ribbon, the pallets and the drawing go on
+working. When your command can't go on without the answer, ask for a blocking one:
+
+```rust
+DialogDef::new("Choose an area").with_control(area).blocking(true)
+```
+
+The main window is then dimmed and takes no clicks or keys until the dialog closes,
+for example because your command goes on to a pick in the drawing. A press on the
+main window brings the dialog to the front. A host older than v115 opens the dialog
+as before.
+
+Blocking or not, a dialog of a command closes when another command replaces that
+command. Your command is dropped then, and `on_dialog_response` is not called.
+
 ### AI tools (API v25)
 
 A plugin can offer typed operations to AI clients that drive OCS over its

@@ -3,7 +3,7 @@
 //! the upload windows, but independent of any one padded rectangle. A change
 //! to the overlay cache key also discards a pending or completed plan.
 
-use super::{OverlayOrder, OverlayPart, OverlayWindow, WireModel};
+use super::{OverlayIndex, OverlayOrder, OverlayPart, OverlayWindow, WireModel};
 use crate::scene::pipeline::wire_gpu::{visit_block_leaves, BlockRef};
 use glam::DVec3;
 use iced::time::Instant;
@@ -122,12 +122,15 @@ pub(super) fn eligible(order: &OverlayOrder) -> bool {
 impl Motion {
     fn plan(&self, view: OverlayWindow) -> Option<&Plan> {
         let overview = self.ready.as_ref()?.get()?;
-        if overview.covers(view) {
-            return Some(overview);
+        // Keep the currently uploaded close-up across small reversals at
+        // the overview threshold. Do not upload the whole overview again
+        // until the local window actually stops covering the view.
+        if let Some((region, slot)) = &self.close {
+            if let Some(plan) = slot.get().filter(|p| region.covers(view) && p.covers(view)) {
+                return Some(plan);
+            }
         }
-        let (region, slot) = self.close.as_ref()?;
-        slot.get()
-            .filter(|plan| region.covers(view) && plan.covers(view))
+        overview.covers(view).then_some(overview)
     }
 
     pub(super) fn id(&self) -> Option<u64> {
@@ -168,19 +171,25 @@ impl Motion {
         let Some(overview) = self.ready.as_ref().and_then(|slot| slot.get()) else {
             return;
         };
-        if overview.covers(view) {
-            self.close = None;
-            return;
-        }
         if let Some((region, slot)) = &self.close {
-            if region.covers(view)
-                && (slot.get().is_some_and(|p| p.covers(view))
-                    || view.world_per_pixel * 3.0 >= region.world_per_pixel)
-            {
-                return;
+            if region.covers(view) {
+                match slot.get() {
+                    Some(plan) if plan.covers(view) => return,
+                    // While a worker is still running, allow moderate
+                    // zooms. Once finished, use the actual precision.
+                    None if !overview.covers(view)
+                        && view.world_per_pixel * 3.0 >= region.world_per_pixel =>
+                    {
+                        return
+                    }
+                    _ => {}
+                }
             }
         }
         self.close = None;
+        if overview.covers(view) {
+            return;
+        }
         let region = view.padded();
         let slot = Arc::new(OnceLock::new());
         if Self::build(&slot, view, source, order, Some(region)) {
@@ -217,13 +226,19 @@ impl Motion {
             .spawn(move || {
                 let _ticket = ticket;
                 let start = Instant::now();
-                let mut margins = rustc_hash::FxHashMap::default();
+                // No index on sheets or on views that only need the
+                // overview. Never initialize or wait for it on the UI thread.
+                if region.is_some() && target.strong_count() > 0 {
+                    order.index.get_or_init(|| OverlayIndex::build(&source));
+                }
+                let index = order.index.get().and_then(Option::as_ref);
+                let mut test = OverlayIndex::test(index, &source, region);
                 let mut slots = Vec::new();
                 for &slot in order.shared.iter().flatten().chain(&order.own) {
                     if target.strong_count() == 0 {
                         return;
                     }
-                    if region.is_none_or(|w| w.intersects(&source[slot], &mut margins)) {
+                    if test(slot) {
                         slots.push(slot);
                     }
                 }
@@ -582,6 +597,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(motion.plan(view).unwrap().id, 2);
+        let mut overlap = view;
+        overlap.world_per_pixel *= 1.25;
+        assert!(motion
+            .ready
+            .as_ref()
+            .unwrap()
+            .get()
+            .unwrap()
+            .covers(overlap));
+        assert_eq!(motion.plan(overlap).unwrap().id, 2);
         let mut fine = view;
         fine.world_per_pixel /= 4.0;
         assert!(motion.plan(fine).is_none());
@@ -691,6 +716,7 @@ mod tests {
         let order = Arc::new(OverlayOrder {
             shared: vec![vec![2, 1]],
             own: vec![0],
+            ..Default::default()
         });
         let task = Restore::start(&wires, &order, window, true).unwrap();
         assert!(task.matches(&wires, window));

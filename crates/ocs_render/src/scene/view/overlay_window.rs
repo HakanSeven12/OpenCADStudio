@@ -197,9 +197,147 @@ impl OverlayWindow {
     }
 }
 
+/// Broad phase for repeated windows of one model. Keep the four coordinates
+/// together instead of walking the full wire and prototype data on each pan.
+pub(super) struct OverlayIndex {
+    source: std::sync::Weak<Vec<WireModel>>,
+    entries: Vec<Extent>,
+}
+
+struct Extent {
+    bounds: [f32; 4],
+    margin: f32,
+}
+
+impl OverlayIndex {
+    pub(super) fn build(source: &Arc<Vec<WireModel>>) -> Option<Self> {
+        if source.is_empty() || source.len() > (8 << 20) / std::mem::size_of::<Extent>() {
+            return None;
+        }
+        let mut entries = Vec::new();
+        entries.try_reserve_exact(source.len()).ok()?;
+        let unit = OverlayWindow {
+            bounds: [0.; 4],
+            world_per_pixel: 1.,
+        };
+        let mut margins = rustc_hash::FxHashMap::default();
+        for wire in source.iter() {
+            // Rounding and model widths are constant, pixel strokes grow
+            // linearly. This upper bound also holds for a maximum over
+            // nested prototypes. Round generously when packing it into f32.
+            let margin = if wire.text_verts.is_empty() {
+                (unit.stroke_margin(wire, &mut margins) * 2.0) as f32
+            } else {
+                f32::INFINITY // labels can lie outside their host
+            };
+            entries.push(Extent {
+                bounds: wire.aabb,
+                margin,
+            });
+        }
+        Some(Self {
+            source: Arc::downgrade(source),
+            entries,
+        })
+    }
+
+    pub(super) fn test<'a>(
+        index: Option<&'a Self>,
+        wires: &'a [WireModel],
+        window: Option<OverlayWindow>,
+    ) -> impl FnMut(usize) -> bool + 'a {
+        // An order may survive a regenerated source with the same content
+        // key. Only the original immutable allocation can use its extents.
+        let index = index.filter(|i| {
+            i.source
+                .upgrade()
+                .is_some_and(|s| std::ptr::eq(s.as_slice(), wires))
+        });
+        let mut margins = rustc_hash::FxHashMap::default();
+        move |slot| {
+            let Some(view) = window else { return true };
+            if let Some(index) = index {
+                let entry = &index.entries[slot];
+                let [x0, y0, x1, y1] = entry.bounds.map(f64::from);
+                let [left, bottom, right, top] = view.bounds;
+                if x1 >= left && y1 >= bottom && x0 <= right && y0 <= top {
+                    return true;
+                }
+                let pad = f64::from(entry.margin) * view.world_per_pixel.max(1.);
+                if x1 + pad < left || y1 + pad < bottom || x0 - pad > right || y0 - pad > top {
+                    return false;
+                }
+            }
+            // Borderline, unbounded and text cases use the exact test.
+            view.intersects(&wires[slot], &mut margins)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn indexed_windows_match_exact_edges_text_widths_and_instances() {
+        use crate::display::instance_model::{prototype_aabb, stub_wire};
+        let mut line = WireModel::default();
+        line.aabb = [99., 10., 100., 10.];
+        line.world_width = 4.;
+        let base = Arc::new(vec![line.clone()]);
+        let nested = stub_wire(Arc::clone(&base), prototype_aabb(&base), [21., 0., 0.], 0.);
+        let shared = Arc::new(vec![nested]);
+        let placed = stub_wire(
+            Arc::clone(&shared),
+            prototype_aabb(&shared),
+            [-99., 0., 0.],
+            0.,
+        );
+        let mut pixel = line.clone();
+        pixel.world_width = -12.;
+        let mut label = line.clone();
+        let mut glyph: crate::scene::pipeline::text_gpu::TextVertex = bytemuck::Zeroable::zeroed();
+        for x in [-50., 150.] {
+            glyph.pos = [x, 10., 0.];
+            label.geom_mut().text_verts.push(glyph);
+        }
+        let mut invalid = line.clone();
+        invalid.aabb[1] = f32::NAN;
+        let source = Arc::new(vec![line, placed, pixel, label, invalid]);
+        let index = OverlayIndex::build(&source).unwrap();
+        for world_per_pixel in [0.00001, 0.1, 1., 1.01, 2., 200.] {
+            for x in [-5000., -50., 0., 20., 73., 79., 100., 101., 125., 9000.] {
+                let w = OverlayWindow {
+                    bounds: [x, 0., x + 20., 20.],
+                    world_per_pixel,
+                };
+                let mut test = OverlayIndex::test(Some(&index), &source, Some(w));
+                for (i, wire) in source.iter().enumerate() {
+                    assert_eq!(test(i), w.intersects(wire, &mut Default::default()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_index_is_never_used_for_another_or_reallocated_source() {
+        let w = OverlayWindow {
+            bounds: [0., 0., 1., 1.],
+            world_per_pixel: 0.01,
+        };
+        let mut a = WireModel::default();
+        a.aabb = [100., 100., 101., 101.];
+        let mut original = Arc::new(vec![a]);
+        let index = OverlayIndex::build(&original).unwrap();
+        let keep = |data: &[WireModel]| OverlayIndex::test(Some(&index), data, Some(w))(0);
+        assert!(!keep(&original));
+        let mut other = WireModel::default();
+        other.aabb = [0., 0., 1., 1.];
+        assert!(keep(&[other.clone()]));
+        Arc::make_mut(&mut original)[0] = other;
+        assert!(keep(&original));
+        assert!(OverlayIndex::build(&Arc::new(Vec::new())).is_none());
+    }
 
     #[test]
     fn a_label_beyond_its_linework_can_still_cross_the_view() {

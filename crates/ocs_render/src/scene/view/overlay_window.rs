@@ -4,10 +4,10 @@
 use crate::scene::{ViewportInstance, WireModel};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct OverlayWindow {
     bounds: [f64; 4],
-    world_per_pixel: f64,
+    pub(super) world_per_pixel: f64,
 }
 
 impl OverlayWindow {

@@ -1333,7 +1333,7 @@ pub fn push_block_refs<'a>(wire: &'a WireModel, out: &mut Vec<BlockRef<'a>>) {
     });
 }
 
-pub(super) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(BlockRef<'a>)) {
+pub(in crate::scene) fn visit_block_leaves<'a>(wire: &'a WireModel, mut visit: impl FnMut(BlockRef<'a>)) {
     fn walk<'a>(
         leaf: BlockRef<'a>,
         owner: &'a WireModel,

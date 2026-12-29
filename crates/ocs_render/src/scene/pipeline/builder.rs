@@ -2570,6 +2570,8 @@ impl Pipeline {
             cached_halo_source: None,
             gpu_overlay_wires: vec![],
             gpu_overlay_late: vec![],
+            plan_preview: None,
+            drawing_plan: false,
             gpu_overlay_block_wires: vec![],
             overlay_blocks: Default::default(),
             block_view: None,

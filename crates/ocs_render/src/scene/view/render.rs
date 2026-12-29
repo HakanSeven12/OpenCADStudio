@@ -1,6 +1,7 @@
 // GPU rendering primitives, shader::Program / shader::Primitive impls,
 // and entity render-style helpers for the Scene.
 
+mod plan_motion;
 mod view_part;
 pub use view_part::{PlottedView, ViewPart};
 
@@ -149,6 +150,10 @@ pub struct ArenaBase {
     /// Content before the upload window was applied. Only successive
     /// windows of the same view content can reuse block buffers.
     window_source: Option<u64>,
+    motion_preview: Option<plan_motion::Plan>,
+    // Allow the same active camera to draw its next gesture without
+    // uploading the same lines again. Inactive views release the buffers.
+    keep_motion: Option<u64>,
     /// Current view, even when the padded upload window is reused.
     draw_window: Option<OverlayWindow>,
     /// The parts of `overlay` other views may draw alike, uploaded once for
@@ -2745,6 +2750,23 @@ retained_contributors={}",
                 }
                 _ => {}
             }
+            // The preview replaces only the overlay line draw calls. Leave
+            // the exact buffers, text, highlights and block reuse intact.
+            let motion = base_wires.as_ref().and_then(|(base, _)| base.motion_preview.as_ref());
+            if crate::perf::enabled() && motion.is_some() != inner.drawing_plan {
+                crate::perf_record!("[perf] plan-preview active={}", motion.is_some());
+            }
+            inner.drawing_plan = motion.is_some();
+            let keep = base_wires.as_ref().and_then(|(base, _)| base.keep_motion);
+            if inner.plan_preview.as_ref().is_some_and(|(id, _)| Some(*id) != keep) {
+                inner.plan_preview = None;
+            }
+            if let Some(plan) = motion {
+                if inner.plan_preview.as_ref().is_none_or(|(id, _)| *id != plan.id) {
+                    let preview = inner.upload_shared_overlay(device, queue, &plan.wires, &draw_depths, false);
+                    inner.plan_preview = Some((plan.id, preview));
+                }
+            }
             let hidden = base_wires.as_ref().and_then(|(base, _)| base.hidden.as_deref());
             let hidden_sig = base_wires.as_ref().map_or(0, |(base, _)| base.hidden_sig);
             let cull_key = (
@@ -3433,7 +3455,7 @@ fn render_signature(
     // unstyled, is the same.
     vp.arena_base
         .as_ref()
-        .map(|base| (base.content_id, base.overlay_id))
+        .map(|base| (base.content_id, base.overlay_id, base.motion_preview.as_ref().map(|plan| plan.id)))
         .hash(&mut h);
     vp.fill_mode.hash(&mut h);
     vp.view_wireframe.hash(&mut h);
@@ -9531,40 +9553,66 @@ impl Scene {
         let changed = frozen_view.as_ref().map(|(_, changed, _)| Arc::clone(changed));
         let visible = plan.filter(|_| all_wires.len().saturating_sub(base.len()) >= LARGE_OVERLAY);
         let key = (overlay_id, visible.map(|_| self.instance_id_for(inst)));
-        let (overlay_id, overlay, overlay_parts) = {
+        let interactive = !edit && !self.view_state.picture.get() && !Scene::low_memory_viewing();
+        let styled = restyle_overlay && self.display_plot_style().is_some();
+        let mut preview = None;
+        let (overlay_id, overlay, overlay_parts, keep_motion) = {
             let mut cache = self.caches.overlay_cache.borrow_mut();
             if cache.len() > self.frame_wire_set_count() + 4 && !cache.contains_key(&key) {
                 cache.clear();
             }
+            let retain_style = interactive && styled && inst.active && visible.is_some();
+            let styled_set = std::cell::OnceCell::new();
+            if retain_style {
+                // A sheet may have dozens of views. Keep at most one
+                // styled order, scoped to this exact overlay generation.
+                for (id, held) in cache.iter_mut() {
+                    if let Some(set) = held.active_style.take() {
+                        if *id == key {
+                            let _ = styled_set.set(set);
+                        }
+                    }
+                }
+            }
             let entry = cache.entry(key);
-            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>| {
+            let included = |wire: &WireModel| {
+                wire.follows_scale()
+                    || Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
+                        reached.contains(&handle)
+                            || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
+                    })
+            };
+            // On sheets showing plot styles, use exactly the styled model
+            // that a full rebuild would see. The active view can first need
+            // it after the sheet was drawn, without a window miss.
+            let styled_source = || styled_set.get_or_init(|| {
+                let wires = Arc::new(self.display_styled_overlay(
+                    all_wires.iter().filter(|w| included(w)).cloned().collect(),
+                ));
+                let slots = self.overlay_order(&wires, |_| true);
+                (wires, slots)
+            });
+            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>, motion: plan_motion::Motion| {
                 let window = visible.map(OverlayWindow::padded);
                 let mut order = None;
-                let included = |wire: &WireModel| {
-                    wire.follows_scale()
-                        || Scene::handle_from_wire_name(&wire.name).is_some_and(|handle| {
-                            reached.contains(&handle)
-                                || changed.as_ref().is_some_and(|changed| changed.contains(&handle))
-                        })
-                };
                 // A window can change without changing the wires, their
                 // layers or their order. Recheck visibility, including the
                 // margins at the new scale, against that same ordered set.
-                let (wires, parts) = if restyle_overlay && self.display_plot_style().is_some() {
-                    let styled = self.display_styled_overlay(
-                        all_wires.iter().filter(|w| included(w)).cloned().collect(),
-                    );
-                    self.overlay_order(&styled, |_| true).visible(&styled, window)
+                let (wires, parts) = if styled {
+                    let (styled, slots) = styled_source();
+                    slots.visible(styled, window)
                 } else {
                     let slots = previous
                         .filter(|old| old.source.as_ptr() == Arc::as_ptr(all_wires))
                         .map(|old| old.slots)
                         .unwrap_or_else(|| self.overlay_order(all_wires, included));
                     let mut omitted = Some(Vec::new());
-                    let shown = slots.collect_visible(all_wires, window, &mut omitted);
-                    // Only retain an index after the first actual window
-                    // change. It never keeps the full wire set alive.
-                    if miss.is_some() && !Scene::low_memory_viewing() && slots.bytes() <= 8 << 20 {
+                    let tile = inst.tile_idx.is_some() && interactive;
+                    let shown = slots.collect_visible(all_wires, window, &mut omitted, tile);
+                    // A very large plan can also use the order on first
+                    // activation. No inactive viewport starts a worker.
+                    let motion_order = window.is_some() && interactive && plan_motion::eligible(&slots);
+                    if (miss.is_some() || motion_order) && !Scene::low_memory_viewing() && slots.bytes() <= 8 << 20 {
                         order = Some(WindowOrder {
                             source: Arc::downgrade(all_wires),
                             slots,
@@ -9575,11 +9623,13 @@ impl Scene {
                 };
                 if window.is_some() && crate::perf::enabled() {
                     crate::perf_record!(
-                        "[perf] overlay-window wires={} full={} reason={}",
-                        wires.len(), all_wires.len(), miss.unwrap_or("content")
+                        "[perf] overlay-window wires={} full={} reason={} styled={} active={}",
+                        wires.len(), all_wires.len(), miss.unwrap_or("content"), styled, inst.active
                     );
                 }
                 CachedOverlay {
+                    active_style: None,
+                    motion,
                     window,
                     order,
                     id: window.map_or(overlay_id, |w| w.content_id(overlay_id)),
@@ -9590,6 +9640,17 @@ impl Scene {
             let cached = entry
                 .and_modify(|held| {
                     if let (Some(window), Some(view)) = (held.window, visible) {
+                        if interactive && inst.active {
+                            let now = iced::time::Instant::now();
+                            let dragging = self.selection.borrow().input.middle_down;
+                            preview = held.motion.for_view(view, now, dragging);
+                            if preview.is_some() {
+                                if !dragging {
+                                    self.view_state.plan_preview_at.set(Some(now));
+                                }
+                                return;
+                            }
+                        }
                         if let Some(reason) = window.miss(view) {
                             // At overview scales the upload often holds almost
                             // the whole plan. Crossing the padded rectangle then
@@ -9599,12 +9660,33 @@ impl Scene {
                             {
                                 return;
                             }
-                            *held = rebuild(Some(reason), held.order.take());
+                            *held = rebuild(Some(reason), held.order.take(), std::mem::take(&mut held.motion));
                         }
                     }
                 })
-                .or_insert_with(|| rebuild(None, None));
-            (cached.id, Arc::clone(&cached.wires), Arc::clone(&cached.parts))
+                .or_insert_with(|| rebuild(None, None, Default::default()));
+            if let Some(view) = visible.filter(|_| interactive && inst.active && !cached.motion.started()) {
+                if styled {
+                    let (wires, slots) = styled_source();
+                    cached.motion.prepare(view, wires, slots);
+                } else if let Some(order) = &cached.order {
+                    if order.source.as_ptr() == Arc::as_ptr(all_wires) {
+                        cached.motion.prepare(view, all_wires, &order.slots);
+                    } else {
+                        // A regenerated view set may have the same content
+                        // id. Never index a new allocation with old slots.
+                        let slots = self.overlay_order(all_wires, included);
+                        cached.motion.prepare(view, all_wires, &slots);
+                    }
+                }
+            }
+            // Settle from the same styled wires without re-cloning and
+            // re-colouring every block prototype after each gesture.
+            cached.active_style = styled_set.into_inner().filter(|(_, order)| {
+                retain_style && plan_motion::eligible(order) && order.bytes() <= 8 << 20
+            });
+            let keep = if interactive && inst.active { cached.motion.id() } else { None };
+            (cached.id, Arc::clone(&cached.wires), Arc::clone(&cached.parts), keep)
         };
         Some(ArenaBase {
             wires: Arc::downgrade(&base),
@@ -9617,6 +9699,8 @@ impl Scene {
             overlay,
             overlay_id,
             window_source: visible.map(|_| key.0),
+            motion_preview: preview,
+            keep_motion,
             draw_window: visible,
             overlay_parts,
             overlay_text: Arc::default(),
@@ -9799,6 +9883,34 @@ fn refedit_plan_keeps_annotation_order_and_reuses_the_base_across_pans() {
 }
 
 #[test]
+fn a_window_reuses_unchanged_chunks_without_shifting_their_wire_order() {
+    if cfg!(target_arch = "wasm32") || Scene::low_memory_viewing() {
+        return;
+    }
+    let mut view = plan_for_upload_test();
+    let mut left = WireModel::default();
+    left.aabb = [0., 0., 1., 1.];
+    let mut right = left.clone();
+    right.aabb = [500., 0., 501., 1.];
+    let wires = [left, right];
+    let mut members = vec![0; OverlayOrder::WINDOW_CHUNK * 8];
+    members[1] = 1;
+    let order = OverlayOrder { shared: vec![members], own: vec![0] };
+    let (near, parts) = order.collect_visible(&wires, OverlayWindow::for_view(&view), &mut None, true);
+    view.camera.distance *= 1000.;
+    let (far, widened) = order.collect_visible(&wires, OverlayWindow::for_view(&view), &mut None, true);
+    let (_, sheet) = order.visible(&wires, OverlayWindow::for_view(&view));
+    assert_eq!(sheet.len(), 1);
+    assert_eq!(near.len() + 1, far.len());
+    assert_eq!(parts.len(), 8);
+    assert_ne!(parts[0].key, widened[0].key);
+    assert_eq!(parts[1].key, widened[1].key);
+    assert_eq!(parts[1].range.start + 1, widened[1].range.start);
+    assert_eq!(far[1].aabb[0], 500.);
+    assert_eq!(widened.last().unwrap().range.end + 1, far.len());
+}
+
+#[test]
 fn a_window_keeps_an_overview_only_while_every_omitted_wire_is_outside() {
     let mut view = plan_for_upload_test();
     let mut far = WireModel::default();
@@ -9807,7 +9919,7 @@ fn a_window_keeps_an_overview_only_while_every_omitted_wire_is_outside() {
     let slots = Scene::new().overlay_order(&wires, |_| true);
     let mut omitted = Some(Vec::new());
     let window = OverlayWindow::for_view(&view).unwrap();
-    slots.collect_visible(&wires, Some(window), &mut omitted);
+    slots.collect_visible(&wires, Some(window), &mut omitted, false);
     assert_eq!(omitted.as_deref(), Some([1].as_slice()));
     let order = WindowOrder { source: Arc::downgrade(&wires), slots, omitted };
     view.camera.target.x = 100.0;
@@ -9977,7 +10089,9 @@ impl Scene {
 }
 
 pub(in crate::scene) struct CachedOverlay {
+    active_style: Option<(Arc<Vec<WireModel>>, OverlayOrder)>,
     order: Option<WindowOrder>,
+    motion: plan_motion::Motion,
     window: Option<OverlayWindow>,
     id: u64,
     wires: Arc<Vec<WireModel>>,
@@ -10113,6 +10227,8 @@ impl Scene {
 }
 
 impl OverlayOrder {
+    const WINDOW_CHUNK: usize = 8192;
+
     fn bytes(&self) -> usize {
         self.shared.capacity() * std::mem::size_of::<Vec<usize>>()
             + (self.own.capacity() + self.shared.iter().map(Vec::capacity).sum::<usize>())
@@ -10120,7 +10236,7 @@ impl OverlayOrder {
     }
 
     fn visible(&self, wires: &[WireModel], window: Option<OverlayWindow>) -> (Vec<WireModel>, Vec<OverlayPart>) {
-        self.collect_visible(wires, window, &mut None)
+        self.collect_visible(wires, window, &mut None, false)
     }
 
     fn collect_visible(
@@ -10128,6 +10244,7 @@ impl OverlayOrder {
         wires: &[WireModel],
         window: Option<OverlayWindow>,
         omitted: &mut Option<Vec<usize>>,
+        tile: bool,
     ) -> (Vec<WireModel>, Vec<OverlayPart>) {
         let mut margins = rustc_hash::FxHashMap::default();
         let mut visible = |&slot: &usize| {
@@ -10146,7 +10263,18 @@ impl OverlayOrder {
         };
         let mut ordered = Vec::new();
         let mut parts = Vec::new();
-        for members in &self.shared {
+        // Divide in source order, before culling. Entering or leaving a
+        // narrow strip must not invalidate an entire large layer's upload.
+        // Unchanged slices are found by their usual content hash, so they
+        // still share GPU buffers between views and across adjacent pans.
+        // Keep the original grouping for sheets: many viewports can
+        // redraw together, where multiplying the batches costs more.
+        let chunk = if tile && window.is_some() && plan_motion::eligible(self) {
+            Self::WINDOW_CHUNK
+        } else {
+            usize::MAX
+        };
+        for members in self.shared.iter().flat_map(|group| group.chunks(chunk)) {
             let start = ordered.len();
             ordered.extend(members.iter().filter_map(&mut visible));
             if ordered.len() == start {

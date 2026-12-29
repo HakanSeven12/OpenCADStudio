@@ -5313,6 +5313,7 @@ pub struct ViewState {
     /// scene-render cache). See [`Scene::navigating_lod`].
     nav_last_gen: std::cell::Cell<u64>,
     nav_changed_at: std::cell::Cell<Option<iced::time::Instant>>,
+    plan_preview_at: std::cell::Cell<Option<iced::time::Instant>>,
     /// A picture is being built, off the screen. It has no later frame to catch
     /// up on a move that just ended, so it is of a view at rest.
     picture: std::cell::Cell<bool>,
@@ -5370,6 +5371,7 @@ impl ViewState {
             viewcube_opacity: std::cell::Cell::new(0.5),
             nav_last_gen: std::cell::Cell::new(0),
             nav_changed_at: std::cell::Cell::new(None),
+            plan_preview_at: std::cell::Cell::new(None),
             picture: std::cell::Cell::new(false),
             geometry_seen: std::cell::Cell::new((0, None)),
             nav_perf_pending: std::cell::Cell::new(None),

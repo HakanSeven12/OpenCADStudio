@@ -1048,6 +1048,9 @@ pub struct Pipeline {
     pub(in crate::scene) gpu_overlay_wires: Vec<WireGpu>,
     /// Draw ranges in the same overlay buffers for the pass after text.
     gpu_overlay_late: Vec<WireGpu>,
+    /// One upload for the active plan. The exact overlay stays intact.
+    pub(in crate::scene) plan_preview: Option<(u64, SharedOverlayGpu)>,
+    pub(in crate::scene) drawing_plan: bool,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) overlay_blocks: wire_gpu::OverlayBlocks,
     pub(in crate::scene) block_view: Option<[f64; 4]>,
@@ -4580,7 +4583,11 @@ impl Pipeline {
         // bind-group rebind.
         pass.set_pipeline(wires);
         let mut black_active = false;
-        let overlay = if see_through { &self.gpu_overlay_late } else { &self.gpu_overlay_wires };
+        let (regular, late, blocks) = match &self.plan_preview {
+            Some((_, plan)) if self.drawing_plan => (&plan.wires, &plan.late, &plan.block_wires),
+            _ => (&self.gpu_overlay_wires, &self.gpu_overlay_late, &self.gpu_overlay_block_wires),
+        };
+        let overlay = if see_through { late } else { regular };
         for wire in self.gpu_wires.iter().chain(overlay) {
             if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
                 continue;
@@ -4598,7 +4605,7 @@ impl Pipeline {
         pass.set_pipeline(block_wires);
         let mut block_black_active = false;
         let mut bound_arena = None;
-        for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
+        for wire in self.gpu_block_wires.iter().chain(blocks) {
             // A block draw shares one constant, even when it combines definitions.
             if wire.instance_count == 0
                 || skipped(wire.is_3d_mesh_edge)
@@ -6269,6 +6276,8 @@ impl Pipeline {
         self.gpu_ellipses = std::sync::Arc::new(Vec::new());
         self.gpu_overlay_wires.clear();
         self.gpu_overlay_late.clear();
+        self.plan_preview = None;
+        self.drawing_plan = false;
         self.gpu_overlay_block_wires.clear();
         self.overlay_blocks = Default::default();
         self.gpu_overlay_circles.clear();
@@ -7115,6 +7124,7 @@ impl Pipeline {
             + counter.text(&self.text_preview_gpu)
             + counter.block_text(&self.block_text_highlight_gpu)
             + counter.wires(&self.gpu_overlay_wires)
+            + self.plan_preview.as_ref().map_or(0, |(_, plan)| counter.wires(&plan.wires))
             + counter.text(
                 self.overlay_text_gpu
                     .iter()

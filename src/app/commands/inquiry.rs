@@ -1350,7 +1350,8 @@ fn start_pedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
             let h = e.common().handle.value();
             match e {
                 document::EntityType::LwPolyline(_)
-                | document::EntityType::Polyline2D(_) => Some((
+                | document::EntityType::Polyline2D(_)
+                | document::EntityType::Polyline3D(_) => Some((
                     h,
                     PeditTarget {
                         is_poly: true,

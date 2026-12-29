@@ -9,7 +9,7 @@ ribbon: Home tab › Draw panel
 2. Pick more areas, or type an option.
 3. Press Enter to accept and create the hatch.
 
-The Hatch settings panel opens at the top left of the drawing area while the command runs. Use it to choose the pattern, angle, scale, colors and the other settings below.
+The **Hatch** tab of the ribbon shows while the command runs. When the ribbon does not show it, a panel with the same settings opens at the top left of the drawing area. Use either to choose the pattern, angle, scale, colors and the other settings below.
 
 ## Options
 | Option | What it does |

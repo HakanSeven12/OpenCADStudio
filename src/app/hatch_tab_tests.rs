@@ -89,7 +89,7 @@ fn the_floating_hatch_panel_stands_in_for_a_hatch_tab_that_does_not_show() {
     app.clean_screen_saved.clean_screen = true;
     assert!(app.hatch_panel_visible());
     app.clean_screen_saved.clean_screen = false;
-    let _ = app.run_command_line("HPDLGMODE 1");
+    app.theme.model_space.hatch_dialog_mode = 1;
     assert!(app.hatch_panel_visible());
 }
 

@@ -552,6 +552,11 @@ fn a_network_part_s_name_is_set_in_its_record() {
 /// A TIN surface over the square 0..100 m (local to E 500,000 / N 6,000,000)
 /// of `n` by `n` cells at `z(x, y)` (local).
 fn grid_surface(app: &mut OpenCADStudio, name: &str, n: usize, z: impl Fn(f64, f64) -> f64) -> Handle {
+    holed_surface(app, name, n, z, |_, _| true)
+}
+
+/// [`grid_surface`] of the cells `(i, j)` that `there` keeps.
+fn holed_surface(app: &mut OpenCADStudio, name: &str, n: usize, z: impl Fn(f64, f64) -> f64, there: impl Fn(usize, usize) -> bool) -> Handle {
     let (e, north) = (500_000.0, 6_000_000.0);
     let at = |i: usize, j: usize| {
         let (x, y) = (100.0 * i as f64 / n as f64, 100.0 * j as f64 / n as f64);
@@ -561,6 +566,7 @@ fn grid_surface(app: &mut OpenCADStudio, name: &str, n: usize, z: impl Fn(f64, f
     let id = |i: usize, j: usize| i * (n + 1) + j;
     let triangles: Vec<[usize; 3]> = (0..n)
         .flat_map(|i| (0..n).map(move |j| (i, j)))
+        .filter(|(i, j)| there(*i, *j))
         .flat_map(|(i, j)| [[id(i, j), id(i + 1, j), id(i + 1, j + 1)], [id(i, j), id(i + 1, j + 1), id(i, j + 1)]])
         .collect();
     let doc = &mut app.tabs[app.active_tab].scene.session.document;
@@ -1651,4 +1657,192 @@ fn an_alignment_is_made_in_a_drawing_that_had_one() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The ground of the surface profile tests: a plane.
+fn plane(x: f64, y: f64) -> f64 {
+    100.0 + 0.1 * x + 0.05 * y
+}
+
+/// An alignment through local `points` with their bulges.
+fn alignment_through(app: &mut OpenCADStudio, points: &[([f64; 2], f64)]) -> Handle {
+    let points: Vec<_> = points.iter().map(|&([x, y], bulge)| ([500_000.0 + x, 6_000_000.0 + y], bulge)).collect();
+    let line = polyline(app, &points, false);
+    create(app, line, 0.0).expect("the alignment is created");
+    *civil_of(app, "AECC_ALIGNMENT").last().unwrap()
+}
+
+/// CREATESURFACEPROFILE: the profile it makes.
+fn surface_profile(app: &mut OpenCADStudio, alignment: Handle, surface: Handle, offset: f64) -> Handle {
+    run(app, "CREATESURFACEPROFILE", [vec![alignment], vec![surface], Vec::new()], &[], &[("offset", offset)], &[]).expect("the surface profile is created");
+    *civil_of(app, "AECC_PROFILE").last().unwrap()
+}
+
+fn profile_view(app: &mut OpenCADStudio, alignment: Handle) -> Handle {
+    run(app, "CREATEPROFILEVIEW", [vec![alignment], Vec::new(), Vec::new()], &[[500_000.0, 6_000_500.0, 0.0]], &[], &[]).expect("the profile view is created");
+    *civil_of(app, "AECC_PROFILE_VIEW").last().unwrap()
+}
+
+/// The ground lines the view `view` draws, as station and elevation: its
+/// lines that are not a straight one of its axes and grid.
+fn drawn_ground(doc: &document::Document, view: Handle) -> Vec<Vec<[f64; 2]>> {
+    let data = cv::civil_data(doc.get_entity(view).unwrap()).unwrap();
+    let frame = data.profile_view_frame().unwrap();
+    let drawn = cv::decoded(data, view.value(), doc).unwrap();
+    let lines = drawn.polylines.iter().map(|p| {
+        let at = |q: &[f64; 3]| [frame.station_min + q[0] - frame.origin.x, frame.elevation_min + (q[1] - frame.origin.y) / frame.vertical_scale];
+        p.points.iter().map(at).collect::<Vec<_>>()
+    });
+    lines.filter(|l| l.len() >= 2 && l.iter().any(|p| (p[0] - l[0][0]).abs() > 1e-3) && l.iter().any(|p| (p[1] - l[0][1]).abs() > 1e-3)).collect()
+}
+
+/// `run` goes from station `from` to `to`, `z(station)` high all along.
+fn follows_ground(run: &[[f64; 2]], from: f64, to: f64, z: impl Fn(f64) -> f64) {
+    let (first, last) = (run[0], run[run.len() - 1]);
+    assert!((first[0] - from).abs() < 1e-3 && (last[0] - to).abs() < 1e-3, "{first:?} to {last:?}, not {from} to {to}");
+    assert!(run.windows(2).all(|w| w[1][0] >= w[0][0]), "{run:?}");
+    for p in run {
+        assert!((p[1] - z(p[0])).abs() < 1e-3, "{p:?}, not {}", z(p[0]));
+    }
+}
+
+/// `record`'s object put in the place of `at`, as an edit leaves it, and
+/// what is drawn again for it.
+fn replace_record(app: &mut OpenCADStudio, at: Handle, record: Handle) -> Vec<Handle> {
+    let scene = &mut app.tabs[app.active_tab].scene;
+    scene.watch_civil_followers();
+    let doc = &mut scene.session.document;
+    let mut edited = doc.get_entity(record).unwrap().clone();
+    doc.remove_entity(record);
+    edited.common_mut().handle = at;
+    *doc.get_entity_mut(at).unwrap() = edited;
+    let redrawn = scene.refresh_civil_followers(&[(at, crate::scene::ChangeKind::Modified)]);
+    redrawn.into_iter().map(|(h, _)| h).collect()
+}
+
+#[test]
+fn a_surface_profile_is_drawn_along_a_straight_alignment_at_its_offset() {
+    let (mut app, i) = app();
+    let surface = grid_surface(&mut app, "Ground", 10, plane);
+    let alignment = alignment_through(&mut app, &[([10.0, 50.0], 0.0), ([90.0, 50.0], 0.0)]);
+    for (n, offset) in [0.0, 5.0, -8.0].into_iter().enumerate() {
+        surface_profile(&mut app, alignment, surface, offset);
+        let view = profile_view(&mut app, alignment);
+        let ground = drawn_ground(&app.tabs[i].scene.session.document, view);
+        assert_eq!(ground.len(), n + 1, "a line for each profile");
+        // East-bound: the right is south.
+        assert!(ground.iter().any(|run| (run[0][1] - plane(10.0, 50.0 - offset)).abs() < 1e-6), "offset {offset}: {ground:?}");
+        for run in &ground {
+            follows_ground(run, 0.0, 80.0, |s| run[0][1] + 0.1 * s);
+        }
+    }
+}
+
+#[test]
+fn a_surface_profile_is_drawn_around_a_curve_at_its_offset() {
+    // 30 m east, then a left quarter of radius 30 about (40, 80).
+    let arc = std::f64::consts::FRAC_PI_2 * 30.0;
+    for offset in [0.0, 6.0, -6.0] {
+        let (mut app, i) = app();
+        let surface = grid_surface(&mut app, "Ground", 10, plane);
+        let alignment = alignment_through(&mut app, &[([10.0, 50.0], 0.0), ([40.0, 50.0], (std::f64::consts::PI / 8.0).tan()), ([70.0, 80.0], 0.0)]);
+        surface_profile(&mut app, alignment, surface, offset);
+        let view = profile_view(&mut app, alignment);
+        let ground = drawn_ground(&app.tabs[i].scene.session.document, view);
+        assert_eq!(ground.len(), 1, "{ground:?}");
+        assert!(ground[0].len() > 60, "the curve is followed: {} points", ground[0].len());
+        follows_ground(&ground[0], 0.0, 30.0 + arc, |s| {
+            if s <= 30.0 {
+                return plane(10.0 + s, 50.0 - offset);
+            }
+            let (turned, radius) = ((s - 30.0) / 30.0, 30.0 + offset);
+            plane(40.0 + radius * turned.sin(), 80.0 - radius * turned.cos())
+        });
+    }
+}
+
+#[test]
+fn a_surface_profile_is_open_where_the_surface_is_missing() {
+    let (mut app, i) = app();
+    // No ground from x = 30 to 50, and the alignment runs on past its end.
+    let surface = holed_surface(&mut app, "Ground", 10, plane, |i, _| !(3..5).contains(&i));
+    let alignment = alignment_through(&mut app, &[([10.0, 45.0], 0.0), ([120.0, 45.0], 0.0)]);
+    let profile = surface_profile(&mut app, alignment, surface, 3.0);
+    let view = profile_view(&mut app, alignment);
+    let doc = &app.tabs[i].scene.session.document;
+    let ground = drawn_ground(doc, view);
+    assert_eq!(ground.len(), 2, "{ground:?}");
+    follows_ground(&ground[0], 0.0, 20.0, |s| plane(10.0 + s, 42.0));
+    follows_ground(&ground[1], 40.0, 90.0, |s| plane(10.0 + s, 42.0));
+    // The record holds sampled elevations only, none across the gap.
+    let held = arch_data(&app, profile).profile_surface_chain();
+    assert!((held[0].point.x - 40.0).abs() < 1e-6 && (held[held.len() - 1].point.x - 90.0).abs() < 1e-6, "{held:?}");
+    assert!(held.iter().all(|p| (p.point.y - plane(10.0 + p.point.x, 42.0)).abs() < 1e-6), "{held:?}");
+    // The view has room for all of the ground drawn.
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    assert!(ground.iter().flatten().all(|p| (frame.elevation_min..=frame.elevation_max).contains(&p[1])));
+}
+
+#[test]
+fn a_surface_profile_follows_its_surface_and_alignment_also_after_reopening() {
+    for offset in [0.0, 5.0] {
+        let (mut app, i) = app();
+        let surface = grid_surface(&mut app, "Ground", 10, plane);
+        let alignment = alignment_through(&mut app, &[([10.0, 50.0], 0.0), ([90.0, 50.0], 0.0)]);
+        surface_profile(&mut app, alignment, surface, offset);
+        let view = profile_view(&mut app, alignment);
+
+        // The ground is raised by 2, then the alignment moved 20 north.
+        let raised = grid_surface(&mut app, "Raised", 7, |x, y| plane(x, y) + 2.0);
+        assert!(replace_record(&mut app, surface, raised).contains(&view), "the view is drawn again");
+        let ground = drawn_ground(&app.tabs[i].scene.session.document, view);
+        assert_eq!(ground.len(), 1);
+        follows_ground(&ground[0], 0.0, 80.0, |s| plane(10.0 + s, 50.0 - offset) + 2.0);
+        let moved = alignment_through(&mut app, &[([10.0, 70.0], 0.0), ([80.0, 70.0], 0.0)]);
+        assert!(replace_record(&mut app, alignment, moved).contains(&view), "the view is drawn again");
+        let now = |s: f64| plane(10.0 + s, 70.0 - offset) + 2.0;
+        follows_ground(&drawn_ground(&app.tabs[i].scene.session.document, view)[0], 0.0, 70.0, now);
+
+        let doc = &app.tabs[i].scene.session.document;
+        let saved = crate::io::prepare_document_for_save(doc.clone(), doc.version);
+        let bytes = document::io::dwg::DwgWriter::write_to_vec(&saved).unwrap();
+        let back = document::Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+        let ground = drawn_ground(&back, view);
+        assert_eq!(ground.len(), 1, "offset {offset}");
+        follows_ground(&ground[0], 0.0, 70.0, now);
+    }
+}
+
+/// A profile another program sampled can be one it keeps as it was.
+#[test]
+fn a_profile_ocs_did_not_sample_shows_the_elevations_it_holds() {
+    let (mut app, i) = app();
+    let surface = grid_surface(&mut app, "Ground", 10, plane);
+    let alignment = alignment_through(&mut app, &[([10.0, 50.0], 0.0), ([90.0, 50.0], 0.0)]);
+    let held = [Vector2::new(0.0, 90.0), Vector2::new(80.0, 95.0)];
+    let doc = &mut app.tabs[i].scene.session.document;
+    c3d::add_surface_profile_with_chain(doc, alignment, surface, "As built", 0.0, None, &held, None).unwrap();
+    let view = profile_view(&mut app, alignment);
+    let ground = drawn_ground(&app.tabs[i].scene.session.document, view);
+    assert_eq!(ground.len(), 1, "{ground:?}");
+    follows_ground(&ground[0], 0.0, 80.0, |s| 90.0 + s / 16.0);
+}
+
+/// At a corner without a curve the line at an offset jumps: the ground
+/// steps there, and stays one line.
+#[test]
+fn a_surface_profile_steps_at_a_corner_of_the_alignment() {
+    let (mut app, i) = app();
+    let surface = grid_surface(&mut app, "Ground", 10, plane);
+    let alignment = alignment_through(&mut app, &[([10.0, 50.0], 0.0), ([50.0, 50.0], 0.0), ([50.0, 90.0], 0.0)]);
+    let profile = surface_profile(&mut app, alignment, surface, 4.0);
+    let view = profile_view(&mut app, alignment);
+    let ground = drawn_ground(&app.tabs[i].scene.session.document, view);
+    assert_eq!(ground.len(), 1, "{ground:?}");
+    // East at y = 46, then north at x = 54.
+    let corner = ground[0].windows(2).position(|w| (w[1][0] - w[0][0]).abs() < 1e-6 && (w[1][1] - w[0][1]).abs() > 0.1).expect("a step");
+    follows_ground(&ground[0][..=corner], 0.0, 40.0, |s| plane(10.0 + s, 46.0));
+    follows_ground(&ground[0][corner + 1..], 40.0, 80.0, |s| plane(54.0, 10.0 + s));
+    // What the record holds steps too.
+    assert_eq!(arch_data(&app, profile).profile_surface_chain().len(), ground[0].len());
 }

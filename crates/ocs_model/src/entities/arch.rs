@@ -55,14 +55,22 @@ fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
 /// colour, linetype and lineweight.
 pub fn decoded(entity: &EntityType, document: &Document) -> Option<Decoded> {
     let data = native(entity)?;
-    let lines = lines(entity, document)?;
+    let handle = entity.common().handle;
     let mut drawn = Decoded::default();
-    if data.dxf_name == "AEC_WALL" {
-        for fill in walls::wall_hatches(data, entity.common().handle, document) {
-            fill.draw(&mut drawn);
+    let lines: Vec<(ProxyStyle, Line)> = match data.dxf_name.as_str() {
+        "AEC_WALL" => {
+            let (fills, lines) = walls::wall_plan(data, handle, document)?;
+            fills.into_iter().for_each(|fill| fill.draw(&mut drawn));
+            lines
         }
-    }
-    let polyline = |points| ProxyPolyline { points: Arc::new(points), style: ProxyStyle::default() };
+        "AEC_DOOR" | "AEC_WINDOW" => {
+            let styles = walls::plan_styles(handle, document).unwrap_or_default();
+            let lines = openings::Opening::read(data, document)?.part_lines()?;
+            lines.into_iter().filter_map(|(part, line)| Some((styles.of(part)?, line))).collect()
+        }
+        _ => lines(entity, document)?.into_iter().map(|line| (ProxyStyle::default(), line)).collect(),
+    };
+    let polyline = |(style, points)| ProxyPolyline { points: Arc::new(points), style };
     drawn.polylines.extend(lines.into_iter().map(polyline));
     Some(drawn)
 }

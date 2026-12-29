@@ -1,12 +1,11 @@
 //! The hatches a display representation gives the parts of an object in plan.
 
-use super::look::paint;
+use super::look::proxy_style;
 use super::Frame;
 use crate::catalog::patterns::PatLineDef;
 use crate::display::hatch_patterns;
-use crate::entities::proxy_graphics::{Decoded, ProxyColor, ProxyFill, ProxyPolyline, ProxyStyle, LT_BYLAYER};
+use crate::entities::proxy_graphics::{Decoded, ProxyFill, ProxyPolyline, ProxyStyle};
 use document::classes::aec::{AecRecord, AecValue};
-use document::types::Color;
 use document::Document;
 use glam::{DVec2, DVec3};
 use std::sync::Arc;
@@ -80,25 +79,7 @@ impl Hatch {
             [AecValue::Real(x), AecValue::Real(y), ..] => DVec2::new(*x, *y),
             _ => DVec2::ZERO,
         };
-        let paint = paint(document, part);
-        let layer = paint.layer.and_then(|name| document.layers.iter().position(|layer| layer.name == name));
-        let named = |name: &str| !name.eq_ignore_ascii_case("ByLayer") && !name.eq_ignore_ascii_case("ByBlock");
-        let linetype = part
-            .reference("linetype")
-            .and_then(|handle| document.line_types.iter().filter(|lt| named(&lt.name)).position(|lt| lt.handle == handle))
-            .and_then(|index| u32::try_from(index).ok())
-            .unwrap_or(LT_BYLAYER);
-        let style = ProxyStyle {
-            color: match paint.color {
-                None | Some(Color::ByBlock | Color::None) => ProxyColor::ByBlock,
-                Some(Color::ByLayer) => ProxyColor::ByLayer,
-                Some(Color::Index(index)) => ProxyColor::Aci(index),
-                Some(Color::Rgb { r, g, b }) => ProxyColor::Rgb(r, g, b),
-            },
-            layer: layer.and_then(|index| u32::try_from(index).ok()),
-            lineweight: part.integer("line_weight").and_then(|w| i16::try_from(w).ok()).unwrap_or(-1),
-            linetype,
-        };
+        let style = proxy_style(document, part);
         Some(Self { style, families, angle: *angle, along: *along, offset })
     }
 

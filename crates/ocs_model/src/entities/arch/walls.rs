@@ -2,10 +2,11 @@
 //! along an arc.
 
 use super::hatch::{Fill, Hatch};
-use super::look::Look;
+use super::look::{Look, PlanStyles};
 use super::openings::{shape_of, style_body, total_height, total_width, SWING_STEP};
 use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, Frame, Line};
+use crate::entities::proxy_graphics::ProxyStyle;
 use document::classes::aec::AecRecord;
 use document::classes::ToolsetEntity;
 use document::types::Handle;
@@ -463,8 +464,9 @@ fn cell_hides(cell: &[DVec2; 4], (a, b): (DVec2, DVec2), inward: DVec2, toleranc
 }
 
 /// The outline of `pieces` where none of `hiding` covers it.
-fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) -> Vec<Line> {
+fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) -> Outline {
     let mut lines: Vec<Vec<DVec2>> = Vec::new();
+    let mut layers = Vec::new();
     for piece in pieces {
         let first = lines.len();
         let ring = piece.ring();
@@ -494,15 +496,25 @@ fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) ->
                 at = at.max(to);
             }
         }
+        layers.resize(lines.len(), piece.layer);
     }
-    lines.into_iter().map(|line| frame.line(line)).collect()
+    Outline { lines: lines.into_iter().map(|line| frame.line(line)).collect(), layers }
+}
+
+/// The outlines of a wall, and the layer each one is of.
+#[derive(Clone, PartialEq)]
+struct Outline {
+    lines: Vec<Line>,
+    layers: Vec<usize>,
 }
 
 /// A wall as it is drawn with its neighbours.
 #[derive(Clone, PartialEq)]
 struct Drawn {
     wall: Wall,
-    lines: Vec<Line>,
+    outline: Outline,
+    /// How the outline of each layer looks; `None` for one not shown.
+    styles: Vec<Option<ProxyStyle>>,
     /// What fills it in plan; its lines come over it.
     fills: Vec<Fill>,
     solid: Solid,
@@ -521,7 +533,7 @@ pub(super) struct Solid {
 impl Drawn {
     fn new(
         wall: Wall,
-        lines: Vec<Line>,
+        outline: Outline,
         (whole, mut parts): (Vec<Piece>, Vec<(Piece, [f64; 2])>),
         cuts: &[Cut],
     ) -> Self {
@@ -532,14 +544,15 @@ impl Drawn {
                 wall.join(cut, k, layer, &mut solid);
             }
         }
-        Self { wall, lines, fills: Vec::new(), solid }
+        let styles = vec![Some(ProxyStyle::default()); wall.layers.len()];
+        Self { wall, outline, styles, fills: Vec::new(), solid }
     }
 
     /// A wall on its own.
     fn alone(wall: Wall) -> Self {
         let pieces = wall.pieces(&[], &[]);
-        let lines = outline(&wall.frame, &pieces.0, &[], wall.tolerance());
-        Self::new(wall, lines, pieces, &[])
+        let outline = outline(&wall.frame, &pieces.0, &[], wall.tolerance());
+        Self::new(wall, outline, pieces, &[])
     }
 }
 
@@ -549,6 +562,8 @@ struct Plan {
     walls: FxHashMap<Handle, Drawn>,
     /// The openings too: a change of one redraws its wall.
     members: FxHashSet<Handle>,
+    /// How the parts of its doors and windows look.
+    openings: FxHashMap<Handle, PlanStyles>,
 }
 
 impl Plan {
@@ -556,11 +571,16 @@ impl Plan {
         let mut members = FxHashSet::default();
         let mut walls: Vec<(Handle, Wall)> = Vec::new();
         let mut cuts: FxHashMap<Handle, Vec<Span>> = FxHashMap::default();
+        let mut openings = FxHashMap::default();
+        let look = std::cell::LazyCell::new(|| Look::plan(document));
         for handle in handles {
             let Some(data) = arch_entity(document, handle).filter(|data| is_member(data)) else {
                 continue;
             };
             members.insert(handle);
+            if matches!(data.dxf_name.as_str(), "AEC_DOOR" | "AEC_WINDOW") {
+                openings.extend(opening_styles(document, data, &look).map(|styles| (handle, styles)));
+            }
             if data.dxf_name == "AEC_WALL" {
                 walls.extend(Wall::read(data, document).map(|wall| (handle, wall)));
             } else if let Some((wall, cut)) = wall_cut(data, document) {
@@ -599,7 +619,7 @@ impl Plan {
                 (wall.pieces(&cuts, &others), cuts)
             })
             .unzip();
-        let drawn: Vec<Vec<Line>> = walls
+        let drawn: Vec<Outline> = walls
             .iter()
             .enumerate()
             .map(|(i, (_, wall))| {
@@ -612,22 +632,38 @@ impl Plan {
                 outline(&wall.frame, &pieces[i].0, &hiding, wall.tolerance())
             })
             .collect();
-        let look = (!walls.is_empty()).then(|| Look::plan(document));
         let walls = walls
             .into_iter()
             .zip(drawn)
             .zip(pieces.into_iter().zip(cuts))
-            .map(|(((handle, wall), lines), (pieces, cuts))| {
-                let fills = look.as_ref().and_then(|look| wall_fills(document, handle, &wall, &pieces.0, look));
-                (handle, Drawn { fills: fills.unwrap_or_default(), ..Drawn::new(wall, lines, pieces, &cuts) })
+            .map(|(((handle, wall), outline), (pieces, cuts))| {
+                let looks = wall_looks(document, handle, &wall, &pieces.0, &look);
+                let mut drawn = Drawn::new(wall, outline, pieces, &cuts);
+                if let Some((styles, fills)) = looks {
+                    (drawn.styles, drawn.fills) = (styles, fills);
+                }
+                (handle, drawn)
             })
             .collect();
-        Self { walls, members }
+        Self { walls, members, openings }
     }
 }
 
-/// The hatches of a wall in plan: one over all of it, and those of its layers.
-fn wall_fills(document: &Document, handle: Handle, wall: &Wall, pieces: &[Piece], look: &Look) -> Option<Vec<Fill>> {
+fn opening_styles(document: &Document, data: &ToolsetEntity, look: &Look) -> Option<PlanStyles> {
+    let record = data.native_record().ok()?;
+    let style = object_record(document, record.body()?.reference("style")?)?;
+    Some(look.opening_styles(document, &[&record, &style], &data.dxf_name))
+}
+
+/// How the outlines of the layers of a wall look in plan, and its hatches:
+/// one over all of it, and those of its layers.
+fn wall_looks(
+    document: &Document,
+    handle: Handle,
+    wall: &Wall,
+    pieces: &[Piece],
+    look: &Look,
+) -> Option<(Vec<Option<ProxyStyle>>, Vec<Fill>)> {
     let record = arch_entity(document, handle)?.native_record().ok()?;
     let body = record.body()?;
     let style = object_record(document, body.reference("style")?)?;
@@ -644,7 +680,8 @@ fn wall_fills(document: &Document, handle: Handle, wall: &Wall, pieces: &[Piece]
         // The first part shown is not a layer, and has no hatch.
         fill(layer.index.checked_sub(1).and_then(|index| hatch(Some((index, layer.material)))), Some(k));
     }
-    Some(fills)
+    let layers = wall.layers.iter().map(|layer| (layer.index, layer.material));
+    Some((look.wall_styles(document, &[&record, &style], layers, wall.height), fills))
 }
 
 pub(super) fn is_member(data: &ToolsetEntity) -> bool {
@@ -746,12 +783,26 @@ pub fn keep_plans(document: &Document, handles: &[Handle]) {
 }
 
 pub(super) fn wall_lines(data: &ToolsetEntity, handle: Handle, document: &Document) -> Option<Vec<Line>> {
-    from_drawn(data, handle, document, |drawn| drawn.lines.clone())
+    from_drawn(data, handle, document, |drawn| drawn.outline.lines.clone())
 }
 
-/// The hatches of a wall in plan.
-pub(super) fn wall_hatches(data: &ToolsetEntity, handle: Handle, document: &Document) -> Vec<Fill> {
-    from_drawn(data, handle, document, |drawn| drawn.fills.clone()).unwrap_or_default()
+/// The hatches of a wall in plan and the outlines over them, as they look.
+pub(super) fn wall_plan(
+    data: &ToolsetEntity,
+    handle: Handle,
+    document: &Document,
+) -> Option<(Vec<Fill>, Vec<(ProxyStyle, Line)>)> {
+    from_drawn(data, handle, document, |drawn| {
+        let outline = drawn.outline.lines.iter().zip(&drawn.outline.layers);
+        let lines = outline.filter_map(|(line, layer)| Some((drawn.styles[*layer]?, line.clone())));
+        (drawn.fills.clone(), lines.collect())
+    })
+}
+
+/// How the parts of a door or window of the drawing look in plan.
+pub(super) fn plan_styles(handle: Handle, document: &Document) -> Option<PlanStyles> {
+    let owner = document.get_entity(handle)?.common().owner_handle;
+    plan(document, owner, |plan| plan.members.contains(&handle))?.openings.get(&handle).copied()
 }
 
 /// A wall and what it is made of.

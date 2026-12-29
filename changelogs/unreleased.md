@@ -29,6 +29,7 @@
 ## Architectural drawings
 
 - **Wall hatches:** a wall from an architectural CAD program shows in plan the hatches of its style, layer by layer: patterns, plain or crossed lines and solid fills, with the colors the style or the material gives them. Only the outlines were drawn. Low walls that a plan does not cut stay empty, as they do there (#6205).
+- **Doors, windows and wall layers** show in plan the colors, linetypes and lineweights of their parts, such as a dashed swing or glass in a color of its own, and leave out what the style hides. All of an object had one look (#6205).
 - **Windows and openings:** the lines of the wall that run on across a window follow the faces of the wall, also where the frame does not stand in its middle, as in a wall with several layers (#6205).
 
 ## Speed

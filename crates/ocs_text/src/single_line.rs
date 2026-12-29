@@ -11,6 +11,7 @@ use std::ops::Range;
 
 use document::types::Vector3;
 
+use super::font_face::Face;
 use super::mtext_run::{char_cells, measure, FontKind, RunFormat};
 use super::text_support::{as_typed, ResolvedTextStyle};
 use crate::strokes::{ocs_text_plane, GlyphRun, TextShape, TextStroke};
@@ -199,6 +200,9 @@ pub struct PlacedLine {
     pub width_factor: f32,
     /// Slant of the strokes in radians, to the other side in a mirrored text.
     pub oblique: f32,
+    /// A backward text drawn as it reads: it keeps the place of the mirrored
+    /// one, so its left end is the right one of the letters.
+    from_its_end: bool,
 }
 
 impl LineSpec<'_> {
@@ -216,10 +220,21 @@ impl LineSpec<'_> {
         (self.has_two_points() && dx.hypot(dy) > 1.0e-9).then_some([dx, dy])
     }
 
+    /// Whether a backward line is drawn as it reads after all: Persian or
+    /// Arabic letters that the stroke font of the style does not hold come from
+    /// a TrueType font, joined and from right to left. Backward is there for
+    /// the mirrored letters of the stroke font and would mirror these (#6266).
+    fn reads_as_it_is(&self, style: &ResolvedTextStyle) -> bool {
+        turned_over(style, self.flags).0 && {
+            let face = Face::resolve(&style.font_name);
+            !face.is_typeface() && face.needs_shaper(self.value)
+        }
+    }
+
     /// The angle its baseline runs at: its own or, between two points, from the
     /// first to the second, for a backward text too.
     pub fn direction(&self, style: &ResolvedTextStyle) -> f64 {
-        let (backward, _) = turned_over(style, self.flags);
+        let backward = turned_over(style, self.flags).0 && !self.reads_as_it_is(style);
         match self.span() {
             Some([dx, dy]) if backward => dy.atan2(dx) + PI,
             Some([dx, dy]) => dy.atan2(dx),
@@ -233,6 +248,8 @@ impl LineSpec<'_> {
         // End for end and over the baseline are the same mirror, half a turn
         // apart.
         let (backward, upside_down) = turned_over(style, self.flags);
+        let from_its_end = self.reads_as_it_is(style);
+        let backward = backward && !from_its_end;
         let side = if backward == upside_down { 1.0 } else { -1.0 };
         let rotation = self.direction(style) + if upside_down { PI } else { 0.0 };
         let [horizontal, _] = self.justification;
@@ -265,12 +282,14 @@ impl LineSpec<'_> {
             rotation: rotation as f32,
             width_factor: width * side,
             oblique: self.oblique as f32 * side,
+            from_its_end,
         };
-        if !self.has_two_points() && self.justification != [0, 0] {
+        let at_its_start = self.justification == [0, 0];
+        if !self.has_two_points() && (from_its_end || !at_its_start) {
             // In f64: far from the origin f32 would put lines on a coarse grid.
-            let at = [self.alignment.x, self.alignment.y];
-            let [x, y] = placed.offset(placed.line.anchor(self.justification));
-            placed.origin = [at[0] - x, at[1] - y];
+            let at = if at_its_start { self.insertion } else { self.alignment };
+            let [x, y] = placed.offset(placed.line.anchor(placed.seen(self.justification)));
+            placed.origin = [at.x - x, at.y - y];
         }
         placed
     }
@@ -284,9 +303,19 @@ impl PlacedLine {
         [x * cos - y * sin, x * sin + y * cos]
     }
 
+    /// `justification` as the letters have it.
+    fn seen(&self, [horizontal, vertical]: [i16; 2]) -> [i16; 2] {
+        let horizontal = match horizontal {
+            0 if self.from_its_end => 2,
+            2 if self.from_its_end => 0,
+            other => other,
+        };
+        [horizontal, vertical]
+    }
+
     /// Where the point that a justification goes by falls.
     pub fn anchor(&self, justification: [i16; 2]) -> [f64; 2] {
-        let [x, y] = self.offset(self.line.anchor(justification));
+        let [x, y] = self.offset(self.line.anchor(self.seen(justification)));
         [self.origin[0] + x, self.origin[1] + y]
     }
 
@@ -469,6 +498,38 @@ mod tests {
         let side = stem[0][0].signum();
         let moved = stem.map(|[x, y]| [x - side * 4.0, y - far(stem[1][1])]);
         assert_eq!(drawn(&right), [moved.to_vec()]);
+    }
+
+    /// Persian typed in the style of a mirrored stroke font that lacks the
+    /// letters is not mirrored: it reads as in a plain style, and lies where
+    /// the backward text would, whatever it is justified by (#6266).
+    #[rstest]
+    #[case([0, 0])]
+    #[case([1, 0])]
+    #[case([2, 0])]
+    #[case([0, 2])]
+    #[case([2, 3])]
+    fn persian_in_a_backward_style_is_not_mirrored(#[case] justification: [i16; 2]) {
+        let plain = bear_shx_style();
+        let backward = ResolvedTextStyle { is_backward: true, ..bear_shx_style() };
+        let line = LineSpec { justification, ..spec("\u{633}\u{644}\u{627}\u{645}") };
+        let (straight, placed) = (line.place(&plain, 1.0), line.place(&backward, 1.0));
+        assert_eq!(placed.width_factor, 1.0);
+        assert_eq!(placed.line.text, straight.line.text);
+        let [x, y] = placed.anchor(justification);
+        assert!((x - 100.0).hypot(y - 50.0) < 1e-4, "{x} {y}");
+        // From the point it is put by, it reaches to the left where the plain
+        // one reaches to the right.
+        let [left, _, right, _] = placed.line.bounds.map(f64::from);
+        let from = placed.origin[0] - 100.0;
+        let expected = match justification[0] {
+            0 => -right,
+            1 => -(left + right) / 2.0,
+            _ => 0.0,
+        };
+        assert!((from - expected).abs() < 1e-4, "{from} {expected}");
+        // Its stroke letters are mirrored as before.
+        assert!(LineSpec { value: "I", ..line }.place(&backward, 1.0).width_factor < 0.0);
     }
 
     /// Between two points a text runs from the first to the second, scaled by

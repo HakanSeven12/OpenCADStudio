@@ -2265,6 +2265,18 @@ fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> 
 pub fn write_real_gradings(document: &mut Document) {
     write_grading_records(document);
     write_infill_records(document);
+    let left = document.entities().filter(|e| link_of(e).is_some() || infill_of(e).is_some()).count();
+    LEFT_AS_BLOCKS.store(left, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How many gradings and infills the last save wrote as blocks, their
+/// records refused.
+// ponytail: one count for every tab; another tab's save ending in between can take it.
+static LEFT_AS_BLOCKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// [`LEFT_AS_BLOCKS`], one time.
+pub fn take_left_as_blocks() -> usize {
+    LEFT_AS_BLOCKS.swap(0, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The gradings' part of [`write_real_gradings`].

@@ -11431,6 +11431,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The grading group's surface is not built again: its surface cannot hold all its faces." => Some(("grading-cmd", "gr-the-grading-group-s-surface-is-not-built-again-its-surface")),
         "The area has an arc edge: an infill cannot fill it yet." => Some(("grading-cmd", "gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet")),
         "Infills in this drawing take the style picked." => Some(("grading-cmd", "gr-infills-in-this-drawing-take-the-style-picked")),
+        "{} gradings could not be written as grading records and are saved as blocks." => Some(("grading-cmd", "gr-gradings-could-not-be-written-as-grading-records")),
+        "1 grading could not be written as a grading record and is saved as a block." => Some(("grading-cmd", "gr-1-grading-could-not-be-written-as-a-grading-record")),
         "UCS FACE  Select a face to draw on:" => Some(("ui-text", "ucs-face-select-a-face-to-draw-on")),
         "UCS OBJECT  Select object to align UCS:" => Some(("ui-text", "ucs-object-select-object-to-align-ucs")),
         "Specify temporary OTRACK point:" => Some(("ui-text", "specify-temporary-otrack-point")),

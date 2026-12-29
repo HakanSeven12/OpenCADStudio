@@ -1829,6 +1829,13 @@ impl OpenCADStudio {
                         .is_none_or(|current| !native_paths_match(current, &outcome.path));
                 self.command_line
                     .push_output(crate::tf!("Saved: {}", outcome.path.display()).as_ref());
+                // Gradings whose records could not be written went in as blocks.
+                let left = crate::scene::grading::take_left_as_blocks();
+                match left {
+                    0 => {}
+                    1 => self.command_line.push_info(&crate::t!("1 grading could not be written as a grading record and is saved as a block.")),
+                    _ => self.command_line.push_info(&crate::tf!("{} gradings could not be written as grading records and are saved as blocks.", left)),
+                }
                 if let Some(previous) = outcome.previous_autosave {
                     if previous != outcome.path {
                         let _ = std::fs::remove_file(previous);

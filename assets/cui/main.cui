@@ -872,6 +872,7 @@
         <Macro>
           <Name>Constraint Form</Name>
           <Command>^C^C_DCFORM</Command>
+          <Image ID="constraint_form"/>
           <CLICommand>DCFORM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1269,6 +1270,7 @@
         <Macro>
           <Name>Current Scale Only</Name>
           <Command>^C^C_ANNOALLVISIBLE;0</Command>
+          <Image ID="anno_scale_current"/>
           <CLICommand>ANNOALLVISIBLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1276,6 +1278,7 @@
         <Macro>
           <Name>All Scales</Name>
           <Command>^C^C_ANNOALLVISIBLE;1</Command>
+          <Image ID="anno_scale_all"/>
           <CLICommand>ANNOALLVISIBLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1331,6 +1334,7 @@
         <Macro>
           <Name>Add Legend</Name>
           <Command>^C^C_ADDLEGEND</Command>
+          <Image ID="legend_add"/>
           <CLICommand>ADDLEGEND</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1388,6 +1392,7 @@
         <Macro>
           <Name>Attribute Display</Name>
           <Command>^C^C_ATTDISP</Command>
+          <Image ID="attribute_display"/>
           <CLICommand>ATTDISP</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1749,6 +1754,7 @@
         <Macro>
           <Name>Action Bars</Name>
           <Command>^C^C_BACTIONBAR</Command>
+          <Image ID="action_tool"/>
           <CLICommand>BACTIONBAR</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1772,6 +1778,7 @@
         <Macro>
           <Name>Parameters Manager</Name>
           <Command>^C^C_BPARAMETERS</Command>
+          <Image ID="parameters"/>
           <CLICommand>BPARAMETERS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1779,6 +1786,7 @@
         <Macro>
           <Name>Close Parameters Manager</Name>
           <Command>^C^C_BPARAMETERSCLOSE</Command>
+          <Image ID="parameters"/>
           <CLICommand>BPARAMETERSCLOSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1786,6 +1794,7 @@
         <Macro>
           <Name>Visibility States</Name>
           <Command>^C^C_VISIBILITYSTATES</Command>
+          <Image ID="visibility_states"/>
           <CLICommand>VISIBILITYSTATES</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1793,6 +1802,7 @@
         <Macro>
           <Name>Close Visibility States</Name>
           <Command>^C^C_VISIBILITYSTATESPANELCLOSE</Command>
+          <Image ID="visibility_states"/>
           <CLICommand>VISIBILITYSTATESPANELCLOSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -1962,6 +1972,7 @@
         <Macro>
           <Name>Scale Blocks</Name>
           <Command>^C^C_BSCALE</Command>
+          <Image ID="block_scale"/>
           <CLICommand>BSCALE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -2355,6 +2366,7 @@
         <Macro>
           <Name>Create Parcel</Name>
           <Command>^C^C_CREATEPARCEL</Command>
+          <Image ID="parcel_create"/>
           <CLICommand>CREATEPARCEL</CLICommand>
         </Macro>
       </MenuMacro>
@@ -2894,6 +2906,7 @@
         <Macro>
           <Name>Replace Point Blocks</Name>
           <Command>^C^C_REPLACELEGACYPOINTBLOCKS</Command>
+          <Image ID="point_block_replace"/>
           <CLICommand>REPLACELEGACYPOINTBLOCKS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3411,6 +3424,7 @@
         <Macro>
           <Name>Count Table</Name>
           <Command>^C^C_COUNTTABLE</Command>
+          <Image ID="count_table"/>
           <CLICommand>COUNTTABLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3418,6 +3432,7 @@
         <Macro>
           <Name>Count Area</Name>
           <Command>^C^C_COUNTAREA</Command>
+          <Image ID="count_area"/>
           <CLICommand>COUNTAREA</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3425,6 +3440,7 @@
         <Macro>
           <Name>Count Field</Name>
           <Command>^C^C_COUNTFIELD</Command>
+          <Image ID="count_field"/>
           <CLICommand>COUNTFIELD</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3440,6 +3456,7 @@
         <Macro>
           <Name>Close Count Palette</Name>
           <Command>^C^C_COUNTLISTCLOSE</Command>
+          <Image ID="count_list"/>
           <CLICommand>COUNTLISTCLOSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3505,6 +3522,7 @@
         <Macro>
           <Name>Unload Customization</Name>
           <Command>^C^C_CUIUNLOAD</Command>
+          <Image ID="cui_unload"/>
           <CLICommand>CUIUNLOAD</CLICommand>
         </Macro>
       </MenuMacro>
@@ -3512,6 +3530,7 @@
         <Macro>
           <Name>Plugin Manager</Name>
           <Command>^C^C_PLUGINMANAGER</Command>
+          <Image ID="plugin_panel"/>
           <CLICommand>PLUGINMANAGER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4613,6 +4632,7 @@
         <Macro>
           <Name>Create Sketch</Name>
           <Command>^C^C_CREATESKETCH</Command>
+          <Image ID="sketch_start"/>
           <CLICommand>CREATESKETCH</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4620,6 +4640,7 @@
         <Macro>
           <Name>Finish Sketch</Name>
           <Command>^C^C_FINISHSKETCH</Command>
+          <Image ID="sketch_finish"/>
           <CLICommand>FINISHSKETCH</CLICommand>
         </Macro>
       </MenuMacro>
@@ -4801,6 +4822,7 @@
         <Macro>
           <Name>Automatic View Update</Name>
           <Command>^C^C_VIEWUPDATEAUTO</Command>
+          <Image ID="view_update_auto"/>
           <CLICommand>VIEWUPDATEAUTO</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5028,6 +5050,7 @@
         <Macro>
           <Name>Multiple</Name>
           <Command>^C^C_MULTIPLE</Command>
+          <Image ID="command_multiple"/>
           <CLICommand>MULTIPLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5230,6 +5253,7 @@
         <Macro>
           <Name>Extended Trim</Name>
           <Command>^C^C_EXTRIM</Command>
+          <Image ID="extrim"/>
           <CLICommand>EXTRIM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5237,6 +5261,7 @@
         <Macro>
           <Name>Extended Data</Name>
           <Command>^C^C_XDATA</Command>
+          <Image ID="extended_data"/>
           <CLICommand>XDATA</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5526,6 +5551,7 @@
         <Macro>
           <Name>Clear Drawing</Name>
           <Command>^C^C_CLEAR</Command>
+          <Image ID="drawing_clear"/>
           <CLICommand>CLEAR</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5533,6 +5559,7 @@
         <Macro>
           <Name>Import OBJ or glTF</Name>
           <Command>^C^C_IMPORTOBJ</Command>
+          <Image ID="import_obj"/>
           <CLICommand>IMPORTOBJ</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5540,6 +5567,7 @@
         <Macro>
           <Name>Import OBJ</Name>
           <Command>^C^C_OBJIMPORT</Command>
+          <Image ID="import_obj"/>
           <CLICommand>OBJIMPORT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5849,6 +5877,7 @@
         <Macro>
           <Name>Web Version</Name>
           <Command>^C^C_WEBVERSION</Command>
+          <Image ID="web_version"/>
           <CLICommand>WEBVERSION</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5882,6 +5911,7 @@
         <Macro>
           <Name>Drape Image</Name>
           <Command>^C^C_DRAPEIMAGE</Command>
+          <Image ID="image_drape"/>
           <CLICommand>DRAPEIMAGE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -5889,6 +5919,7 @@
         <Macro>
           <Name>Image Frame</Name>
           <Command>^C^C_IMAGEFRAME</Command>
+          <Image ID="image_frame"/>
           <CLICommand>IMAGEFRAME</CLICommand>
         </Macro>
       </MenuMacro>
@@ -6398,6 +6429,7 @@
         <Macro>
           <Name>Quick Layer</Name>
           <Command>^C^C_QLAYER</Command>
+          <Image ID="layer_quick"/>
           <CLICommand>QLAYER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -6721,6 +6753,7 @@
         <Macro>
           <Name>Edge</Name>
           <Command>^C^C_EDGE</Command>
+          <Image ID="face_edge"/>
           <CLICommand>EDGE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -6914,6 +6947,7 @@
         <Macro>
           <Name>Follow Line</Name>
           <Command>^C^C_FOLLOWLINE</Command>
+          <Image ID="follow_line"/>
           <CLICommand>FOLLOWLINE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7121,6 +7155,7 @@
         <Macro>
           <Name>Shrink Wrap</Name>
           <Command>^C^C_SHRINKWRAP</Command>
+          <Image ID="shrink_wrap"/>
           <CLICommand>SHRINKWRAP</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7168,6 +7203,7 @@
         <Macro>
           <Name>Edit OLE entity...</Name>
           <Command>^C^C_OLEOPEN</Command>
+          <Image ID="ole_edit"/>
           <CLICommand>OLEOPEN</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7175,6 +7211,7 @@
         <Macro>
           <Name>Export OLE Object...</Name>
           <Command>^C^C_OLEEXPORT</Command>
+          <Image ID="ole_export"/>
           <CLICommand>OLEEXPORT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7182,6 +7219,7 @@
         <Macro>
           <Name>Convert OLE to Table</Name>
           <Command>^C^C_OLETOTABLE</Command>
+          <Image ID="ole_to_table"/>
           <CLICommand>OLETOTABLE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7237,6 +7275,7 @@
         <Macro>
           <Name>Classic Array</Name>
           <Command>^C^C_ARRAYCLASSIC</Command>
+          <Image ID="array_classic"/>
           <CLICommand>ARRAYCLASSIC</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7244,6 +7283,7 @@
         <Macro>
           <Name>Clip to Boundary</Name>
           <Command>^C^C_CLIPBOUNDARY</Command>
+          <Image ID="clip_boundary"/>
           <CLICommand>CLIPBOUNDARY</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7315,6 +7355,7 @@
         <Macro>
           <Name>Add Vertex</Name>
           <Command>^C^C_ADDVERTEX</Command>
+          <Image ID="vertex_add"/>
           <CLICommand>ADDVERTEX</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7322,6 +7363,7 @@
         <Macro>
           <Name>Delete Vertex</Name>
           <Command>^C^C_DELVERTEX</Command>
+          <Image ID="vertex_delete"/>
           <CLICommand>DELVERTEX</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7329,6 +7371,7 @@
         <Macro>
           <Name>Transform</Name>
           <Command>^C^C_TRANSFORM</Command>
+          <Image ID="transform_fit"/>
           <CLICommand>TRANSFORM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7570,6 +7613,7 @@
         <Macro>
           <Name>Zoom</Name>
           <Command>'ZOOM DYNAMIC</Command>
+          <Image ID="zoom_ext"/>
           <CLICommand>ZOOM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7585,6 +7629,7 @@
         <Macro>
           <Name>3D Mouse Settings</Name>
           <Command>^C^C_SPACEMOUSE</Command>
+          <Image ID="spacemouse_settings"/>
           <CLICommand>SPACEMOUSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7592,6 +7637,7 @@
         <Macro>
           <Name>3D Mouse: 3D</Name>
           <Command>^C^C_SPACEMOUSE3D</Command>
+          <Image ID="spacemouse_3d"/>
           <CLICommand>SPACEMOUSE3D</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7599,6 +7645,7 @@
         <Macro>
           <Name>3D Mouse: Automatic</Name>
           <Command>^C^C_SPACEMOUSEAUTO</Command>
+          <Image ID="spacemouse_3d"/>
           <CLICommand>SPACEMOUSEAUTO</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7606,6 +7653,7 @@
         <Macro>
           <Name>3D Mouse: Pan</Name>
           <Command>^C^C_SPACEMOUSEPAN</Command>
+          <Image ID="spacemouse_pan"/>
           <CLICommand>SPACEMOUSEPAN</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7613,6 +7661,7 @@
         <Macro>
           <Name>3D Mouse: Pan and Zoom</Name>
           <Command>^C^C_SPACEMOUSEPANZOOM</Command>
+          <Image ID="spacemouse_panzoom"/>
           <CLICommand>SPACEMOUSEPANZOOM</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7620,6 +7669,7 @@
         <Macro>
           <Name>3D Mouse: Pause</Name>
           <Command>^C^C_SPACEMOUSEPAUSE</Command>
+          <Image ID="spacemouse_pause"/>
           <CLICommand>SPACEMOUSEPAUSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7733,6 +7783,7 @@
         <Macro>
           <Name>Browser</Name>
           <Command>^C^C_BROWSER</Command>
+          <Image ID="model_browser"/>
           <CLICommand>BROWSER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7740,6 +7791,7 @@
         <Macro>
           <Name>Command History</Name>
           <Command>^C^C_COMMANDHISTORY</Command>
+          <Image ID="text_history"/>
           <CLICommand>COMMANDHISTORY</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7747,6 +7799,7 @@
         <Macro>
           <Name>Command Line</Name>
           <Command>^C^C_COMMANDLINE</Command>
+          <Image ID="terminal"/>
           <CLICommand>COMMANDLINE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7754,6 +7807,7 @@
         <Macro>
           <Name>Hide Command Line</Name>
           <Command>^C^C_COMMANDLINEHIDE</Command>
+          <Image ID="terminal"/>
           <CLICommand>COMMANDLINEHIDE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7851,6 +7905,7 @@
         <Macro>
           <Name>Quick Print</Name>
           <Command>^C^C_QP</Command>
+          <Image ID="print_quick"/>
           <CLICommand>QP</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7874,6 +7929,7 @@
         <Macro>
           <Name>Printers</Name>
           <Command>^C^C_PRINTERS</Command>
+          <Image ID="printers"/>
           <CLICommand>PRINTERS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7881,6 +7937,7 @@
         <Macro>
           <Name>Quick Print</Name>
           <Command>^C^C_QUICKPRINT</Command>
+          <Image ID="print_quick"/>
           <CLICommand>QUICKPRINT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -7994,6 +8051,7 @@
         <Macro>
           <Name>Extract Centerline</Name>
           <Command>^C^C_PCEXTRACTCENTERLINE</Command>
+          <Image ID="pc_centerline"/>
           <CLICommand>PCEXTRACTCENTERLINE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8001,6 +8059,7 @@
         <Macro>
           <Name>Extract Corner</Name>
           <Command>^C^C_PCEXTRACTCORNER</Command>
+          <Image ID="pc_corner"/>
           <CLICommand>PCEXTRACTCORNER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8008,6 +8067,7 @@
         <Macro>
           <Name>Extract Edge</Name>
           <Command>^C^C_PCEXTRACTEDGE</Command>
+          <Image ID="pc_edge"/>
           <CLICommand>PCEXTRACTEDGE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8015,6 +8075,7 @@
         <Macro>
           <Name>Extract Section</Name>
           <Command>^C^C_PCEXTRACTSECTION</Command>
+          <Image ID="pc_section"/>
           <CLICommand>PCEXTRACTSECTION</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8022,6 +8083,7 @@
         <Macro>
           <Name>Point Cloud Colors</Name>
           <Command>^C^C_POINTCLOUDSTYLIZE</Command>
+          <Image ID="point_cloud_colors"/>
           <CLICommand>POINTCLOUDSTYLIZE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8169,6 +8231,7 @@
         <Macro>
           <Name>XRef Frame</Name>
           <Command>^C^C_XCLIPFRAME</Command>
+          <Image ID="xref_frame"/>
           <CLICommand>XCLIPFRAME</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8450,6 +8513,7 @@
         <Macro>
           <Name>Background</Name>
           <Command>^C^C_BACKGROUND</Command>
+          <Image ID="background_color"/>
           <CLICommand>BACKGROUND</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8541,6 +8605,7 @@
         <Macro>
           <Name>Invert Selection</Name>
           <Command>^C^C_INVERTSELECTION</Command>
+          <Image ID="select_invert"/>
           <CLICommand>INVERTSELECTION</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8572,6 +8637,7 @@
         <Macro>
           <Name>Selection Sets</Name>
           <Command>^C^C_NAMEDSEL</Command>
+          <Image ID="selection_sets"/>
           <CLICommand>NAMEDSEL</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8579,6 +8645,7 @@
         <Macro>
           <Name>Select Previous</Name>
           <Command>^C^C_SELECTPREVIOUS</Command>
+          <Image ID="select_previous"/>
           <CLICommand>SELECTPREVIOUS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8586,6 +8653,7 @@
         <Macro>
           <Name>Selection Report</Name>
           <Command>^C^C_SELHANDLES</Command>
+          <Image ID="selection_report"/>
           <CLICommand>SELHANDLES</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8683,6 +8751,7 @@
         <Macro>
           <Name>3D Polyline Linetype On</Name>
           <Command>^C^C_LINETYPE3DPLINEON</Command>
+          <Image ID="polyline3d_linetype_on"/>
           <CLICommand>LINETYPE3DPLINEON</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8690,6 +8759,7 @@
         <Macro>
           <Name>3D Polyline Linetype Off</Name>
           <Command>^C^C_LINETYPE3DPLINEOFF</Command>
+          <Image ID="polyline3d_linetype_off"/>
           <CLICommand>LINETYPE3DPLINEOFF</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8729,6 +8799,7 @@
         <Macro>
           <Name>ByLayer Color</Name>
           <Command>^C^C_BYLAYER</Command>
+          <Image ID="bylayer"/>
           <CLICommand>BYLAYER</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8736,6 +8807,7 @@
         <Macro>
           <Name>Hyperlink Options</Name>
           <Command>^C^C_HYPERLINKOPTIONS</Command>
+          <Image ID="hyperlink_options"/>
           <CLICommand>HYPERLINKOPTIONS</CLICommand>
         </Macro>
       </MenuMacro>
@@ -8751,6 +8823,7 @@
         <Macro>
           <Name>Text Edit Mode</Name>
           <Command>^C^C_TEXTEDITMODE</Command>
+          <Image ID="text_edit_mode"/>
           <CLICommand>TEXTEDITMODE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10288,6 +10361,7 @@
         <Macro>
           <Name>Property Sets</Name>
           <Command>^C^C_PROPERTYSET</Command>
+          <Image ID="property_sets"/>
           <CLICommand>PROPERTYSET</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10359,6 +10433,7 @@
         <Macro>
           <Name>Gap Check</Name>
           <Command>^C^C_GAPCHECK</Command>
+          <Image ID="gap_check"/>
           <CLICommand>GAPCHECK</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10366,6 +10441,7 @@
         <Macro>
           <Name>End Geometry Review</Name>
           <Command>^C^C_GEOMETRYERRORREVIEWCLOSE</Command>
+          <Image ID="geometry_cleanup"/>
           <CLICommand>GEOMETRYERRORREVIEWCLOSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10373,6 +10449,7 @@
         <Macro>
           <Name>Log File Off</Name>
           <Command>^C^C_LOGFILEOFF</Command>
+          <Image ID="log_off"/>
           <CLICommand>LOGFILEOFF</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10380,6 +10457,7 @@
         <Macro>
           <Name>Log File On</Name>
           <Command>^C^C_LOGFILEON</Command>
+          <Image ID="log_on"/>
           <CLICommand>LOGFILEON</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10387,6 +10465,7 @@
         <Macro>
           <Name>Shortcut Menu</Name>
           <Command>^C^C_POPMENU</Command>
+          <Image ID="shortcut_menu"/>
           <CLICommand>POPMENU</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10946,6 +11025,7 @@
         <Macro>
           <Name>Realistic</Name>
           <Command>^C^C_VSCURRENT;_R</Command>
+          <Image ID="style_realistic"/>
           <CLICommand>VSCURRENT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -10953,6 +11033,7 @@
         <Macro>
           <Name>Conceptual</Name>
           <Command>^C^C_VSCURRENT;_C</Command>
+          <Image ID="style_conceptual"/>
           <CLICommand>VSCURRENT</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11114,6 +11195,7 @@
         <Macro>
           <Name>Lock Location: Floating Toolbars</Name>
           <Command>^C^C_LOCKUI;4</Command>
+          <Image ID="lock_floating"/>
           <CLICommand>LOCKUI</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11121,6 +11203,7 @@
         <Macro>
           <Name>Lock Location: Docked Toolbars</Name>
           <Command>^C^C_LOCKUI;1</Command>
+          <Image ID="lock_docked"/>
           <CLICommand>LOCKUI</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11128,6 +11211,7 @@
         <Macro>
           <Name>Lock Location: All Toolbars</Name>
           <Command>^C^C_LOCKUI;5</Command>
+          <Image ID="lock_toolbars"/>
           <CLICommand>LOCKUI</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11135,6 +11219,7 @@
         <Macro>
           <Name>Lock Location: Unlock All</Name>
           <Command>^C^C_LOCKUI;0</Command>
+          <Image ID="unlock_toolbars"/>
           <CLICommand>LOCKUI</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11158,6 +11243,7 @@
         <Macro>
           <Name>Hide Ribbon</Name>
           <Command>^C^C_RIBBONCLOSE</Command>
+          <Image ID="layout_ribbon"/>
           <CLICommand>RIBBONCLOSE</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11165,6 +11251,7 @@
         <Macro>
           <Name>Toolbars</Name>
           <Command>^C^C_TOOLBAR</Command>
+          <Image ID="layout_toolbar"/>
           <CLICommand>TOOLBAR</CLICommand>
         </Macro>
       </MenuMacro>
@@ -11190,6 +11277,7 @@
         <Macro>
           <Name>Workspace</Name>
           <Command>^C^C_WORKSPACE</Command>
+          <Image ID="workspace_settings"/>
           <CLICommand>WORKSPACE</CLICommand>
         </Macro>
       </MenuMacro>

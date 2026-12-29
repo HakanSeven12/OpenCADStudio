@@ -2538,6 +2538,8 @@ mod tests {
     #[test]
     fn every_node_draws() {
         use crate::ui::window::cui_editor::Node;
+        // Each `editor` applies, which writes the file the other tests read.
+        let _file = crate::app::update::customization_file_lock();
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.open_customize(Some("TB_Draw".into()));
         editor(&mut app, Msg::SelectItem("TB_Draw".into(), 0));

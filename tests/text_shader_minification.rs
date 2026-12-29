@@ -17,6 +17,7 @@ fn adaptive_text_sampling_passes_derivative_uniformity_validation(
         include_str!("../src/shaders/draw_order.wgsl"),
         include_str!("../src/shaders/dash_layout.wgsl"),
         include_str!("../src/shaders/screen_palette.wgsl"),
+        include_str!("../src/shaders/text_halo.wgsl"),
     ]
     .join("\n");
     let composed = format!("{prelude}\n{source}");

@@ -278,8 +278,11 @@ fn the_ribbon_workspaces_show_their_tabs() {
     assert!(!tabs("wsDraftingAnnotation").contains(&"rtModifyCivil"));
     // All Tools leaves out no command another ribbon workspace has, but for
     // the 3D forms of Move, Rotate, Mirror, Array and Align (in its menus,
-    // and Align on Home).
-    let forms_3d = ["3DMOVE", "3DROTATE", "3DMIRROR", "3DARRAY", "3DALIGN"];
+    // and Align on Home) and the base view of a layout, which the Layout
+    // tab has.
+    let elsewhere = [
+        "3DMOVE", "3DROTATE", "3DMIRROR", "3DARRAY", "3DALIGN", "VIEWBASE",
+    ];
     let panels = |id: &str| -> std::collections::BTreeSet<&str> {
         let tabs = tabs(id).into_iter().filter_map(|tab| file.ribbon_tab(tab));
         tabs.flat_map(|tab| tab.panels.iter().map(String::as_str))
@@ -302,7 +305,7 @@ fn the_ribbon_workspaces_show_their_tabs() {
     let every = commands("wsAllTools");
     for (ribbon, _) in crate::ui::cui::WORKSPACE_PARTNERS {
         let mut missing: Vec<String> = commands(ribbon).difference(&every).cloned().collect();
-        missing.retain(|c| !forms_3d.iter().any(|m| c.contains(m)));
+        missing.retain(|c| !elsewhere.iter().any(|m| c.contains(m)));
         assert!(missing.is_empty(), "{ribbon}: {missing:?}");
     }
 }

@@ -213,6 +213,7 @@
 - **Properties on the ribbon:** the color, linetype and lineweight lists show **\*VARIES\*** when the selected objects differ, as the layer list and the Properties palette do. They kept showing the value of what was selected before (#6167).
 - **Properties on the ribbon:** a click on the panel's title opens **Transparency**, **Plot style** and **List** (#6168). A long linetype or style name is cut in the middle, on one line, and its tooltip has all of it (#6169).
 - **Properties palette:** when the Layer, Linetype or Lineweight list opens, the field goes on naming the current value and the list starts at it. The field turned empty or showed **\*VARIES\***. The three also show the arrow of a list on the selected row, as the other rows do (#6172).
+- **Properties palette:** opening a list closes the one that is open below it. The Lineweight list stayed open under the Linetype list (#6233).
 - **Dimensions:** a label with a space in it stays on one line. It went over two lines when it was wider than 10 drawing units, such as `8'-1 3/8"` at an architectural scale (#6175). Dimensions already saved that way are right once they are edited or drawn again.
 - **Hatch:** selecting one hatch shows the **Hatch** tab with its values. The first change there starts editing it, as `HATCHEDIT` or a double-click does (#6173).
 - **Hatch grip:** the options of the grip in the middle follow the cursor. **Origin Point** puts the origin of the pattern where you click, **Hatch Angle** and **Hatch Scale** show the result while you move, or take a typed value (#6176).
@@ -265,3 +266,6 @@
 - **Translations:** the names of the contextual tabs (Table Cell, Text Editor, Hatch, Image) in the ribbon's **Show Tabs** list, and the buttons of the **OpenCAD LISP** tab, are in the interface language (#6226, #6227).
 - **Fit points of a spline:** the same menu has **Add Fit Point**, which you place with the next click, and **Remove Fit Point**.
 - The border of a **surface** draws over its triangles and contours. A contour along the border lightened it (#6221).
+- `SWEEP` takes a spline that does not lie in one plane and keeps its shape. The result is a surface, and the command line says why it is no solid (#6232).
+- `SURFPATCH` fills one closed curve, such as a closed spline or a circle, or two curves that close a loop. It answered "invalid argument" (#6232).
+- A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).

@@ -865,7 +865,7 @@ pub(super) fn text_list<'a>(
             text_color: Some(chrome::text(theme)),
             ..Default::default()
         });
-    iced::widget::stack![list, arrow].into()
+    crate::ui::kit::marked(list, arrow)
 }
 
 /// A list's value on one line, cut in the middle, at the UI size; `greyed` when it cannot be

@@ -514,7 +514,7 @@ pub fn search<'a, M: Clone + 'a>(
 
 /// The magnifier of [`search`] over a field the caller made.
 pub fn search_around<'a, M: 'a>(field: Element<'a, M>) -> Element<'a, M> {
-    iced::widget::stack![
+    crate::ui::kit::marked(
         field,
         container(ui_icon(art::SEARCH, 14.0, FAINT()))
             .padding(iced::Padding {
@@ -522,8 +522,7 @@ pub fn search_around<'a, M: 'a>(field: Element<'a, M>) -> Element<'a, M> {
                 ..Default::default()
             })
             .center_y(Length::Fill),
-    ]
-    .into()
+    )
 }
 
 pub fn editor(_: &Theme, status: text_editor::Status) -> text_editor::Style {

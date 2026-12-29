@@ -2704,14 +2704,13 @@ fn caret_room() -> f32 {
 /// and the layers are there on every row, so selecting one keeps its list open.
 fn with_caret<'a>(combo: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     let caret = crate::ui::kit::on_selected_row(crate::ui::icons::themed_arrow_down(9.0));
-    iced::widget::stack![
-        combo.into(),
+    crate::ui::kit::marked(
+        combo,
         container(caret)
             .align_right(Length::Fill)
             .center_y(Length::Fill)
             .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]),
-    ]
-    .into()
+    )
 }
 
 fn prop_row_widget<'a>(label: &'a str, widget: Element<'a, Message>) -> Element<'a, Message> {
@@ -3595,6 +3594,55 @@ mod tests {
         // Unknown or non-property ids map to nothing.
         assert_eq!(map.get(&prop_geom_field_id("nope")), None);
         assert_eq!(map.get(&iced::widget::Id::new("elsewhere")), None);
+    }
+
+    /// The linetype field takes the press before the lineweight field below
+    /// it hears of it; the lineweight list closes all the same (#6233).
+    #[test]
+    fn opening_a_list_closes_the_one_open_below_it() {
+        use super::{Message, PropertiesPanel};
+        use crate::scene::model::object::{PropSection, PropValue, Property};
+        use iced_test::simulator::{click, Simulator};
+        let row = |label: &str, value| Property {
+            label: label.into(),
+            field: "",
+            value,
+        };
+        let mut panel = PropertiesPanel::empty();
+        let types = vec![super::LinetypeItem {
+            name: "ByLayer".into(),
+            art: String::new(),
+        }];
+        panel.linetype_items = types.clone();
+        panel.linetype_combo = super::combo_box::State::new(types);
+        panel.sections = vec![PropSection {
+            title: "General".into(),
+            props: vec![
+                row("Linetype", PropValue::LinetypeChoice("ByLayer".into())),
+                row("Lineweight", PropValue::LwChoice(super::LineWeight::ByLayer)),
+            ],
+        }];
+        let picked = |fields: &[&str]| {
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                (400.0, 900.0),
+                panel.view(400.0, crate::ui::dock::Chrome::default()),
+            );
+            let mut low = 0.0_f32;
+            for name in fields {
+                let at = ui.find(*name).unwrap().visible_bounds().unwrap().center_y();
+                low = low.max(at);
+                ui.point_at(iced::Point::new(300.0, at));
+                let _ = ui.simulate(click());
+            }
+            // Far down the long lineweight list, past the linetype's.
+            ui.point_at(iced::Point::new(300.0, low + 200.0));
+            let _ = ui.simulate(click());
+            ui.into_messages()
+                .any(|m| matches!(m, Message::Prop(PropMsg::LwChanged(_))))
+        };
+        assert!(picked(&["Lineweight"]), "the list is where the test looks");
+        assert!(!picked(&["Lineweight", "Linetype"]), "the first list closed");
     }
 
     #[test]

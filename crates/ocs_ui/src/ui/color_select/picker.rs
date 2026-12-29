@@ -1128,7 +1128,7 @@ fn search_box<'a>(
     value: &str,
     on_input: impl Fn(String) -> ColorPickerMsg + 'a,
 ) -> Element<'a, Message> {
-    iced::widget::stack![
+    crate::ui::kit::marked(
         text_input(&t!("Search"), value)
             .on_input(move |query| picker_msg(on_input(query)))
             .size(12)
@@ -1147,9 +1147,7 @@ fn search_box<'a>(
         .padding([0, 8])
         .height(Length::Fill)
         .center_y(Length::Fill),
-    ]
-    .width(Length::Fill)
-    .into()
+    )
 }
 
 /// A small button in the colours of the active tab: the load button and

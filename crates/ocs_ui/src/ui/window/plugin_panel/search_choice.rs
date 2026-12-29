@@ -37,6 +37,6 @@ impl PluginPanelState {
             .size(ui_text::UI)
             .line_height(ui_text::line())
             .padding(kit::FIELD_PAD.right(2.0 * km::CELL_PAD_X + km::CARET));
-        Some(grid_row(label, iced::widget::stack![field, arrow]))
+        Some(grid_row(label, kit::marked(field, arrow)))
     }
 }

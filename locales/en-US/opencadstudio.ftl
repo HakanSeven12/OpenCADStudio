@@ -5093,6 +5093,7 @@ insert =
     .xref-new-path-prefix = new path prefix
     .xref-old-path-prefix = old path prefix
     .xref-attach-dwg = Attach DWG
+    .xref-attach-dxf = Attach DXF
     .xref-attach-image = Attach Image
     .select-images = Select image(s):
     .adjust-select-image-or-underlay = Select image or underlay:

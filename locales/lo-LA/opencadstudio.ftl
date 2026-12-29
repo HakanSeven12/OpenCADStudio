@@ -5094,6 +5094,7 @@ insert =
     .xref-new-path-prefix = ຄໍາຂຶ້ນຕົ້ນເສັ້ນທາງໃໝ່
     .xref-old-path-prefix = ຄໍາຂຶ້ນຕົ້ນເສັ້ນທາງເກົ່າ
     .xref-attach-dwg = ແນບ DWG
+    .xref-attach-dxf = ແນບ DXF
     .xref-attach-image = ແນບຮູບພາບ
     .select-images = ເລືອກຮູບພາບ:
     .adjust-select-image-or-underlay = ເລືອກຮູບພາບ ຫຼື ຊັ້ນຮອງ:

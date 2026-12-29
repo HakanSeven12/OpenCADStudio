@@ -1865,6 +1865,10 @@ impl OpenCADStudio {
             return scroll;
         };
         match msg {
+            XrefMsg::ManagerMenuPick(picked) => {
+                let _ = self.xref_ui.edit(XrefMsg::ManagerDismissMenus);
+                self.update(*picked)
+            }
             XrefMsg::ManagerRefresh => {
                 self.refresh_xref_manager();
                 Task::none()

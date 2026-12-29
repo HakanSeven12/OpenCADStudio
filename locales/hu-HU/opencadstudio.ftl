@@ -5072,6 +5072,7 @@ insert =
     .xref-new-path-prefix = új útvonal-előtag
     .xref-old-path-prefix = régi útvonal-előtag
     .xref-attach-dwg = DWG csatolása
+    .xref-attach-dxf = DXF csatolása
     .xref-attach-image = Kép csatolása
     .select-images = Válasszon képeket:
     .adjust-select-image-or-underlay = Válasszon képet vagy alávetítést:

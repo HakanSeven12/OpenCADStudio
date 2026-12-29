@@ -5093,6 +5093,7 @@ insert =
     .xref-new-path-prefix = yangi yöl prefiksi
     .xref-old-path-prefix = eski yöl prefiksi
     .xref-attach-dwg = DWG biriktiriş
+    .xref-attach-dxf = DXF biriktiriş
     .xref-attach-image = Rasm biriktiriş
     .select-images = Rasm(lar)ni tanlang:
     .adjust-select-image-or-underlay = Rasm yoki taglikni tanlang:

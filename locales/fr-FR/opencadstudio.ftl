@@ -5082,6 +5082,7 @@ insert =
     .xref-new-path-prefix = nouveau préfixe de chemin
     .xref-old-path-prefix = ancien préfixe de chemin
     .xref-attach-dwg = Joindre un fichier DWG
+    .xref-attach-dxf = Joindre un fichier DXF
     .xref-attach-image = Joindre une image
     .select-images = Sélectionnez une ou des images :
     .adjust-select-image-or-underlay = Sélectionnez une image ou un calque sous-jacent :

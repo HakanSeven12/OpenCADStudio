@@ -10,7 +10,8 @@ web: The panel is read-only in the web app: you cannot attach or refresh files f
 2. The External References panel opens docked on the right. If it is already open, it stays open.
 
 ## In the panel
-- The toolbar's **Attach DWG** button (with a menu for **Attach Image**, **Embed Image (in drawing)** and **Attach PDF**) and **Refresh** button (with **Reload All References**) attach and reload files.
+- The toolbar's **Attach** button picks a drawing to attach, as [`XATTACH`](XATTACH-Command) does. Its arrow opens a menu with one row per kind of file: **Attach DWG**, **Attach DXF**, **Attach Image**, **Embed Image (in drawing)**, **Attach DWF**, **Attach DGN**, **Attach PDF** and **Attach Point Cloud**.
+- The **Refresh** button updates the list; its arrow has **Reload All References**.
 - **File References** lists every reference with its status (Loaded, Unloaded, Not found, Unresolved, and so on), size, type, date and saved path. Switch between **List** and **Tree** view.
 - Right-click a reference to **Open**, **Attach...**, **Unload**, **Reload** or **Detach** it, or change its path (**Select New Path**, **Find and Replace...**, **Make Absolute**, **Make Relative**, **Remove Path**).
 - After a click in the list, Up and Down select the reference above or below, in the order shown, as a click does. They stop at the first and the last reference. A click in the drawing or a typed command gives the keys back.

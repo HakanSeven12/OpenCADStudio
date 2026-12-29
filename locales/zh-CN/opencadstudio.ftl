@@ -5054,6 +5054,7 @@ insert =
     .xref-new-path-prefix = 新路径前缀
     .xref-old-path-prefix = 旧路径前缀
     .xref-attach-dwg = 附着 DWG
+    .xref-attach-dxf = 附着 DXF
     .xref-attach-image = 附着图像
     .select-images = 选择图像：
     .adjust-select-image-or-underlay = 选择图像或参考底图:

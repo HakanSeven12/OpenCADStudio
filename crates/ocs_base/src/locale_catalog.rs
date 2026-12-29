@@ -7346,6 +7346,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Unreferenced" => Some(("insert", "unreferenced")),
         "File References" => Some(("insert", "xref-file-references")),
         "Attach DWG" => Some(("insert", "xref-attach-dwg")),
+        "Attach DXF" => Some(("insert", "xref-attach-dxf")),
         "Attach Image" => Some(("insert", "xref-attach-image")),
         "Select image(s):" => Some(("insert", "select-images")),
         "Select image or underlay:" => Some(("insert", "adjust-select-image-or-underlay")),

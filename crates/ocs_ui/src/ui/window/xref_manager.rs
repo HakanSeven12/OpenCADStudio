@@ -18,6 +18,7 @@ use crate::ui::messages::PdfMsg;
 use crate::ui::style::common::muted_style;
 use crate::ui::style::text as ui_text;
 use crate::ui::style::{chrome, kit_metrics as km};
+use document::entities::UnderlayType;
 use document::Document;
 use iced::widget::{button, column, container, mouse_area, row, scrollable, text};
 use iced::Padding;
@@ -903,10 +904,10 @@ impl XrefManagerPanel {
         let table_w = (width - km::GRID_INSET_L - km::GRID_INSET_R - 2.0 * km::CELL_PAD_X)
             .max((col_widths.iter().sum::<f32>() + COL_GUTTER * 5.).max(TABLE_MIN_W));
         // ── Toolbar: split-button groups per spec ───────────────────────
-        // Attach ▾ (default DWG), Refresh ▾ (default Refresh), Change Path ▾.
-        // The main button runs the default; the triangle opens the rest in an
-        // overlay menu. Formats without an attach command in this build
-        // (DWF/DGN/point clouds/coordination models) are omitted, not dead.
+        // Attach ▾ (default any drawing), Refresh ▾ (default Refresh), Change
+        // Path ▾. The main button runs the default; the triangle opens a menu
+        // with one row per kind of file. Coordination models have no attach
+        // command and are omitted, not dead.
         let attach = if IS_WASM {
             toolbar_btn(
                 crate::t!("Attach").into_owned(),
@@ -920,6 +921,16 @@ impl XrefManagerPanel {
                 Message::Xref(XrefMsg::ManagerAttachMenu),
                 vec![
                     menu_item(
+                        crate::t!("Attach DWG").into_owned(),
+                        Some(Message::AttachFile(AttachFileMsg::XAttachPickType("dwg"))),
+                        None,
+                    ),
+                    menu_item(
+                        crate::t!("Attach DXF").into_owned(),
+                        Some(Message::AttachFile(AttachFileMsg::XAttachPickType("dxf"))),
+                        None,
+                    ),
+                    menu_item(
                         crate::t!("Attach Image").into_owned(),
                         Some(Message::Image(ImageMsg::Pick)),
                         None,
@@ -930,8 +941,23 @@ impl XrefManagerPanel {
                         None,
                     ),
                     menu_item(
+                        crate::t!("Attach DWF").into_owned(),
+                        Some(Message::AttachFile(AttachFileMsg::UnderlayAttachPick(UnderlayType::Dwf))),
+                        None,
+                    ),
+                    menu_item(
+                        crate::t!("Attach DGN").into_owned(),
+                        Some(Message::AttachFile(AttachFileMsg::UnderlayAttachPick(UnderlayType::Dgn))),
+                        None,
+                    ),
+                    menu_item(
                         crate::t!("Attach PDF").into_owned(),
                         Some(Message::Pdf(PdfMsg::AttachPick)),
+                        None,
+                    ),
+                    menu_item(
+                        crate::t!("Attach Point Cloud").into_owned(),
+                        Some(Message::AttachFile(AttachFileMsg::PointCloudAttachPick)),
                         None,
                     ),
                 ],
@@ -1636,10 +1662,10 @@ fn split_button(
 }
 
 /// One dropdown-menu item: pressable when the option can execute,
-/// otherwise greyed with the reason as its tooltip.
+/// otherwise greyed with the reason as its tooltip. Picking it closes the menu.
 fn menu_item(label: String, msg: Option<Message>, gate: Option<String>) -> Item {
     match (msg, gate) {
-        (Some(m), None) => Item::new(label, m),
+        (Some(m), None) => Item::new(label, Message::Xref(XrefMsg::ManagerMenuPick(Box::new(m)))),
         (_, reason) => Item::disabled(label, reason.unwrap_or_default()),
     }
 }
@@ -2392,6 +2418,8 @@ pub enum XrefMsg {
     HelpOpen,
     /// Close all palette dropdown menus (overlay dismissal).
     ManagerDismissMenus,
+    /// A row of a toolbar menu was picked: close the menu, then send this.
+    ManagerMenuPick(Box<Message>),
     /// Open the file picker for Select New Path (anchor entry).
     PathPick,
     /// Result of the Select New Path picker.

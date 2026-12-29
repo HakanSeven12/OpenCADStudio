@@ -260,5 +260,6 @@
 - `IMAGEFRAME`, `WIPEOUTFRAME` and `FRAME` reach pictures and masks inside blocks at once, without a `REGEN` (#6215).
 - An **SVG** has only the letters that show of a text cut by `XCLIP` (#6215).
 - **Tangent at the end of a spline:** hover over the first or last fit point of an open spline and choose **Tangent Direction**; the curve follows the cursor until you click.
+- **Translations:** the names of the contextual tabs (Table Cell, Text Editor, Hatch, Image) in the ribbon's **Show Tabs** list, and the buttons of the **OpenCAD LISP** tab, are in the interface language (#6226, #6227).
 - **Fit points of a spline:** the same menu has **Add Fit Point**, which you place with the next click, and **Remove Fit Point**.
 - The border of a **surface** draws over its triangles and contours. A contour along the border lightened it (#6221).

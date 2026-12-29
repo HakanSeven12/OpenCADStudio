@@ -727,7 +727,9 @@ pub fn ribbon_module_title(id: &str, fallback: &str) -> String {
         "view" => crate::tr!("ribbon-tab", "view"),
         "block_editor" => crate::tr!("ribbon-tab", "block-editor"),
         "user" => crate::tr!("ribbon-tab", "user"),
-        _ => fallback.to_string(),
+        // A tab the user made keeps the name they typed.
+        _ if id.starts_with("user:") => fallback.to_string(),
+        _ => translate(fallback).into_owned(),
     }
 }
 
@@ -819,6 +821,35 @@ mod tests {
     use super::*;
     use rstest::rstest;
     use std::collections::BTreeSet;
+
+    /// Every tab in the ribbon's list of tabs has a name in the catalog, the
+    /// contextual ones and the LISP plugin's too (#6226, #6227).
+    #[test]
+    fn contextual_and_plugin_ribbon_names_are_in_the_catalog() {
+        for title in [
+            "Table Cell",
+            "Text Editor",
+            "Hatch",
+            "Image",
+            "OpenCAD LISP",
+            "OpenCAD LISP Scripting",
+            "OpenCAD LISP IDE",
+            "Appload",
+            "Scripts",
+            "Reload",
+            "Folder",
+        ] {
+            let (message, attribute) = catalog_ids(title).expect(title);
+            let loader = FluentLanguageLoader::new("opencadstudio", "en-US".parse().unwrap());
+            load_language(&loader, Language::ZhTw).unwrap();
+            let text = loader.get_attr(message, attribute);
+            assert!(!text.is_empty(), "{title}");
+            let name = title.starts_with("OpenCAD LISP") && title != "OpenCAD LISP Scripting";
+            assert_eq!(text == title, name, "{title}: {text}");
+            assert_eq!(ribbon_module_title("other", title), translate(title));
+            assert_eq!(ribbon_module_title("user:mine", title), title);
+        }
+    }
 
     #[test]
     fn flip_frame_error_uses_each_locale_catalog() {

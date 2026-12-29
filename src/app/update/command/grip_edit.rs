@@ -629,7 +629,7 @@ impl OpenCADStudio {
             {
                 self.tabs[i].active_grip =
                     Some(GripEdit::single(popup.handle, grip_id, false, world));
-                self.command_line.push_info(prompt);
+                self.command_line.push_info(crate::t!(prompt).as_ref());
                 self.sync_dyn_fields();
             }
             return Task::none();

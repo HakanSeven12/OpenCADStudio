@@ -3088,10 +3088,12 @@ impl OpenCADStudio {
         if new_base == base && !described && grading::tessellation_of(doc, g) == (spacing, angle) {
             return true;
         }
+        let retessellated = grading::tessellation_of(doc, g) != (spacing, angle);
         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
         let doc = &mut self.tabs[i].scene.session.document;
         let recorded = c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), spacing, angle).map_err(|e| e.to_string());
-        match recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle))) {
+        let surfaces = recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle)));
+        match surfaces.and_then(|_| if retessellated { grading::rebuild_group_surface(doc, g) } else { Ok(()) }) {
             Ok(()) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();

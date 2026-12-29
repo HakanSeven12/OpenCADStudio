@@ -2538,8 +2538,8 @@ pub fn group_surfaces(document: &Document, group: Handle) -> (Option<Handle>, Op
             _ => {}
         }
     }
-    // A group no link speaks for keeps its base in its record.
-    let base = if surface.is_some() || listed.is_some() { base.or(listed) } else { record_base(document, group) };
+    // A group no link speaks for keeps its surfaces in its record.
+    let (surface, base) = if surface.is_some() || listed.is_some() { (surface, base.or(listed)) } else { (record_surface(document, group), record_base(document, group)) };
     let base = base.filter(|b| document.get_entity(*b).is_some());
     (surface, base)
 }
@@ -2569,9 +2569,19 @@ pub fn set_group_surfaces(
     base: Option<Handle>,
     tessellation: (f64, f64),
 ) -> Result<(), String> {
-    // A group whose record keeps its automatic surface keeps its volume
-    // base surface in the record too.
-    let recorded = record_surface(document, group).filter(|_| surface.is_none());
+    // A group whose record keeps its automatic surface, or that no link
+    // speaks for, keeps its surfaces in its own record, the automatic
+    // surface made from the group (measured: turned off, it is deleted or
+    // kept as a surface of its own and the base stays; turned on again, a
+    // new surface).
+    let own = record_surface(document, group);
+    let recorded = own.filter(|_| surface.is_none());
+    let linked = document.entities().filter_map(values_of).any(|v| match v {
+        [XDataValue::String(k), XDataValue::Handle(g), ..] if k == GROUP_SURFACE => *g == group,
+        [XDataValue::String(k), groups @ ..] if k == GROUP_BASE => groups.contains(&XDataValue::Handle(group)),
+        _ => false,
+    });
+    let switches = group_settings(document, group).and_then(|s| s.automatic_surface).filter(|_| own.is_some() || !linked);
     let kind_on = |document: &Document, h: Handle| {
         document.get_entity(h).and_then(values_of).and_then(|v| match v.first() {
             Some(XDataValue::String(k)) => Some(k.clone()),
@@ -2593,9 +2603,6 @@ pub fn set_group_surfaces(
             return Err("the base surface is the surface of a grading group".into());
         }
     }
-    if recorded.is_some() && base != record_base(document, group) {
-        c3d::create::set_grading_group_base(document, group, base).map_err(tie::refused)?;
-    }
     // Unlink what the group had: a link left behind would speak before the
     // record.
     let linked: Vec<(Handle, Vec<XDataValue>)> = document
@@ -2614,9 +2621,18 @@ pub fn set_group_surfaces(
             _ => {}
         }
     }
-    if recorded.is_some() {
+    if let Some(on) = switches {
+        if let Some(s) = surface.filter(|s| Some(*s) != own) {
+            c3d::create::set_tin_surface_grading_group(document, s, group).map_err(tie::refused)?;
+        }
+        if surface != own || on != surface.is_some() || base != record_base(document, group) {
+            c3d::create::set_grading_group_surfaces(document, group, surface, base).map_err(tie::refused)?;
+        }
+        if let Some(old) = own.filter(|o| surface != Some(*o)) {
+            document.remove_entity(old);
+        }
         // The base is not one of the surface's definitions.
-        return Ok(());
+        return if surface.is_some() && surface != own { rebuild(document, group).map(|_| ()) } else { Ok(()) };
     }
     match (surface, base) {
         (Some(s), b) => {
@@ -2719,11 +2735,17 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
 }
 
 /// Builds the group's surface again from its members, when it has one.
+pub fn rebuild_group_surface(document: &mut Document, group: Handle) -> Result<(), String> {
+    rebuild(document, group).map(|_| ())
+}
+
+/// Builds the group's surface again from its members, when it has one.
 /// Returns the surface.
 fn rebuild(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
-    let (Some(surface), _) = group_surfaces(document, group) else {
+    if record_surface(document, group).is_some() {
         return rebuild_record_surface(document, group);
-    };
+    }
+    let (Some(surface), _) = group_surfaces(document, group) else { return Ok(None) };
     let definitions = group_definitions(document, group);
     c3d::set_tin_surface_definitions(document, surface, &definitions, false).map_err(tie::refused)?;
     ocs_model::entities::civil::refresh_elevation_ranges(document, surface);

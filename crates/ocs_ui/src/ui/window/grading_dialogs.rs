@@ -2037,9 +2037,11 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(8);
     let base_name = w.surfaces.get(w.base).map(|s| s.0.clone()).unwrap_or_default();
     let base = row![
-        container(crate::ui::kit::form::check(String::new(), w.base_on, Some(msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
-        choice(base_name.clone(), w.surfaces.iter().map(|s| s.0.clone()).collect(), w.base_on.then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg)),
-        icon_button(PICK_ICON, w.base_on.then_some(GradingDialogMsg::PickSurface)),
+        // Measured: without an automatic surface the switch and the surface
+        // are greyed (the base the group keeps stays shown).
+        container(crate::ui::kit::form::check(String::new(), w.base_on, has_surface.then(|| msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
+        choice(base_name.clone(), w.surfaces.iter().map(|s| s.0.clone()).collect(), (has_surface && w.base_on).then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg)),
+        icon_button(PICK_ICON, (has_surface && w.base_on).then_some(GradingDialogMsg::PickSurface)),
     ]
     .spacing(6)
     .align_y(iced::Center);

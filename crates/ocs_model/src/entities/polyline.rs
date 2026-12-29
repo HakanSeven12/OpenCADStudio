@@ -1911,4 +1911,16 @@ mod tests {
 
         assert_eq!(polyline2d_global_width(&pl), None);
     }
+
+    /// The same arrow as `lwpolyline` has, of the older kind.
+    #[test]
+    fn an_arrow_is_wide_only_where_its_head_starts() {
+        let mut arrow = make_test_polyline2d(3, 0.0, 0.0);
+        arrow.vertices[1].start_width = 2.5;
+        let drawn = RenderConvertible::to_render(&arrow, &document::Document::new()).expect("lines");
+        let RenderObject::TaperedLines(_, widths) = drawn.object else {
+            panic!("a band of one width");
+        };
+        assert_eq!(widths, [0.0, 0.0, 0.0, 2.5, 0.0]);
+    }
 }

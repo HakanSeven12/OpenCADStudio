@@ -988,7 +988,7 @@ impl Hiding {
         let dashed = wire.pattern_length() > 1e-6;
         if wire.world_width > 0.0 && !dashed {
             if let Some((flat, sure)) = self.band_plane(&points, &placed, looks) {
-                return self.cut_band(wire, &placed, &flat, sure);
+                return self.cut_band(wire, &points, &placed, &flat, sure);
             }
         }
         let Some(runs) = self.cut_line(&points, &placed) else {
@@ -1119,9 +1119,16 @@ impl Hiding {
         own.or_else(|| Some((level()?, false)))
     }
 
-    /// A wide line that shows in part becomes the area of it that does.
-    fn cut_band(&self, wire: &mut WireModel, placed: &[DVec3], flat: &Flat, sure: bool) {
-        use crate::entities::common::{mitre_wide_joins, polyline_segment_fill, WideSegment};
+    /// A wide line that shows in part becomes the area of it that does. A stretch too thin
+    /// to be an area on the page, as the shaft of an arrow, stays a line.
+    fn cut_band(
+        &self,
+        wire: &mut WireModel,
+        points: &[DVec3],
+        placed: &[DVec3],
+        flat: &Flat,
+        sure: bool,
+    ) {
         let Some(origin) = placed
             .iter()
             .find(|at| at.is_finite())
@@ -1129,31 +1136,21 @@ impl Hiding {
         else {
             return;
         };
-        let half = |i: usize| {
-            let width = wire
-                .taper_widths
-                .get(i)
-                .copied()
-                .unwrap_or(wire.world_width);
-            0.5 * width * self.sight.scale as f32
+        let width = |i: usize| {
+            let own = wire.taper_widths.get(i).copied();
+            own.unwrap_or(wire.world_width)
         };
-        let mut segments: Vec<WideSegment> = Vec::new();
-        let mut bands = Vec::new();
-        for (i, pair) in placed.windows(2).enumerate() {
-            let [a, b] = [pair[0], pair[1]].map(|at| (at.truncate() - origin).as_vec2().to_array());
-            if !pair[0].is_finite() || !pair[1].is_finite() {
-                continue;
-            }
-            if let Some(band) = polyline_segment_fill(a, b, half(i), half(i + 1), 0.0) {
-                segments.push((a, b, half(i), half(i + 1), 0.0));
-                bands.push(band);
-            }
-        }
-        let ring = segments.len() > 2;
-        mitre_wide_joins(&mut bands, &segments, ring);
-        let rings: Vec<Ring> = bands
+        let scale = self.sight.scale as f32;
+        let thin = |i: usize| f64::from(width(i).max(width(i + 1)) * scale) <= self.nothing;
+        let on_page: Vec<[f32; 2]> = placed
             .iter()
-            .map(|band| {
+            .map(|at| (at.truncate() - origin).as_vec2().to_array())
+            .collect();
+        let half = |i: usize| 0.5 * width(i) * scale;
+        let rings: Vec<Ring> = crate::entities::common::wide_line_bands(&on_page, half)
+            .iter()
+            .filter(|(from, _)| !thin(*from))
+            .map(|(_, band)| {
                 let on_page = |at: &[f32; 2]| (origin + DVec2::from(at.map(f64::from))).extend(0.0);
                 anticlockwise(&band.iter().map(on_page).collect::<Vec<_>>())
             })
@@ -1164,19 +1161,65 @@ impl Hiding {
             let mut points = placed.iter().filter(|at| at.is_finite());
             !sure && points.all(|at| cover.face.before(*at) >= -cover.slack_for_drawn)
         };
-        let Some(left) = self.cut(&rings, flat, clear_of) else {
-            return;
+        let left = self.cut(&rings, flat, clear_of);
+        // The points of the thin stretches, or of the others, by their numbers.
+        let stretches = |of_the_thin: bool| {
+            let mut numbers: Vec<Option<usize>> = Vec::new();
+            for i in 0..placed.len().saturating_sub(1) {
+                let drawn = placed[i].is_finite() && placed[i + 1].is_finite();
+                if !drawn || thin(i) != of_the_thin {
+                    continue;
+                }
+                if numbers.last() != Some(&Some(i)) {
+                    let parted = (!numbers.is_empty()).then_some(None);
+                    numbers.extend(parted.into_iter().chain([Some(i)]));
+                }
+                numbers.push(Some(i + 1));
+            }
+            numbers
         };
-        let area = filled(&left);
-        let area = area
-            .iter()
-            .map(|at| self.sight.point_at(flat.point_at(*at)));
-        let fill: Vec<DVec3> = (0..wire.fill_tris.len())
-            .map(|i| fill_corner(wire, i))
-            .chain(area)
-            .collect();
-        set_fill(wire, &fill);
-        set_lines(wire, &[], None, None);
+        let places = |of: &[DVec3], numbers: &[Option<usize>]| -> Vec<DVec3> {
+            numbers.iter().map(|i| i.map_or(DVec3::NAN, |i| of[i])).collect()
+        };
+        let widths = |numbers: &[Option<usize>]| -> Vec<f32> {
+            numbers.iter().map(|i| i.map_or(0.0, width)).collect()
+        };
+        let lines = stretches(true);
+        let shown = self.cut_line(&places(points, &lines), &places(placed, &lines));
+        if left.is_none() && shown.is_none() {
+            return;
+        }
+        let own = widths(&lines);
+        let mut parts = match shown {
+            Some(runs) => runs.iter().map(|run| (run.points.clone(), run.values(&own))).collect(),
+            None => vec![(places(points, &lines), own)],
+        };
+        if left.is_none() {
+            let others = stretches(false);
+            parts.push((places(points, &others), widths(&others)));
+        }
+        let mut kept = (Vec::new(), Vec::new());
+        for (points, widths) in parts.into_iter().filter(|(points, _)| !points.is_empty()) {
+            if !kept.0.is_empty() {
+                kept.0.push(DVec3::NAN);
+                kept.1.push(0.0);
+            }
+            kept.0.extend(points);
+            kept.1.extend(widths);
+        }
+        if let Some(left) = left {
+            let area = filled(&left);
+            let area = area
+                .iter()
+                .map(|at| self.sight.point_at(flat.point_at(*at)));
+            let fill: Vec<DVec3> = (0..wire.fill_tris.len())
+                .map(|i| fill_corner(wire, i))
+                .chain(area)
+                .collect();
+            set_fill(wire, &fill);
+        }
+        let widths = (!wire.taper_widths.is_empty()).then_some(kept.1);
+        set_lines(wire, &kept.0, None, widths);
     }
 }
 

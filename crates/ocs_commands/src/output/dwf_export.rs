@@ -609,7 +609,9 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     // width is a plain line at the pen weight.
     if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
         let place = |p: glam::DVec2| context.place(p.x, p.y);
-        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+        let dot = linetype_dot_mm(true, wire.line_weight_px * PX_TO_MM as f32);
+        let window = context.window;
+        for piece in crate::output::plot::taper_pieces(wire, view_h, scale as f32, dot, window) {
             match piece {
                 crate::output::plot::TaperPiece::Quad(quad) => {
                     fill_polygon(stream, color, &quad.map(place), context.bounds);

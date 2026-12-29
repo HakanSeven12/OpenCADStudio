@@ -2,6 +2,8 @@
 //! viewport: the part inside, not whole letters or none.
 
 use document::entities::{LwPolyline, LwVertex, Text, Viewport};
+use document::tables::linetype::LineTypeElement;
+use document::tables::LineType;
 use document::types::{Vector2, Vector3};
 use document::EntityType;
 
@@ -12,6 +14,12 @@ use crate::scene::Scene;
 /// one, looking at (`x`, 0).
 fn plotted(entity: EntityType, x: f64) -> Vec<WireModel> {
     let mut scene = Scene::new();
+    let mut dashes = LineType::new("DASHES");
+    dashes.add_element(LineTypeElement::dash(5.0));
+    dashes.add_element(LineTypeElement::space(2.0));
+    dashes.pattern_length = 7.0;
+    dashes.handle = scene.session.document.allocate_handle();
+    scene.session.document.line_types.add(dashes).expect("a linetype");
     scene.add_entity(entity);
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
@@ -79,4 +87,17 @@ fn a_wide_line_is_cut_along_the_border() {
     let (end, width) = (wire.points.last().unwrap()[0], *wire.taper_widths.last().unwrap());
     assert!(end > 30.0 && end < 41.0, "cut at {end}");
     assert!((width - end / 10.0).abs() < 1e-3, "{width} wide at {end}");
+
+    // So does one with dashes, which comes in pieces.
+    let mut dashed = band([[0.0, 0.0], [100.0, 0.0]], [0.0, 10.0]);
+    dashed.common_mut().linetype = "DASHES".into();
+    let wires = plotted(dashed, 0.0);
+    let pieces: Vec<&WireModel> = wires.iter().filter(|wire| wire.world_width > 0.0).collect();
+    assert!(!pieces.is_empty());
+    for wire in pieces {
+        assert!(wire.pattern_length() > 0.0 && wire.taper_widths.len() == wire.points.len());
+        for (at, width) in wire.points.iter().zip(&wire.taper_widths) {
+            assert!((width - at[0] / 10.0).abs() < 1e-3, "{width} wide at {}", at[0]);
+        }
+    }
 }

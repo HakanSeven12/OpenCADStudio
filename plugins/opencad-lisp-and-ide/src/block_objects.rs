@@ -17,7 +17,7 @@ fn snapshot_only_blocks() -> &'static Mutex<HashSet<String>> {
     SET.get_or_init(Default::default)
 }
 
-fn is_snapshot_only(name: &str) -> bool {
+pub(crate) fn is_snapshot_only(name: &str) -> bool {
     snapshot_only_blocks()
         .lock()
         .unwrap_or_else(|e| e.into_inner())

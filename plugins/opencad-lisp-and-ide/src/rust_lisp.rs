@@ -1762,7 +1762,7 @@ mod mtext_attribute;
 
 /// Block definitions: their record, members, and making them.
 #[path = "block_objects.rs"]
-mod block_objects;
+pub(crate) mod block_objects;
 
 /// The box around an entity, for `vla-GetBoundingBox`.
 #[path = "extents.rs"]

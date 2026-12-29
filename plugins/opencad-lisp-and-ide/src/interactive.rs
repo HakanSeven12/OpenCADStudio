@@ -1042,16 +1042,46 @@ impl InteractiveCoordinator {
 
         match res {
             Ok(WorkerInteractiveState::WaitingForInput) => {
+                // Keep pending preview entities alive across `grread` keyboard options
+                // (e.g. +/-/O/R/M) so `gr_entity_wires` continues rendering them, and
+                // never commit inserts of snapshot-only temporary blocks mid-command.
+                let in_gr_read = self
+                    .mode
+                    .lock()
+                    .ok()
+                    .is_some_and(|m| *m == InteractionMode::GrRead);
+                if in_gr_read {
+                    dbg_trace("wait_for_step: keeping pending entities during GrRead");
+                    return CommandStep::NeedPoint;
+                }
                 let mut entities = self.pending_entities.lock().unwrap_or_else(|e| e.into_inner());
-                let count = entities.len();
-                if count > 1 {
-                    let list = std::mem::take(&mut *entities);
-                    dbg_trace(&format!("wait_for_step: returning CommitMany({})", list.len()));
-                    CommandStep::CommitMany(list)
-                } else if count == 1 {
-                    let first = entities.remove(0);
+                let mut keep = Vec::new();
+                let mut commit = Vec::new();
+                for ent in std::mem::take(&mut *entities) {
+                    let is_temp_insert = matches!(
+                        &ent,
+                        EntityType::Insert(ins)
+                            if crate::rust_lisp::block_objects::is_snapshot_only(&ins.block_name)
+                    );
+                    if is_temp_insert {
+                        keep.push(ent);
+                    } else {
+                        commit.push(ent);
+                    }
+                }
+                *entities = keep;
+                if let Ok(mut idx) = self.pending_index.lock() {
+                    idx.clear();
+                    for (i, e) in entities.iter().enumerate() {
+                        idx.insert(e.common().handle, i);
+                    }
+                }
+                if commit.len() > 1 {
+                    dbg_trace(&format!("wait_for_step: returning CommitMany({})", commit.len()));
+                    CommandStep::CommitMany(commit)
+                } else if commit.len() == 1 {
                     dbg_trace("wait_for_step: returning Commit(1)");
-                    CommandStep::Commit(first)
+                    CommandStep::Commit(commit.remove(0))
                 } else {
                     dbg_trace("wait_for_step: returning NeedPoint");
                     CommandStep::NeedPoint
@@ -1406,6 +1436,9 @@ impl InteractiveCoordinator {
             Some(InteractionMode::PointWithText { number }) => {
                 ocs_plugin_api::host::InteractiveInputKind::PointOrText { number }
             }
+            Some(InteractionMode::GrRead) => {
+                ocs_plugin_api::host::InteractiveInputKind::PointOrText { number: None }
+            }
             _ => ocs_plugin_api::host::InteractiveInputKind::Point,
         }
     }
@@ -1426,6 +1459,7 @@ impl InteractiveCoordinator {
                     | InteractionMode::Number(_)
                     | InteractionMode::PointOrNumber
                     | InteractionMode::PointWithText { .. }
+                    | InteractionMode::GrRead
             )
         );
         if !is_text {
@@ -2520,5 +2554,40 @@ mod tests {
         let (p1, p2) = handle.join().unwrap();
         assert_eq!(p1, Some([1.0, 0.0, 0.0]));
         assert_eq!(p2, Some([2.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn gr_read_accepts_text_key_options() {
+        let (bridge, _cmd) = LispInteractiveBridge::new(
+            String::new(),
+            InteractionMode::GrRead,
+            100,
+            None,
+        );
+        let worker = Arc::clone(&bridge);
+        let handle = std::thread::spawn(move || {
+            let k1 = worker.gr_read(true);
+            let k2 = worker.gr_read(true);
+            worker.finish();
+            (k1, k2)
+        });
+
+        assert!(matches!(bridge.coordinator.wait_for_step(), CommandStep::NeedPoint));
+        assert_eq!(
+            bridge.coordinator.input_kind(),
+            ocs_plugin_api::host::InteractiveInputKind::PointOrText { number: None }
+        );
+        assert!(matches!(
+            bridge.coordinator.handle_text_input("M"),
+            CommandStep::NeedPoint
+        ));
+        assert!(matches!(
+            bridge.coordinator.handle_text_input("+"),
+            CommandStep::Done
+        ));
+
+        let (k1, k2) = handle.join().unwrap();
+        assert!(matches!(k1, Some(lisp_cad::GrReadEvent::Key(77))));
+        assert!(matches!(k2, Some(lisp_cad::GrReadEvent::Key(43))));
     }
 }

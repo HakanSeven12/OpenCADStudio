@@ -307,3 +307,7 @@
 - Drawings with **many different small blocks** pan and zoom more smoothly: the lines of neighbouring small blocks go to the graphics card in one command. Before, almost every line that differed from the one before took a command of its own (#6142).
 - The window that lists the unsaved drawings when the program closes shows the keys on its buttons: **(S)** saves all, **(N)** discards all, **(C)** cancels (#6131).
 - Panning stays smooth **deep inside a large plan with references**: a close-up of the lines around the view is drawn while it moves. *([@zeber05](https://github.com/zeber05))* (#6265)
+- Persian or Arabic typed with the Persian keyboard in a style with an **SHX font and Backward** reads right again. Such a font has no letters at these characters, so another font draws them, and *Backward* showed them mirrored. They now stand joined and from right to left, where the backward text would stand (#6266).
+- `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
+- **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)

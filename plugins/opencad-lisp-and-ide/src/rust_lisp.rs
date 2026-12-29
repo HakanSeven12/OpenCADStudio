@@ -6063,7 +6063,13 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
 
-        let pauses = norm_args.iter().any(|t| is_pause_token(t));
+        // DTEXT takes its text from the keyboard, not from the routine: with no
+        // text given, the routine goes on when the user has typed it (#6266).
+        let types_text = norm_args[0]
+            .trim()
+            .trim_start_matches(|c| c == '_' || c == '.')
+            .eq_ignore_ascii_case("DTEXT");
+        let pauses = types_text || norm_args.iter().any(|t| is_pause_token(t));
         let res = with_host(|host| {
             if norm_args.len() > 1 {
                 let first_norm = norm_args[0]

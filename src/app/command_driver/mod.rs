@@ -536,6 +536,8 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if self.tabs[i].after_pause.is_some()
             && self.tabs[i].pending_pause_tokens.is_none()
+            // TEXT hands over to its editor for every line and goes on after it.
+            && self.text_inline.is_none()
             && (pause_was_waiting || self.tabs[i].active_cmd.is_none())
             && crate::plugin::external::manager_free()
         {

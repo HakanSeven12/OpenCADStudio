@@ -289,29 +289,33 @@ pub fn view<'a>(
             Length::Fixed(52.0 + 44.0 * lines.len().clamp(1, 8) as f32)
         })
         .style(t::well_style),
-        row![
-            text(summary(lines))
-                .size(12)
-                .color(t::MUTED())
-                .width(Length::Fill),
-            t::secondary_button(
-                format!("{} (C)", crate::t!("Cancel")),
-                (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
-            ),
-            // With nothing ticked the button beside it does the same.
-            (ticked > 0 && !busy).then(|| t::secondary_button(
-                format!("{} (N)", crate::t!("Discard & Quit")),
-                Some(msg(UnsavedDialogMsg::Discard))
-            )),
-            t::primary_button(
-                primary_action_label(busy, ticked, open.len()),
-                crate::ui::style::form::on_enter_maybe(
-                    (!busy).then(|| msg(UnsavedDialogMsg::Apply))
-                )
-            ),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+        // On a line of its own: beside the buttons of a longer language, or in
+        // a narrow window, it was squeezed into a column of single words.
+        text(summary(lines)).size(12).color(t::MUTED()),
+        container(
+            row![
+                t::secondary_button(
+                    format!("{} (C)", crate::t!("Cancel")),
+                    (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
+                ),
+                // With nothing ticked the button beside it does the same.
+                (ticked > 0 && !busy).then(|| t::secondary_button(
+                    format!("{} (N)", crate::t!("Discard & Quit")),
+                    Some(msg(UnsavedDialogMsg::Discard))
+                )),
+                t::primary_button(
+                    primary_action_label(busy, ticked, open.len()),
+                    crate::ui::style::form::on_enter_maybe(
+                        (!busy).then(|| msg(UnsavedDialogMsg::Apply))
+                    )
+                ),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .wrap()
+            .align_x(Alignment::End)
+        )
+        .align_right(Length::Fill),
     ]
     .spacing(14)
     .height(if fill { Length::Fill } else { Length::Shrink });

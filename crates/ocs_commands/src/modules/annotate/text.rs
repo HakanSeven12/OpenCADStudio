@@ -558,8 +558,9 @@ impl CadCommand for TextCommand {
                 let Some(angle) = self.plane.angle(first, point) else {
                     return CmdResult::NeedPoint;
                 };
+                // Only a typed angle is the next text's: one slanted text drawn
+                // with the mouse left every later one slanted (#6266).
                 self.rotation = angle;
-                session().rotation = angle;
                 self.open_editor()
             }
             Step::SecondPoint => {

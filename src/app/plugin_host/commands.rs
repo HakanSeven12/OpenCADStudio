@@ -308,8 +308,12 @@ impl<'a> HostSession<'a> {
         // waits for the user's answer, then `line` resumes it (#5218). False
         // when no pause waits: the routine goes on at once.
         if let Some(line) = trimmed.strip_prefix("_AFTERPAUSE ") {
+            // A command that has the text typed on the drawing waits for the
+            // user as a pause does.
+            let typing = self.app.text_inline.is_some() && self.app.active_tab == self.tab;
             let tab = &mut self.app.tabs[self.tab];
-            if tab.pending_pause_tokens.is_none() || tab.active_cmd.is_none() {
+            let typing = typing && tab.suspended_cmd.is_some();
+            if !typing && (tab.pending_pause_tokens.is_none() || tab.active_cmd.is_none()) {
                 return false;
             }
             tab.after_pause = Some(line.trim().to_string());

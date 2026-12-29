@@ -1957,6 +1957,13 @@ fn moved_draw_depths_leave_what_holds_no_depth() {
 
 #[test]
 fn refedit_reload_keeps_unrelated_geometry_and_updates_every_placement_in_draw_order() {
+    // Placements of one block share the points of the one that is ready first.
+    // On one thread that is the same placement in both sets compared here.
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    one.install(refedit_reload_matches_a_full_refresh);
+}
+
+fn refedit_reload_matches_a_full_refresh() {
     use document::entities::{Insert, Line};
     use document::objects::{ObjectType, SortEntitiesTable};
     use document::types::Vector3;

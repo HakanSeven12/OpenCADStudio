@@ -1562,6 +1562,19 @@ fn wire_meets_xy_box(wire: &WireModel, query: [f64; 4]) -> bool {
     aabb.iter().all(|value| value.is_finite()) && meets(aabb)
 }
 
+/// The style a viewport plots in: its shade plot (1 wireframe, 2 hidden,
+/// 3 rendered), or the style it displays.
+fn viewport_plot_mode(
+    viewport: &document::entities::Viewport,
+) -> document::entities::ViewportRenderMode {
+    match viewport.shade_plot_mode {
+        1 => document::entities::ViewportRenderMode::Wireframe2D,
+        2 => document::entities::ViewportRenderMode::HiddenLine,
+        3 => document::entities::ViewportRenderMode::GouraudShaded,
+        _ => viewport.render_mode,
+    }
+}
+
 fn mesh_list(models: Vec<MeshLodSet>) -> Arc<MeshList> {
     Arc::new(models.into_iter().map(Arc::new).collect())
 }
@@ -9030,12 +9043,7 @@ impl Scene {
             if viewport.common.owner_handle != paper_block || !viewport.is_on() {
                 continue;
             }
-            let mode = render_mode_override.unwrap_or(match viewport.shade_plot_mode {
-                1 => document::entities::ViewportRenderMode::Wireframe2D,
-                2 => document::entities::ViewportRenderMode::HiddenLine,
-                3 => document::entities::ViewportRenderMode::GouraudShaded,
-                _ => viewport.render_mode,
-            });
+            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
             // The raster is the viewport as the screen draws it, so only a
             // viewport plotting in its own displayed mode can use it.
             let flags = view::render::render_mode_flags(mode);
@@ -9132,14 +9140,7 @@ impl Scene {
             if viewport.common.owner_handle != paper_block || !viewport.is_on() || skip.contains(&handle) {
                 continue;
             }
-            // The viewport's shade plot: 1 wireframe, 2 hidden, 3 rendered;
-            // anything else plots as displayed.
-            let mode = render_mode_override.unwrap_or(match viewport.shade_plot_mode {
-                1 => document::entities::ViewportRenderMode::Wireframe2D,
-                2 => document::entities::ViewportRenderMode::HiddenLine,
-                3 => document::entities::ViewportRenderMode::GouraudShaded,
-                _ => viewport.render_mode,
-            });
+            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
             let mut wires =
                 self.viewport_content_wires(paper_block, Some(handle), None, true, Some(mode));
             apply_mode(&mut wires, mode);

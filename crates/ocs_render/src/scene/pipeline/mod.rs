@@ -1212,6 +1212,9 @@ pub struct Pipeline {
     /// Skip the canvas entirely — no clear colour, no background pass — so
     /// whatever was drawn underneath this viewport shows through it.
     pub skip_background: bool,
+    /// Draw the points of the clouds and nothing else. The rest of the view
+    /// still hides those behind it.
+    pub points_alone: bool,
     /// HiddenLine with occluded edges on (VSOCCLUDEDEDGES, or the visual
     /// style's obscured edge flag): solid edges behind faces draw dashed.
     pub occluded_edges: bool,
@@ -4872,6 +4875,47 @@ impl Pipeline {
         }
     }
 
+    /// The points of the clouds, over what `color` keeps of the view.
+    fn draw_point_clouds(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raster: Rectangle,
+        stencil_ref: u32,
+        color: wgpu::LoadOp<wgpu::Color>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("point_cloud.render_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.msaa_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: color,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+        pass.set_pipeline(&self.point_cloud_pipeline);
+        pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        pass.set_stencil_reference(stencil_ref);
+        self.gpu_point_clouds.draw(&mut pass);
+    }
+
     /// Render geometry at its fractional pixel rectangle and blit the resolve
     /// to `surface_dest` on the swap-chain. The UV crop is read from the
     /// blit uniform buffer (written by `upload_blit_uv` during `prepare`)
@@ -5157,37 +5201,7 @@ impl Pipeline {
 
             // ── Pass 3: point clouds ──────────────────────────────────────────
             if !self.gpu_point_clouds.is_empty() {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("point_cloud.render_pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: msaa,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &self.depth_view,
-                        depth_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                        stencil_ops: Some(wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        }),
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                pass.set_pipeline(&self.point_cloud_pipeline);
-                pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-                pass.set_stencil_reference(stencil_ref);
-                self.gpu_point_clouds.draw(&mut pass);
+                self.draw_point_clouds(encoder, raster, stencil_ref, wgpu::LoadOp::Load);
             }
 
             // ── Pass 4: solid meshes (batched) ────────────────────────────────
@@ -5857,6 +5871,14 @@ impl Pipeline {
                     None,
                     (true, true),
                 );
+            }
+
+            // ── Pass 7: the points alone ──────────────────────────────────────
+            // All that was drawn leaves its depth and none of its colour, so
+            // only the points in sight are left.
+            if self.points_alone {
+                let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                self.draw_point_clouds(encoder, raster, stencil_ref, clear);
             }
 
             // ── Resolve MSAA → resolve texture ────────────────────────────────

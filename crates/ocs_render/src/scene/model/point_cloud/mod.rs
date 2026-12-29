@@ -479,6 +479,15 @@ pub fn cached(path: &Path) -> Option<Arc<CloudPoints>> {
     }
 }
 
+/// Waits until no read of `path` that [`cached`] started runs, for what shows the
+/// drawing once and has no later frame, as a plot.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn wait_for_read(path: &Path) {
+    while reads_running().contains(path) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// The end of a read that [`cached`] started: the file, and why it has no
 /// points if the reader panicked or stopped halfway.
 #[derive(Debug, Clone)]

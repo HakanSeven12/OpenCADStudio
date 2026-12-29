@@ -247,6 +247,14 @@ fn the_strips_beside_an_image_are_not_part_of_it() {
     }
 }
 
+/// The GPU renderer measures a picture it can't read as 1 by 1, as large as one
+/// that is.
+#[test]
+fn a_picture_of_one_unit_is_not_a_broken_one() {
+    assert!(reads(&image(r#"width="1" height="1""#)));
+    assert!(!reads(&Handle::from_memory(b"nonsense".to_vec())));
+}
+
 /// A sketch draws smaller in a panel with less room than it is wide; its points
 /// stay those of its marks.
 #[test]

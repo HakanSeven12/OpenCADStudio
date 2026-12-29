@@ -125,6 +125,17 @@ struct State {
     escape: bool,
 }
 
+/// Whether `image` holds a picture.
+fn reads(image: &iced::widget::svg::Handle) -> bool {
+    use iced::advanced::svg::Data;
+    let options = resvg::usvg::Options::default();
+    let read = |bytes: &[u8]| resvg::usvg::Tree::from_data(bytes, &options).is_ok();
+    match image.data() {
+        Data::Bytes(bytes) => read(bytes),
+        Data::Path(path) => std::fs::read(path).is_ok_and(|bytes| read(&bytes)),
+    }
+}
+
 impl Preview<'_> {
     /// Where the picture is; `None` when it shows nothing.
     fn place(&self, renderer: &Renderer, bounds: Rectangle) -> Option<Rectangle> {
@@ -132,6 +143,10 @@ impl Preview<'_> {
             Units::Marks(_) => bounds,
             Units::Parts(image) => {
                 let size = renderer.measure_svg(image);
+                // What the GPU renderer says of a picture it can't read.
+                if size == Size::new(1, 1) && !reads(image) {
+                    return None;
+                }
                 let size = Size::new(size.width as f32, size.height as f32);
                 let size = ContentFit::Contain.fit(size, bounds.size());
                 let corner = Point::new(

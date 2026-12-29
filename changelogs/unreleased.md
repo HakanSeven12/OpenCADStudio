@@ -305,3 +305,5 @@
 - The joined letter **ن** in the middle of a word shows again in text with Persian SHX fonts such as Sade and Naskhd. It was left blank (#6252).
 - `TEXT` shows a frame with the size and the angle of the text while it asks for the height and the rotation, so a click there does not turn the text unseen (#6255).
 - Drawings with **many different small blocks** pan and zoom more smoothly: the lines of neighbouring small blocks go to the graphics card in one command. Before, almost every line that differed from the one before took a command of its own (#6142).
+- The window that lists the unsaved drawings when the program closes shows the keys on its buttons: **(S)** saves all, **(N)** discards all, **(C)** cancels (#6131).
+- Panning stays smooth **deep inside a large plan with references**: a close-up of the lines around the view is drawn while it moves. *([@zeber05](https://github.com/zeber05))* (#6265)

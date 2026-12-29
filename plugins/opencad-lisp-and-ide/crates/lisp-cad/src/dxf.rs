@@ -196,6 +196,9 @@ pub fn lisp_to_dxf(val: &Value) -> Result<Vec<(i16, DxfValue)>, LispError> {
 
                 records.push((code, dxf_val));
             }
+            // Standard CAD LISP `entmake`/`entmod` ignores `nil` entries in DXF lists
+            // (e.g. `(append ... (list (assoc 210 enx)))` when group 210 is absent).
+            Value::Nil => continue,
             other => {
                 return Err(LispError::TypeError {
                     expected: "DXF group pair or list",
@@ -1368,5 +1371,16 @@ mod tests {
 
         let filt_pt_fail = vec![(-4, DxfValue::Str(">,>,*".into())), (10, DxfValue::Point([15.0, 15.0, 100.0]))];
         assert!(!eval_dxf_filter(&elist, &filt_pt_fail));
+    }
+
+    #[test]
+    fn test_lisp_to_dxf_skips_nil_entries() {
+        let val = lisp_core::parser::parse_one(r#"((0 . "LWPOLYLINE") (8 . "0") nil (70 . 1) nil)"#)
+            .expect("parse");
+        let records = lisp_to_dxf(&val).expect("nil entries in DXF lists should be skipped");
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[0], (0, DxfValue::Str("LWPOLYLINE".into())));
+        assert_eq!(records[1], (8, DxfValue::Str("0".into())));
+        assert_eq!(records[2], (70, DxfValue::Int(1)));
     }
 }

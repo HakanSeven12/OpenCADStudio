@@ -112,6 +112,9 @@ pub struct Link {
     /// a record written again keeps it) while the grading's daylight is
     /// that one.
     pub anchor: Option<([f64; 3], Vec<[f64; 3]>)>,
+    /// The handles the grading's record held when it was opened as this
+    /// grading: written again, the record takes them back.
+    pub kept: Option<c3d::create::GradingHandles>,
 }
 
 /// An infill: its group, the closed boundary of the area it fills
@@ -163,9 +166,13 @@ impl Reader<'_> {
             _ => None,
         }
     }
+    /// The next point; anything else is left to read.
     fn point(&mut self) -> Option<[f64; 3]> {
-        match self.0.next()? {
-            XDataValue::Point3D(p) => Some([p.x, p.y, p.z]),
+        match self.0.clone().next()? {
+            XDataValue::Point3D(p) => {
+                self.0.next();
+                Some([p.x, p.y, p.z])
+            }
             _ => None,
         }
     }
@@ -224,6 +231,9 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
     // Kept since an opened record's marker stays: its point, then the
     // daylight's.
     let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect()));
+    // Kept since a record written again takes its handles back: the
+    // copy's, the grading's, then the feature lines'.
+    let kept = r.handle().zip(r.handle()).map(|(copy, grading)| c3d::create::GradingHandles { copy, grading, lines: std::iter::from_fn(|| r.handle()).collect() });
     Some(Link {
         footprint,
         group,
@@ -239,6 +249,7 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
         grades: [grades & 1 != 0, grades & 2 != 0, grades & 4 != 0],
         styles,
         anchor,
+        kept,
     })
 }
 
@@ -280,6 +291,7 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         _ => Vec::new(),
     })
     .chain(link.anchor.iter().flat_map(|(at, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
+    .chain(link.kept.iter().flat_map(|k| [k.copy, k.grading].into_iter().chain(k.lines.iter().copied())).map(XDataValue::Handle))
     .collect()
 }
 
@@ -1272,8 +1284,15 @@ fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64
 /// The marker point `link` kept, while `daylight` is the one it stood for.
 fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
     let (at, day) = link.anchor.as_ref()?;
-    // A record made elsewhere solves its daylight to a few millionths.
-    let same = day.len() == daylight.len() && day.iter().zip(daylight).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3));
+    // A record made elsewhere solves its daylight to a few millionths, and
+    // a closed one may give its start again at its end.
+    let near = |p: &[f64; 3], q: &[f64; 3]| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3);
+    let open = |d: &[[f64; 3]]| match d {
+        [first, .., last] if near(first, last) => d.len() - 1,
+        _ => d.len(),
+    };
+    let (n, m) = (open(day), open(daylight));
+    let same = n == m && day[..n].iter().zip(&daylight[..m]).all(|(p, q)| near(p, q));
     same.then_some(*at)
 }
 
@@ -2261,9 +2280,15 @@ fn write_grading_records(document: &mut Document) {
     gradings.sort_by_key(|g| g.0.value());
     whole_groups(document, &gradings, |g| g.1.group, |document, (insert, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
-        let real = c3d::create::add_grading_to_distance(document, &record).map_err(|_| ())?;
+        let real = c3d::create::add_grading_to_distance_as(document, &record, link.kept.as_ref()).map_err(|_| ())?;
         remove_member(document, *insert);
-        crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
+        // A record that reads back as this grading on its own keeps no
+        // link: one opened from the drawing and left as it was is written
+        // as it came.
+        let plain = |l: &Link| Link { anchor: None, kept: None, ..l.clone() };
+        if made_link(document, real).is_none_or(|(_, read, _)| plain(&read) != plain(link)) {
+            crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
+        }
         Ok(())
     });
 }
@@ -2404,8 +2429,8 @@ pub fn adopt_real_gradings(document: &mut Document) {
         };
         // The marker stays where the record kept it.
         let anchor = read.map(|g| (g.anchor, g.daylight));
-        c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
-        taken.push((*real, Link { anchor, ..link.clone() }, layer.clone()));
+        let kept = c3d::create::remove_grading_to_distance_keeping(document, *real, &record).map_err(|_| ())?;
+        taken.push((*real, Link { anchor, kept: Some(kept), ..link.clone() }, layer.clone()));
         Ok(())
     });
     // Made again in the order the records were written, so a save writes
@@ -2447,6 +2472,7 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
         grades: [false; 3],
         styles: [name(g.style)?, if g.fill_style == Handle::NULL { String::new() } else { name(g.fill_style)? }],
         anchor: None,
+        kept: None,
     };
     Some((grading, link, g.layer))
 }

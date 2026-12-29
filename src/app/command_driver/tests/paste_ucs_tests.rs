@@ -62,6 +62,61 @@ fn the_paste_preview_follows_the_ucs() {
     assert!(points.len() >= 2 && points.iter().all(|p| (p[1] - 60.0).abs() < 1e-3), "{points:?}");
 }
 
+/// The rectangle in #6235, at survey coordinates. Both the copy base and
+/// the pick have fractions that would be lost in a single-precision offset.
+#[test]
+fn a_turned_rectangle_preview_matches_the_paste_at_survey_coordinates() {
+    use glam::DVec3;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    run(&mut app, "UCS Z 84.85");
+    run(&mut app, "RECTANG 600000.125,5123456.375 600008.125,5123459.375");
+    run(&mut app, "COPYCLIP ALL \"\"");
+    app.automation_op(r#"{"op":"new"}"#);
+    run(&mut app, "UCS W");
+    run(&mut app, "PASTECLIP");
+
+    let pick = DVec3::new(612_345.125, 5_123_456.125, 0.0);
+    let i = app.active_tab;
+    let cmd = app.tabs[i]
+        .active_cmd
+        .as_mut()
+        .expect("paste asks for a point");
+    let wires = cmd.on_preview_wires(pick);
+    let preview: Vec<_> = wires
+        .iter()
+        .flat_map(|w| (0..w.points.len()).map(move |j| w.point_world(j, 100.0)))
+        .collect();
+    let result = cmd.on_point(pick);
+    let task = app.apply_cmd_result(result);
+    app.drive_headless_task(task).unwrap();
+
+    let doc = &app.tabs[i].scene.session.document;
+    let rect = doc
+        .model_space_entities()
+        .find_map(|e| match e {
+            document::EntityType::LwPolyline(rect) => Some(rect),
+            _ => None,
+        })
+        .expect("pasted rectangle");
+    assert_eq!(rect.vertices.len(), 4);
+    let x = DVec3::X * 8.0;
+    let y = DVec3::Y * 3.0;
+    for p in [pick, pick + x, pick + x + y, pick + y] {
+        assert!(
+            rect.vertices.iter().any(|v| {
+                DVec3::new(v.location.x, v.location.y, rect.elevation).abs_diff_eq(p, 1e-6)
+            }),
+            "missing pasted corner {p:?}"
+        );
+        assert!(
+            preview.iter().any(|q| q.abs_diff_eq(p, 1e-6)),
+            "missing preview corner {p:?} in {preview:?}"
+        );
+    }
+}
+
 /// Objects that come onto a locked layer are turned too.
 #[test]
 fn a_paste_onto_a_locked_layer_follows_the_ucs() {

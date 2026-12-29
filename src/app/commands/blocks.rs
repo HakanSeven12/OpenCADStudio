@@ -2470,9 +2470,7 @@ fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         let wires = app.clipboard_wires(i, turn);
         let base = app.copied.clipboard_base;
         use crate::modules::draw::clipboard::paste::PasteCommand;
-        // The ghost anchor is a display-only offset; the precise
-        // paste delta is computed in f64 at commit time.
-        let cmd = PasteCommand::new(wires, base.as_vec3());
+        let cmd = PasteCommand::new(wires, base);
         app.command_line.push_info(&cmd.prompt());
         app.tabs[i].active_cmd = Some(Box::new(cmd));
     }

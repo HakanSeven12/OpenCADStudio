@@ -2,7 +2,7 @@
 
 use crate::t;
 use document::Handle;
-use glam::{DVec3, Vec3};
+use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
@@ -19,9 +19,8 @@ pub struct PasteCommand {
     /// just this 5-point rectangle instead — O(1) per frame. `None` = ghost the
     /// full wires.
     bbox_wire: Option<WireModel>,
-    /// Paste anchor — lower-left corner of the clipboard entities (offset origin
-    /// for translation; the point that tracks the cursor).
-    base: Vec3,
+    /// Keep the copy base as precise as the pick, even at survey coordinates.
+    base: DVec3,
 }
 
 impl PasteCommand {
@@ -32,7 +31,7 @@ impl PasteCommand {
     const MAX_PREVIEW_WIRES: usize = 20_000;
     const MAX_PREVIEW_POINTS: usize = 300_000;
 
-    pub fn new(wires: Vec<WireModel>, base: Vec3) -> Self {
+    pub fn new(wires: Vec<WireModel>, base: DVec3) -> Self {
         let total_points: usize = wires.iter().map(|w| w.points.len()).sum();
         let too_heavy =
             wires.len() > Self::MAX_PREVIEW_WIRES || total_points > Self::MAX_PREVIEW_POINTS;
@@ -54,7 +53,7 @@ impl PasteCommand {
     }
 
     /// Build a closed rectangle outline around the XY extent of `wires`, in the
-    /// same world coordinates so the standard `translated(delta)` shift applies.
+    /// same world coordinates so it follows the same shift as the full preview.
     /// Uses the double-single `points + points_low` sum so the box stays precise
     /// at UTM-scale coordinates. Returns `None` when there are no points.
     fn bbox_outline(wires: &[WireModel]) -> Option<WireModel> {
@@ -110,13 +109,15 @@ impl CadCommand for PasteCommand {
     }
 
     fn on_preview_wires(&mut self, pt: DVec3) -> Vec<WireModel> {
-        let pt = pt.as_vec3();
         let delta = pt - self.base;
         // Large clipboard: ghost just the bounding box — O(1) per frame.
         if let Some(bbox) = &self.bbox_wire {
-            return vec![bbox.translated(delta)];
+            return vec![bbox.translated_precise(delta)];
         }
-        self.wires.iter().map(|w| w.translated(delta)).collect()
+        self.wires
+            .iter()
+            .map(|w| w.translated_precise(delta))
+            .collect()
     }
 
     fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {

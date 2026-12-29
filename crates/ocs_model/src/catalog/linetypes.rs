@@ -161,6 +161,18 @@ pub fn complex_lt(name: &str) -> Option<ComplexLt> {
     catalog().complex.get(&name.to_ascii_uppercase()).cloned()
 }
 
+// Block members can resolve the same xref linetype hundreds of thousands
+// of times. Use the table index, but preserve the old ASCII comparison
+// (the table folds more than ASCII) and tolerate an in-place rename.
+fn drawing_linetype<'a>(document: &'a Document, name: &str) -> Option<&'a LineType> {
+    let matches = |lt: &&LineType| lt.name.eq_ignore_ascii_case(name);
+    document
+        .line_types
+        .get(name)
+        .filter(matches)
+        .or_else(|| document.line_types.iter().find(matches))
+}
+
 /// Build the full segment list — dashes, spaces, dots **and** embedded
 /// text / shape — for a linetype defined in the loaded **document**, whether it
 /// is simple or complex.
@@ -171,11 +183,10 @@ pub fn complex_lt(name: &str) -> Option<ComplexLt> {
 /// entities keep the cheaper shader dash for simple linetypes; see
 /// [`document_complex_lt`] / [`resolve_complex_lt`].
 pub fn document_lt_segments(document: &Document, name: &str) -> Option<ComplexLt> {
-    let lt = document
-        .line_types
-        .iter()
-        .find(|l| l.name.eq_ignore_ascii_case(name))?;
+    segments_for(document, drawing_linetype(document, name)?)
+}
 
+fn segments_for(document: &Document, lt: &LineType) -> Option<ComplexLt> {
     let mut segments: Vec<LtSegment> = Vec::with_capacity(lt.elements.len() + 1);
     let mut has_length = false;
     for e in &lt.elements {
@@ -281,14 +292,14 @@ pub fn document_lt_segments(document: &Document, name: &str) -> Option<ComplexLt
 /// `resolve_pattern` shader path, so ordinary entities don't pay the CPU-dash
 /// cost. This is the gate used by [`resolve_complex_lt`].
 pub fn document_complex_lt(document: &Document, name: &str) -> Option<ComplexLt> {
-    let lt = document
-        .line_types
-        .iter()
-        .find(|l| l.name.eq_ignore_ascii_case(name))?;
+    complex_for(document, drawing_linetype(document, name)?)
+}
+
+fn complex_for(document: &Document, lt: &LineType) -> Option<ComplexLt> {
     if !has_real_complex(lt) {
         return None;
     }
-    document_lt_segments(document, name)
+    segments_for(document, lt)
 }
 
 /// Treat a linetype as complex only when an element carries *renderable*
@@ -317,14 +328,9 @@ pub fn defines_complex_lt(document: &Document) -> bool {
 /// (embedded text/shape, or `None` when the drawing's version is simple); only a
 /// linetype absent from the drawing falls back to the bundled `.lin` catalog.
 pub fn resolve_complex_lt(document: &Document, name: &str) -> Option<ComplexLt> {
-    let in_document = document
-        .line_types
-        .iter()
-        .any(|l| l.name.eq_ignore_ascii_case(name));
-    if in_document {
-        document_complex_lt(document, name)
-    } else {
-        complex_lt(name)
+    match drawing_linetype(document, name) {
+        Some(lt) => complex_for(document, lt),
+        None => complex_lt(name),
     }
 }
 
@@ -1080,6 +1086,19 @@ fn push_lt_segment(token: &str, out: &mut Vec<LtSegment>) {
 mod header_tests {
     use super::{parse, populate_document_from_source};
     use document::Document;
+
+    #[test]
+    fn a_simple_drawing_linetype_masks_the_complex_catalog_entry() {
+        let mut doc = Document::new();
+        assert!(super::resolve_complex_lt(&doc, "gas_line").is_some());
+        populate_document_from_source(&mut doc, "*GAS_LINE,local\nA,2,-1\n", None);
+        assert!(super::resolve_complex_lt(&doc, "Gas_Line").is_none());
+        assert!(super::document_lt_segments(&doc, "gas_line").is_some());
+        doc.line_types.get_mut("GAS_LINE").unwrap().name = "Site|Łuk".into();
+        assert!(super::resolve_complex_lt(&doc, "GAS_LINE").is_some());
+        assert!(super::document_lt_segments(&doc, "site|ŁUK").is_some());
+        assert!(super::document_lt_segments(&doc, "site|łuk").is_none());
+    }
 
     /// A `.lin` header's description is optional, and without one the comma
     /// goes too: `*PLAIN` followed by its `A,` line is a whole definition.

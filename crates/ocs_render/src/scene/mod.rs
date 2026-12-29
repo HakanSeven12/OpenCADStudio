@@ -4642,6 +4642,7 @@ pub struct Tessellation {
     /// `geometry_epoch` changes; stale entries evicted on insert.
     #[allow(clippy::type_complexity)]
     resident_wire_sets: RefCell<HashMap<u64, ResidentWireSet>>,
+    idle_wire_charge: RefCell<Option<resident_wires::IdleWireCharge>>,
     /// The plain wires' geometry of each object whose walked complex linetypes
     /// follow the scale ([`WireModel::follows_scale`]), from its last
     /// tessellation. Every viewport's set tessellates such an object again,
@@ -4798,6 +4799,7 @@ impl Tessellation {
             transient_prune_floor: std::cell::Cell::new(0),
             last_atlas_generation: std::cell::Cell::new(crate::scene::text::sdf_atlas::generation()),
             resident_wire_sets: RefCell::new(HashMap::default()),
+            idle_wire_charge: RefCell::new(None),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
             off_plan_wires: RefCell::default(),

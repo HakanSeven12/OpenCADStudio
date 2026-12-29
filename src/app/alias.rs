@@ -514,6 +514,22 @@ impl OpenCADStudio {
         self.set_command_aliases(map);
     }
 
+    /// Whether pasted `text` is a command to run, not text for the drawing: one
+    /// line whose leading `>` is followed at once by the name of a command or
+    /// an alias (`>UCS Z 90`).
+    pub(super) fn is_pasted_command_line(&self, text: &str) -> bool {
+        let Some(line) = text.trim_end().strip_prefix('>') else {
+            return false;
+        };
+        let verb = line.split(char::is_whitespace).next().unwrap_or_default();
+        if verb.is_empty() || line.contains(['\r', '\n']) {
+            return false;
+        }
+        let resolved = self.resolve_alias(verb);
+        let name = resolved.as_deref().unwrap_or(verb);
+        self.is_command_name(name.trim_start_matches(['\'', '_', '.']))
+    }
+
     /// Replace the alias table (from the editor), persist it, and mirror it into
     /// the command line so autocomplete reflects the edits immediately.
     pub(super) fn set_command_aliases(&mut self, map: FxHashMap<String, String>) {

@@ -1228,10 +1228,12 @@ impl OpenCADStudio {
                 } else if focus == PasteFocus::CommandLine
                     && self.tabs[self.active_tab].active_cmd.is_none()
                     && !self.dyn_capturing()
+                    && !self.is_pasted_command_line(&self.command_line.input)
                 {
                     // The empty command line took the whole paste natively:
                     // with no command running, it is text for the drawing
-                    // (#5070). Typed before it, it stays command input.
+                    // (#5070). Typed before it, it stays command input, and
+                    // so does a pasted `>` line that names a command.
                     let typed = self.command_line.input.clone();
                     #[cfg(target_arch = "wasm32")]
                     return Task::perform(crate::sys::read_clipboard_text(), move |text| match text {
@@ -1305,6 +1307,7 @@ impl OpenCADStudio {
                     }
                     Text::Text(text)
                         if self.tabs[self.active_tab].active_cmd.is_none()
+                            && !self.is_pasted_command_line(&text)
                             && (self.command_line.input.trim().is_empty()
                                 || self.command_line.input == text) =>
                     {

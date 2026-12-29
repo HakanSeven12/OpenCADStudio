@@ -16,6 +16,8 @@ Drafting-aid keys (F3, F8, F10 and the rest) never end the running command eithe
 
 Space normally works like Enter: it submits what you typed. To type a command and its answers on one line (`UCS Z 90`, `WSCURRENT C`, a text with spaces), start the line with `>`: `>UCS Z 90`. The **>** button beside the command line does the same for every line until you turn it off.
 
+You can also copy such a line from elsewhere and paste it with **Ctrl+V**: it goes to the command line and waits for Enter. Other text pasted while no command runs is placed in the drawing. To place a `>` line as text, use `PASTESPEC` and choose Text.
+
 ## Answering a point prompt
 
 | Type | Meaning |

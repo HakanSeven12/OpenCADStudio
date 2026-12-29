@@ -217,6 +217,63 @@ use crate::ui::messages::ClipboardMsg;
             .is_some_and(|cmd| cmd.name() == "PASTECLIP"));
     }
 
+    fn paste_text(app: &mut OpenCADStudio, text: &str) {
+        let _ = app.update(Message::Clipboard(ClipboardMsg::SystemClipboardPaste(
+            crate::app::SystemClipboardText::Text(text.into()),
+        )));
+    }
+
+    #[test]
+    fn a_pasted_command_line_waits_for_enter() {
+        for text in [">LINE 0,0 10,10", ">L 0,0 10,10", ">_line 0,0 10,10", ">LINE 0,0 10,10\r\n"] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+
+            // With the drawing in focus the text arrives here: it goes to the
+            // command line and nothing runs yet.
+            paste_text(&mut app, text);
+            assert_eq!(app.command_line.input.trim_end(), text.trim_end());
+            assert!(app.tabs[0].active_cmd.is_none(), "{text:?} waits");
+
+            // With the command line in focus it was pasted natively: it stays.
+            let task = app.update(Message::Clipboard(ClipboardMsg::PasteShortcutResolved(
+                crate::app::PasteFocus::CommandLine,
+            )));
+            assert_eq!(task.units(), 0, "{text:?} is not read again");
+            assert_eq!(app.command_line.input.trim_end(), text.trim_end());
+
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+            assert!(app.command_line.input.is_empty());
+            let lines = app.tabs[0]
+                .scene
+                .session.document
+                .entities()
+                .filter(|e| matches!(e, EntityType::Line(_)))
+                .count();
+            assert_eq!(lines, 1, "Enter runs {text:?}");
+        }
+    }
+
+    #[test]
+    fn other_pasted_text_still_goes_into_the_drawing() {
+        for text in [
+            "LINE",
+            ">Note",
+            "> LINE 3 of the letter",
+            ">",
+            ">LINE 0,0 10,10\n>LINE 0,0 20,20",
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            paste_text(&mut app, text);
+            assert!(app.command_line.input.is_empty(), "{text:?}");
+            assert!(
+                app.tabs[0].active_cmd.as_ref().is_some_and(|cmd| cmd.name() == "PASTESPEC"),
+                "{text:?} asks for its place in the drawing"
+            );
+        }
+    }
+
     #[test]
     fn space_bound_to_finalize_finalizes_in_free_text_mode() {
         // #1710: when the user rebinds SPACE to FINALIZE in the CUI, pressing

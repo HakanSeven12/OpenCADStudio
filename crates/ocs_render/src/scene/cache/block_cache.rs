@@ -5553,7 +5553,7 @@ fn emit_wire(
         }
     }
     let entry = by_style.entry(key).or_insert_with(|| {
-        BatchEntry::new(
+        let mut batch = BatchEntry::new(
             Arc::clone(&effective_layer),
             final_color,
             lw.contrast_bg,
@@ -5572,7 +5572,17 @@ fn emit_wire(
             lw.fill_is_3d,
             plot_visible,
             lw.hide_unselected,
-        )
+        );
+        // A style and draw depth often belong to a single member. Starting
+        // with that member's lengths avoids four tangent slots for one arc
+        // and repeated growth of long paths in every resident view. Later
+        // members can still grow the batch geometrically.
+        batch.points.reserve_exact(lw.points.len());
+        batch.points_low.reserve_exact(lw.points.len());
+        batch.key_vertices.reserve_exact(lw.key_vertices.len());
+        batch.snap_pts.reserve_exact(lw.snap_pts.len());
+        batch.tangent_geoms.reserve_exact(lw.tangent_geoms.len());
+        batch
     });
     entry.plot_member = lw.plot_member;
     entry.container_layers = ctx.container_layers.clone();

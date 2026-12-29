@@ -670,6 +670,9 @@
 ///
 /// v115 appends `DialogDef::blocking` (#6225): the main window waits until the
 /// dialog is answered. An older host opens the dialog beside the drawing.
+/// It also appends `person_only` to `DialogDef` and `PanelDef` (#6229): the
+/// controls the automation API refuses to its clients. An older host ignores
+/// it, so a plugin that relies on it declares v115.
 ///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
 pub const API_VERSION: u32 = 115;

@@ -166,6 +166,7 @@
 ## Plugins
 
 - A plugin's dialog can **block the main window** until it is answered, when the plugin asks for it (plugin API v115, #6225).
+- A plugin can keep a button or a field for **the person at the screen**, such as one that gives permission. An AI assistant connected over MCP cannot press it (plugin API v115, #6229).
 - The dialog of a plugin's command closes when you start another command. It stayed open without its command (#6225).
 - A picture in a plugin's window or panel can take clicks and drags, when the plugin asks for them (plugin API v114, #6208).
 - A plugin can give the texts on layers it names a **halo**, so that plot numbers and street names read over an aerial photo, on screen and on paper. Nothing of it is saved in the drawing (plugin API v113, #6179, #6199).

@@ -196,6 +196,31 @@ opens it disabled: a message or a list that shows only when there is something
 in it. A `DialogValue::Visible(true)` update shows it. An older host ignores
 `hidden` and shows the control.
 
+## Controls only a person can use (API v115)
+
+A client of the automation API, such as an AI assistant, reads the ids of your
+controls and uses them as the user does. Your plugin cannot tell the two apart. When
+a button gives permission for something, keep it for the person at the screen:
+
+```rust
+PanelDef::new("sources", "Sources").with_control(allow).with_person_only("allow")
+DialogDef::new("Permission").person_only(CONFIRM_ID) // the dialog's confirm button
+```
+
+The host then refuses it to a client, by whatever way it asks, with the code
+`person_only` and a sentence that tells it to ask the person. Your plugin hears
+nothing. `state` lists the ids under `person_only`. In a session without a window
+nobody can use the control.
+
+- It holds for the control itself: a client can still use the other ones, so keep a
+  "do not ask again" check box too.
+- Do not let a command, or a tool for AI clients, do the same as the button. A client
+  can run those.
+- It is not a sandbox. A program that can move the mouse or change your plugin's files
+  is not stopped.
+- An older host ignores it and lets a client use the control. Declare API v115 when
+  you rely on it.
+
 ## A field marked as wrong or missing (API v103)
 
 `DialogValue::Invalid(true)` draws a red border around a text, number, date,

@@ -1358,6 +1358,10 @@ impl DialogRow {
     }
 }
 
+/// The `control_id` of a dialog's confirm button, in the event that
+/// [`DialogDef::validate_on_submit`] sends and in [`DialogDef::person_only`].
+pub const CONFIRM_ID: &str = "accept";
+
 /// Definition of a modal dialog requested by a plugin.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DialogDef {
@@ -1448,6 +1452,12 @@ pub struct DialogDef {
     /// front. For a dialog that a running command cannot go on without.
     #[serde(default, deserialize_with = "deserialize_bool_default")]
     pub blocking: bool,
+    /// Ids of the controls that only the person at the screen can use (API
+    /// v115), such as a button that gives permission: the host refuses them to
+    /// a client of the automation API. [`CONFIRM_ID`] is the dialog's
+    /// confirm button. It holds for the control itself, not for those in it.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub person_only: Vec<String>,
 }
 
 impl DialogDef {
@@ -1472,6 +1482,7 @@ impl DialogDef {
             steps: HashMap::new(),
             pointer: HashMap::new(),
             blocking: false,
+            person_only: Vec::new(),
         }
     }
 
@@ -1589,6 +1600,13 @@ impl DialogDef {
         self.blocking = blocking;
         self
     }
+
+    /// Only the person at the screen can use the control `id` (API v115), or
+    /// the dialog's confirm button with [`CONFIRM_ID`].
+    pub fn person_only(mut self, id: impl Into<String>) -> Self {
+        self.person_only.push(id.into());
+        self
+    }
 }
 
 /// Visual layout style for a [`PanelDef`].
@@ -1700,6 +1718,12 @@ pub struct PanelDef {
     /// v114). A preview not listed is a picture only.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub pointer: HashMap<String, PointerUse>,
+    /// Ids of the controls that only the person at the screen can use (API
+    /// v115), such as a button that gives permission: the host refuses them to
+    /// a client of the automation API. It holds for the control itself,
+    /// not for those in it.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub person_only: Vec<String>,
 }
 
 impl PanelDef {
@@ -1724,6 +1748,7 @@ impl PanelDef {
             icon: None,
             steps: HashMap::new(),
             pointer: HashMap::new(),
+            person_only: Vec::new(),
         }
     }
 
@@ -1846,6 +1871,12 @@ impl PanelDef {
     /// The preview `id` reports the pointer (API v114).
     pub fn with_pointer(mut self, id: impl Into<String>, on: PointerUse) -> Self {
         self.pointer.insert(id.into(), on);
+        self
+    }
+
+    /// Only the person at the screen can use the control `id` (API v115).
+    pub fn with_person_only(mut self, id: impl Into<String>) -> Self {
+        self.person_only.push(id.into());
         self
     }
 }
@@ -2964,13 +2995,14 @@ mod tests {
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
         // The fields that report Enter (API v94), the controls that open hidden
-        // (API v96), the steps of the wheel (API v97) and the previews that
-        // report the pointer (API v114).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8]).unwrap();
+        // (API v96), the steps of the wheel (API v97), the previews that
+        // report the pointer (API v114), the blocking window and the controls
+        // only a person can use (API v115).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8 + 8 + 1 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
-        let v96_panel = panel_bytes.strip_suffix(&[0; 8 + 8]).unwrap();
+        let v96_panel = panel_bytes.strip_suffix(&[0; 8 + 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v96_panel).unwrap(), panel);
         let v92_panel = v96_panel.strip_suffix(no_icon.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
@@ -3009,11 +3041,12 @@ mod tests {
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
         // The tree map, the footer count and the fill heights (API v91), the
-        // icon (API v94), the steps of the wheel (API v97) and the previews that
-        // report the pointer (API v114).
+        // icon (API v94), the steps of the wheel (API v97), the previews that
+        // report the pointer (API v114) and the controls only a person can use
+        // (API v115).
         let old = bytes
             .strip_suffix(
-                [empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8 + 8]]
+                [empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8 + 8 + 8]]
                     .concat()
                     .as_slice(),
             )
@@ -3327,6 +3360,29 @@ mod tests {
         assert_eq!(bincode::deserialize::<DialogValue>(&bytes).unwrap(), value);
         let three = bincode::serialize(&DialogValue::PreviewPoints(vec![[0.0; 2]; 3])).unwrap();
         assert!(bincode::deserialize::<DialogValue>(&three).is_err());
+    }
+
+    /// API v115: the controls only a person can use trail both definitions,
+    /// in a dialog after the flag that blocks the window.
+    #[cfg(feature = "host")]
+    #[test]
+    fn person_only_v115_wire_tail_is_pinned() {
+        let dialog = DialogDef::new("Permission").pointer("picture", PointerUse::Click);
+        let panel = PanelDef::new("sources", "Sources").with_pointer("picture", PointerUse::Click);
+        let bytes = bincode::serialize(&dialog).unwrap();
+        let v114 = bytes.strip_suffix(&[0; 1 + 8]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(v114).unwrap(), dialog);
+        let bytes = bincode::serialize(&panel).unwrap();
+        let v114 = bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v114).unwrap(), panel);
+
+        let dialog = dialog.blocking(true).person_only(CONFIRM_ID);
+        let panel = panel.with_person_only("allow");
+        assert_eq!((&dialog.person_only[0][..], &panel.person_only[0][..]), ("accept", "allow"));
+        let bytes = bincode::serialize(&dialog).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
     }
 
     /// API v51 (stage S08): the host-paged table binding appends at the

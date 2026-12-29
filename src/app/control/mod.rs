@@ -711,7 +711,7 @@ impl OpenCADStudio {
             },
             "plugin_panels":self.plugin_panels.iter().map(|(id,panel)|{
                 let number = self.plugins.plugin_panel_by_num.iter().find_map(|(number,panel_id)| (panel_id == id).then_some(*number));
-                json!({"id":id,"dock_id":number,"owner":panel.owner_plugin_id,"title":panel.def.title,"visible":panel.visible,"on_screen":number.map(|number|panel.visible && self.dock_panel_on_screen(crate::ui::dock::PanelId::Plugin(number))),"location":number.and_then(|number|self.dock_ui.dock.location(crate::ui::dock::PanelId::Plugin(number))).map(|(side,group)|json!({"side":format!("{:?}",side),"group":group})),"auto_collapse":number.map(|number|self.dock_ui.dock.auto_collapse(crate::ui::dock::PanelId::Plugin(number))),"fields":panel.def.controls.iter().map(|control|match control {
+                json!({"id":id,"dock_id":number,"owner":panel.owner_plugin_id,"title":panel.def.title,"person_only":panel.def.person_only,"visible":panel.visible,"on_screen":number.map(|number|panel.visible && self.dock_panel_on_screen(crate::ui::dock::PanelId::Plugin(number))),"location":number.and_then(|number|self.dock_ui.dock.location(crate::ui::dock::PanelId::Plugin(number))).map(|(side,group)|json!({"side":format!("{:?}",side),"group":group})),"auto_collapse":number.map(|number|self.dock_ui.dock.auto_collapse(crate::ui::dock::PanelId::Plugin(number))),"fields":panel.def.controls.iter().map(|control|match control {
                     ocs_plugin_api::dialog::DialogControl::Text { id, label, default } => json!({"id":id,"kind":"Text","label":label,"value":panel.text_values.get(id).cloned().unwrap_or_else(||default.clone())}),
                     ocs_plugin_api::dialog::DialogControl::Number { id, label, .. } => json!({"id":id,"kind":"Number","label":label,"value":panel.text_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::InfoText { text, .. } => json!({"kind":"InfoText","text":text}),
@@ -756,7 +756,7 @@ impl OpenCADStudio {
             }).collect::<Vec<_>>(),
             "selection":tab.scene.selected_handles_in_order().iter().map(|h|format!("{:X}",h.value())).collect::<Vec<_>>(),
             "selection_revision":self.control.selection_revision,
-            "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),"plugin_dialog":self.plugins.plugin_dialog_state.as_ref().map(|dialog|json!({"title":dialog.def.title,"plugin":dialog.plugin_id,"rows":dialog.def.rows,"values":dialog.collect_response_map()})),
+            "command":command,"command_owner_client_id":self.control.owner.as_ref().filter(|(owner_tab,_)|*owner_tab==tab.id).map(|(_,owner)|owner.clone()),"modal":self.active_modal.as_ref().map(|m|format!("{m:?}")),"plugin_dialog":self.plugins.plugin_dialog_state.as_ref().map(|dialog|json!({"title":dialog.def.title,"plugin":dialog.plugin_id,"person_only":dialog.def.person_only,"rows":dialog.def.rows,"values":dialog.collect_response_map()})),
             "tool_windows":self.tool_ui.tool_windows.iter().map(|t|format!("{:?}",t.kind)).collect::<Vec<_>>(),
             // The IFC plan settings an XATTACH or IFC2PLAN waits on, with the
             // file's storeys for the `ifc_plan` action.
@@ -2354,6 +2354,19 @@ impl OpenCADStudio {
         if let Some(operation) = self.control.pending.as_mut() {
             operation.failure = Some(value);
         }
+    }
+
+    /// Whether a control client, not the person at the screen, is using `id`,
+    /// a control its plugin keeps for that person (API v115). The client's
+    /// request then fails.
+    pub(super) fn control_refuses_person_only(&mut self, id: &str) -> bool {
+        if self.control.routing {
+            self.set_control_failure(failure(
+                "person_only",
+                format!("Only the person at the screen can use {id}; ask them to do it"),
+            ));
+        }
+        self.control.routing
     }
 
     pub(super) fn control_track(&mut self, task: Task<Message>) -> Task<Message> {
@@ -7263,6 +7276,88 @@ mod tests {
         assert!(!act("plain", "change", json!(true)).0);
         assert!(!act("plain", "toggle", Value::Null).0);
         assert!(!act("plain", "button", Value::Null).0);
+    }
+
+    /// API v115: a client of the bridge cannot use a control that is kept for
+    /// the person at the screen, by whatever way; that person can.
+    #[test]
+    fn a_client_cannot_use_what_is_kept_for_the_person() {
+        use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
+        use crate::ui::window::plugin_panel::PluginPanelMsg as P;
+        use ocs_plugin_api::dialog::{DialogControl, DialogDef, PanelDef, CONFIRM_ID};
+        use ocs_plugin_api::host::HostApi;
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        let button = |id: &str, action: Option<&str>| DialogControl::Button {
+            id: id.into(),
+            label: id.into(),
+            action: action.map(Into::into),
+            align_h: None,
+            width: None,
+        };
+        let always = DialogControl::Checkbox { id: "always".into(), label: "Always".into(), default: false };
+        let heard = || {
+            let mut log = crate::plugin::v4_support::take_test_dispatch_log();
+            log.retain(|notification| notification.starts_with("PanelAction"));
+            log
+        };
+
+        let panel = PanelDef::new("sources", "Sources")
+            .with_control(button("allow", None))
+            .with_control(button("line", Some("LINE")))
+            .with_control(button("deny", None))
+            .with_control(always.clone())
+            .with_person_only("allow")
+            .with_person_only("line")
+            .with_person_only("always");
+        assert!(crate::plugin::host::HostSession::new(&mut app, 0).register_panel(panel));
+        assert_eq!(app.control_state()["plugin_panels"][0]["person_only"], json!(["allow", "line", "always"]));
+        heard();
+        for (op, id, value) in [
+            ("panel_action", "allow", Value::Null),
+            ("panel_button", "line", Value::Null),
+            ("panel_action", "always", json!(true)),
+        ] {
+            let action = if value.is_null() { "click" } else { "change" };
+            let reply = request(
+                &mut app,
+                json!({"op":op,"panel_id":"sources","control_id":id,"action":action,"value":value}),
+            );
+            assert_eq!((&reply["ok"], &reply["code"]), (&json!(false), &json!("person_only")), "{id}: {reply}");
+        }
+        assert!(heard().is_empty());
+        assert!(!app.plugin_panels["sources"].bool_values["always"]);
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        let reply = request(&mut app, json!({"op":"panel_action","panel_id":"sources","control_id":"deny"}));
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_eq!(heard(), ["PanelAction(sources.deny, click)"]);
+        let _ = app.update(Message::PluginPanel(P::ButtonClick("sources".into(), "allow".into(), None)));
+        assert_eq!(heard(), ["PanelAction(sources.allow, click)"]);
+
+        let open = |app: &mut OpenCADStudio| {
+            app.open_plugin_dialog(
+                DialogDef::new("Permission")
+                    .with_control(button("allow", None))
+                    .with_control(always.clone())
+                    .person_only("allow")
+                    .person_only("always")
+                    .person_only(CONFIRM_ID),
+            )
+        };
+        open(&mut app);
+        assert_eq!(app.control_state()["plugin_dialog"]["person_only"], json!(["allow", "always", "accept"]));
+        for asked in ["button=allow", "always=1", "submit"] {
+            let reply = request(&mut app, json!({"op":"action","name":"plugin_dialog","value":asked}));
+            assert_eq!(reply["code"], "person_only", "{asked}: {reply}");
+        }
+        assert!(heard().is_empty());
+        assert!(!app.plugins.plugin_dialog_state.as_ref().expect("open").bool_values["always"]);
+        let reply = request(&mut app, json!({"op":"action","name":"plugin_dialog","value":"cancel"}));
+        assert_ne!(reply["code"], "person_only", "{reply}");
+        assert!(app.plugins.plugin_dialog_state.is_none());
+        open(&mut app);
+        let _ = app.update(Message::PluginDialog(D::Submit));
+        assert!(app.plugins.plugin_dialog_state.is_none());
     }
 
     #[test]

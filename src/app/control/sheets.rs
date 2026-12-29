@@ -370,6 +370,11 @@ impl OpenCADStudio {
         scene.layout_setup.create_viewport = req["viewport"].as_bool().unwrap_or(create_viewport);
         scene.initialize_layout_default_viewport(&name);
         scene.layout_setup.create_viewport = create_viewport;
+        // Asked for with or without a viewport, the layout is as it is to
+        // be: a page setup, a plot or opening it adds no first viewport.
+        if req["viewport"].is_boolean() && scene.layout_setup.unopened_layouts.remove(&name) {
+            scene.fit_layout_sheet(&name);
+        }
         self.tabs[i].dirty = true;
         let layouts = self.tabs[i].scene.layout_names();
         self.set_control_result(json!({ "layout": name, "layouts": layouts }));

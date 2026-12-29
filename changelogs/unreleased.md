@@ -197,6 +197,7 @@
 
 ## Fixes
 
+- **MCP:** a layout made by `layout_create` with `viewport: false` gets no viewport from `page_setup_set`, a plot or its first opening either (#6249).
 - **Status bar menus:** with many layouts the list of the ☰ menu no longer ends in an empty space; it fits above the bar however many rows of tabs that has (#6246).
 - **Paste between drawings with a different UCS:** `PASTECLIP` and `PASTEBLOCK` place the objects along the axes of the current UCS, as they lay in the UCS they were copied in; the preview shows it. `PASTEBLOCK` no longer turns objects in a drawing whose UCS is turned. `PASTEORIG` keeps the world coordinates (#6235).
 - `DIMANGULAR` measures angles above 180° for an arc, a circle and three points, and a straight angle of 180°. The arc was drawn on the outer side while its text gave the smaller angle (#6242).

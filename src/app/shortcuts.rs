@@ -197,7 +197,7 @@ pub(super) fn is_named_key(key: &str) -> bool {
 /// Input actions `run_shortcut` resolves directly instead of routing through
 /// the command dispatcher — valid shortcut commands that never appear in the
 /// command registry. Used to validate the shortcut editor's command column.
-pub(super) const INPUT_ACTIONS: &[&str] = &[
+pub(in crate::app) const INPUT_ACTIONS: &[&str] = &[
     "SPACEMOUSEFIT",
     "SPACEMOUSETOP",
     "FINALIZE",
@@ -288,18 +288,25 @@ fn same_key(a: &str, b: &str) -> bool {
 /// What a key of `command` runs in the key table: its command's name, when
 /// its macro runs just that command.
 fn command_action(command: &crate::ui::cui::command::CommandDef) -> Option<String> {
+    macro_action(&command.macro_)
+}
+
+/// The command `macro_` runs, by its plain name, when it runs just that.
+pub(crate) fn macro_action(macro_: &str) -> Option<String> {
     let plain = |text: &str| {
         text.trim()
             .trim_start_matches(['\'', '_', '.'])
             .to_ascii_uppercase()
     };
-    let verb = plain(&crate::ui::cui::xml::macro_command(&command.macro_)?);
-    let line = plain(&crate::ui::cui::xml::macro_as_line(&command.macro_)?);
+    let verb = plain(&crate::ui::cui::xml::macro_command(macro_)?);
+    let line = plain(&crate::ui::cui::xml::macro_as_line(macro_)?);
     (!verb.is_empty() && line == verb).then_some(verb)
 }
 
 /// The commands of `file` by what their keys run (the first of each).
-fn commands_by_action(file: &crate::ui::cui::CuiFile) -> FxHashMap<String, String> {
+pub(in crate::app) fn commands_by_action(
+    file: &crate::ui::cui::CuiFile,
+) -> FxHashMap<String, String> {
     let mut out = FxHashMap::default();
     for command in &file.commands {
         if let Some(action) = command_action(command) {
@@ -414,48 +421,8 @@ impl OpenCADStudio {
         scene.set_hover_highlight(part.is_none().then_some(handle));
     }
 
-    /// Commit the working rows to the live bindings, discarding an
-    /// unfinished draft and reporting duplicates. Shared by Apply and
-    /// Apply-and-Exit.
-    pub(super) fn finish_shortcut_editor(&mut self) {
-        // An add must end in a complete shortcut or a cancellation;
-        // applying with a half-filled draft discards the draft.
-        if self.shortcut_editor.shortcut_pending_add {
-            self.shortcut_editor.shortcut_editor_rows.remove(0);
-            self.shortcut_editor.shortcut_pending_add = false;
-            self.command_line
-                .push_error(crate::tf!("Incomplete shortcut row discarded.").as_ref());
-        }
-        self.shortcut_editor.shortcut_capture_row = None;
-        // Rows normalizing to the same key silently overwrite each other in
-        // the binding map — surface the conflict instead.
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut duplicates = Vec::new();
-        for (key, _) in &self.shortcut_editor.shortcut_editor_rows {
-            let key = normalize_key(key);
-            if key.is_empty() {
-                continue;
-            }
-            if !seen.insert(key.clone()) {
-                duplicates.push(key);
-            }
-        }
-        if !duplicates.is_empty() {
-            self.command_line.push_error(
-                crate::tf!(
-                    "Duplicate shortcut(s) ignored on Apply: {}",
-                    duplicates.join(", ")
-                )
-                .as_ref(),
-            );
-        }
-        self.apply_shortcut_editor_rows();
-        self.command_line.push_info(
-            crate::tf!("{} shortcut(s) applied.", self.shortcut_editor.shortcut_bindings.len()).as_ref(),
-        );
-    }
-
-    /// Reset the working rows and live bindings to the shipped defaults.
+    /// Reset the working rows to the shipped defaults; Apply puts them in
+    /// effect.
     pub(super) fn reset_shortcuts_to_defaults(&mut self) {
         let mut rows: Vec<(String, String)> = default_bindings().into_iter().collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
@@ -463,22 +430,6 @@ impl OpenCADStudio {
         self.shortcut_editor.shortcut_pending_add = false;
         self.shortcut_editor.shortcut_capture_row = None;
         self.shortcut_editor.shortcut_reset_confirm = false;
-        self.apply_shortcut_editor_rows();
-    }
-
-    /// True when the working rows differ from the live bindings — the editor
-    /// has un-applied changes a close would discard.
-    pub(super) fn shortcut_editor_dirty(&self) -> bool {
-        let rows: FxHashMap<String, String> = self
-            .shortcut_editor.shortcut_editor_rows
-            .iter()
-            .filter_map(|(key, action)| {
-                let key = normalize_key(key);
-                let action = action.trim().to_uppercase();
-                (!key.is_empty() && !action.is_empty()).then_some((key, action))
-            })
-            .collect();
-        rows != self.shortcut_editor.shortcut_bindings
     }
 
     /// A pending add finishes successfully once its draft row (row 0) has
@@ -496,24 +447,6 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn apply_shortcut_editor_rows(&mut self) {
-        let bindings: FxHashMap<String, String> = self
-            .shortcut_editor.shortcut_editor_rows
-            .iter()
-            .filter_map(|(key, action)| {
-                let key = normalize_key(key);
-                let action = action.trim().to_uppercase();
-                (!key.is_empty() && !action.is_empty()).then_some((key, action))
-            })
-            .collect();
-        let before = std::mem::replace(&mut self.shortcut_editor.shortcut_bindings, bindings);
-        // A key of a command of the customization file, new or changed,
-        // goes into the user's file; the rest stays in the settings.
-        self.keys_into_cui(&before);
-        self.refresh_cui_bindings();
-        self.persist_settings_if_changed();
-    }
-
     /// Put imported `keys` in effect: one with an empty command is taken
     /// out.
     pub(in crate::app) fn take_in_keys(
@@ -523,9 +456,19 @@ impl OpenCADStudio {
         if keys.is_empty() {
             return;
         }
+        // The mouse buttons are in the customization file.
+        let is_button = |key: &str| crate::ui::cui::mouse::button_of_key(key).is_some();
+        let buttons: Vec<(String, String)> = keys
+            .iter()
+            .filter(|(key, _)| is_button(key))
+            .map(|(key, command)| (key.clone(), command.clone()))
+            .collect();
+        if !buttons.is_empty() {
+            self.set_mouse_keys(&buttons);
+        }
         let bindings = &mut self.shortcut_editor.shortcut_bindings;
         let before = bindings.clone();
-        for (key, command) in keys {
+        for (key, command) in keys.iter().filter(|(key, _)| !is_button(key)) {
             let (key, command) = (normalize_key(key), command.trim().to_uppercase());
             if command.is_empty() {
                 bindings.remove(&key);
@@ -599,8 +542,13 @@ impl OpenCADStudio {
 
     /// The user's customization file changed from `before`: a key that runs
     /// a command of theirs by the name typed for it takes the new name, and
-    /// goes when nothing runs by the old one any more.
-    pub(in crate::app) fn keys_follow_names(&mut self, before: &crate::ui::cui::CuiFile) {
+    /// goes when nothing runs by the old one any more. So do `edits`, the
+    /// keys about to be applied.
+    pub(in crate::app) fn keys_follow_names(
+        &mut self,
+        before: &crate::ui::cui::CuiFile,
+        edits: &mut std::collections::BTreeMap<String, String>,
+    ) {
         for command in &before.commands {
             let Some(old) = command.typed_name() else {
                 continue;
@@ -618,9 +566,13 @@ impl OpenCADStudio {
             match new {
                 Some(new) => bindings
                     .values_mut()
+                    .chain(edits.values_mut())
                     .filter(|action| action.eq_ignore_ascii_case(&old))
                     .for_each(|action| *action = new.clone()),
-                None => bindings.retain(|_, action| !action.eq_ignore_ascii_case(&old)),
+                None => {
+                    bindings.retain(|_, action| !action.eq_ignore_ascii_case(&old));
+                    edits.retain(|_, action| !action.eq_ignore_ascii_case(&old));
+                }
             }
         }
         sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
@@ -1134,17 +1086,15 @@ mod cui_key_tests {
             .get("CIRCLE")
             .cloned()
             .expect("a Circle command");
-        let mut rows: Vec<(String, String)> = app
-            .shortcut_editor
-            .shortcut_bindings
-            .iter()
-            .map(|(k, a)| (k.clone(), a.clone()))
-            .collect();
-        rows.push(("Ctrl+Shift+K".into(), "CIRCLE".into()));
-        app.shortcut_editor.shortcut_editor_rows = rows;
-        app.apply_shortcut_editor_rows();
+        app.take_in_keys(&std::collections::BTreeMap::from([(
+            "Ctrl+Shift+K".into(),
+            "CIRCLE".into(),
+        )]));
         assert_eq!(
-            app.shortcut_editor.shortcut_bindings.get("CTRL+SHIFT+K").map(String::as_str),
+            app.shortcut_editor
+                .shortcut_bindings
+                .get("CTRL+SHIFT+K")
+                .map(String::as_str),
             Some("CIRCLE")
         );
         assert!(app.cui.user().keys_of(&circle).contains(&"Ctrl+Shift+K"));
@@ -1252,13 +1202,12 @@ mod suggestion_tests {
     }
 
     /// The page open on a full table, `typed` typed into the Command box of
-    /// row `idx`. The last two rows have one key: the page saves as it goes,
-    /// but not while a key is used twice.
+    /// row `idx`.
     fn editor_with_typed(idx: usize, typed: &str) -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.update(Message::ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg::Open));
         app.shortcut_editor.shortcut_editor_rows = (0..ROWS)
-            .map(|row| (key(row.min(ROWS - 2)), "CIRCLE".to_string()))
+            .map(|row| (key(row), "CIRCLE".to_string()))
             .collect();
         if !typed.is_empty() {
             let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {
@@ -1477,7 +1426,6 @@ mod suggestion_tests {
                 duplicate_conflicts: Vec::new(),
                 unknown_commands: none.clone(),
                 selected: None,
-                dirty: false,
             };
             crate::ui::window::shortcuts::page(&page, &|_| String::new(), |_| Message::Noop)
         };

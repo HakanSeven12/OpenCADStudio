@@ -299,8 +299,16 @@ impl OpenCADStudio {
         match rows {
             Ok(rows) => {
                 let n = rows.len();
-                self.take_in_keys(&rows.into_iter().collect());
+                let rows: std::collections::BTreeMap<String, String> = rows.into_iter().collect();
+                // What the Customize window has not applied yet stays, but
+                // for the keys loaded now.
+                let (mut keys, aliases) = self.cui_page_edits();
+                for key in rows.keys() {
+                    keys.remove(&crate::ui::window::shortcuts::normalize_key(key));
+                }
+                self.take_in_keys(&rows);
                 self.reload_cui_keys_and_aliases();
+                self.show_page_edits(&keys, &aliases);
                 self.command_line.push_output(
                     crate::tf!("CUIIMPORT: loaded {n} shortcut(s) from \"{path}\".").as_ref(),
                 );
@@ -539,7 +547,7 @@ mod tests {
             let _ = app.update_cui_editor(last);
             assert_eq!(has(&app), [there; 3]);
         }
-        // Closing keeps what the pages show: the imported ones too.
+        // OK keeps what the pages show: the imported ones too.
         let _ = app.update_cui_editor(Msg::Ok);
         assert_eq!(has(&app), [true; 3]);
         let _ = cui::store::save_user(&Default::default());

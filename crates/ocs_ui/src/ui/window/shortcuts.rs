@@ -71,8 +71,6 @@ pub struct KeysView<'a> {
     pub unknown_commands: rustc_hash::FxHashSet<String>,
     /// The row the user picked (for Remove).
     pub selected: Option<usize>,
-    /// The rows differ from the shortcuts in use.
-    pub dirty: bool,
 }
 
 /// The shares of the page's width its Key, Command and Does columns take, so
@@ -449,6 +447,9 @@ pub struct ShortcutEditor {
     pub removed_keys: rustc_hash::FxHashSet<String>,
     /// Working rows of the Keyboard shortcuts page.
     pub shortcut_editor_rows: Vec<(String, String)>,
+    /// The keys as the page read them: what the rows changed waits for
+    /// Apply.
+    pub shortcut_rows_base: std::collections::BTreeMap<String, String>,
     /// Search text of the shortcut editor; filters the displayed rows only.
     pub shortcut_filter: String,
     /// Row whose Key cell is armed for capture: the next key combination
@@ -664,7 +665,6 @@ mod layout_tests {
                 duplicate_conflicts: Vec::new(),
                 unknown_commands: Default::default(),
                 selected: None,
-                dirty: false,
             };
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),

@@ -2289,10 +2289,22 @@ fn write_group_sites(document: &mut Document) {
         .filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if matches!(a.grading_group(), Some(c3d::GradingGroupRecord::Group(g)) if g.parcel.is_none())))
         .map(|(h, _)| *h)
         .collect();
+    // A grading of these tools grades from a footprint its site's container
+    // lists (the container is owned by the site).
+    let listed = |document: &Document, footprint: Handle| {
+        document.objects.values().find_map(|o| match o {
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE" && a.site_members().contains(&footprint.value()) => parcel(document, a.owner.value()),
+            _ => None,
+        })
+    };
     for group in siteless {
-        let graded = members_of(document, group)
-            .into_iter()
-            .find_map(|m| document.get_entity(m).and_then(tie::arch).and_then(|a| a.grading()).and_then(|g| parcel(document, g.parcel)));
+        let graded = members_of(document, group).into_iter().find_map(|m| {
+            let entity = document.get_entity(m)?;
+            match tie::arch(entity).and_then(|a| a.grading()) {
+                Some(g) => parcel(document, g.parcel),
+                None => link_of(entity).and_then(|l| listed(document, l.footprint)),
+            }
+        });
         let site = graded.map(Handle::new).or(match sites.as_slice() {
             [one] => Some(*one),
             _ => None,

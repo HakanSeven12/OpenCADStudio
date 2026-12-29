@@ -23,6 +23,7 @@ ribbon: Draw tab › Modify panel
 
 ## Notes
 - If objects are already selected when you start, the command goes straight to the side step with a preview that follows the cursor. Click a through point, or type a distance; a negative distance places the copy on the other side.
+- A polyline, arc, circle, ellipse or spline stays in its own plane, wherever that lies. A line, ray or construction line moves in the plane of the current UCS: to offset one on an upright face, set the UCS to that face first.
 - The Erase, Layer and Through choices are kept for the next OFFSET in the session.
 - The distance in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.
 - `OFFSETGAPTYPE` sets how outward polyline offsets close corner gaps: 0 extends the segments, 1 fills with an arc, 2 with a chamfer line.

@@ -836,6 +836,7 @@ impl AppHost<'_> {
                     &entity,
                     distance.abs(),
                     side,
+                    glam::DVec3::Z,
                 );
                 vec![Value::Array(
                     results

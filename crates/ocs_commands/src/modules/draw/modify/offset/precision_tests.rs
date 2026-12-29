@@ -260,3 +260,41 @@ fn unbounded_objects_have_nearby_preview_vertices_and_no_measurement_cutoff() {
         assert!((cmd.dyn_live_value(far).unwrap() - 0.2).abs() < TOL);
     }
 }
+
+/// On the front face of a cube, in the UCS drawn on it (#6204).
+#[test]
+fn an_upright_rectangle_and_line_offset_in_their_own_face() {
+    let mut rect = LwPolyline::new();
+    rect.vertices = [[20.0, 20.0], [80.0, 20.0], [80.0, 80.0], [20.0, 80.0]]
+        .map(|[x, y]| LwVertex::from_coords(x, y))
+        .to_vec();
+    rect.is_closed = true;
+    rect.normal = Vector3::new(0.0, -1.0, 0.0);
+    let line = LineEnt::from_coords(20.0, 0.0, 20.0, 80.0, 0.0, 20.0);
+    let face = WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z);
+    let inside = DVec3::new(50.0, 0.0, 40.0);
+    let offset = |entity: EntityType, typed: &str| {
+        let mut cmd = OffsetCommand::with_selection(vec![], vec![entity]);
+        cmd.set_working_plane(face);
+        assert_eq!(cmd.on_preview_wires(inside).len(), 1);
+        match cmd.on_text_input(typed) {
+            Some(CmdResult::Edit(DocumentEdit::CommitEntity(entity))) => entity_wire_pts(&entity),
+            _ => panic!("no offset"),
+        }
+    };
+    let extent = |points: Vec<[f64; 3]>| {
+        points.iter().fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(low, high), p| {
+            (low.min(DVec3::from(*p)), high.max(DVec3::from(*p)))
+        })
+    };
+    for (entity, typed, low, high) in [
+        (EntityType::LwPolyline(rect.clone()), "10", [30.0, 0.0, 30.0], [70.0, 0.0, 70.0]),
+        (EntityType::LwPolyline(rect), "-10", [10.0, 0.0, 10.0], [90.0, 0.0, 90.0]),
+        (EntityType::Line(line.clone()), "10", [20.0, 0.0, 30.0], [80.0, 0.0, 30.0]),
+        (EntityType::Line(line), "-10", [20.0, 0.0, 10.0], [80.0, 0.0, 10.0]),
+    ] {
+        let (a, b) = extent(offset(entity, typed));
+        assert!(a.distance(DVec3::from(low)) < TOL, "{typed}: {a}");
+        assert!(b.distance(DVec3::from(high)) < TOL, "{typed}: {b}");
+    }
+}

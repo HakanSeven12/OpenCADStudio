@@ -14,7 +14,7 @@
 //   preview following the cursor. At step 3 a typed distance places the
 //   offset at once on the cursor's side; a negative one, on the other side.
 
-use crate::entities::curve::{entity_curve, lwpolyline_world_xy};
+use crate::entities::curve::{entity_curve, lwpolyline_world_xy, ocs_plane};
 use document::entities::LwVertex;
 use document::entities::{
     Arc as ArcEnt, Circle as CircleEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline,
@@ -30,7 +30,7 @@ use ocs_geom::geom2d::{
     offset_polyline_with_gap, Polyline as KernelPolyline, PolylineVertex as KernelVertex,
 };
 
-use crate::command::{CadCommand, CmdResult};
+use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::modules::draw::defaults;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
@@ -51,31 +51,16 @@ pub fn tool() -> ToolDef {
 
 // ── Line offset ────────────────────────────────────────────────────────────
 
-fn offset_line(l: &LineEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
-    let dx = l.end.x - l.start.x;
-    let dy = l.end.y - l.start.y;
-    let len = (dx * dx + dy * dy).sqrt();
-    if len < 1e-12 {
-        return None;
-    }
-
-    let nx = -dy / len; // left-perpendicular
-    let ny = dx / len;
-
-    let vx = side_pt.x - l.start.x;
-    let vy = side_pt.y - l.start.y;
-    let cross = dx * vy - dy * vx;
-    let sign = if cross >= 0.0 { 1.0 } else { -1.0 };
-
-    let ox = sign * nx * dist;
-    let oy = sign * ny * dist;
-
+fn offset_line(l: &LineEnt, dist: f64, side_pt: DVec3, up: DVec3) -> Option<EntityType> {
+    let along = Vector3::new(l.end.x - l.start.x, l.end.y - l.start.y, l.end.z - l.start.z);
     let mut new_l = l.clone();
     new_l.common.handle = Handle::NULL;
-    new_l.start.x += ox;
-    new_l.start.y += oy;
-    new_l.end.x += ox;
-    new_l.end.y += oy;
+    new_l.start = shifted_base(l.start, along, dist, side_pt, up)?;
+    new_l.end = Vector3::new(
+        l.end.x + (new_l.start.x - l.start.x),
+        l.end.y + (new_l.start.y - l.start.y),
+        l.end.z + (new_l.start.z - l.start.z),
+    );
     Some(EntityType::Line(new_l))
 }
 
@@ -83,33 +68,42 @@ fn offset_line(l: &LineEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
 // A parallel line of the same kind: same direction, base point shifted
 // perpendicular by `dist` toward the side the cursor is on. (#296, #2969)
 
-fn shifted_base(base: Vector3, direction: Vector3, dist: f64, side_pt: DVec3) -> Option<Vector3> {
-    let (dx, dy) = (direction.x, direction.y);
-    let len = (dx * dx + dy * dy).sqrt();
+/// A straight object has no plane of its own: it moves sideways in the
+/// drawing plane, whose normal is `up`, and keeps its height above it (#6204).
+fn shifted_base(
+    base: Vector3,
+    direction: Vector3,
+    dist: f64,
+    side_pt: DVec3,
+    up: DVec3,
+) -> Option<Vector3> {
+    let left = up.cross(DVec3::new(direction.x, direction.y, direction.z));
+    let len = left.length();
     if len < 1e-12 {
         return None;
     }
-    let (nx, ny) = (-dy / len, dx / len); // left-perpendicular
-    let cross = dx * (side_pt.y - base.y) - dy * (side_pt.x - base.x);
-    let sign = if cross >= 0.0 { 1.0 } else { -1.0 };
-    Some(Vector3::new(
-        base.x + sign * nx * dist,
-        base.y + sign * ny * dist,
-        base.z,
-    ))
+    let start = DVec3::new(base.x, base.y, base.z);
+    let sign = if left.dot(side_pt - start) >= 0.0 { 1.0 } else { -1.0 };
+    let moved = start + left / len * (sign * dist);
+    Some(Vector3::new(moved.x, moved.y, moved.z))
 }
 
-fn offset_xline(x: &XLineEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
+fn offset_xline(x: &XLineEnt, dist: f64, side_pt: DVec3, up: DVec3) -> Option<EntityType> {
     let mut new_x = x.clone();
     new_x.common.handle = Handle::NULL;
-    new_x.base_point = shifted_base(x.base_point, x.direction, dist, side_pt)?;
+    new_x.base_point = shifted_base(x.base_point, x.direction, dist, side_pt, up)?;
     Some(EntityType::XLine(new_x))
 }
 
-fn offset_ray(r: &document::entities::Ray, dist: f64, side_pt: DVec3) -> Option<EntityType> {
+fn offset_ray(
+    r: &document::entities::Ray,
+    dist: f64,
+    side_pt: DVec3,
+    up: DVec3,
+) -> Option<EntityType> {
     let mut new_r = r.clone();
     new_r.common.handle = Handle::NULL;
-    new_r.base_point = shifted_base(r.base_point, r.direction, dist, side_pt)?;
+    new_r.base_point = shifted_base(r.base_point, r.direction, dist, side_pt, up)?;
     Some(EntityType::Ray(new_r))
 }
 
@@ -171,7 +165,9 @@ fn offset_arc(a: &ArcEnt, dist: f64, side_pt: DVec3) -> Option<EntityType> {
 /// offset passed to the algorithm is always ±1. This avoids fixed-epsilon
 /// failures on tiny drawings and on UTM-scale coordinates.
 fn offset_lwpolylines(p: &LwPolyline, dist: f64, side_pt: DVec3) -> Vec<EntityType> {
-    let Some(p) = lwpolyline_world_xy(p) else {
+    // One that lies flat is worked out in world XY, any other in its own plane.
+    let p = lwpolyline_world_xy(p).unwrap_or_else(|| p.clone());
+    let Some(side) = ocs_plane(p.normal, p.elevation).project(side_pt.to_array()) else {
         return Vec::new();
     };
     let source = KernelPolyline {
@@ -195,7 +191,7 @@ fn offset_lwpolylines(p: &LwPolyline, dist: f64, side_pt: DVec3) -> Vec<EntityTy
         .vertices
         .iter()
         .any(|v| v.start_width != 0.0 || v.end_width != 0.0);
-    offset_polyline_with_gap(&source, dist, [side_pt.x, side_pt.y], gap)
+    offset_polyline_with_gap(&source, dist, side, gap)
         .into_iter()
         .map(|result| {
             let mut new_polyline = p.clone();
@@ -366,45 +362,60 @@ fn offset_curved(
 
 // ── Dispatch ───────────────────────────────────────────────────────────────
 
-pub fn compute_offsets(entity: &EntityType, dist: f64, side_pt: DVec3) -> Vec<EntityType> {
+/// `up` is the normal of the drawing plane, in which straight objects move.
+pub fn compute_offsets(
+    entity: &EntityType,
+    dist: f64,
+    side_pt: DVec3,
+    up: DVec3,
+) -> Vec<EntityType> {
     match entity {
-        EntityType::Line(l) => offset_line(l, dist, side_pt).into_iter().collect(),
+        EntityType::Line(l) => offset_line(l, dist, side_pt, up).into_iter().collect(),
         EntityType::Circle(c) => offset_circle(c, dist, side_pt).into_iter().collect(),
         EntityType::Arc(a) => offset_arc(a, dist, side_pt).into_iter().collect(),
         EntityType::LwPolyline(p) => offset_lwpolylines(p, dist, side_pt),
         EntityType::Ellipse(e) => offset_ellipse(e, dist, side_pt).into_iter().collect(),
         EntityType::Spline(s) => offset_spline(s, dist, side_pt).into_iter().collect(),
-        EntityType::XLine(x) => offset_xline(x, dist, side_pt).into_iter().collect(),
-        EntityType::Ray(r) => offset_ray(r, dist, side_pt).into_iter().collect(),
+        EntityType::XLine(x) => offset_xline(x, dist, side_pt, up).into_iter().collect(),
+        EntityType::Ray(r) => offset_ray(r, dist, side_pt, up).into_iter().collect(),
         _ => Vec::new(),
     }
 }
 
 // ── Through-mode distance ─────────────────────────────────────────────────
 
-fn perp_distance(entity: &EntityType, pt: DVec3) -> f64 {
-    closest_on_curve(entity, pt).map_or(0.0, |(_, d)| d)
+fn perp_distance(entity: &EntityType, pt: DVec3, up: DVec3) -> f64 {
+    closest_on_curve(entity, pt, up).map_or(0.0, |(_, d)| d)
 }
 
 /// Through and signed distances use the source curve. Measuring preview
 /// chords makes the result depend on display density and clips rays/XLines.
-fn closest_on_curve(entity: &EntityType, pt: DVec3) -> Option<(DVec3, f64)> {
+fn closest_on_curve(entity: &EntityType, pt: DVec3, up: DVec3) -> Option<(DVec3, f64)> {
     use ocs_geom::geom2d::{closest_point, Curve, Line, Ray, XLine};
-    use ocs_geom::space::PlanarCurve;
+    use ocs_geom::space::{PlanarCurve, Plane};
 
-    // Straight objects offset in world XY even when their Z varies.
-    // Other curves offset in their own plane, including extruded circles.
-    let xy = |v: Vector3| [v.x, v.y];
+    // Straight objects offset in the drawing plane even when their height
+    // above it varies. Other curves offset in their own plane, including
+    // extruded circles.
+    let axes = WorkingPlane::of_normal(up);
+    let xy = |v: Vector3| {
+        let v = axes.vector_to_local(DVec3::new(v.x, v.y, v.z));
+        [v.x, v.y]
+    };
+    let straight = |curve| PlanarCurve {
+        curve,
+        plane: Plane::from_axes([0.0; 3], axes.x.to_array(), axes.y.to_array()),
+    };
     let source = match entity {
-        EntityType::Line(l) => PlanarCurve::flat(Curve::Line(Line {
+        EntityType::Line(l) => straight(Curve::Line(Line {
             start: xy(l.start),
             end: xy(l.end),
         })),
-        EntityType::Ray(r) => PlanarCurve::flat(Curve::Ray(Ray {
+        EntityType::Ray(r) => straight(Curve::Ray(Ray {
             origin: xy(r.base_point),
             direction: xy(r.direction),
         })),
-        EntityType::XLine(l) => PlanarCurve::flat(Curve::XLine(XLine {
+        EntityType::XLine(l) => straight(Curve::XLine(XLine {
             base: xy(l.base_point),
             direction: xy(l.direction),
         })),
@@ -426,8 +437,8 @@ fn closest_on_curve(entity: &EntityType, pt: DVec3) -> Option<(DVec3, f64)> {
 // part of a shape, it cannot cross the far wall and come back to the
 // cursor's own side.
 
-fn far_side(entity: &EntityType, pt: DVec3, dist: f64) -> Option<DVec3> {
-    let (foot, d) = closest_on_curve(entity, pt)?;
+fn far_side(entity: &EntityType, pt: DVec3, dist: f64, up: DVec3) -> Option<DVec3> {
+    let (foot, d) = closest_on_curve(entity, pt, up)?;
     if d < 1e-9 {
         // On the outline itself: there is no side to be opposite to.
         return None;
@@ -438,20 +449,26 @@ fn far_side(entity: &EntityType, pt: DVec3, dist: f64) -> Option<DVec3> {
 
 /// Keep preview and placement on the same side, even when both picks
 /// would round to the same single-precision map coordinate.
-fn offsets_at(entity: &EntityType, pt: DVec3, locked: Option<f64>, flip: bool) -> Vec<EntityType> {
-    let distance = locked.unwrap_or_else(|| perp_distance(entity, pt));
+fn offsets_at(
+    entity: &EntityType,
+    pt: DVec3,
+    locked: Option<f64>,
+    flip: bool,
+    up: DVec3,
+) -> Vec<EntityType> {
+    let distance = locked.unwrap_or_else(|| perp_distance(entity, pt, up));
     if distance < 1e-9 {
         return Vec::new();
     }
     let side = if flip {
-        let Some(opposite) = far_side(entity, pt, distance) else {
+        let Some(opposite) = far_side(entity, pt, distance, up) else {
             return Vec::new();
         };
         opposite
     } else {
         pt
     };
-    compute_offsets(entity, distance, side)
+    compute_offsets(entity, distance, side, up)
 }
 
 // ── Command implementation ─────────────────────────────────────────────────
@@ -556,6 +573,7 @@ pub struct OffsetCommand {
     targets_are_sources: bool,
     /// Offsets committed by this command that Undo can still take back.
     made: usize,
+    plane: WorkingPlane,
 }
 
 /// Which option prompt is waiting for an answer.
@@ -595,6 +613,7 @@ impl OffsetCommand {
             layer_current: LAYER_CURRENT.get(),
             targets_are_sources: false,
             made: 0,
+            plane: WorkingPlane::default(),
         }
     }
 
@@ -660,7 +679,7 @@ impl OffsetCommand {
         let per_target: Vec<(Handle, Vec<EntityType>)> = targets
             .iter()
             .filter_map(|entity| {
-                let offsets = offsets_at(entity, pt, locked, flip);
+                let offsets = offsets_at(entity, pt, locked, flip, self.plane.z);
                 (!offsets.is_empty()).then(|| (entity.common().handle, offsets))
             })
             .collect();
@@ -712,6 +731,10 @@ impl crate::command::EntityPickOptions for OffsetCommand {
 impl CadCommand for OffsetCommand {
     fn name(&self) -> &'static str {
         "OFFSET"
+    }
+
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
     }
 
     fn prompt(&self) -> String {
@@ -1048,7 +1071,7 @@ impl CadCommand for OffsetCommand {
         };
         let mut wires = Vec::new();
         for (target_index, entity) in targets.iter().enumerate() {
-            for (result_index, result) in offsets_at(entity, pt, locked, false)
+            for (result_index, result) in offsets_at(entity, pt, locked, false, self.plane.z)
                 .into_iter()
                 .enumerate()
             {
@@ -1207,7 +1230,7 @@ impl crate::command::DynamicInput for OffsetCommand {
             } => Some(locked.unwrap_or_else(|| {
                 targets
                     .first()
-                    .map(|e| perp_distance(e, cursor))
+                    .map(|e| perp_distance(e, cursor, self.plane.z))
                     .unwrap_or(0.0)
             })),
             _ => None,

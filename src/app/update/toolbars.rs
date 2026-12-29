@@ -664,8 +664,9 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
-    /// The right-click menu's rows: each closes the menu and does its
-    /// part.
+    /// The right-click menu's rows: each does its part and closes the menu,
+    /// but for those one ticks several of in a row (the palettes, the
+    /// toolbars and their locks).
     fn update_toolbar_menu(
         &mut self,
         msg: crate::ui::toolbars::Msg,
@@ -673,7 +674,6 @@ impl OpenCADStudio {
         use crate::ui::toolbars::Msg;
         match msg {
             Msg::ToggleShown(alias) => {
-                self.toolbars_ui.menu = None;
                 if !self.hide_toolbar(&alias) {
                     self.show_toolbar(&alias, None);
                 }
@@ -685,7 +685,6 @@ impl OpenCADStudio {
                 self.save_config();
             }
             Msg::ToggleLock(bit) => {
-                self.toolbars_ui.menu = None;
                 self.prefs.lockui = self.prefs.lockui.abs() ^ bit;
                 self.save_config();
             }
@@ -704,7 +703,6 @@ impl OpenCADStudio {
                 return self.open_customize(toolbar);
             }
             Msg::TogglePanel(id) => {
-                self.toolbars_ui.menu = None;
                 let open = !self.dock_panel_visible(id);
                 return self.dock_set_open(id, open);
             }

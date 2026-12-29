@@ -114,14 +114,16 @@ fn bundled(list: Vec<(String, String)>, toggle: &dyn Fn(String, String) -> Item)
 
 /// The menu's items, on `toolbar` (`None`: an empty band); `open` holds the
 /// open submenus level by level (from the menu's own rows), and
-/// no list is longer than `max_rows` (the rest goes under More).
+/// no list is longer than fits below its top (the rest goes under More)
+/// when the menu opens at `at` in a window `area` big.
 pub fn items(
     groups: Vec<Group>,
     layout: &ToolbarLayout,
     state: &MenuState,
     toolbar: Option<String>,
     open: &[usize],
-    max_rows: usize,
+    at: Point,
+    area: Size,
 ) -> Vec<Item> {
     let msg = |m: Msg| Message::Toolbars(m);
     // Opened and shown by `wire` below.
@@ -224,12 +226,21 @@ pub fn items(
             msg(Msg::Customize(toolbar)),
         ),
     ];
-    let mut items =
-        crate::ui::kit::menu::with_more(items, max_rows, &crate::tr!("toolbar", "menu-more"));
+    use crate::ui::kit::menu as kit;
+    let more = crate::tr!("toolbar", "menu-more");
+    let mut items = kit::with_more(items, kit::rows_within(area.height), &more);
+    let room = area.height - top_in(&items, at, area);
+    kit::fit_submenus(&mut items, room, &more);
     crate::ui::kit::menu::wire(&mut items, open, &|level, row| {
         msg(Msg::MenuAt(level, Some(row)))
     });
     items
+}
+
+/// Where a menu of `items` opened at `at` starts, moved up to end within
+/// `area`.
+fn top_in(items: &[Item], at: Point, area: Size) -> f32 {
+    at.y.min((area.height - crate::ui::kit::menu::height(items)).max(0.0))
 }
 
 /// The menu at `at` in a window `area` big, over a layer that closes it.
@@ -237,12 +248,11 @@ pub fn popup<'a>(items: Vec<Item>, at: Point, area: Size) -> Element<'a, Message
     use iced::widget::{container, mouse_area, stack, Space};
     let close = Message::Toolbars(Msg::MenuClose);
     let width = crate::ui::kit::menu::width(&items);
-    let height = crate::ui::kit::menu::height(&items);
     let flyout = crate::ui::kit::menu::flyout_width(&items);
     // The submenus open to the right; near the right edge the whole menu
     // moves in.
     let x = at.x.min((area.width - width - flyout).max(0.0));
-    let y = at.y.min((area.height - height).max(0.0));
+    let y = top_in(&items, at, area);
     let catcher = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
         .on_press(close.clone())
         .on_right_press(close);

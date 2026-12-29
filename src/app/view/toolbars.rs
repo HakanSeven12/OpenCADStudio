@@ -147,19 +147,17 @@ impl OpenCADStudio {
         layers.extend(floating::layer(&ctx, window));
         layers.extend(self.open_flyout_layer(&layout));
         if let Some(menu) = &self.toolbars_ui.menu {
+            let area = iced::Size::new(self.win_size.0, self.win_size.1);
             let items = crate::ui::toolbars::menu::items(
                 crate::ui::toolbars::menu::groups(self.cui.resolved(), &self.cui.partial_groups()),
                 &layout,
                 &self.toolbar_menu_state(),
                 menu.toolbar.clone(),
                 &menu.open,
-                crate::ui::kit::menu::rows_within(self.win_size.1),
-            );
-            layers.push(crate::ui::toolbars::menu::popup(
-                items,
                 menu.at,
-                iced::Size::new(self.win_size.0, self.win_size.1),
-            ));
+                area,
+            );
+            layers.push(crate::ui::toolbars::menu::popup(items, menu.at, area));
         }
         layers.extend(gesture);
         match layers.len() {

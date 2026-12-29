@@ -46,6 +46,7 @@ mod backdrop_tests;
 mod mesh_append_tests;
 #[cfg(test)]
 mod mesh_edge_tests;
+pub mod block_runs;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;
@@ -720,6 +721,8 @@ pub struct Pipeline {
     ellipse_selection_pipeline: wgpu::RenderPipeline,
     block_wire_pipeline: wgpu::RenderPipeline,
     block_wire_see_through_pipeline: wgpu::RenderPipeline,
+    /// The two above for a run of batches; `None` where the device has none.
+    block_run_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     /// `block_wire_pipeline` for the selection pass: [`SELECTION_PULL`].
     block_wire_selection_pipeline: wgpu::RenderPipeline,
     /// Stamps clip-boundary polygons into the stencil buffer (viewports + XCLIP).
@@ -4605,7 +4608,30 @@ impl Pipeline {
         pass.set_pipeline(block_wires);
         let mut block_black_active = false;
         let mut bound_arena = None;
-        for wire in self.gpu_block_wires.iter().chain(blocks) {
+        let mut in_run = false;
+        let mut rest: [&[BlockWireGpu]; 2] = [&self.gpu_block_wires, blocks];
+        loop {
+            let list = usize::from(rest[0].is_empty());
+            let Some(wire) = rest[list].first() else {
+                break;
+            };
+            // Small batches side by side go in one command.
+            if let (Some(runs), Some(pipelines)) = (&wire.arena.runs, &self.block_run_pipelines) {
+                if let Some(run) = runs.starting_at(rest[list]) {
+                    rest[list] = &rest[list][runs.len(run)..];
+                    let level = self.block_lod.level_of_arena(wire);
+                    let level = level.and_then(|level| level.runs.as_ref());
+                    if !see_through || runs.see_through(run) {
+                        if !in_run {
+                            pass.set_pipeline(&pipelines[usize::from(see_through)]);
+                            in_run = true;
+                        }
+                        runs.draw(pass, run, level, self.block_view);
+                    }
+                    continue;
+                }
+            }
+            rest[list] = &rest[list][1..];
             // A block draw shares one constant, even when it combines definitions.
             if wire.instance_count == 0
                 || skipped(wire.is_3d_mesh_edge)
@@ -4614,7 +4640,7 @@ impl Pipeline {
                 continue;
             }
             let use_black = black_mesh_edges && wire.is_3d_mesh_edge;
-            if use_black != block_black_active {
+            if std::mem::take(&mut in_run) || use_black != block_black_active {
                 pass.set_pipeline(if use_black {
                     &self.block_wire_black_pipeline
                 } else {
@@ -4664,13 +4690,20 @@ impl Pipeline {
     /// How many draws a frame of this view takes, by kind, for the performance
     /// log: the time to encode a frame grows with them.
     pub fn draw_counts(&self) -> String {
-        let blocks = self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter());
+        let blocks = [&self.gpu_block_wires[..], &self.gpu_overlay_block_wires];
+        let block_draws: usize = blocks
+            .into_iter()
+            .map(|list| match self.block_run_pipelines {
+                Some(_) => block_runs::BlockRuns::draw_count(list),
+                None => list.iter().filter(|wire| wire.instance_count > 0).count(),
+            })
+            .sum();
         let text: usize =
             self.text_gpu.iter().chain(&self.overlay_text_gpu).map(|chunk| chunk.buffers.len()).sum();
         format!(
             "wires={} blocks={} circles={} ellipses={} text={} hatches={} images={} meshes={} edges={}",
             self.gpu_wires.len() + self.gpu_overlay_wires.len(),
-            blocks.filter(|wire| wire.instance_count > 0).count(),
+            block_draws,
             self.gpu_circles.len() + self.gpu_overlay_circles.len(),
             self.gpu_ellipses.len() + self.gpu_overlay_ellipses.len(),
             text + self.block_text_gpu.len() + self.overlay_block_text_gpu.len(),
@@ -8457,9 +8490,12 @@ fn duplicate_analytic(
         let arena = match arenas.get(&key) {
             Some(arena) => std::sync::Arc::clone(arena),
             None => {
+                let instance_buffer = copy(&gpu.arena.instance_buffer)?;
+                let runs = gpu.arena.runs.as_ref();
                 let arena = std::sync::Arc::new(wire_gpu::BlockArena {
                     vertex_buffer: gpu.arena.vertex_buffer.clone(),
-                    instance_buffer: copy(&gpu.arena.instance_buffer)?,
+                    runs: runs.map(|runs| runs.with_placements(device, &instance_buffer)),
+                    instance_buffer,
                     bind_group: std::sync::Arc::clone(&gpu.arena.bind_group),
                     bytes: gpu.arena.bytes,
                     // Same records, own placements: the same levels.

@@ -8,7 +8,8 @@
 //
 // Here the segments live in a read-only storage buffer indexed by
 // `vertex_index / 6`, so each record is stored once: 64 bytes a segment. The
-// two shaders are otherwise identical, and must stay so.
+// two shaders are otherwise identical, and must stay so, but for `vs_run`,
+// which draws many batches in one command (`block_runs.rs`).
 //
 // `Segment` is declared with scalar fields rather than `vec3<f32>`, which
 // would align to 16 bytes in storage and reintroduce padding. All-f32 members
@@ -133,7 +134,9 @@ struct WireConst {
     marker_origin_low: vec4<f32>,
     marker_normal_scale: vec4<f32>,
 }
-@group(1) @binding(0) var<uniform> wire_const: WireConst;
+@group(1) @binding(0) var<uniform> batch_const: WireConst;
+// The look of the line being drawn: its batch's, or in a run its own.
+var<private> wire_const: WireConst;
 
 struct Segment {
     pos_a_x: f32, pos_a_y: f32, pos_a_z: f32,
@@ -308,11 +311,10 @@ fn pulled_to_front(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(clip.xy, clip.z - pull * clip.w, clip.w);
 }
 
-@vertex
-fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut {
+fn block_vertex(vertex_index: u32, segment_index: u32, in: VertexIn) -> VertexOut {
     var raw_depth = vec2<f32>(0.0, 1.0);
     let corner = vertex_index % 6u;
-    let seg = segments[vertex_index / 6u];
+    let seg = segments[segment_index];
     let order = in.depth.x + seg.rank * in.depth.y;
     let seg_pos_a = vec3<f32>(seg.pos_a_x, seg.pos_a_y, seg.pos_a_z);
     let seg_pos_a_low = vec3<f32>(seg.pos_a_low_x, seg.pos_a_low_y, seg.pos_a_low_z);
@@ -618,6 +620,46 @@ fn visible_fragment(in: VertexOut, cov: f32) -> bool {
         );
     }
     return true;
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) vertex_index: u32, in: VertexIn) -> VertexOut {
+    wire_const = batch_const;
+    return block_vertex(vertex_index, vertex_index / 6u, in);
+}
+
+// A run of batches: each segment it draws names its record, its placement and
+// its look. All scalars, as `Segment`: 68 bytes, matching `BlockWireInstance`.
+struct RunRef {
+    segment: u32,
+    placement: u32,
+    look: u32,
+}
+struct Placement {
+    translation_x: f32, translation_y: f32, translation_z: f32,
+    translation_low_x: f32, translation_low_y: f32, translation_low_z: f32,
+    depth_base: f32, depth_width: f32,
+    xx: f32, xy: f32, xz: f32,
+    yx: f32, yy: f32, yz: f32,
+    zx: f32, zy: f32, zz: f32,
+}
+@group(1) @binding(2) var<storage, read> run_looks: array<WireConst>;
+@group(1) @binding(3) var<storage, read> run_refs: array<RunRef>;
+@group(1) @binding(4) var<storage, read> run_placements: array<Placement>;
+
+@vertex
+fn vs_run(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
+    let entry = run_refs[vertex_index / 6u];
+    let p = run_placements[entry.placement];
+    wire_const = run_looks[entry.look];
+    var in: VertexIn;
+    in.translation = vec3<f32>(p.translation_x, p.translation_y, p.translation_z);
+    in.translation_low = vec3<f32>(p.translation_low_x, p.translation_low_y, p.translation_low_z);
+    in.depth = vec2<f32>(p.depth_base, p.depth_width);
+    in.linear_x = vec3<f32>(p.xx, p.xy, p.xz);
+    in.linear_y = vec3<f32>(p.yx, p.yy, p.yz);
+    in.linear_z = vec3<f32>(p.zx, p.zy, p.zz);
+    return block_vertex(vertex_index, entry.segment, in);
 }
 
 @fragment

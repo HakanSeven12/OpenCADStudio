@@ -480,6 +480,8 @@ pub struct BlockArenaLod {
     pub(crate) id: u64,
     batches: Vec<BlockLodBatch>,
     consts: wgpu::Buffer,
+    /// The batches the arena draws together: a level draws them so too.
+    runs: Option<Arc<super::block_runs::RunPlan>>,
     segments: u64,
     state: Mutex<LevelState>,
 }
@@ -491,6 +493,8 @@ pub struct BlockLevel {
     pub(crate) step: i32,
     pub(crate) bind_group: Arc<wgpu::BindGroup>,
     pub(crate) ranges: Vec<Option<(u32, u32)>>,
+    /// The arena's runs in this level's segments.
+    pub(crate) runs: Option<super::block_runs::RunTable>,
     pub(crate) bytes: u64,
     drawn: Drawn,
     _buffer: wgpu::Buffer,
@@ -543,7 +547,11 @@ impl LevelState {
 
 impl BlockArenaLod {
     /// `None` when its records to thin would not pay for a level.
-    pub(crate) fn new(batches: Vec<BlockLodBatch>, consts: wgpu::Buffer) -> Option<Self> {
+    pub(crate) fn new(
+        batches: Vec<BlockLodBatch>,
+        consts: wgpu::Buffer,
+        runs: Option<Arc<super::block_runs::RunPlan>>,
+    ) -> Option<Self> {
         let thinnable: u64 = batches
             .iter()
             .filter(|batch| batch.thin.is_some())
@@ -554,6 +562,7 @@ impl BlockArenaLod {
             segments: batches.iter().map(|batch| batch.segments as u64).sum(),
             batches,
             consts,
+            runs,
             state: Mutex::new(LevelState::default()),
         })
     }
@@ -617,7 +626,9 @@ impl BlockArenaLod {
     }
 
     fn stage(&self, step: i32) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
-        stage_block_level(&self.batches, self.segments, step)
+        stage_block_level(&self.batches, self.segments, step, |index| {
+            self.runs.as_ref().is_some_and(|runs| runs.holds(index))
+        })
     }
 }
 
@@ -635,19 +646,30 @@ pub(crate) fn block_lods(
 
 /// The thinned records of every batch of `batches` (`segments` in all) at
 /// `step`, and each batch's vertex range in them (`None` where nothing was
-/// left out: the arena's own is drawn); `None` when the level would not draw
+/// left out: the arena's own is drawn; one drawn by a run has a range always,
+/// as a run draws from one buffer); `None` when the level would not draw
 /// at most [`KEEP_SHARE`] of the segments.
 pub(crate) fn stage_block_level(
     batches: &[BlockLodBatch],
     segments: u64,
     step: i32,
+    in_run: impl Fn(usize) -> bool,
 ) -> Option<(Vec<BlockWireVertex>, Vec<Option<(u32, u32)>>)> {
     let tolerance = tolerance(step);
     let mut records: Vec<BlockWireVertex> = Vec::new();
     let mut ranges = Vec::with_capacity(batches.len());
     let mut drawn = 0u64;
-    for batch in batches {
+    for (index, batch) in batches.iter().enumerate() {
+        let kept = in_run(index);
         let Some(kind) = batch.thin else {
+            if kept {
+                ranges.push(Some((records.len() as u32 * 6, batch.segments as u32 * 6)));
+                for (geometry, range) in &batch.parts {
+                    records.extend_from_slice(&geometry.records[range.clone()]);
+                }
+                drawn += batch.segments as u64;
+                continue;
+            }
             ranges.push(None);
             drawn += batch.segments as u64;
             continue;
@@ -663,7 +685,7 @@ pub(crate) fn stage_block_level(
             );
         }
         let count = records.len() - start;
-        if count < batch.segments {
+        if kept || count < batch.segments {
             ranges.push(Some((start as u32 * 6, count as u32 * 6)));
             drawn += count as u64;
         } else {
@@ -693,13 +715,21 @@ pub struct BlockLodChoice {
 }
 
 impl BlockLodChoice {
+    /// The level the arena of `batch` draws at.
+    pub(crate) fn level_of_arena(
+        &self,
+        batch: &super::wire_gpu::BlockWireGpu,
+    ) -> Option<&BlockLevel> {
+        let id = batch.arena.lod.as_ref()?.id;
+        self.chosen.iter().find(|(arena, _)| *arena == id).map(|(_, level)| &**level)
+    }
+
     /// The level `batch` draws at and its vertex range in it.
     pub(crate) fn level_of(
         &self,
         batch: &super::wire_gpu::BlockWireGpu,
     ) -> Option<(&BlockLevel, (u32, u32))> {
-        let id = batch.arena.lod.as_ref()?.id;
-        let (_, level) = self.chosen.iter().find(|(arena, _)| *arena == id)?;
+        let level = self.level_of_arena(batch)?;
         let range = (*level.ranges.get(batch.lod_batch as usize)?)?;
         Some((level, range))
     }
@@ -820,7 +850,7 @@ fn build_block_level(
     let started = std::time::Instant::now();
     let (records, ranges) = lod.stage(step).ok_or(Outcome::TooMuch)?;
     let thinned_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let (buffer, bind_group) =
+    let (buffer, bind_group, runs) =
         guarded(device, || {
             let buffer = super::gpu_upload::upload_buffer(
                 device,
@@ -850,10 +880,15 @@ fn build_block_level(
                         },
                     ],
                 }));
-            (buffer, bind_group)
+            let runs = lod.runs.as_ref().map(|runs| {
+                runs.table(device, queue, &buffer, |index| {
+                    ranges[index].map_or((0, 0), |(first, count)| (first / 6, count / 6))
+                })
+            });
+            (buffer, bind_group, runs)
         })
         .ok_or(Outcome::Failed)?;
-    let bytes = buffer.size();
+    let bytes = buffer.size() + runs.as_ref().map_or(0, |runs| runs.bytes);
     if crate::perf::enabled() {
         crate::perf_record!(
             "[perf] wire-lod built block step={} segments={}/{} thin={:.1}ms total={:.1}ms bytes={}",
@@ -870,6 +905,7 @@ fn build_block_level(
         step,
         bind_group,
         ranges,
+        runs,
         bytes,
         drawn: Drawn::default(),
         _buffer: buffer,

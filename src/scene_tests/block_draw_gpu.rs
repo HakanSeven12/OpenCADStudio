@@ -472,6 +472,8 @@ fn on_both_modes(check: impl Fn(&wgpu::Device, &wgpu::Queue, &str)) {
     let adapter = block_on(instance.request_adapter(&Default::default())).expect("GPU adapter");
     for packed in [false, true] {
         let mut limits = adapter.limits();
+        // As the window's device: iced asks for no more.
+        limits.max_bind_groups = 2;
         if packed {
             limits.max_storage_buffers_per_shader_stage = 0;
         }
@@ -833,5 +835,85 @@ fn a_line_a_block_holds_twice_moves_in_place() {
         ] {
             assert_eq!(seen(&drawn.bytes, x, y), what, "{mode}: {why}");
         }
+    });
+}
+
+/// 60 blocks of a few crossing lines each: every block its own colours, some
+/// see-through, some dashed, placed once or twice.
+fn many_small_blocks() -> Vec<WireModel> {
+    let mut wires = Vec::new();
+    for block in 0..60u32 {
+        let at = block as f32 / 60.0;
+        for copy in 0..1 + block % 2 {
+            let drop = 0.07 * copy as f32;
+            for (line, x) in [[-0.9, 0.7 - at], [-0.6 + at, 0.9]].into_iter().enumerate() {
+                let alpha = if block % 5 == 0 { 0.5 } else { 1.0 };
+                let color = [at, 1.0 - at, line as f32, alpha];
+                let source = u64::from(block) * 10 + line as u64;
+                let mut wire = copy_line(block + 1, source, drop, 0.9 - 1.7 * at, x, color);
+                let slope = if line == 0 { 0.6 } else { -0.4 };
+                wire.points[1][1] += slope;
+                if block % 7 == 0 {
+                    wire.set_dash_pattern(0.1, [0.06, -0.04, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+                }
+                wires.push(wire);
+            }
+        }
+    }
+    wires
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn many_small_block_draws_go_in_one_command_and_look_the_same() {
+    on_both_modes(|device, queue, mode| {
+        let wires = many_small_blocks();
+        let mut depths = crate::scene::slot_table::DrawDepthMap::default();
+        for block in 1..=60u64 {
+            depths.insert(block, [block as f32 / 100.0, 0.001]);
+        }
+        let mut images = Vec::new();
+        for one_by_one in [false, true] {
+            let (mut pipeline, bounds) = viewport(device, queue);
+            let mut cache = wire_gpu::BlockGeometryCache::default();
+            let (_, mut blocks, ..) =
+                pipeline.build_wire_buffers(device, queue, &wires, &depths, &mut cache);
+            assert!(blocks.len() >= 60, "{mode}: {} batches", blocks.len());
+            if one_by_one {
+                let list = std::sync::Arc::get_mut(&mut blocks).expect("this test's own");
+                wire_gpu::draw_one_by_one(list);
+            }
+            pipeline.gpu_block_wires = blocks;
+            let counts = pipeline.draw_counts();
+            let one = counts.contains(" blocks=1 ");
+            assert_eq!(one, mode == "storage" && !one_by_one, "{mode}: {counts}");
+            images.push(pixels(&mut pipeline, device, queue, bounds));
+        }
+        assert!(images[0].chunks(4).filter(|p| p[..3] != [0; 3]).count() > 5000, "{mode}");
+        assert!(images[0] == images[1], "{mode}: the run draws what its batches drew");
+    });
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_block_drawn_by_a_run_moves_in_place() {
+    on_both_modes(|device, queue, mode| {
+        let lines = |first: f32| -> Vec<WireModel> {
+            (0..12u32)
+                .map(|n| {
+                    let y = if n == 0 { first } else { 0.5 - 0.1 * n as f32 };
+                    let color = if n % 2 == 0 { WHITE } else { RED };
+                    copy_line(n + 1, u64::from(n), 0.8 - y, 0.8, [-0.8, 0.8], color)
+                })
+                .collect()
+        };
+        let (before, after) = (lines(0.6), lines(0.8));
+        let (drawn, patched) =
+            draw_and_move_in_place(device, queue, &before, &after[..1], &Default::default());
+        assert_eq!(patched, Ok(1), "{mode}");
+        assert_eq!(drawn.batches.len(), 12, "{mode}");
+        assert_eq!(seen(&drawn.bytes, 0.0, 0.8), "white", "{mode}: where it went");
+        assert_eq!(seen(&drawn.bytes, 0.0, 0.6), "nothing", "{mode}: where it was");
+        assert_eq!(seen(&drawn.bytes, 0.0, 0.4), "red", "{mode}: the next line stays");
     });
 }

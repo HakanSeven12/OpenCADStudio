@@ -665,23 +665,24 @@ impl Pipeline {
                 wire_gpu::BlockWireInstance::layout(),
             ]
         };
-        let make_block_wire_pipeline =
+        let make_block_pipeline =
             |label: &'static str,
+             (layout, vertex, buffers): (&wgpu::PipelineLayout, &'static str, &[wgpu::VertexBufferLayout<'_>]),
              fragment: &'static str,
              depth_write_enabled: bool,
              depth_compare: wgpu::CompareFunction,
              selection_pull: f64,
-             fragment_options| {
+             fragment_options: wgpu::PipelineCompilationOptions<'static>| {
                 crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
-                    layout: Some(&block_wire_layout),
+                    layout: Some(layout),
                     vertex: wgpu::VertexState {
                         module: &block_wire_shader,
-                        entry_point: Some("vs_main"),
+                        entry_point: Some(vertex),
                         // Storage mode has no geometry vertex buffer: the
                         // instances become slot 0 and the segments arrive through
                         // the bind group.
-                        buffers: block_wire_buffers,
+                        buffers,
                         compilation_options: wgpu::PipelineCompilationOptions {
                             constants: &[("selection_pull", selection_pull)],
                             ..Default::default()
@@ -718,6 +719,10 @@ impl Pipeline {
                     cache: None,
                 })
             };
+        let make_block_wire_pipeline = |label, fragment, write, compare, pull, options| {
+            let vertex = (&block_wire_layout, "vs_main", block_wire_buffers);
+            make_block_pipeline(label, vertex, fragment, write, compare, pull, options)
+        };
         let block_wire_pipeline = make_block_wire_pipeline(
             "block_wire.pipeline",
             "fs_main",
@@ -734,6 +739,29 @@ impl Pipeline {
             0.0,
             see_through_lines_options(),
         );
+        let block_run_pipelines = (wire_mode.uses_storage() && block_runs::supported(device)).then(|| {
+            let run_bgl = block_runs::layout(device);
+            let layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
+                label: Some("block_wire_run.pipeline_layout"),
+                bind_group_layouts: &[Some(&frame_bgl), Some(&run_bgl)],
+                immediate_size: 0,
+            });
+            [
+                ("block_wire_run.pipeline", solid_lines_options()),
+                ("block_wire_run.see_through.pipeline", see_through_lines_options()),
+            ]
+            .map(|(label, options)| {
+                make_block_pipeline(
+                    label,
+                    (&layout, "vs_run", &[]),
+                    "fs_main",
+                    true,
+                    wgpu::CompareFunction::LessEqual,
+                    0.0,
+                    options,
+                )
+            })
+        });
         let block_wire_selection_pipeline = make_block_wire_pipeline(
             "block_wire.selection.pipeline",
             "fs_main",
@@ -2396,6 +2424,7 @@ impl Pipeline {
             points: Default::default(),
             block_wire_pipeline,
             block_wire_see_through_pipeline,
+            block_run_pipelines,
             block_wire_selection_pipeline,
             clip_mask_pipeline,
             wire_black_pipeline,

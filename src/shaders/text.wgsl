@@ -159,9 +159,9 @@ fn vs_main(in: VertIn) -> VertOut {
 }
 
 // ── Fragment stage ────────────────────────────────────────────────────────────
-// The height, in texels, atlas V coordinates are baked against
+// The size, in texels, atlas UV coordinates are baked against
 // (`sdf_atlas::MAX_ATLAS_PX`).
-const ATLAS_V_EXTENT: f32 = 8192.0;
+const ATLAS_EXTENT: f32 = 8192.0;
 
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
@@ -169,9 +169,9 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
         discard;
     }
     let dims = vec2<f32>(textureDimensions(atlas_tex));
-    // V is baked against the atlas's largest height, so a growth leaves
-    // every glyph quad valid; the texture is only as tall as it has grown.
-    let uv = vec2<f32>(in.uv.x, in.uv.y * ATLAS_V_EXTENT / dims.y);
+    // UV is baked against the atlas's largest size, so a growth leaves
+    // every glyph quad valid; the texture is only as large as it has grown.
+    let uv = in.uv * ATLAS_EXTENT / dims;
     let uv_dx = dpdx(uv);
     let uv_dy = dpdy(uv);
     let footprint = max(length(uv_dx * dims), length(uv_dy * dims));
@@ -214,7 +214,9 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
         let px = min(units_per_px, in.pen + SPREAD_UNITS);
         var from_centre = in.pen - (sd_center - 0.5) * 2.0 * SPREAD_UNITS;
         var half_width = max(0.5 * px, CENTRELINE_FLOOR_UNITS);
-        if footprint < 1.0 && abs(from_centre) < 2.0 / PX_PER_UNIT {
+        // The columns the atlas widened by hold no segments (sdf_atlas).
+        let has_segments = uv.x * dims.x < f32(textureDimensions(nearest_tex).x);
+        if has_segments && footprint < 1.0 && abs(from_centre) < 2.0 / PX_PER_UNIT {
             // Zoomed in past the atlas the filtered field rounds off the
             // stroke's ridge: it drew a soft line, or a broken one along a
             // slanted stroke (#4909). Measure the strokes themselves.

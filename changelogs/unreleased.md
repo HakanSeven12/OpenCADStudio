@@ -99,6 +99,7 @@
 
 ## Fixes
 
+- **Gradings of a Civil drawing:** a grading that was not changed is saved exactly as it was read, and a changed one keeps its handles, its place in the drawing order and its criteria copy. Each save wrote it anew at the end of the drawing, so labels and references to it were lost (#6213).
 - **Text in many fonts:** a drawing with thousands of different letters, such as a Korean, Chinese or Japanese one in several TrueType fonts, shows all of them. After about 2500, each new letter was left out and only its room in the line was kept (#3385).
 - `OFFSET` works on an object that stands upright or lies tilted, such as a rectangle on the front face of a cube. A polyline gave nothing there, and a line moved out of the face instead of along it. Lines now move in the plane of the current UCS (#6204).
 - **Colour of part of a text:** with the editor's own toolbar on show (`MTEXTTOOLBAR` 1), both colour lists opened at once and closed at the click, so no colour was taken and *Select Color…* did nothing. Each list opens by itself now (#6192).

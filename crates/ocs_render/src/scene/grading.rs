@@ -3605,6 +3605,57 @@ mod ring_tests {
         assert_eq!(group_surfaces(&document, group), (Some(next), Some(base)));
     }
 
+    /// Detached from its group (#6259), the surface keeps its faces, and it
+    /// is built from its own definitions from then on: of an open footprint
+    /// alone, with a closed one, and with more definitions than 31.
+    #[test]
+    fn a_detached_surface_keeps_its_faces() {
+        ocs_model::entities::civil::use_surface_engine();
+        for pads in [0, 1, 4] {
+            let mut document = Document::new();
+            let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
+            let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
+            let corners = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(10.0, 0.0, 2.0), Vector3::new(0.0, 10.0, 3.0)];
+            let surface = c3d::create::add_tin_surface(&mut document, "Pad (1)", &corners, None).unwrap();
+            let mut footprints = vec![vec![Vector3::new(0.0, -50.0, 5.0), Vector3::new(30.0, -50.0, 6.0), Vector3::new(45.0, -40.0, 6.0)]];
+            for k in 0..pads {
+                let x = 60.0 * f64::from(k);
+                let ring = [(0.0, 0.0), (20.0, 0.0), (20.0, 15.0), (0.0, 15.0), (0.0, 0.0)];
+                footprints.push(ring.map(|(dx, dy)| Vector3::new(x + dx, dy, 10.0)).to_vec());
+            }
+            for (k, points) in footprints.iter().enumerate() {
+                let footprint = c3d::add_feature_line(&mut document, site, &format!("F{k}"), points, None).unwrap();
+                let spec = Spec { target: Target::Distance(8.0), cut_grade: 0.5, fill_grade: 0.5, grade: -0.5, side: Side::Right, range: None };
+                let link = Link { footprint, group, criteria: "Grade to Distance".into(), spec, grades: [false; 3], styles: Default::default(), anchor: None, kept: None };
+                create(&mut document, link, "0").unwrap();
+            }
+            set_group_surfaces(&mut document, group, Some(surface), None, TESSELLATION).unwrap();
+            let faces = |document: &Document| {
+                let tin = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_surface()).unwrap();
+                let mut faces: Vec<Vec<[i64; 3]>> = tin
+                    .triangles
+                    .iter()
+                    .filter(|t| t.is_visible())
+                    .map(|t| {
+                        let mut at = t.vertices.map(|v| tin.vertices[v as usize].position).map(|p| [p.x, p.y, p.z].map(|c| (c * 1e6).round() as i64)).to_vec();
+                        at.sort_unstable();
+                        at
+                    })
+                    .collect();
+                faces.sort_unstable();
+                faces
+            };
+            let before = faces(&document);
+            assert!(before.len() > 3, "{pads}: {}", before.len());
+            assert_eq!(clear_group_surface(&mut document, group, None, false), Ok(Some(surface)));
+            assert_eq!(faces(&document), before, "{pads} pads");
+            let (definitions, auto) = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_definitions()).unwrap();
+            assert!(auto);
+            assert_eq!(group_surfaces(&document, group).0, None);
+            assert!(pads < 4 || definitions.len() > 31, "{}", definitions.len());
+        }
+    }
+
     /// A save gives a group without a site the drawing's one site, and
     /// leaves it alone when there are two and nothing tells which.
     #[test]

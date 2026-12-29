@@ -172,6 +172,7 @@
 ## Grading
 
 - **Grading Group Properties** edits the automatic surface of a group that comes with a drawing: its tessellation, and turning it off, which asks whether to delete the surface or keep it as a surface of its own. A group made here is written with its site, and one saved without a site gets it on the next save (#6237).
+- Turning off the automatic surface of a grading group and keeping the surface keeps all of its faces. Only part of them was left before. Fields and check boxes that are off look dimmed (#6259). *([@ramox81](https://github.com/ramox81))*
 - **Grading Group Properties** keeps a volume base surface that was turned off or changed for a group that comes with a drawing: it is written to the group's own record. The old one came back at the next read (#6223).
 - **Create Gradings** shows the volume base surface of the group you pick or make as its target surface, also for a group that comes with a drawing (#6218).
 - A save says how many gradings it wrote as blocks because their records could not be written (#6219).

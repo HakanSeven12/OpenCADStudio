@@ -57,20 +57,20 @@ pub fn folder_and_name(path: &std::path::Path) -> (Option<&std::path::Path>, Opt
     (path.parent().filter(|folder| folder.is_dir()), name)
 }
 
-/// Open the system's dialog for `target`, starting in the folder of `start`,
-/// and to save a file with its name. A browser picks files only, so a folder
-/// pick there gives nothing.
-pub async fn pick_path(
-    target: PickTarget,
-    start: Option<std::path::PathBuf>,
-) -> Option<std::path::PathBuf> {
+/// Build a system file or folder dialog for `target`, seeded from `start`.
+/// Callers on Windows can attach an owner window via `FileDialog::set_parent`
+/// before passing the dialog to [`run_pick_dialog`].
+pub fn build_pick_dialog(
+    target: &PickTarget,
+    start: Option<&std::path::Path>,
+) -> crate::sys::FileDialog {
+    let mut dialog = crate::sys::FileDialog::new();
     match target {
         PickTarget::File {
             save,
             filter_name,
             extensions,
         } => {
-            let mut dialog = crate::sys::FileDialog::new();
             if !extensions.is_empty() {
                 let ext_strs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
                 let name = match filter_name.trim() {
@@ -79,13 +79,30 @@ pub async fn pick_path(
                 };
                 dialog = dialog.add_filter(name, &ext_strs);
             }
-            let (folder, name) = start.as_deref().map(folder_and_name).unwrap_or_default();
+            let (folder, name) = start.map(folder_and_name).unwrap_or_default();
             if let Some(folder) = folder {
                 dialog = dialog.set_directory(folder);
             }
-            if let Some(name) = name.filter(|_| save) {
+            if let Some(name) = name.filter(|_| *save) {
                 dialog = dialog.set_file_name(name);
             }
+        }
+        PickTarget::Folder => {
+            if let Some(dir) = start.filter(|d| d.is_dir()) {
+                dialog = dialog.set_directory(dir);
+            }
+        }
+    }
+    dialog
+}
+
+/// Run a previously built system dialog for `target`.
+pub async fn run_pick_dialog(
+    dialog: crate::sys::FileDialog,
+    target: PickTarget,
+) -> Option<std::path::PathBuf> {
+    match target {
+        PickTarget::File { save, .. } => {
             let handle = if save {
                 dialog.save_file().await
             } else {
@@ -95,21 +112,26 @@ pub async fn pick_path(
         }
         #[cfg(target_arch = "wasm32")]
         PickTarget::Folder => {
-            let _ = start;
+            let _ = dialog;
             None
         }
         #[cfg(not(target_arch = "wasm32"))]
-        PickTarget::Folder => {
-            let mut dialog = crate::sys::FileDialog::new();
-            if let Some(dir) = start.filter(|d| d.is_dir()) {
-                dialog = dialog.set_directory(dir);
-            }
-            dialog
-                .pick_folder()
-                .await
-                .map(|h| crate::sys::handle_path(&h))
-        }
+        PickTarget::Folder => dialog
+            .pick_folder()
+            .await
+            .map(|h| crate::sys::handle_path(&h)),
     }
+}
+
+/// Open the system's dialog for `target`, starting in the folder of `start`,
+/// and to save a file with its name. A browser picks files only, so a folder
+/// pick there gives nothing.
+pub async fn pick_path(
+    target: PickTarget,
+    start: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    let dialog = build_pick_dialog(&target, start.as_deref());
+    run_pick_dialog(dialog, target).await
 }
 
 /// Shared helper to apply `DialogValue` updates to dialog or panel control state maps.

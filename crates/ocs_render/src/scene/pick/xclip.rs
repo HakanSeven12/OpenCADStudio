@@ -718,7 +718,12 @@ fn wire_lies_inside(wire: &WireModel, poly: &[[f64; 2]]) -> bool {
     if !wire.tangent_geoms.is_empty() {
         pad += 0.02 * (hi[0] - lo[0]).max(hi[1] - lo[1]);
     }
-    let (lo, hi) = (lo.map(|v| v - pad), hi.map(|v| v + pad));
+    box_lies_inside(lo.map(|v| v - pad), hi.map(|v| v + pad), poly)
+}
+
+/// Whether the box from `lo` to `hi` lies inside the closed ring `poly`, clear of
+/// its edges.
+pub(in crate::scene) fn box_lies_inside(lo: [f64; 2], hi: [f64; 2], poly: &[[f64; 2]]) -> bool {
     let edge_meets_box = |a: [f64; 2], b: [f64; 2]| {
         let (mut from, mut to) = (0.0f64, 1.0f64);
         for axis in 0..2 {

@@ -149,6 +149,7 @@ fn image() -> PlotImage {
                     uv: uv[i],
                 })
                 .collect(),
+            cuts: Vec::new(),
             pixelated: true,
             use_alpha: true,
             atlas: None,

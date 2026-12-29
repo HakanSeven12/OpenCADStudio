@@ -921,7 +921,6 @@ impl Scene {
                 let cut = clip_polygon_to_depth(&placed, f64::NEG_INFINITY, nearest);
                 cut.into_iter().map(Into::into).collect()
             };
-            let project = |x: f64, y: f64| project_3d([x, y, 0.0]);
 
             let frozen: rustc_hash::FxHashSet<Handle> =
                 viewport.frozen_layers.iter().copied().collect();
@@ -971,6 +970,21 @@ impl Scene {
                 ),
             };
             for mut plot in images {
+                // The outline of a block cuts straight down: seen at an angle, it
+                // is where it meets the plane of the picture. Where that has no
+                // place on the sheet (the picture stands upright, or the outline
+                // goes past the eye) the picture itself is cut.
+                for outline in std::mem::take(&mut plot.clips) {
+                    let on_sheet = |point| project_3d(point).map(|at| at.map(f64::from));
+                    let placed = plot.image.outline_on_plane(&outline);
+                    match placed.and_then(|ring| ring.into_iter().map(on_sheet).collect()) {
+                        Some(ring) => plot.clips.push(ring),
+                        None => plot.image.cut_by(&outline),
+                    }
+                }
+                if plot.image.verts.is_empty() {
+                    continue;
+                }
                 let mut valid = true;
                 let mut project_point = |high: &mut [f32; 3], low: &mut [f32; 3]| {
                     let point = std::array::from_fn(|i| high[i] as f64 + low[i] as f64);
@@ -991,15 +1005,6 @@ impl Scene {
                 }
                 for vertex in &mut plot.image.verts {
                     project_point(&mut vertex.pos, &mut vertex.pos_low);
-                }
-                for clip in &mut plot.clips {
-                    for point in clip {
-                        if let Some([x, y]) = project(point[0], point[1]) {
-                            *point = [x as f64, y as f64];
-                        } else {
-                            valid = false;
-                        }
-                    }
                 }
                 if !valid {
                     continue;

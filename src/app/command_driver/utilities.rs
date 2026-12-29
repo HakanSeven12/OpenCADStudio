@@ -1713,13 +1713,16 @@ impl OpenCADStudio {
     /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
     /// `BCLOSE S` / `BCLOSE D` answer the save question on the line.
     fn command_line_form(&self, line: &str) -> Option<String> {
-        let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
+        let (typed, rest) = line.trim_start().split_once(char::is_whitespace)?;
         let first = rest.split_whitespace().next()?;
         let verb = self
-            .resolve_alias(verb)
-            .unwrap_or_else(|| verb.to_string())
+            .resolve_alias(typed)
+            .unwrap_or_else(|| typed.to_string())
             .to_ascii_uppercase();
         let dashed = match verb.trim_start_matches(['_', '.']) {
+            // The default LA opens LAYERS. With options, LA NEW Walls
+            // must reach LAYER as one line before NEW can start a drawing.
+            "LAYERS" if typed.eq_ignore_ascii_case("LA") => "LAYER",
             "INSERT" => "-INSERT",
             "BLOCK" | "BMAKE" => "-BLOCK",
             "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
@@ -1884,6 +1887,8 @@ impl OpenCADStudio {
         if tokens[0].eq_ignore_ascii_case("BACKGROUND")
             || tokens[0].eq_ignore_ascii_case("COLORSCHEME")
             || tokens[0].eq_ignore_ascii_case("XREF")
+            // Probing LAYER first would print every layer before each option.
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("LAYER")
             // `VIEW WINDOW <name> <x1,y1> <x2,y2>` takes its arguments in one line.
             || tokens[0].eq_ignore_ascii_case("VIEW")
             // `UNDO 3` is three steps; the bare verb already takes one back.

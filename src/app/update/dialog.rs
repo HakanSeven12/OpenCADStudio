@@ -155,7 +155,8 @@ impl OpenCADStudio {
             "ADCENTER" => PanelId::DesignCenter,
             "EXTERNALREFERENCES" => PanelId::ExternalReferences,
             "GEOMETRYCLEANUPOPEN" => PanelId::GeometryCleanup,
-            "LAYERS" => PanelId::Layers,
+            // Let the command reveal a collapsed manager on the first click (#6238).
+            "LAYERS" if self.dock_panel_on_screen(PanelId::Layers) => PanelId::Layers,
             _ => return None,
         };
         if !self.dock_panel_visible(panel) {

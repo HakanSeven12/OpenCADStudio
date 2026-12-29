@@ -882,6 +882,41 @@ fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
     ui.into_messages().collect()
 }
 
+/// The classic toolbar opens the Layer Manager for a new layer (#6238).
+#[test]
+fn layers_toolbar_opens_the_manager_to_create_and_name_a_layer() {
+    use crate::ui::{cui::ToolbarItem, dock::PanelId, toolbars::button::run_message};
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let toolbar = app.cui.resolved().toolbar("TB_Layers").unwrap();
+    let manager = toolbar
+        .items
+        .iter()
+        .find_map(|item| match item {
+            ToolbarItem::Tool(tool) if tool.title == "Layer Properties Manager" => Some(tool),
+            _ => None,
+        })
+        .expect("Layer Properties Manager button");
+    let click = run_message(&manager.id, &manager.command);
+    let _ = app.update(click);
+    assert!(app.dock_panel_visible(PanelId::Layers));
+    assert!(app.dock_panel_on_screen(PanelId::Layers));
+    assert!(!app.tabs[i].dirty);
+
+    for msg in layer_panel_click(&app, "New") {
+        let _ = app.update(msg);
+    }
+    assert_eq!(app.tabs[i].layers.editing.as_deref(), Some("Layer1"));
+    assert_eq!(selected(&app), ["Layer1"]);
+    let _ = app.update(Message::Layer(LayerMsg::RenameEdit("Walls".into())));
+    let _ = app.update(Message::Layer(LayerMsg::RenameCommit));
+    assert!(app.tabs[i].scene.session.document.layers.contains("Walls"));
+    assert!(!app.tabs[i].scene.session.document.layers.contains("Layer1"));
+    assert!(app.tabs[i].layers.layers.iter().any(|row| row.name == "Walls"));
+}
+
 fn layer_menu_click(app: &mut OpenCADStudio, name: &str, item: &str) {
     use iced::mouse::{Button, Event};
     let _one = crate::headless_ui_lock();

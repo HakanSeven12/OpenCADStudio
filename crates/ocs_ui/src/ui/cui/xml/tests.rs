@@ -534,6 +534,7 @@ fn lists_and_toggles_under_other_names_are_ocss_own() {
         r#"<RibbonControl Id="TextStyleControl" Text="Text Style"/>"#,
         r#"<RibbonGalleryControl Id="AcTextStyleCombo" Text="Styles"/>
            <RibbonToggleButton Id="AcLayerCommandToggleButton" Text="Layers"/>
+           <RibbonToggleButton Id="AeccLayerCommandToggleButton" Text="Layers"/>
            <RibbonToggleButton Id="SomethingElse" Text="Other"/>"#,
     );
     let file = read(&text).expect("reads");
@@ -545,11 +546,13 @@ fn lists_and_toggles_under_other_names_are_ocss_own() {
             ..
         }
     ));
-    assert!(matches!(
-        &row[1],
-        PanelItem::Button { tool, .. } if tool.cmd == "layer" && tool.toggle.is_none()
-    ));
-    assert!(matches!(&row[2], PanelItem::Kept(_)));
+    for item in &row[1..=2] {
+        assert!(matches!(
+            item,
+            PanelItem::Button { tool, .. } if tool.cmd == "layers_2" && tool.toggle.is_none()
+        ));
+    }
+    assert!(matches!(&row[3], PanelItem::Kept(_)));
 }
 
 /// The reference program's own default file, when one is at hand: it

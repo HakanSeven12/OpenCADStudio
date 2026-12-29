@@ -1498,6 +1498,7 @@ fn hovering_a_strip_icon_reveals_an_auto_hiding_edge_in_the_real_view() {
 
 #[test]
 fn layers_ribbon_button_opens_the_pallet_without_staying_highlighted() {
+    use crate::ui::dock::{DockMsg, PanelId};
     let mut app = dock_app();
     // The ribbon's LAYERS button runs the LAYERS command.
     let click = || {
@@ -1509,6 +1510,12 @@ fn layers_ribbon_button_opens_the_pallet_without_staying_highlighted() {
     let _ = app.update(click());
     assert!(app.panels_shown.show_layers);
     assert_eq!(app.ribbon.active_tool(), None);
+    // When only its title bar shows, the first click brings the tools back.
+    let _ = app.on_dock(DockMsg::AutoCollapseToggle(PanelId::Layers));
+    assert!(!app.dock_panel_on_screen(PanelId::Layers));
+    let _ = app.update(click());
+    assert!(app.dock_panel_visible(PanelId::Layers));
+    assert!(app.dock_panel_on_screen(PanelId::Layers));
     // Pressing it again closes it, like the other palettes' buttons.
     let _ = app.update(click());
     assert!(!app.panels_shown.show_layers);

@@ -756,6 +756,7 @@ fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 layer.handle = app.tabs[i].scene.session.document.allocate_handle();
                 let _ = app.tabs[i].scene.session.document.layers.add(layer);
                 app.tabs[i].dirty = true;
+                app.refresh_layer_panel();
                 app.command_line
                     .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
             }

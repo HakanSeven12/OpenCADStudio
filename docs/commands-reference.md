@@ -276,7 +276,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `GROUP` | `G` | Ribbon: Group. |
 | `HATCH` | `H`, `BH` | Fills an enclosed area or selected objects with a hatch pattern, solid color fill, or gradient. *Tip:* Always ensure your boundary is cleanly closed. Use "Pick Points" for internal islands or "Select" to use existing closed polylines. |
 | `HELIX` | — | Creates a 2D spiral or 3D spring/helix curve. *Tip:* Specify base radius, top radius, number of turns, and height. Used as paths for SWEEP to create threads and springs. |
-| `LAYERS` | `LA` | Ribbon: Layers. |
+| `LAYERS` | `LA` | Opens the Layer Properties Manager. Click **New** (+), type the layer name and press Enter. |
 | `LAYLCK` | — | Menu: Layer Lock. |
 | `LAYMATCH` | — | Ribbon: Match Layer. |
 | `LAYMCUR` | — | Menu: Make Object's Layer Current. |
@@ -390,7 +390,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `COLORSCHEME` | — | Switches the interface colour theme. † |
 | `LAYCUR` | — | Changes the layer property of selected objects to the currently active layer. *Tip:* Quickly stamps selected stray objects onto whatever layer you are actively drafting on. |
 | `LAYDEL` | — | Deletes an un-purgeable layer and all objects residing on it, even if referenced in blocks. *Tip:* Use with extreme caution. Force-removes stubborn layers that standa PURGE cannot delete. |
-| `LAYER` | `LA`, `LAYERS` | Opens the Layer Properties Manager palette to manage layer colors, linetypes, lineweights, transparency, and viewport overrides. *Tip:* Use layer filters (group or property filters) to manage complex drawin with hundreds of AIA/ISO CAD standard layers. |
+| `LAYER` | — | Lists the drawing's layers. Use `LAYER NEW Walls` to create a layer and `LAYER SET Walls` to make it current. |
 | `LAYERSTATE` | — | Menu: Layer States Manager.... |
 | `LAYFRZ` | — | Freezes the layers of selected objects, suppressing them from regenerating and improving performance. *Tip:* In paper space viewports, freezes objects in the active viewport only (VP Freeze) without affecting other sheets. |
 | `LAYISO` | — | Isolates the layers of selected objects by turning off, freezing, or locking/fading all other layers in the drawing. *Tip:* Run S (Settings) to choose whether non-selected layers are completel turned Off or merely Locked and Faded. |

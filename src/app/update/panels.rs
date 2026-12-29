@@ -29,10 +29,9 @@ impl OpenCADStudio {
                 Task::none()
             }
             PanelsMsg::ToggleLayers => {
-                if self.panels_shown.show_layers {
-                    return self.on_dock(crate::ui::dock::DockMsg::Close(
-                        crate::ui::dock::PanelId::Layers,
-                    ));
+                let id = crate::ui::dock::PanelId::Layers;
+                if self.dock_panel_visible(id) && self.dock_panel_on_screen(id) {
+                    return self.on_dock(crate::ui::dock::DockMsg::Close(id));
                 }
                 self.open_layers_pallet();
                 Task::none()

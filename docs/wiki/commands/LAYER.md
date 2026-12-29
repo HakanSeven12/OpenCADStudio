@@ -3,13 +3,13 @@ summary: Lists the drawing's layers on the command line, or changes layers with 
 related: LAYERS, LAYERSTATE, LAYMCUR, RENAME, PURGE
 ---
 
-`LAYER` works on the command line. To open the Layer Manager palette, use [`LAYERS`](LAYERS-Command).
+`LAYER` works on the command line. To open the Layer Manager palette, use `LA` or [`LAYERS`](LAYERS-Command).
 
 ## Usage
 1. Type `LAYER` and press Enter.
 2. The command line lists every layer with its state: on, off, frozen or locked.
 
-To change layers, type a subcommand after `LAYER`, for example `LAYER FREEZE Walls Doors`.
+To create a layer, type `LAYER NEW Walls`. To make it current, type `LAYER SET Walls`.
 
 ## Options
 | Option | What it does |

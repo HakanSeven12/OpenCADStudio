@@ -2249,10 +2249,23 @@ impl OpenCADStudio {
                 let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last() else { return Task::none() };
                 let (group, base) = (Handle::new(w.group), w.base_on.then(|| w.surfaces.get(w.base).map(|s| Handle::new(s.1))).flatten());
                 let i = self.active_tab;
+                let surface = grading::group_surfaces(&self.tabs[i].scene.session.document, group).0;
+                if surface.is_some_and(|s| self.reject_locked_edit(i, s)) {
+                    return Task::none();
+                }
                 self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
                 let doc = &mut self.tabs[i].scene.session.document;
                 match grading::clear_group_surface(doc, group, base, delete) {
-                    Ok(()) => {
+                    Ok(surface) => {
+                        if let Some(s) = surface {
+                            // On the screen, in the selection and in what
+                            // follows the surface too.
+                            match delete {
+                                true => self.tabs[i].scene.erase_entities(&[s]),
+                                false => self.tabs[i].scene.bump_entities(&[(s, crate::scene::ChangeKind::Modified)]),
+                            }
+                            self.refresh_properties();
+                        }
                         self.tabs[i].dirty = true;
                         self.grading_group_props_refresh();
                         if !delete {

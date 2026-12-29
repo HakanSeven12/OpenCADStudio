@@ -2679,7 +2679,9 @@ pub fn set_group_surfaces(
         if surface != own || on != surface.is_some() || base != record_base(document, group) {
             c3d::create::set_grading_group_surfaces(document, group, surface, base).map_err(tie::refused)?;
         }
-        if let Some(old) = own.filter(|o| surface != Some(*o)) {
+        // A surface another one takes the place of; one only turned off is
+        // the caller's to erase or keep.
+        if let Some(old) = own.filter(|o| surface.is_some_and(|s| s != *o)) {
             document.remove_entity(old);
         }
         // The base is not one of the surface's definitions.
@@ -2710,11 +2712,12 @@ pub fn set_group_surfaces(
     rebuild(document, group).map(|_| ())
 }
 
-/// Takes the group's surface away, keeping its volume base surface `base`:
-/// deleted (`delete`), or kept as a surface of its own built from the
-/// gradings' lines (a surface the group's record keeps as made from the
-/// group gets the group's definitions in place of its grading group one).
-pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<Handle>, delete: bool) -> Result<(), String> {
+/// Takes the group's surface away, keeping its volume base surface `base`,
+/// and returns the surface: for the caller to erase (`delete`), or kept as
+/// a surface of its own built from the gradings' lines (a surface the
+/// group's record keeps as made from the group gets the group's
+/// definitions in place of its grading group one).
+pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<Handle>, delete: bool) -> Result<Option<Handle>, String> {
     let (surface, _) = group_surfaces(document, group);
     if let Some(s) = surface.filter(|s| !delete && record_surface(document, group) == Some(*s)) {
         let definitions = group_definitions(document, group);
@@ -2722,10 +2725,7 @@ pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<
         ocs_model::entities::civil::refresh_elevation_ranges(document, s);
     }
     set_group_surfaces(document, group, None, base, TESSELLATION)?;
-    if let Some(s) = surface.filter(|s| delete && document.get_entity(*s).is_some()) {
-        document.remove_entity(s);
-    }
-    Ok(())
+    Ok(surface)
 }
 
 /// The definitions of the group's surface: the surface tie's for the
@@ -3495,6 +3495,53 @@ mod ring_tests {
         assert_eq!(read(values.clone()), infill);
         values.truncate(5);
         assert_eq!(read(values), Infill { style: String::new(), ..infill });
+    }
+
+    /// A group made in its site keeps its surfaces in its own record: turned
+    /// off, the automatic surface leaves it and the base stays.
+    #[test]
+    fn a_groups_record_takes_and_gives_back_its_surface() {
+        ocs_model::entities::civil::use_surface_engine();
+        let mut document = Document::new();
+        let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
+        let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
+        let corners = [Vector3::new(0.0, 0.0, 1.0), Vector3::new(10.0, 0.0, 2.0), Vector3::new(0.0, 10.0, 3.0)];
+        let [own, base] = ["Pad (1)", "Ground"].map(|n| c3d::create::add_tin_surface(&mut document, n, &corners, None).unwrap());
+        assert_eq!(group_surfaces(&document, group), (None, None));
+        set_group_surfaces(&mut document, group, Some(own), Some(base), TESSELLATION).unwrap();
+        assert_eq!(group_surfaces(&document, group), (Some(own), Some(base)));
+        assert!(document.entities().all(|e| values_of(e).is_none()), "no link beside the record");
+        // The caller erases the surface through the drawing on screen.
+        assert_eq!(clear_group_surface(&mut document, group, Some(base), true), Ok(Some(own)));
+        assert_eq!(group_surfaces(&document, group), (None, Some(base)));
+        assert!(document.get_entity(own).is_some());
+        // On again: another surface, before the base.
+        let next = c3d::create::add_tin_surface(&mut document, "Pad (2)", &corners, None).unwrap();
+        set_group_surfaces(&mut document, group, Some(next), Some(base), TESSELLATION).unwrap();
+        assert_eq!(group_surfaces(&document, group), (Some(next), Some(base)));
+    }
+
+    /// A save gives a group without a site the drawing's one site, and
+    /// leaves it alone when there are two and nothing tells which.
+    #[test]
+    fn a_save_gives_a_group_the_drawings_only_site() {
+        let site_of = |document: &Document, group: Handle| match document.objects.get(&group) {
+            Some(document::objects::ObjectType::Civil(a)) => match a.grading_group() {
+                Some(c3d::GradingGroupRecord::Group(g)) => g.parcel,
+                _ => panic!("not a group"),
+            },
+            _ => panic!("not a civil record"),
+        };
+        for two in [false, true] {
+            let mut document = Document::new();
+            let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
+            if two {
+                c3d::add_site(&mut document, "Site 2", "").unwrap();
+            }
+            let group = c3d::create::add_grading_group_named(&mut document, "Old").unwrap();
+            write_real_gradings(&mut document);
+            assert_eq!(site_of(&document, group), (!two).then_some(site.value()));
+        }
     }
 
     /// A drawing without the infill's grading style keeps the infill as it is.

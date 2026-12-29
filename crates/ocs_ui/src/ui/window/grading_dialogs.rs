@@ -499,9 +499,8 @@ pub enum StyleMsg {
 }
 
 /// Grading Group Properties of group `group`: its information (the
-/// description written to the group's record; the name not: the codec
-/// keeps no writer for it), its automatic surface and volume base surface, and what its gradings
-/// use.
+/// name and the description, written to the group's record), its automatic
+/// surface and volume base surface, and what its gradings use.
 #[derive(Debug, Clone)]
 pub struct GroupPropsWindow {
     pub group: u64,
@@ -2080,8 +2079,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(4);
     let summary = crate::tf!("{} gradings · {} criteria · {} styles", w.gradings, w.criteria.len(), w.styles.len()).into_owned();
     let body = column![
-        // Not written here, yet not greyed: the name reads as the group's.
-        stacked(t!("Name").into_owned(), text_input("", &w.name).size(11).padding([4, 8]).width(Fill).style(field_style)),
+        stacked(t!("Name").into_owned(), field(&w.name, Some(GradingDialogMsg::Name))),
         fold(t!("Description").into_owned(), if w.folds.open(Fold::GroupDescription) { String::new() } else { first_line(&w.description) }, Fold::GroupDescription, w.folds, field(&w.description, Some(GradingDialogMsg::DescriptionText))),
         fold(t!("Automatic surface").into_owned(), w.surface.clone().unwrap_or_default(), Fold::GroupSurface, w.folds, surface),
         fold(t!("Volume base surface").into_owned(), if w.base_on { base_name } else { String::new() }, Fold::GroupBase, w.folds, base),

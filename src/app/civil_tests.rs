@@ -331,6 +331,41 @@ fn a_site_is_created_and_the_next_one_named_anew() {
     assert!(described.iter().any(|d| d == "The first site"));
 }
 
+/// Grading Group Properties writes a changed name with Apply, one undo
+/// takes it back, and a name another group has is refused.
+#[test]
+fn grading_group_properties_renames_the_group() {
+    use crate::ui::window::grading_dialogs::{GradingDialogMsg as G, GradingWindow};
+    let (mut app, i) = app();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let group = c3d::create::add_grading_group_named(doc, "Pond").unwrap();
+    c3d::create::add_grading_group_named(doc, "Ramp").unwrap();
+    let name = |app: &OpenCADStudio| match app.tabs[i].scene.session.document.objects.get(&group) {
+        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group() {
+            Some(c3d::GradingGroupRecord::Group(g)) => g.name,
+            _ => panic!("not a group"),
+        },
+        _ => panic!("missing"),
+    };
+    let error = |app: &OpenCADStudio| match app.dialogs.grading_dialogs.windows.last() {
+        Some(GradingWindow::GroupProps(w)) => w.error.clone(),
+        _ => panic!("the window closed"),
+    };
+    app.open_group_props(group.value());
+    let _ = app.on_grading_dialog(G::Name(" Basin ".into()));
+    let _ = app.on_grading_dialog(G::Apply);
+    assert_eq!((name(&app).as_str(), error(&app)), ("Basin", None));
+    for refused in ["Ramp", "  "] {
+        let _ = app.on_grading_dialog(G::Name(refused.into()));
+        let _ = app.on_grading_dialog(G::Apply);
+        assert!(error(&app).is_some());
+        assert_eq!(name(&app), "Basin");
+    }
+    // A refused value takes no undo entry away.
+    app.automation_op(r#"{"op":"undo"}"#);
+    assert_eq!(name(&app), "Pond");
+}
+
 /// A drawing without a survey figure has no survey database to join: the
 /// command names that instead of writing a record that cannot load.
 #[test]

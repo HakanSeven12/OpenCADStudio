@@ -2698,6 +2698,15 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("HANDLE", "VLA-GET-HANDLE", "VLA-PUT-HANDLE"),
         ("LAYER", "VLA-GET-LAYER", "VLA-PUT-LAYER"),
         ("COLOR", "VLA-GET-COLOR", "VLA-PUT-COLOR"),
+        ("TRUECOLOR", "VLA-GET-TRUECOLOR", "VLA-PUT-TRUECOLOR"),
+        ("RED", "VLA-GET-RED", "VLA-PUT-RED"),
+        ("GREEN", "VLA-GET-GREEN", "VLA-PUT-GREEN"),
+        ("BLUE", "VLA-GET-BLUE", "VLA-PUT-BLUE"),
+        ("COLORINDEX", "VLA-GET-COLORINDEX", "VLA-PUT-COLORINDEX"),
+        ("COLORMETHOD", "VLA-GET-COLORMETHOD", "VLA-PUT-COLORMETHOD"),
+        ("ENTITYCOLOR", "VLA-GET-ENTITYCOLOR", "VLA-PUT-ENTITYCOLOR"),
+        ("COLORNAME", "VLA-GET-COLORNAME", "VLA-PUT-COLORNAME"),
+        ("BOOKNAME", "VLA-GET-BOOKNAME", "VLA-PUT-BOOKNAME"),
         ("LINETYPE", "VLA-GET-LINETYPE", "VLA-PUT-LINETYPE"),
         ("TEXTSTRING", "VLA-GET-TEXTSTRING", "VLA-PUT-TEXTSTRING"),
         ("CONTENTTYPE", "VLA-GET-CONTENTTYPE", "VLA-PUT-CONTENTTYPE"),
@@ -2832,6 +2841,10 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("SETCUSTOMBYINDEX", "VLA-SETCUSTOMBYINDEX"),
         ("ADDCUSTOMINFO", "VLA-ADDCUSTOMINFO"),
         ("REMOVECUSTOMBYKEY", "VLA-REMOVECUSTOMBYKEY"),
+        ("GETINTERFACEOBJECT", "VLA-GETINTERFACEOBJECT"),
+        ("SETRGB", "VLA-SETRGB"),
+        ("SETNAMES", "VLA-SETNAMES"),
+        ("SETCOLORBOOKCOLOR", "VLA-SETCOLORBOOKCOLOR"),
     ] {
         let b_meth = bridge.clone();
         env.def_subr(fn_name, move |args, env_rc| {

@@ -2211,6 +2211,39 @@ fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
     assert!(alone[0].edges.is_empty());
 }
 
+/// A 3-D face between the viewer and the box hides the edges of the box in the
+/// plot, as it covers them in the image.
+#[test]
+fn a_face_in_front_of_a_shaded_box_hides_its_plotted_edges() {
+    use document::entities::ViewportRenderMode;
+    let (mut app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let toward = glam::DVec3::new(1.0, -2.0, 1.5).normalize();
+    let across = toward.cross(glam::DVec3::Z).normalize();
+    let (middle, up) = (glam::DVec3::new(0.0, 0.0, 5.0) + toward * 40.0, across.cross(toward));
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(right, high)| {
+        let at = middle + (across * right + up * high) * 25.0;
+        document::types::Vector3::new(at.x, at.y, at.z)
+    });
+    let face = document::entities::Face3D::new(corners[0], corners[1], corners[2], corners[3]);
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let handle = scene
+        .session
+        .document
+        .add_entity_to_layout(document::EntityType::Face3D(Box::new(face)), "Model")
+        .expect("the face");
+    scene.bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+    let scene = &app.tabs[app.active_tab].scene;
+    let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if rasters.is_empty() || !crate::app::control::gpu_reads_mesh_depth() {
+        eprintln!("no GPU that reads back depth: no vector edges to check");
+        return;
+    }
+    for (k, point) in box_edge_midpoints(&app, viewport).iter().enumerate() {
+        let distance = nearest_edge(&rasters[0].edges, *point);
+        assert!(distance > 1.0, "edge {k} plots through the face, {distance} mm away");
+    }
+}
+
 /// Where no depth can hide the edges, as in the X-Ray style with its
 /// see-through faces, the image keeps its own edges: it is the one plotted
 /// with the option off.

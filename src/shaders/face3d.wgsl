@@ -98,8 +98,13 @@ fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     let rel = (v.position - u.eye_high) + (v.position_low - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
-    out.raw_depth = out.clip_pos.zw;
-    out.clip_pos = apply_draw_order(out.clip_pos, v.draw_depth);
+    // A face without a place in the draw order keeps its real depth, so the
+    // depth test hides it, sample by sample. `behind_meshes` judges a whole
+    // pixel: on the border of a face in front it would leave a part of the
+    // pixel that nothing covers.
+    let order = v.draw_depth;
+    out.raw_depth = select(out.clip_pos.zw, vec2<f32>(0.0), order == 0.0);
+    out.clip_pos = apply_draw_order(out.clip_pos, order);
     out.color    = resolve_bg(v.color, v.bg_rule);
     return out;
 }

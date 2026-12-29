@@ -4071,6 +4071,8 @@ pub(crate) mod text_ops;
 mod action_table_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod embed_image_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod face_hiding_tests;
 #[cfg(test)]
 mod p1_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

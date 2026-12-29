@@ -134,6 +134,8 @@ impl Face3DVertex {
 pub struct Face3DChunk {
     pub vertex_buffer: wgpu::Buffer,
     pub vertex_count: u32,
+    /// 3-D faces with a transparency, which show what is behind them.
+    pub see_through: bool,
 }
 
 #[repr(C)]
@@ -183,6 +185,8 @@ pub struct BlockFace3DChunk {
     pub vertex_count: u32,
     pub instance_offset: wgpu::BufferAddress,
     pub instance_count: u32,
+    /// As [`Face3DChunk::see_through`].
+    pub see_through: bool,
 }
 
 impl BlockFace3DChunk {
@@ -204,7 +208,7 @@ impl BlockFace3DChunk {
 pub struct Face3DGpu {
     /// 3DFACE quads + PolyfaceMesh / PolygonMesh face triangles.
     /// HiddenLine routes this through the depth-only pipeline so the
-    /// fragments occlude wires behind them without drawing visible
+    /// fragments occlude what is behind them without drawing visible
     /// pixels.
     pub chunks_3d: Vec<Face3DChunk>,
     /// Text-LOD greek dim, MultiLeader background, etc. — fills whose
@@ -215,7 +219,19 @@ pub struct Face3DGpu {
     pub block_chunks_2d: Vec<BlockFace3DChunk>,
 }
 
+/// Whether any of `wires` fills 3-D faces: those of blocks come among them.
+pub fn hold_faces(wires: &[WireModel]) -> bool {
+    use crate::par::prelude::*;
+    let fills = |wire: &WireModel| wire.fill_is_3d && !wire.fill_tris.is_empty();
+    wires.par_iter().any(fills)
+}
+
 impl Face3DGpu {
+    /// Whether it holds 3-D faces, and not flat fills alone.
+    pub fn has_faces(&self) -> bool {
+        !(self.chunks_3d.is_empty() && self.block_chunks_3d.is_empty())
+    }
+
     /// Build a batched GPU buffer from Face3D wire models and mesh fill_tris.
     ///
     /// - `face3d_wires`: kernel-triangulated Face3D entities.
@@ -240,6 +256,7 @@ impl Face3DGpu {
     ) -> Self {
         let depth_of = |w: &WireModel| -> f32 { super::wire_gpu::wire_draw_depth(w, depth_map) };
         let mut verts_3d: Vec<Face3DVertex> = Vec::with_capacity(face3d_wires.len() * 6);
+        let mut verts_see_through: Vec<Face3DVertex> = Vec::new();
         let mut verts_2d: Vec<Face3DVertex> = Vec::new();
 
         // Face3D kernel triangles — only when 3D fills are wanted.
@@ -251,8 +268,13 @@ impl Face3DGpu {
                 // Dimmed in the shader (rule bit 4), after the background
                 // resolves the colour.
                 let (fill_color, bg_rule) = super::wire_gpu::bg_rule_of(wire, wire.color);
+                let verts = if is_see_through(wire) {
+                    &mut verts_see_through
+                } else {
+                    &mut verts_3d
+                };
                 for (index, &position) in wire.fill_tris.iter().enumerate() {
-                    verts_3d.push(Face3DVertex {
+                    verts.push(Face3DVertex {
                         position,
                         color: fill_color,
                         draw_depth: 0.0,
@@ -309,8 +331,13 @@ impl Face3DGpu {
                 // True 3D surface: keep real depth (no draw-order bias) so
                 // hidden-surface shading is preserved. Dimmed in the shader
                 // (rule bit 4).
+                let verts = if is_see_through(wire) {
+                    &mut verts_see_through
+                } else {
+                    &mut verts_3d
+                };
                 for (i, &position) in wire.fill_tris.iter().enumerate() {
-                    verts_3d.push(Face3DVertex {
+                    verts.push(Face3DVertex {
                         position,
                         color: fill_color,
                         draw_depth: 0.0,
@@ -346,13 +373,25 @@ impl Face3DGpu {
             view_dir,
             depth_map,
         );
+        let mut chunks_3d = upload_chunks(device, queue, &verts_3d, "face3d.vbuf.3d");
+        let see_through = upload_chunks(device, queue, &verts_see_through, "face3d.vbuf.3d");
+        chunks_3d.extend(see_through.into_iter().map(|chunk| Face3DChunk {
+            see_through: true,
+            ..chunk
+        }));
         Self {
-            chunks_3d: upload_chunks(device, queue, &verts_3d, "face3d.vbuf.3d"),
+            chunks_3d,
             chunks_2d: upload_chunks(device, queue, &verts_2d, "face3d.vbuf.2d"),
             block_chunks_3d,
             block_chunks_2d,
         }
     }
+}
+
+/// Whether the faces of a wire show what is behind them, by the same alpha as a
+/// see-through line (`left_to_other_pass` in draw_order.wgsl).
+fn is_see_through(wire: &WireModel) -> bool {
+    wire.color[3] < 0.999
 }
 
 /// Whether the fill of a wire is a flat overlay (2-D SOLID, greek text, the
@@ -494,6 +533,7 @@ fn upload_block_chunks(
             for (instance_page, instances) in &instance_runs {
                 planned.push(PlannedChunk {
                     is_3d,
+                    see_through: is_3d && is_see_through(source),
                     vertex_page,
                     vertices: vertices.clone(),
                     instance_page: *instance_page,
@@ -518,6 +558,7 @@ fn upload_block_chunks(
             vertex_count: plan.vertices.end - plan.vertices.start,
             instance_offset: plan.instances.start as wgpu::BufferAddress * instance_size,
             instance_count: plan.instances.end - plan.instances.start,
+            see_through: plan.see_through,
         };
         if plan.is_3d {
             chunks_3d.push(chunk);
@@ -531,6 +572,7 @@ fn upload_block_chunks(
 /// A block fill placed in the shared pages, before they are uploaded.
 struct PlannedChunk {
     is_3d: bool,
+    see_through: bool,
     vertex_page: usize,
     vertices: std::ops::Range<u32>,
     instance_page: usize,
@@ -609,6 +651,7 @@ fn upload_chunks(
                 wgpu::BufferUsages::VERTEX,
             ),
             vertex_count: c.len() as u32,
+            see_through: false,
         })
         .collect()
 }

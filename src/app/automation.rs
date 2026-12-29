@@ -1414,6 +1414,14 @@ impl OpenCADStudio {
                         // back from the app state.
                         self.adopt_header_sysvars(i);
                         self.tabs[i].scene.rebuild_derived_caches();
+                        // Show it as it was saved, as the GUI open does. A save
+                        // writes the layout, its view and the entered viewport.
+                        self.open_saved_layout(i);
+                        self.tabs[i].scene.restore_saved_camera();
+                        self.adopt_view_display(i);
+                        if let Some(viewport) = self.tabs[i].scene.saved_entered_viewport() {
+                            let _ = self.update(Message::Space(crate::ui::messages::SpaceMsg::EnterViewport(viewport)));
+                        }
                         // The opened document settled (API v9): the post-op
                         // boundary announces `DocumentOpened` once for this load.
                         self.tabs[i].note_document_loaded(None);

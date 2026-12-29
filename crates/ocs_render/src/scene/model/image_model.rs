@@ -123,6 +123,11 @@ pub struct ImageModel {
     /// (when the entity carries a clip boundary) the triangulated clip polygon
     /// — so the raster is drawn only inside its clip boundary.
     pub verts: Vec<ImageQuadVertex>,
+    /// The outlines, on the ground plane, of the clipped blocks a picture on the
+    /// screen is in. `verts` are the picture without them, however often it is
+    /// read again; what is drawn is cut by each (`shown_triangles`). A plot has
+    /// them in [`PlotImage::clips`](crate::scene::project::PlotImage).
+    pub cuts: Vec<Vec<[f64; 2]>>,
     /// Magnified pixels stay square (raster images); otherwise they blend
     /// (PDF pages, OLE pictures).
     pub pixelated: bool,
@@ -246,6 +251,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts: quad_verts(&corners, &corners_low),
+            cuts: Vec::new(),
             pixelated: false,
             use_alpha: false,
             atlas: None,
@@ -312,6 +318,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts: Vec::new(),
+            cuts: Vec::new(),
             pixelated: true,
             use_alpha: img
                 .flags
@@ -953,6 +960,7 @@ impl ImageModel {
             draw_depth: 0.0,
             backdrop: false,
             verts,
+            cuts: Vec::new(),
             pixelated: false,
             use_alpha: true,
             atlas: None,
@@ -1364,6 +1372,7 @@ impl ImageModel {
                 draw_depth: 0.0,
                 backdrop: false,
                 verts,
+                cuts: Vec::new(),
                 pixelated: false,
                 use_alpha: true,
                 atlas: None,

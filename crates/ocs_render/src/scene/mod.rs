@@ -10278,7 +10278,10 @@ impl Scene {
             all_visible,
             viewport,
             false,
-            |image, _, _| image,
+            |mut image, context, _| {
+                image.cuts = image.cuts_among(&context.clips);
+                image
+            },
         )
     }
 
@@ -10316,8 +10319,8 @@ impl Scene {
             viewport,
             plotting,
             |image, context, entity| crate::scene::project::PlotImage {
+                clips: image.cuts_among(&context.clips),
                 image,
-                clips: context.clips.clone(),
                 raster_fade: match entity {
                     EntityType::RasterImage(raster) => raster.fade.min(100),
                     _ => 0,

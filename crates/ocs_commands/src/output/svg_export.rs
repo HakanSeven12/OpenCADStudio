@@ -1455,39 +1455,60 @@ fn emit_image(
     } else {
         String::new()
     };
-    // Inherited clip boundaries become one evenodd clip path per image.
-    let mut clip_open = String::new();
-    let mut clip_close = "";
-    if !plot.clips.is_empty() {
+    // What cuts the picture: the outlines of the blocks and the viewport it is
+    // in, and its own clip, as the triangles of what that one shows. A clip path
+    // shows what any of its shapes holds, so each cut has one of its own, and
+    // they go one in the other.
+    let ring_path = |ring: &mut dyn Iterator<Item = (f64, f64)>| {
+        let mut d = String::new();
+        for (i, (x, y)) in ring.enumerate() {
+            let step = if i == 0 { 'M' } else { 'L' };
+            d.push_str(&format!("{step} {} {} ", fmt(x), fmt(y)));
+        }
+        d + "Z"
+    };
+    let mut cuts: Vec<String> = plot
+        .clips
+        .iter()
+        .map(|ring| ring_path(&mut ring.iter().map(|p| map.apply(p[0] + ox, p[1] + oy))))
+        .collect();
+    let area = |[a, b, c]: [[f64; 2]; 3]| {
+        ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs()
+    };
+    let shown: Vec<[[f64; 2]; 3]> = image
+        .verts
+        .chunks_exact(3)
+        .map(|triangle| {
+            std::array::from_fn(|i| {
+                let (x, y) = to_svg(triangle[i].pos, triangle[i].pos_low);
+                [x, y]
+            })
+        })
+        .collect();
+    let [c0, c1, c2, c3] = corners;
+    let whole = area([c0, c1, c2]) + area([c0, c2, c3]);
+    if shown.iter().copied().map(area).sum::<f64>() < whole * (1.0 - 1.0e-6) {
+        let triangles: Vec<String> = shown
+            .iter()
+            .map(|triangle| ring_path(&mut triangle.iter().map(|&[x, y]| (x, y))))
+            .collect();
+        cuts.push(triangles.join(" "));
+    }
+    for cut in &cuts {
         static CLIP_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = CLIP_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut rings = String::new();
-        for ring in &plot.clips {
-            let mut d = String::new();
-            for (i, p) in ring.iter().enumerate() {
-                let (x, y) = map.apply(p[0] + ox, p[1] + oy);
-                d.push_str(&format!(
-                    "{} {} {} ",
-                    if i == 0 { 'M' } else { 'L' },
-                    fmt(x),
-                    fmt(y)
-                ));
-            }
-            d.push_str("Z ");
-            rings.push_str(&format!("<path d=\"{}\"/>\n", d.trim_end()));
-        }
+        // Even-odd: the outline of a block with a part cut out of it goes
+        // around that part too.
         out.push_str(&format!(
-            "<clipPath id=\"img-clip-{id}\">{rings}</clipPath>\n"
+            "<clipPath id=\"img-clip-{id}\"><path d=\"{cut}\" clip-rule=\"evenodd\"/></clipPath>\n\
+             <g clip-path=\"url(#img-clip-{id})\">\n"
         ));
-        clip_open = format!("<g clip-path=\"url(#img-clip-{id})\">\n");
-        clip_close = "</g>\n";
     }
-    out.push_str(&clip_open);
     out.push_str(&format!(
         "<image x=\"0\" y=\"0\" width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{b64}\" transform=\"matrix({} {} {} {} {} {})\"{opacity_attr}/>\n",
         fmt(a), fmt(b), fmt(c), fmt(d), fmt(p3[0]), fmt(p3[1]),
     ));
-    out.push_str(clip_close);
+    out.push_str(&"</g>\n".repeat(cuts.len()));
     Ok(())
 }
 
@@ -2677,6 +2698,78 @@ mod tests {
             svg.contains("x=\"10\" y=\"227\" width=\"100\" height=\"50\""),
             "{svg}"
         );
+    }
+
+    /// A red picture of 40 by 40 at 10,10 of the sheet.
+    fn picture() -> PlotImage {
+        let image = crate::scene::model::image_model::ImageModel::from_rgba_rect(
+            [200, 0, 0, 255].repeat(4),
+            2,
+            2,
+            [10.0, 10.0, 50.0, 50.0],
+        );
+        PlotImage {
+            image: image.expect("a picture"),
+            clips: Vec::new(),
+            raster_fade: 0,
+            region_adjustments: None,
+            underlay_page: None,
+        }
+    }
+
+    fn drawn(picture: PlotImage) -> String {
+        let content = crate::output::plot::PlotContent {
+            images: vec![picture],
+            ..Default::default()
+        };
+        let svg = build_svg(&page_with(content, 100.0, 100.0), None).expect("builds");
+        roxmltree::Document::parse(&svg).expect("valid SVG XML");
+        svg
+    }
+
+    /// Outlines that cut a picture leave what is inside all of them: SVG shows
+    /// what is inside any shape of one clip path, so each has a clip path and
+    /// they go one in the other.
+    #[test]
+    fn a_picture_is_cut_by_each_of_its_outlines() {
+        let mut picture = picture();
+        let square = |low: f64, high: f64| vec![[low, low], [high, low], [high, high], [low, high]];
+        picture.clips = vec![square(5.0, 30.0), square(20.0, 90.0)];
+        let svg = drawn(picture);
+        assert_eq!(svg.matches("<clipPath id=\"img-clip-").count(), 2, "{svg}");
+        let document = roxmltree::Document::parse(&svg).unwrap();
+        let image = document
+            .descendants()
+            .find(|node| node.has_tag_name("image"))
+            .expect("the picture");
+        let cuts = image.ancestors().filter(|node| {
+            node.attribute("clip-path")
+                .is_some_and(|clip| clip.starts_with("url(#img-clip-"))
+        });
+        assert_eq!(cuts.count(), 2, "{svg}");
+        // The outline of a block with a part cut out crosses itself.
+        for path in document.descendants().filter(|node| {
+            node.has_tag_name("path")
+                && node
+                    .parent_element()
+                    .and_then(|parent| parent.attribute("id"))
+                    .is_some_and(|id| id.starts_with("img-clip-"))
+        }) {
+            assert_eq!(path.attribute("clip-rule"), Some("evenodd"), "{svg}");
+        }
+    }
+
+    /// A picture with a clip of its own shows the part of it that its triangles
+    /// cover; a whole one needs no cut.
+    #[test]
+    fn a_picture_keeps_the_clip_of_its_own() {
+        assert!(!drawn(picture()).contains("img-clip"), "a whole picture");
+        let mut half = picture();
+        half.image.verts.truncate(3);
+        let svg = drawn(half);
+        // y-flipped: the triangle 10,10 50,10 50,50 of the sheet.
+        assert!(svg.contains("M 10 90 L 50 90 L 50 50 Z"), "{svg}");
+        assert!(svg.contains("<g clip-path=\"url(#img-clip-"), "{svg}");
     }
 
     #[test]

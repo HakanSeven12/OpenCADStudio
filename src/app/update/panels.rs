@@ -473,9 +473,14 @@ impl OpenCADStudio {
                         Some(_) => {}
                     }
                 }
-                if let Some(tab) = self.tabs.get_mut(self.active_tab) {
+                let i = self.active_tab;
+                self.push_undo_snapshot(i, "VPSCALE");
+                let mut applied = false;
+                if let Some(tab) = self.tabs.get_mut(i) {
                     let previous = tab.scene.displayed_annotation_scale_handle();
+                    tab.scene.ensure_sheet_scale(&scale);
                     if let Some(handle) = tab.scene.set_viewport_scale_named(&scale) {
+                        applied = true;
                         if auto_scale > 0 {
                             tab.scene.add_annotation_scale_to_objects(
                                 handle,
@@ -486,7 +491,33 @@ impl OpenCADStudio {
                         tab.dirty = true;
                     }
                 }
+                if !applied {
+                    self.discard_last_undo_entry(i);
+                }
                 Task::none()
+            }
+            StatusBarMsg::ViewportScaleInput(text) => {
+                self.status_ui.viewport_scale_input = text;
+                Task::none()
+            }
+            StatusBarMsg::SubmitViewportScale => {
+                let value = std::mem::take(&mut self.status_ui.viewport_scale_input);
+                let value = value.trim();
+                let scene = &self.tabs[self.active_tab].scene;
+                let listed = scene.scale_name_like(value);
+                if listed.is_none() && crate::scene::Scene::parse_scale_name_ratio(value).is_none() {
+                    if !value.is_empty() {
+                        self.command_line.push_error(
+                            crate::tf!("VPSCALE: cannot apply '{value}' (locked viewport or unknown scale).")
+                                .as_ref(),
+                        );
+                    }
+                    return Task::none();
+                }
+                // A scale the list lacks joins it with the viewport's change,
+                // as one undo step.
+                let name = listed.unwrap_or_else(|| value.to_string());
+                self.update_status_bar(StatusBarMsg::SetViewportScale(name))
             }
             StatusBarMsg::ToggleAnnotationVisibility => {
                 if let Some(tab) = self.tabs.get_mut(self.active_tab) {

@@ -393,7 +393,14 @@ impl OpenCADStudio {
                 ListControl {
                     id,
                     shown: crate::tr!("toolbar", "control-viewport-scale"),
-                    items: offer(&viewport_scales),
+                    items: offer(&|| {
+                        // The drawing's own list, so a scale the user made is in it.
+                        tab.scene
+                            .cached_scale_picker_list()
+                            .iter()
+                            .map(|(name, _, _)| (name.clone(), format!("VPSCALE {name}")))
+                            .collect()
+                    }),
                     current: None,
                     icon: crate::ui::command_table::command_icon("ZOOM WINDOW"),
                     tip: crate::tr!("toolbar", "control-viewport-scale"),
@@ -531,20 +538,6 @@ fn same_ucs(one: &document::tables::Ucs, other: &document::tables::Ucs) -> bool 
     ]
     .iter()
     .all(|(a, b)| near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z))
-}
-
-/// The viewport scales a toolbar's list offers, each with the zoom that
-/// sets it.
-fn viewport_scales() -> Vec<(String, String)> {
-    [1u32, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]
-        .iter()
-        .map(|n| (format!("1:{n}"), format!("ZOOM {}XP", 1.0 / f64::from(*n))))
-        .chain(
-            [2u32, 5, 10]
-                .iter()
-                .map(|n| (format!("{n}:1"), format!("ZOOM {n}XP"))),
-        )
-        .collect()
 }
 
 /// Where an open flyout's strip (`run` px long) goes against its button at

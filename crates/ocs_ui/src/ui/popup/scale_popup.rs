@@ -1,6 +1,7 @@
 //! Annotation / viewport scale status menu.
 
 use crate::t;
+use iced::widget::{container, text_input};
 use iced::Element;
 
 use crate::ui::message::Message;
@@ -14,13 +15,15 @@ use crate::ui::messages::StatusBarMsg;
 /// - `file_scales`: scale list read from the drawing (`ACAD_SCALELIST`). Only
 ///   scales actually stored in the file are shown; the picker never injects
 ///   scales of its own.
-pub fn menu_entries(
+/// - `custom`: text of the field that takes a scale of the user's own (paper space).
+pub fn menu_entries<'a>(
     is_model: bool,
     current_scale_name: &str,
     viewport_scale: Option<f64>,
     file_scales: &[(String, f32, f64)],
-) -> Vec<Entry<'static>> {
-    let mut entries: Vec<Entry<'static>> = file_scales
+    custom: &'a str,
+) -> Vec<Entry<'a>> {
+    let mut entries: Vec<Entry<'a>> = file_scales
         .iter()
         .map(|(label, _anno_scale, vp_scale)| {
             let vp_scale = *vp_scale;
@@ -42,9 +45,15 @@ pub fn menu_entries(
         })
         .collect();
 
-    if is_model {
-        entries.push(Entry::close(manage_row()));
+    if !is_model {
+        let field = text_input(t!("Custom…").as_ref(), custom)
+            .on_input(|v| Message::StatusBar(StatusBarMsg::ViewportScaleInput(v)))
+            .on_submit(Message::StatusBar(StatusBarMsg::SubmitViewportScale))
+            .size(11)
+            .padding([2, 6]);
+        entries.push(Entry::stay(container(field).padding([5, 10])));
     }
+    entries.push(Entry::close(manage_row()));
     entries
 }
 

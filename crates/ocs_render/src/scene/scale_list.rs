@@ -404,6 +404,33 @@ impl Scene {
         list
     }
 
+    /// The listed scale called `text`, else the one with the ratio `text`
+    /// spells as a sheet scale.
+    pub fn scale_name_like(&self, text: &str) -> Option<String> {
+        let scales = self.scale_list();
+        if let Some((name, _, _)) = scales.iter().find(|(name, _, _)| name.eq_ignore_ascii_case(text)) {
+            return Some(name.clone());
+        }
+        let (paper, drawing) = Self::parse_scale_name_ratio(text)?;
+        let factor = paper / drawing * self.default_scale_unit_factor();
+        scales
+            .into_iter()
+            .find(|(_, _, listed)| (listed - factor).abs() <= 1.0e-9 * factor)
+            .map(|(name, _, _)| name)
+    }
+
+    /// Put `name` in the drawing's scale list when it lacks it and the name
+    /// spells a ratio. It is a sheet scale like the standard ones beside it:
+    /// 1:40 in a metre drawing is stored as 1 = 0.04.
+    pub fn ensure_sheet_scale(&mut self, name: &str) {
+        let Some((paper, drawing)) = Self::parse_scale_name_ratio(name) else {
+            return;
+        };
+        self.ensure_real_scale_list();
+        // A name that is there already is left as it is.
+        self.add_scale(name, paper, drawing / self.default_scale_unit_factor());
+    }
+
     /// Scale list for the status-bar picker. Some DWGs carry both the standard
     /// metric and architectural sets in `ACAD_SCALELIST`; show only the family
     /// matching INSUNITS while retaining custom names. The complete file list
@@ -417,12 +444,15 @@ impl Scene {
         let mut visible: Vec<_> = all
             .iter()
             .filter(|(name, _, _)| {
-                let architectural = Self::is_architectural_scale_name(name);
-                let ratio = Self::is_ratio_scale_name(name);
                 if imperial {
-                    architectural || (!architectural && !ratio)
+                    // A ratio of the user's own is no part of the metric set.
+                    !Self::DEFAULT_METRIC_SCALES
+                        .iter()
+                        .map(|(standard, _)| *standard)
+                        .chain(["1:4", "1:8", "1:16", "1:30", "1:40", "4:1", "8:1", "100:1"])
+                        .any(|standard| name.eq_ignore_ascii_case(standard))
                 } else {
-                    ratio || (!architectural && !ratio)
+                    !Self::is_architectural_scale_name(name)
                 }
             })
             .cloned()

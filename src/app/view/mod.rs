@@ -4809,6 +4809,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     let status_menu_data = crate::ui::statusbar::StatusMenuData {
                         layout_names: Arc::clone(&layout_names),
                         polar_custom_input: &self.status_ui.polar_custom_input,
+                        viewport_scale_input: &self.status_ui.viewport_scale_input,
                         scale_is_model: is_model,
                         current_scale_name,
                         scale_list,

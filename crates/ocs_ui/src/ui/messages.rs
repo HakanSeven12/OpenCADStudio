@@ -2029,6 +2029,10 @@ pub enum StatusBarMsg {
     SetAnnotationScale(String),
     /// Set the active viewport's custom_scale (paper space).
     SetViewportScale(String),
+    /// Text of the scale menu's own-scale field.
+    ViewportScaleInput(String),
+    /// Give the viewport the scale typed in the scale menu.
+    SubmitViewportScale,
     ToggleAnnotationVisibility,
     ToggleAnnotationAutoAdd,
     /// Status bar: toggle the display lock of the entered or selected viewports.

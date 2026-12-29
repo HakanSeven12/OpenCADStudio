@@ -1901,6 +1901,8 @@ pub(crate) struct StatusUi {
     polar_popup_open: bool,
     /// Live text of the polar picker's custom-angle field.
     polar_custom_input: String,
+    /// Live text of the scale menu's own-scale field.
+    viewport_scale_input: String,
     /// True while the status-bar customization menu is open.
     statusbar_menu_open: bool,
     /// True while the drawing-units picker is open.
@@ -3702,6 +3704,7 @@ impl OpenCADStudio {
             status_ui: StatusUi {
                 polar_popup_open: false,
                 polar_custom_input: String::new(),
+                viewport_scale_input: String::new(),
                 statusbar_menu_open: false,
                 units_popup_open: false,
                 isolate_popup_open: false,

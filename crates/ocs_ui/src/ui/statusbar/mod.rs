@@ -53,6 +53,7 @@ pub struct StatusMenuData<'a> {
     /// Cached layout names (shared `Arc`, moved in — never deep-cloned).
     pub layout_names: Arc<Vec<String>>,
     pub polar_custom_input: &'a str,
+    pub viewport_scale_input: &'a str,
     pub scale_is_model: bool,
     pub current_scale_name: String,
     /// Cached scale picker list (shared `Arc`, moved in).
@@ -312,6 +313,7 @@ impl StatusBar {
         let StatusMenuData {
             layout_names,
             polar_custom_input,
+            viewport_scale_input,
             scale_is_model,
             current_scale_name,
             scale_list,
@@ -409,6 +411,7 @@ impl StatusBar {
                     &current_scale_name,
                     viewport_scale,
                     &scale_list,
+                    viewport_scale_input,
                 ),
                 if scale_is_model { 150.0 } else { 120.0 },
             )

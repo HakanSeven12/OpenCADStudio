@@ -265,7 +265,9 @@ fn vports_config_forget(doc: &mut document::Document, name: &str) {
 /// A paper-per-model scale as the command line shows it: `1:50` or `2.00:1`.
 fn viewport_scale_text(scale: f64) -> String {
     if scale.is_finite() && scale > 0.0 && scale < 1.0 {
-        format!("1:{:.0}", 1.0 / scale)
+        format!("1:{}", crate::entities::common::format_decimal(
+            (1.0e4 / scale).round() / 1.0e4,
+        ))
     } else if scale.is_finite() && scale > 0.0 {
         format!("{scale:.2}:1")
     } else {
@@ -328,13 +330,10 @@ fn describe_viewport_scale(scene: &crate::scene::Scene, handle: document::Handle
     let named = scene
         .scale_list()
         .into_iter()
-        .min_by(|a, b| {
-            (a.2 - factor)
-                .abs()
-                .partial_cmp(&(b.2 - factor).abs())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+        .find(|(_, _, listed)| (listed - factor).abs() <= 1.0e-6 * factor)
         .map(|(name, _, _)| name);
+    // A sheet scale, as the names are: 1:50 in a metre drawing too.
+    let factor = factor / scene.default_scale_unit_factor();
     let at = named
         .map(|name| format!("{name} ({})", viewport_scale_text(factor)))
         .unwrap_or_else(|| format!("custom {}", viewport_scale_text(factor)));
@@ -1684,18 +1683,9 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
         app.command_line
             .push_error(crate::t!("VPSCALE: switch to a paper layout first.").as_ref());
     } else {
+        // The entered viewport, else a picked one, else the layout's first.
         let target = scene
-            .session.selection_set.selected
-            .iter()
-            .copied()
-            .find(|handle| {
-                // The sheet viewport is told by the layout's stored order, not
-                // by its number: some drawings number it 2.
-                matches!(
-                    scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Viewport(_))
-                ) && !scene.is_sheet_viewport_handle(*handle)
-            })
+            .scale_target_viewport()
             .or_else(|| scene.layout_viewport_handles().into_iter().next());
         let Some(target) = target else {
             app.command_line.push_error(
@@ -1723,19 +1713,18 @@ fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             .or_else(|| {
                 parse_viewport_scale(&value, scene.default_scale_unit_factor())
             });
-        let applied = factor
-            .map(|factor| {
-                app.tabs[i]
-                    .scene
-                    .set_viewport_scale_factor_for(target, factor)
-            })
-            .unwrap_or(false);
+        app.push_undo_snapshot(i, "VPSCALE");
+        let applied = factor.is_some_and(|factor| {
+            app.tabs[i]
+                .scene
+                .set_viewport_scale_factor_for(target, factor)
+        });
         if applied {
-            app.push_undo_snapshot(i, "VPSCALE");
             app.tabs[i].dirty = true;
             let report = describe_viewport_scale(&app.tabs[i].scene, target);
             app.command_line.push_output(&report);
         } else {
+            app.discard_last_undo_entry(i);
             app.command_line.push_error(
                 crate::tf!("VPSCALE: cannot apply '{value}' (locked viewport or unknown scale).")
                     .as_ref(),

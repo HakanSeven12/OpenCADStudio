@@ -52,6 +52,8 @@ Viewports are objects on the layout: copy, move, stretch and erase them, and put
 
 ## Scales and linetypes on sheets
 
+- Enter or select a viewport and pick its scale in the scale menu of the status bar. For a scale of your own, type a ratio such as `1:33` in the **Custom…** field of that menu and press Enter: the viewport takes it, and the scale joins the drawing's list. **Manage...** opens the list to rename, change or delete scales.
+- `VPSCALE 1:33` sets the scale from the command line, without adding it to the list.
 - `PSLTSCALE` = 1 makes dashed linetypes look the same in every viewport, whatever its scale.
 - Annotative text, dimensions and hatches show at the right size in each viewport; see [Annotation Scaling](Annotation-Scaling).
 - Dimensions placed on the layout can measure model objects through a viewport and stay associative.

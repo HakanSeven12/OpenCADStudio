@@ -97,6 +97,8 @@
 - **IFC sections and elevations as drawing views:** on a layout, the IFC window has a new choice, **Drawing view**, with a scale. The view keeps its link to the file: `VIEWUPDATE` draws it again when the file has changed, and dimensions on it follow their lines. `VIEWPROJ`, `VIEWSECTION` and `VIEWDETAIL` make further views from it, as from a view of solids (#5821).
 - `PLANSHEETS`: plugins can offer **title blocks** for the sheets. A list in the window shows the ones that fit the paper. The chosen one sets the margins, so the views stay clear of it, and one undo takes back the sheets with their title blocks (#6195).
 
+* **Your own viewport scales:** The scale menu of the status bar has a **Custom…** field for a viewport: type a ratio such as `1:33` and press Enter. The scale joins the drawing's list, so other viewports can use it too. **Manage...** opens that list from a layout as well, and the viewport scales on a toolbar are the drawing's own (#6240).
+
 ## Property sets
 
 - **Tags:** `PROPERTYSET` › **Tag** places a text beside each selected object that shows the value of one of its properties. The text changes with the value, and a block that you can edit gives it its look (#2475).
@@ -276,5 +278,6 @@
 - The border of a **surface** draws over its triangles and contours. A contour along the border lightened it (#6221).
 - `SWEEP` takes a spline that does not lie in one plane and keeps its shape. The result is a surface, and the command line says why it is no solid (#6232).
 - `SURFPATCH` fills one closed curve, such as a closed spline or a circle, or two curves that close a loop. It answered "invalid argument" (#6232).
+- `VPSCALE` can be undone, scales the viewport you are in, and names a scale only when the viewport is exactly at it. A scale picked in the status bar can be undone too (#6240).
 - `PLANESURF` makes its surfaces of the objects you select. After Enter it asked for the objects again, without end (#6232).
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).

@@ -777,12 +777,7 @@ impl OpenCADStudio {
                     self.scale_stage_materialized();
                 }
                 self.scale_list.scale_rename = None;
-                let cur = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_annotation_scale
-                    .clone();
+                let cur = self.tabs[i].scene.displayed_annotation_scale_name();
                 // Select the current scale, or the first one if it isn't listed.
                 if self.tabs[i].scene.session.scale_paper_drawing(&cur).is_some() {
                     self.load_scale_editor(&cur);

@@ -826,6 +826,59 @@ mod copy_and_viewport_commands {
         );
     }
 
+    /// A scale typed in the status bar's menu joins the drawing's list as a
+    /// sheet scale, and goes with the viewport's change in one undo (#6240).
+    #[test]
+    fn a_scale_typed_in_the_menu_scales_the_viewport_and_joins_the_list() {
+        use crate::ui::message::Message;
+        use crate::ui::messages::StatusBarMsg;
+        let mut app = new_app();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        enter_layout(&mut app);
+        let _ = app.run_command_line("VPORTS SINGLE");
+        let _ = app.feed_active_cmd("F");
+        let vp = layout_viewport_handles(&app)[0];
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.header.insertion_units = 6; // metres
+        let unit = app.tabs[i].scene.default_scale_unit_factor();
+        let _ = app.run_command_line("VPSCALE 1:50");
+        let type_scale = |app: &mut OpenCADStudio, text: &str| {
+            let _ = app.update(Message::StatusBar(StatusBarMsg::ViewportScaleInput(text.into())));
+            let _ = app.update(Message::StatusBar(StatusBarMsg::SubmitViewportScale));
+        };
+        let listed = |app: &OpenCADStudio, name: &str| {
+            let list = app.tabs[i].scene.scale_picker_list();
+            list.iter().filter(|(n, _, _)| n == name).count()
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9 * b;
+
+        type_scale(&mut app, "1:33");
+        assert!(near(effective_scale(&app, vp), unit / 33.0), "{}", effective_scale(&app, vp));
+        assert_eq!(listed(&app, "1:33"), 1);
+        assert_eq!(app.tabs[i].scene.displayed_annotation_scale_name(), "1:33");
+
+        // The same ratio in other words is the scale that is there.
+        type_scale(&mut app, "1 : 33.0");
+        assert_eq!(listed(&app, "1 : 33.0"), 0);
+
+        type_scale(&mut app, "nonsense");
+        assert!(app.command_line.last_error.is_some());
+        assert!(near(effective_scale(&app, vp), unit / 33.0));
+
+        let _ = app.run_command_line("VPSCALE 1:75");
+        assert!(near(effective_scale(&app, vp), unit / 75.0));
+        assert!(out(&app).contains("custom 1:75"), "{}", out(&app));
+        let _ = app.run_command_line("U");
+        assert!(near(effective_scale(&app, vp), unit / 33.0), "VPSCALE is undone");
+        let _ = app.run_command_line("U");
+        if listed(&app, "1:33") == 1 {
+            // The step of the same ratio typed again.
+            let _ = app.run_command_line("U");
+        }
+        assert!(near(effective_scale(&app, vp), unit / 50.0));
+        assert_eq!(listed(&app, "1:33"), 0);
+    }
+
     /// A drawing in a unit that the units picker does not offer has a size
     /// too: its sheet scales use it. US survey feet go with inches of paper,
     /// decimeters with millimetres.

@@ -255,6 +255,7 @@ impl OpenCADStudio {
                 self.status_ui.status_menu_tooltip_hidden = hidden;
                 if hidden {
                     self.status_ui.polar_custom_input.clear();
+                    self.status_ui.viewport_scale_input.clear();
                 }
                 Task::none()
             }

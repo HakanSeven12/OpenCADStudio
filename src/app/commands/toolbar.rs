@@ -426,7 +426,7 @@ impl OpenCADStudio {
                     if layout.is_shown(&toolbar.alias) {
                         "● "
                     } else {
-                        "  "
+                        ""
                     },
                     crate::ui::toolbars::button::title(&toolbar.title)
                 )
@@ -434,9 +434,8 @@ impl OpenCADStudio {
             .collect();
         self.command_line
             .push_output(&crate::tr!("toolbar", "list"));
-        for line in lines {
-            self.command_line.push_output(&line);
-        }
+        // One entry: the history keeps fewer than there are toolbars.
+        self.command_line.push_output(&lines.join(", "));
     }
 }
 

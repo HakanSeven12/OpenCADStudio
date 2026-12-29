@@ -1888,7 +1888,7 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     fn cui_state(&mut self) -> Option<&mut crate::ui::window::cui_editor::State> {
-        self.cui_editor.as_mut()
+        self.cui_editor.as_deref_mut()
     }
 
     /// The title of a tool running `command`: its menu item's, else the

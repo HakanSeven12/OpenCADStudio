@@ -481,7 +481,7 @@ impl OpenCADStudio {
                 draft.cui.clear_kept_apart();
             }
         }
-        self.cui_editor = Some(state);
+        self.cui_editor = Some(Box::new(state));
         self.active_modal = Some(crate::app::ModalKind::Cui);
         iced::Task::none()
     }

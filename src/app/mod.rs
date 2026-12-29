@@ -839,7 +839,7 @@ pub(super) struct OpenCADStudio {
     /// A toolbar being moved or reshaped.
     pub(crate) toolbars_ui: crate::ui::toolbars::ToolbarsUi,
     /// The Customize window's state while it is open.
-    pub(crate) cui_editor: Option<crate::ui::window::cui_editor::State>,
+    pub(crate) cui_editor: Option<Box<crate::ui::window::cui_editor::State>>,
     /// The Text Style manager (`TextStyleManager`).
     pub(crate) text_style_manager: Box<TextStyleManager>,
     /// The Table Style dialog's working copy (`TableStyleDialog`).

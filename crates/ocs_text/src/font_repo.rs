@@ -125,24 +125,32 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
         .map(Path::new)
         .and_then(|p| p.parent());
     let files = FontFiles::of(doc);
+    // Styles imported from multiple xrefs often name the same files.
+    // Probe each exact path once per report. The next request must see
+    // newly installed files and changes to the drawing's search paths.
+    let mut primaries = std::collections::HashSet::new();
+    let mut checked = std::collections::HashSet::new();
     for style in doc.text_styles.iter() {
         // The primary font and the big font (Asian double-byte glyphs) are
         // both plain .shx files the style depends on. A bare primary name
         // that is an installed TrueType font draws with that face.
         let primary = style.font_file.trim();
-        let true_type = !style.true_type_font.trim().is_empty()
-            || (!crate::lff::is_shx_name(primary)
-                && files.true_type_file(primary).is_some());
-        let primary = (!true_type).then(|| style_shx_file(primary)).flatten();
+        let check_primary = style.true_type_font.trim().is_empty()
+            && primaries.insert(primary)
+            && (crate::lff::is_shx_name(primary) || files.true_type_file(primary).is_none());
+        let primary = check_primary.then(|| style_shx_file(primary)).flatten();
         let big = style_shx_file(style.big_font_file.trim());
-        for file in primary.iter().chain(big.iter()) {
-            if !shx_file_missing(file, base) {
+        for file in primary.into_iter().chain(big) {
+            if checked.contains(&file) {
                 continue;
             }
-            let name = file.rsplit(['/', '\\']).next().unwrap_or(file).to_string();
-            if !missing.iter().any(|m| m.eq_ignore_ascii_case(&name)) {
-                missing.push(name);
+            if shx_file_missing(&file, base) {
+                let name = file.rsplit(['/', '\\']).next().unwrap_or(&file);
+                if !missing.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+                    missing.push(name.to_string());
+                }
             }
+            checked.insert(file);
         }
     }
     missing.sort_by_key(|name| name.to_ascii_lowercase());
@@ -489,6 +497,38 @@ mod tests {
     #[test]
     fn rejects_a_non_listing_response() {
         assert!(parse_contents("{\"message\":\"Not Found\"}").is_err());
+    }
+
+    #[test]
+    fn repeated_xref_styles_check_big_fonts_and_explicit_typefaces_independently() {
+        let mut doc = Document::new();
+        for name in ["Local", "A|Local", "B|Local"] {
+            let mut style = document::TextStyle::new(name);
+            style.font_file = "missing_primary_ocs.shx".into();
+            if name == "Local" {
+                style.true_type_font = "Arial".into();
+            } else {
+                style.big_font_file = format!("missing_big_{}.shx", &name[..1]);
+            }
+            doc.text_styles.add(style).unwrap();
+        }
+        assert_eq!(
+            missing_shx_fonts(&doc),
+            [
+                "missing_big_A.shx",
+                "missing_big_B.shx",
+                "missing_primary_ocs.shx"
+            ]
+        );
+        doc.text_styles
+            .get_mut("B|Local")
+            .unwrap()
+            .big_font_file
+            .clear();
+        assert_eq!(
+            missing_shx_fonts(&doc),
+            ["missing_big_A.shx", "missing_primary_ocs.shx"]
+        );
     }
 
     #[test]

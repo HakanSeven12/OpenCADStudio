@@ -5447,6 +5447,14 @@ impl Previews {
 }
 
 
+/// Keep the allocations behind the two pointer keys reserved without
+/// extending the lifetime of the input vectors or their geometry.
+struct StyledHatches {
+    _source: std::sync::Weak<Vec<HatchModel>>,
+    _fills: Option<std::sync::Weak<Vec<HatchModel>>>,
+    models: Arc<Vec<HatchModel>>,
+}
+
 /// What the renderer and the pickers derive from the drawing and keep
 /// between frames: tessellated wires, hatches, images and meshes per space,
 /// the paper-space renders, the interaction indexes and the name lists.
@@ -5640,7 +5648,7 @@ pub struct RenderCaches {
     /// The sheet's models split at the first content viewport's draw order.
     paper_sheet_split_cache: RefCell<paper::SheetSplitCache>,
     styled_wire_cache: RefCell<HashMap<(u64, String), (u64, Arc<Vec<WireModel>>)>>,
-    styled_hatch_cache: RefCell<HashMap<(u64, usize, usize, String, u32), Arc<Vec<HatchModel>>>>,
+    styled_hatch_cache: RefCell<HashMap<(u64, usize, usize, String, u32), StyledHatches>>,
     styled_wire_fill_cache: RefCell<HashMap<(u64, String, u32, u64), Arc<Vec<HatchModel>>>>,
     /// Per-viewport projected wire cache for paper-space content viewports.
     /// Stores projected + clipped wires in paper-space coordinates.

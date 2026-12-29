@@ -3,7 +3,7 @@
 //! the upload windows, but independent of any one padded rectangle. A change
 //! to the overlay cache key also discards a pending or completed plan.
 
-use super::{OverlayOrder, OverlayWindow, WireModel};
+use super::{OverlayOrder, OverlayPart, OverlayWindow, WireModel};
 use crate::scene::pipeline::wire_gpu::{visit_block_leaves, BlockRef};
 use glam::DVec3;
 use iced::time::Instant;
@@ -16,13 +16,87 @@ use std::sync::{
 const MIN_WIRES: usize = 65_536;
 const MAX_VERTICES: usize = 480_000;
 const MAX_WIRES: usize = 96_000;
-const QUIET_MS: u128 = 300;
+// Only prepare a new exact window after a pause in the input stream.
+// A resident one can be drawn immediately after a shorter quiet period.
+const PREPARE_MS: u128 = 45;
+const RESIDENT_MS: u128 = 145;
+const QUIET_MS: u128 = 280;
+// Even a resident overview can be expensive to draw. Do not start a
+// full GPU pass in the short gap between successive zoom-out ticks.
+const OVERVIEW_MS: u128 = 420;
+const FALLBACK_MS: u128 = 420;
+
+pub(super) struct Detail {
+    pub wires: Vec<WireModel>,
+    pub parts: Vec<OverlayPart>,
+    pub omitted: Option<Vec<usize>>,
+}
+
+/// The cache entry already identifies the document generation and the
+/// viewport. Also check the precise source allocation and camera bounds
+/// before consuming an independently prepared visibility result.
+struct Restore {
+    source: std::sync::Weak<Vec<WireModel>>,
+    window: OverlayWindow,
+    job: std::thread::JoinHandle<Detail>,
+}
+
+impl Restore {
+    fn start(
+        wires: &Arc<Vec<WireModel>>,
+        order: &Arc<OverlayOrder>,
+        window: OverlayWindow,
+        tile: bool,
+    ) -> Option<Self> {
+        // Superseded jobs can finish after the next camera move. Bound
+        // their total memory and never queue a backlog behind a gesture.
+        static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if cfg!(target_arch = "wasm32") || BUSY.swap(true, Ordering::Acquire) {
+            return None;
+        }
+        struct Ticket;
+        impl Drop for Ticket {
+            fn drop(&mut self) {
+                BUSY.store(false, Ordering::Release);
+            }
+        }
+        let ticket = Ticket;
+        let source = Arc::downgrade(wires);
+        let wires = Arc::clone(wires);
+        let order = Arc::clone(order);
+        let job = std::thread::Builder::new()
+            .name("plan-detail".into())
+            .spawn(move || {
+                let _ticket = ticket;
+                let mut omitted = Some(Vec::new());
+                let (wires, parts) =
+                    order.collect_visible(&wires, Some(window), &mut omitted, tile);
+                Detail {
+                    wires,
+                    parts,
+                    omitted,
+                }
+            })
+            .ok()?;
+        Some(Self {
+            source,
+            window,
+            job,
+        })
+    }
+
+    fn matches(&self, wires: &Arc<Vec<WireModel>>, window: OverlayWindow) -> bool {
+        self.source.as_ptr() == Arc::as_ptr(wires) && self.window == window
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Motion {
     last: Option<OverlayWindow>,
     moved: Option<Instant>,
     ready: Option<Arc<OnceLock<Plan>>>,
+    restore: Option<Restore>,
+    zooming_out: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +104,12 @@ pub(super) struct Plan {
     pub(super) id: u64,
     pub(super) wires: Arc<Vec<WireModel>>,
     spacing: f64,
+}
+
+impl Plan {
+    fn covers(&self, view: OverlayWindow) -> bool {
+        self.spacing <= view.world_per_pixel * 10.0
+    }
 }
 
 pub(super) fn eligible(order: &OverlayOrder) -> bool {
@@ -90,7 +170,7 @@ impl Motion {
                 let mut spacing = view.world_per_pixel;
                 // Each failed pass stops at the budget, even for one huge
                 // polyline. Never publish a prefix of a drawing.
-                for _ in 0..12 {
+                for _ in 0..20 {
                     let mut lines = Lines::new(spacing);
                     for chunk in slots.chunks(512) {
                         if target.strong_count() == 0 {
@@ -130,7 +210,9 @@ impl Motion {
                         }
                         return;
                     }
-                    spacing *= 2.0;
+                    // Avoid jumping past the useful resolution of medium
+                    // zooms. Neither per-plan memory limit changes.
+                    spacing *= 1.5;
                 }
             });
         if worker.is_ok() {
@@ -138,21 +220,98 @@ impl Motion {
         }
     }
 
+    /// Once the overview stops moving, a fourfold zoom leaves at most
+    /// 1/16 of its former area on screen. Avoid drawing a whole resident
+    /// plan for this close-up. Keep the usual 8x hysteresis during input
+    /// and on views too precise to have a motion preview.
+    pub(super) fn tighten_after_preview(
+        &self,
+        held: OverlayWindow,
+        view: OverlayWindow,
+        count: usize,
+    ) -> bool {
+        count >= 2 * MIN_WIRES
+            && held.world_per_pixel > 4.0 * view.world_per_pixel
+            && self.last == Some(view)
+            && self.moved.is_some()
+            && self
+                .ready
+                .as_ref()
+                .and_then(|slot| slot.get())
+                .is_some_and(|plan| plan.covers(view))
+    }
+
+    pub(super) fn prepare_detail(
+        &mut self,
+        now: Instant,
+        view: OverlayWindow,
+        wires: &Arc<Vec<WireModel>>,
+        order: &Arc<OverlayOrder>,
+        tile: bool,
+        expanding: bool,
+    ) {
+        // A jump beyond twice the cached scale can already cost more
+        // than the quiet period in the first frame. Start culling now,
+        // but debounce the smaller misses during a sequence of ticks.
+        if self.restore.is_none()
+            && (expanding
+                || self
+                    .moved
+                    .is_some_and(|t| now.duration_since(t).as_millis() >= PREPARE_MS))
+        {
+            self.restore = Restore::start(wires, order, view.padded(), tile);
+        }
+    }
+
+    pub(super) fn take_detail(
+        &mut self,
+        wires: &Arc<Vec<WireModel>>,
+        window: OverlayWindow,
+    ) -> Option<Detail> {
+        let work = self.restore.take()?;
+        // Never wait on an unfinished worker on the render path.
+        if !work.matches(wires, window) || !work.job.is_finished() {
+            return None;
+        }
+        work.job.join().ok()
+    }
+
+    pub(super) fn cancel_detail(&mut self) {
+        self.restore = None;
+    }
+
     pub(super) fn for_view(
         &mut self,
         view: OverlayWindow,
         now: Instant,
         dragging: bool,
+        resident_wires: Option<usize>,
     ) -> Option<Plan> {
         let ready = self.ready.as_ref()?;
-        if self.last.replace(view) != Some(view) {
+        let previous = self.last.replace(view);
+        if previous != Some(view) {
+            self.zooming_out = previous.is_some_and(|p| p.world_per_pixel < view.world_per_pixel);
             self.moved = Some(now);
+            self.restore = None;
         }
         let plan = ready.get()?;
         let last = self.moved?;
-        if (!dragging && now.duration_since(last).as_millis() >= QUIET_MS)
-            || plan.spacing > view.world_per_pixel * 10.0
+        let quiet = if let Some(count) = resident_wires {
+            if self.zooming_out && count >= MIN_WIRES {
+                OVERVIEW_MS
+            } else {
+                RESIDENT_MS
+            }
+        } else if self
+            .restore
+            .as_ref()
+            .is_some_and(|work| !work.job.is_finished())
         {
+            FALLBACK_MS
+        } else {
+            QUIET_MS
+        };
+        if (!dragging && now.duration_since(last).as_millis() >= quiet) || !plan.covers(view) {
             return None;
         }
         Some(plan.clone())
@@ -355,19 +514,118 @@ mod tests {
                 wires: Arc::default(),
             }))),
             moved: None,
+            ..Default::default()
         };
         let now = Instant::now();
-        assert!(motion.for_view(first, now, false).is_none());
+        assert!(motion.for_view(first, now, false, None).is_none());
         let next = first.padded();
-        assert!(motion.for_view(next, now, false).is_some());
+        assert!(motion.for_view(next, now, false, None).is_some());
         assert!(motion
-            .for_view(next, now + Duration::from_millis(QUIET_MS as u64), false)
+            .for_view(
+                next,
+                now + Duration::from_millis(QUIET_MS as u64),
+                false,
+                None
+            )
             .is_none());
         assert!(motion
-            .for_view(next, now + Duration::from_secs(1), true)
+            .for_view(next, now + Duration::from_secs(1), true, None)
             .is_some());
         let mut detail = first;
         detail.world_per_pixel /= 100.;
-        assert!(motion.for_view(detail, now, false).is_none());
+        assert!(motion.for_view(detail, now, false, None).is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn detail_restore_matches_normal_order_and_rejects_stale_inputs() {
+        let camera = super::super::plan_for_upload_test();
+        let view = OverlayWindow::for_view(&camera).unwrap();
+        let window = view.padded();
+        let mut outside = WireModel::default();
+        outside.aabb = [300., 0., 301., 1.];
+        let mut crossing = WireModel::default();
+        crossing.aabb = [-500., -1., 500., 1.];
+        let wires = Arc::new(vec![WireModel::default(), outside, crossing]);
+        let order = Arc::new(OverlayOrder {
+            shared: vec![vec![2, 1]],
+            own: vec![0],
+        });
+        let task = Restore::start(&wires, &order, window, true).unwrap();
+        assert!(task.matches(&wires, window));
+        assert!(!task.matches(&Arc::new(wires.as_ref().clone()), window));
+        assert!(!task.matches(&wires, view));
+        let ready = task.job.join().unwrap();
+        let (normal, parts) = order.visible(&wires, Some(window));
+        assert_eq!(ready.omitted.unwrap(), vec![1]);
+        assert_eq!(ready.parts.len(), 1);
+        assert_eq!(ready.parts[0].range, parts[0].range);
+        assert_eq!(ready.parts[0].key, parts[0].key);
+        assert_eq!(ready.wires.len(), 2);
+        for (a, b) in ready.wires.iter().zip(&normal) {
+            assert!(Arc::ptr_eq(&a.geom, &b.geom));
+        }
+    }
+
+    #[test]
+    fn detail_restore_returns_resident_wires_earlier_but_never_mid_drag() {
+        let first = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let mut motion = Motion {
+            last: Some(first),
+            ready: Some(Arc::new(OnceLock::from(Plan {
+                id: 2,
+                spacing: first.world_per_pixel,
+                wires: Arc::default(),
+            }))),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let next = first.padded();
+        assert!(motion.for_view(next, start, false, Some(0)).is_some());
+        let tick = start + Duration::from_millis(RESIDENT_MS as u64);
+        assert!(motion.for_view(next, tick, false, Some(0)).is_none());
+        assert!(motion.for_view(next, tick, false, None).is_some());
+        let later = start + Duration::from_secs(2);
+        assert!(motion.for_view(next, later, true, None).is_some());
+        assert!(motion.for_view(next, later, false, None).is_none());
+        assert!(motion.for_view(first, later, false, None).is_some());
+
+        let mut close = first;
+        close.world_per_pixel /= 5.0;
+        assert!(!motion.tighten_after_preview(first, close, 3 * MIN_WIRES));
+        assert!(motion.for_view(close, later, false, Some(0)).is_some());
+        assert!(motion.tighten_after_preview(first, close, 3 * MIN_WIRES));
+        assert!(!motion.tighten_after_preview(first, close, MIN_WIRES));
+        close.world_per_pixel /= 5.0;
+        assert!(motion.for_view(close, later, false, Some(0)).is_none());
+        assert!(!motion.tighten_after_preview(first, close, 3 * MIN_WIRES));
+    }
+
+    #[test]
+    fn large_resident_zoom_out_avoids_a_full_draw_between_ticks() {
+        let first = OverlayWindow::for_view(&super::super::plan_for_upload_test()).unwrap();
+        let mut motion = Motion {
+            last: Some(first),
+            ready: Some(Arc::new(OnceLock::from(Plan {
+                id: 3,
+                spacing: first.world_per_pixel,
+                wires: Arc::default(),
+            }))),
+            ..Default::default()
+        };
+        let mut next = first;
+        next.world_per_pixel *= 1.5;
+        let start = Instant::now();
+        let early = start + Duration::from_millis(RESIDENT_MS as u64);
+        let done = start + Duration::from_millis(OVERVIEW_MS as u64);
+        let large = Some(MIN_WIRES);
+        assert!(motion.for_view(next, start, false, large).is_some());
+        assert!(motion.for_view(next, early, false, large).is_some());
+        assert!(motion.for_view(next, early, false, Some(1)).is_none());
+        assert!(motion.for_view(next, done, false, large).is_none());
+        assert!(motion.for_view(first, done, false, large).is_some());
+        assert!(motion
+            .for_view(first, done + (early - start), false, large)
+            .is_none());
     }
 }

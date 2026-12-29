@@ -5775,15 +5775,21 @@ impl Scene {
         let Some(style) = self.display_plot_style() else {
             return source;
         };
+        // A floating viewport camera edit advances the document epoch,
+        // but the world-space fills themselves have no camera. Keep their
+        // exact source, plot style and (for fill overrides) pattern scale
+        // in the key. An edit of anything else ends the camera-only run.
+        let epoch = self.epochs.viewport_frame_epoch(Handle::NULL);
+        let overrides_fill = style.aci_entries.iter().any(|entry| (64..=72).contains(&entry.fill_style));
         let key = (
-            self.epochs.geometry_epoch,
+            epoch,
             Arc::as_ptr(&source) as usize,
             wire_fills.map_or(0, |fills| Arc::as_ptr(fills) as usize),
             style.name.to_ascii_lowercase(),
-            pattern_scale.to_bits(),
+            if overrides_fill { pattern_scale.to_bits() } else { 0 },
         );
         if let Some(hatches) = self.caches.styled_hatch_cache.borrow().get(&key) {
-            return Arc::clone(hatches);
+            return Arc::clone(&hatches.models);
         }
         let mut hatches = source.as_ref().clone();
         for hatch in &mut hatches {
@@ -5820,11 +5826,15 @@ impl Scene {
         let hatches = Arc::new(hatches);
         let limit = self.display_style_cache_limit() * 2;
         let mut cache = self.caches.styled_hatch_cache.borrow_mut();
-        cache.retain(|(epoch, _, _, _, _), _| *epoch == self.epochs.geometry_epoch);
+        cache.retain(|(stamp, _, _, _, _), _| *stamp == epoch);
         if cache.len() >= limit {
             cache.clear();
         }
-        cache.insert(key, Arc::clone(&hatches));
+        cache.insert(key, crate::scene::StyledHatches {
+            _source: Arc::downgrade(&source),
+            _fills: wire_fills.map(Arc::downgrade),
+            models: Arc::clone(&hatches),
+        });
         hatches
     }
 
@@ -5837,6 +5847,12 @@ impl Scene {
         let Some(style) = self.display_plot_style() else {
             return None;
         };
+        // Only a patterned plot style can turn a solid wire into a hatch.
+        // In particular a plain monochrome sheet need not scan every wire
+        // each time the viewport's effective scale changes.
+        if !style.aci_entries.iter().any(|entry| (65..=72).contains(&entry.fill_style)) {
+            return None;
+        }
         // Depth generation rides in the key: the fills below compose their
         // depth from the live depth map, which can move independently of the
         // wire set (a DRAWORDER edit re-ranks without retessellating).
@@ -8794,6 +8810,59 @@ mod layer0_inherit_tests {
         assert!(scene.session.lineweights_on_screen());
     }
 
+    #[test]
+    fn styled_hatches_survive_only_camera_edits_with_compatible_inputs() {
+        use crate::catalog::plot_style::{PlotStyleTable, MONOCHROME_PLOT_STYLE};
+        let mut scene = Scene::new();
+        scene.set_current_layout("Layout1".into());
+        let mut settings = scene.session.effective_plot_settings().unwrap();
+        settings.current_style_sheet = MONOCHROME_PLOT_STYLE.into();
+        settings.flags.show_plot_styles = true;
+        assert!(scene.set_layout_plot_settings("Layout1", &settings));
+        let set_fill = |scene: &Scene, fill| {
+            let mut table = PlotStyleTable::builtin(MONOCHROME_PLOT_STYLE).unwrap();
+            for entry in table.aci_entries.iter_mut() {
+                entry.fill_style = fill;
+            }
+            scene.invalidate_display_plot_style();
+            scene.memos.display_plot_style_cache.borrow_mut().insert(
+                ("Layout1".into(), MONOCHROME_PLOT_STYLE.to_ascii_lowercase()),
+                Some(Arc::new(table)),
+            );
+        };
+        let mut vp = document::entities::Viewport::new();
+        vp.width = 120.0;
+        vp.height = 80.0;
+        vp.view_height = 40.0;
+        let handle = scene.add_entity(EntityType::Viewport(Box::new(vp)));
+        scene.session.active_viewport = Some(handle);
+        let mut hatch = scene.paper_sheet_fill().unwrap();
+        hatch.aci = 1;
+        let source = Arc::new(vec![hatch]);
+        set_fill(&scene, 0);
+        let draw = |scene: &Scene, scale| scene.display_styled_hatches(Arc::clone(&source), None, scale);
+        let first = draw(&scene, 1.0);
+        let epoch = scene.epochs.geometry_epoch;
+        scene.pan_active_viewport(12.0, -4.0, Rectangle::with_size(Size::new(800.0, 600.0)));
+        assert_ne!(scene.epochs.geometry_epoch, epoch);
+        assert!(Arc::ptr_eq(&first, &draw(&scene, 1.0)));
+        scene.zoom_active_viewport(1.0, None);
+        assert!(Arc::ptr_eq(&first, &draw(&scene, 2.0)));
+        let replaced = scene.display_styled_hatches(Arc::new(source.as_ref().clone()), None, 2.0);
+        assert!(!Arc::ptr_eq(&first, &replaced));
+        let extra = scene.display_styled_hatches(Arc::clone(&source), Some(&source), 2.0);
+        assert_eq!(extra.len(), 2);
+        scene.bump_geometry();
+        assert!(!Arc::ptr_eq(&first, &draw(&scene, 2.0)));
+
+        set_fill(&scene, 65);
+        let patterned = draw(&scene, 1.0);
+        let scaled = draw(&scene, 2.0);
+        assert!(!Arc::ptr_eq(&patterned, &scaled));
+        assert_eq!(patterned[0].scale, 1.0);
+        assert_eq!(scaled[0].scale, 2.0);
+    }
+
     /// Displayed plot styles recolour a repeated block's stubbed copies too,
     /// not only its first copy. (#2030)
     #[test]
@@ -9589,26 +9658,38 @@ impl Scene {
                 let wires = Arc::new(self.display_styled_overlay(
                     all_wires.iter().filter(|w| included(w)).cloned().collect(),
                 ));
-                let slots = self.overlay_order(&wires, |_| true);
+                let slots = Arc::new(self.overlay_order(&wires, |_| true));
                 (wires, slots)
             });
-            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>, motion: plan_motion::Motion| {
+            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>, mut motion: plan_motion::Motion| {
                 let window = visible.map(OverlayWindow::padded);
+                let mut prepared = false;
                 let mut order = None;
                 // A window can change without changing the wires, their
                 // layers or their order. Recheck visibility, including the
                 // margins at the new scale, against that same ordered set.
                 let (wires, parts) = if styled {
                     let (styled, slots) = styled_source();
-                    slots.visible(styled, window)
+                    if let Some(detail) = window.and_then(|w| motion.take_detail(styled, w)) {
+                        prepared = true;
+                        (detail.wires, detail.parts)
+                    } else {
+                        slots.visible(styled, window)
+                    }
                 } else {
                     let slots = previous
                         .filter(|old| old.source.as_ptr() == Arc::as_ptr(all_wires))
                         .map(|old| old.slots)
-                        .unwrap_or_else(|| self.overlay_order(all_wires, included));
+                        .unwrap_or_else(|| Arc::new(self.overlay_order(all_wires, included)));
                     let mut omitted = Some(Vec::new());
-                    let tile = inst.tile_idx.is_some() && interactive;
-                    let shown = slots.collect_visible(all_wires, window, &mut omitted, tile);
+                    let shown = if let Some(detail) = window.and_then(|w| motion.take_detail(all_wires, w)) {
+                        prepared = true;
+                        omitted = detail.omitted;
+                        (detail.wires, detail.parts)
+                    } else {
+                        let tile = inst.tile_idx.is_some() && interactive;
+                        slots.collect_visible(all_wires, window, &mut omitted, tile)
+                    };
                     // A very large plan can also use the order on first
                     // activation. No inactive viewport starts a worker.
                     let motion_order = window.is_some() && interactive && plan_motion::eligible(&slots);
@@ -9623,8 +9704,8 @@ impl Scene {
                 };
                 if window.is_some() && crate::perf::enabled() {
                     crate::perf_record!(
-                        "[perf] overlay-window wires={} full={} reason={} styled={} active={}",
-                        wires.len(), all_wires.len(), miss.unwrap_or("content"), styled, inst.active
+                        "[perf] overlay-window wires={} full={} reason={} styled={} active={} prepared={}",
+                        wires.len(), all_wires.len(), miss.unwrap_or("content"), styled, inst.active, prepared
                     );
                 }
                 CachedOverlay {
@@ -9640,24 +9721,49 @@ impl Scene {
             let cached = entry
                 .and_modify(|held| {
                     if let (Some(window), Some(view)) = (held.window, visible) {
-                        if interactive && inst.active {
+                        let active = interactive && inst.active;
+                        let miss = window.miss(view).or_else(|| {
+                            (active && held.motion.tighten_after_preview(window, view, held.wires.len()))
+                                .then_some("tighten")
+                        });
+                        if active {
                             let now = iced::time::Instant::now();
                             let dragging = self.selection.borrow().input.middle_down;
-                            preview = held.motion.for_view(view, now, dragging);
+                            let resident = miss.is_none().then_some(held.wires.len());
+                            preview = held.motion.for_view(view, now, dragging, resident);
                             if preview.is_some() {
                                 if !dragging {
                                     self.view_state.plan_preview_at.set(Some(now));
+                                    // Use the quiet period to prepare the next exact
+                                    // window. Neither the scene nor the GPU is sent
+                                    // to the worker, only the immutable ordered set.
+                                    if let Some(reason) = miss {
+                                        let expanding = reason == "expand";
+                                        if let Some((wires, slots)) = styled_set.get() {
+                                            held.motion.prepare_detail(now, view, wires, slots, false, expanding);
+                                        } else if let Some(order) = &held.order {
+                                            if order.source.as_ptr() == Arc::as_ptr(all_wires) {
+                                                held.motion.prepare_detail(
+                                                    now, view, all_wires, &order.slots, inst.tile_idx.is_some(), expanding,
+                                                );
+                                            }
+                                        }
+                                    }
                                 }
                                 return;
                             }
                         }
-                        if let Some(reason) = window.miss(view) {
+                        if !active || miss.is_none() {
+                            held.motion.cancel_detail();
+                        }
+                        if let Some(reason) = miss {
                             // At overview scales the upload often holds almost
                             // the whole plan. Crossing the padded rectangle then
                             // need not repack it. Still shrink on a deep zoom.
                             if reason != "tighten"
                                 && held.order.as_ref().is_some_and(|order| order.covers(all_wires, view))
                             {
+                                held.motion.cancel_detail();
                                 return;
                             }
                             *held = rebuild(Some(reason), held.order.take(), std::mem::take(&mut held.motion));
@@ -9921,7 +10027,7 @@ fn a_window_keeps_an_overview_only_while_every_omitted_wire_is_outside() {
     let window = OverlayWindow::for_view(&view).unwrap();
     slots.collect_visible(&wires, Some(window), &mut omitted, false);
     assert_eq!(omitted.as_deref(), Some([1].as_slice()));
-    let order = WindowOrder { source: Arc::downgrade(&wires), slots, omitted };
+    let order = WindowOrder { source: Arc::downgrade(&wires), slots: Arc::new(slots), omitted };
     view.camera.target.x = 100.0;
     let next = OverlayWindow::for_view(&view).unwrap();
     assert!(!window.padded().covers(next));
@@ -10089,7 +10195,7 @@ impl Scene {
 }
 
 pub(in crate::scene) struct CachedOverlay {
-    active_style: Option<(Arc<Vec<WireModel>>, OverlayOrder)>,
+    active_style: Option<(Arc<Vec<WireModel>>, Arc<OverlayOrder>)>,
     order: Option<WindowOrder>,
     motion: plan_motion::Motion,
     window: Option<OverlayWindow>,
@@ -10149,7 +10255,7 @@ const SHARED_OVERLAY_PART_BYTES: usize = 256 << 10;
 
 struct WindowOrder {
     source: std::sync::Weak<Vec<WireModel>>,
-    slots: OverlayOrder,
+    slots: Arc<OverlayOrder>,
     /// Complete list of excluded slots, only when short.
     omitted: Option<Vec<usize>>,
 }

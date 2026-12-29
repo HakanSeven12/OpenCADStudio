@@ -1713,8 +1713,9 @@ pub(crate) struct ClipboardState {
     /// paste time.
     clipboard_base: glam::DVec3,
     /// The UCS they were copied in: what lies along its X axis is pasted
-    /// along the X axis of the UCS it is pasted in (#6235).
-    clipboard_ucs: helpers::UcsXform,
+    /// along the X axis of the UCS it is pasted in (#6235). `None` for a copy
+    /// of another program, whose UCS is not known: that keeps its direction.
+    clipboard_ucs: Option<helpers::UcsXform>,
     /// Table records (layer / linetype / text + dim style) the clipboard
     /// entities reference, captured from the source drawing at copy time so a
     /// paste into a *different* drawing can recreate any that are missing —
@@ -3639,7 +3640,7 @@ impl OpenCADStudio {
                 clipboard: Vec::new(),
                 oops_cache: Vec::new(),
                 clipboard_base: glam::DVec3::ZERO,
-                clipboard_ucs: helpers::UcsXform::identity(),
+                clipboard_ucs: None,
                 clipboard_deps: ClipboardDeps::default(),
                 clipboard_source_tab: None,
                 system_clipboard_hash: None,

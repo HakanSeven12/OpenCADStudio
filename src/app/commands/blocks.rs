@@ -197,8 +197,7 @@ impl OpenCADStudio {
                 glam::DVec3::new(bounds.min.x, bounds.min.y, bounds.min.z)
             });
         self.copied.clipboard_base = base;
-        // Such a drawing is written in the axes of the UCS it was copied in.
-        self.copied.clipboard_ucs = crate::app::helpers::UcsXform::identity();
+        self.copied.clipboard_ucs = None;
         self.copied.clipboard = entities;
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = None;
@@ -237,7 +236,7 @@ impl OpenCADStudio {
         );
         let count = entities.len();
         self.copied.clipboard_base = base;
-        self.copied.clipboard_ucs = self.tabs[i].ucs_xform();
+        self.copied.clipboard_ucs = Some(self.tabs[i].ucs_xform());
         self.copied.clipboard = entities;
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
@@ -1397,9 +1396,10 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         }
         // The block has the axes of the UCS the objects were copied in, as
         // BLOCK gives it; its reference is placed along the current one.
-        let turn = app.copied.clipboard_ucs.turn_to(&crate::app::helpers::UcsXform::identity());
+        let source = app.copied.clipboard_ucs.unwrap_or_else(|| app.tabs[i].ucs_xform());
+        let turn = source.turn_to(&crate::app::helpers::UcsXform::identity());
         let local = match turn {
-            Some(_) => crate::command::EntityTransform::Affine(app.copied.clipboard_ucs.to_ucs_transform_at(base)),
+            Some(_) => crate::command::EntityTransform::Affine(source.to_ucs_transform_at(base)),
             None => crate::command::EntityTransform::Translate(-base),
         };
         match app.tabs[i]
@@ -2466,7 +2466,7 @@ fn start_paste(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         }
         return Some(app.read_system_clipboard_for_paste());
     } else {
-        let turn = app.copied.clipboard_ucs.turn_to(&app.tabs[i].ucs_xform());
+        let turn = app.clipboard_turn(i);
         let wires = app.clipboard_wires(i, turn);
         let base = app.copied.clipboard_base;
         use crate::modules::draw::clipboard::paste::PasteCommand;

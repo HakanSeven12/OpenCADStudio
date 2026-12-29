@@ -280,6 +280,12 @@ impl OpenCADStudio {
         None
     }
 
+    /// The turn from the UCS the clipboard was copied in to the current one of
+    /// tab `i`, as an axis and an angle.
+    pub(in crate::app) fn clipboard_turn(&self, i: usize) -> Option<(glam::DVec3, f64)> {
+        self.copied.clipboard_ucs?.turn_to(&self.tabs[i].ucs_xform())
+    }
+
     pub(super) fn handle_paste_clipboard(&mut self, base_pt: glam::DVec3) {
         let i = self.active_tab;
         self.tabs[i].active_cmd = None;
@@ -292,7 +298,7 @@ impl OpenCADStudio {
             let delta = base_pt - self.copied.clipboard_base;
             let translate = crate::command::EntityTransform::Translate(delta);
             let count = self.copied.clipboard.len();
-            let turn = self.copied.clipboard_ucs.turn_to(&self.tabs[i].ucs_xform());
+            let turn = self.clipboard_turn(i);
             let pending = if turn.is_none() && self.paste_clipboard_delta_safe(i) {
                 self.begin_undo(i, "PASTECLIP", count, true)
             } else {

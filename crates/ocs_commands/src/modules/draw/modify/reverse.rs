@@ -25,21 +25,10 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 pub use crate::entities::reverse::reverse_spline;
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ───────────────────────────────────────────────────────
-
-#[allow(dead_code)] // ribbon definition ready for wiring; command works via the command line
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "REVERSE",
-        label: "Reverse",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/line.svg")),
-        event: ModuleEvent::Command("REVERSE".to_string()),
-    }
-}
 
 // ── Command implementation ──────────────────────────────────────────────────
 

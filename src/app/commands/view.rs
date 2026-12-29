@@ -3,7 +3,6 @@ use crate::command::SelectionGathering;
 use super::*;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::options::OptionsMsg;
-use crate::ui::ribbon::RibbonMsg;
 use crate::ui::window::layout_manager::LayoutManagerMsg;
 use crate::ui::window::named_parameters::NamedParametersMsg;
 use crate::ui::messages::PluginMsg;
@@ -49,125 +48,6 @@ fn help_url(topic: Option<&str>) -> String {
                 .map(char::from)
                 .collect::<String>()
         ),
-    }
-}
-
-impl OpenCADStudio {
-    /// CUIIMPORT <path>: the shortcuts file is read and parsed off the UI
-    /// thread; the shortcuts are loaded when the read ends
-    /// ([`Self::finish_shortcuts_import`]).
-    pub(in crate::app) fn import_shortcuts_file(&mut self, path: &str) -> Task<Message> {
-        self.import_shortcuts_file_with(path, read_shortcuts_file)
-    }
-
-    /// [`Self::import_shortcuts_file`] with the reader given, so a test can
-    /// give one that panics.
-    pub(in crate::app) fn import_shortcuts_file_with(
-        &mut self,
-        path: &str,
-        reader: ShortcutsReader,
-    ) -> Task<Message> {
-        let path = path.to_string();
-        let worker_path = path.clone();
-        self.command_line.push_info(&format!("Reading {path}…"));
-        crate::app::update::background_task(
-            "CUIIMPORT",
-            move || reader(&worker_path),
-            move |rows| Message::ShortcutsPanel(ShortcutsPanelMsg::ShortcutsFileRead(path, rows)),
-        )
-    }
-
-    /// Loads the shortcuts of a finished CUIIMPORT read, as the command did
-    /// before. Shortcuts belong to the app, not to a drawing.
-    pub(in crate::app) fn finish_shortcuts_import(
-        &mut self,
-        path: &str,
-        rows: Result<Vec<(String, String)>, String>,
-    ) {
-        match rows {
-            Ok(rows) => {
-                let n = rows.len();
-                self.shortcut_editor.shortcut_bindings.extend(rows);
-                crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
-                self.persist_settings_if_changed();
-                self.command_line.push_output(
-                    crate::tf!("CUIIMPORT: loaded {n} shortcut(s) from \"{path}\".").as_ref(),
-                );
-            }
-            Err(e) => self
-                .command_line
-                .push_error(crate::tf!("CUIIMPORT: cannot read \"{path}\": {e}").as_ref()),
-        }
-    }
-}
-
-/// A CUIIMPORT reader: the file's shortcuts (key, command), or why it
-/// cannot be read.
-type ShortcutsReader = fn(&str) -> Result<Vec<(String, String)>, String>;
-
-/// The CUIIMPORT reader: the file's shortcuts, or why it cannot be read.
-fn read_shortcuts_file(path: &str) -> Result<Vec<(String, String)>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    Ok(crate::app::shortcuts::parse_shortcut_import(&text).0)
-}
-
-#[cfg(test)]
-mod cuiimport_read_tests {
-    use crate::app::OpenCADStudio;
-
-    fn new_app() -> OpenCADStudio {
-        let mut app = OpenCADStudio::new_for_test();
-        app.automation_op(r#"{"op":"new"}"#);
-        app
-    }
-
-    /// CUIIMPORT loads the shortcuts only when the read ends.
-    #[test]
-    fn the_shortcuts_load_when_the_read_ends() {
-        let mut app = new_app();
-        let path = std::env::temp_dir().join(format!("ocs-cuiimport-{}.txt", std::process::id()));
-        std::fs::write(&path, "# shortcuts\nCTRL+ALT+K LINE\n").expect("write the shortcuts");
-        let shown = path.display().to_string();
-        let before = app.shortcut_editor.shortcut_bindings.len();
-        let task = app.dispatch_command(&format!("CUIIMPORT {shown}"));
-        assert_eq!(
-            app.shortcut_editor.shortcut_bindings.len(),
-            before,
-            "nothing during the read"
-        );
-        app.drive_headless_task(task).expect("the read task");
-        assert_eq!(app.shortcut_editor.shortcut_bindings.len(), before + 1);
-        assert!(app.command_line.history_plain_text().contains(&format!(
-            "CUIIMPORT: loaded 1 shortcut(s) from \"{shown}\"."
-        )));
-        let _ = std::fs::remove_file(path);
-    }
-
-    /// A missing file gives the same error as before.
-    #[test]
-    fn a_missing_file_is_an_error() {
-        let mut app = new_app();
-        let task = app.dispatch_command("CUIIMPORT /no/such/shortcuts.txt");
-        app.drive_headless_task(task).expect("the read task");
-        assert!(app
-            .command_line
-            .last_error
-            .as_deref()
-            .is_some_and(|e| e.starts_with("CUIIMPORT: cannot read \"/no/such/shortcuts.txt\"")));
-    }
-
-    /// A reader that panics gives an error, and no shortcut changes.
-    #[test]
-    fn a_reader_panic_is_an_error() {
-        let mut app = new_app();
-        let before = app.shortcut_editor.shortcut_bindings.clone();
-        let task = app.import_shortcuts_file_with("panics.txt", |_| panic!("a reader bug"));
-        app.drive_headless_task(task).expect("the read task");
-        assert_eq!(
-            app.command_line.last_error.as_deref(),
-            Some("CUIIMPORT failed: a reader bug")
-        );
-        assert_eq!(app.shortcut_editor.shortcut_bindings, before);
     }
 }
 
@@ -962,14 +842,6 @@ fn assign_back_group_keys(
     out
 }
 
-inventory::submit!(crate::command::CommandStart::new(&["CUIEXPORT"], || {
-    use crate::command::FreeTextValuePromptCommand;
-    Box::new(FreeTextValuePromptCommand::new(
-        "CUIEXPORT",
-        "CUIEXPORT  file to save shortcuts to:",
-    ))
-}));
-
 fn start_donate(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     app.command_line
         .push_info(crate::t!("Opening Patreon page...").as_ref());
@@ -1056,26 +928,19 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_about
 ));
 
-/// The user's own commands from the right-click menu, at the
-/// cursor: bound to a key, a menu without leaving the drawing.
+/// The right-click menu at the cursor: bound to a key, a menu without
+/// leaving the drawing.
 fn start_popmenu(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    // The right-click menu at the cursor, as a right-click with nothing
+    // running shows it.
     let i = app.active_tab;
-    let at = app.tabs[i].scene.selection.borrow().input.last_move_pos;
-    let Some(at) = at.filter(|_| !app.menus.context_menu_custom.custom.is_empty()) else {
-        app.command_line.push_info(
-            crate::t!("POPMENU  Add commands to the right-click menu with its Customize row first.")
-                .as_ref(),
-        );
+    // Before the pointer was ever over the drawing there is no place for it.
+    let Some(at) = app.tabs[i].scene.selection.borrow().input.last_move_pos else {
         return Some(Task::none());
     };
-    {
-        let mut sel = app.tabs[i].scene.selection.borrow_mut();
-        sel.menu.open(at);
-        sel.menu.user = true;
-    }
+    app.tabs[i].scene.selection.borrow_mut().menu.open(at);
+    app.note_object_menus();
     app.command_line.collapse_overlay_lines();
-    app.menus.menu_bar_popup = None;
-    app.menus.context_menu_editing = None;
     Some(app.unfocus_widgets())
 }
 
@@ -1141,8 +1006,8 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 /// ── CUI — keyboard shortcut / key-binding editor ───────────────
-fn start_cui(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    Some(Task::done(Message::Ribbon(RibbonMsg::CustomizeOpen)))
+fn start_cui(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    Some(app.open_customize(None))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
@@ -1696,9 +1561,24 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// ── Draw Order ────────────────────────────────────────────────
 /// TEXTTOFRONT / TEXTTOBACK — move every text and dimension object to
 /// the front (or back) of the draw order via the DRAWORDER machinery.
+/// With a word on the line only the text (T), dimensions (D) or leaders (L),
+/// or all three (A).
 fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
+    let mut words = command_text.split_whitespace();
+    let cmd = words.next().unwrap_or(command_text);
     let to_front = cmd.ends_with("FRONT");
+    let (texts, dimensions, leaders) = match words.next().map(|w| w.trim_start_matches('_')) {
+        None => (true, true, false),
+        Some("T" | "TEXT") => (true, false, false),
+        Some("D" | "DIMENSIONS") => (false, true, false),
+        Some("L" | "LEADERS") => (false, false, true),
+        Some("A" | "ALL") => (true, true, true),
+        Some(_) => {
+            app.command_line
+                .push_error(&format!("{cmd} [Text/Dimensions/Leaders/All]"));
+            return Some(Task::none());
+        }
+    };
     let block_handle = app.tabs[i].scene.interaction_block_handle();
     let handles: rustc_hash::FxHashSet<document::Handle> = app.tabs[i]
         .scene
@@ -1707,18 +1587,24 @@ fn start_texttofront(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
         .filter(|e| {
             let c = e.common();
             (c.owner_handle == block_handle || c.owner_handle.is_null())
-                && matches!(
-                    e,
-                    document::EntityType::Text(_)
-                        | document::EntityType::MText(_)
-                        | document::EntityType::Dimension(_)
-                )
+                && match e {
+                    document::EntityType::Text(_) | document::EntityType::MText(_) => texts,
+                    document::EntityType::Dimension(_) => dimensions,
+                    document::EntityType::Leader(_) | document::EntityType::MultiLeader(_) => {
+                        leaders
+                    }
+                    _ => false,
+                }
         })
         .map(|e| e.common().handle)
         .collect();
     if handles.is_empty() {
-        app.command_line
-            .push_info(crate::tf!("{cmd}: no text or dimension objects.").as_ref());
+        let message = if leaders || !(texts && dimensions) {
+            crate::tf!("{cmd}: no objects of this kind.")
+        } else {
+            crate::tf!("{cmd}: no text or dimension objects.")
+        };
+        app.command_line.push_info(message.as_ref());
         return Some(Task::none());
     }
     app.tabs[i].scene.replace_selection(handles);
@@ -1736,6 +1622,14 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["TEXTTOFRONT", "TEXTTOBACK"],
     start_texttofront
 ));
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTTOFRONT ",
+    start: start_texttofront,
+});
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "TEXTTOBACK ",
+    start: start_texttofront,
+});
 
 fn start_draworder_front(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -1778,40 +1672,6 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     ],
     start_draworder_front
 ));
-
-/// CUIEXPORT <path> — write the keyboard-shortcut customizations
-/// (the drawing-independent CUI data) to a plain "KEY COMMAND" file.
-fn start_cuiexport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let path = cmd.trim_start_matches("CUIEXPORT").trim();
-    if path.is_empty() {
-        app.command_line.push_error(
-            crate::t!(
-                "Usage: CUIEXPORT <path> — save the keyboard shortcuts to a file."
-            )
-            .as_ref(),
-        );
-        return Some(Task::none());
-    }
-    let mut keys: Vec<(&String, &String)> = app.shortcut_editor.shortcut_bindings.iter().collect();
-    keys.sort_by(|a, b| a.0.cmp(b.0));
-    let text: String = keys.iter().map(|(k, v)| format!("{k} {v}\n")).collect();
-    let count = app.shortcut_editor.shortcut_bindings.len();
-    match std::fs::write(path, text) {
-        Ok(()) => app.command_line.push_output(
-            crate::tf!("CUIEXPORT: wrote {count} shortcut(s) to \"{path}\".").as_ref(),
-        ),
-        Err(e) => app
-            .command_line
-            .push_error(crate::tf!("CUIEXPORT: cannot write \"{path}\": {e}").as_ref()),
-    }
-    Some(app.finish_dispatch(command_text))
-}
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "CUIEXPORT ",
-    start: start_cuiexport_args,
-});
 
 fn start_vpscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -2076,8 +1936,6 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
     Some(match kind {
         ModalKind::Options => "OPTIONS",
-        ModalKind::Aliases => "ALIASEDIT",
-        ModalKind::Shortcuts => "SHORTCUTS",
         ModalKind::Filter => "FILTER",
         ModalKind::QuickSelect => "QSELECT",
         ModalKind::LayerStateManager | ModalKind::LayerStateEditor => "LAYERSTATE",
@@ -2085,7 +1943,6 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::DrawingUnits => "UNITS",
         ModalKind::PartsList => "PARTSLISTEDIT",
         ModalKind::PlanSheets => "PLANSHEETS",
-        ModalKind::RibbonCustomize => "CUI",
         ModalKind::BlockDefinition => "BLOCK",
         ModalKind::PdfAttach => "PDFATTACH",
         ModalKind::PointCloudAttach => "POINTCLOUDATTACH",
@@ -2266,32 +2123,6 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "USERR ",
     start: start_useri_args,
-});
-
-fn start_cuiimport_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
-    let cmd = command_text;
-    let path = cmd
-        .trim_start_matches("CUIIMPORT")
-        .trim_start_matches("CUILOAD")
-        .trim();
-    if path.is_empty() {
-        app.command_line.push_error(
-            crate::t!("Usage: CUIIMPORT <path> — load keyboard shortcuts from a file.")
-                .as_ref(),
-        );
-        return Some(Task::none());
-    }
-    Some(app.import_shortcuts_file(path))
-}
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "CUIIMPORT ",
-    start: start_cuiimport_args,
-});
-
-inventory::submit!(crate::app::commands::AppCommandPrefix {
-    prefix: "CUILOAD ",
-    start: start_cuiimport_args,
 });
 
 /// ── Keyboard Shortcuts panel ──────────────────────────────────
@@ -4816,25 +4647,28 @@ impl OpenCADStudio {
 #[cfg(test)]
 mod vports_dropdown_tests {
     use crate::app::{Message, OpenCADStudio};
-    use crate::modules::RibbonItem;
+    use crate::ui::cui::ribbon::{items_deep, PanelItem};
 
     #[test]
     fn each_viewport_configuration_in_the_dropdown_tiles_the_model_view() {
-        let RibbonItem::LargeDropdown { items, .. } =
-            crate::modules::view::vports_config::dropdown()
-        else {
-            panic!("a dropdown");
-        };
+        let panels = &crate::ui::cui::main_cui().ribbon_panels;
+        let items = panels.iter().flat_map(|panel| items_deep(&panel.rows));
+        let split = items
+            .filter_map(|item| match item {
+                PanelItem::Split(split) if split.id == "VPORTS_CONFIG" => Some(split),
+                _ => None,
+            })
+            .next()
+            .expect("a dropdown");
+        assert_eq!(split.tools.len(), 10);
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
-        for (cmd, label, _) in items {
-            let want = match label.split(':').next().unwrap() {
-                "Single" => 1,
-                "Two" => 2,
-                "Three" => 3,
-                "Four" => 4,
-                other => panic!("{other}"),
+        for tool in &split.tools {
+            let cmd = crate::ui::cui::xml::button_line(&tool.command);
+            let want = match cmd.trim_start_matches("VPORTS ").as_bytes()[0] {
+                b'S' => 1,
+                digit => usize::from(digit - b'0'),
             };
             let _ = app.update(Message::DropdownSelectItem {
                 dropdown_id: "VPORTS_CONFIG",
@@ -4843,7 +4677,7 @@ mod vports_dropdown_tests {
             assert_eq!(
                 app.tabs[i].scene.view_state.model_tiles.borrow().len(),
                 want,
-                "{label}"
+                "{cmd}"
             );
         }
     }
@@ -4854,20 +4688,6 @@ mod viewport_highlight_tests {
     use crate::ui::messages::ViewportMsg;
     use crate::ui::ribbon::RibbonMsg;
     use crate::app::{Message, OpenCADStudio};
-
-    fn tool() -> crate::modules::ToolDef {
-        let module = crate::modules::view::ViewModule;
-        crate::modules::CadModule::ribbon_groups(&module)
-            .iter()
-            .find(|g| g.title == "Model Viewports")
-            .and_then(|g| {
-                g.tools.iter().find_map(|t| match t {
-                    crate::modules::RibbonItem::Tool(t) if t.id == "VPHIGHLIGHT" => Some(t.clone()),
-                    _ => None,
-                })
-            })
-            .expect("a hover-outline switch in View > Model Viewports")
-    }
 
     /// On the chip's outline switch the active viewport keeps its outline
     /// (the pointer is off the drawing there), and a wheel step changes it
@@ -4976,11 +4796,13 @@ mod viewport_highlight_tests {
             app.theme.model_space.viewport_hover_opacity, 50,
             "soft by default"
         );
-        let t = tool();
-        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
-            tool_id: t.id.to_string(),
-            event: t.event.clone(),
-        }));
+        let click = || {
+            Message::Ribbon(RibbonMsg::ToolClick {
+                tool_id: "VPHIGHLIGHT".to_string(),
+                event: crate::modules::ModuleEvent::Command("VPHIGHLIGHT TOGGLE".to_string()),
+            })
+        };
+        let _ = app.update(click());
         assert!(
             !app.theme.model_space.viewport_hover_highlight,
             "the switch turns it off"
@@ -4989,10 +4811,7 @@ mod viewport_highlight_tests {
             !app.ribbon.show_viewport_highlight,
             "and its light goes out"
         );
-        let _ = app.update(Message::Ribbon(RibbonMsg::ToolClick {
-            tool_id: t.id.to_string(),
-            event: t.event.clone(),
-        }));
+        let _ = app.update(click());
         assert!(app.theme.model_space.viewport_hover_highlight, "and on again");
         assert!(app.ribbon.show_viewport_highlight);
 
@@ -5033,14 +4852,6 @@ mod viewport_highlight_tests {
         );
     }
 }
-
-inventory::submit!(crate::command::CommandStart::new(
-    &["CUIIMPORT", "CUILOAD"],
-    || Box::new(crate::command::FreeTextValuePromptCommand::new(
-        "CUIIMPORT",
-        "CUIIMPORT  shortcuts file to load:"
-    ))
-));
 
 #[cfg(test)]
 mod typed_unit_tests {

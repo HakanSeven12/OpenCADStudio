@@ -1,6 +1,7 @@
 ---
 summary: Opens the Auto Constrain settings, which set the constraint types AUTOCONSTRAIN applies, their order and the tolerances.
 related: AUTOCONSTRAIN, CONSTRAINTBAR, DELCONSTRAINT
+ribbon: Parametric tab › Geometric panel (arrow in the title bar); Block Editor tab › Geometric panel (arrow in the title bar)
 ---
 
 ## Usage

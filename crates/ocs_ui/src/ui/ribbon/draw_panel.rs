@@ -9,18 +9,18 @@ use iced::widget::{
 };
 use iced::{Background, Element, Fill, Length, Padding, Theme};
 
-use super::extras::{self, Layout, MoreGroup, MoreTool, PanelExtras};
+use super::extras::{self, Layout, MoreTool, PanelExtras};
 use super::widgets::{make_icon, tool_btn_style, PANEL_TITLE_H, PANEL_TITLE_SIZE};
-use super::{dropdown_backdrop, keytips, position_ribbon_dropdown, Ribbon, RibbonMinimize};
-use crate::ui::message::Message;
+use super::{dropdown_backdrop, keytips, Ribbon, RibbonMinimize};
 use crate::modules::IconKind;
 use crate::t;
 use crate::ui::icons;
-use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
-use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};
-use crate::ui::window::xref_manager::XrefMsg;
-use crate::ui::ribbon::RibbonMsg;
+use crate::ui::message::Message;
 use crate::ui::messages::PanelsMsg;
+use crate::ui::ribbon::RibbonMsg;
+use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
+use crate::ui::window::xref_manager::XrefMsg;
+use crate::ui::wrap_bar::{dropdown_bounds, recent_bounds, PosReport};
 
 /// The title strip at the bottom of a panel and the line over it, which an
 /// open slide-out covers.
@@ -30,38 +30,16 @@ const LAUNCHER_W: f32 = metrics::LAUNCHER_W;
 const LAUNCHER_H: f32 = metrics::LAUNCHER_H;
 /// Height of a slide-out's footer.
 pub(super) const FOOTER_H: f32 = 19.0;
-/// A slide-out tool button, and the arrow of one with a submenu.
+/// A slide-out tool button.
 const CELL: f32 = metrics::SMALL_W;
 const CELL_ICON: f32 = metrics::SMALL_ICON;
-const SPLIT_W: f32 = metrics::SPLIT_ARROW_W;
 const GAP: f32 = 2.0;
 const PAD: f32 = 4.0;
-const OPTION_HEIGHT: f32 = 22.0;
-const OPTIONS_W: f32 = 190.0;
 /// The least width of a slide-out with a layer list.
 const LIST_MIN_W: f32 = 180.0;
-/// Width of the extra tools of a docked toolbar.
-const DOCKED_W: f32 = 220.0;
 /// How long an unpinned slide-out stays after the pointer leaves it and its
 /// panel, so the pointer can cross the gap between them.
 const CLOSE_DELAY: Duration = Duration::from_millis(300);
-
-pub(super) fn panel_for_dropdown(id: &str) -> Option<&'static PanelExtras> {
-    extras::all().find(|panel| {
-        panel.id == id
-            || panel
-                .tools()
-                .any(|tool| tool.command() == id && !tool.options.is_empty())
-    })
-}
-
-pub(super) fn owns_dropdown(id: &str) -> bool {
-    panel_for_dropdown(id).is_some()
-}
-
-pub(super) fn parent_panel(id: &str) -> Option<&'static str> {
-    panel_for_dropdown(id).map(|panel| panel.id)
-}
 
 /// The slide-out under the title of the panel `key`.
 pub(super) fn panel_for_group(key: &str) -> Option<&'static PanelExtras> {
@@ -82,38 +60,13 @@ pub(super) fn launcher_message(command: &'static str) -> Message {
     })
 }
 
-/// What the open slide-out or tool submenu `id` offers, as (dropdown id,
-/// command, opens a submenu) in display order.
-pub(super) fn keytip_items(id: &str) -> Vec<(&'static str, &'static str, bool)> {
-    let Some(panel) = panel_for_dropdown(id) else {
-        return Vec::new();
-    };
-    if panel.id == id {
-        return panel
-            .tools()
-            .map(|tool| (panel.id, tool.command(), !tool.options.is_empty()))
-            .collect();
-    }
-    panel
-        .tools()
-        .filter(|tool| tool.command() == id)
-        .flat_map(|tool| {
-            tool.options
-                .iter()
-                .map(|(cmd, _)| (tool.command(), *cmd, false))
-        })
-        .collect()
-}
-
 /// Every command the slide-out of the panel `key` offers: each tool and each
-/// of its submenu options.
+/// in its split buttons' lists.
 pub(super) fn slide_out_commands(key: &str) -> impl Iterator<Item = &'static str> {
     panel_for_group(key)
         .into_iter()
         .flat_map(PanelExtras::tools)
-        .flat_map(|tool| {
-            std::iter::once(tool.command()).chain(tool.options.iter().map(|(cmd, _)| *cmd))
-        })
+        .flat_map(MoreTool::commands)
 }
 
 /// A panel's slide-out: closed, open, or pinned open.
@@ -136,8 +89,6 @@ pub enum SlideOutMsg {
     LeavePanel(&'static str),
     /// The pointer entered or left the open slide-out.
     OverSlideOut(bool),
-    /// The pointer entered or left the submenu of a slide-out tool.
-    OverSubmenu(bool),
     /// The pointer is over the footer of this panel's slide-out.
     OverFooter(Option<&'static str>),
     /// Pin or unpin the slide-out of this panel.
@@ -152,22 +103,18 @@ pub(super) struct SlideState {
     /// The panel with a slide-out the pointer is over.
     over_panel: Option<&'static str>,
     over_slide: bool,
-    over_submenu: bool,
     /// The slide-out whose footer the pointer is over: its pin shows.
-    footer: Option<&'static str>,
+    pub(super) footer: Option<&'static str>,
     /// When the open slide-out closes.
     pub(super) closing: Option<Instant>,
 }
 
 impl SlideState {
-    /// Forget the pointer over a slide-out or submenu that closed: a widget
-    /// that goes sends no exit.
-    pub(super) fn closed(&mut self, slide_out: bool) {
-        self.over_submenu = false;
-        if slide_out {
-            self.over_slide = false;
-            self.closing = None;
-        }
+    /// Forget the pointer over a slide-out that closed: a widget that goes
+    /// sends no exit.
+    pub(super) fn closed(&mut self) {
+        self.over_slide = false;
+        self.closing = None;
     }
 
     /// Forget the pointer over the panels of a minimized ribbon's popup
@@ -175,11 +122,40 @@ impl SlideState {
     pub(super) fn panels_gone(&mut self) {
         self.over_panel = None;
         self.footer = None;
-        self.closed(true);
+        self.closed();
     }
 }
 
 impl Ribbon {
+    /// The panel whose slide-out is dropdown `id`: on the tab on show, else
+    /// one that floats, else the first on any tab.
+    pub(super) fn panel_for_dropdown(&self, id: &str) -> Option<&'static PanelExtras> {
+        let panels = || extras::all().filter(|panel| panel.id == id);
+        panels()
+            .find(|panel| self.shows_extras(panel))
+            .or_else(|| panels().next())
+    }
+
+    /// Whether `panel` is on the tab on show, or floats.
+    fn shows_extras(&self, panel: &PanelExtras) -> bool {
+        let tab = self.modules.get(self.active).map_or("", |m| m.id());
+        panel.key.split_once('/').is_some_and(|k| k.0 == tab)
+            || self.layout.floating.iter().any(|f| f.key == panel.key)
+    }
+
+    /// The split buttons in the slide-outs of the panels on show.
+    pub(super) fn slide_out_lists(&self) -> impl Iterator<Item = &crate::modules::RibbonItem> {
+        extras::all()
+            .filter(|panel| self.shows_extras(panel))
+            .flat_map(PanelExtras::tools)
+            .filter_map(|tool| tool.split.as_ref())
+    }
+
+    /// Whether dropdown `id` is a slide-out.
+    pub(super) fn owns_dropdown(&self, id: &str) -> bool {
+        self.panel_for_dropdown(id).is_some()
+    }
+
     /// How the slide-out of panel `key` shows.
     pub(super) fn slide_look(&self, key: &str) -> SlideLook {
         let Some(panel) = panel_for_group(key) else {
@@ -187,23 +163,34 @@ impl Ribbon {
         };
         if self.layout.pinned_slideouts.contains(key) {
             SlideLook::Pinned
-        } else if self.open_dropdown.as_deref().and_then(parent_panel) == Some(panel.id) {
+        } else if self.open_dropdown.as_deref() == Some(panel.id) {
             SlideLook::Open
         } else {
             SlideLook::Closed
         }
     }
 
-    /// Whether the slide-out of panel `key` shows pinned. A docked toolbar
-    /// has no panel to pin its extra tools under.
-    pub(super) fn slide_out_pinned(&self, key: &str) -> bool {
-        self.layout.pinned_slideouts.contains(key) && !self.is_docked(key)
+    /// The panel key of the slide-out the open dropdown is, or belongs to:
+    /// a shipped panel's, or one of the user's.
+    fn open_slide_key(&self) -> Option<&'static str> {
+        let open = self.open_dropdown.as_deref()?;
+        self.panel_for_dropdown(open)
+            .map(|panel| panel.key)
+            .or_else(|| self.user_slide_key(open))
     }
 
-    /// The open slide-out that is not pinned, if any.
-    pub(super) fn open_slide_out(&self) -> Option<&'static PanelExtras> {
-        let panel = self.open_dropdown.as_deref().and_then(panel_for_dropdown)?;
-        (!self.slide_out_pinned(panel.key)).then_some(panel)
+    /// The panel key of the open slide-out that is not pinned, if any.
+    pub(super) fn open_slide_out(&self) -> Option<&'static str> {
+        self.open_slide_key()
+            .filter(|key| !self.layout.pinned_slideouts.contains(*key))
+    }
+
+    /// Whether the panels tell where the pointer is: only an open slide-out
+    /// that is not pinned needs it, to close. Told all the time, crossing
+    /// the ribbon would draw every window anew at each panel. The last one
+    /// told of is still heard to be left.
+    pub(super) fn follows_pointer(&self) -> bool {
+        self.open_slide_out().is_some() || self.slide.over_panel.is_some()
     }
 
     /// Apply a slide-out message. Returns whether the pins changed and
@@ -218,7 +205,6 @@ impl Ribbon {
                 }
             }
             SlideOutMsg::OverSlideOut(over) => self.slide.over_slide = over,
-            SlideOutMsg::OverSubmenu(over) => self.slide.over_submenu = over,
             SlideOutMsg::OverFooter(key) => self.slide.footer = key,
             SlideOutMsg::TogglePin(key) => {
                 if !self.layout.pinned_slideouts.remove(key) {
@@ -233,12 +219,7 @@ impl Ribbon {
             }
             SlideOutMsg::Collapse(key) => {
                 changed = self.layout.pinned_slideouts.remove(key);
-                if self
-                    .open_dropdown
-                    .as_deref()
-                    .and_then(panel_for_dropdown)
-                    .is_some_and(|panel| panel.key == key)
-                {
+                if self.open_slide_key() == Some(key) {
                     self.close_dropdown();
                 }
                 self.slide.over_slide = false;
@@ -248,19 +229,26 @@ impl Ribbon {
         // An unpinned slide-out closes once the pointer is off it and its
         // panel.
         self.slide.closing = match self.open_slide_out() {
-            Some(panel)
-                if self.slide.over_panel != Some(panel.key)
+            Some(key)
+                if self.slide.over_panel != Some(key)
                     && !self.slide.over_slide
-                    && !self.slide.over_submenu =>
+                    && self.slide_list.is_none() =>
             {
                 Some(now + CLOSE_DELAY)
             }
             _ => None,
         };
+        if self.open_slide_out().is_none() {
+            self.slide.over_panel = None;
+        }
         changed
     }
 
     pub(super) fn slide_out_tick(&mut self, now: Instant) {
+        // A list open over the slide-out keeps it.
+        if self.slide_list.is_some() {
+            self.slide.closing = None;
+        }
         if self.slide.closing.is_some_and(|at| now >= at) {
             self.slide.closing = None;
             if self.open_slide_out().is_some() {
@@ -289,6 +277,10 @@ impl Ribbon {
                 if !self.layout.pinned_slideouts.contains(&key) {
                     return None;
                 }
+                // One of the user's panels.
+                if let Some(built) = self.user_layout(module.id(), group.title) {
+                    return self.user_pinned_slide(built, win);
+                }
                 let panel = panel_for_group(&key)?;
                 // Only under a panel the row shows at full or compact size.
                 recent_bounds(&panel_box_id(&key))?;
@@ -304,6 +296,23 @@ impl Ribbon {
             .collect();
         (!layers.is_empty()).then(|| stack(layers).width(Fill).height(Fill).into())
     }
+}
+
+/// `panel`, the ribbon panel `key`, telling when the pointer enters and
+/// leaves it while `follow` (see [`Ribbon::follows_pointer`]). Wrapped the
+/// same either way, so the panel keeps its state as a slide-out opens.
+pub(super) fn told_of_pointer<'a>(
+    panel: impl Into<Element<'a, Message>>,
+    key: &'static str,
+    follow: bool,
+) -> Element<'a, Message> {
+    let mut area = iced::widget::mouse_area(panel);
+    if follow {
+        area = area
+            .on_enter(Message::RibbonSlideOut(SlideOutMsg::EnterPanel(key)))
+            .on_exit(Message::RibbonSlideOut(SlideOutMsg::LeavePanel(key)));
+    }
+    area.into()
 }
 
 /// The title row of panel `key`, laid out in its title strip.
@@ -387,8 +396,75 @@ pub(super) fn group_title<'a>(
         launcher,
         press: match look {
             SlideLook::Pinned => None,
-            _ => Some(Message::Panels(PanelsMsg::ToggleRibbonDropdown(panel.id.to_string()))),
+            _ => Some(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+                panel.id.to_string(),
+            ))),
         },
+    }
+}
+
+/// The title row of one of the user's panels: as [`group_title`], from the
+/// panel's own slide-out id and launcher (command, tooltip label).
+pub(super) fn user_group_title<'a>(
+    title: &'static str,
+    slide: Option<&'static str>,
+    dialog: Option<(&'static str, &'static str)>,
+    look: SlideLook,
+    thin: bool,
+) -> TitleRow<'a> {
+    let height = if thin {
+        metrics::THIN_STRIP_H
+    } else {
+        PANEL_TITLE_H
+    };
+    let launcher = dialog.map(|(command, anchor)| {
+        launcher_button(
+            command,
+            &crate::ui::ribbon::command_verb(command).to_ascii_uppercase(),
+            anchor,
+            if thin {
+                metrics::THIN_LAUNCHER_H
+            } else {
+                LAUNCHER_H
+            },
+        )
+    });
+    let side = if launcher.is_some() {
+        LAUNCHER_W + 2.0
+    } else {
+        4.0
+    };
+    let label = text(crate::ui::toolbars::button::title(title))
+        .size(PANEL_TITLE_SIZE)
+        .wrapping(iced::widget::text::Wrapping::None);
+    let Some(slide) = slide else {
+        let label: Element<'a, Message> = if thin {
+            Space::new().into()
+        } else {
+            label.into()
+        };
+        return TitleRow {
+            row: strip_row(label, side, height),
+            launcher,
+            press: None,
+        };
+    };
+    let chevron = if look == SlideLook::Closed {
+        icons::dropdown_arrow()
+    } else {
+        icons::dropup_arrow()
+    };
+    let content: Element<'a, Message> = if thin {
+        chevron
+    } else {
+        row![label, chevron].spacing(4).align_y(iced::Center).into()
+    };
+    TitleRow {
+        row: strip_row(PosReport::new(slide, content), side, height),
+        launcher,
+        // A pinned slide-out closes from its footer only.
+        press: (look != SlideLook::Pinned)
+            .then(|| Message::Panels(PanelsMsg::ToggleRibbonDropdown(slide.to_string()))),
     }
 }
 
@@ -413,7 +489,22 @@ pub(super) fn launcher<'a>(panel: &PanelExtras) -> Option<Element<'a, Message>> 
 
 /// [`launcher`] `height` high, as a thin strip has it.
 fn launcher_of_height<'a>(panel: &PanelExtras, height: f32) -> Option<Element<'a, Message>> {
-    let dialog = panel.dialog?;
+    Some(launcher_button(
+        panel.dialog?,
+        &t!(panel.dialog_label),
+        panel.launcher,
+        height,
+    ))
+}
+
+/// The corner arrow that runs `dialog`, its tooltip naming `label`, its key
+/// tip at `anchor`, `height` high.
+pub(super) fn launcher_button<'a>(
+    dialog: &'static str,
+    label: &str,
+    anchor: &'static str,
+    height: f32,
+) -> Element<'a, Message> {
     // The corner arrow runs the panel's dialog command.
     let launcher = crate::ui::kit::tooltip(
         // A right arrow turned to point into the corner.
@@ -435,10 +526,10 @@ fn launcher_of_height<'a>(panel: &PanelExtras, height: f32) -> Option<Element<'a
         .width(LAUNCHER_W)
         .height(height)
         .padding(0),
-        super::widgets::tool_tip_text(&t!(panel.dialog_label), dialog),
+        super::widgets::tool_tip_text(label, dialog),
         tooltip::Position::Bottom,
     );
-    Some(keytips::anchor(panel.launcher, launcher))
+    keytips::anchor(anchor, launcher)
 }
 
 /// Where the slide-out of `panel` shows, as (left, top, width): under the
@@ -463,7 +554,7 @@ fn slide_out_place(ribbon: &Ribbon, panel: &PanelExtras) -> Option<(f32, f32, f3
         }
         Layout::Grid | Layout::Reference => body.width + icons::hairline(),
     };
-    Some((body.x, top, width))
+    Some((body.x, top, extras_width(panel, width)))
 }
 
 /// `content` (`width` wide) at (`left`, `top`), kept inside the window.
@@ -493,14 +584,22 @@ fn slide_out<'a>(
     width: f32,
     pinned: bool,
 ) -> Element<'a, Message> {
-    let body = column![
+    slide_frame(
         extra_tools(ribbon, panel, width),
-        if ribbon.is_docked(panel.key) {
-            peek_footer(panel)
-        } else {
-            footer(ribbon.slide.footer == Some(panel.key), panel, pinned)
-        },
-    ];
+        footer(ribbon.slide.footer == Some(panel.key), panel, pinned),
+        width,
+        pinned,
+    )
+}
+
+/// A slide-out's frame round `tools` and `footer`, `width` wide.
+pub(super) fn slide_frame<'a>(
+    tools: Element<'a, Message>,
+    footer: Element<'a, Message>,
+    width: f32,
+    pinned: bool,
+) -> Element<'a, Message> {
+    let body = column![tools, footer];
     // Outlined in the colour of the lines between panels, on the sides and
     // the bottom: at the top it continues the panel.
     let body =
@@ -544,23 +643,28 @@ pub(super) fn extra_tools<'a>(
     width: f32,
 ) -> Element<'a, Message> {
     let active = ribbon.lit_tool().as_deref();
-    let inner = (width - 2.0 * PAD).max(CELL + SPLIT_W);
+    let inner = (width - 2.0 * PAD).max(CELL + metrics::SPLIT_ARROW_W);
     let labelled = panel.more.len() > 1;
     let mut groups = column![].spacing(4);
-    for group in &panel.more {
-        if labelled {
-            groups = groups.push(group_label(group));
-        }
-        groups = groups.push(tool_rows(&group.tools, panel.id, active, inner));
+    let mut special = extra_special(ribbon, panel);
+    // The lists of Properties come before its buttons.
+    if panel.layout == Layout::Properties {
+        groups = groups.push(special.take());
     }
-    if let Some(special) = extra_special(ribbon, panel) {
+    for group in &panel.more {
+        if labelled && !group.title.trim().is_empty() {
+            groups = groups.push(group_label(group.title));
+        }
+        groups = groups.push(tool_rows(ribbon, &group.tools, panel.id, active, inner));
+    }
+    if let Some(special) = special {
         groups = groups.push(special);
     }
     container(groups).padding(PAD).width(Fill).into()
 }
 
-/// What `panel`'s extra tools show after their buttons: the xref fading
-/// row on Reference, the transparency and plot style on Properties, the text
+/// What `panel`'s extra tools show beside their buttons: the xref fading
+/// row on Reference, the plot style and transparency on Properties, the text
 /// layer list on Text or the center layer list on Centerlines.
 pub(super) fn extra_special<'a>(
     ribbon: &Ribbon,
@@ -570,13 +674,19 @@ pub(super) fn extra_special<'a>(
         Layout::Grid => None,
         Layout::Reference => Some(fade_row(ribbon.xref_fade, panel.id)),
         Layout::Properties => Some(property_lists(ribbon)),
-        Layout::TextLayer => Some(text_layers(ribbon)),
+        Layout::TextLayer => Some(super::widgets::layer_combo(
+            super::widgets::TEXT_LAYER_COMBO,
+            &ribbon.text_layer,
+            ribbon.layer_color(&ribbon.text_layer),
+            ribbon.dropdown_open(super::widgets::TEXT_LAYER_COMBO),
+            super::widgets::tool_tip_text(&t!("Text Layer"), "TEXTLAYER"),
+        )),
         Layout::TextEditorFormat => super::text_editor::format_more(),
         Layout::CenterLayer => Some(super::widgets::layer_combo(
             super::widgets::CENTER_LAYER_COMBO,
             &ribbon.center_layer,
             ribbon.center_layer_color(),
-            false,
+            ribbon.dropdown_open(super::widgets::CENTER_LAYER_COMBO),
             super::widgets::tool_tip_text(
                 &crate::tr!("ribbon-menu", "center-layer"),
                 "CENTERLAYER",
@@ -585,31 +695,45 @@ pub(super) fn extra_special<'a>(
     }
 }
 
-/// Transparency and plot style of the selected objects, or of new ones: the
+/// Plot style and transparency of the selected objects, or of new ones: the
 /// same rows, and the same change, as in the Properties palette.
 fn property_lists<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
-    let (plot_style, plot_styles) = &ribbon.plot_style;
+    let named = |name: String, list| {
+        column![
+            text(name)
+                .size(ui_text::UI)
+                .style(|theme: &Theme| text::Style {
+                    color: Some(chrome::muted(theme)),
+                }),
+            list,
+        ]
+        .spacing(2)
+    };
     column![
-        property_list(
-            t!("Transparency").into_owned(),
-            "transparency",
-            &ribbon.transparency,
-            crate::entities::properties::transparency_options(),
-        ),
-        property_list(
-            t!("Plot style").into_owned(),
-            "plot_style",
-            plot_style,
-            plot_styles.clone(),
-        ),
+        named(t!("Plot style").into_owned(), plot_style_list(ribbon)),
+        named(t!("Transparency").into_owned(), transparency_list(ribbon)),
     ]
     .spacing(4)
     .into()
 }
 
-/// One of them: its name and its list, grey when there is nothing to choose.
+/// The plot style list, grey in a drawing that plots by colour.
+pub(super) fn plot_style_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
+    let (current, styles) = &ribbon.plot_style;
+    property_list("plot_style", current, styles.clone())
+}
+
+/// The transparency list.
+pub(super) fn transparency_list<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
+    property_list(
+        "transparency",
+        &ribbon.transparency,
+        crate::entities::properties::transparency_options(),
+    )
+}
+
+/// One of them, grey when there is nothing to choose.
 fn property_list<'a>(
-    name: String,
     field: &'static str,
     current: &str,
     options: Vec<String>,
@@ -624,7 +748,7 @@ fn property_list<'a>(
     .placeholder(VARIES_LABEL)
     .text_size(ui_text::UI)
     .width(Fill);
-    let list: Element<'a, Message> = if fixed {
+    if fixed {
         crate::ui::kit::tooltip(
             list,
             t!("Plot style is locked to color in Color-Dependent (CTB) mode").into_owned(),
@@ -633,102 +757,11 @@ fn property_list<'a>(
     } else {
         list.on_select(move |value| Message::Prop(PropMsg::GeomChoiceChanged { field, value }))
             .into()
-    };
-    column![
-        text(name)
-            .size(ui_text::UI)
-            .style(|theme: &Theme| text::Style {
-                color: Some(chrome::muted(theme)),
-            }),
-        list,
-    ]
-    .spacing(2)
-    .into()
-}
-
-/// The layer new text goes on (TEXTLAYER): Use Current, or a layer of the
-/// drawing, each with its colour.
-fn text_layers<'a>(ribbon: &Ribbon) -> Element<'a, Message> {
-    use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-    const SWATCH: f32 = 10.0;
-    const ROW: f32 = 24.0;
-    const MAX_H: f32 = 220.0;
-    let current = ribbon.text_layer.clone();
-    let entry = |value: String, label: String, color: Option<iced::Color>| {
-        let on = value.eq_ignore_ascii_case(&current);
-        let swatch: Element<'a, Message> = match color {
-            Some(color) => container(Space::new())
-                .width(SWATCH)
-                .height(SWATCH)
-                .style(move |theme: &Theme| container::Style {
-                    background: Some(color.into()),
-                    border: iced::Border {
-                        color: chrome::border(theme),
-                        width: crate::ui::icons::hairline(),
-                        radius: 0.0.into(),
-                    },
-                    ..Default::default()
-                })
-                .into(),
-            None => Space::new().width(SWATCH).height(SWATCH).into(),
-        };
-        let msg = Message::Ribbon(RibbonMsg::TextLayer(value));
-        let item: Element<'a, Message> = button(
-            row![swatch, text(label.clone()).size(ui_text::UI)]
-                .spacing(6)
-                .align_y(iced::Center),
-        )
-        .on_press(msg.clone())
-        .style(move |theme: &Theme, status| {
-            if on && !matches!(status, button::Status::Hovered) {
-                tool_btn_style(theme, true, status)
-            } else {
-                crate::ui::kit::dropdown_row_style(theme, status)
-            }
-        })
-        .width(Fill)
-        .padding([3, 6])
-        .into();
-        (on, DropdownRow::item(item, label, msg))
-    };
-    let mut initial_selected: Option<usize> = None;
-    let mut layers: Vec<DropdownRow<'a, Message>> =
-        Vec::with_capacity(ribbon.layer_infos.len() + 1);
-    let (on_cur, first) = entry(String::new(), t!("Use Current").into_owned(), None);
-    if on_cur {
-        initial_selected = Some(0);
     }
-    layers.push(first);
-    for info in &ribbon.layer_infos {
-        let (on, row) = entry(info.name.clone(), info.name.clone(), Some(info.color));
-        if on && initial_selected.is_none() {
-            initial_selected = Some(layers.len());
-        }
-        layers.push(row);
-    }
-    let list_height = ((ribbon.layer_infos.len() + 1) as f32 * ROW).min(MAX_H);
-    let title = row![
-        make_icon(
-            IconKind::Svg(include_bytes!("../../../../../assets/icons/underlay_layers.svg")),
-            metrics::SMALL_ICON
-        ),
-        text(t!("Text Layer"))
-            .size(ui_text::UI)
-            .style(|theme: &Theme| text::Style {
-                color: Some(chrome::muted(theme)),
-            }),
-    ]
-    .spacing(6)
-    .align_y(iced::Center);
-    let list =
-        DropdownList::with_options(layers, Length::Fixed(list_height), Length::Fill, 1.0, 0.0)
-            .selected(initial_selected)
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-    column![title, list].spacing(4).into()
 }
 
 /// The name of a tool group, upper case, with a hairline after it.
-fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
+pub(super) fn group_label<'a>(title: &str) -> Element<'a, Message> {
     let line = container(
         Space::new()
             .width(Fill)
@@ -739,7 +772,7 @@ fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
         ..Default::default()
     });
     row![
-        text(t!(group.title).to_uppercase())
+        text(t!(title).to_uppercase())
             .size(crate::ui::style::text::UI_SMALL)
             .style(|theme: &Theme| text::Style {
                 color: Some(chrome::muted(theme)),
@@ -751,8 +784,52 @@ fn group_label<'a>(group: &MoreGroup) -> Element<'a, Message> {
     .into()
 }
 
-/// `tools` as icon buttons in rows that wrap at `inner` px.
+/// How wide the extra tools of `panel` are: `width`, or more where a tool
+/// with its name does not fit in it.
+pub(super) fn extras_width(panel: &PanelExtras, width: f32) -> f32 {
+    panel
+        .more
+        .iter()
+        .flat_map(|group| &group.tools)
+        .filter(|tool| tool.labelled)
+        .map(|tool| (tool_width(tool) + 2.0 * PAD).ceil())
+        .fold(width, f32::max)
+}
+
+/// Width of slide-out tool `tool`, with its arrow and its name.
+fn tool_width(tool: &MoreTool) -> f32 {
+    match &tool.split {
+        Some(item) => super::user_panel::item_width(item),
+        None if tool.labelled => named_width(tool.tool.label),
+        None => CELL,
+    }
+}
+
+/// Width of a small button with the name `label` after its picture.
+pub(super) fn named_width(label: &str) -> f32 {
+    let label = t!(label).replace('\n', " ");
+    metrics::SMALL_PAD
+        + CELL_ICON
+        + metrics::LABEL_GAP
+        + crate::ui::style::text_metrics::width(&label, super::widgets::LABEL_SIZE, false)
+        + metrics::LABEL_PAD_RIGHT
+}
+
+/// Whether slide-out tool `tool` is lit: its command runs, it is a setting
+/// of the hatch or text being made, or of the picked image, that is on, or
+/// it is the Group Bounding Box switch and the box is on.
+pub(super) fn lit(ribbon: &Ribbon, tool: &MoreTool, active: Option<&str>) -> bool {
+    tool.is_active(active)
+        || super::hatch_tab::lit(tool.command())
+        || super::text_editor::lit(tool.command())
+        || super::image_tab::lit(tool.command())
+        || (ribbon.group_box && tool.command() == "GROUPDISPLAYMODE TOGGLE")
+}
+
+/// `tools` as buttons (a picture, or a picture and a name) in rows that
+/// wrap at `inner` px.
 fn tool_rows<'a>(
+    ribbon: &Ribbon,
     tools: &[MoreTool],
     panel_id: &'static str,
     active: Option<&str>,
@@ -762,11 +839,7 @@ fn tool_rows<'a>(
     let mut current: Vec<Element<'a, Message>> = Vec::new();
     let mut used = 0.0;
     for tool in tools {
-        let width = if tool.options.is_empty() {
-            CELL
-        } else {
-            CELL + SPLIT_W
-        };
+        let width = tool_width(tool);
         let mut needed = if current.is_empty() {
             width
         } else {
@@ -776,7 +849,12 @@ fn tool_rows<'a>(
             rows.push(row(std::mem::take(&mut current)).spacing(GAP).into());
             needed = width;
         }
-        current.push(tool_button(tool, tool.is_active(active), panel_id));
+        current.push(tool_button(
+            ribbon,
+            tool,
+            lit(ribbon, tool, active),
+            panel_id,
+        ));
         used = needed;
     }
     if !current.is_empty() {
@@ -787,18 +865,27 @@ fn tool_rows<'a>(
 
 /// A slide-out tool; right-clicked, it offers to go on the Quick Access
 /// Toolbar.
-fn tool_button(tool: &MoreTool, active: bool, panel_id: &'static str) -> Element<'static, Message> {
-    sized_tool_button(tool, active, panel_id, CELL)
+fn tool_button<'a>(
+    ribbon: &Ribbon,
+    tool: &MoreTool,
+    active: bool,
+    panel_id: &'static str,
+) -> Element<'a, Message> {
+    sized_tool_button(ribbon, tool, active, panel_id, CELL)
 }
 
 /// [`tool_button`] `cell` px square, as a floating panel's band of extra
-/// tools has them.
-pub(super) fn sized_tool_button(
+/// tools has them. A split button is the one the panels have.
+pub(super) fn sized_tool_button<'a>(
+    ribbon: &Ribbon,
     tool: &MoreTool,
     active: bool,
     panel_id: &'static str,
     cell: f32,
-) -> Element<'static, Message> {
+) -> Element<'a, Message> {
+    if let Some(item) = &tool.split {
+        return ribbon.slide_out_split(item);
+    }
     super::ribbon_menu::tool_target(
         Some(super::layout::QatItem::Command(tool.command().to_string())),
         slide_out_button(tool, active, panel_id, cell),
@@ -812,38 +899,60 @@ fn slide_out_button(
     cell: f32,
 ) -> Element<'static, Message> {
     let command = tool.command();
-    let face = button(make_icon(tool.tool.icon, CELL_ICON))
-        .on_press(Message::DropdownSelectItem {
-            dropdown_id: panel_id,
-            cmd: command,
-        })
-        .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
-        .width(cell)
-        .height(cell)
-        .padding((cell - CELL_ICON) / 2.0);
-    let tip = super::widgets::tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label), command);
+    let press = Message::DropdownSelectItem {
+        dropdown_id: panel_id,
+        cmd: command,
+    };
+    let face = if tool.labelled {
+        let label =
+            crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label)
+                .replace('\n', " ");
+        let content = row![
+            make_icon(tool.tool.icon, CELL_ICON),
+            keytips::label_anchor(
+                || keytips::label_id(&keytips::item_anchor(panel_id, command)),
+                text(label)
+                    .size(super::widgets::LABEL_SIZE)
+                    .wrapping(iced::widget::text::Wrapping::None),
+            ),
+        ]
+        .spacing(metrics::LABEL_GAP)
+        .align_y(iced::Center);
+        button(content)
+            .on_press(press)
+            .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
+            .height(cell)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: metrics::LABEL_PAD_RIGHT,
+                bottom: 0.0,
+                left: metrics::SMALL_PAD,
+            })
+    } else {
+        button(make_icon(tool.tool.icon, CELL_ICON))
+            .on_press(press)
+            .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
+            .width(cell)
+            .height(cell)
+            .padding((cell - CELL_ICON) / 2.0)
+    };
+    let tip = super::widgets::tool_tip_text(
+        &crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label),
+        command,
+    );
     let face: Element<'static, Message> =
         super::preview::tooltip(face, tip, command, tooltip::Position::Bottom, crate::ui::style::kit_metrics::TOOL_GAP);
-    let face = keytips::anchor_with(|| keytips::item_anchor(panel_id, command), face);
-    if tool.options.is_empty() {
-        return face;
-    }
-    // The arrow opens the tool's submenu under itself.
-    let arrow = button(container(icons::dropdown_arrow()).center(Fill))
-        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(command.to_string())))
-        .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
-        .width(SPLIT_W)
-        .height(cell)
-        .padding(2);
-    row![face, PosReport::new(command, arrow)].into()
+    keytips::anchor_with(|| keytips::item_anchor(panel_id, command), face)
 }
 
 /// Xref fading on/off with its amount (XDWGFADECTL; the switch keeps the
 /// amount as a negative value).
-fn fade_row<'a>(fade: i32, panel_id: &'static str) -> Element<'a, Message> {
+pub(super) fn fade_row<'a>(fade: i32, panel_id: &'static str) -> Element<'a, Message> {
     let on = fade > 0;
     let switch = button(make_icon(
-        IconKind::Svg(include_bytes!("../../../../../assets/icons/underlay_frames.svg")),
+        IconKind::Svg(include_bytes!(
+            "../../../../../assets/icons/underlay_frames.svg"
+        )),
         16.0,
     ))
     .on_press(Message::Xref(XrefMsg::FadeToggle))
@@ -894,9 +1003,42 @@ fn footer_bar<'a>(
     pinned: bool,
     peek: bool,
 ) -> Element<'a, Message> {
+    let toggle = if peek {
+        Message::Panels(PanelsMsg::ToggleRibbonDropdown(panel.id.to_string()))
+    } else {
+        Message::RibbonSlideOut(SlideOutMsg::Collapse(panel.key))
+    };
+    footer_row(
+        FooterParts {
+            key: panel.key,
+            title: t!(panel.title()).into_owned(),
+            toggle,
+            launcher: launcher(panel),
+        },
+        hovered && !peek,
+        pinned,
+    )
+}
+
+/// What a slide-out's footer shows: the panel `key`'s title (a click sends
+/// `toggle`) and its launcher.
+pub(super) struct FooterParts<'a> {
+    pub key: &'static str,
+    pub title: String,
+    pub toggle: Message,
+    pub launcher: Option<Element<'a, Message>>,
+}
+
+/// A slide-out's footer: the pin while `show_pin`, the title with ▴ in the
+/// middle, the launcher at the right end.
+pub(super) fn footer_row<'a>(
+    parts: FooterParts<'a>,
+    show_pin: bool,
+    pinned: bool,
+) -> Element<'a, Message> {
     const SIDE: f32 = 20.0;
-    let key = panel.key;
-    let pin: Element<'a, Message> = if hovered && !peek {
+    let key = parts.key;
+    let pin: Element<'a, Message> = if show_pin {
         button(icons::chrome(
             if pinned {
                 icons::PIN
@@ -916,17 +1058,13 @@ fn footer_bar<'a>(
     // The title and its chevron in the footer's text colour.
     let title = button(
         row![
-            text(t!(panel.title())).size(crate::ui::style::text::UI),
+            text(parts.title).size(crate::ui::style::text::UI),
             icons::dropup_arrow()
         ]
         .spacing(4)
         .align_y(iced::Center),
     )
-    .on_press(if peek {
-        Message::Panels(PanelsMsg::ToggleRibbonDropdown(panel.id.to_string()))
-    } else {
-        Message::RibbonSlideOut(SlideOutMsg::Collapse(key))
-    })
+    .on_press(parts.toggle)
     .style(move |theme: &Theme, status| button::Style {
         text_color: if pinned {
             chrome::title_text(theme)
@@ -936,7 +1074,9 @@ fn footer_bar<'a>(
         ..tool_btn_style(theme, false, status)
     })
     .padding([0, 4]);
-    let launcher = launcher(panel).unwrap_or_else(|| Space::new().width(SIDE).into());
+    let launcher = parts
+        .launcher
+        .unwrap_or_else(|| Space::new().width(SIDE).into());
     let bar = container(
         row![
             pin,
@@ -964,90 +1104,59 @@ fn footer_bar<'a>(
         .into()
 }
 
-/// The submenu of the split tool `tool`, under its arrow.
-fn options_list<'a>(
-    ribbon: &Ribbon,
-    tool: &'static MoreTool,
-    win: (f32, f32),
-) -> Element<'a, Message> {
-    use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-    let command = tool.command();
-    let rows: Vec<DropdownRow<'a, Message>> = tool
-        .options
-        .iter()
-        .map(|&(cmd, label)| {
-            let translated = t!(label).into_owned();
-            let msg = Message::DropdownSelectItem {
-                dropdown_id: command,
-                cmd,
-            };
-            let item = button(text(translated.clone()).size(ui_text::UI))
-                .on_press(msg.clone())
-                .style(crate::ui::kit::dropdown_row_style)
-                .width(Fill)
-                .height(OPTION_HEIGHT)
-                .padding([3, 7]);
-            let anchored = keytips::anchor_with(|| keytips::item_anchor(command, cmd), item);
-            DropdownRow::item(anchored, translated, msg)
-        })
-        .collect();
-    let dd_list = DropdownList::new(rows).on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-    let list = container(dd_list)
-        .style(crate::ui::kit::menu::frame_style)
-        .width(OPTIONS_W);
-    let list = opaque(
-        mouse_area(list)
-            .on_enter(Message::RibbonSlideOut(SlideOutMsg::OverSubmenu(true)))
-            .on_exit(Message::RibbonSlideOut(SlideOutMsg::OverSubmenu(false))),
-    );
-    let docked = panel_for_dropdown(command).is_some_and(|panel| ribbon.is_docked(panel.key));
-    if let Some(anchor) = dropdown_bounds(command).filter(|_| docked) {
-        return super::docked::place_at_arrow(list, anchor, OPTIONS_W, win);
-    }
-    let (align_right, h_pad, top) = ribbon.dd_anchor(command, OPTIONS_W, win.0);
-    position_ribbon_dropdown(list, align_right, h_pad, top)
-}
-
-/// The open slide-out `id`, or a submenu of one of its tools over it. A
-/// click elsewhere closes it.
+/// The open slide-out `id`. A click elsewhere closes it.
 pub(super) fn overlay<'a>(ribbon: &Ribbon, id: &str, win: (f32, f32)) -> Element<'a, Message> {
-    let panel = panel_for_dropdown(id).expect("registered ribbon extension");
-    let mut layers: Vec<Element<'a, Message>> = Vec::new();
+    let panel = ribbon
+        .panel_for_dropdown(id)
+        .expect("registered ribbon extension");
     // A pinned slide-out shows on its own layer, and a peek shows the
     // extra tools inside itself.
-    if ribbon.is_docked(panel.key) {
-        if let Some(anchor) = dropdown_bounds(&super::docked::more_id(panel.key)) {
-            layers.push(super::docked::place_at_arrow(
-                slide_out(ribbon, panel, DOCKED_W, false),
-                anchor,
-                DOCKED_W,
-                win,
-            ));
-        }
-    } else if !ribbon.slide_out_pinned(panel.key) && ribbon.collapsed_open.is_none() {
-        if let Some((left, top, width)) = slide_out_place(ribbon, panel) {
-            layers.push(placed(
-                slide_out(ribbon, panel, width, false),
-                left,
-                top,
-                width,
-                win,
-            ));
-        }
-    }
-    if let Some(tool) = panel
-        .tools()
-        .find(|tool| tool.command() == id && !tool.options.is_empty())
-    {
-        layers.push(options_list(ribbon, tool, win));
-    }
-    dropdown_backdrop(stack(layers).width(Fill).height(Fill).into())
+    let own =
+        !ribbon.layout.pinned_slideouts.contains(panel.key) && ribbon.collapsed_open.is_none();
+    let slide = own
+        .then(|| slide_out_place(ribbon, panel))
+        .flatten()
+        .map_or_else(
+            || Space::new().into(),
+            |(left, top, width)| {
+                placed(
+                    slide_out(ribbon, panel, width, false),
+                    left,
+                    top,
+                    width,
+                    win,
+                )
+            },
+        );
+    dropdown_backdrop(slide)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::extras::{DRAW_ID, MODIFY_ID};
-    use super::parent_panel;
+    use super::Ribbon;
+
+    /// A list opened inside a slide-out shows over it: the slide-out stays
+    /// open, also with the pointer off it, and closing the list keeps it.
+    #[test]
+    fn a_list_in_a_slide_out_keeps_the_slide_out_open() {
+        use super::{Ribbon, SlideLook, SlideOutMsg};
+        use iced::time::{Duration, Instant};
+        let mut ribbon = Ribbon::default();
+        let now = Instant::now();
+        ribbon.toggle_dropdown("draw_extension");
+        let list = super::super::widgets::CENTER_LAYER_COMBO;
+        ribbon.toggle_dropdown(list);
+        assert!(ribbon.dropdown_open(list));
+        assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Open);
+        ribbon.on_slide_out(SlideOutMsg::OverSlideOut(false), now);
+        ribbon.slide_out_tick(now + Duration::from_secs(5));
+        assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Open);
+        ribbon.close_inner_dropdown();
+        assert!(!ribbon.dropdown_open(list));
+        assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Open);
+        ribbon.close_inner_dropdown();
+        assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Closed);
+    }
 
     #[test]
     fn a_pinned_slide_out_stays_and_collapsing_unpins_it() {
@@ -1055,7 +1164,7 @@ mod tests {
         use iced::time::Instant;
         let mut ribbon = Ribbon::default();
         let now = Instant::now();
-        ribbon.toggle_dropdown(DRAW_ID);
+        ribbon.toggle_dropdown("draw_extension");
         assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Open);
 
         // Pinning saves the pin and leaves the dropdown slot free.
@@ -1063,7 +1172,7 @@ mod tests {
         assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Pinned);
         assert!(ribbon.open_dropdown.is_none());
         // Another panel's slide-out opens beside it.
-        ribbon.toggle_dropdown(MODIFY_ID);
+        ribbon.toggle_dropdown("modify_extension");
         assert_eq!(ribbon.slide_look("draw/Modify"), SlideLook::Open);
         assert_eq!(ribbon.slide_look("draw/Draw"), SlideLook::Pinned);
 
@@ -1081,7 +1190,7 @@ mod tests {
         use std::time::Duration;
         let mut ribbon = Ribbon::default();
         let t0 = Instant::now();
-        ribbon.toggle_dropdown(DRAW_ID);
+        ribbon.toggle_dropdown("draw_extension");
         ribbon.on_slide_out(SlideOutMsg::EnterPanel("draw/Draw"), t0);
         // Crossing from the panel to the slide-out keeps it open.
         ribbon.on_slide_out(SlideOutMsg::LeavePanel("draw/Draw"), t0);
@@ -1098,10 +1207,46 @@ mod tests {
         assert!(!ribbon.wants_tick());
     }
 
+    /// The panels tell where the pointer is only while a slide-out may
+    /// close by it: each message draws every window anew.
     #[test]
-    fn extension_submenus_resolve_to_their_parent_panel() {
-        assert_eq!(parent_panel("MULTIPOINT"), Some(DRAW_ID));
-        assert_eq!(parent_panel("DRAWORDER_FRONT"), Some(MODIFY_ID));
-        assert_eq!(parent_panel("unknown"), None);
+    fn the_panels_follow_the_pointer_only_while_a_slide_out_is_open() {
+        use super::{Ribbon, SlideOutMsg};
+        use iced::time::Instant;
+        let mut ribbon = Ribbon::default();
+        let now = Instant::now();
+        assert!(!ribbon.follows_pointer());
+        ribbon.toggle_dropdown("draw_extension");
+        assert!(ribbon.follows_pointer());
+        ribbon.on_slide_out(SlideOutMsg::EnterPanel("draw/Draw"), now);
+        // Closed with the pointer still on the panel: heard until the
+        // pointer leaves it, and quiet after.
+        ribbon.close_dropdown();
+        assert!(ribbon.follows_pointer());
+        ribbon.on_slide_out(SlideOutMsg::LeavePanel("draw/Draw"), now);
+        assert!(!ribbon.follows_pointer());
+        // A pinned one stays open wherever the pointer is.
+        ribbon.on_slide_out(SlideOutMsg::TogglePin("draw/Draw"), now);
+        assert!(!ribbon.follows_pointer());
+    }
+
+    /// A split button on this tab and one in a slide-out of another can hold
+    /// the same tools: each opens its own list.
+    #[test]
+    fn a_list_in_a_slide_out_opens_on_its_own_tab() {
+        let mut ribbon = Ribbon::new();
+        ribbon.active = ribbon
+            .modules
+            .iter()
+            .position(|module| module.id() == "draw")
+            .expect("the draw tab");
+        assert!(ribbon.owns_dropdown("draw_extension"));
+        for list in ["HATCH", "DRAW_POINTS", "DRAWORDER_TYPES"] {
+            assert!(!ribbon.owns_dropdown(list), "{list}");
+            assert!(
+                ribbon.tool_dropdown_list(list, (1600.0, 900.0)).is_some(),
+                "{list}"
+            );
+        }
     }
 }

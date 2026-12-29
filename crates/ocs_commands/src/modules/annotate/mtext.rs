@@ -5,21 +5,9 @@ use document::MText;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, DynField, InputKind, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::HostRequest;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/mtext.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "MTEXT",
-        label: "MText",
-        icon: ICON,
-        event: ModuleEvent::Command("MTEXT".to_string()),
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {

@@ -1,7 +1,7 @@
 ---
 summary: Draws a leader line with an arrowhead, and an optional text annotation at its end.
 related: QLEADER, MLEADER, MTEXT, DIMSTYLE
-ribbon: Draw tab › Annotation panel
+ribbon: Home tab › Annotation panel
 ---
 
 ## Usage

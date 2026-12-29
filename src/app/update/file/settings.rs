@@ -188,6 +188,10 @@ impl OpenCADStudio {
     pub(in crate::app) fn apply_settings(&mut self, s: &crate::app::settings::UserSettings) {
         let language_in_use = self.prefs.language;
         *self.prefs = s.clone();
+        // A layout saved mid-drag can hold empty rows.
+        for layout in self.prefs.toolbar_layouts.values_mut() {
+            layout.tidy();
+        }
         self.set_dyn_input(s.dyn_input);
         crate::app::view::set_keypad_decimal_point(s.keypad_decimal_point);
         crate::entities::entry::set_entry_conventions(s.typed_numbers);
@@ -269,7 +273,7 @@ impl OpenCADStudio {
         self.prefs.ole_quality = s.ole_quality.clamp(0, 3);
         self.prefs.mtext_toolbar = s.mtext_toolbar.clamp(0, 2);
         crate::app::mtext_editor::prefs::set_prefs(s.mtext_editor.clone());
-        self.prefs.group_display_mode = s.group_display_mode.clamp(0, 2);
+        self.set_group_display_mode(s.group_display_mode.clamp(0, 2));
         self.set_selection_anno_display(s.selection_anno_display);
         self.set_anno_monitor(s.anno_monitor);
         self.set_viewport_areas(s.viewport_areas);
@@ -674,6 +678,12 @@ impl OpenCADStudio {
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
         let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
+        // The workspaces list the plugins' tabs as they are now. At start
+        // the customization file is read later, and learns them then.
+        if self.cui.has_shipped_tabs() {
+            self.publish_shipped_tabs();
+            self.show_user_ribbon();
+        }
         // Stage S07: with the tabs rebuilt, the declared commands' buttons
         // take their selection state again (fresh modules start enabled;
         // commands with `applies_to` kinds follow the live selection).
@@ -700,6 +710,7 @@ impl OpenCADStudio {
                 cmds.push(name.clone());
             }
         }
+        crate::ui::runnable::publish_registered(&cmds);
         self.command_line.dynamic_commands = cmds;
     }
 
@@ -903,11 +914,20 @@ impl OpenCADStudio {
             context_menu: self.menus.context_menu_custom.clone(),
             mcp_enabled: self.control.start_enabled,
             shortcuts: crate::app::config::ShortcutConfig {
+                // The customization file keeps its commands' keys.
                 bindings: self
                     .shortcut_editor.shortcut_bindings
                     .iter()
+                    .filter(|(key, command)| {
+                        self.shortcut_editor.cui_bindings.get(*key) != Some(*command)
+                    })
+                    .chain(self.shortcut_editor.replaced_keys.iter().filter(|(key, _)| {
+                        self.shortcut_editor.shortcut_bindings.get(*key)
+                            == self.shortcut_editor.cui_bindings.get(*key)
+                    }))
                     .map(|(key, command)| (key.clone(), command.clone()))
                     .collect(),
+                keys_in_cui: self.shortcut_editor.keys_in_cui,
                 // Loading offered every default (see `apply_config`).
                 known_defaults: crate::app::shortcuts::default_bindings()
                     .into_keys()
@@ -1011,6 +1031,18 @@ impl OpenCADStudio {
         self.plot_ui.plot_dialog = cfg.plot;
         self.menus.context_menu_custom = cfg.context_menu;
         let known = cfg.shortcuts.known_defaults;
+        self.shortcut_editor.keys_in_cui = cfg.shortcuts.keys_in_cui;
+        self.shortcut_editor.cui_bindings.clear();
+        self.shortcut_editor.replaced_keys.clear();
+        self.shortcut_editor.removed_keys = if cfg.shortcuts.keys_in_cui {
+            Default::default()
+        } else {
+            known
+                .iter()
+                .filter(|key| !cfg.shortcuts.bindings.contains_key(*key))
+                .cloned()
+                .collect()
+        };
         self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
         // A default shipped after the table was saved (Ctrl+9, Shift+F12 …)
         // is added once; a default the user removed is not brought back.
@@ -1030,12 +1062,21 @@ impl OpenCADStudio {
                     .or_insert_with(|| "TOGGLESELECTIONCYCLING".into());
             }
         }
-        crate::app::shortcuts::sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
+        // The customization file's keys of its commands join them.
+        self.refresh_cui_bindings();
     }
 
     /// Write the config only when it changed since the last write, so a toggle
     /// persists immediately without thrashing native or browser storage.
     pub(in crate::app) fn save_config(&mut self) {
+        // The Customize window's working copy is written once applied.
+        if self.cui_drafting() {
+            return;
+        }
+        // A QAT edit on the ribbon goes into the customization file.
+        self.sync_qat_into_cui();
+        // A ribbon tab or panel hidden, or panels moved, too.
+        self.sync_ribbon_into_cui();
         let cur = self.current_config();
         let Some(prev) = self.lifecycle.last_saved_config.as_ref() else {
             cur.save();

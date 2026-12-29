@@ -1,6 +1,7 @@
 ---
 summary: Shows the command line if it is hidden, and hides it if it is shown.
 related: COMMANDLINE, COMMANDLINEHIDE
+ribbon: View tab › Palettes panel
 ---
 
 ## Usage

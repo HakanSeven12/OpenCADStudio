@@ -51,9 +51,6 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("CIRCLE_TTT", "Tan, Tan, Tan", ICON_TTT),
 ];
 
-/// Default icon — shown until first use (falls back to Center, Radius).
-pub const ICON: IconKind = ICON_CR;
-
 // ── Shared geometry ────────────────────────────────────────────────────────
 
 fn circle_wire(center: DVec3, radius: f64, plane: WorkingPlane) -> WireModel {

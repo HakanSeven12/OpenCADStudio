@@ -14,34 +14,6 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-pub fn list_tool() -> ToolDef {
-    ToolDef {
-        id: "PARTSLIST",
-        label: "Parts List",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/parts_list.svg")),
-        event: ModuleEvent::Command("PARTSLIST".to_string()),
-    }
-}
-
-pub fn balloon_tool() -> ToolDef {
-    ToolDef {
-        id: "AUTOBALLOON",
-        label: "Auto Balloon",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/auto_balloon.svg")),
-        event: ModuleEvent::Command("AUTOBALLOON".to_string()),
-    }
-}
-
-pub fn edit_tool() -> ToolDef {
-    ToolDef {
-        id: "PARTSLISTEDIT",
-        label: "Edit Parts List",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/parts_list_edit.svg")),
-        event: ModuleEvent::Command("PARTSLISTEDIT".to_string()),
-    }
-}
 
 pub struct PartsCommand {
     name: &'static str,

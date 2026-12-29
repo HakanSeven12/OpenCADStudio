@@ -1,7 +1,7 @@
 ---
 summary: Circles part of the model, of a viewport or of a drawing view and places it enlarged as a detail.
 related: MVIEW, VPSCALE, VIEWTITLE, VIEWBASE, VIEWPROJ, VIEWSECTION, VIEWUPDATE
-ribbon: Model tab › Drawing Views panel
+ribbon: Layout tab › Drawing Views panel
 ---
 
 ## Usage

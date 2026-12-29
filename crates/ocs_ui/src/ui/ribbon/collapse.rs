@@ -2,7 +2,7 @@
 //!
 //! Lays the active module's panels on one row. When they don't all fit, the row
 //! degrades **from the right**, one panel at a time: first a panel shrinks to
-//! compact icon columns, then it collapses to a title button. If even the
+//! compact icon columns without names, then it collapses to a title button. If even the
 //! all-collapsed row overflows, every button drops to its small icon together,
 //! then the buttons are squeezed. The row's height tracks the tallest shown
 //! panel, so it shrinks as the panels do.
@@ -19,6 +19,7 @@ use iced::{
     Shadow, Size, Theme, Vector,
 };
 
+use crate::ui::cui::ribbon::Collapse;
 use crate::ui::message::Message;
 use crate::ui::style::chrome;
 
@@ -32,6 +33,8 @@ pub struct Panel<'a> {
     build: Box<dyn Fn(Level) -> Element<'a, Message> + 'a>,
     /// Dragged far enough off the ribbon, the panel floats.
     floatable: bool,
+    /// How it gives way when the row is too narrow.
+    collapse: Collapse,
 }
 
 impl<'a> Panel<'a> {
@@ -49,7 +52,14 @@ impl<'a> Panel<'a> {
             elements: std::array::from_fn(|_| None),
             build: Box::new(build),
             floatable: false,
+            collapse: Collapse::Auto,
         }
+    }
+
+    /// How the panel gives way when the row is too narrow.
+    pub fn collapse(mut self, collapse: Collapse) -> Self {
+        self.collapse = collapse;
+        self
     }
 
     /// Let the panel float when it is dragged off the ribbon.
@@ -133,7 +143,16 @@ pub struct Widths {
 /// row fits, so no more width is given up than one step and the row's other
 /// panels keep their large buttons. If even the all-collapsed row overflows,
 /// every collapsed panel drops to Tight at once. Forced modes pin everything.
-pub fn decide_levels(mode: CollapseMode, widths: &[Widths], max_w: f32) -> Vec<Level> {
+///
+/// `collapse` says how each panel gives way (by panel; missing ones are
+/// `Auto`): a `Never` panel stays full size, and `Last` panels give way only
+/// after every `Auto` one has.
+pub fn decide_levels_with(
+    mode: CollapseMode,
+    widths: &[Widths],
+    collapse: &[Collapse],
+    max_w: f32,
+) -> Vec<Level> {
     if let Some(level) = mode.forced_level() {
         return vec![level; widths.len()];
     }
@@ -145,8 +164,19 @@ pub fn decide_levels(mode: CollapseMode, widths: &[Widths], max_w: f32) -> Vec<L
     };
     let total =
         |levels: &[Level]| -> f32 { (0..levels.len()).map(|i| width_of(levels[i], i)).sum() };
+    let how = |i: usize| collapse.get(i).copied().unwrap_or_default();
     let mut levels = vec![Level::Full; widths.len()];
-    'panels: for i in (0..widths.len()).rev() {
+    // From the right: the automatic panels, then the ones that go last.
+    let order: Vec<usize> = (0..widths.len())
+        .rev()
+        .filter(|&i| how(i) == Collapse::Auto)
+        .chain(
+            (0..widths.len())
+                .rev()
+                .filter(|&i| how(i) == Collapse::Last),
+        )
+        .collect();
+    'panels: for i in order {
         for degraded in [Level::Compact, Level::Collapsed] {
             if total(&levels) <= max_w {
                 break 'panels;
@@ -157,8 +187,9 @@ pub fn decide_levels(mode: CollapseMode, widths: &[Widths], max_w: f32) -> Vec<L
     if total(&levels) > max_w {
         levels
             .iter_mut()
-            .filter(|l| **l == Level::Collapsed)
-            .for_each(|l| *l = Level::Tight);
+            .enumerate()
+            .filter(|(i, l)| **l == Level::Collapsed && how(*i) != Collapse::Never)
+            .for_each(|(_, l)| *l = Level::Tight);
     }
     // The last step of the cascade may free more than it needed: give the
     // room back, leftmost panel first, one level up where it still fits.
@@ -315,43 +346,6 @@ fn centered_shift(centered: bool, used: f32, max_w: f32) -> f32 {
 /// a panel dragged there leaves the ribbon.
 fn off_row(row: Rectangle, at: Point) -> bool {
     at.y < row.y - FLOAT_MARGIN || at.y > row.y + row.height + FLOAT_MARGIN
-}
-
-/// A 1 px dashed outline along the inside of `r`.
-fn dashed_outline(renderer: &mut Renderer, r: Rectangle, color: Color) {
-    const DASH: f32 = 4.0;
-    const GAP: f32 = 3.0;
-    let mut quad = |bounds: Rectangle| {
-        renderer.fill_quad(
-            renderer::Quad {
-                bounds,
-                border: Border::default(),
-                shadow: Shadow::default(),
-                snap: true,
-            },
-            Background::Color(color),
-        );
-    };
-    let mut x = r.x;
-    while x < r.x + r.width {
-        let width = DASH.min(r.x + r.width - x);
-        quad(Rectangle::new(Point::new(x, r.y), Size::new(width, 1.0)));
-        quad(Rectangle::new(
-            Point::new(x, r.y + r.height - 1.0),
-            Size::new(width, 1.0),
-        ));
-        x += DASH + GAP;
-    }
-    let mut y = r.y;
-    while y < r.y + r.height {
-        let height = DASH.min(r.y + r.height - y);
-        quad(Rectangle::new(Point::new(r.x, y), Size::new(1.0, height)));
-        quad(Rectangle::new(
-            Point::new(r.x + r.width - 1.0, y),
-            Size::new(1.0, height),
-        ));
-        y += DASH + GAP;
-    }
 }
 
 #[derive(Default)]
@@ -580,7 +574,8 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         let levels = if let Some(level) = self.mode.forced_level() {
             vec![level; n]
         } else {
-            decide_levels(self.mode, &widths, max_w)
+            let collapse: Vec<Collapse> = self.panels.iter().map(|p| p.collapse).collect();
+            decide_levels_with(self.mode, &widths, &collapse, max_w)
         };
 
         // Measurements let Auto choose a density without building all variants
@@ -734,9 +729,8 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
         let state = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
         let (back, on) = scroll_arrows(bounds, state.scroll, state.overflow);
-        let on_arrow = |at: Point| {
-            back.is_some_and(|r| r.contains(at)) || on.is_some_and(|r| r.contains(at))
-        };
+        let on_arrow =
+            |at: Point| back.is_some_and(|r| r.contains(at)) || on.is_some_and(|r| r.contains(at));
         // Android and Windows turn a tap into a mouse press too; the browser
         // sends the finger alone.
         let pressed = match event {
@@ -767,16 +761,14 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 cursor.position_over(bounds).map(PanPhase::Press)
             }
-            Event::Mouse(mouse::Event::CursorMoved { position }) => {
-                Some(PanPhase::Move(*position))
-            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => Some(PanPhase::Move(*position)),
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
                 Some(PanPhase::Release)
             }
             #[cfg(target_arch = "wasm32")]
-            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
-                bounds.contains(*position).then_some(PanPhase::Press(*position))
-            }
+            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => bounds
+                .contains(*position)
+                .then_some(PanPhase::Press(*position)),
             #[cfg(target_arch = "wasm32")]
             Event::Touch(iced::touch::Event::FingerMoved { position, .. }) => {
                 Some(PanPhase::Move(*position))
@@ -1030,8 +1022,7 @@ impl<'a> Widget<Message, Theme, Renderer> for CollapsePanels<'a> {
                 };
                 iced::advanced::svg::Renderer::draw_svg(
                     renderer,
-                    iced::advanced::svg::Svg::new(arrow_svg(path))
-                        .color(chrome::title_text(theme)),
+                    iced::advanced::svg::Svg::new(arrow_svg(path)).color(chrome::title_text(theme)),
                     icon,
                     area,
                 );
@@ -1149,7 +1140,11 @@ impl CollapsePanels<'_> {
                     },
                     Background::Color(chrome::title_bar(theme)),
                 );
-                dashed_outline(renderer, b.shrink(PLACEHOLDER_INSET), chrome::accent(theme));
+                crate::ui::kit::dashed_outline(
+                    renderer,
+                    b.shrink(PLACEHOLDER_INSET),
+                    chrome::accent(theme),
+                );
                 continue;
             }
             let level = levels[i];
@@ -1244,19 +1239,13 @@ impl CollapsePanels<'_> {
             if is_btn(levels[left]) && is_btn(levels[right]) {
                 continue;
             }
-            let x = bounds[right].x;
             renderer.fill_quad(
-                renderer::Quad {
-                    bounds: Rectangle {
-                        x,
-                        y: wb.y,
-                        width: crate::ui::icons::hairline(),
-                        height: wb.height,
-                    },
-                    border: Border::default(),
-                    shadow: Shadow::default(),
-                    snap: true,
-                },
+                quad(
+                    bounds[right].x,
+                    wb.y,
+                    crate::ui::icons::hairline(),
+                    wb.height,
+                ),
                 Background::Color(chrome::page(theme)),
             );
         }
@@ -1299,7 +1288,6 @@ fn arrow_svg(path: &'static str) -> iced::advanced::svg::Handle {
         handle
     })
 }
-
 
 impl<'a> From<CollapsePanels<'a>> for Element<'a, Message> {
     fn from(w: CollapsePanels<'a>) -> Self {
@@ -1608,17 +1596,38 @@ mod tests {
     fn forced_modes_pin_every_panel() {
         let widths = [w(200.0, 150.0, 100.0, 50.0), w(180.0, 130.0, 90.0, 40.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Full, &widths, 10.0),
+            decide_levels_with(CollapseMode::Full, &widths, &[], 10.0),
             vec![Level::Full, Level::Full]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Compact, &widths, 10.0),
+            decide_levels_with(CollapseMode::Compact, &widths, &[], 10.0),
             vec![Level::Compact, Level::Compact]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Collapsed, &widths, 10.0),
+            decide_levels_with(CollapseMode::Collapsed, &widths, &[], 10.0),
             vec![Level::Collapsed, Level::Collapsed]
         );
+    }
+
+    /// A panel set never to collapse stays full; one set to go last gives
+    /// way only after the automatic ones.
+    #[test]
+    fn panels_give_way_as_their_tab_says() {
+        let widths = [
+            w(200.0, 150.0, 100.0, 50.0),
+            w(200.0, 150.0, 100.0, 50.0),
+            w(200.0, 150.0, 100.0, 50.0),
+        ];
+        let how = [Collapse::Last, Collapse::Auto, Collapse::Never];
+        // Room for one panel to drop to compact: the automatic one does.
+        assert_eq!(
+            decide_levels_with(CollapseMode::Auto, &widths, &how, 550.0),
+            vec![Level::Full, Level::Compact, Level::Full]
+        );
+        // Very little room: the never one still stays full.
+        let levels = decide_levels_with(CollapseMode::Auto, &widths, &how, 10.0);
+        assert_eq!(levels[2], Level::Full);
+        assert_eq!(levels[0], Level::Tight);
     }
 
     /// A huge Auto width keeps every panel full.
@@ -1626,7 +1635,7 @@ mod tests {
     fn auto_huge_width_keeps_everything_full() {
         let widths = [w(200.0, 150.0, 100.0, 50.0), w(180.0, 130.0, 90.0, 40.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 1e9),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 1e9),
             vec![Level::Full, Level::Full]
         );
     }
@@ -1638,7 +1647,7 @@ mod tests {
         let widths = [w(50.0, 40.0, 30.0, 20.0), w(200.0, 100.0, 60.0, 30.0)];
         // Full row = 250 > 240; rightmost compact => 50 + 100 = 150 <= 240.
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 240.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 240.0),
             vec![Level::Full, Level::Compact]
         );
     }
@@ -1649,7 +1658,7 @@ mod tests {
         let widths = [w(50.0, 25.0, 20.0, 15.0), w(50.0, 25.0, 20.0, 15.0)];
         // Full row 100 > 75; rightmost compact => 75 <= 75; left panel stays FULL.
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 75.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 75.0),
             vec![Level::Full, Level::Compact]
         );
     }
@@ -1662,7 +1671,7 @@ mod tests {
         // full 50 > 25 -> compact 40 > 25 -> collapsed 30 > 25 -> all-collapsed
         // (still) overflows -> TIGHT.
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 25.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 25.0),
             vec![Level::Tight]
         );
     }
@@ -1673,7 +1682,7 @@ mod tests {
     fn auto_cascade_drops_every_collapsed_panel_to_tight() {
         let widths = [w(100.0, 90.0, 50.0, 30.0), w(100.0, 90.0, 50.0, 30.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 20.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 20.0),
             vec![Level::Tight, Level::Tight]
         );
     }
@@ -1685,7 +1694,7 @@ mod tests {
         let widths = [w(30.0, 26.0, 15.0, 12.0), w(100.0, 80.0, 40.0, 20.0)];
         // right: 130 > 100 -> compact 30 + 80 = 110 > 100 -> collapsed 70 fits.
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 100.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 100.0),
             vec![Level::Full, Level::Collapsed]
         );
     }
@@ -1698,17 +1707,31 @@ mod tests {
         // All three right panels collapse (540), the left one turns compact
         // (340); 80 spare lets the first right panel be compact again.
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 420.0),
-            vec![Level::Compact, Level::Compact, Level::Collapsed, Level::Collapsed]
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 420.0),
+            vec![
+                Level::Compact,
+                Level::Compact,
+                Level::Collapsed,
+                Level::Collapsed
+            ]
         );
     }
 
     /// No panels means no levels, in Auto and every forced mode.
     #[test]
     fn no_panels_stays_empty() {
-        assert_eq!(decide_levels(CollapseMode::Auto, &[], 1e9), vec![]);
-        assert_eq!(decide_levels(CollapseMode::Full, &[], 1e9), vec![]);
-        assert_eq!(decide_levels(CollapseMode::Collapsed, &[], 1e9), vec![]);
+        assert_eq!(
+            decide_levels_with(CollapseMode::Auto, &[], &[], 1e9),
+            vec![]
+        );
+        assert_eq!(
+            decide_levels_with(CollapseMode::Full, &[], &[], 1e9),
+            vec![]
+        );
+        assert_eq!(
+            decide_levels_with(CollapseMode::Collapsed, &[], &[], 1e9),
+            vec![]
+        );
     }
 
     /// A single panel walked the whole ladder as the width shrinks: FULL,
@@ -1717,23 +1740,23 @@ mod tests {
     fn single_panel_walks_the_whole_ladder() {
         let widths = [w(100.0, 60.0, 40.0, 20.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 1e9),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 1e9),
             vec![Level::Full]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 100.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 100.0),
             vec![Level::Full]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 75.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 75.0),
             vec![Level::Compact]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 45.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 45.0),
             vec![Level::Collapsed]
         );
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 20.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 20.0),
             vec![Level::Tight]
         );
     }
@@ -1744,7 +1767,7 @@ mod tests {
     fn zero_widths_never_overflow() {
         let widths = [w(0.0, 0.0, 0.0, 0.0), w(0.0, 0.0, 0.0, 0.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 0.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 0.0),
             vec![Level::Full, Level::Full]
         );
     }
@@ -1755,7 +1778,7 @@ mod tests {
     fn endless_row_degrades_everything_to_tight() {
         let widths = [w(50.0, 30.0, 20.0, 10.0), w(50.0, 30.0, 20.0, 10.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 0.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 0.0),
             vec![Level::Tight, Level::Tight]
         );
     }
@@ -1765,7 +1788,7 @@ mod tests {
     fn unbounded_row_keeps_everything_full() {
         let widths = [w(50.0, 30.0, 20.0, 10.0), w(50.0, 30.0, 20.0, 10.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, f32::INFINITY),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], f32::INFINITY),
             vec![Level::Full, Level::Full]
         );
     }
@@ -1778,7 +1801,7 @@ mod tests {
     fn nan_budget_degrades_both_phases_but_no_tight_cascade() {
         let widths = [w(50.0, 30.0, 20.0, 10.0), w(50.0, 30.0, 20.0, 10.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, f32::NAN),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], f32::NAN),
             vec![Level::Collapsed, Level::Collapsed]
         );
     }
@@ -1788,12 +1811,12 @@ mod tests {
     fn exact_fit_at_full_stays_full() {
         let widths = [w(30.0, 20.0, 15.0, 10.0), w(40.0, 25.0, 15.0, 10.0)];
         assert_eq!(
-            decide_levels(CollapseMode::Auto, &widths, 70.0),
+            decide_levels_with(CollapseMode::Auto, &widths, &[], 70.0),
             vec![Level::Full, Level::Full]
         );
     }
 
-    /// `decide_levels` equals a plain `u8` version of its algorithm (each panel
+    /// `decide_levels_with` equals a plain `u8` version of its algorithm (each panel
     /// from the right through its steps + the tight cascade) on a
     /// deterministic sweep of widths and budgets, including the degenerate
     /// 0 / 0 / inf / NaN corner cases.
@@ -1880,7 +1903,7 @@ mod tests {
                     f32::NAN,
                 ];
                 for mw in budgets {
-                    let now: Vec<u8> = decide_levels(CollapseMode::Auto, &widths, mw)
+                    let now: Vec<u8> = decide_levels_with(CollapseMode::Auto, &widths, &[], mw)
                         .iter()
                         .map(|&l| l as u8)
                         .collect();

@@ -1,7 +1,7 @@
 ---
 summary: Restores the layers that the last `LAYISO` turned off or locked.
 related: LAYISO, LAYON, LAYULK, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

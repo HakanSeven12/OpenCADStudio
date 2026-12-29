@@ -4,17 +4,7 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::command::result::DocumentEdit;
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "BLOCK",
-        label: "Create Block",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/block.svg")),
-        event: ModuleEvent::Command("BLOCK".to_string()),
-    }
-}
 
 /// One-shot point picker for the Block Definition dialog's "Pick point" button.
 pub struct BlockPickBasePointCommand;

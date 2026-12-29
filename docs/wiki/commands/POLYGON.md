@@ -1,7 +1,7 @@
 ---
 summary: Draws a regular closed polyline with 3 to 1024 equal sides, sized by a circle or by one edge.
 related: RECTANG, PLINE, PYRAMID
-ribbon: Draw tab › Draw panel (shapes drop-down)
+ribbon: Home tab › Draw panel (shapes drop-down)
 ---
 
 ## Usage

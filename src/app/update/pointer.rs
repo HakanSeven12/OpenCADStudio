@@ -422,12 +422,9 @@ impl OpenCADStudio {
                     return self.update(Message::CommandLine(CommandLineMsg::Finalize));
                 }
                 sel.input.right_click_entered = false;
-                self.menus.menu_bar_popup = None;
-                // A menu closed by a click elsewhere left its editor behind:
-                // a new right-click opens the menu itself (#2619).
-                self.menus.context_menu_editing = None;
                 sel.menu.open(click_pos);
                 drop(sel);
+                self.note_object_menus();
                 // The notifications above the command line go now, not
                 // while the menu is open (#334).
                 self.command_line.collapse_overlay_lines();
@@ -804,7 +801,6 @@ impl OpenCADStudio {
                 Task::none()
             }
             SnapMsg::OverrideTracking | SnapMsg::OverrideTemporaryTracking => {
-                self.snap_ui.snap_override_popup = None;
                 let i = self.active_tab;
                 self.tabs[i].scene.selection.borrow_mut().menu.close();
                 if self.point_modifier_step(i) {
@@ -818,7 +814,6 @@ impl OpenCADStudio {
             }
             SnapMsg::OverrideMtp | SnapMsg::OverrideFrom => {
                 let from = matches!(msg, SnapMsg::OverrideFrom);
-                self.snap_ui.snap_override_popup = None;
                 self.tabs[self.active_tab]
                     .scene
                     .selection
@@ -847,10 +842,6 @@ impl OpenCADStudio {
                         .as_ref(),
                     );
                 }
-                Task::none()
-            }
-            SnapMsg::OverrideClose => {
-                self.snap_ui.snap_override_popup = None;
                 Task::none()
             }
             SnapMsg::DwellTick => self.on_snap_dwell_tick(),

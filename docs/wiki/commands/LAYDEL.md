@@ -1,6 +1,7 @@
 ---
 summary: Deletes a layer and erases every object on it.
 related: LAYMRG, PURGE, LAYER
+ribbon: Home tab › Layers panel (expanded)
 ---
 ## Usage
 1. At `LAYDEL  layer to delete:`, type the layer name.

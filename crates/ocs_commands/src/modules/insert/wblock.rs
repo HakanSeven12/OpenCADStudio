@@ -7,17 +7,6 @@
 use crate::t;
 use document::{Document, EntityType};
 
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "WBLOCK",
-        label: "Write Block",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/insert.svg")),
-        event: ModuleEvent::Command("WBLOCK".to_string()),
-    }
-}
 
 /// Build a standalone `Document` containing the named block's entities
 /// extracted into model space, written in `units` insertion units.

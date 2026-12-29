@@ -12,23 +12,11 @@ use glam::DVec3;
 use std::sync::Mutex;
 
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 pub use crate::entities::table::{table_cell_at, TableCellHit};
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/table.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "TABLE",
-        label: "Table",
-        icon: ICON,
-        event: ModuleEvent::Command("TABLE".to_string()),
-    }
-}
 
 /// Table settings TABLE and -TABLE share and remember: the dialog's column
 /// and row settings, its insertion behaviour and its window choices.

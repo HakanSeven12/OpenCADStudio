@@ -8,22 +8,7 @@
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::command::result::DocumentEdit;
-
-pub mod equal_distance_tool {
-    use super::*;
-    pub fn tool() -> ToolDef {
-        ToolDef {
-            id: "EDCONSTRAINT",
-            label: "Equal Distance",
-            icon: IconKind::Svg(include_bytes!(
-                "../../../../../assets/icons/constrain/equal_distance.svg"
-            )),
-            event: ModuleEvent::Command("EDCONSTRAINT".to_string()),
-        }
-    }
-}
 
 #[derive(Default)]
 pub struct EqualDistanceConstraintCommand {

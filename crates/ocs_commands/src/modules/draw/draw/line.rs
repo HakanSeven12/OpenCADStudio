@@ -12,7 +12,6 @@ use document::types::Vector3;
 use document::{EntityType, Line};
 
 use crate::command::{CadCommand, CmdResult, DeferredPick, TangentObject};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::snap::deferred::{
     point_in_direction, resolve_deferred_line, DeferredCurve, DeferredMode, LineEnd,
@@ -23,15 +22,6 @@ use glam::DVec2;
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "LINE",
-        label: "Line",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/line.svg")),
-        event: ModuleEvent::Command("LINE".to_string()),
-    }
-}
 
 // ── Command implementation ────────────────────────────────────────────────
 

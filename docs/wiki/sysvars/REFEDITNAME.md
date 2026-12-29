@@ -3,7 +3,7 @@ summary: Shows the name of the block or reference being edited in place.
 type: String read-only
 saved: Not saved
 default: "" (empty)
-related: REFEDIT, REFCLOSE, BLOCKSTATE
+related: REFEDIT, REFCLOSE
 ---
 
 ## Notes

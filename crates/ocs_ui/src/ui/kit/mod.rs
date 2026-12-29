@@ -47,32 +47,45 @@
 //! - Icons in `assets/icons/` follow `docs/ui/icon-spec.md`: sizes, pixel
 //!   grid, source colours and what the SVG may contain.
 
+mod dashed;
 mod dropdown;
 mod field;
 pub mod form;
 mod frame;
+mod guides;
 mod grid;
+mod inert;
 mod list;
+mod look;
 pub mod menu;
 mod press;
+mod right_press;
+mod side_scroll;
 mod status;
 mod stepped;
 mod tabs;
 mod toolbar;
 mod tooltip;
 mod tree;
+mod tree_frame;
 mod undoing;
 
+pub use dashed::*;
 pub use dropdown::*;
 pub use field::*;
 pub use frame::*;
 pub use grid::*;
+pub use inert::{inert, pick_target, pick_target_opening};
 pub use list::*;
+pub use look::*;
 pub use press::*;
+pub use right_press::right_press;
+pub use side_scroll::*;
 pub use status::*;
 pub use stepped::*;
 pub use tabs::*;
 pub use toolbar::*;
 pub use tooltip::*;
 pub use tree::*;
+pub use guides::Guides;
 pub use undoing::*;

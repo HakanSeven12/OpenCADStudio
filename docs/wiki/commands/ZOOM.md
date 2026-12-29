@@ -30,4 +30,4 @@ ribbon: View tab › Navigate panel
 - Each layout has its own list of views, and so has each viewport and each tile of model space. In a locked viewport, **Previous** and **Next** move the sheet, as the wheel does. The lists are not saved with the drawing.
 - `ZP` and `ZN` run **Previous** and **Next** directly.
 - `ZOOM` runs transparently inside another command when you type `'ZOOM`.
-- The ribbon offers Zoom Extents, Zoom Window, Zoom In and Zoom Out.
+- The ribbon offers Zoom Extents as a button and the other options in a list below Pan and Orbit.

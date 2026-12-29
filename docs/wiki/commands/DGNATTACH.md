@@ -1,7 +1,7 @@
 ---
 summary: Attaches a DGN file to the drawing as an underlay.
 related: DGNADJUST, DGNCLIP, DGNIMPORT, PDFATTACH, DWFATTACH
-ribbon: Insert tab › Reference panel
+ribbon: Insert tab › Reference panel (Attach drop-down)
 ---
 
 ## Usage

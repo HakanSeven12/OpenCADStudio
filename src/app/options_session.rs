@@ -114,15 +114,24 @@ impl OpenCADStudio {
 
     /// Restore Defaults: every preference as a fresh configuration has it,
     /// the recent files kept. Like any change it waits for Apply or OK.
-    pub(super) fn options_restore_defaults(&mut self) {
+    /// What the customization file keeps is no preference: the workspace in
+    /// use, its ribbon, toolbars and palettes and the Quick Access Toolbar
+    /// stay as they are.
+    pub(super) fn options_restore_defaults(&mut self) -> iced::Task<super::Message> {
+        // The workspace is shown again below, as it is on screen now.
+        if self.prefs.ws_autosave {
+            self.keep_workspace_state();
+        }
         let now = self.current_config();
         let mut config = super::config::AppConfig {
-            recent: now.recent,
+            recent: now.recent.clone(),
             ..Default::default()
         };
-        config.dock.tool_windows = now.dock.tool_windows;
-        config.dock.detached = now.dock.detached;
+        config.dock.tool_windows = now.dock.tool_windows.clone();
+        config.dock.detached = now.dock.detached.clone();
+        config.keep_workspace(&now);
         self.options_apply_config(config);
+        self.set_workspace(&self.workspace_name())
     }
 
     /// Restore Defaults of one card: its own settings only. Like any change it
@@ -215,6 +224,7 @@ impl OpenCADStudio {
             }
         }
         self.save_config();
+        self.keep_qat_place();
     }
 }
 
@@ -257,10 +267,10 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: lineweights_always, line_smoothing, lineweight_display_scale, textfill)
         }
         S::WindowElements => {
-            reset!(settings: show_menu_bar, menu_bar_position, ribbon_closed, qat_layer_width,
-                status_bar_hidden);
+            // Whether the menu bar and the ribbon show, and the place of the
+            // Quick Access Toolbar, belong to the workspace.
+            reset!(settings: menu_bar_position, status_bar_hidden);
             let (layout, default) = (&mut config.ribbon.layout, default.ribbon.layout);
-            layout.qat_position = default.qat_position;
             layout.centered = default.centered;
             layout.wheel_switches_tabs = default.wheel_switches_tabs;
             layout.animated_tips = default.animated_tips;
@@ -350,12 +360,12 @@ mod tests {
         let _ = app.update(Message::Options(OptionsMsg::DefaultSaveFormatChanged(standard.into())));
         assert_eq!(app.new_drawing_format(), (standard, None), "the user picked the standard format");
         let config = app.current_config();
-        app.options_restore_defaults();
+        let _ = app.options_restore_defaults();
         assert_eq!(app.new_drawing_format(), ("DXF 2013", Some("Pipes")));
         app.apply_config(config);
         assert_eq!(app.new_drawing_format(), (standard, None), "the choice is kept in the profile");
 
-        app.options_restore_defaults();
+        let _ = app.options_restore_defaults();
         app.plugin_ui.disabled_plugins.insert(plugin.id);
         assert_eq!(app.new_drawing_format(), (standard, None), "the plugin is turned off");
     }
@@ -426,6 +436,47 @@ mod tests {
         assert_eq!(app.prefs.zoom_factor, before);
         assert_eq!(app.active_modal, None);
         assert!(!app.options_dirty());
+    }
+
+    /// Restore Defaults leaves what the customization file keeps alone.
+    #[test]
+    fn restore_defaults_leaves_the_customization_alone() {
+        use crate::ui::cui::{ControlKind, QatDef, ToolbarItem, WsQat};
+        use crate::ui::ribbon::QatPosition;
+        let _lock = crate::app::update::customization_file_lock();
+        let mut app = app();
+        let before = app.cui.user().clone();
+        let mut user = before.clone();
+        user.qat = Some(QatDef {
+            items: vec![ToolbarItem::Control(ControlKind::Layer, Some(300))],
+            ..Default::default()
+        });
+        app.set_user_cui(user);
+        // The place of the toolbar goes straight into the workspace.
+        let _ = app.update(Message::Options(OptionsMsg::QatPositionChanged(
+            QatPosition::BelowRibbon,
+        )));
+        let place = |app: &OpenCADStudio| {
+            let name = app.workspace_name();
+            app.cui.resolved().workspace(&name).map(|w| w.qat)
+        };
+        assert_eq!(place(&app), Some(WsQat::At(QatPosition::BelowRibbon)));
+        let mut layout = app.ribbon.layout().clone();
+        layout.hidden_panels.insert("draw/Modify".into());
+        app.ribbon.set_layout(layout);
+        app.save_config();
+        let _ = app.update(Message::Options(OptionsMsg::Open));
+        let zoom = app.prefs.zoom_factor;
+        let _ = app.update(Message::Options(OptionsMsg::ZoomFactorChanged(zoom + 7)));
+        let kept = app.cui.user().clone();
+        let _ = app.update(Message::Options(OptionsMsg::RestoreDefaults));
+        assert_eq!(app.prefs.zoom_factor, zoom);
+        assert!(app.ribbon.layout().hidden_panels.contains("draw/Modify"));
+        assert_eq!(app.ribbon.layout().qat_position, QatPosition::BelowRibbon);
+        let _ = app.update(Message::Options(OptionsMsg::Ok));
+        assert_eq!(app.cui.user().qat, kept.qat);
+        assert_eq!(place(&app), Some(WsQat::At(QatPosition::BelowRibbon)));
+        app.set_user_cui(before);
     }
 
     #[test]

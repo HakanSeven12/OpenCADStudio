@@ -14,19 +14,8 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SPLINEDIT",
-        label: "Spline Edit",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/spline.svg")),
-        event: ModuleEvent::Command("SPLINEDIT".to_string()),
-    }
-}
 
 #[derive(Clone, Copy)]
 enum Step {

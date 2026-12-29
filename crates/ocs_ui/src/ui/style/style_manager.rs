@@ -110,7 +110,7 @@ pub struct StyleRow {
 }
 
 const NEW: &[u8] = include_bytes!("../../../../../assets/icons/ui/doc_new.svg");
-const COPY: &[u8] = include_bytes!("../../../../../assets/icons/ui/copy.svg");
+const COPY: &[u8] = include_bytes!("../../../../../assets/icons/ui/clipboard_copy.svg");
 const DELETE: &[u8] = include_bytes!("../../../../../assets/icons/ui/trash.svg");
 const IMPORT: &[u8] = include_bytes!("../../../../../assets/icons/ui/import.svg");
 const SET_CURRENT: &[u8] = include_bytes!("../../../../../assets/icons/ui/set_current.svg");

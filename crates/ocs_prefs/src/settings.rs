@@ -290,14 +290,16 @@ pub const DEFAULT_GRIP_OBJECT_LIMIT: i32 = 100;
 /// constant alongside the application's `apply_grip_budget` as `ui_grip_budget`.
 pub const MAX_SELECTED_GRIPS: usize = 4096;
 
-/// A workspace saved with WSSAVE: the layout (Toolbar or Ribbon) and the
-/// ribbon tabs and panels it hides.
+/// A workspace as WSSAVE kept it in the settings.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedWorkspace {
     pub name: String,
+    /// The Toolbar layout (Classic): the ribbon was closed.
     pub toolbar: bool,
+    /// The ribbon tabs hidden, by module.
     pub hidden_tabs: std::collections::BTreeSet<String>,
+    /// The ribbon panels hidden, by panel key.
     pub hidden_panels: std::collections::BTreeSet<String>,
 }
 
@@ -379,20 +381,58 @@ pub struct UserSettings {
     pub hatch_path_alignment: u8,
     /// "Do not show this message again" on the hatch boundary warning.
     pub hatch_boundary_warning_off: bool,
-    /// MENUBAR: the classic pull-down menus show above the ribbon.
+    /// MENUBAR: the classic pull-down menus show above the ribbon. Kept
+    /// in the workspace now: read from older settings once, to move it
+    /// there, and no longer written.
+    #[serde(skip_serializing)]
     pub show_menu_bar: bool,
     /// Where the pull-down menus show while MENUBAR is 1.
     pub menu_bar_position: MenuBarPosition,
     /// STATUSBAR 0 hid the status bar along the bottom of the window.
     pub status_bar_hidden: bool,
-    /// RIBBONCLOSE hid the ribbon; RIBBON brings it back.
+    /// RIBBONCLOSE hid the ribbon; RIBBON brings it back. Kept in the
+    /// workspace now: read from older settings once, no longer written.
+    #[serde(skip_serializing)]
     pub ribbon_closed: bool,
-    /// The workspace WSCURRENT last set; empty before any (#4930).
+    /// The toolbars each workspace shows and where, by workspace name, as
+    /// they are this session. A workspace with no entry is seeded from the
+    /// customization file, which keeps them (WSAUTOSAVE).
+    #[serde(skip)]
+    pub toolbar_layouts: std::collections::BTreeMap<String, crate::ui::toolbars::ToolbarLayout>,
+    /// The workspace layout (menu bar, ribbon, toolbars, palettes) is kept
+    /// in the customization file only. A settings file from before has
+    /// none of this: its layout moves into the current workspace once.
+    #[serde(default)]
+    pub layout_in_cui: bool,
+    /// WSCURRENT: the current workspace of the customization file. Empty:
+    /// All Tools, or Classic while the ribbon is closed (older
+    /// settings).
     pub workspace: String,
-    /// The workspaces saved with WSSAVE.
+    /// The last switch between the Ribbon and the Toolbar layout: the
+    /// workspace left and the one it went to, to come back to the first.
+    pub workspace_switched: Option<(String, String)>,
+    /// The workspaces WSSAVE kept here before they had a place in the
+    /// customization file: read once, to move them there. Written only as
+    /// long as they have not moved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub saved_workspaces: Vec<SavedWorkspace>,
-    /// The status bar names the current workspace beside its button.
-    pub workspace_label: bool,
+    /// The tool each flyout shows on its face (the last one picked), by
+    /// flyout id.
+    pub flyout_last: std::collections::BTreeMap<String, String>,
+    /// TOOLBUTTONSIZE per workspace (0 small, 1 large, 2 extra large) this
+    /// session; a workspace with no entry takes the customization file's
+    /// size. Kept in the workspace.
+    #[serde(skip)]
+    pub toolbar_button_sizes: std::collections::BTreeMap<String, u8>,
+    /// LOCKUI: bit 1 locks docked toolbars, bit 4 floating ones (2 and 8,
+    /// the palettes, are kept as set); a negative value suspends the lock.
+    pub lockui: i16,
+    /// The page the Customize window showed last (`Node::key`): it opens
+    /// there again.
+    pub cui_page: String,
+    /// WSAUTOSAVE: switching to another workspace first keeps how the
+    /// panels, menu bar and ribbon are now in the one left.
+    pub ws_autosave: bool,
     /// COMMANDLINEHIDE (Ctrl+9) hid the command line; COMMANDLINE shows it.
     pub command_line_hidden: bool,
     /// The Layer Manager's column order; a hidden column is led by `-`.
@@ -819,8 +859,10 @@ pub struct UserSettings {
     /// When true, saving over an existing file first copies it to a sibling
     /// `<name>.bak` so a faulty or accidental save can be recovered (#205).
     pub backup_on_save: bool,
-    /// How wide the layer list of the Quick Access Toolbar is, in pixels, where
-    /// the window has the room.
+    /// How wide the layer list of the Quick Access Toolbar is, in pixels.
+    /// The customization file keeps it: read from older settings once, to
+    /// move it there, and no longer written.
+    #[serde(skip_serializing)]
     pub qat_layer_width: u16,
     /// When true (default), the app (re)registers itself as a .dwg/.dxf/.bak
     /// handler on every launch. Toggle with the FILEASSOC command.
@@ -1128,9 +1170,6 @@ impl Default for UserSettings {
         Self {
             block_editor: BlockEditorPreferences::default(),
             spacemouse: crate::input::spacemouse::Preferences::default(),
-            workspace: String::new(),
-            saved_workspaces: Vec::new(),
-            workspace_label: false,
             dyn_input: true,
             dyn_mode: 3,
             dyn_pointer_cartesian: false,
@@ -1171,6 +1210,16 @@ impl Default for UserSettings {
             menu_bar_position: MenuBarPosition::OwnRow,
             status_bar_hidden: false,
             ribbon_closed: false,
+            toolbar_layouts: Default::default(),
+            layout_in_cui: true,
+            workspace_switched: None,
+            workspace: String::new(),
+            saved_workspaces: Vec::new(),
+            flyout_last: Default::default(),
+            toolbar_button_sizes: Default::default(),
+            lockui: 0,
+            cui_page: String::new(),
+            ws_autosave: true,
             command_line_hidden: false,
             layer_columns: Vec::new(),
             ribbon_layers_follow_filter: false,
@@ -1800,7 +1849,6 @@ impl UserSettings {
                 self.pick_add_retains = !shift_to_add;
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
-            M::QatLayerWidthChanged(width) => self.qat_layer_width = width,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
             M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,

@@ -1,7 +1,7 @@
 ---
 summary: Moves the selected objects to the current layer.
 related: LAYMCH, COPYTOLAYER, QLAYER, LAYER
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 ## Usage
 1. Select the objects, or run the command and select them at the prompt.

@@ -1,6 +1,7 @@
 ---
 summary: Attaches a center mark or centerline to a circle, arc or pair of lines that it should follow.
 related: CENTERDISASSOCIATE, CENTERRESET, CENTERMARK, CENTERLINE
+ribbon: Annotate tab › Centerlines panel (slide-out)
 ---
 
 ## Usage

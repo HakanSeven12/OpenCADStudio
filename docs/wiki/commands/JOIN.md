@@ -1,7 +1,7 @@
 ---
 summary: Joins lines, arcs, open polylines and open splines that meet end to end into one object.
 related: PEDIT, BREAK, BREAKATPOINT, EXPLODE
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 ## Usage
 1. At `Select source object or multiple objects to join at once:`, select objects.

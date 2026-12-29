@@ -11,32 +11,40 @@ use iced::widget::{button, container, row, text, Space};
 use iced::{Background, Element, Fill, Length, Theme};
 
 use super::layout::{QatBuiltin, QatItem};
-use super::ribbon_menu::{check_row, fit_width, MenuTarget, RightPress};
+use super::ribbon_menu::{check_row, fit_width, menu_on_right_press, MenuTarget};
 use super::widgets::{
     combo_btn_style, layer_combo_face, qat_split_part_style, quick_access_btn,
     render_history_control, split_outline, top_hist_btn_style, CENTER_LAYER_COMBO, DIM_LAYER_COMBO,
     LAYER_COMBO_ID, MLEADER_LAYER_COMBO, PROP_COLOR_ID, PROP_LINETYPE_ID, PROP_LW_ID, SMALL_ICON,
-    TOP_HIST_GAP,
+    TEXT_LAYER_COMBO, TOP_HIST_GAP,
 };
 use super::{Ribbon, REDO_HISTORY_ID, UNDO_HISTORY_ID};
-use crate::ui::message::Message;
 use crate::modules::IconKind;
 use crate::ui::icons;
+use crate::ui::message::Message;
+use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::TabMsg;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::wrap_bar::PosReport;
-use crate::ui::messages::TabMsg;
-use crate::ui::messages::PanelsMsg;
 
 /// The layer combo in the toolbar; it opens the ribbon combo's list.
 pub const QAT_LAYER_COMBO_ID: &str = "QAT_LAYER_COMBO";
 /// The Switch Windows and User Interface menus.
 pub const QAT_SWITCH_ID: &str = "QAT_SWITCH_WINDOWS";
 pub const QAT_UI_ID: &str = "QAT_USER_INTERFACE";
-/// The customize button and its menu, and More Commands.
+/// The workspace list.
+pub const QAT_WORKSPACE_ID: &str = "QAT_WORKSPACE";
+/// What a workspace list offers under the workspaces: its label and the
+/// command it runs (the status bar's gear offers them too).
+pub fn workspace_actions() -> [(String, &'static str); 3] {
+    [
+        (crate::tr!("toolbar", "workspace-save-as"), "WSSAVE"),
+        (crate::tr!("toolbar", "workspace-settings"), "WSSETTINGS"),
+        (crate::tr!("toolbar", "workspace-customize"), "CUI"),
+    ]
+}
+/// The customize button and its menu.
 pub const QAT_CUSTOMIZE_ID: &str = "QAT_CUSTOMIZE";
-pub const QAT_PICKER_ID: &str = "QAT_MORE_COMMANDS";
-/// More Commands' search field.
-pub const QAT_PICKER_INPUT: &str = "qat_more_commands_input";
 /// A bar with a ▾ under it.
 const CUSTOMIZE_ICON: &str = "M6 7h12 M8.5 11.5L12 15l3.5-3.5";
 /// The customize button while some items have no room: a ».
@@ -55,26 +63,22 @@ struct QatList {
     id: &'static str,
     /// The ribbon list whose dropdown it opens.
     source: &'static str,
-    /// The system variable it sets, which More Commands finds it by.
-    variable: &'static str,
-    /// Its name, as its tooltip and More Commands show.
+    /// Its name, as its tooltip shows.
     name: fn() -> String,
 }
 
 /// The ribbon lists the toolbar can hold.
-static LISTS: [QatList; 11] = {
+static LISTS: [QatList; 12] = {
     const fn list(
         control: QatBuiltin,
         id: &'static str,
         source: &'static str,
-        variable: &'static str,
         name: fn() -> String,
     ) -> QatList {
         QatList {
             control,
             id,
             source,
-            variable,
             name,
         }
     }
@@ -83,78 +87,67 @@ static LISTS: [QatList; 11] = {
             QatBuiltin::LayerCombo,
             QAT_LAYER_COMBO_ID,
             LAYER_COMBO_ID,
-            "CLAYER",
             || crate::t!("Layer").into_owned(),
         ),
-        list(
-            QatBuiltin::Color,
-            "QAT_COLOR",
-            PROP_COLOR_ID,
-            "CECOLOR",
-            || crate::t!("Color").into_owned(),
-        ),
+        list(QatBuiltin::Color, "QAT_COLOR", PROP_COLOR_ID, || {
+            crate::t!("Color").into_owned()
+        }),
         list(
             QatBuiltin::Linetype,
             "QAT_LINETYPE",
             PROP_LINETYPE_ID,
-            "CELTYPE",
             || crate::t!("Linetype").into_owned(),
         ),
-        list(
-            QatBuiltin::Lineweight,
-            "QAT_LINEWEIGHT",
-            PROP_LW_ID,
-            "CELWEIGHT",
-            || crate::t!("Lineweight").into_owned(),
-        ),
+        list(QatBuiltin::Lineweight, "QAT_LINEWEIGHT", PROP_LW_ID, || {
+            crate::t!("Lineweight").into_owned()
+        }),
         list(
             QatBuiltin::TextStyle,
             "QAT_TEXT_STYLE",
             "TEXT_STYLE_COMBO",
-            "TEXTSTYLE",
             || crate::t!("Text Style").into_owned(),
         ),
         list(
             QatBuiltin::DimStyle,
             "QAT_DIM_STYLE",
             "DIM_STYLE_COMBO",
-            "DIMSTYLE",
             || crate::t!("Dimension Style").into_owned(),
         ),
         list(
             QatBuiltin::MleaderStyle,
             "QAT_MLEADER_STYLE",
             "MLEADER_STYLE_COMBO",
-            "CMLEADERSTYLE",
             || crate::t!("Multileader Style").into_owned(),
         ),
         list(
             QatBuiltin::TableStyle,
             "QAT_TABLE_STYLE",
             "TABLE_STYLE_COMBO",
-            "CTABLESTYLE",
             || crate::t!("Table Style").into_owned(),
         ),
         list(
             QatBuiltin::DimLayer,
             "QAT_DIM_LAYER",
             DIM_LAYER_COMBO,
-            "DIMLAYER",
             || crate::t!("Dimension Layer").into_owned(),
         ),
         list(
             QatBuiltin::MleaderLayer,
             "QAT_MLEADER_LAYER",
             MLEADER_LAYER_COMBO,
-            "MLEADERLAYER",
             || crate::t!("Multileader Layer").into_owned(),
         ),
         list(
             QatBuiltin::CenterLayer,
             "QAT_CENTER_LAYER",
             CENTER_LAYER_COMBO,
-            "CENTERLAYER",
             || crate::tr!("ribbon-menu", "center-layer"),
+        ),
+        list(
+            QatBuiltin::TextLayer,
+            "QAT_TEXT_LAYER",
+            TEXT_LAYER_COMBO,
+            || crate::t!("Text Layer").into_owned(),
         ),
     ]
 };
@@ -170,10 +163,78 @@ pub(super) fn list_ids(control: QatBuiltin) -> Option<(&'static str, &'static st
 
 /// The ribbon list the toolbar list `id` opens, if it is one.
 pub fn list_source(id: &str) -> Option<&'static str> {
+    // A toolbar's copy of a list: `<list id>#<toolbar>`.
+    let id = id.split_once('#').map_or(id, |(list, _)| list);
     LISTS
         .iter()
         .find(|list| list.id == id)
         .map(|list| list.source)
+}
+
+/// The id the copy of `item` at `at` on the Quick Access Toolbar opens
+/// by: `id` for the first, `id#qat<n>` for the n-th repeat.
+pub(super) fn copy_id(id: &str, qat: &[QatItem], at: usize) -> String {
+    let repeat = qat.get(at).map_or(0, |item| {
+        qat[..at].iter().filter(|held| held.same(item)).count()
+    });
+    if repeat == 0 {
+        id.to_string()
+    } else {
+        format!("{id}#qat{repeat}")
+    }
+}
+
+/// The id the Quick Access Toolbar's copy of app list `kind` opens by,
+/// as a toolbar's list does (`Msg::ListToggle`).
+pub fn qat_app_list_id(kind: crate::ui::cui::ControlKind) -> String {
+    crate::ui::toolbars::controls::control_id(kind, "qat")
+}
+
+/// The id of list `qat_id` on toolbar `toolbar`.
+pub fn toolbar_list_id(qat_id: &str, toolbar: &str) -> String {
+    format!("{qat_id}#{toolbar}")
+}
+
+use crate::ui::prefs::QAT_LAYER_WIDTH_MAX;
+
+/// The narrowest a list on the toolbar can be set.
+const QAT_LIST_MIN_W: u16 = 40;
+
+/// The own width of a control on the toolbar; `None` for a button.
+fn list_width(control: QatBuiltin) -> Option<f32> {
+    match control {
+        QatBuiltin::Undo
+        | QatBuiltin::Redo
+        | QatBuiltin::SwitchWindows
+        | QatBuiltin::UserInterface => None,
+        QatBuiltin::LayerCombo => Some(metrics::QAT_COMBO_W),
+        QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight => {
+            Some(metrics::QAT_PROP_COMBO_W)
+        }
+        QatBuiltin::Workspace => Some(metrics::QAT_WORKSPACE_W),
+        _ => Some(metrics::QAT_STYLE_COMBO_W),
+    }
+}
+
+/// The picture of a list shown as a button (a toolbar docked at a side):
+/// the icon of the command that manages what it lists.
+fn list_icon(control: QatBuiltin) -> Option<&'static [u8]> {
+    let command = match control {
+        QatBuiltin::LayerCombo
+        | QatBuiltin::DimLayer
+        | QatBuiltin::MleaderLayer
+        | QatBuiltin::CenterLayer
+        | QatBuiltin::TextLayer => "LAYER",
+        QatBuiltin::Color => "COLOR",
+        QatBuiltin::Linetype => "LINETYPE",
+        QatBuiltin::Lineweight => "LWEIGHT",
+        QatBuiltin::TextStyle => "STYLE",
+        QatBuiltin::DimStyle => "DIMSTYLE",
+        QatBuiltin::MleaderStyle => "MLEADERSTYLE",
+        QatBuiltin::TableStyle => "TABLESTYLE",
+        _ => return None,
+    };
+    crate::ui::command_table::command_icon(command)
 }
 
 /// The toolbar control copying the ribbon list `ribbon_id`, if the toolbar
@@ -183,11 +244,6 @@ pub(super) fn list_control(ribbon_id: &str) -> Option<QatBuiltin> {
         .iter()
         .find(|list| list.source == ribbon_id)
         .map(|list| list.control)
-}
-
-/// Every list the toolbar can hold, with the system variable it sets.
-pub(super) fn list_controls() -> impl Iterator<Item = (QatBuiltin, &'static str)> {
-    LISTS.iter().map(|list| (list.control, list.variable))
 }
 
 /// The name of the list `control` (empty if it is not one).
@@ -238,7 +294,8 @@ pub(super) enum QatLook {
 /// The command items' looks, for the language they were worked out in.
 #[derive(Default)]
 pub(super) struct QatCache {
-    generation: Option<u64>,
+    /// The language and the registered commands they were worked out with.
+    generation: Option<(u64, u64)>,
     looks: HashMap<String, QatLook>,
 }
 
@@ -306,16 +363,17 @@ impl Ribbon {
                 icon: FaceIcon::Tool(icon),
             };
         }
-        if let Some((label, icon)) = crate::ui::menu_bar::entry_for_line(cmd) {
+        if let Some((label, icon)) = crate::ui::menu_bar::entry_for_line(self.menu_set.menus(), cmd)
+        {
             // A menu entry with no picture of its own (File > Close) takes
             // the command's registered icon.
-            let icon = icon.or_else(|| crate::modules::registry::command_icon(cmd));
+            let icon = icon.or_else(|| crate::ui::command_table::command_icon(cmd));
             return Face {
                 label: label.trim_end_matches('.').to_string(),
                 icon: icon.map_or(FaceIcon::Text, |icon| FaceIcon::Tool(IconKind::Svg(icon))),
             };
         }
-        if let Some(icon) = crate::modules::registry::command_icon(cmd) {
+        if let Some(icon) = crate::ui::command_table::command_icon(cmd) {
             return Face {
                 label: cmd.to_string(),
                 icon: FaceIcon::Tool(IconKind::Svg(icon)),
@@ -329,10 +387,14 @@ impl Ribbon {
 
     /// What the command item `cmd` is: a split item for a ribbon dropdown,
     /// else a button with its face. Worked out once per command and kept
-    /// until the language or the tabs change, as it searches every tab and
+    /// until the language, the tabs or the commands of plugins and LISP
+    /// files change, as it searches every tab and
     /// the menu bar.
     pub(super) fn qat_look(&self, cmd: &str) -> QatLook {
-        let generation = crate::i18n::language_generation();
+        let generation = (
+            crate::i18n::language_generation(),
+            crate::ui::runnable::generation(),
+        );
         let key = cmd.trim().to_ascii_uppercase();
         {
             let mut cache = self.qat_cache.borrow_mut();
@@ -355,7 +417,7 @@ impl Ribbon {
                 face: self.command_face(cmd),
                 // A ribbon button's command works even when it is not a
                 // registered command (`_SSMTOGGLE`, `DIMEDIT;O`, plugins').
-                runs: crate::ui::menu_bar::implemented(cmd) || self.ribbon_face(cmd).is_some(),
+                runs: crate::ui::runnable::runs(cmd) || self.ribbon_face(cmd).is_some(),
             },
         };
         self.qat_cache.borrow_mut().looks.insert(key, look.clone());
@@ -393,79 +455,211 @@ impl Ribbon {
         undo_count: usize,
         redo_count: usize,
     ) -> Vec<Element<'_, Message>> {
-        let items = self.layout.qat.iter().map(|item| match item {
-            QatItem::Command(cmd) => match self.qat_look(cmd) {
-                QatLook::Split {
-                    id,
-                    label,
-                    items,
-                    default,
-                } => self.qat_split(id, label, &items, default),
-                QatLook::Plain { face, runs } => quick_access_btn(face, cmd.clone(), runs),
-            },
-            QatItem::Builtin(QatBuiltin::Undo) => {
-                render_history_control("Undo", UNDO_HISTORY_ID, undo_count, &self.open_dropdown)
-            }
-            QatItem::Builtin(QatBuiltin::Redo) => {
-                render_history_control("Redo", REDO_HISTORY_ID, redo_count, &self.open_dropdown)
-            }
-            QatItem::Builtin(QatBuiltin::LayerCombo) => super::keytips::anchor_with(
-                || super::keytips::quick_access_anchor(QAT_LAYER_COMBO_ID),
-                container(layer_combo_face(
-                    QAT_LAYER_COMBO_ID,
-                    &self.layer_infos,
-                    &self.active_layer,
-                    self.open_dropdown.as_deref() == Some(QAT_LAYER_COMBO_ID),
-                    self.qat_layer_w.get()[1],
-                    false,
-                ))
-                .padding([0.0, metrics::QAT_COMBO_MARGIN]),
-            ),
-            QatItem::Builtin(QatBuiltin::SwitchWindows) => self.qat_menu_button(
-                QAT_SWITCH_ID,
-                SWITCH_WINDOWS_ICON,
-                crate::tr!("ribbon-menu", "switch-windows"),
-            ),
-            QatItem::Builtin(QatBuiltin::UserInterface) => self.qat_menu_button(
-                QAT_UI_ID,
-                USER_INTERFACE_ICON,
-                crate::tr!("ribbon-menu", "user-interface"),
-            ),
-            QatItem::Builtin(control) => self.qat_list(*control),
-            QatItem::Separator => separator(),
-        });
         // Right-clicked, an item offers to leave the toolbar.
-        items
+        self.qat_item_views(&self.layout.qat, undo_count, redo_count)
+            .into_iter()
             .enumerate()
-            .map(|(index, item)| RightPress::for_target(MenuTarget::Qat(index), item).into())
+            .map(|(index, item)| menu_on_right_press(MenuTarget::Qat(index), item))
             .collect()
     }
 
-    /// The width set for the toolbar's layer list.
-    pub fn set_qat_layer_width(&self, width: u16) {
-        use crate::ui::prefs::{QAT_LAYER_WIDTH_MAX, QAT_LAYER_WIDTH_MIN};
-        let set = f32::from(width.clamp(QAT_LAYER_WIDTH_MIN, QAT_LAYER_WIDTH_MAX));
-        let [_, shown] = self.qat_layer_w.get();
-        self.qat_layer_w.set([set, shown.min(set)]);
+    /// The views of `qat`'s items, left to right, without their right-click.
+    fn qat_item_views(
+        &self,
+        qat: &[QatItem],
+        undo_count: usize,
+        redo_count: usize,
+    ) -> Vec<Element<'_, Message>> {
+        qat.iter()
+            .enumerate()
+            .map(|(at, item)| {
+                // A control added more than once: each copy opens its own list.
+                let copy = |id: &str| copy_id(id, qat, at);
+                match item {
+                    QatItem::Command(cmd) => match self.qat_look(cmd) {
+                        QatLook::Split {
+                            id,
+                            label,
+                            items,
+                            default,
+                        } => self.qat_split(id, label, &items, default),
+                        QatLook::Plain { face, runs } => quick_access_btn(face, cmd.clone(), runs),
+                    },
+                    QatItem::Builtin(QatBuiltin::Undo) => render_history_control(
+                        "Undo",
+                        &copy(UNDO_HISTORY_ID),
+                        undo_count,
+                        &self.open_dropdown,
+                    ),
+                    QatItem::Builtin(QatBuiltin::Redo) => render_history_control(
+                        "Redo",
+                        &copy(REDO_HISTORY_ID),
+                        redo_count,
+                        &self.open_dropdown,
+                    ),
+                    QatItem::Builtin(QatBuiltin::LayerCombo) => {
+                        let id = copy(QAT_LAYER_COMBO_ID);
+                        let anchor = super::keytips::quick_access_anchor(&id);
+                        super::keytips::anchor_with(
+                            move || anchor,
+                            container(layer_combo_face(
+                                &id,
+                                &self.layer_infos,
+                                &self.active_layer,
+                                self.dropdown_open(&id),
+                                self.qat_list_w(at, metrics::QAT_COMBO_W),
+                                false,
+                            ))
+                            .padding([0.0, metrics::QAT_COMBO_MARGIN]),
+                        )
+                    }
+                    QatItem::Builtin(QatBuiltin::SwitchWindows) => self.qat_menu_button(
+                        QAT_SWITCH_ID,
+                        SWITCH_WINDOWS_ICON,
+                        crate::tr!("ribbon-menu", "switch-windows"),
+                    ),
+                    QatItem::Builtin(QatBuiltin::UserInterface) => self.qat_menu_button(
+                        QAT_UI_ID,
+                        USER_INTERFACE_ICON,
+                        crate::tr!("ribbon-menu", "user-interface"),
+                    ),
+                    QatItem::Builtin(QatBuiltin::Workspace) => {
+                        self.qat_workspace_button(self.qat_list_w(at, metrics::QAT_WORKSPACE_W))
+                    }
+                    QatItem::Builtin(
+                        control @ (QatBuiltin::TextLayer
+                        | QatBuiltin::TextFind
+                        | QatBuiltin::TextHeight
+                        | QatBuiltin::XrefFade),
+                    ) => {
+                        let kind = crate::ui::cui::qat::control_of(*control);
+                        let element = self
+                            .control_widget(kind, self.qat_list_w(at, metrics::QAT_STYLE_COMBO_W))
+                            .unwrap_or_else(|| Space::new().into());
+                        container(element)
+                            .padding([0.0, metrics::QAT_COMBO_MARGIN])
+                            .into()
+                    }
+                    QatItem::Builtin(
+                        control @ (QatBuiltin::PlotStyle
+                        | QatBuiltin::VisualStyle
+                        | QatBuiltin::NamedView
+                        | QatBuiltin::Ucs
+                        | QatBuiltin::ViewportScale),
+                    ) => self.qat_app_list(
+                        &copy(&qat_app_list_id(crate::ui::cui::qat::control_of(*control))),
+                        self.qat_list_w(at, metrics::QAT_STYLE_COMBO_W),
+                    ),
+                    QatItem::Builtin(control) => {
+                        let width = list_width(*control).unwrap_or(metrics::QAT_STYLE_COMBO_W);
+                        self.qat_list(*control, &copy, self.qat_list_w(at, width))
+                    }
+                    QatItem::Separator => separator(),
+                }
+            })
+            .collect()
+    }
+
+    /// The lists on the Quick Access Toolbar the app fills from the drawing
+    /// (`set_qat_lists`), in order.
+    pub fn qat_app_kinds(&self) -> Vec<(crate::ui::cui::ControlKind, String)> {
+        self.layout
+            .qat
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| match item {
+                QatItem::Builtin(
+                    control @ (QatBuiltin::PlotStyle
+                    | QatBuiltin::VisualStyle
+                    | QatBuiltin::NamedView
+                    | QatBuiltin::Ucs
+                    | QatBuiltin::ViewportScale),
+                ) => {
+                    let kind = crate::ui::cui::qat::control_of(*control);
+                    Some((kind, copy_id(&qat_app_list_id(kind), &self.layout.qat, at)))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A list the app filled from the drawing (`set_qat_lists`), drawn as
+    /// on a toolbar.
+    fn qat_app_list(&self, id: &str, width: f32) -> Element<'_, Message> {
+        let list = self
+            .qat_lists
+            .borrow()
+            .iter()
+            .find(|(list, _)| list.id == id)
+            .cloned();
+        let Some((list, open)) = list else {
+            return Space::new().into();
+        };
+        container(crate::ui::toolbars::controls::list_control(
+            list,
+            open,
+            width,
+            false,
+            crate::ui::cui::ButtonSize::Small,
+        ))
+        .padding([0.0, metrics::QAT_COMBO_MARGIN])
+        .into()
+    }
+
+    /// The widths the customization file gives the toolbar's lists: each
+    /// control's, in the toolbar's order; `None` for its own width.
+    pub fn set_qat_widths(&mut self, widths: Vec<(QatBuiltin, Option<u16>)>) {
+        self.qat_widths = widths;
+    }
+
+    /// The width set for the toolbar's item at `at`, if it is a list with one.
+    fn qat_set_width(&self, at: usize) -> Option<f32> {
+        let QatItem::Builtin(control) = self.layout.qat.get(at)? else {
+            return None;
+        };
+        list_width(*control)?;
+        let copy = self.layout.qat[..at]
+            .iter()
+            .filter(|item| **item == QatItem::Builtin(*control))
+            .count();
+        self.qat_widths
+            .iter()
+            .filter(|(held, _)| held == control)
+            .nth(copy)
+            .and_then(|(_, width)| *width)
+            .map(|width| f32::from(width.clamp(QAT_LIST_MIN_W, QAT_LAYER_WIDTH_MAX)))
+    }
+
+    /// How much of their extra width the lists give up on a row of their
+    /// own, for the widest to fit in `room`.
+    pub(super) fn qat_row_give(&self, room: f32) -> f32 {
+        let sets = self.layout.qat.iter().enumerate().filter_map(|(at, item)| {
+            let QatItem::Builtin(control) = item else {
+                return None;
+            };
+            Some((self.qat_set_width(at)?, list_width(*control)?))
+        });
+        sets.filter(|(set, own)| set > own)
+            .map(|(set, own)| ((set - room) / (set - own)).clamp(0.0, 1.0))
+            .fold(0.0, f32::max)
+    }
+
+    /// The width the toolbar's list at `at` is drawn with: the one set, less
+    /// what it gives up where the title bar is short of room; `own` when
+    /// none is set.
+    fn qat_list_w(&self, at: usize, own: f32) -> f32 {
+        self.qat_set_width(at)
+            .map_or(own, |set| set - (set - own).max(0.0) * self.qat_give.get())
     }
 
     /// About how wide the toolbar's `item` is, until it is laid out.
-    fn qat_item_estimate(&self, item: &QatItem) -> f32 {
-        let combo = |w: f32| w + 2.0 * metrics::QAT_COMBO_MARGIN;
+    fn qat_item_estimate(item: &QatItem) -> f32 {
         match item {
             QatItem::Separator => 2.0 * metrics::QAT_SEPARATOR_MARGIN + 1.0,
-            // As wide as is set, not as it was laid out: it gives way below.
-            QatItem::Builtin(QatBuiltin::LayerCombo) => combo(self.qat_layer_w.get()[0]),
-            QatItem::Builtin(
-                QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight,
-            ) => combo(metrics::QAT_PROP_COMBO_W),
-            QatItem::Builtin(
-                QatBuiltin::SwitchWindows
-                | QatBuiltin::UserInterface
-                | QatBuiltin::Undo
-                | QatBuiltin::Redo,
-            ) => metrics::QAT_MENU_BUTTON_W,
-            QatItem::Builtin(_) => combo(metrics::QAT_STYLE_COMBO_W),
+            QatItem::Builtin(control) => list_width(*control)
+                .map_or(metrics::QAT_MENU_BUTTON_W, |w| {
+                    w + 2.0 * metrics::QAT_COMBO_MARGIN
+                }),
             QatItem::Command(_) => metrics::QAT_BUTTON,
         }
     }
@@ -484,11 +678,25 @@ impl Ribbon {
             .iter()
             .map(|w| f32::from_bits(w.load(std::sync::atomic::Ordering::Relaxed)))
             .collect();
-        let layers = |item: &QatItem| matches!(item, QatItem::Builtin(QatBuiltin::LayerCombo));
+        // A list with a width set is as wide as is set, not as it was laid
+        // out: it gives way below.
+        let mut extra = vec![0.0f32; measured.len()];
         let mut widths: Vec<f32> = measured
             .iter()
             .zip(&self.layout.qat)
-            .map(|(w, item)| if w.is_nan() || layers(item) { self.qat_item_estimate(item) } else { *w })
+            .enumerate()
+            .map(|(at, (w, item))| {
+                if let Some(set) = self.qat_set_width(at) {
+                    let own = Self::qat_item_estimate(item);
+                    let set = set + 2.0 * metrics::QAT_COMBO_MARGIN;
+                    extra[at] = (set - own).max(0.0);
+                    set
+                } else if w.is_nan() {
+                    Self::qat_item_estimate(item)
+                } else {
+                    *w
+                }
+            })
             .collect();
         let all = widths.len();
         let room = crate::ui::title_bar::start_room(self.win_w, super::search::MAGNIFIER_W)
@@ -500,17 +708,18 @@ impl Ribbon {
                 + widths.len() as f32 * TOP_HIST_GAP
                 + metrics::QAT_CUSTOMIZE_W
         };
-        // A layer list set wider gives its extra width up first, so that it
-        // pushes no button out of the bar (#6051).
-        let [set, _] = self.qat_layer_w.get();
-        let mut shown_w = set;
-        if room.is_finite() && self.layout.qat.iter().any(layers) {
-            shown_w = (set - (row(&widths) - room).max(0.0)).clamp(metrics::QAT_COMBO_W, set);
-            for (width, _) in widths.iter_mut().zip(&self.layout.qat).filter(|(_, item)| layers(item)) {
-                *width -= set - shown_w;
-            }
+        // Lists set wider give their extra width up first, so that they push
+        // no button out of the bar (#6051).
+        let spare: f32 = extra.iter().sum();
+        let give = if room.is_finite() && spare > 0.0 {
+            ((row(&widths) - room) / spare).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        for (width, extra) in widths.iter_mut().zip(&extra) {
+            *width -= extra * give;
         }
-        self.qat_layer_w.set([set, shown_w]);
+        self.qat_give.set(give);
         let row = |k: usize| row(&widths[..k]);
         let natural = if measured.iter().any(|w| w.is_nan()) {
             f32::NAN
@@ -547,8 +756,7 @@ impl Ribbon {
             })
             .collect();
         let overflow = shown < self.layout.qat.len();
-        *self.title_qat_overflow.borrow_mut() =
-            overflow.then_some((shown, undo_count, redo_count));
+        *self.title_qat_overflow.borrow_mut() = overflow.then_some((shown, undo_count, redo_count));
         items.push(self.customize_button(overflow));
         let row: Element<'_, Message> = iced::widget::Row::with_children(items)
             .spacing(TOP_HIST_GAP)
@@ -565,19 +773,22 @@ impl Ribbon {
     /// with an `overflow` it shows a » and its menu also holds the items
     /// the toolbar has no room for.
     fn customize_button(&self, overflow: bool) -> Element<'_, Message> {
-        let open = matches!(
-            self.open_dropdown.as_deref(),
-            Some(QAT_CUSTOMIZE_ID | QAT_PICKER_ID)
-        );
+        let open = self.open_dropdown.as_deref() == Some(QAT_CUSTOMIZE_ID);
         let btn = button(
             container(icons::line_icon(
-                if overflow { OVERFLOW_ICON } else { CUSTOMIZE_ICON },
+                if overflow {
+                    OVERFLOW_ICON
+                } else {
+                    CUSTOMIZE_ICON
+                },
                 metrics::STRIP_ICON,
             ))
-                .center_x(Fill)
-                .center_y(Fill),
+            .center_x(Fill)
+            .center_y(Fill),
         )
-        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(QAT_CUSTOMIZE_ID.to_string())))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            QAT_CUSTOMIZE_ID.to_string(),
+        )))
         .style(move |theme: &Theme, status| top_hist_btn_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_CUSTOMIZE_W))
         .height(metrics::QAT_BUTTON)
@@ -586,7 +797,7 @@ impl Ribbon {
         PosReport::new(QAT_CUSTOMIZE_ID, btn).into()
     }
 
-    /// The customize menu or More Commands, while open: what the toolbar
+    /// The customize menu, while open: what the toolbar
     /// holds, the menu bar and where the toolbar shows.
     pub fn qat_customize_overlay(
         &self,
@@ -596,7 +807,6 @@ impl Ribbon {
     ) -> Option<Element<'_, Message>> {
         match self.open_dropdown.as_deref()? {
             QAT_CUSTOMIZE_ID => Some(self.customize_menu(win, show_menu_bar, ribbon_closed)),
-            QAT_PICKER_ID => Some(self.more_commands(win)),
             _ => None,
         }
     }
@@ -667,7 +877,7 @@ impl Ribbon {
             }
         }));
         items.push(DropdownRow::header(menu_separator()));
-        let more_msg = Message::RibbonQat(QatMsg::OpenPicker);
+        let more_msg = Message::RibbonQat(QatMsg::MoreCommands);
         items.push(DropdownRow::item(
             check_row(more.clone(), false, Some(more_msg.clone())),
             more,
@@ -695,96 +905,13 @@ impl Ribbon {
                 Message::RibbonQat(QatMsg::SetPosition(place_after(below))),
             ));
         }
-        let list = DropdownList::new(items).on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
+        let list =
+            DropdownList::new(items).on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         let panel = container(list)
             .style(crate::ui::kit::menu::frame_style)
             .padding(icons::hairline())
             .width(Length::Fixed(width));
         self.place_dropdown(QAT_CUSTOMIZE_ID, panel.into(), width, win.0)
-    }
-
-    /// More Commands: the command search's box and results; a result is
-    /// added to the toolbar instead of run.
-    fn more_commands(&self, win: (f32, f32)) -> Element<'_, Message> {
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
-        let input = iced::widget::text_input(
-            &crate::tr!("ribbon-menu", "find-command-to-add"),
-            &self.qat_query,
-        )
-        .id(iced::widget::Id::new(QAT_PICKER_INPUT))
-        .on_input(|query| Message::RibbonQat(QatMsg::PickerInput(query)))
-        .size(metrics::QAT_PICKER_INPUT_SIZE)
-        .padding(metrics::QAT_PICKER_INPUT_PAD);
-        // Worked out when the query changes, not on every frame.
-        let candidates = &self.qat_found;
-        let list_h = (candidates.len().max(1) as f32 * metrics::QAT_PICKER_ROW_H)
-            .min(metrics::QAT_PICKER_LIST_H);
-        let rows: Vec<DropdownRow<'_, Message>> =
-            if candidates.is_empty() && !self.qat_query.trim().is_empty() {
-                vec![DropdownRow::header(
-                    container(
-                        text(crate::tr!("ribbon-menu", "no-matches"))
-                            .size(metrics::QAT_TEXT_SIZE)
-                            .style(|theme: &Theme| text::Style {
-                                color: Some(chrome::muted(theme)),
-                            }),
-                    )
-                    .padding(metrics::QAT_PICKER_EMPTY_PAD),
-                )]
-            } else {
-                candidates
-                    .iter()
-                    .map(|candidate| {
-                        let held = self.layout.qat_has(&candidate.item);
-                        let icon: Element<'_, Message> = match candidate.icon {
-                            Some(icon) => super::widgets::make_icon(icon, SMALL_ICON),
-                            None => Space::new().width(SMALL_ICON).height(SMALL_ICON).into(),
-                        };
-                        let label = iced::widget::column![
-                            text(candidate.label.clone()).size(metrics::QAT_PICKER_LABEL_SIZE),
-                            text(candidate.path.clone())
-                                .size(metrics::QAT_PICKER_PATH_SIZE)
-                                .style(|theme: &Theme| text::Style {
-                                    color: Some(chrome::muted(theme)),
-                                }),
-                        ];
-                        let mut content = row![icon, label]
-                            .spacing(metrics::QAT_PICKER_ICON_GAP)
-                            .align_y(iced::Center);
-                        if held {
-                            content = content.push(Space::new().width(Fill)).push(
-                                icons::themed_disabled(icons::CHECK, metrics::QAT_MENU_CHECK),
-                            );
-                        }
-                        let msg = (!held)
-                            .then(|| Message::RibbonQat(QatMsg::Add(candidate.item.clone())));
-                        let btn = button(content)
-                            .on_press_maybe(msg.clone())
-                            .style(crate::ui::kit::dropdown_row_style)
-                            .width(Fill)
-                            .padding(metrics::QAT_PICKER_ROW_PAD);
-                        if let Some(msg) = msg {
-                            DropdownRow::item(btn, candidate.label.clone(), msg)
-                        } else {
-                            DropdownRow::header(btn)
-                        }
-                    })
-                    .collect()
-            };
-        let list = DropdownList::with_options(rows, Length::Fixed(list_h), Length::Fill, 0.0, 0.0)
-            .query(self.qat_query.clone())
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
-        let panel = container(
-            iced::widget::column![
-                menu_header(crate::tr!("ribbon-menu", "more-commands-title")),
-                container(input).padding(metrics::QAT_PICKER_INPUT_PAD),
-                list
-            ]
-            .spacing(metrics::GAP),
-        )
-        .style(crate::ui::kit::menu::frame_style)
-        .width(Length::Fixed(metrics::QAT_PICKER_W));
-        self.place_dropdown(QAT_CUSTOMIZE_ID, panel.into(), metrics::QAT_PICKER_W, win.0)
     }
 
     /// The toolbar as one flow that wraps.
@@ -794,17 +921,16 @@ impl Ribbon {
         undo_count: usize,
         redo_count: usize,
     ) -> Element<'_, Message> {
-        let row: Element<'_, Message> =
-            iced::widget::Row::with_children(
-                self.qat_items(undo_count, redo_count)
-                    .into_iter()
-                    .chain(std::iter::once(self.customize_button(false))),
-            )
-            .spacing(TOP_HIST_GAP)
-                .align_y(iced::Center)
-                .wrap()
-                .vertical_spacing(0.0)
-                .into();
+        let row: Element<'_, Message> = iced::widget::Row::with_children(
+            self.qat_items(undo_count, redo_count)
+                .into_iter()
+                .chain(std::iter::once(self.customize_button(false))),
+        )
+        .spacing(TOP_HIST_GAP)
+        .align_y(iced::Center)
+        .wrap()
+        .vertical_spacing(0.0)
+        .into();
         // The Start tab has no drawing: the whole toolbar fades, as the
         // tabs do, and takes no clicks.
         if is_start {
@@ -846,7 +972,7 @@ impl Ribbon {
         } else {
             bar.into()
         };
-        RightPress::for_target(MenuTarget::TabRow, bar).into()
+        menu_on_right_press(MenuTarget::TabRow, bar)
     }
 
     /// The command the face of the split item `id` runs: the one last
@@ -905,7 +1031,9 @@ impl Ribbon {
                 .center_x(Fill)
                 .center_y(Fill),
         )
-        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(open_id.clone())))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            open_id.clone(),
+        )))
         .style(move |theme: &Theme, status| qat_split_part_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_SPLIT_ARROW_W))
         .height(metrics::QAT_BUTTON)
@@ -924,10 +1052,27 @@ impl Ribbon {
 
     /// A ribbon list on the toolbar (`control`): its current value, with
     /// the colour of a colour or layer, opening the ribbon list's dropdown.
-    fn qat_list(&self, control: QatBuiltin) -> Element<'_, Message> {
+    fn qat_list(
+        &self,
+        control: QatBuiltin,
+        copy: &dyn Fn(&str) -> String,
+        width: f32,
+    ) -> Element<'_, Message> {
         let Some((id, _)) = list_ids(control) else {
             return Space::new().into();
         };
+        let id = copy(id);
+        let anchor = super::keytips::quick_access_anchor(&id);
+        super::keytips::anchor_with(
+            move || anchor,
+            container(self.list_face(control, &id, width))
+                .padding([0.0, metrics::QAT_COMBO_MARGIN]),
+        )
+    }
+
+    /// A list's face (`control`) reporting its bounds as `id`: its current
+    /// value, with the colour of a colour or layer, opening the list.
+    fn list_face(&self, control: QatBuiltin, id: &str, width: f32) -> Element<'_, Message> {
         let layer = |name: &str| {
             let label = if name.is_empty() {
                 crate::t!("Use Current").into_owned()
@@ -936,6 +1081,8 @@ impl Ribbon {
             };
             (label, Some(self.layer_color(name)))
         };
+        use crate::modules::StyleKey;
+        let style = |key| self.style_context().shown_for(key).to_string();
         let (label, swatch) = match control {
             QatBuiltin::Color => {
                 // ByLayer shows the current layer's colour, as on the ribbon.
@@ -948,27 +1095,31 @@ impl Ribbon {
                 None,
             ),
             QatBuiltin::Lineweight => (Self::lineweight_label(self.active_lineweight), None),
-            QatBuiltin::TextStyle => (self.active_text_style.clone(), None),
-            QatBuiltin::DimStyle => (self.active_dim_style.clone(), None),
-            QatBuiltin::MleaderStyle => (self.active_mleader_style.clone(), None),
+            QatBuiltin::TextStyle => (style(StyleKey::TextStyle), None),
+            QatBuiltin::DimStyle => (style(StyleKey::DimStyle), None),
+            QatBuiltin::MleaderStyle => (style(StyleKey::MLeaderStyle), None),
             QatBuiltin::TableStyle => (self.active_table_style.clone(), None),
             QatBuiltin::DimLayer => layer(&self.dim_layer),
             QatBuiltin::MleaderLayer => layer(&self.mleader_layer),
             QatBuiltin::CenterLayer => layer(&self.center_layer),
+            QatBuiltin::TextLayer => layer(&self.text_layer),
             // Drawn by `qat_items` with their own faces.
             QatBuiltin::Undo
             | QatBuiltin::Redo
             | QatBuiltin::LayerCombo
             | QatBuiltin::SwitchWindows
-            | QatBuiltin::UserInterface => return Space::new().into(),
+            | QatBuiltin::UserInterface
+            | QatBuiltin::Workspace
+            | QatBuiltin::PlotStyle
+            | QatBuiltin::VisualStyle
+            | QatBuiltin::NamedView
+            | QatBuiltin::Ucs
+            | QatBuiltin::ViewportScale
+            | QatBuiltin::TextFind
+            | QatBuiltin::TextHeight
+            | QatBuiltin::XrefFade => return Space::new().into(),
         };
-        let width = match control {
-            QatBuiltin::Color | QatBuiltin::Linetype | QatBuiltin::Lineweight => {
-                metrics::QAT_PROP_COMBO_W
-            }
-            _ => metrics::QAT_STYLE_COMBO_W,
-        };
-        let open = self.open_dropdown.as_deref() == Some(id);
+        let open = self.dropdown_open(id);
         // A layer list shows its layer's colour, or a blank for Use Current.
         let swatch: Element<'_, Message> = match swatch {
             Some(Some(color)) => container(Space::new())
@@ -990,32 +1141,78 @@ impl Ribbon {
                 .into(),
             None => Space::new().width(0).into(),
         };
-        let btn = button(
-            row![
-                swatch,
-                container(
-                    text(label)
-                        .size(11)
-                        .wrapping(iced::advanced::text::Wrapping::None)
-                )
-                .width(Fill)
-                .clip(true),
-                icons::dropdown_arrow(),
-            ]
-            .spacing(4)
-            .align_y(iced::Center),
+        let btn = super::widgets::list_box(
+            vec![swatch],
+            super::widgets::list_label(label, false),
+            open,
+            width,
         )
-        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
-        .style(move |theme: &Theme, status| combo_btn_style(theme, open, status, 3.0))
-        .padding([0, 8])
-        .height(metrics::COMBO_H)
-        .width(Length::Fixed(width));
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            id.to_string(),
+        )));
         let btn = tipped(btn, list_name(control), open);
-        let anchor = super::keytips::quick_access_anchor(id);
-        super::keytips::anchor_with(
-            move || anchor,
-            container(PosReport::new(id, btn)).padding([0.0, metrics::QAT_COMBO_MARGIN]),
+        PosReport::owned(id.to_string(), btn).into()
+    }
+
+    /// The Undo (`undo`) or Redo split button on toolbar `toolbar`, its
+    /// list the Quick Access Toolbar's.
+    pub fn toolbar_history(&self, undo: bool, toolbar: &str, count: usize) -> Element<'_, Message> {
+        let (label, base) = if undo {
+            ("Undo", UNDO_HISTORY_ID)
+        } else {
+            ("Redo", REDO_HISTORY_ID)
+        };
+        render_history_control(
+            label,
+            &format!("{base}#{toolbar}"),
+            count,
+            &self.open_dropdown,
         )
+    }
+
+    /// A list `control` on toolbar `toolbar`: the ribbon list's face, opening
+    /// the same list; `vertical` (a toolbar docked left or right) shows it
+    /// as a button with the list's picture instead.
+    pub fn toolbar_list(
+        &self,
+        control: QatBuiltin,
+        toolbar: &str,
+        width: f32,
+        vertical: bool,
+    ) -> Element<'_, Message> {
+        let Some((qat_id, _)) = list_ids(control) else {
+            return Space::new().into();
+        };
+        let id = toolbar_list_id(qat_id, toolbar);
+        if vertical {
+            let open = self.dropdown_open(&id);
+            let side = crate::ui::style::toolbar_metrics::button(crate::ui::cui::ButtonSize::Small);
+            let face: Element<'_, Message> = match list_icon(control) {
+                Some(bytes) => icons::tool(bytes, SMALL_ICON),
+                None => text(list_name(control).chars().take(2).collect::<String>())
+                    .size(10)
+                    .into(),
+            };
+            let btn = button(container(face).center_x(Fill).center_y(Fill))
+                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.clone())))
+                .style(move |theme: &Theme, status| combo_btn_style(theme, open, status, 3.0))
+                .padding(0)
+                .width(Length::Fixed(side))
+                .height(Length::Fixed(side));
+            let btn = tipped(btn, list_name(control), open);
+            return PosReport::owned(id, btn).into();
+        }
+        if control == QatBuiltin::LayerCombo {
+            return layer_combo_face(
+                &id,
+                &self.layer_infos,
+                &self.active_layer,
+                self.dropdown_open(&id),
+                width,
+                false,
+            );
+        }
+        self.list_face(control, &id, width)
     }
 
     /// An icon with a ▾ that opens the menu `id`.
@@ -1025,13 +1222,15 @@ impl Ribbon {
         icon: &'static str,
         tip: String,
     ) -> Element<'_, Message> {
-        let open = self.open_dropdown.as_deref() == Some(id);
+        let open = self.dropdown_open(id);
         let btn = button(
             row![icons::line_icon(icon, SMALL_ICON), icons::dropdown_arrow()]
                 .spacing(metrics::QAT_ARROW_GAP)
                 .align_y(iced::Center),
         )
-        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            id.to_string(),
+        )))
         .style(move |theme: &Theme, status| top_hist_btn_style(theme, true, open, status))
         .width(Length::Fixed(metrics::QAT_MENU_BUTTON_W))
         .height(metrics::QAT_BUTTON)
@@ -1073,12 +1272,13 @@ impl Ribbon {
         if let Some(id) = open_id.strip_prefix(SPLIT_PREFIX) {
             let (id, _, items, default) = self.ribbon_dropdown(id)?;
             let current = self.qat_face_command(id, items, default);
-            let (panel, width) = super::dropdown_list(id, items, current, None, |cmd| {
-                Message::RibbonQat(QatMsg::Pick {
-                    item: id.to_string(),
-                    cmd,
-                })
-            });
+            let (panel, width) =
+                super::dropdown_list(id, items, &self.breaks_of(id), current, |cmd| {
+                    Message::RibbonQat(QatMsg::Pick {
+                        item: id.to_string(),
+                        cmd,
+                    })
+                });
             return Some(self.place_dropdown(open_id, panel, width, win.0));
         }
         match open_id {
@@ -1086,7 +1286,11 @@ impl Ribbon {
                 let rows: Vec<(String, bool, Option<Message>)> = drawings
                     .iter()
                     .map(|(index, name, current)| {
-                        (name.clone(), *current, Some(Message::Tab(TabMsg::Switch(*index))))
+                        (
+                            name.clone(),
+                            *current,
+                            Some(Message::Tab(TabMsg::Switch(*index))),
+                        )
                     })
                     .collect();
                 let rows = if rows.is_empty() {
@@ -1139,15 +1343,68 @@ impl Ribbon {
                 ]
                 .into_iter()
                 .map(|(label, cmd, on)| {
-                    let on_press = crate::ui::menu_bar::implemented(cmd)
+                    let on_press = crate::ui::runnable::runs(cmd)
                         .then(|| Message::MenuCommand(cmd.to_string()));
                     (label, on, on_press)
                 })
                 .collect();
                 Some(self.qat_menu(QAT_UI_ID, rows, win))
             }
+            QAT_WORKSPACE_ID => {
+                let mut rows: Vec<(String, bool, Option<Message>)> = self
+                    .workspaces
+                    .iter()
+                    .map(|ws| {
+                        if ws.is_separator() {
+                            return (String::new(), false, None);
+                        }
+                        (
+                            ws.title.clone(),
+                            ws.name.eq_ignore_ascii_case(&self.current_workspace),
+                            Some(Message::MenuCommand(format!("WSCURRENT {}", ws.name))),
+                        )
+                    })
+                    .collect();
+                // A line between the workspaces and what follows them.
+                rows.push((String::new(), false, None));
+                for (label, command) in workspace_actions() {
+                    rows.push((
+                        format!("{label}\u{2026}"),
+                        false,
+                        Some(Message::MenuCommand(command.to_string())),
+                    ));
+                }
+                Some(self.qat_menu(QAT_WORKSPACE_ID, rows, win))
+            }
             _ => None,
         }
+    }
+
+    /// The workspace list's button: the workspace in use, and ▾.
+    fn qat_workspace_button(&self, width: f32) -> Element<'_, Message> {
+        let id = QAT_WORKSPACE_ID;
+        let open = self.dropdown_open(id);
+        let title = self
+            .workspaces
+            .iter()
+            .find(|ws| ws.name.eq_ignore_ascii_case(&self.current_workspace))
+            .map_or_else(|| self.current_workspace.clone(), |ws| ws.title.clone());
+        // A list like the others.
+        let btn = super::widgets::list_box(
+            Vec::new(),
+            super::widgets::list_label(title, false),
+            open,
+            width,
+        )
+        .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+            id.to_string(),
+        )));
+        let btn = tipped(btn, crate::tr!("toolbar", "workspace-switch"), open);
+        let anchor = super::keytips::quick_access_anchor(id);
+        super::keytips::anchor_with(
+            move || anchor,
+            container(PosReport::new(id, btn)).padding([0.0, metrics::QAT_COMBO_MARGIN]),
+        )
     }
 
     /// A Quick Access menu of checkable `rows` under the button `id`.
@@ -1164,6 +1421,12 @@ impl Ribbon {
             .into_iter()
             .enumerate()
             .map(|(idx, (label, checked, on_press))| {
+                // A workspace list's separator: a line.
+                if label.is_empty() && on_press.is_none() {
+                    return DropdownRow::header(crate::ui::kit::menu::entry(
+                        crate::ui::kit::menu::Item::Separator,
+                    ));
+                }
                 let el: Element<'_, Message> =
                     check_row(label.clone(), checked, on_press.clone()).into();
                 if let Some(msg) = on_press {
@@ -1194,7 +1457,6 @@ impl Ribbon {
                 self.close_dropdown();
                 self.layout.qat_faces.insert(item, cmd.to_string());
                 QatOutcome {
-                    save: true,
                     run: Some(Message::MenuCommand(cmd.to_string())),
                     ..QatOutcome::default()
                 }
@@ -1215,38 +1477,10 @@ impl Ribbon {
                     ..QatOutcome::default()
                 }
             }
-            QatMsg::OpenPicker => {
-                self.qat_query.clear();
-                self.qat_found.clear();
-                self.open_dropdown = Some(QAT_PICKER_ID.to_string());
-                QatOutcome {
-                    focus: true,
-                    ..QatOutcome::default()
-                }
-            }
-            QatMsg::PickerInput(query) => {
-                self.qat_found = self.qat_candidates(&query);
-                self.qat_query = query;
-                QatOutcome::default()
-            }
-            QatMsg::PickerSubmit => {
-                let first = self
-                    .qat_found
-                    .iter()
-                    .find(|candidate| !self.layout.qat_has(&candidate.item))
-                    .map(|candidate| candidate.item.clone());
-                match first {
-                    Some(item) => self.on_qat(QatMsg::Add(item)),
-                    None => QatOutcome::default(),
-                }
-            }
-            QatMsg::Add(item) => {
-                let save = self.layout.qat_add(item);
+            QatMsg::MoreCommands => {
                 self.close_dropdown();
-                self.qat_query.clear();
-                self.qat_found.clear();
                 QatOutcome {
-                    save,
+                    customize: true,
                     ..QatOutcome::default()
                 }
             }
@@ -1264,14 +1498,8 @@ pub enum QatMsg {
     Toggle(QatItem),
     /// Show the toolbar here while the ribbon is open.
     SetPosition(super::QatPosition),
-    /// Open More Commands.
-    OpenPicker,
-    /// More Commands' query.
-    PickerInput(String),
-    /// Enter in More Commands: add the first result not on the toolbar.
-    PickerSubmit,
-    /// Add the item at the end of the toolbar, unless it is there already.
-    Add(QatItem),
+    /// More Commands: the toolbar's page of Customize.
+    MoreCommands,
 }
 
 /// What the app does after a Quick Access message.
@@ -1281,8 +1509,8 @@ pub struct QatOutcome {
     pub save: bool,
     /// A message to run.
     pub run: Option<Message>,
-    /// Focus More Commands' search field.
-    pub focus: bool,
+    /// Open Customize on the toolbar's page.
+    pub customize: bool,
 }
 
 /// The commands the customize menu offers, with their labels.
@@ -1481,7 +1709,7 @@ mod tests {
 
     #[test]
     fn every_ribbon_list_has_its_toolbar_copy() {
-        for control in list_controls().map(|(control, _)| control) {
+        for control in LISTS.iter().map(|list| list.control) {
             let (id, source) = list_ids(control).expect("a list");
             assert_eq!(list_source(id), Some(source));
             assert_eq!(list_control(source), Some(control));
@@ -1496,7 +1724,7 @@ mod tests {
         let mut ribbon = Ribbon::default();
         // The Annotate styles open from the Draw tab too.
         ribbon.select(0);
-        for control in list_controls().map(|(control, _)| control) {
+        for control in LISTS.iter().map(|list| list.control) {
             ribbon.layout.qat_add(QatItem::Builtin(control));
             let (id, _) = list_ids(control).unwrap();
             ribbon.toggle_dropdown(id);
@@ -1522,13 +1750,6 @@ mod tests {
         assert!(ribbon
             .dropdown_overlay(&[], &[], (1400.0, 900.0), false, &[], &[], 0, &[])
             .is_some());
-        // More Commands still says where it is.
-        let found = ribbon
-            .qat_candidates("dimension style")
-            .into_iter()
-            .find(|candidate| candidate.item == QatItem::Builtin(QatBuiltin::DimStyle))
-            .expect("the dimension style list");
-        assert!(found.path.contains("Dimensions"), "{}", found.path);
     }
 
     #[test]
@@ -1541,32 +1762,6 @@ mod tests {
         assert!(ribbon.layout.qat_has(&color));
         assert!(ribbon.on_menu(RibbonMenuMsg::QatToggle(color.clone())));
         assert!(!ribbon.layout.qat_has(&color));
-    }
-
-    #[test]
-    fn more_commands_finds_the_ribbon_lists() {
-        let ribbon = Ribbon::default();
-        let found = |query: &str| -> Vec<QatItem> {
-            ribbon
-                .qat_candidates(query)
-                .into_iter()
-                .map(|candidate| candidate.item)
-                .collect()
-        };
-        assert!(found("dimension style").contains(&QatItem::Builtin(QatBuiltin::DimStyle)));
-        // By the system variable it sets, too.
-        assert!(found("celtype").contains(&QatItem::Builtin(QatBuiltin::Linetype)));
-        assert!(found("center layer").contains(&QatItem::Builtin(QatBuiltin::CenterLayer)));
-        let lineweight = ribbon
-            .qat_candidates("lineweight")
-            .into_iter()
-            .find(|candidate| candidate.item == QatItem::Builtin(QatBuiltin::Lineweight))
-            .expect("the lineweight list");
-        assert!(
-            lineweight.path.contains("Properties"),
-            "{}",
-            lineweight.path
-        );
     }
 
     #[test]
@@ -1597,7 +1792,8 @@ mod tests {
     #[test]
     fn a_menu_command_takes_the_menu_entry_and_an_unknown_one_its_name() {
         let ribbon = Ribbon::default();
-        assert_eq!(ribbon.command_face("ZOOM E").label, "Extents");
+        // The menu entry has no name of its own: its command's.
+        assert_eq!(ribbon.command_face("ZOOM E").label, "Zoom Extents");
         let unknown = ribbon.command_face("NOSUCHCOMMAND");
         assert_eq!(unknown.label, "NOSUCHCOMMAND");
         assert!(matches!(unknown.icon, FaceIcon::Text));
@@ -1615,7 +1811,7 @@ mod tests {
             item: id.to_string(),
             cmd: "AREA",
         });
-        assert!(out.save);
+        assert!(!out.save, "for this session only");
         assert!(matches!(out.run, Some(Message::MenuCommand(ref cmd)) if cmd == "AREA"));
         let (id, _, items, default) = ribbon.ribbon_dropdown(id).unwrap();
         assert_eq!(ribbon.qat_face_command(id, items, default), "AREA");
@@ -1644,7 +1840,6 @@ mod tests {
             QAT_SWITCH_ID,
             QAT_UI_ID,
             QAT_CUSTOMIZE_ID,
-            QAT_PICKER_ID,
             QAT_LAYER_COMBO_ID,
             &split_dropdown_id("MEASURE_MENU"),
         ] {
@@ -1676,26 +1871,6 @@ mod tests {
     }
 
     #[test]
-    fn more_commands_adds_a_found_command_once() {
-        let mut ribbon = Ribbon::default();
-        assert!(ribbon.on_qat(QatMsg::OpenPicker).focus);
-        assert_eq!(ribbon.open_dropdown.as_deref(), Some(QAT_PICKER_ID));
-        ribbon.on_qat(QatMsg::PickerInput("hatch".into()));
-        let candidates = ribbon.qat_candidates("hatch");
-        assert!(candidates
-            .iter()
-            .any(|c| c.item.same(&QatItem::Command("HATCH".into()))));
-
-        assert!(ribbon.on_qat(QatMsg::PickerSubmit).save);
-        assert!(ribbon.open_dropdown.is_none());
-        let added = ribbon.layout.qat.last().cloned().unwrap();
-        // Adding it again changes nothing.
-        let len = ribbon.layout.qat.len();
-        assert!(!ribbon.on_qat(QatMsg::Add(added)).save);
-        assert_eq!(ribbon.layout.qat.len(), len);
-    }
-
-    #[test]
     fn a_command_items_look_is_worked_out_once_and_forgotten_with_the_tabs() {
         let mut ribbon = Ribbon::default();
         assert!(matches!(
@@ -1713,19 +1888,8 @@ mod tests {
         // The same command in other case is the same entry.
         ribbon.qat_look("line");
         assert_eq!(ribbon.qat_cache.borrow().looks.len(), 2);
-        ribbon.set_modules(crate::modules::registry::all_modules());
+        ribbon.set_modules(Vec::new());
         assert!(ribbon.qat_cache.borrow().looks.is_empty());
-    }
-
-    #[test]
-    fn more_commands_finds_on_input_not_on_every_frame() {
-        let mut ribbon = Ribbon::default();
-        ribbon.on_qat(QatMsg::OpenPicker);
-        assert!(ribbon.qat_found.is_empty());
-        ribbon.on_qat(QatMsg::PickerInput("hatch".into()));
-        assert!(!ribbon.qat_found.is_empty());
-        ribbon.on_qat(QatMsg::PickerInput(String::new()));
-        assert!(ribbon.qat_found.is_empty());
     }
 
     #[test]
@@ -1765,7 +1929,7 @@ mod tests {
         let mut ribbon = Ribbon::default();
         let missing = QatItem::Command("NOSUCHCOMMAND".into());
         assert!(!ribbon.item_runs(&missing));
-        assert!(ribbon.item_runs(&QatItem::Command("SHEETSET".into())));
+        assert!(ribbon.item_runs(&QatItem::Command("LINE".into())));
         assert!(ribbon.item_runs(&QatItem::Command("MEASURE_MENU".into())));
         assert!(ribbon.item_runs(&QatItem::Builtin(QatBuiltin::UserInterface)));
         assert!(matches!(
@@ -1774,8 +1938,15 @@ mod tests {
         ));
 
         // A ribbon button's command runs although it is not registered.
-        assert!(!crate::ui::menu_bar::implemented("_SSMTOGGLE"));
+        assert!(!crate::ui::runnable::runs("_SSMTOGGLE"));
         assert!(ribbon.item_runs(&QatItem::Command("_SSMTOGGLE".into())));
+        // Nor a LISP file's command, until the file is loaded.
+        let mine = QatItem::Command("QATLISP".into());
+        assert!(!ribbon.item_runs(&mine));
+        crate::ui::runnable::register("QATLISP");
+        assert!(ribbon.item_runs(&mine));
+        crate::ui::runnable::unregister("QATLISP");
+        assert!(!ribbon.item_runs(&mine));
 
         // The customize menu cannot add it, but can take it off again.
         assert!(!ribbon.can_toggle(&missing));
@@ -1797,11 +1968,14 @@ mod tests {
             QatItem::Command("SAVE".into()),
             QatItem::Command("PLOT".into()),
         ];
-        let width = |ribbon: &Ribbon| ribbon.qat_layer_w.get()[1];
+        let width = |ribbon: &Ribbon| ribbon.qat_list_w(0, metrics::QAT_COMBO_W);
+        let set = |ribbon: &mut Ribbon, w| {
+            ribbon.set_qat_widths(vec![(QatBuiltin::LayerCombo, Some(w))]);
+        };
         ribbon.set_window_size((1920.0, 1000.0));
         assert_eq!(ribbon.title_qat_fit().0, Some(3));
         assert_eq!(width(&ribbon), metrics::QAT_COMBO_W);
-        ribbon.set_qat_layer_width(400);
+        set(&mut ribbon, 400);
         assert_eq!(ribbon.title_qat_fit().0, Some(3));
         assert_eq!(width(&ribbon), 400.0);
         // Narrower windows: first the list, then the buttons.
@@ -1815,7 +1989,7 @@ mod tests {
             widths.push(list);
         }
         assert!(widths.iter().any(|w| *w > metrics::QAT_COMBO_W && *w < 400.0));
-        ribbon.set_qat_layer_width(5000);
+        set(&mut ribbon, 5000);
         ribbon.set_window_size((3840.0, 1000.0));
         ribbon.title_qat_fit();
         assert_eq!(width(&ribbon), 600.0);

@@ -17,28 +17,44 @@ use iced::{
     Theme, Vector,
 };
 
-use crate::ui::message::Message;
 use crate::modules::{IconKind, ModuleEvent, RibbonItem, StyleKey, ToolDef};
 use crate::t;
 use crate::ui::icons;
+use crate::ui::message::Message;
 use crate::ui::properties::linetype_display_name;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::PosReport;
 
 use super::LayerInfo;
-use crate::ui::ribbon::RibbonMsg;
-use crate::ui::messages::PanelsMsg;
+use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::HistoryMsg;
-use crate::ui::messages::DocumentFileMsg;
+use crate::ui::messages::PanelsMsg;
 use crate::ui::messages::RenderMenuMsg;
+use crate::ui::ribbon::RibbonMsg;
+
+/// The commands of the palettes whose buttons light while they show, beside
+/// the ones with a field of their own in [`ToggleState`].
+pub const PALETTE_COMMANDS: [(&str, crate::ui::dock::PanelId); 8] = {
+    use crate::ui::dock::PanelId;
+    [
+        ("FILESPALETTE", PanelId::Files),
+        ("ASSISTANT", PanelId::Assistant),
+        ("QUICKCALC", PanelId::QuickCalc),
+        ("EXTERNALREFERENCES", PanelId::ExternalReferences),
+        ("GEOMETRYCLEANUPOPEN", PanelId::GeometryCleanup),
+        ("ADCENTER", PanelId::DesignCenter),
+        ("TEXTSCR", PanelId::CommandHistory),
+        ("LAYERS", PanelId::Layers),
+    ]
+};
 
 /// Live on/off state of every ribbon toggle button. Passed as a single value
 /// through the render path so adding a new toggle only touches `is_active_tool`
 /// plus the `Ribbon::toggle_state` builder — not every render-function signature
 /// and call site.
 #[derive(Clone, Copy)]
-pub(super) struct ToggleState {
+pub(super) struct ToggleState<'t> {
     pub ortho_mode: bool,
     pub show_viewcube: bool,
     pub show_ucs_icon: bool,
@@ -55,7 +71,42 @@ pub(super) struct ToggleState {
     pub show_layout_tabs: bool,
     pub show_table_cell_panel: bool,
     pub group_selection: bool,
+    pub group_box: bool,
+    pub constraint_annotational: bool,
     pub surface_associativity: bool,
+    /// Which of [`PALETTE_COMMANDS`]' palettes show.
+    pub palettes_on: [bool; PALETTE_COMMANDS.len()],
+    /// The user's toggle buttons that are on, by their state's place.
+    pub toggles_on: &'t [bool],
+}
+
+/// How a user's toggle button's id starts: then its state's place, `:`
+/// and its command line.
+pub(super) const TOGGLE_ID: &str = "utoggle:";
+
+/// Whether toggle id `id` (see [`TOGGLE_ID`]) is on in `on`.
+fn toggle_on(id: &str, on: &[bool]) -> Option<bool> {
+    let place = id
+        .strip_prefix(TOGGLE_ID)?
+        .split(':')
+        .next()?
+        .parse::<usize>()
+        .ok()?;
+    Some(on.get(place).copied().unwrap_or(false))
+}
+
+#[cfg(test)]
+mod toggle_tests {
+    /// A toggle is on by its state's place, also past the 128th.
+    #[test]
+    fn a_toggle_past_the_128th_lights() {
+        let mut on = vec![false; 200];
+        on[150] = true;
+        assert_eq!(super::toggle_on("utoggle:150:_GRID", &on), Some(true));
+        assert_eq!(super::toggle_on("utoggle:149:_GRID", &on), Some(false));
+        assert_eq!(super::toggle_on("utoggle:900:_GRID", &on), Some(false));
+        assert_eq!(super::toggle_on("_GRID", &on), None);
+    }
 }
 
 // ── Layout constants ──────────────────────────────────────────────────────
@@ -121,6 +172,20 @@ thread_local! {
     /// Tool ids a plugin greyed out in the active drawing
     /// (`HostApi::set_ribbon_enabled`), set before each ribbon draw.
     static DISABLED_TOOLS: RefCell<std::collections::HashSet<String>> = RefCell::default();
+    /// Tool ids on the user's panels that OCS has no command for: clickable
+    /// only while something runs them (a plugin or LISP file that is loaded).
+    static WATCHED_TOOLS: RefCell<std::collections::HashSet<&'static str>> = RefCell::default();
+}
+
+/// Have tool `id` grey while nothing runs it, or (off) no longer.
+pub(super) fn watch_tool(id: &'static str, on: bool) {
+    WATCHED_TOOLS.with_borrow_mut(|tools| {
+        if on {
+            tools.insert(id);
+        } else {
+            tools.remove(id);
+        }
+    });
 }
 
 /// The tools greyed out in the drawing the ribbon is drawn for.
@@ -135,7 +200,10 @@ pub fn set_disabled_tools(tools: &std::collections::HashSet<String>) {
 
 /// Whether ribbon tool `id` can be clicked.
 pub fn tool_enabled(id: &str) -> bool {
-    DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+    !super::hatch_tab::unavailable(id)
+        && !super::text_editor::unavailable(id)
+        && DISABLED_TOOLS.with(|tools| !tools.borrow().contains(id))
+        && (!WATCHED_TOOLS.with_borrow(|tools| tools.contains(id)) || crate::ui::runnable::runs(id))
 }
 
 /// Dropdown items that report a state and cannot be picked.
@@ -228,11 +296,19 @@ fn measure_split_width(renderer: &iced::Renderer, label: &str) -> f32 {
     (widest + LARGE_LABEL_HPAD).ceil().max(LARGE_W)
 }
 
-/// A large split button's label as its first line and, when it has an
-/// explicit break, its second.
+/// A large split button's label as its first line and its second: at its
+/// break, else at the space nearest its middle (`Zoom Extents`).
 fn split_label(label: &str) -> (&str, Option<&str>) {
-    match label.split_once('\n') {
-        Some((first, second)) => (first, Some(second)),
+    if let Some((first, second)) = label.split_once('\n') {
+        return (first, Some(second));
+    }
+    let middle = label.len() / 2;
+    match label
+        .match_indices(' ')
+        .map(|(at, _)| at)
+        .min_by_key(|at| at.abs_diff(middle))
+    {
+        Some(at) => (&label[..at], Some(&label[at + 1..])),
         None => (label, None),
     }
 }
@@ -430,23 +506,30 @@ pub const LAYER_SEARCH_ID: &str = "LAYER_SEARCH";
 pub(super) const PROP_COLOR_ID: &str = "PROP_COLOR";
 pub(super) const PROP_LINETYPE_ID: &str = "PROP_LINETYPE";
 pub(super) const PROP_LW_ID: &str = "PROP_LW";
-pub(super) const PROP_STYLE_COMBOS: [(&str, StyleKey, &str); 3] = [
-    ("PROP_TEXT_STYLE", StyleKey::TextStyle, "STYLE"),
-    ("PROP_DIM_STYLE", StyleKey::DimStyle, "DIMSTYLE"),
-    ("PROP_MLEADER_STYLE", StyleKey::MLeaderStyle, "MLEADERSTYLE"),
-];
 /// Icons in front of the Properties panel's Color / Linetype / Lineweight
 /// combos.
-const PROP_COLOR_ICON: &[u8] = include_bytes!("../../../../../assets/icons/color_palette.svg");
-const PROP_LINETYPE_ICON: &[u8] = include_bytes!("../../../../../assets/icons/attributes/linetype.svg");
-const PROP_LW_ICON: &[u8] = include_bytes!("../../../../../assets/icons/attributes/lineweight.svg");
+/// The name of a property command the Properties panel's buttons run, for
+/// their tips.
+fn command_title(command: &str) -> &'static str {
+    match command {
+        "COLOR" => "Color",
+        "LINETYPE" => "Linetype",
+        _ => "Lineweight",
+    }
+}
+
+pub(super) const PROP_COLOR_ICON: &[u8] =
+    include_bytes!("../../../../../assets/icons/color_palette.svg");
+pub(super) const PROP_LINETYPE_ICON: &[u8] =
+    include_bytes!("../../../../../assets/icons/attributes/linetype.svg");
+pub(super) const PROP_LW_ICON: &[u8] =
+    include_bytes!("../../../../../assets/icons/attributes/lineweight.svg");
 
 // ── Style context (passed from Ribbon to render_large) ────────────────────
 
 #[derive(Clone, Copy)]
 pub(super) struct StyleContext<'a> {
     pub property_style_selection: Option<&'a (StyleKey, String)>,
-    pub property_selection_active: bool,
     pub text_style_names: &'a [String],
     pub active_text_style: &'a str,
     pub dim_style_names: &'a [String],
@@ -468,13 +551,12 @@ pub(super) struct StyleContext<'a> {
 }
 
 impl<'a> StyleContext<'a> {
-    pub(super) fn property_style(&self, key: StyleKey) -> Option<&str> {
-        if !self.property_selection_active {
-            return Some(self.active_for(key));
-        }
+    /// The style the list of `key` shows: that of the selected objects it
+    /// is for, else the current one.
+    pub(super) fn shown_for(&self, key: StyleKey) -> &str {
         self.property_style_selection
             .filter(|(selected, _)| *selected == key)
-            .map(|(_, name)| name.as_str())
+            .map_or_else(|| self.active_for(key), |(_, name)| name.as_str())
     }
 
     pub(super) fn names_for(&self, key: StyleKey) -> &[String] {
@@ -517,7 +599,11 @@ pub(super) fn make_icon(icon: IconKind, size: f32) -> Element<'static, Message> 
     }
 }
 
-pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &ToggleState) -> bool {
+pub(super) fn is_active_tool(
+    id: &str,
+    active_tool: &Option<String>,
+    state: &ToggleState<'_>,
+) -> bool {
     match id {
         "ORTHO" => state.ortho_mode,
         "PERSP" => !state.ortho_mode,
@@ -538,16 +624,23 @@ pub(super) fn is_active_tool(id: &str, active_tool: &Option<String>, state: &Tog
         "LAYOUTTAB" => state.show_layout_tabs,
         "_TCELLPANEL" => state.show_table_cell_panel,
         "TOGGLEGROUPS" => state.group_selection,
+        "GROUPDISPLAYMODE TOGGLE" => state.group_box,
+        "CCONSTRAINTFORM 0" => !state.constraint_annotational,
+        "CCONSTRAINTFORM 1" => state.constraint_annotational,
         "SURFACEASSOCIATIVITY" => state.surface_associativity,
         "SURFACEMODELINGMODE" => crate::modules::surface::modeling_mode() == 1,
         "SURFACEAUTOTRIM" => crate::modules::mesh::var("SURFACEAUTOTRIM") != 0.0,
-        id => {
-            active_tool.as_deref() == Some(id)
+        id => toggle_on(id, state.toggles_on).unwrap_or_else(|| {
+            PALETTE_COMMANDS
+                .iter()
+                .zip(state.palettes_on)
+                .any(|((command, _), on)| on && *command == id)
+                || active_tool.as_deref() == Some(id)
                 || super::text_editor::lit(id)
                 || super::hatch_tab::lit(id)
                 || super::image_tab::lit(id)
                 || super::layout_tab::lit(id)
-        }
+        }),
     }
 }
 
@@ -625,7 +718,7 @@ pub(super) fn split_outline<'a>(content: Element<'a, Message>) -> Element<'a, Me
 /// opens under.
 /// Clicking the colour swatch opens the current layer's colour palette.
 pub(super) fn layer_combo_face<'a>(
-    id: &'static str,
+    id: &str,
     layer_infos: &[LayerInfo],
     active_layer: &str,
     is_open: bool,
@@ -639,9 +732,10 @@ pub(super) fn layer_combo_face<'a>(
     let ll = info.map(|l| l.locked).unwrap_or(false);
 
     // Each state icon and the swatch sit in a cell as wide as the layer
-    // list's buttons, so the closed combo's columns line up with the list's
-    // (#5080).
-    let cell = |icon: Element<'a, Message>| container(icon).padding([0, 4]);
+    // list's buttons, side by side as there, so the closed combo's columns
+    // line up with the list's (#5080): the box's padding stands for the
+    // list's room before its first button.
+    let cell = |icon: Element<'a, Message>| container(icon).padding(Padding::ZERO.right(8.0));
     let vis_icon = cell(icons::tool(icons::layer_visible(lv), SMALL_ICON));
     let freeze_icon = cell(icons::tool(icons::layer_freeze(lf), SMALL_ICON));
     let lock_icon = cell(icons::tool(icons::layer_lock(ll), SMALL_ICON));
@@ -660,45 +754,174 @@ pub(super) fn layer_combo_face<'a>(
             .height(12))
         .center(Length::Fixed(SMALL_ICON)),
     )
-    .padding([0, 4])
-    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!("LAYER_COLOR:{id}"))))
+    .padding(Padding::ZERO.right(8.0))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(format!(
+        "LAYER_COLOR:{id}"
+    ))))
     .style(button::text);
 
-    // Four cells, the arrow, the two gaps around the name and the padding.
-    const FIXED_COMBO_W: f32 = (SMALL_ICON + 8.0) * 4.0 + 9.0 + 4.0 * 2.0 + 4.0 * 2.0;
-    let name_w = (width - FIXED_COMBO_W).max(24.0);
     // The closed label is cut where the name box ends, in the middle so
     // names that differ only at the end still read apart; the dropdown
     // itself keeps the complete layer name available.
-    let name_label = || {
-        crate::ui::kit::one_line_middle(text(active_layer.to_string())).size(ui_text::UI)
-    };
+    let name_label =
+        || crate::ui::kit::one_line_middle(text(active_layer.to_string())).size(ui_text::UI);
     let label: Element<'a, Message> = if keytip_label {
         super::keytips::label_anchor(|| super::keytips::label_id(id), name_label())
     } else {
         name_label().into()
     };
 
-    let combo_btn = button(
-        row![
-            row![vis_icon, freeze_icon, lock_icon, swatch].align_y(iced::Center),
-            container(label).width(name_w).clip(true),
-            icons::dropdown_arrow(),
-        ]
-        .spacing(4)
-        .align_y(iced::Center),
+    let combo_btn = list_box(
+        vec![row![vis_icon, freeze_icon, lock_icon, swatch]
+            .align_y(iced::Center)
+            .into()],
+        label,
+        is_open,
+        width,
     )
-    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
-    .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
-    .padding([0, 4])
-    .height(metrics::COMBO_H)
-    .width(Length::Fixed(width));
-    PosReport::new(id, combo_btn).into()
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        id.to_string(),
+    )));
+    PosReport::owned(id.to_string(), combo_btn).into()
+}
+
+/// A list's closed face, as every list on the ribbon, the Quick Access
+/// Toolbar and the toolbars draws it: `lead` (a swatch, the layer's
+/// switches), `label` cut at the box's end and the arrow, in a box
+/// `width` wide. Without a press it is greyed.
+pub fn list_box<'a>(
+    lead: Vec<Element<'a, Message>>,
+    label: impl Into<Element<'a, Message>>,
+    is_open: bool,
+    width: impl Into<Length>,
+) -> button::Button<'a, Message> {
+    let mut parts = lead;
+    parts.push(container(label).width(Length::Fill).clip(true).into());
+    parts.push(icons::dropdown_arrow());
+    button(row(parts).spacing(4).align_y(iced::Center))
+        .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
+        .padding([0, 8])
+        .height(metrics::COMBO_H)
+        .width(width)
+}
+
+/// A list of texts in the look of [`list_box`], which opens and picks by
+/// itself: the lists of the contextual tabs (text, hatch, block). Without
+/// `on_select` it is greyed.
+pub(super) fn text_list<'a>(
+    options: Vec<String>,
+    selected: Option<String>,
+    placeholder: String,
+    width: impl Into<Length>,
+    on_select: Option<Box<dyn Fn(String) -> Message + 'a>>,
+) -> Element<'a, Message> {
+    use iced::widget::pick_list::{Handle, Status, Style};
+    const PAD_X: f32 = 8.0;
+    const PAD_Y: f32 = (metrics::COMBO_H - ui_text::UI_LINE) / 2.0;
+    let mut list =
+        crate::ui::dropdown_list::pick_list(selected, options, |value: &String| value.clone())
+            .placeholder(placeholder)
+            .handle(Handle::None)
+            .text_size(ui_text::UI)
+            .line_height(ui_text::line())
+            .padding(Padding {
+                top: PAD_Y,
+                right: PAD_X + metrics::DROPDOWN_ARROW_W + 4.0,
+                bottom: PAD_Y,
+                left: PAD_X,
+            })
+            .width(width)
+            .style(|theme: &Theme, status| {
+                let (open, button) = match status {
+                    Status::Opened { .. } => (true, button::Status::Active),
+                    Status::Hovered => (false, button::Status::Hovered),
+                    Status::Active => (false, button::Status::Active),
+                    Status::Disabled => (false, button::Status::Disabled),
+                };
+                let look = combo_btn_style(theme, open, button, BUTTON_RADIUS);
+                Style {
+                    text_color: if matches!(status, Status::Disabled) {
+                        chrome::muted(theme)
+                    } else {
+                        look.text_color
+                    },
+                    placeholder_color: chrome::muted(theme),
+                    handle_color: look.text_color,
+                    background: look
+                        .background
+                        .unwrap_or(Background::Color(chrome::bar(theme))),
+                    border: look.border,
+                }
+            })
+            .menu_style(crate::ui::kit::pick_menu_style);
+    if let Some(on_select) = on_select {
+        list = list.on_select(on_select);
+    }
+    let arrow = container(icons::dropdown_arrow())
+        .padding(Padding::ZERO.right(PAD_X))
+        .align_right(Fill)
+        .center_y(Fill)
+        .style(|theme: &Theme| container::Style {
+            text_color: Some(chrome::text(theme)),
+            ..Default::default()
+        });
+    iced::widget::stack![list, arrow].into()
+}
+
+/// A list's value on one line, cut in the middle, at the UI size; `greyed` when it cannot be
+/// changed.
+pub fn list_label<'a>(value: impl Into<String>, greyed: bool) -> iced::widget::Text<'a> {
+    let label = crate::ui::kit::one_line_middle(text(value.into())).size(ui_text::UI);
+    if greyed {
+        label.style(|theme: &Theme| text::Style {
+            color: Some(chrome::muted(theme)),
+        })
+    } else {
+        label
+    }
 }
 
 #[cfg(test)]
 mod layer_color_tests {
     use super::*;
+
+    /// A CUI macro's tip names the command line it types, and finds that
+    /// command's description, as the shipped panels' buttons do.
+    #[test]
+    fn a_macros_tip_shows_the_plain_command() {
+        let tip = tool_tip_text("Move", "^C^C_MOVE");
+        assert_eq!(tip, tool_tip_text("Move", "MOVE"));
+        assert!(tip.ends_with("MOVE") && !tip.contains("^C"));
+        assert!(tool_tip_text("Zoom", "^C^C_ZOOM;_P").ends_with("ZOOM P"));
+    }
+
+    /// A command's own help text comes before its summary, on the ribbon and
+    /// on a toolbar; without one the summary is back.
+    #[test]
+    fn a_help_text_of_its_own_comes_before_the_summary() {
+        use crate::ui::cui::command::own_help;
+        let mut file = crate::ui::cui::main_cui().clone();
+        assert_eq!(own_help(&file), []);
+        let summary = command_help("LINE").expect("LINE has a summary");
+        let plain = tool_tip_text("Line", "^C^C_LINE");
+        assert!(plain.replace('\n', " ").contains(&summary), "{plain}");
+        assert_eq!(tool_tip("Line", "^C^C_LINE", " "), plain);
+
+        let line = file
+            .commands
+            .iter_mut()
+            .find(|c| crate::ui::cui::xml::shown_line(&c.macro_) == "LINE")
+            .expect("LINE is in the list");
+        line.help = "My own help".into();
+        crate::ui::user_commands::publish_help(own_help(&file));
+        let own = tool_tip_text("Line", "^C^C_LINE");
+        assert_eq!(own.lines().nth(1), Some("My own help"));
+        assert_eq!(tool_tip("Line", "^C^C_LINE", "My own help"), own);
+        assert_eq!(command_help("LINE"), Some(summary));
+
+        crate::ui::user_commands::publish_help(Vec::new());
+        assert_eq!(tool_tip_text("Line", "^C^C_LINE"), plain);
+    }
 
     #[test]
     fn ribbon_layer_color_swatch_click_does_not_open_layer_list() {
@@ -769,19 +992,20 @@ pub(super) fn muted_text_style(theme: &Theme) -> iced::widget::text::Style {
 /// A tool's tooltip: its name, its description when one is known, and the
 /// command it runs.
 pub(super) fn tool_tip_text(label: &str, id: &str) -> String {
-    // A macro (`PDFIMPORT;FILE`) shows the command it starts.
-    let id = id.split(';').next().unwrap_or(id);
-    // A command with an option (`ZOOM WINDOW`) or a ribbon token (`ARC_3P`)
-    // falls back to its command's summary.
-    let summary = if crate::ui::user_commands::exists(id) {
-        crate::ui::user_commands::tooltip(id)
-    } else {
-        crate::command::command_summary(id)
-            .or_else(|| crate::command::command_summary(id.split_whitespace().next()?))
-            .or_else(|| crate::command::command_summary(id.split('_').next()?))
-            .map(|summary| summary.to_string())
-    };
-    match summary {
+    let own = crate::ui::user_commands::help(&crate::ui::cui::xml::shown_line(id));
+    tip_text(label, id, own)
+}
+
+/// The tooltip of a tool titled `label` that runs `macro_`: its own `help`
+/// where it has one, as [`tool_tip_text`] else.
+pub fn tool_tip(label: &str, macro_: &str, help: &str) -> String {
+    let help = help.trim();
+    tip_text(label, macro_, (!help.is_empty()).then(|| help.to_string()))
+}
+
+fn tip_text(label: &str, id: &str, own: Option<String>) -> String {
+    let (id, summary) = command_line_summary(id);
+    match own.or(summary) {
         Some(description) => {
             // Broken at word ends so a long summary stays a narrow tip.
             let mut wrapped = String::new();
@@ -803,15 +1027,38 @@ pub(super) fn tool_tip_text(label: &str, id: &str) -> String {
     }
 }
 
+/// The command line macro `id` types, and the description its tooltip
+/// shows: the command's summary, or the user command's tip.
+fn command_line_summary(id: &str) -> (String, Option<String>) {
+    let line = crate::ui::cui::xml::shown_line(id);
+    // A macro (`PDFIMPORT;FILE`) shows the command it starts.
+    let id = line.split(';').next().unwrap_or(&line).to_string();
+    // A command with an option (`ZOOM WINDOW`) or a ribbon token (`ARC_3P`)
+    // falls back to its command's summary.
+    let summary = if crate::ui::user_commands::exists(&id) {
+        crate::ui::user_commands::tooltip(&id)
+    } else {
+        crate::command::command_summary(&id)
+            .or_else(|| crate::command::command_summary(id.split_whitespace().next()?))
+            .or_else(|| crate::command::command_summary(id.split('_').next()?))
+            .map(|summary| summary.to_string())
+    };
+    (id, summary)
+}
+
+/// What a tool running `macro_` does, as its tooltip says it: for a help
+/// text where the tool has none of its own.
+pub fn command_help(macro_: &str) -> Option<String> {
+    command_line_summary(macro_).1
+}
+
 /// The command a tool's tooltip names: what its button runs, so the tip
 /// matches the Quick Access Toolbar's and what a user would type. A tool
 /// without a command event, or one running an internal `_` command, keeps
 /// its id.
 fn tip_command(t: &ToolDef) -> &str {
     match &t.event {
-        ModuleEvent::Command(cmd) if !cmd.starts_with('_') && !cmd.trim().is_empty() => {
-            cmd.trim()
-        }
+        ModuleEvent::Command(cmd) if !cmd.starts_with('_') && !cmd.trim().is_empty() => cmd.trim(),
         _ => t.id,
     }
 }
@@ -822,7 +1069,7 @@ fn tip_command(t: &ToolDef) -> &str {
 fn labeled_tool<'a>(
     t: &ToolDef,
     active_tool: &Option<String>,
-    state: ToggleState,
+    state: ToggleState<'_>,
     width: Length,
 ) -> Element<'a, Message> {
     let active = is_active_tool(t.id, active_tool, &state);
@@ -845,7 +1092,8 @@ fn labeled_tool<'a>(
     .align_y(iced::Center);
     let btn = button(content)
         .on_press_maybe(
-            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+            tool_enabled(&tool_id)
+                .then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
         )
         .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
         .width(width)
@@ -875,7 +1123,7 @@ pub(super) fn render_row_item<'a>(
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
-    state: ToggleState,
+    state: ToggleState<'_>,
 ) -> Element<'a, Message> {
     match item {
         RibbonItem::LabeledTool(t) => super::ribbon_menu::tool_target(
@@ -893,7 +1141,7 @@ pub(super) fn render_small<'a>(
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
-    state: ToggleState,
+    state: ToggleState<'_>,
 ) -> Element<'a, Message> {
     super::ribbon_menu::tool_target(
         super::ribbon_menu::item_qat(item),
@@ -901,42 +1149,77 @@ pub(super) fn render_small<'a>(
     )
 }
 
+/// `item` as a narrow panel draws it: a small button with a name as its icon
+/// only; the tip still names it.
+pub(super) fn without_name(item: &RibbonItem) -> RibbonItem {
+    match item {
+        RibbonItem::LabeledTool(tool) => RibbonItem::Tool(tool.clone()),
+        RibbonItem::LabeledDropdown {
+            id,
+            icon,
+            items,
+            default,
+            ..
+        } => RibbonItem::Dropdown {
+            id,
+            icon: *icon,
+            items: items.clone(),
+            default,
+        },
+        item => item.clone(),
+    }
+}
+
+/// A small item at its natural width: a button with a name as wide as its
+/// name, an icon button one cell wide. The user's own panels lay their rows
+/// out with it.
+pub(super) fn render_natural_item<'a>(
+    item: &RibbonItem,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+    state: ToggleState<'_>,
+) -> Element<'a, Message> {
+    let element = super::ribbon_menu::tool_target(
+        super::ribbon_menu::item_qat(item),
+        small_button_sized(item, active_tool, open_dd, last_cmd, state, Length::Shrink),
+    );
+    match item {
+        RibbonItem::Tool(_) | RibbonItem::LargeTool(_) => {
+            container(element).width(Length::Fixed(SMALL_W)).into()
+        }
+        RibbonItem::Dropdown { .. } | RibbonItem::LargeDropdown { .. } => container(element)
+            .width(Length::Fixed(SMALL_W + ARROW_W))
+            .into(),
+        _ => element,
+    }
+}
+
 fn small_button<'a>(
     item: &RibbonItem,
     active_tool: &Option<String>,
     open_dd: &Option<String>,
     last_cmd: &HashMap<&'static str, &'static str>,
-    state: ToggleState,
+    state: ToggleState<'_>,
+) -> Element<'a, Message> {
+    small_button_sized(item, active_tool, open_dd, last_cmd, state, Fill)
+}
+
+/// [`small_button`], a button with a name `labeled` wide.
+fn small_button_sized<'a>(
+    item: &RibbonItem,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+    state: ToggleState<'_>,
+    labeled: Length,
 ) -> Element<'a, Message> {
     match item {
         // Large variants render small too, so the ribbon can shrink a panel of
         // large buttons to icon-only columns when the width is tight.
-        RibbonItem::Tool(t) | RibbonItem::LargeTool(t) => {
-            let active = is_active_tool(t.id, active_tool, &state);
-            let event = t.event.clone();
-            let tool_id = t.id.to_string();
-            let tip_text = tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(t.id, t.label), tip_command(t));
-            let btn = button(make_icon(t.icon, SMALL_ICON))
-                .on_press_maybe(
-            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
-        )
-                .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
-                .width(Fill)
-                .height(ROW_H)
-                .padding(SMALL_PAD);
-            super::keytips::anchor(
-                t.id,
-                super::preview::tooltip(
-                    btn,
-                    tip_text,
-                    tip_command(t),
-                    TipPos::Right,
-                    crate::ui::style::ribbon_metrics::TIP_GAP,
-                ),
-            )
-        }
+        RibbonItem::Tool(t) | RibbonItem::LargeTool(t) => small_tool(t, active_tool, state),
 
-        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, Fill),
+        RibbonItem::LabeledTool(t) => labeled_tool(t, active_tool, state, labeled),
 
         RibbonItem::Dropdown {
             id,
@@ -951,78 +1234,7 @@ fn small_button<'a>(
             items,
             default,
             ..
-        } => {
-            let active = active_tool.as_deref() == Some(*id)
-                || items
-                    .iter()
-                    .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
-            let dd_open = open_dd.as_deref() == Some(*id);
-            let last = last_cmd.get(id).copied().unwrap_or(*default);
-            let cur_icon = items
-                .iter()
-                .find(|(c, _, _)| *c == last)
-                .map(|(_, _, ik)| *ik)
-                .or_else(|| items.first().map(|(_, _, ik)| *ik))
-                .map_or(*icon, |item| drawn_or(item, *icon));
-
-            let cur_label = items
-                .iter()
-                .find(|(c, _, _)| *c == last)
-                .map(|(_, lbl, _)| *lbl)
-                .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
-                .unwrap_or(*id);
-            let tip_text = tool_tip_text(&t!(cur_label), last);
-
-            let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
-                .on_press(Message::Ribbon(RibbonMsg::ToolClick {
-                    tool_id: last.to_string(),
-                    event: ModuleEvent::Command(last.to_string()),
-                }))
-                .style(move |theme: &Theme, status| split_part_style(theme, active, status))
-                .width(Fill)
-                .height(ROW_H)
-                .padding(SMALL_PAD);
-
-            let arr_tip = format!("{} {}", t!(cur_label), t!("options"));
-            let arr_btn = button(
-                container(icons::dropdown_arrow())
-                    .width(Fill)
-                    .height(Fill)
-                    .align_x(iced::Center)
-                    .align_y(iced::Center),
-            )
-            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
-            .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
-            .width(Length::Fixed(ARROW_W))
-            .height(ROW_H)
-            .padding(0);
-
-            let icon_with_tip = super::preview::tooltip(
-                icon_btn,
-                tip_text,
-                last,
-                TipPos::Right,
-                crate::ui::style::ribbon_metrics::TIP_GAP,
-            );
-            let arr_with_tip = crate::ui::kit::tooltip_gap(
-                arr_btn,
-                arr_tip,
-                TipPos::Right,
-                crate::ui::style::ribbon_metrics::TIP_GAP,
-            );
-
-            PosReport::new(
-                id,
-                split_outline(
-                    row![icon_with_tip, arr_with_tip]
-                        .spacing(0)
-                        .width(Fill)
-                        .height(ROW_H)
-                        .into(),
-                ),
-            )
-            .into()
-        }
+        } => small_dropdown(id, icon, items, default, active_tool, open_dd, last_cmd),
 
         RibbonItem::LabeledDropdown {
             id,
@@ -1030,97 +1242,263 @@ fn small_button<'a>(
             icon,
             items,
             default,
-        } => {
-            let active = active_tool.as_deref() == Some(*id)
-                || items
-                    .iter()
-                    .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
-            let dd_open = open_dd.as_deref() == Some(*id);
-            let last = last_cmd.get(id).copied().unwrap_or(*default);
-            // No default: the face opens the list and keeps its own icon.
-            let follows = !default.is_empty();
-            let cur_icon = items
-                .iter()
-                .find(|(c, _, _)| follows && *c == last)
-                .map(|(_, _, item_icon)| *item_icon)
-                .or_else(|| items.first().filter(|_| follows).map(|(_, _, item_icon)| *item_icon))
-                .map_or(*icon, |item| drawn_or(item, *icon));
-            let localized_label = if label.is_empty() {
-                items
-                    .iter()
-                    .find(|(cmd, _, _)| *cmd == last)
-                    .map(|(_, item_label, _)| t!(*item_label).into_owned())
-                    .unwrap_or_default()
-            } else {
-                t!(*label).into_owned()
-            };
-            let face = row![
-                make_icon(cur_icon, SMALL_ICON),
-                super::keytips::label_anchor(
-                    || super::keytips::label_id(id),
-                    text(localized_label.replace('\n', " "))
-                        .size(LABEL_SIZE)
-                        .wrapping(advanced_text::Wrapping::None),
-                ),
-            ]
-            .spacing(metrics::LABEL_GAP)
-            .align_y(iced::Center);
-            // A state that is only shown (not chosen) opens the list instead.
-            let face_btn = button(face)
-                .on_press(if !follows || is_disabled_item(last) {
-                    Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))
-                } else {
-                    Message::Ribbon(RibbonMsg::ToolClick {
-                        tool_id: last.to_string(),
-                        event: ModuleEvent::Command(last.to_string()),
-                    })
-                })
-                .style(move |theme: &Theme, status| split_part_style(theme, active, status))
-                .width(Fill)
-                .height(ROW_H)
-                .padding(Padding {
-                    top: 0.0,
-                    right: 0.0,
-                    bottom: 0.0,
-                    left: SMALL_PAD,
-                });
-            let arrow = button(
-                container(icons::dropdown_arrow())
-                    .width(Fill)
-                    .height(Fill)
-                    .align_x(iced::Center)
-                    .align_y(iced::Center),
-            )
-            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
-            .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
-            .width(Length::Fixed(ARROW_W))
-            .height(ROW_H)
-            .padding(0);
-            let face_tip = if follows { tool_tip_text(&localized_label, last) } else { localized_label.clone() };
-            let arrow_tip = format!("{} {}", localized_label, t!("options"));
-            let parts = row![
-                super::preview::tooltip(
-                    face_btn,
-                    face_tip,
-                    if follows { last } else { "" },
-                    TipPos::Right,
-                    crate::ui::style::ribbon_metrics::TIP_GAP
-                ),
-                crate::ui::kit::tooltip_gap(
-                    arrow,
-                    arrow_tip,
-                    TipPos::Right,
-                    crate::ui::style::ribbon_metrics::TIP_GAP
-                ),
-            ]
-            .spacing(0)
-            .width(Fill)
-            .height(ROW_H);
-            PosReport::new(id, split_outline(parts.into())).into()
-        }
+        } => small_labeled_dropdown(
+            id,
+            label,
+            icon,
+            items,
+            default,
+            active_tool,
+            open_dd,
+            last_cmd,
+            labeled,
+        ),
 
         _ => text("").into(),
     }
+}
+
+/// A small tool button: its icon, its command's tip.
+fn small_tool<'a>(
+    t: &ToolDef,
+    active_tool: &Option<String>,
+    state: ToggleState<'_>,
+) -> Element<'a, Message> {
+    let active = is_active_tool(t.id, active_tool, &state);
+    let event = t.event.clone();
+    let tool_id = t.id.to_string();
+    let tip_text = tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(t.id, t.label), tip_command(t));
+    let enabled = tool_enabled(&tool_id);
+    let btn = button(make_icon(t.icon, SMALL_ICON))
+        .on_press_maybe(enabled.then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })))
+        .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
+        .width(Fill)
+        .height(ROW_H)
+        .padding(SMALL_PAD);
+    super::keytips::anchor(
+        t.id,
+        super::preview::tooltip(
+            btn,
+            tip_text,
+            tip_command(t),
+            TipPos::Right,
+            crate::ui::style::ribbon_metrics::TIP_GAP,
+        ),
+    )
+}
+
+type ListItems = Vec<(&'static str, &'static str, IconKind)>;
+
+/// A small split button: the last tool picked from its list (else the
+/// first), and the arrow that opens the list.
+fn small_dropdown<'a>(
+    id: &&'static str,
+    icon: &IconKind,
+    items: &ListItems,
+    default: &&'static str,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+) -> Element<'a, Message> {
+    let active = active_tool.as_deref() == Some(*id)
+        || items
+            .iter()
+            .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
+    let dd_open = open_dd.as_deref() == Some(*id);
+    let last = last_cmd.get(id).copied().unwrap_or(*default);
+    // No default: the face opens the list and keeps its own icon.
+    let follows = !default.is_empty();
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| follows && *c == last)
+        .map(|(_, _, ik)| *ik)
+        .or_else(|| {
+            items
+                .first()
+                .filter(|_| follows)
+                .map(|(_, _, ik)| *ik)
+        })
+        .map_or(*icon, |item| drawn_or(item, *icon));
+
+    let cur_label = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, lbl, _)| *lbl)
+        .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
+        .unwrap_or(*id);
+    let tip_text = tool_tip_text(&t!(cur_label), last);
+
+    let icon_btn = button(make_icon(cur_icon, SMALL_ICON))
+        .on_press(if follows {
+            Message::Ribbon(RibbonMsg::ToolClick {
+                tool_id: last.to_string(),
+                event: ModuleEvent::Command(last.to_string()),
+            })
+        } else {
+            Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))
+        })
+        .style(move |theme: &Theme, status| split_part_style(theme, active, status))
+        .width(Fill)
+        .height(ROW_H)
+        .padding(SMALL_PAD);
+
+    let arr_tip = format!("{} {}", t!(cur_label), t!("options"));
+    let arr_btn = button(
+        container(icons::dropdown_arrow())
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::Center)
+            .align_y(iced::Center),
+    )
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        id.to_string(),
+    )))
+    .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
+    .width(Length::Fixed(ARROW_W))
+    .height(ROW_H)
+    .padding(0);
+
+    let icon_with_tip = super::preview::tooltip(
+        icon_btn,
+        tip_text,
+        last,
+        TipPos::Right,
+        crate::ui::style::ribbon_metrics::TIP_GAP,
+    );
+    let arr_with_tip = crate::ui::kit::tooltip_gap(
+        arr_btn,
+        arr_tip,
+        TipPos::Right,
+        crate::ui::style::ribbon_metrics::TIP_GAP,
+    );
+
+    PosReport::new(
+        id,
+        split_outline(
+            row![icon_with_tip, arr_with_tip]
+                .spacing(0)
+                .width(Fill)
+                .height(ROW_H)
+                .into(),
+        ),
+    )
+    .into()
+}
+
+/// A small split button with its label, `labeled` wide.
+#[allow(clippy::too_many_arguments)]
+fn small_labeled_dropdown<'a>(
+    id: &&'static str,
+    label: &&'static str,
+    icon: &IconKind,
+    items: &ListItems,
+    default: &&'static str,
+    active_tool: &Option<String>,
+    open_dd: &Option<String>,
+    last_cmd: &HashMap<&'static str, &'static str>,
+    labeled: Length,
+) -> Element<'a, Message> {
+    let active = active_tool.as_deref() == Some(*id)
+        || items
+            .iter()
+            .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
+    let dd_open = open_dd.as_deref() == Some(*id);
+    let last = last_cmd.get(id).copied().unwrap_or(*default);
+    // No default: the face opens the list and keeps its own icon.
+    let follows = !default.is_empty();
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| follows && *c == last)
+        .map(|(_, _, item_icon)| *item_icon)
+        .or_else(|| {
+            items
+                .first()
+                .filter(|_| follows)
+                .map(|(_, _, item_icon)| *item_icon)
+        })
+        .map_or(*icon, |item| drawn_or(item, *icon));
+    let localized_label = if label.is_empty() {
+        items
+            .iter()
+            .find(|(cmd, _, _)| *cmd == last)
+            .map(|(_, item_label, _)| t!(*item_label).into_owned())
+            .unwrap_or_default()
+    } else {
+        t!(*label).into_owned()
+    };
+    let face = row![
+        make_icon(cur_icon, SMALL_ICON),
+        super::keytips::label_anchor(
+            || super::keytips::label_id(id),
+            text(localized_label.replace('\n', " "))
+                .size(LABEL_SIZE)
+                .wrapping(advanced_text::Wrapping::None),
+        ),
+    ]
+    .spacing(metrics::LABEL_GAP)
+    .align_y(iced::Center);
+    // A state that is only shown (not chosen) opens the list instead.
+    let face_btn = button(face)
+        .on_press(if !follows || is_disabled_item(last) {
+            Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string()))
+        } else {
+            Message::Ribbon(RibbonMsg::ToolClick {
+                tool_id: last.to_string(),
+                event: ModuleEvent::Command(last.to_string()),
+            })
+        })
+        .style(move |theme: &Theme, status| split_part_style(theme, active, status))
+        .width(labeled)
+        .height(ROW_H)
+        .padding(Padding {
+            top: 0.0,
+            right: if labeled == Fill {
+                0.0
+            } else {
+                metrics::LABEL_PAD_RIGHT
+            },
+            bottom: 0.0,
+            left: SMALL_PAD,
+        });
+    let arrow = button(
+        container(icons::dropdown_arrow())
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::Center)
+            .align_y(iced::Center),
+    )
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        id.to_string(),
+    )))
+    .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
+    .width(Length::Fixed(ARROW_W))
+    .height(ROW_H)
+    .padding(0);
+    let face_tip = if follows {
+        tool_tip_text(&localized_label, last)
+    } else {
+        localized_label.clone()
+    };
+    let arrow_tip = format!("{} {}", localized_label, t!("options"));
+    let parts = row![
+        super::preview::tooltip(
+            face_btn,
+            face_tip,
+            if follows { last } else { "" },
+            TipPos::Right,
+            crate::ui::style::ribbon_metrics::TIP_GAP
+        ),
+        crate::ui::kit::tooltip_gap(
+            arrow,
+            arrow_tip,
+            TipPos::Right,
+            crate::ui::style::ribbon_metrics::TIP_GAP
+        ),
+    ]
+    .spacing(0)
+    .width(labeled)
+    .height(ROW_H);
+    PosReport::new(id, split_outline(parts.into())).into()
 }
 
 // ── Large item renderer ────────────────────────────────────────────────────
@@ -1133,14 +1511,15 @@ pub(super) struct RenderCtx<'a> {
     pub active_tool: &'a Option<String>,
     pub open_dd: &'a Option<String>,
     pub last_cmd: &'a HashMap<&'static str, &'static str>,
-    pub state: ToggleState,
+    pub state: ToggleState<'a>,
     pub layer_infos: &'a [LayerInfo],
     pub active_layer: &'a str,
     pub active_color: Option<AcadColor>,
     pub active_linetype: &'a str,
     pub active_lineweight: Option<LineWeight>,
     pub style_ctx: &'a StyleContext<'a>,
-    /// When compact, the Properties panel's Match button shrinks to a small icon.
+    /// When compact, the Properties panel's Match button shrinks to a small icon
+    /// and small tools show without their names.
     pub compact: bool,
 }
 
@@ -1184,7 +1563,11 @@ pub(super) fn render_large_dropdown<'a>(
     let names_item = explicit_label == Some("");
     // No default: the face opens the list and keeps its own icon.
     let follows = !default.is_empty();
-    let cur_icon = if names_item || !follows { icon } else { cur_icon };
+    let cur_icon = if names_item || !follows {
+        icon
+    } else {
+        cur_icon
+    };
     let explicit_label = explicit_label.filter(|label| !label.is_empty());
     let label = t!(explicit_label.unwrap_or(cur_label)).into_owned();
     let tip_text = tool_tip_text(&t!(cur_label), last);
@@ -1219,41 +1602,14 @@ pub(super) fn render_large_dropdown<'a>(
         left: 4.0,
     });
 
-    let arrow = icons::dropdown_arrow();
-    let (first, second) = split_label(&label);
-    let lines: Element<'_, Message> = match second {
-        Some(second) => column![
-            large_label(first.to_string()),
-            row![
-                text(second.to_string())
-                    .size(LARGE_LABEL_SIZE)
-                    .line_height(Pixels(LARGE_LABEL_LINE)),
-                arrow,
-            ]
-            .spacing(2)
-            .align_y(iced::Center),
-        ]
-        .align_x(iced::Center)
-        .width(Fill)
-        .into(),
-        // The arrow sits a fixed distance above the bottom, just under the
-        // label.
-        None => column![
-            large_label(first.to_string()).wrapping(advanced_text::Wrapping::None),
-            iced::widget::Space::new().height(Fill),
-            arrow,
-            iced::widget::Space::new().height(metrics::LARGE_ARROW_BOTTOM),
-        ]
-        .align_x(iced::Center)
-        .width(Fill)
-        .height(Fill)
-        .into(),
-    };
+    let lines = arrow_label(&label);
     let arr_btn = button(super::keytips::label_anchor(
         || super::keytips::label_id(id),
         lines,
     ))
-    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        id.to_string(),
+    )))
     .style(move |theme: &Theme, status| split_part_style(theme, dd_open, status))
     .width(Fill)
     .height(Fill)
@@ -1292,17 +1648,92 @@ pub(super) fn render_large_dropdown<'a>(
     .into()
 }
 
+/// A large button's label with the arrow of its list: under a one-line
+/// label, at the end of a two-line one's second line.
+fn arrow_label<'a>(label: &str) -> Element<'a, Message> {
+    let arrow = icons::dropdown_arrow();
+    let (first, second) = split_label(label);
+    match second {
+        Some(second) => column![
+            large_label(first.to_string()),
+            row![
+                text(second.to_string())
+                    .size(LARGE_LABEL_SIZE)
+                    .line_height(Pixels(LARGE_LABEL_LINE)),
+                arrow,
+            ]
+            .spacing(2)
+            .align_y(iced::Center),
+        ]
+        .align_x(iced::Center)
+        .width(Fill)
+        .into(),
+        // The arrow sits a fixed distance above the bottom, just under the
+        // label.
+        None => column![
+            large_label(first.to_string()).wrapping(advanced_text::Wrapping::None),
+            iced::widget::Space::new().height(Fill),
+            arrow,
+            iced::widget::Space::new().height(metrics::LARGE_ARROW_BOTTOM),
+        ]
+        .align_x(iced::Center)
+        .width(Fill)
+        .height(Fill)
+        .into(),
+    }
+}
+
+/// A large button that opens a list and runs nothing itself: its picture,
+/// and its name with an arrow. Lit while its list is `open`.
+pub(super) fn render_large_menu<'a>(
+    label: &str,
+    icon: IconKind,
+    open: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let face = button(
+        column![
+            container(make_icon(icon, LARGE_ICON))
+                .width(Fill)
+                .height(LARGE_ICON)
+                .align_x(iced::Center),
+            arrow_label(label),
+        ]
+        .spacing(2)
+        .width(Fill),
+    )
+    .on_press(on_press)
+    .style(move |theme: &Theme, status| tool_btn_style(theme, open, status))
+    .width(Fill)
+    .height(Length::Fixed(LARGE_H))
+    .padding(Padding {
+        top: metrics::LARGE_PAD_TOP,
+        right: 2.0,
+        bottom: 0.0,
+        left: 2.0,
+    });
+    crate::ui::kit::tooltip_gap(
+        automatic_split_button(label.to_string(), face.into()),
+        label.to_string(),
+        TipPos::Right,
+        crate::ui::style::ribbon_metrics::TIP_GAP,
+    )
+}
+
 /// A row of small tool buttons beneath a combo dropdown. Shared by the
 /// Layers, Properties and style-combo panels so their icon rows render
 /// identically.
 /// A 1 px line between two groups of tool columns, as tall as two rows.
 fn group_line<'a>() -> Element<'a, Message> {
     container(
-        container(iced::widget::Space::new().width(icons::hairline()).height(Fill)).style(|theme: &Theme| {
-            container::Style {
-                background: Some(Background::Color(chrome::border(theme))),
-                ..Default::default()
-            }
+        container(
+            iced::widget::Space::new()
+                .width(icons::hairline())
+                .height(Fill),
+        )
+        .style(|theme: &Theme| container::Style {
+            background: Some(Background::Color(chrome::border(theme))),
+            ..Default::default()
         }),
     )
     .height(ROW_H * 2.0 + ROW_GAP)
@@ -1314,12 +1745,11 @@ fn tool_row<'a>(tools: &[ToolDef], active_tool: &Option<String>) -> Element<'a, 
     let btns: Vec<Element<Message>> = tools
         .iter()
         .map(|t| {
-            let is_active =
-                active_tool.as_deref() == Some(t.id)
-                    || super::text_editor::lit(t.id)
-                    || super::hatch_tab::lit(t.id)
-                    || super::image_tab::lit(t.id)
-                    || super::layout_tab::lit(t.id);
+            let is_active = active_tool.as_deref() == Some(t.id)
+                || super::text_editor::lit(t.id)
+                || super::hatch_tab::lit(t.id)
+                || super::image_tab::lit(t.id)
+                || super::layout_tab::lit(t.id);
             let tip = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label);
             let event = t.event.clone();
             let icon_el: Element<Message> = make_icon(t.icon, SMALL_ICON);
@@ -1358,6 +1788,55 @@ fn combo_panel_col(width: f32, items: Vec<Element<'_, Message>>) -> Element<'_, 
 }
 
 /// Render a full-height large button (LargeTool, LargeDropdown, LayerCombo, StyleCombo).
+/// A button with a large picture and its name beside it, two rows high, at
+/// the top of its panel: the large style with the text horizontal.
+pub(super) fn render_large_horizontal<'a>(
+    t: &ToolDef,
+    ctx: &RenderCtx<'_>,
+) -> Element<'a, Message> {
+    let active = is_active_tool(t.id, ctx.active_tool, &ctx.state);
+    let event = t.event.clone();
+    let tool_id = t.id.to_string();
+    let label = crate::ui::popup::view_direction_popup::tool_label(t.id, t.label).into_owned();
+    let tip_text = tool_tip_text(&label, tip_command(t));
+    let content = row![
+        make_icon(t.icon, LARGE_ICON),
+        super::keytips::label_anchor(
+            || super::keytips::label_id(t.id),
+            text(label.replace('\n', " "))
+                .size(LABEL_SIZE)
+                .wrapping(advanced_text::Wrapping::None),
+        ),
+    ]
+    .spacing(metrics::LABEL_GAP)
+    .align_y(iced::Center);
+    let btn = button(content)
+        .on_press_maybe(
+            tool_enabled(&tool_id)
+                .then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+        )
+        .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
+        .height(metrics::WIDE_H)
+        .padding(Padding {
+            top: 0.0,
+            right: metrics::LABEL_PAD_RIGHT,
+            bottom: 0.0,
+            left: SMALL_PAD,
+        });
+    super::ribbon_menu::tool_target(
+        super::ribbon_menu::tool_qat(t),
+        super::keytips::anchor(
+            t.id,
+            crate::ui::kit::tooltip_gap(
+                btn,
+                tip_text,
+                TipPos::Right,
+                crate::ui::style::ribbon_metrics::TIP_GAP,
+            ),
+        ),
+    )
+}
+
 pub(super) fn render_large<'a>(item: &RibbonItem, ctx: &RenderCtx<'_>) -> Element<'a, Message> {
     render_large_with(item, ctx, Vec::new())
 }
@@ -1418,8 +1897,9 @@ fn large_item<'a>(
                 .width(Fill),
             )
             .on_press_maybe(
-            tool_enabled(&tool_id).then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
-        )
+                tool_enabled(&tool_id)
+                    .then(|| Message::Ribbon(RibbonMsg::ToolClick { tool_id, event })),
+            )
             .style(move |theme: &Theme, status| tool_btn_style(theme, active, status))
             .width(Fill)
             .height(Length::Fixed(LARGE_H))
@@ -1498,7 +1978,7 @@ fn large_item<'a>(
                 + GROUP_PADDING;
             // Wide enough to read a typical layer name (about 25 characters)
             // in the closed combo.
-            let combo_w = (LARGE_W * 2.5).max(tools_w).max(250.0);
+            let combo_w = (LARGE_W * 2.5).max(tools_w).max(metrics::LAYER_LIST_W);
 
             let is_open = open_dd.as_deref() == Some(LAYER_COMBO_ID);
             let combo_btn = layer_combo_face(
@@ -1514,11 +1994,12 @@ fn large_item<'a>(
 
             // The tool columns in groups with a line between them:
             // visibility, isolate, current, and the rest.
-            const GROUP_ENDS: [usize; 4] = [3, 4, 5, usize::MAX];
             let mut groups: Vec<Element<'a, Message>> = Vec::new();
             let mut start = 0;
-            for end in GROUP_ENDS {
-                let cut = |tools: &[ToolDef]| tools[start.min(tools.len())..end.min(tools.len())].to_vec();
+            for end in super::user_panel::LAYER_GROUP_ENDS {
+                let cut = |tools: &[ToolDef]| {
+                    tools[start.min(tools.len())..end.min(tools.len())].to_vec()
+                };
                 let (top, bottom) = (cut(row2), cut(row3));
                 if top.is_empty() && bottom.is_empty() {
                     break;
@@ -1570,8 +2051,7 @@ fn large_item<'a>(
 
             let prop_row = |label: String,
                             dd_id: &'static str,
-                            swatch: Option<Color>,
-                            enabled: bool|
+                            swatch: Option<Color>|
              -> Element<'a, Message> {
                 let is_open = open_dd.as_deref() == Some(dd_id);
                 let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
@@ -1594,27 +2074,18 @@ fn large_item<'a>(
                 // A name too long for the list is cut in the middle, and its
                 // tooltip has all of it.
                 let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
-                let combo = button(
-                    row![
-                        swatch_el,
-                        container(super::keytips::label_anchor(
-                            || super::keytips::label_id(dd_id),
-                            crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI),
-                        ))
-                        .width(Fill)
-                        .clip(true),
-                        icons::dropdown_arrow(),
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Center),
+                let combo = list_box(
+                    vec![swatch_el],
+                    super::keytips::label_anchor(
+                        || super::keytips::label_id(dd_id),
+                        list_label(label, false),
+                    ),
+                    is_open,
+                    PROP_W,
                 )
-                .on_press_maybe(enabled.then(|| {
-                    Message::Panels(PanelsMsg::ToggleRibbonDropdown(dd_id.to_string()))
-                }))
-                .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 2.0))
-                .padding([0, 8])
-                .height(metrics::COMBO_H)
-                .width(Length::Fixed(PROP_W));
+                .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+                    dd_id.to_string(),
+                )));
                 match tip {
                     Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
                     None => combo.into(),
@@ -1624,53 +2095,58 @@ fn large_item<'a>(
             // ByLayer shows the current layer's colour.
             let (color_name, color_swatch) =
                 super::Ribbon::color_label(active_color, layer_infos, active_layer);
-            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch, true);
+            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch);
             let lt_row = prop_row(
                 linetype_display_name(active_linetype),
                 PROP_LINETYPE_ID,
                 None,
-                true,
             );
             let lw_row = prop_row(
                 super::Ribbon::lineweight_label(active_lineweight),
                 PROP_LW_ID,
                 None,
-                true,
             );
 
-            // Each combo is led by the icon of the property it sets.
-            let labelled =
-                |icon: Element<'a, Message>, dd_id: &'static str, combo| -> Element<'a, Message> {
-                    row![
-                        icon,
-                        super::qat::list_target(dd_id, PosReport::new(dd_id, combo)),
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Center)
-                    .into()
-                };
+            // Each combo is led by a button with the icon of the property it
+            // sets, which opens that property's command (COLOR, LINETYPE,
+            // LWEIGHT): a small button and its list on one row.
+            let labelled = |icon: &'static [u8],
+                            command: &'static str,
+                            dd_id: &'static str,
+                            combo|
+             -> Element<'a, Message> {
+                let lead = button(icons::tool(icon, SMALL_ICON))
+                    .on_press(Message::Ribbon(RibbonMsg::ToolClick {
+                        tool_id: command.to_string(),
+                        event: ModuleEvent::Command(command.to_string()),
+                    }))
+                    .style(move |theme: &Theme, status| tool_btn_style(theme, false, status))
+                    .padding(SMALL_PAD);
+                row![
+                    crate::ui::kit::tooltip_gap(
+                        lead,
+                        tool_tip_text(&t!(command_title(command)), command),
+                        TipPos::Right,
+                        crate::ui::style::ribbon_metrics::TIP_GAP,
+                    ),
+                    super::qat::list_target(dd_id, PosReport::new(dd_id, combo)),
+                ]
+                .spacing(2)
+                .align_y(iced::Center)
+                .into()
+            };
 
             // Top-pinned like every combo panel, so the Color dropdown shares
             // the same baseline as the Layers / style selectors.
-            let properties = column![
-                labelled(icons::tool(PROP_COLOR_ICON, SMALL_ICON), PROP_COLOR_ID, color_row),
-                labelled(icons::tool(PROP_LINETYPE_ICON, SMALL_ICON), PROP_LINETYPE_ID, lt_row),
-                labelled(icons::tool(PROP_LW_ICON, SMALL_ICON), PROP_LW_ID, lw_row),
-            ]
-            .spacing(2);
-            let styles = column(PROP_STYLE_COMBOS.into_iter().map(|(id, key, _)| {
-                let icon: &[u8] = match key {
-                    StyleKey::TextStyle => include_bytes!("../../../../../assets/icons/text_style.svg"),
-                    StyleKey::DimStyle => include_bytes!("../../../../../assets/icons/dim_style.svg"),
-                    StyleKey::MLeaderStyle => include_bytes!("../../../../../assets/icons/mleader.svg"),
-                    StyleKey::TableStyle => unreachable!("Properties has no table style combo"),
-                };
-                let style = style_ctx.property_style(key);
-                let combo = prop_row(style.unwrap_or("—").to_owned(), id, None, style.is_some());
-                labelled(icons::themed(icon, SMALL_ICON), id, combo)
-            }))
-            .spacing(2);
-            let combos = container(row![properties, styles].spacing(metrics::GAP))
+            let combos = container(
+                column![
+                    labelled(PROP_COLOR_ICON, "COLOR", PROP_COLOR_ID, color_row),
+                    labelled(PROP_LINETYPE_ICON, "LINETYPE", PROP_LINETYPE_ID, lt_row),
+                    labelled(PROP_LW_ICON, "LWEIGHT", PROP_LW_ID, lw_row),
+                ]
+                .spacing(2)
+                .align_x(iced::Left),
+            )
             .height(Fill)
             .align_y(iced::Top)
             .padding(Padding {
@@ -1694,28 +2170,22 @@ fn large_item<'a>(
             ..
         } => {
             const STYLE_COMBO_W: f32 = LARGE_W * 2.3;
-            let active: String = style_ctx.active_for(*style_key).to_string();
+            let active: String = style_ctx.shown_for(*style_key).to_string();
             let is_open = open_dd.as_deref() == Some(*combo_id);
 
             // ── combo button ──
-            let combo_btn = button(
-                row![
-                    container(super::keytips::label_anchor(
-                        || super::keytips::label_id(combo_id),
-                        crate::ui::kit::one_line_middle(text(active.clone())).size(ui_text::UI),
-                    ))
-                    .width(Fill)
-                    .clip(true),
-                    icons::dropdown_arrow(),
-                ]
-                .spacing(4)
-                .align_y(iced::Center),
+            let combo_btn = list_box(
+                Vec::new(),
+                super::keytips::label_anchor(
+                    || super::keytips::label_id(combo_id),
+                    list_label(active, false),
+                ),
+                is_open,
+                Fill,
             )
-            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(combo_id.to_string())))
-            .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 3.0))
-            .padding([0, 8])
-            .height(metrics::COMBO_H)
-            .width(Fill);
+            .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+                combo_id.to_string(),
+            )));
 
             // The open style list renders as a floating overlay
             // (`Ribbon::style_combo_overlay`) so it isn't clipped by the fixed
@@ -1831,6 +2301,8 @@ pub const DIM_LAYER_COMBO: &str = "DIM_LAYER_COMBO";
 pub const MLEADER_LAYER_COMBO: &str = "MLEADER_LAYER_COMBO";
 /// Annotate > Centerlines slide-out: the center layer list's id.
 pub const CENTER_LAYER_COMBO: &str = "CENTER_LAYER_COMBO";
+/// The layer new text goes on (TEXTLAYER).
+pub const TEXT_LAYER_COMBO: &str = "TEXT_LAYER_COMBO";
 
 /// A layer list of the Annotate panels (`id`): the layer new annotations of
 /// its kind go on (DIMLAYER, MLEADERLAYER), with its colour; "Use Current"
@@ -1863,29 +2335,23 @@ pub(super) fn layer_combo<'a>(
     } else {
         layer.to_string()
     };
-    let combo = button(
-        row![
+    let combo = list_box(
+        vec![
             make_icon(
-                IconKind::Svg(include_bytes!("../../../../../assets/icons/underlay_layers.svg")),
-                12.0
+                IconKind::Svg(include_bytes!(
+                    "../../../../../assets/icons/underlay_layers.svg"
+                )),
+                12.0,
             ),
             swatch,
-            container(crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI))
-                .width(Fill)
-                .clip(true),
-            if open {
-                icons::themed_arrow_up(9.0)
-            } else {
-                icons::themed_arrow_down(9.0)
-            },
-        ]
-        .spacing(4)
-        .align_y(iced::Center),
+        ],
+        crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI),
+        open,
+        Fill,
     )
-    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.to_string())))
-    .style(move |theme: &Theme, status| combo_btn_style(theme, open, status, 3.0))
-    .padding([3, 8])
-    .width(Fill);
+    .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+        id.to_string(),
+    )));
     let combo = crate::ui::kit::tooltip(PosReport::new(id, combo), tip, TipPos::Bottom);
     super::keytips::anchor(id, super::qat::list_target(id, combo))
 }
@@ -1896,7 +2362,7 @@ pub const TEXT_HEIGHT_ID: &str = "ribbon_text_height";
 
 /// Annotate > Text: text to find; Enter or the magnifier opens Find and
 /// Replace with it.
-fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
+pub(super) fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
     let input = iced::widget::text_input(&t!("Find text"), value)
         .id(iced::widget::Id::new(TEXT_FIND_ID))
         .on_input(|v0| Message::Ribbon(RibbonMsg::TextFind(v0)))
@@ -1920,7 +2386,7 @@ fn text_find_box<'a>(value: &str) -> Element<'a, Message> {
 }
 
 /// Annotate > Text: the text height new text takes (TEXTSIZE).
-fn text_height_box<'a>(value: &str) -> Element<'a, Message> {
+pub(super) fn text_height_box<'a>(value: &str) -> Element<'a, Message> {
     let input = iced::widget::text_input("", value)
         .id(iced::widget::Id::new(TEXT_HEIGHT_ID))
         .on_input(|v0| Message::Ribbon(RibbonMsg::TextHeight(v0)))
@@ -2017,15 +2483,16 @@ pub(super) fn quick_access_btn<'a>(
 
 pub(super) fn render_history_control<'a>(
     label: &'static str,
-    dropdown_id: &'static str,
+    dropdown_id: &str,
     count: usize,
     open_dropdown: &Option<String>,
 ) -> Element<'a, Message> {
     let dd_open = open_dropdown.as_deref() == Some(dropdown_id);
+    let is_undo = history_base(dropdown_id) == UNDO_HISTORY_ID;
     let active = count > 0;
 
     let main_btn = {
-        let glyph = if dropdown_id == UNDO_HISTORY_ID {
+        let glyph = if is_undo {
             icons::chrome_undo(SMALL_ICON, active)
         } else {
             icons::chrome_redo(SMALL_ICON, active)
@@ -2042,7 +2509,7 @@ pub(super) fn render_history_control<'a>(
         .height(TOP_BUTTON_H)
         .padding(0);
         let btn = if active {
-            if dropdown_id == UNDO_HISTORY_ID {
+            if is_undo {
                 btn.on_press(Message::History(HistoryMsg::Undo))
             } else {
                 btn.on_press(Message::History(HistoryMsg::Redo))
@@ -2076,7 +2543,9 @@ pub(super) fn render_history_control<'a>(
         .height(TOP_BUTTON_H)
         .padding(0);
         let btn = if active {
-            btn.on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(dropdown_id.to_string())))
+            btn.on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
+                dropdown_id.to_string(),
+            )))
         } else {
             btn
         };
@@ -2092,7 +2561,13 @@ pub(super) fn render_history_control<'a>(
     // so it takes no room.
     let parts: Element<'a, Message> = row![main_btn, arrow_btn].spacing(0).into();
     let parts = if active { split_outline(parts) } else { parts };
-    PosReport::new(dropdown_id, parts).into()
+    PosReport::owned(dropdown_id.to_string(), parts).into()
+}
+
+/// The history list an id opens: `UNDO_HISTORY`, `REDO_HISTORY`, or a
+/// toolbar's copy of one (`UNDO_HISTORY#<toolbar>`).
+pub fn history_base(id: &str) -> &str {
+    id.split_once('#').map_or(id, |(base, _)| base)
 }
 
 /// A part of a Quick Access split button: filled on hover, without the
@@ -2142,7 +2617,6 @@ pub(super) fn top_hist_btn_style(
 // Two label lines fit under the icon of a large button, checked when the
 // crate compiles.
 const _: () = assert!(3.0 + LARGE_ICON + 2.0 + LARGE_LABEL_LINES * LARGE_LABEL_LINE <= LARGE_H);
-
 
 /// An item's icon on a dropdown's face, or the dropdown's own when the item
 /// has no artwork (an empty glyph): the face never shows a blank (#5070).

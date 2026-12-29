@@ -1,7 +1,7 @@
 ---
 summary: Attaches a point cloud scan (.rcs), scan project (.rcp) or LAS file (.las, .laz) to the drawing and places it with an insertion point, scale and rotation.
 related: POINTCLOUDMANAGER, GEOGRAPHICLOCATION, POINTCLOUDCROP, POINTCLOUDSTYLIZE, POINTCLOUDCOLORMAP, SURFACEFROMPOINTCLOUD, EXTERNALREFERENCES
-ribbon: Insert tab › Reference panel (Attach Underlay drop-down)
+ribbon: Insert tab › Reference panel (Attach drop-down)
 web: Point cloud files cannot be attached in the web app.
 ---
 

@@ -5,31 +5,39 @@ use crate::modules::insert::xclip::XclipAction;
 use crate::scene::pick::xclip as clip;
 
 impl OpenCADStudio {
-    /// A block reference's extents in WCS: its block's objects through the
-    /// insert transform — the base-point-aware one, because that is where the
-    /// renderer puts the contents the user drew the boundary around.
-    fn insert_extents(&self, i: usize, insert: document::Handle) -> ([f64; 2], [f64; 2]) {
+    /// A block reference's extents in the coordinates of `plane`: its block's
+    /// objects through the insert transform — the base-point-aware one, because
+    /// that is where the renderer puts the contents the user drew the boundary
+    /// around.
+    fn insert_extents(
+        &self,
+        i: usize,
+        insert: document::Handle,
+        plane: crate::command::WorkingPlane,
+    ) -> ([f64; 2], [f64; 2]) {
         let document = &self.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(ins)) = document.get_entity(insert) else {
             return ([0.0; 2], [0.0; 2]);
         };
         let xform = crate::scene::render_graph::insert_transform(document, ins);
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+        let place = |x: f64, y: f64, z: f64| {
+            let w = xform.apply(document::types::Vector3::new(x, y, z));
+            plane.to_local(glam::DVec3::new(w.x, w.y, w.z)).truncate()
+        };
+        let (mut lo, mut hi) = (glam::DVec2::MAX, glam::DVec2::MIN);
         for e in document.entities_in_block(&ins.block_name) {
             let (a, b) = crate::scene::convert::tess::entity_bounds_in(document, e);
-            for x in [a[0], b[0]] {
-                for y in [a[1], b[1]] {
-                    let w = xform.apply(document::types::Vector3::new(x, y, a[2]));
-                    lo = [lo[0].min(w.x), lo[1].min(w.y)];
-                    hi = [hi[0].max(w.x), hi[1].max(w.y)];
-                }
+            for corner in 0..8 {
+                let [x, y, z] = [0, 1, 2].map(|axis| [a, b][corner >> axis & 1][axis]);
+                let at = place(x, y, z);
+                (lo, hi) = (lo.min(at), hi.max(at));
             }
         }
-        if lo[0] > hi[0] {
-            let p = xform.apply(document::types::Vector3::new(0.0, 0.0, 0.0));
-            return ([p.x, p.y], [p.x, p.y]);
+        if lo.x > hi.x {
+            let at = place(0.0, 0.0, 0.0);
+            return (at.to_array(), at.to_array());
         }
-        (lo, hi)
+        (lo.to_array(), hi.to_array())
     }
 
     pub(in crate::app) fn apply_xclip(
@@ -43,7 +51,12 @@ impl OpenCADStudio {
                 .push_error(crate::modules::insert::xclip::DEPTH_REJECTED);
         }
         self.push_undo_snapshot(i, "XCLIP");
-        let extents: Vec<_> = inserts.iter().map(|h| self.insert_extents(i, *h)).collect();
+        let plane = match &action {
+            XclipAction::New { plane, .. } => *plane,
+            _ => Default::default(),
+        };
+        let extents: Vec<_> =
+            inserts.iter().map(|h| self.insert_extents(i, *h, plane)).collect();
         let current_layer = self.tabs[i]
             .scene
             .session.document
@@ -64,8 +77,8 @@ impl OpenCADStudio {
                 XclipAction::Depth { front, back, .. } => {
                     clip::set_insert_clip_depth(doc, *insert, *front, *back);
                 }
-                XclipAction::New { boundary, inverted } => {
-                    clip::set_insert_clip(doc, *insert, boundary, *inverted, extents[n]);
+                XclipAction::New { boundary, inverted, .. } => {
+                    clip::set_insert_clip_on(doc, *insert, plane, boundary, *inverted, extents[n]);
                 }
                 XclipAction::Polyline => {
                     let Some(spatial) = clip::filter_handle(doc, *insert) else {
@@ -86,13 +99,7 @@ impl OpenCADStudio {
                         filter,
                         &crate::scene::render_graph::insert_transform(doc, ins),
                     );
-                    let mut pl = document::entities::LwPolyline::from_points(
-                        outline
-                            .iter()
-                            .map(|p| document::types::Vector2::new(p[0], p[1]))
-                            .collect(),
-                    );
-                    pl.is_closed = true;
+                    let mut pl = outline.polyline();
                     if !current_layer.is_empty() {
                         pl.common.layer = current_layer.clone();
                     }

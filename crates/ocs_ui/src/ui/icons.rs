@@ -27,6 +27,135 @@ pub use crate::icon_assets::*;
 // build.rs.
 include!(concat!(env!("OUT_DIR"), "/icon_pairs.rs"));
 
+// `ICON_NAMES`: every 16 px icon as `(name, bytes)`, the name being its
+// path below `assets/icons` without `.svg`, sorted; written by build.rs.
+include!(concat!(env!("OUT_DIR"), "/icon_names.rs"));
+
+/// The 16 px drawing of the built-in icon `name` (`draw/line`), for a
+/// customization file's pictures. Also found: by its file name alone when
+/// no other icon has it (`gc_horizontal`, `constrain/gc_horizontal` from
+/// another folder), and by the ID another CAD program's file uses for it
+/// (see `other_ids`).
+pub fn builtin_icon(name: &str) -> Option<&'static [u8]> {
+    find_icon(name, icon_named)
+}
+
+/// What `find` has for the icon `name` stands for: by its path, a path it
+/// had before it was renamed, another program's ID for it, else its file
+/// name alone, in whatever folder it now is.
+fn find_icon<T>(name: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let name = name.trim().trim_end_matches(".svg");
+    let leaf = name.rsplit('/').next().unwrap_or(name);
+    find(name)
+        .or_else(|| lookup(RENAMED, name).and_then(&find))
+        .or_else(|| lookup(other_ids::OTHER_IDS, name).and_then(&find))
+        .or_else(|| lookup(ICON_LEAVES, leaf).and_then(&find))
+}
+
+/// The path below `assets/icons` of the built-in icon `name` stands for
+/// (`ui/folder_open` for `folder_open`), as [`builtin_icon`] finds it.
+pub fn icon_path(name: &str) -> Option<&'static str> {
+    find_icon(name, |name| {
+        ICON_NAMES
+            .binary_search_by(|(known, _)| (*known).cmp(name))
+            .ok()
+            .map(|index| ICON_NAMES[index].0)
+    })
+}
+
+/// The shortest name that finds the built-in icon at path `name`: its
+/// file name alone when that finds it (`folder_open` for
+/// `ui/folder_open`), else the path.
+pub fn short_icon_name(name: &str) -> &str {
+    let leaf = name.rsplit('/').next().unwrap_or(name);
+    if leaf != name && icon_path(leaf) == Some(name) {
+        leaf
+    } else {
+        name
+    }
+}
+
+/// The icon at path `name` below `assets/icons`, exactly, or one drawn in
+/// code by its name here.
+fn icon_named(name: &str) -> Option<&'static [u8]> {
+    lookup(ICON_NAMES, name).or_else(|| {
+        IN_CODE
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, draw)| draw())
+    })
+}
+
+/// Icons renamed so that every icon's file name is its own, by the path
+/// they had: a customization file written before still finds them.
+/// Sorted by the old path (the lookup searches it).
+static RENAMED: &[(&str, &str)] = &[
+    ("blocks/save", "blocks/block_save"),
+    ("civil/intersection", "civil/civil_intersection"),
+    ("civil/parcel/collapse", "civil/parcel/parcel_collapse"),
+    ("civil/parcel/create", "civil/parcel/parcel_create"),
+    ("civil/parcel/redo", "civil/parcel/parcel_redo"),
+    ("civil/parcel/undo", "civil/parcel/parcel_undo"),
+    ("civil/parcel/union", "civil/parcel/parcel_union"),
+    ("civil/points/angle", "civil/points/point_angle"),
+    ("civil/points/auto", "civil/points/point_auto"),
+    ("civil/points/divide", "civil/points/point_divide"),
+    ("civil/points/grid", "civil/points/point_grid"),
+    ("civil/points/group", "civil/points/point_group"),
+    ("civil/points/measure", "civil/points/point_measure"),
+    ("civil/surfaces/corridor", "civil/surfaces/terrain_corridor"),
+    ("civil/surfaces/create", "civil/surfaces/terrain_create"),
+    ("mesh/box", "mesh/mesh_box"),
+    ("mesh/cone", "mesh/mesh_cone"),
+    ("mesh/cylinder", "mesh/mesh_cylinder"),
+    ("mesh/extrude", "mesh/mesh_extrude"),
+    ("mesh/pyramid", "mesh/mesh_pyramid"),
+    ("mesh/sphere", "mesh/mesh_sphere"),
+    ("mesh/torus", "mesh/mesh_torus"),
+    ("mesh/wedge", "mesh/mesh_wedge"),
+    ("model/chamfer", "model/solid_chamfer"),
+    ("model/check", "model/solid_check"),
+    ("model/fillet", "model/solid_fillet"),
+    ("osnap/grid", "osnap/snap_grid"),
+    ("quickcalc/copy", "quickcalc/calc_copy"),
+    ("status/ortho", "status/status_ortho"),
+    ("status/transparency", "status/status_transparency"),
+    ("surface/blend", "surface/surface_blend"),
+    ("surface/extend", "surface/surface_extend"),
+    ("surface/fillet", "surface/surface_fillet"),
+    ("surface/offset", "surface/surface_offset"),
+    ("surface/trim", "surface/surface_trim"),
+    ("ui/copy", "ui/clipboard_copy"),
+    ("ui/move", "ui/drag_move"),
+];
+
+/// The icons drawn in code rather than kept as files, by the name a
+/// customization file gives them.
+const IN_CODE: [(&str, fn() -> &'static [u8]); 1] = [("osnap_from", crate::icon_assets::from_icon)];
+
+/// The value for `key` in a table sorted by key.
+fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
+    table
+        .binary_search_by(|(known, _)| (*known).cmp(key))
+        .ok()
+        .and_then(|index| table.get(index))
+        .map(|(_, value)| *value)
+}
+
+/// The name of the built-in icon drawn by `bytes`, if it is one.
+pub fn builtin_icon_name(bytes: &[u8]) -> Option<&'static str> {
+    ICON_NAMES
+        .iter()
+        .find(|(_, known)| *known == bytes)
+        .map(|(name, _)| *name)
+        .or_else(|| {
+            IN_CODE
+                .iter()
+                .find(|(_, draw)| draw() == bytes)
+                .map(|(name, _)| *name)
+        })
+}
+
 /// The 32 px drawing of the icon whose 16 px drawing is `bytes`, if it has
 /// one.
 ///
@@ -75,6 +204,7 @@ pub fn art_for(bytes: &'static [u8], size: f32) -> &'static [u8] {
 // ── Sharp rendering of pixel-grid art ─────────────────────────────────────
 
 mod grid;
+mod other_ids;
 
 /// How many physical px wide an icon `size` logical px wide is drawn.
 fn physical_pixels(size: f32) -> u32 {
@@ -955,13 +1085,6 @@ pub fn themed_success<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a,
     })
 }
 
-/// Render an icon with the foreground chosen for a success-coloured surface.
-pub fn themed_success_text<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
-    tinted(bytes, size, |theme: &Theme| {
-        theme.palette().success.base.text
-    })
-}
-
 /// Render a warning-state chrome icon from the active Iced theme.
 pub fn themed_warning<'a, M: 'a>(bytes: &'static [u8], size: f32) -> Element<'a, M> {
     tinted(bytes, size, |theme: &Theme| {
@@ -1442,6 +1565,20 @@ pub fn themed_redo<'a, M: 'a>(size: f32, enabled: bool) -> Element<'a, M> {
 mod tests {
     use super::*;
 
+    /// Every icon's file name is its own, so a customization file can name
+    /// any icon without its folder; an old path finds the renamed icon.
+    #[test]
+    fn every_icon_has_a_name_of_its_own() {
+        assert_eq!(ICON_LEAVES.len(), ICON_NAMES.len());
+        assert!(RENAMED.windows(2).all(|w| w[0].0 < w[1].0));
+        for (old, new) in RENAMED {
+            assert!(icon_named(new).is_some(), "{new}");
+            assert_eq!(icon_path(old), Some(*new));
+        }
+        assert_eq!(builtin_icon("mesh/box"), icon_named("mesh/mesh_box"));
+        assert_eq!(short_icon_name("model/union"), "union");
+    }
+
     #[test]
     fn semantic_svg_uses_multiple_theme_roles() {
         let source = br##"<svg>
@@ -1580,7 +1717,10 @@ mod tests {
                 include_bytes!("../../../../assets/icons/arc/arc_sca.svg"),
                 include_bytes!("../../../../assets/icons/32/arc/arc_sca.svg"),
             ),
-            (UNDO, include_bytes!("../../../../assets/icons/32/ui/undo.svg")),
+            (
+                UNDO,
+                include_bytes!("../../../../assets/icons/32/ui/undo.svg"),
+            ),
         ];
         for (small, large) in cases {
             assert_eq!(art_for(small, metrics::SMALL_ICON), small);
@@ -1799,7 +1939,7 @@ mod tests {
             (layer_lock(true), "LAYLCK"),
             (layer_lock(false), "LAYULK"),
         ] {
-            let tool = crate::modules::registry::command_icon(command)
+            let tool = crate::ui::command_table::command_icon(command)
                 .unwrap_or_else(|| panic!("{command} has a ribbon icon"));
             assert_ne!(state, tool, "{command}");
         }
@@ -2116,5 +2256,4 @@ mod check_cell_tests {
             );
         }
     }
-
 }

@@ -11,8 +11,8 @@
 use iced::widget::{button, container, mouse_area, row, text};
 use iced::{Background, Element, Length, Theme};
 
-use crate::ui::message::Message;
 use crate::ui::dropdown_list::{DropdownList, DropdownRow};
+use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 
 /// An option: lit under the pointer, and lit when it is the `current` value.

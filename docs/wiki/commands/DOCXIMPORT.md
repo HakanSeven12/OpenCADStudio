@@ -1,7 +1,7 @@
 ---
 summary: Converts a Word document and imports a page into the current drawing.
 related: PDFIMPORT, INSERTOBJ
-ribbon: Insert tab › Import panel
+ribbon: Insert tab › Import panel (Import list)
 ---
 
 ## Usage

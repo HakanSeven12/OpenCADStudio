@@ -41,7 +41,6 @@ use crate::command::result::DocumentEdit;
 // ── Dropdown constants ─────────────────────────────────────────────────────
 
 pub const DROPDOWN_ID: &str = "fillet_chamfer";
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/fillet.svg"));
 
 pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     (

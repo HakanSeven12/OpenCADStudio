@@ -667,6 +667,45 @@ mod tests {
         );
     }
 
+    /// An underlay in a block that stands upright and is cut: read again, it stays
+    /// where the block puts it, and cut.
+    #[test]
+    fn a_reseed_keeps_the_cut_of_an_upright_block() {
+        use crate::entities::transform::WorkingPlane;
+        let (mut scene, handles) = model_with_underlays("upright-cut");
+        let page = scene.session.document.get_entity(handles[0]).cloned().expect("a page");
+        scene.erase_entities(&handles);
+        scene.define_block_raw("PANEL", Vector3::ZERO, vec![page]);
+        let mut panel = document::entities::Insert::new("PANEL", Vector3::ZERO);
+        panel.normal = Vector3::new(0.0, -1.0, 0.0);
+        let panel = scene.add_entity(EntityType::Insert(Box::new(panel)));
+        let front = WorkingPlane::of_normal(glam::DVec3::NEG_Y);
+        let document = &mut scene.session.document;
+        let (boundary, extents) = ([[0.25, -1.0], [0.75, 2.0]], ([0.0; 2], [1.0; 2]));
+        assert!(pick::xclip::set_insert_clip_on(document, panel, front, &boundary, false, extents));
+        scene.rebuild_derived_caches();
+        let shown = |scene: &Scene| -> (usize, [glam::DVec3; 2]) {
+            let list = scene.images_arc();
+            let [model] = &list[..] else {
+                panic!("{} pictures", list.len());
+            };
+            let triangles = model.shown_triangles();
+            let points = triangles.iter().map(|v| glam::DVec3::from(split_sum(v.pos, v.pos_low)));
+            let ends = [glam::DVec3::MAX, glam::DVec3::MIN];
+            let ends = points.fold(ends, |[lo, hi], at| [lo.min(at), hi.max(at)]);
+            (std::sync::Arc::as_ptr(&list) as usize, ends)
+        };
+        let cut = [glam::DVec3::new(0.25, 0.0, 0.0), glam::DVec3::new(0.75, 0.0, 1.0)];
+        let (list, before) = shown(&scene);
+        assert!((0..2).all(|end| before[end].abs_diff_eq(cut[end], 1e-6)), "{before:?}");
+        rest_at(&mut scene, 0.0, 0.0, 8.0, 8.0);
+        let done = scene.take_reseed_job().expect("a job for the worker").render();
+        assert_eq!(scene.apply_reseed(done), 1);
+        let (same_list, after) = shown(&scene);
+        assert_eq!(same_list, list, "the list is patched in place");
+        assert!((0..2).all(|end| after[end].abs_diff_eq(cut[end], 1e-6)), "{after:?}");
+    }
+
     /// The frame of the scene as it is now, on a canvas of the size the
     /// views of these tests rest at, and the signature of each viewport.
     fn frame(scene: &Scene) -> (crate::scene::view::render::Primitive, Vec<u64>) {

@@ -168,16 +168,13 @@ impl OpenCADStudio {
                 let out = self.ribbon.on_qat(msg);
                 if out.save {
                     self.save_config();
+                    self.keep_qat_place();
                 }
-                let focus = if out.focus {
-                    iced::widget::operation::focus(iced::widget::Id::new(
-                        crate::ui::ribbon::QAT_PICKER_INPUT,
-                    ))
-                } else {
-                    Task::none()
-                };
-                let run = out.run.map_or_else(Task::none, |run| self.update(run));
-                Task::batch([focus, run])
+                if out.customize {
+                    return self
+                        .open_customize_at(crate::ui::window::cui_editor::Node::Qat);
+                }
+                out.run.map_or_else(Task::none, |run| self.update(run))
             }
             Message::RibbonSlideOut(msg) => {
                 if self.ribbon.on_slide_out(msg, iced::time::Instant::now()) {
@@ -208,6 +205,43 @@ impl OpenCADStudio {
                 Task::batch(tasks)
             }
             Message::MenuCommand(line) => {
+                // A ribbon list on a toolbar or in a menu: what its face runs.
+                let line = match self.ribbon.list_command(&line) {
+                    Some(command) => command.to_string(),
+                    None => line,
+                };
+                // A macro of a customization file types its entries one by
+                // one (`^C^C_LINE;\;\;;`); one that types a single
+                // command runs as that command line. A `$M=` macro is what
+                // its expression works out to now.
+                let line = if line.trim_start().starts_with("$M=") {
+                    self.worked_out_macro(&line)
+                } else {
+                    line
+                };
+                let line = if crate::ui::cui::xml::is_macro(&line) {
+                    let Some(run) = crate::ui::cui::xml::macro_rows(&line) else {
+                        return Task::none();
+                    };
+                    // Pauses, Enters and LISP go through the runner, entry
+                    // by entry; answers alone follow their command on its
+                    // line.
+                    let one_line = run
+                        .rows
+                        .iter()
+                        .all(|row| !row.is_empty() && row != "\\" && !row.starts_with('('));
+                    if !one_line {
+                        return self.run_macro(&line, run);
+                    }
+                    if run.cancel && self.tabs[self.active_tab].active_cmd.is_some() {
+                        let _ = self.update(Message::CommandLine(
+                            crate::ui::command_line::CommandLineMsg::Escape,
+                        ));
+                    }
+                    run.rows.join(" ")
+                } else {
+                    line
+                };
                 let sweep = self.sync_active_field_if_any();
                 self.ribbon.close_dropdown();
                 // As a typed command does: the application menu, the
@@ -238,10 +272,22 @@ impl OpenCADStudio {
                 let follow = match &msg {
                     RibbonMenuMsg::ShowMenuBar(shown) => Some(Message::Options(OptionsMsg::MenuBarChanged(*shown))),
                     RibbonMenuMsg::ShowRibbon(shown) => Some(Message::Ribbon(RibbonMsg::VisibleChanged(*shown))),
+                    RibbonMenuMsg::MyToolsToggle(command) => {
+                        Some(Message::Ribbon(RibbonMsg::MyToolsToggle(command.clone())))
+                    }
+                    RibbonMenuMsg::MyToolsControl(kind) => {
+                        Some(Message::Ribbon(RibbonMsg::MyToolsControl(*kind)))
+                    }
+                    RibbonMenuMsg::Customize => Some(Message::Ribbon(RibbonMsg::CustomizeOpen)),
                     _ => None,
                 };
+                let reset = matches!(msg, RibbonMenuMsg::Reset);
                 if self.ribbon.on_menu(msg) {
                     self.save_config();
+                    self.keep_qat_place();
+                    if reset {
+                        self.reset_panel_orders();
+                    }
                 }
                 follow.map_or_else(Task::none, Task::done)
             }
@@ -593,7 +639,13 @@ impl OpenCADStudio {
                     cmd
                 };
                 self.ribbon.select_dropdown_item(dropdown_id, face);
-                self.ribbon.activate_tool(cmd);
+                // These show the settings of the hatch or the text instead.
+                if !crate::app::commands::is_context_tool(cmd) {
+                    self.ribbon.activate_tool(cmd);
+                }
+                if crate::ui::cui::xml::runs_as_macro(cmd) {
+                    return self.update(Message::MenuCommand(cmd.to_string()));
+                }
                 self.dispatch_ribbon_command(cmd)
             }
 
@@ -682,8 +734,8 @@ impl OpenCADStudio {
             // ── Command Alias Editor (ALIASEDIT) ──────────────────────────────
             Message::Alias(msg) => self.update_alias(msg),
             Message::HatchPanel(msg) => self.on_hatch_panel(msg),
-            Message::RibbonCustomize(msg) => self.on_ribbon_customize(msg),
-            Message::ContextMenuEdit(msg) => self.on_context_menu_edit(msg),
+            Message::Cui(msg) => self.update_cui(msg),
+            Message::Toolbars(msg) => self.update_toolbars(msg),
             // ── Named Parameters (PARAMETERS) ─────────────────────────────────
             Message::NamedParameters(msg) => self.update_named_parameters(msg),
             Message::BlockCycle(msg) => self.update_block_cycle(msg),
@@ -760,6 +812,14 @@ impl OpenCADStudio {
                 self.update(Message::LayerImport(
                     crate::app::layer_import::LayerImportMsg::Close,
                 ))
+            }
+            // Customize closed by Esc or ✕: asks first when it has edits
+            // not applied.
+            Message::CloseModal
+                if self.active_modal == Some(super::super::ModalKind::Cui)
+                    && self.cui_editor.is_some() =>
+            {
+                self.update_cui_editor(crate::ui::window::cui_editor::Msg::Close)
             }
             Message::CloseModal => {
                 // Cancel or ✕ in the multiple-material window of a 3D Studio
@@ -926,48 +986,6 @@ impl OpenCADStudio {
                 if self.active_modal == Some(super::super::ModalKind::AutosaveRestore) {
                     return self.update(Message::Web(WebMsg::AutosaveDefer));
                 }
-                // Customize User Interface saves as it goes: closing it
-                // applies the Keyboard shortcuts rows too, without asking.
-                if self.active_modal == Some(super::super::ModalKind::RibbonCustomize)
-                    && self
-                        .menus
-                        .ribbon_customize
-                        .as_ref()
-                        .is_some_and(|state| state.keys_loaded)
-                    && self.shortcut_editor_dirty()
-                {
-                    self.finish_shortcut_editor();
-                }
-                // ... and the Command aliases rows, a half-typed new row left out.
-                if self.active_modal == Some(super::super::ModalKind::RibbonCustomize)
-                    && self
-                        .menus
-                        .ribbon_customize
-                        .as_ref()
-                        .is_some_and(|state| state.aliases_loaded)
-                    && self.alias_editor_dirty()
-                {
-                    self.apply_alias_editor_rows();
-                }
-                // Closing the shortcut editor with un-applied rows needs an
-                // explicit discard; a second close attempt (or the overlay's
-                // Discard button) goes through.
-                if self.active_modal == Some(super::super::ModalKind::Shortcuts)
-                    && !self.shortcut_editor.shortcut_close_confirm
-                    && self.shortcut_editor_dirty()
-                {
-                    self.shortcut_editor.shortcut_close_confirm = true;
-                    return Task::none();
-                }
-                self.shortcut_editor.shortcut_close_confirm = false;
-                if self.active_modal == Some(super::super::ModalKind::Aliases)
-                    && !self.alias_editor.alias_close_confirm
-                    && self.alias_editor_dirty()
-                {
-                    self.alias_editor.alias_close_confirm = true;
-                    return Task::none();
-                }
-                self.alias_editor.alias_close_confirm = false;
                 if self.active_modal == Some(super::super::ModalKind::DraftingSettings)
                     && !self.drafting_settings.drafting_settings_close_confirm
                     && self.drafting_settings_dirty()

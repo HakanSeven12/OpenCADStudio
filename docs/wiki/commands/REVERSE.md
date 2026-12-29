@@ -1,7 +1,7 @@
 ---
 summary: Reverses the direction of lines, polylines, splines and helices.
 related: PEDIT, SPLINEDIT, JOIN
-ribbon: Draw tab › Modify panel (expanded)
+ribbon: Home tab › Modify panel (expanded)
 ---
 
 ## Usage

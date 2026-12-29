@@ -7,22 +7,11 @@ use glam::DVec3;
 use ocs_geom::geom2d::NurbsCurve;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::DocumentEdit;
 
 const MIN_INCREMENT: f64 = 1.0e-9;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SKETCH",
-        label: "Sketch",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/line.svg")),
-        event: ModuleEvent::Command("SKETCH".to_string()),
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SketchType {

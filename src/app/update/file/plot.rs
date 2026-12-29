@@ -666,7 +666,8 @@ fn plot_scene_content_seen(
     };
     let (mut paper_hatches, mut paper_wipeouts, mut paper_images) = match tab {
         Some(camera) => {
-            let (patterns, hatches, wipeouts, images) = scene.tab_view_fills(camera);
+            let (patterns, hatches, wipeouts, images) =
+                scene.tab_view_fills(camera, render_mode_override);
             paper_wires.extend(pattern_wires(patterns));
             (hatches, wipeouts, images)
         }
@@ -676,6 +677,14 @@ fn plot_scene_content_seen(
             scene.paper_plot_images(),
         ),
     };
+    if tab.is_none() && scene.session.current_layout == "Model" {
+        scene.hide_in_plan(
+            render_mode_override,
+            &mut paper_hatches,
+            &mut paper_wipeouts,
+            &mut paper_images,
+        );
+    }
     if revealed {
         paper_hatches.retain(|hatch| shown(hatch.entity));
         paper_wipeouts.retain(|wipeout| shown(wipeout.entity));
@@ -716,7 +725,7 @@ fn plot_scene_content_seen(
         };
     }
     let (model_pattern_wires, model_hatches, model_wipeouts, mut model_images) =
-        scene.viewport_plot_fills_skipping(&skip);
+        scene.viewport_plot_fills_skipping(render_mode_override, &skip);
     // A raster's edges draw at its depth in the draw order, and an image
     // sorts before a wire of the same depth: the lines lie over the image.
     let mut raster_edges = Vec::new();

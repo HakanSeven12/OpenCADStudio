@@ -38,21 +38,10 @@ use crate::command::{
 use crate::modules::draw::draw::hatch::point_in_polygon;
 use crate::modules::draw::draw::polyline::{arc_for, compute_bulge, seg_exit_tangent, Sub};
 use crate::modules::draw::inquiry::area::{AreaCommand, AreaMeasurement};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::scene::true_curves::{curve_drawn_by, ring_measure, BlockCurves};
 
 // ── Ribbon definition ─────────────────────────────────────────────────────
-
-#[allow(dead_code)] // ribbon definition ready for wiring; command works via the command line
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "MEASUREGEOM",
-        label: "Measure Geometry",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/line.svg")),
-        event: ModuleEvent::Command("MEASUREGEOM".to_string()),
-    }
-}
 
 // ── Mode option (profile) ──────────────────────────────────────────────────
 
@@ -107,16 +96,6 @@ enum AreaStep {
 }
 
 // ── Command implementation ──────────────────────────────────────────────────
-
-pub const RADIUS_ICON: IconKind = IconKind::Svg(include_bytes!(
-    "../../../../../../assets/icons/measure-radius.svg"
-));
-pub const QUICK_ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-quick.svg"));
-pub const VOLUME_ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-volume.svg"));
-pub const ANGLE_ICON: IconKind =
-    IconKind::Svg(include_bytes!("../../../../../../assets/icons/measure-angle.svg"));
 
 pub struct MeasureGeomCommand {
     name: &'static str,

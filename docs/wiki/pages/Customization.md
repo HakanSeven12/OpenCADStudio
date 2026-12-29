@@ -35,18 +35,20 @@ WALL,   *MLINE
 
 ## Keyboard shortcuts
 
-`CUI` › **Keyboard Shortcuts** assigns key combinations to commands: pick a command, press the keys, and save. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).
+`CUI` › **Keyboard shortcuts** assigns key combinations to commands: pick a command, press the keys, and save. The default shortcuts are listed in [Keyboard Shortcuts](Keyboard-Shortcuts).
 
 ## The ribbon and menus
 
-<img src="images/icons/user_interface.svg" width="24" alt=""> `CUI` opens **Customize User Interface**, where you build **panels** of your own, shown on a **My Tools** ribbon tab. Give a panel a title and add commands or aliases to it; changes show at once. Its **Keyboard Shortcuts…** button opens the shortcut editor.
+<img src="images/icons/user_interface.svg" width="24" alt=""> `CUI` opens **Customize User Interface**. Its **Command List** holds each command once, with its name, macro, help and images: the toolbars, menus and your ribbon panels refer to it, so a change to a command shows everywhere it is used. On its **Ribbon** page you change the ribbon and build ribbon **panels** of your own, with rows, sub-panels, buttons in five styles, flyouts, lists and a slideout whose rows can have a title, see them in **Panel Preview**, and put them on **My Tools** or on tabs of your own. Workspaces choose which of your tabs show. Right-click a ribbon button and choose **Add to My Tools** to add its command to your panels. A command of your own can have a **Command name** to type it by, and a picture of your own; its macro (`^C^C_LINE;\;\;;`) types its entries one by one and waits at each `\` for your input.
+
+Customization files (`.cui`) use the layout the established DWG programs share, so partial files written for them, `.cuix` files too, load with [`CUILOAD`](CUILOAD-Command), and the commands are filed in the same command groups. **Customization files** at the bottom left of the window loads or starts a partial file, exports your customizations or imports from another file, and **Manage changes** lists every change you made, to keep or put back.
 
 Elsewhere:
 
 - **Quick Access Toolbar**: the arrow at its end adds or removes commands.
-- **Right-click menus**: **Customize…** at the bottom of a right-click menu hides rows you do not use and adds your own commands under **My commands**. Your commands show at the bottom of the menu, just above **Customize…**. In the add field, type a command name or alias (the matching commands are listed under it, click one to add it), `--` for a separator line, or `>Name` to start a group: the commands after it, up to the next line, open from a submenu called *Name*.
+- **Right-click menus**: **Customize…** at the bottom of the right-click menu opens [`CUI`](CUI-Command) on that menu, under **Shortcut Menus**: the menus with nothing selected, with a selection, while a command runs, on a grip, the Object Snap menu (<kbd>Shift</kbd>+right-click) and one per kind of object, edited like the menu bar's menus.
 
-<img src="images/icons/cui_export.svg" width="24" alt=""> `CUIEXPORT` saves your keyboard shortcuts to a file and <img src="images/icons/cui_import.svg" width="24" alt=""> `CUIIMPORT` loads them, for example on another computer.
+<img src="images/icons/cui_export.svg" width="24" alt=""> `CUIEXPORT` saves all your own customizations to a file, or your keyboard shortcuts alone to a `.txt` file, and <img src="images/icons/cui_import.svg" width="24" alt=""> `CUIIMPORT` lets you pick what to bring in from such a file, for example on another computer.
 
 ## Support files
 

@@ -1,6 +1,7 @@
 ---
 summary: Exports the current layout or model space straight to a PDF, SVG or DWF file, using the current plot settings.
 related: EXPORTPDF, EXPORTSVG, EXPORTDWF, PLOT, PUBLISH, STLOUT, STEPOUT
+ribbon: Output tab › Export panel
 web: In the web app the file is downloaded by the browser instead of saved to a folder you pick.
 ---
 

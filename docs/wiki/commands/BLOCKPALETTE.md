@@ -1,7 +1,7 @@
 ---
 summary: Opens the Blocks palette, where you browse blocks and insert them into the drawing.
 related: BLOCKSPALETTECLOSE, INSERT, BLOCK, BEDIT
-ribbon: Insert tab › Block panel
+ribbon: Insert tab › Block panel; View tab › Palettes panel
 web: The Libraries tab cannot browse for a folder in the web app.
 ---
 
@@ -26,6 +26,7 @@ web: The Libraries tab cannot browse for a folder in the web app.
 | **Explode** | Inserts the block as separate objects instead of a block reference. |
 
 ## Notes
+- The **Blocks** button on the ribbon opens the palette, and closes it when it is open. The command only opens it.
 - Right-click a block for more actions: **Insert**, **Open Drawing** (a library drawing, or a whole drawing on the
   Recent or Favorites tab, opens in its own tab for editing), **Show Blocks** (a library drawing), **Redefine**, **Add to Favorites** or **Remove from Favorites**, **Edit Block** and **Remove Block** (or **Remove from List** on the Recent and Favorites tabs).
 - The view can show the blocks as icons in several sizes, as a list or with details.

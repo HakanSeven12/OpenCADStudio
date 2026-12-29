@@ -1,7 +1,7 @@
 ---
 summary: Imports the elements of a DGN file as drawing objects.
 related: DGNATTACH, IMPORT, PDFIMPORT
-ribbon: Insert tab › Import panel
+ribbon: Insert tab › Import panel (Import list)
 ---
 
 ## Usage

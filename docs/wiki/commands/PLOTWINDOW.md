@@ -1,6 +1,7 @@
 ---
 summary: Sets the plot area to a window you pick in the drawing and opens the Plot dialog.
 related: PLOT, PAGESETUP, PRINTALL
+ribbon: Output tab › Plot panel, slide-out
 ---
 
 ## Usage

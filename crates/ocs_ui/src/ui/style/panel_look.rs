@@ -275,15 +275,18 @@ pub fn well<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         .into()
 }
 
-/// Width of one command in the ribbon preview.
-pub const PREVIEW_ITEM_W: f32 = 68.0;
-
 /// The thin scroll bar every list in these windows uses.
 pub fn thin_bar() -> iced::widget::scrollable::Scrollbar {
     iced::widget::scrollable::Scrollbar::new()
         .width(6)
         .scroller_width(6)
         .margin(0)
+}
+
+/// [`thin_bar`] in room of its own beside the rows, so a row and its
+/// hover end before it. It takes that room only while the list scrolls.
+pub fn side_bar() -> iced::widget::scrollable::Scrollbar {
+    thin_bar().spacing(crate::ui::style::kit_metrics::SCROLL_SIDE_GAP)
 }
 
 /// The scroll bar: iced's own dark or light one, after the palette.
@@ -293,39 +296,6 @@ pub fn scroll_style(
 ) -> iced::widget::scrollable::Style {
     let base = if is_dark() { Theme::Dark } else { Theme::Light };
     iced::widget::scrollable::default(&base, status)
-}
-
-/// Scrolling list inside a well; the bar gets its own lane so it never covers text.
-pub fn list_well<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    well(
-        iced::widget::scrollable(container(content).padding(iced::Padding {
-            right: 12.0,
-            ..Default::default()
-        }))
-        .direction(iced::widget::scrollable::Direction::Vertical(thin_bar()))
-        .style(scroll_style)
-        .height(Length::Fill),
-    )
-}
-
-/// [`list_well`] whose scrolling can be driven from outside; it tells
-/// `on_scroll` where it is scrolled.
-pub fn list_well_id<'a, M: 'a>(
-    content: impl Into<Element<'a, M>>,
-    id: &'static str,
-    on_scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
-) -> Element<'a, M> {
-    well(
-        iced::widget::scrollable(container(content).padding(iced::Padding {
-            right: 12.0,
-            ..Default::default()
-        }))
-        .id(iced::widget::Id::new(id))
-        .on_scroll(on_scroll)
-        .direction(iced::widget::scrollable::Direction::Vertical(thin_bar()))
-        .style(scroll_style)
-        .height(Length::Fill),
-    )
 }
 
 pub fn label<'a, M: 'a>(s: impl IntoFragment<'a>) -> Element<'a, M> {
@@ -631,15 +601,70 @@ pub fn secondary_button<'a, M: Clone + 'a>(
         .into()
 }
 
+/// A switch of equal parts side by side, part `active` lit: a
+/// field-coloured track whose parts are buttons, each sending its message.
+pub fn segmented<'a, M: Clone + 'a>(items: Vec<(String, M)>, active: usize) -> Element<'a, M> {
+    let parts = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, message))| {
+            let on = index == active;
+            button(container(text(label).size(13)).center_x(Length::Fill))
+                .width(Length::Fill)
+                .padding([5, 10])
+                .on_press(message)
+                .style(move |_: &Theme, status| button::Style {
+                    background: if on {
+                        Some(Background::Color(SELECTED()))
+                    } else if matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                        Some(Background::Color(HOVER()))
+                    } else {
+                        None
+                    },
+                    text_color: if on { TEXT() } else { MUTED() },
+                    border: if on {
+                        border(BORDER(), 5.0)
+                    } else {
+                        Border {
+                            radius: 5.0.into(),
+                            ..Default::default()
+                        }
+                    },
+                    shadow: Shadow::default(),
+                    snap: true,
+                    focus_ring: None,
+                })
+                .into()
+        });
+    container(row(parts).spacing(3))
+        .padding(3)
+        .width(Length::Fill)
+        .style(|_: &Theme| container::Style {
+            border: border(BORDER(), 7.0),
+            ..fill(FIELD())
+        })
+        .into()
+}
+
 /// Square toolbar button with an icon and a hover tip; greyed out without a message.
 pub fn icon_button<'a, M: Clone + 'a>(
     icon: &'static [u8],
     tip: impl Into<String>,
     m: Option<M>,
 ) -> Element<'a, M> {
+    icon_button_tinted(icon, tip, m, TEXT())
+}
+
+/// [`icon_button`] whose icon is `color` while enabled (red for delete).
+pub fn icon_button_tinted<'a, M: Clone + 'a>(
+    icon: &'static [u8],
+    tip: impl Into<String>,
+    m: Option<M>,
+    color: Color,
+) -> Element<'a, M> {
     let on = m.is_some();
     let b = button(
-        container(ui_icon(icon, 16.0, if on { TEXT() } else { DISABLED() }))
+        container(ui_icon(icon, 16.0, if on { color } else { DISABLED() }))
             .center_x(26)
             .center_y(26),
     )
@@ -744,6 +769,323 @@ pub fn rail<'a, M: 'a>(
         .into()
 }
 
+/// The column of pages on the left in groups: each group's caption in small
+/// capitals over its pages, then at the bottom, under a line, `bottom`
+/// (text items such as [`nav_text_item`]).
+pub fn rail_grouped<'a, M: 'a>(
+    groups: Vec<(String, Vec<Element<'a, M>>)>,
+    bottom: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut body = column![].spacing(4);
+    for (index, (caption, pages)) in groups.into_iter().enumerate() {
+        let top = if index == 0 { 0.0 } else { 14.0 };
+        body = body.push(
+            container(text(caption.to_uppercase()).size(11).color(FAINT())).padding(
+                iced::Padding {
+                    top,
+                    bottom: 4.0,
+                    left: 10.0,
+                    right: 10.0,
+                },
+            ),
+        );
+        body = body.push(
+            pages
+                .into_iter()
+                .fold(column![].spacing(2), |col, p| col.push(p)),
+        );
+    }
+    let mut foot = column![].spacing(2);
+    for item in bottom {
+        foot = foot.push(item);
+    }
+    container(
+        column![
+            body,
+            Space::new().height(Length::Fill),
+            rule(),
+            foot,
+        ]
+        .spacing(8)
+        .height(Length::Fill),
+    )
+    .width(Length::Fixed(RAIL_W))
+    .height(Length::Fill)
+    .padding([18, 12])
+    .style(sidebar)
+    .into()
+}
+
+/// A muted text row at the foot of the rail (a link to another window),
+/// with an icon.
+pub fn nav_text_item<'a, M: Clone + 'a>(
+    icon: &'static [u8],
+    label: impl IntoFragment<'a>,
+    m: M,
+) -> Element<'a, M> {
+    nav_text_item_lit(icon, label, false, m)
+}
+
+/// [`nav_text_item`], lit as when hovered while `lit` (its menu is open).
+pub fn nav_text_item_lit<'a, M: Clone + 'a>(
+    icon: &'static [u8],
+    label: impl IntoFragment<'a>,
+    lit: bool,
+    m: M,
+) -> Element<'a, M> {
+    let line = row![
+        ui_icon(icon, 15.0, MUTED()),
+        text(label).size(13).color(MUTED()),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    button(line)
+        .width(Length::Fill)
+        .padding([7, 11])
+        .on_press(m)
+        .style(move |_, st| row_style(false, if lit { button::Status::Hovered } else { st }))
+        .into()
+}
+
+/// The small tag beside a card's heading that says it was changed
+/// ("edited"), with a revert button inside when it can be put back.
+pub fn tag_pill<'a, M: Clone + 'a>(
+    label: impl IntoFragment<'a>,
+    revert: Option<(String, M)>,
+) -> Element<'a, M> {
+    let mut line = row![text(label).size(11).color(ACCENT())]
+        .spacing(4)
+        .align_y(Alignment::Center);
+    if let Some((tip, m)) = revert {
+        let undo = button(ui_icon(art::ROTATE, 11.0, ACCENT()))
+            .padding(1)
+            .on_press(m)
+            .style(|_, st| button::Style {
+                background: matches!(st, button::Status::Hovered | button::Status::Pressed)
+                    .then_some(Background::Color(Color { a: 0.2, ..ACCENT() })),
+                border: Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            });
+        line = line.push(tooltip(undo, tip_box(tip), tooltip::Position::Top).gap(4));
+    }
+    container(line)
+        .padding([1, 7])
+        .style(|_: &Theme| container::Style {
+            background: Some(Background::Color(Color { a: 0.12, ..ACCENT() })),
+            border: Border {
+                color: Color { a: 0.4, ..ACCENT() },
+                width: 1.0,
+                radius: 10.0.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// A search without a frame as the first row of a well: the magnifier, the
+/// field and a thin line under them. `submit` is what Enter sends.
+pub fn search_row<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on: impl Fn(String) -> M + 'a,
+    submit: Option<M>,
+) -> Element<'a, M> {
+    let mut field = text_input(placeholder, value)
+        .on_input(on)
+        .size(13)
+        .padding(SEARCH_PADDING)
+        .style(|theme: &Theme, status| text_input::Style {
+            background: Background::Color(Color::TRANSPARENT),
+            border: Border::default(),
+            ..input_style(theme, status)
+        });
+    if let Some(submit) = submit {
+        field = field.on_submit(submit);
+    }
+    column![
+        search_around(field.into()),
+        rule(),
+    ]
+    .into()
+}
+
+/// A preview that stands free on the window: no box, as high as its
+/// content (`content_h`) and the room under it for a shadow, scrolling
+/// sideways with the wheel (no bar; `id` is the list's), faded out into
+/// `background` at its right edge, and at its left edge once scrolled.
+/// `left` is the room left of the content, for its shadow.
+pub fn preview_free<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    content_h: f32,
+    left: f32,
+    shadow_room: f32,
+    fade_w: f32,
+    background: Color,
+    id: &'static str,
+) -> Element<'a, M> {
+    let content = container(content).padding(iced::Padding {
+        left,
+        right: fade_w,
+        bottom: shadow_room,
+        top: shadow_room / 3.0,
+    });
+    let strip = iced::widget::scrollable(crate::ui::kit::fade_scrolled(
+        content, background, fade_w,
+    ))
+    .id(iced::widget::Id::new(id))
+    // No bar: the fades show there is more.
+    .direction(iced::widget::scrollable::Direction::Horizontal(
+        iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
+    ))
+    .width(Length::Fill)
+    .height(Length::Fixed(content_h + shadow_room * 4.0 / 3.0));
+    // Clear to `background` toward the right edge.
+    let fade = iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+        .add_stop(
+            0.0,
+            Color {
+                a: 0.0,
+                ..background
+            },
+        )
+        .add_stop(1.0, background);
+    let band = container(Space::new())
+        .width(Length::Fixed(fade_w))
+        .height(Length::Fill)
+        .style(move |_: &Theme| fill_with(Background::Gradient(fade.into())));
+    iced::widget::stack![
+        crate::ui::kit::wheel_sideways(strip),
+        container(band).align_right(Length::Fill)
+    ]
+    .into()
+}
+
+/// A container style of just `background`.
+fn fill_with(background: Background) -> container::Style {
+    container::Style {
+        background: Some(background),
+        ..Default::default()
+    }
+}
+
+/// A thin line down between two columns (of a surface, a card).
+pub fn vertical_rule<'a, M: 'a>() -> Element<'a, M> {
+    container(Space::new().width(1).height(Length::Fill))
+        .style(|_: &Theme| fill(DIVIDER()))
+        .into()
+}
+
+/// A thin line across, edge to edge.
+pub fn rule<'a, M: 'a>() -> Element<'a, M> {
+    container(Space::new().height(1))
+        .width(Length::Fill)
+        .style(|_: &Theme| fill(DIVIDER()))
+        .into()
+}
+
+/// [`search`] that sends `submit` on Enter.
+pub fn search_submit<'a, M: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+    on: impl Fn(String) -> M + 'a,
+    submit: M,
+) -> Element<'a, M> {
+    search_around(
+        text_input(placeholder, value)
+            .on_input(on)
+            .on_submit(submit)
+            .size(13)
+            .padding(SEARCH_PADDING)
+            .style(input_style)
+            .into(),
+    )
+}
+
+/// Rows that scroll inside a [`page_card`], the bar in its own lane.
+pub fn card_list<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    card_scroll(content, None)
+}
+
+/// [`card_list`] that can be scrolled from outside, by `id`.
+pub fn card_list_id<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    id: &'static str,
+) -> Element<'a, M> {
+    card_scroll(content, Some(id))
+}
+
+/// The card's rows scrolling, the bar as far in from the card's edge as
+/// a column's bar is from its line.
+fn card_scroll<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    id: Option<&'static str>,
+) -> Element<'a, M> {
+    let mut list = iced::widget::scrollable(container(content).padding(iced::Padding {
+        top: 4.0,
+        bottom: 4.0,
+        left: 6.0,
+        right: 12.0,
+    }))
+    .direction(iced::widget::scrollable::Direction::Vertical(thin_bar()))
+    .style(scroll_style)
+    .height(Length::Fill);
+    if let Some(id) = id {
+        list = list.id(iced::widget::Id::new(id));
+    }
+    container(list)
+        .padding(iced::Padding::ZERO.right(super::kit_metrics::SCROLL_SIDE_GAP))
+        .into()
+}
+
+/// The height of a heading with buttons over a card or a column.
+pub const HEAD_H: f32 = 28.0;
+
+/// A page that is one card as high as there is room: its heading with the
+/// page's buttons on the right, then in the card the search row, the
+/// column captions, the rows (scrolling, see [`card_list`]) and a foot
+/// (problems, a count).
+pub fn page_card<'a, M: 'a>(
+    heading: impl IntoFragment<'a>,
+    buttons: Vec<Element<'a, M>>,
+    search: Element<'a, M>,
+    captions: Element<'a, M>,
+    rows: Element<'a, M>,
+    foot: Element<'a, M>,
+) -> Element<'a, M> {
+    let head = buttons.into_iter().fold(
+        row![
+            text(heading).size(13).color(MUTED()),
+            Space::new().width(Length::Fill)
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center),
+        |line, button| line.push(button),
+    );
+    let body = column![
+        search,
+        container(captions).padding([8, 6]),
+        rule(),
+        rows,
+        container(foot).padding([8, 16]),
+    ]
+    .height(Length::Fill);
+    column![
+        container(head)
+            .padding([0, 4])
+            .height(Length::Fixed(HEAD_H)),
+        container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(card_style),
+    ]
+    .spacing(8)
+    .height(Length::Fill)
+    .into()
+}
+
 /// The page's title over its one-line hint.
 pub fn page_header<'a, M: 'a>(
     title: impl IntoFragment<'a>,
@@ -841,133 +1183,6 @@ pub fn key_name(key: &str) -> String {
             first + &chars.as_str().to_ascii_lowercase()
         }
     }
-}
-
-/// Which slots of a preview `width` wide show `n` buttons from `offset`:
-/// (first, count, arrows). All fit: no arrows. Too many: a window of them
-/// between an arrow on each side.
-pub fn preview_window(n: usize, width: f32, offset: usize) -> (usize, usize, bool) {
-    let fits = |w: f32| (((w + PREVIEW_GAP) / (PREVIEW_ITEM_W + PREVIEW_GAP)).floor() as usize).max(1);
-    if n <= fits(width) {
-        return (0, n, false);
-    }
-    let count = fits(width - 2.0 * (PREVIEW_ARROW_W + PREVIEW_GAP)).min(n);
-    (offset.min(n - count), count, true)
-}
-
-/// Space between two preview slots.
-pub const PREVIEW_GAP: f32 = 4.0;
-/// Width of a preview arrow.
-pub const PREVIEW_ARROW_W: f32 = 26.0;
-
-/// The panel as the ribbon will show it: big buttons, title underneath.
-/// `labels` are the buttons' names; `picture(i)` builds button `i`'s
-/// picture (None = the image mark). One slot per button, labels wrap inside
-/// it and are clipped to two lines, never into the next slot. When the
-/// slots do not fit, the row shows a window of them from `offset` with an
-/// arrow on each side; `shift(-1 / 1)` moves it, the wheel too.
-pub fn ribbon_preview<'a, M: Clone + 'a>(
-    title: &str,
-    labels: Vec<String>,
-    picture_of: impl Fn(usize) -> Option<Element<'a, M>> + 'a,
-    empty_text: String,
-    offset: usize,
-    shift: impl Fn(i32) -> M + 'a,
-) -> Element<'a, M> {
-    let empty = labels.is_empty();
-    let shift = std::rc::Rc::new(shift);
-    let body: Element<'a, M> = if empty {
-        container(text(empty_text).size(12).color(FAINT()))
-            .height(Length::Fill)
-            .align_y(Alignment::Center)
-            .into()
-    } else {
-        iced::widget::responsive(move |size| -> Element<'a, M> {
-            let n = labels.len();
-            let (first, count, arrows) = preview_window(n, size.width, offset);
-            let slots = (first..first + count).fold(row![].spacing(PREVIEW_GAP), |r, i| {
-                r.push(
-                    column![
-                        picture(picture_of(i), 28.0),
-                        container(
-                            text(labels[i].clone())
-                                .size(11)
-                                .line_height(iced::widget::text::LineHeight::Absolute(14.0.into()))
-                                .center()
-                                .width(Length::Fill)
-                                .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                        )
-                        .height(Length::Fixed(28.0))
-                        .clip(true),
-                    ]
-                    .spacing(4)
-                    .align_x(Alignment::Center)
-                    .width(Length::Fixed(PREVIEW_ITEM_W)),
-                )
-            });
-            if !arrows {
-                return container(slots).center_x(Length::Fill).into();
-            }
-            let (s1, s2, s3) = (shift.clone(), shift.clone(), shift.clone());
-            let left = preview_arrow(art::CHEVRON_LEFT, (first > 0).then(|| s1(-1)));
-            let right = preview_arrow(art::CHEVRON_RIGHT, (first + count < n).then(|| s2(1)));
-            iced::widget::mouse_area(
-                row![left, container(slots).center_x(Length::Fill), right]
-                    .spacing(PREVIEW_GAP)
-                    .align_y(Alignment::Center),
-            )
-            .on_scroll(move |delta| {
-                let (x, y) = match delta {
-                    iced::mouse::ScrollDelta::Lines { x, y } => (x, y),
-                    iced::mouse::ScrollDelta::Pixels { x, y } => (x, y),
-                };
-                let towards = if x.abs() > y.abs() { -x } else { y };
-                s3(if towards > 0.0 { -1 } else { 1 })
-            })
-            .into()
-        })
-        .into()
-    };
-    container(
-        column![
-            container(body).height(Length::Fixed(64.0)).width(Length::Fill),
-            container(text(title.to_string()).size(11).color(MUTED())).center_x(Length::Fill),
-        ]
-        .spacing(4),
-    )
-    .padding([8, 10])
-    .width(Length::Fill)
-    .style(|_: &Theme| container::Style {
-        border: border(BORDER(), 6.0),
-        ..fill(RAISED())
-    })
-    .into()
-}
-
-/// Narrow full-height arrow at the side of the preview; greyed out at the end.
-fn preview_arrow<'a, M: Clone + 'a>(icon: &'static [u8], m: Option<M>) -> Element<'a, M> {
-    let on = m.is_some();
-    button(
-        container(ui_icon(icon, 16.0, if on { TEXT() } else { DISABLED() }))
-            .center_x(Length::Fill)
-            .center_y(Length::Fill),
-    )
-    .width(Length::Fixed(PREVIEW_ARROW_W))
-    .height(Length::Fixed(58.0))
-    .padding(0)
-    .on_press_maybe(m)
-    .style(move |_, st| button::Style {
-        background: Some(Background::Color(match st {
-            button::Status::Hovered | button::Status::Pressed if on => HOVER(),
-            _ => BUTTON(),
-        })),
-        text_color: TEXT(),
-        border: border(BORDER(), 5.0),
-        shadow: Shadow::default(),
-        snap: true,
-        focus_ring: None,
-    })
-    .into()
 }
 
 /// "Saved" note for the footer.
@@ -1113,6 +1328,24 @@ pub fn choice<'a, M: Clone + 'a>(
         .into()
 }
 
+/// [`choice`] of `options` (value, label), `current` the chosen one, as
+/// wide as its place.
+pub fn choice_of<'a, T: Clone + PartialEq + 'a, M: Clone + 'a>(
+    options: Vec<(T, String)>,
+    current: &T,
+    f: impl Fn(T) -> M + 'a,
+) -> Element<'a, M> {
+    let shown = options.iter().find(|(value, _)| value == current).cloned();
+    crate::ui::dropdown_list::pick_list(shown, options, |(_, label)| label.clone())
+        .on_select(move |(value, _)| f(value))
+        .text_size(CHOICE_TEXT)
+        .padding(CHOICE_PADDING)
+        .width(Length::Fill)
+        .style(choice_style)
+        .menu_style(choice_menu)
+        .into()
+}
+
 /// Text size, padding and width of a drop-down of fixed choices.
 pub const CHOICE_TEXT: f32 = 13.0;
 pub const CHOICE_PADDING: [u16; 2] = [6, 10];
@@ -1231,6 +1464,17 @@ pub fn setting<'a, M: 'a>(
     desc: Option<String>,
     control: Element<'a, M>,
 ) -> Element<'a, M> {
+    setting_at(name, sysvar, desc, control, 16.0)
+}
+
+/// [`setting`] with `pad_x` either side (none in a flat section).
+pub fn setting_at<'a, M: 'a>(
+    name: impl IntoFragment<'a>,
+    sysvar: Option<String>,
+    desc: Option<String>,
+    control: Element<'a, M>,
+    pad_x: f32,
+) -> Element<'a, M> {
     let mut title = row![text(name).size(13)]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -1244,19 +1488,13 @@ pub fn setting<'a, M: 'a>(
     row![left, control]
         .spacing(24)
         .align_y(Alignment::Center)
-        .padding([10, 16])
+        .padding(iced::Padding::from([10.0, pad_x]))
         .into()
 }
 
 /// The thin line between two rows of a card.
 pub fn card_divider<'a, M: 'a>() -> Element<'a, M> {
-    container(
-        container(Space::new().height(1))
-            .width(Length::Fill)
-            .style(|_: &Theme| fill(DIVIDER())),
-    )
-    .padding([0, 16])
-    .into()
+    container(rule()).padding([0, 16]).into()
 }
 
 /// The framed body of a card, without its heading.
@@ -1526,29 +1764,5 @@ pub fn plain(_: &Theme, st: button::Status) -> button::Style {
             ..Default::default()
         },
         ..Default::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Twelve commands in a 600 px preview: arrows on both sides and only
-    /// whole slots between them; the window starts at the offset and stops
-    /// at the last command. Three commands fit: no arrows.
-    #[test]
-    fn too_many_commands_show_a_window_with_arrows() {
-        let (first, count, arrows) = preview_window(12, 580.0, 0);
-        assert!(arrows);
-        assert_eq!(first, 0);
-        let used = count as f32 * (PREVIEW_ITEM_W + PREVIEW_GAP)
-            + 2.0 * (PREVIEW_ARROW_W + PREVIEW_GAP);
-        assert!(used <= 580.0 + PREVIEW_GAP, "{count} slots take {used} px");
-        assert!(count >= 6, "{count} slots");
-        let (first, shown, _) = preview_window(12, 580.0, 99);
-        assert_eq!(first + shown, 12, "the window stops at the last command");
-        assert_eq!(preview_window(3, 580.0, 5), (0, 3, false));
-        // A very narrow preview still shows one command.
-        assert_eq!(preview_window(12, 40.0, 0).1, 1);
     }
 }

@@ -1,7 +1,7 @@
 ---
 summary: Creates a solid wedge from a rectangular base and a height.
 related: BOX, CYLINDER, CONE, PYRAMID, SPHERE, TORUS
-ribbon: Model tab › Create panel (Box drop-down › Wedge)
+ribbon: Solid tab › Primitive panel (Polysolid drop-down)
 ---
 
 ## Usage

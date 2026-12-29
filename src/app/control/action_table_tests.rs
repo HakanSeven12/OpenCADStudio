@@ -410,7 +410,16 @@ const ROWS: &[Row] = &[
         Code("invalid_value"),
     ),
     row("keytips", "{}", Code("invalid_request")),
-    row("context_menu_customize", "{}", Completed),
+    // The Customize window opens on the menu, the ribbon's panels or a
+    // toolbar.
+    row("context_menu_customize", "{}", WaitingInput),
+    row("customize_ribbon", "{}", WaitingInput),
+    row("customize_toolbar", r#"{"value":"TB_Draw"}"#, WaitingInput),
+    row("customize_toolbar", r#"{"value":"nosuchtoolbar"}"#, Code("no_toolbar")),
+    row("customize_toolbar", "{}", Code("invalid_request")),
+    // The customization files, as XML.
+    row("cui_set", r#"{"value":"<nope"}"#, Code("invalid_value")),
+    row("cui_set", "{}", Code("invalid_request")),
     // Plugins. With no release tag picked, Install does nothing.
     row("plugin_install", r#"{"value":"owner/repo"}"#, Completed),
     row("plugin_install", "{}", Code("invalid_request")),

@@ -1,7 +1,7 @@
 ---
 summary: Opens the Print All dialog, which outputs several paper layouts at once to one multi-page PDF or to the printer.
 related: PUBLISH, PLOT, PAGESETUP, PRINTERS
-ribbon: Layout tab › Plot panel
+ribbon: Output tab › Plot panel, slide-out; Layout tab › Plot panel
 web: Print opens a PDF of the chosen layouts in a browser tab, for the browser's print dialog; there are no system printers.
 ---
 

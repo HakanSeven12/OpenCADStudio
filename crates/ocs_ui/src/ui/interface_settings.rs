@@ -2,8 +2,8 @@
 //! the INTERFACESETTINGS command) that gathers where the window's parts
 //! show: the Ribbon or Toolbar layout, the colour theme, the Quick Access
 //! Toolbar, the menu bar, the file tabs, the command line and the status
-//! bar, the ribbon's options and the floating toolbars. Every change is
-//! made at once; there is nothing to apply.
+//! bar, and the ribbon's options. Every change is made at once; there is
+//! nothing to apply.
 //!
 //! It is built from the window kit only ([`crate::ui::kit::form`]), as
 //! mockup B draws it: no grid lines or cell backgrounds, label and control
@@ -12,11 +12,11 @@
 use iced::widget::Column;
 use iced::Element;
 
-use crate::ui::message::Message;
 use crate::ui::dropdown_list::DropdownList;
 use crate::ui::kit;
 use crate::ui::kit::form;
 use crate::ui::menu_bar::MenuBarPosition;
+use crate::ui::message::Message;
 use crate::ui::ribbon::{MinimizePref, QatPosition};
 use crate::ui::style::kit_metrics as km;
 
@@ -32,8 +32,6 @@ pub enum List {
     MenuBarPosition,
     FileTabs,
     MinimizeTo,
-    ToolbarTab,
-    ToolbarTitle,
 }
 
 /// What the popover asks for.
@@ -65,27 +63,15 @@ pub enum InterfaceMsg {
     PanelTitles(bool),
     Centered(bool),
     WheelTabs(bool),
-    /// List the panels of tab `id` (its id) under Toolbars.
-    ToolbarTab(&'static str),
-    /// Show the panel `title` of tab `module` as a floating toolbar, or not.
-    Toolbar {
-        module: &'static str,
-        title: &'static str,
-        show: bool,
-    },
-    /// The toolbars' titles at their side (`true`) or at their bottom.
-    ToolbarTitleSide(bool),
-    ResetToolbars,
-    /// Close the popover and open Options on its Display tab.
-    Options,
+    /// Close the popover and open the Customize window, on the ribbon or
+    /// the toolbars as the layout shows.
+    Customize,
 }
 
-/// The popover's own state: which of its lists is open, and the tab whose
-/// panels Toolbars lists (`None`: Home).
+/// The popover's own state: which of its lists is open.
 #[derive(Debug, Clone, Default)]
 pub struct State {
     pub open_list: Option<List>,
-    pub toolbar_tab: Option<&'static str>,
 }
 
 /// What the popover shows, read from the app as it stands.
@@ -111,14 +97,6 @@ pub struct Snapshot {
     pub panel_titles: bool,
     pub centered: bool,
     pub wheel_tabs: bool,
-    /// The tabs Toolbars can list (id, title) and the one it lists.
-    pub toolbar_tabs: Vec<(&'static str, String)>,
-    pub toolbar_tab: &'static str,
-    /// The toolbars to offer, those of `toolbar_tab`: tab id, panel title,
-    /// shown.
-    pub toolbars: Vec<(&'static str, &'static str, bool)>,
-    /// Every floating toolbar has its title at the side.
-    pub toolbar_titles_side: bool,
 }
 
 fn msg(message: InterfaceMsg) -> Message {
@@ -166,14 +144,6 @@ fn minimize_label(pref: MinimizePref) -> String {
         MinimizePref::Tabs => crate::tr!("interface-settings", "minimize-tabs"),
         MinimizePref::PanelTitles => crate::tr!("interface-settings", "minimize-panel-titles"),
         MinimizePref::PanelButtons => crate::tr!("interface-settings", "minimize-panel-buttons"),
-    }
-}
-
-fn title_side_label(side: bool) -> String {
-    if side {
-        crate::tr!("interface-settings", "title-side")
-    } else {
-        crate::tr!("interface-settings", "title-bottom")
     }
 }
 
@@ -354,71 +324,7 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
         Some(msg(InterfaceMsg::StatusBarShown(!snap.status_bar_shown))),
     ));
 
-    if snap.toolbar_layout {
-        // ── Toolbars ──────────────────────────────────────────────────────
-        bands = bands.push(form::section(crate::tr!("interface-settings", "toolbars")));
-        // Any tab's panels, the user's My Tools included.
-        let current_tab = snap
-            .toolbar_tabs
-            .iter()
-            .find(|(id, _)| *id == snap.toolbar_tab)
-            .map(|(_, title)| title.clone())
-            .unwrap_or_default();
-        bands = bands.push(form::row(
-            crate::tr!("interface-settings", "toolbar-tab"),
-            choice(
-                state,
-                List::ToolbarTab,
-                snap.toolbar_tabs
-                    .iter()
-                    .map(|(id, title)| (title.clone(), InterfaceMsg::ToolbarTab(id)))
-                    .collect(),
-                &current_tab,
-                true,
-            ),
-        ));
-        // Two columns, so the list stays short.
-        let toolbars = snap
-            .toolbars
-            .iter()
-            .map(|&(module, title, shown)| {
-                form::check(
-                    crate::t!(title).into_owned(),
-                    shown,
-                    Some(msg(InterfaceMsg::Toolbar {
-                        module,
-                        title,
-                        show: !shown,
-                    })),
-                )
-            })
-            .collect();
-        bands = bands.push(form::two_columns(toolbars));
-        bands = bands.push(form::row(
-            crate::tr!("interface-settings", "toolbar-title"),
-            choice(
-                state,
-                List::ToolbarTitle,
-                [false, true]
-                    .into_iter()
-                    .map(|side| (title_side_label(side), InterfaceMsg::ToolbarTitleSide(side)))
-                    .collect(),
-                &title_side_label(snap.toolbar_titles_side),
-                true,
-            ),
-        ));
-        bands = bands.push(
-            iced::widget::container(form::button(
-                crate::tr!("interface-settings", "reset-toolbars"),
-                msg(InterfaceMsg::ResetToolbars),
-            ))
-            .padding(
-                iced::Padding::ZERO
-                    .top(km::FORM_BUTTON_GAP)
-                    .left(km::FORM_LABEL_X),
-            ),
-        );
-    } else {
+    if !snap.toolbar_layout {
         // ── Ribbon ────────────────────────────────────────────────────────
         bands = bands.push(form::section(crate::tr!("interface-settings", "ribbon")));
         bands = bands.push(form::row(
@@ -455,10 +361,10 @@ pub fn view<'a>(state: &State, snap: &Snapshot) -> Element<'a, Message> {
             Some(msg(InterfaceMsg::WheelTabs(!snap.wheel_tabs))),
         ));
     }
-    // Options… ends the popover as a button at the right of its footer.
+    // Customize… ends the popover as a button at the right of its footer.
     let footer = form::footer(vec![form::button(
-        crate::tr!("interface-settings", "options"),
-        msg(InterfaceMsg::Options),
+        crate::tr!("interface-settings", "customize"),
+        msg(InterfaceMsg::Customize),
     )]);
     form::popover(
         crate::tr!("interface-settings", "title"),

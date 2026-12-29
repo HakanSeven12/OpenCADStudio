@@ -11,20 +11,9 @@ use document::{Document, EntityType, Handle, Spline};
 use std::collections::HashMap;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use glam::DVec3;
 use crate::command::result::DocumentEdit;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SPLINE",
-        label: "Spline",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/spline.svg")),
-        event: ModuleEvent::Command("SPLINE".to_string()),
-    }
-}
 
 pub struct SplineCommand {
     pts: Vec<DVec3>,

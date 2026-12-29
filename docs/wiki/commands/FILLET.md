@@ -1,7 +1,7 @@
 ---
 summary: Rounds the corner between two objects with an arc of a set radius, or rounds every corner of a polyline.
 related: CHAMFER, FILLETEDGE, BLEND, EXTEND, TRIM
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

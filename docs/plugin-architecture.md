@@ -44,7 +44,7 @@ engine crate, and user-installable packages from a curated index.
 ┌────────────────────────────────────────────────────────────────────┐
 │  Layer A — Host (OpenCADStudio)                                     │
 │  iced UI · Scene · Document · Undo · Command line                   │
-│  Core ribbon tabs: Home, Model, View, … (NOT plugins)              │
+│  Core ribbon tabs from assets/cui/main.cui (NOT plugins)           │
 │  Generic plugin runtime: discovery, spawn, dispatch                │
 └───────────────────────────────┬────────────────────────────────────┘
                                 │ IPC over local socket (ocs_plugin_api)
@@ -88,6 +88,13 @@ plugin compiles against. Two tiers:
   the out-of-process plugin runtime (`PluginProcess`, `runner`).
 
 A plugin enables the `host` feature.
+
+The ribbon tabs that come with OCS are read from the shipped customization file
+(`assets/cui/main.cui`), where users change them in Customize; the host has no
+copy of them in code (only Layout, the side toolbar, is a `CadModule` of the
+host). A core tab is added to `main.cui`, not as a module: see the note at the
+top of `crates/ocs_commands/src/modules/mod.rs`. A plugin's tab is still a
+`CadModule`: it is added after them and is not part of the customization file.
 
 ### Compatibility from API v14
 

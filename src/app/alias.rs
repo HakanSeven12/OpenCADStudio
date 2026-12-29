@@ -385,7 +385,6 @@ impl OpenCADStudio {
             self.alias_editor.alias_pending_add = false;
             self.alias_editor.sort_rows();
             self.alias_editor.alias_reset_confirm = false;
-            self.alias_editor.alias_close_confirm = false;
         }
         self.alias_editor.alias_import_report = if imported == 0 && unsupported.is_empty() {
             crate::t!("PGP: no valid aliases found. The working rows were not changed.")
@@ -470,6 +469,51 @@ impl OpenCADStudio {
             })
     }
 
+    /// The aliases that are not OCS's own: added or changed ones, and
+    /// OCS's the user took out, with an empty command.
+    pub(in crate::app) fn own_aliases(&self) -> std::collections::BTreeMap<String, String> {
+        crate::ui::cui::share::own_entries(
+            &self.command_aliases,
+            &default_map().into_iter().collect(),
+        )
+    }
+
+    /// Put imported `aliases` in effect: one with an empty command is taken
+    /// out, one for a command OCS does not have is left out and named.
+    pub(in crate::app) fn take_in_aliases(
+        &mut self,
+        aliases: &std::collections::BTreeMap<String, String>,
+    ) {
+        if aliases.is_empty() {
+            return;
+        }
+        let mut map = self.command_aliases.clone();
+        let mut unknown = Vec::new();
+        let own = crate::ui::cui::command::user_commands(self.cui.resolved());
+        for (alias, target) in aliases {
+            let alias = alias.trim().to_uppercase();
+            let command = pgp::canonical(target.trim()).to_uppercase();
+            let verb = command.split_whitespace().next().unwrap_or_default();
+            if command.is_empty() {
+                map.remove(&alias);
+            } else if self.is_command_name(verb)
+                || own.iter().any(|c| c.name.eq_ignore_ascii_case(verb))
+            {
+                map.insert(alias, command);
+            } else {
+                unknown.push(format!("{alias} ({command})"));
+            }
+        }
+        if !unknown.is_empty() {
+            self.command_line.push_error(&crate::tr!(
+                "cui",
+                "import-aliases-left",
+                aliases = unknown.join(", ")
+            ));
+        }
+        self.set_command_aliases(map);
+    }
+
     /// Replace the alias table (from the editor), persist it, and mirror it into
     /// the command line so autocomplete reflects the edits immediately.
     pub(super) fn set_command_aliases(&mut self, map: FxHashMap<String, String>) {
@@ -489,41 +533,6 @@ impl OpenCADStudio {
             .map(|(a, c)| (a.trim().to_uppercase(), c.trim().to_uppercase()))
             .collect();
         self.set_command_aliases(map);
-    }
-
-    /// Commit the working rows, discarding an unfinished draft and reporting
-    /// duplicates. Shared by Apply and Apply-and-Exit. Mirrors
-    /// `finish_shortcut_editor`.
-    pub(super) fn finish_alias_editor(&mut self) {
-        if self.alias_editor.alias_pending_add && !self.alias_editor.alias_editor_rows.is_empty() {
-            self.alias_editor.alias_editor_rows.remove(0);
-            self.alias_editor.alias_pending_add = false;
-            self.command_line
-                .push_error(crate::tf!("Incomplete alias row discarded.").as_ref());
-        }
-        let mut seen = rustc_hash::FxHashSet::default();
-        let mut duplicates = Vec::new();
-        for (alias, _) in &self.alias_editor.alias_editor_rows {
-            let alias = alias.trim().to_uppercase();
-            if alias.is_empty() {
-                continue;
-            }
-            if !seen.insert(alias.clone()) {
-                duplicates.push(alias);
-            }
-        }
-        if !duplicates.is_empty() {
-            self.command_line.push_error(
-                crate::tf!(
-                    "Duplicate alias(es) ignored on Apply: {}",
-                    duplicates.join(", ")
-                )
-                .as_ref(),
-            );
-        }
-        self.apply_alias_editor_rows();
-        self.command_line
-            .push_info(crate::tf!("{} alias(es) applied.", self.command_aliases.len()).as_ref());
     }
 
     /// Reset the working rows and live table to the shipped defaults.

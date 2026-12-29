@@ -1,7 +1,7 @@
 ---
 summary: Adds lines, polylines, 3D polylines and feature lines to a TIN surface as breaklines, also to an empty surface.
 related: CREATESURFACE, ADDSURFACEBOUNDARIES, SURFACEADDPOINT
-ribbon: Civil tab › Create Ground Data panel › Surfaces
+ribbon: Modify tab (Civil workspace) › Surface panel
 ---
 
 ## Usage

@@ -1,7 +1,6 @@
 ---
 summary: Opens the Design Center, the same window as ADCENTER.
 related: ADCENTER, BLOCKSPALETTE, LAYER
-ribbon: Insert tab › Content panel
 ---
 
 ## Usage

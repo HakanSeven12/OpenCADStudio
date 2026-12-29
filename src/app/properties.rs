@@ -4153,13 +4153,10 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
 
         let i = self.active_tab;
         self.ribbon.property_style_selection = None;
-        self.ribbon.property_selection_active = false;
         if self.tabs[i].is_start {
             return;
         }
         let handles = self.property_target_handles(i);
-        self.ribbon.property_selection_active =
-            !handles.is_empty() || self.has_property_selection(i);
         let doc = &self.tabs[i].scene.session.document;
         let mut styles = handles.into_iter().map(|handle| {
             let entity = doc.get_entity(handle)?;
@@ -7565,7 +7562,7 @@ mod new_object_appearance_tests {
         }
         let pick = |app: &mut OpenCADStudio, key, name: &str| {
             let name = name.to_string();
-            let _ = app.update(Message::Ribbon(RibbonMsg::PropertyStyleChanged { key, name }));
+            let _ = app.update(Message::Ribbon(RibbonMsg::StyleChanged { key, name }));
         };
         let current = |app: &OpenCADStudio| {
             app.tabs[i].scene.session.document.header.current_text_style_name.clone()
@@ -7592,7 +7589,7 @@ mod new_object_appearance_tests {
         app.refresh_properties();
         let shown = |app: &OpenCADStudio| app.ribbon.property_style_selection.clone();
         assert_eq!(shown(&app), Some((StyleKey::TextStyle, VARIES_LABEL.to_string())));
-        // A list for another kind of object changes nothing.
+        // A list for another kind of object leaves the selected ones alone.
         pick(&mut app, StyleKey::DimStyle, "Standard");
         pick(&mut app, StyleKey::TextStyle, "Notes");
         assert_eq!(styles(&app), ["Notes", "Notes"]);
@@ -8128,20 +8125,31 @@ pub(crate) fn property_layer_names_ordered<'a>(
     doc: &document::Document,
     order: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
-    let mut rest: Vec<String> = doc
-        .layers
-        .iter()
-        .map(|l| l.name.clone())
-        .filter(|name| !name.starts_with('*'))
-        .collect();
+    // On a drawing with many xrefs, looking up each manager row by
+    // scanning the remaining names made every layout switch quadratic.
+    // Use the live table so renamed or newly hidden layers cannot linger.
+    let mut rest = std::collections::HashMap::with_capacity(doc.layers.len());
+    for layer in doc.layers.iter().filter(|l| !l.name.starts_with('*')) {
+        *rest.entry(layer.name.as_str()).or_insert(0usize) += 1;
+    }
     let mut out = Vec::with_capacity(rest.len());
     for name in order {
-        if let Some(pos) = rest.iter().position(|n| n == name) {
-            out.push(rest.swap_remove(pos));
+        if let Some(left) = rest.get_mut(name) {
+            if *left > 0 {
+                out.push(name.to_owned());
+                *left -= 1;
+            }
         }
     }
-    rest.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
-    out.extend(rest);
+    let mut tail: Vec<_> = rest
+        .into_iter()
+        .filter(|(_, count)| *count != 0)
+        .map(|(name, count)| (name.to_lowercase(), name, count))
+        .collect();
+    tail.sort_unstable();
+    for (_, name, count) in tail {
+        out.extend((0..count).map(|_| name.to_owned()));
+    }
     out
 }
 
@@ -8233,6 +8241,19 @@ mod layer_order_tests {
             doc.layers.add(document::tables::Layer::new(*name)).unwrap();
         }
         doc
+    }
+
+    #[test]
+    fn stale_and_repeated_manager_rows_do_not_change_the_layer_list() {
+        let doc = doc_with(&["Road|Z", "Road|a", "Walls", "*SYSTEM"]);
+        let names = property_layer_names_ordered(
+            &doc,
+            ["gone", "walls", "Road|Z", "Road|Z", "*SYSTEM", "Walls"],
+        );
+        assert_eq!(&names[..2], ["Road|Z", "Walls"]);
+        let mut expected = property_layer_names_ordered(&doc, []);
+        expected.retain(|name| name != "Road|Z" && name != "Walls");
+        assert_eq!(&names[2..], expected);
     }
 
     #[test]

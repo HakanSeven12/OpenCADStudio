@@ -1,7 +1,7 @@
 ---
 summary: Measures the length along an arc or a polyline arc segment.
 related: DIMANGULAR, DIMRADIUS, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

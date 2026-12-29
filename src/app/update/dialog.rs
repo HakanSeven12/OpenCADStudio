@@ -143,6 +143,34 @@ impl OpenCADStudio {
         Task::none()
     }
 
+    /// Close the palette a ribbon button opens when it shows already: the
+    /// button shows and hides it, while its command, typed, only opens it.
+    /// `None` for any other button, or when the palette does not show.
+    fn close_shown_palette(&mut self, command: &str) -> Option<Task<Message>> {
+        use crate::ui::dock::{DockMsg, PanelId};
+        let line = crate::ui::cui::xml::plain_line(command).to_ascii_uppercase();
+        let panel = match line.as_str() {
+            "TOOLPALETTES" => PanelId::ToolPalettes,
+            "BLOCKPALETTE" | "BLOCKSPALETTE" => PanelId::BlockPalette,
+            "ADCENTER" => PanelId::DesignCenter,
+            "EXTERNALREFERENCES" => PanelId::ExternalReferences,
+            "GEOMETRYCLEANUPOPEN" => PanelId::GeometryCleanup,
+            "LAYERS" => PanelId::Layers,
+            _ => return None,
+        };
+        if !self.dock_panel_visible(panel) {
+            return None;
+        }
+        Some(match panel {
+            PanelId::ToolPalettes => self.set_tool_palettes_open(false),
+            PanelId::GeometryCleanup => {
+                self.set_geometry_cleanup(false);
+                Task::none()
+            }
+            _ => self.on_dock(DockMsg::Close(panel)),
+        })
+    }
+
     pub(super) fn on_ribbon_tool_click(
         &mut self,
         tool_id: String,
@@ -158,10 +186,16 @@ impl OpenCADStudio {
         }
         // Dismiss any open dropdown / collapsed-panel flyout on tool use.
         self.ribbon.close_dropdown();
+        if let ModuleEvent::Command(cmd) = &event {
+            if let Some(task) = self.close_shown_palette(cmd) {
+                return task;
+            }
+        }
         // An object snap button leaves the running command's tool lit, as
-        // the Hatch tab's tools do: those show the hatch's settings.
+        // the Hatch and Text Editor tabs' tools do: those show the settings
+        // of the hatch or the text.
         if !matches!(&event, ModuleEvent::Command(cmd) if crate::app::commands::is_point_modifier_token(cmd)
-            || cmd.starts_with(crate::modules::hatch_editor::VERB))
+            || crate::app::commands::is_context_tool(cmd))
         {
             self.ribbon.activate_tool(&tool_id);
         }
@@ -169,10 +203,10 @@ impl OpenCADStudio {
             // `dispatch_command` turns a one-shot tool's highlight off
             // again once nothing is left running (#355).
             ModuleEvent::Command(cmd) => {
-                if cmd == "TOOLPALETTES"
-                    && self.dock_panel_visible(crate::ui::dock::PanelId::ToolPalettes)
-                {
-                    return self.dispatch_ribbon_command("TOOLPALETTESCLOSE");
+                // A button of the user's runs its macro as a menu item does
+                // (the ribbon's own `_` commands run as they are).
+                if crate::ui::cui::xml::runs_as_macro(&cmd) || cmd.contains(';') {
+                    return self.update(Message::MenuCommand(cmd));
                 }
                 return self.dispatch_ribbon_command(&cmd);
             }

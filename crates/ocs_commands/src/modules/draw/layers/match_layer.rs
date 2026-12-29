@@ -1,39 +1,5 @@
 // Match Layer tool — ribbon definition + CadCommand implementation.
 
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "LAYMATCH",
-        label: "Match Layer",
-        icon: IconKind::Svg(include_bytes!(
-            "../../../../../../assets/icons/layers/laymatch.svg"
-        )),
-        event: ModuleEvent::Command("LAYMATCH".to_string()),
-    }
-}
-
-/// LAYCUR: the selected objects move to the current layer.
-pub fn laycur_tool() -> ToolDef {
-    ToolDef {
-        id: "LAYCUR",
-        label: "Change to Current Layer",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/layers/laycur.svg")),
-        event: ModuleEvent::Command("LAYCUR".to_string()),
-    }
-}
-
-/// COPYTOLAYER: copies of the selected objects go to another layer.
-pub fn copy_to_layer_tool() -> ToolDef {
-    ToolDef {
-        id: "COPYTOLAYER",
-        label: "Copy to Layer",
-        icon: IconKind::Svg(include_bytes!(
-            "../../../../../../assets/icons/layers/copytolayer.svg"
-        )),
-        event: ModuleEvent::Command("COPYTOLAYER".to_string()),
-    }
-}
 
 // ── CadCommand implementation ─────────────────────────────────────────────
 

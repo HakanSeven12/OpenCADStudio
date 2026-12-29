@@ -193,11 +193,10 @@ impl OpenCADStudio {
         let _ = going_to_paper;
         // Refresh VP freeze columns for the new layout.
         let perf_phase = Instant::now();
-        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-        let vp_info = self.tabs[i].scene.viewport_list();
-        self.tabs[i]
-            .layers
-            .sync_with_viewports(&doc_layers, vp_info);
+        let tab = &mut self.tabs[i];
+        let vp_info = tab.scene.viewport_list();
+        tab.layers
+            .sync_with_viewports(&tab.scene.session.document.layers, vp_info);
         // A walk in flight belongs to the space on screen, so it moves with
         // the layout instead of silently hiding a drawing the user left.
         self.walk_space_changed();

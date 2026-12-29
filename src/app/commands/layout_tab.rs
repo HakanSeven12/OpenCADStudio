@@ -222,6 +222,9 @@ mod tests {
 
     #[test]
     fn a_hidden_tab_is_not_brought_forward() {
+        // The hidden tab goes into the workspace in use.
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&Default::default());
         let mut app = app();
         let before = app.ribbon.tab_state("layout").0;
         let mut layout = app.ribbon.layout().clone();
@@ -229,6 +232,7 @@ mod tests {
         app.ribbon.set_layout(layout);
         go_to(&mut app, "Layout1");
         assert_eq!(app.ribbon.tab_state("layout").0, before);
+        let _ = crate::ui::cui::store::save_user(&Default::default());
     }
 
     #[test]

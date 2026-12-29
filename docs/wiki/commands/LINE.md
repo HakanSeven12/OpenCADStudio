@@ -1,7 +1,7 @@
 ---
 summary: Draws a series of connected straight line segments; each segment is a separate line object.
 related: PLINE, XLINE, RAY, LENGTHEN
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

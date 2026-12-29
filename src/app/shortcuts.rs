@@ -2,7 +2,7 @@
 
 use super::{Message, OpenCADStudio};
 use iced::Task;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -159,50 +159,6 @@ fn push_import_row(
     }
 }
 
-/// Decide what the bytes of a picked file are and read the shortcut rows from
-/// them: a workbook (zip signature, whatever the file is called; first sheet,
-/// first two columns) or UTF-8 text. Anything else, or text holding control
-/// characters other than tab / CR / LF, is an error and yields no rows.
-pub(super) fn read_shortcut_import(bytes: &[u8]) -> Result<(Vec<(String, String)>, usize), String> {
-    let not_a_list = || crate::t!("Shortcuts: this file is not a shortcut list.").into_owned();
-    if bytes.starts_with(b"PK\x03\x04") {
-        let table = crate::app::annotation_data::workbook_first_sheet_rows(bytes)
-            .map_err(|_| not_a_list())?;
-        let mut rows = Vec::new();
-        let mut skipped = 0usize;
-        for row in table {
-            let cell = |i: usize| row.get(i).map_or("", String::as_str);
-            if cell(0).trim().is_empty() && cell(1).trim().is_empty() {
-                continue;
-            }
-            push_import_row(&mut rows, &mut skipped, cell(0), cell(1));
-        }
-        return Ok((rows, skipped));
-    }
-    let text = std::str::from_utf8(bytes).map_err(|_| not_a_list())?;
-    if text
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
-    {
-        return Err(not_a_list());
-    }
-    Ok(parse_shortcut_import(text))
-}
-
-/// Merge imported rows into the editor rows: a key that is already present
-/// gets the imported command, a new key is appended.
-pub(super) fn merge_shortcut_rows(
-    rows: &mut Vec<(String, String)>,
-    imported: Vec<(String, String)>,
-) {
-    for (key, command) in imported {
-        match rows.iter_mut().find(|row| normalize_key(&row.0) == key) {
-            Some(row) => row.1 = command,
-            None => rows.push((key, command)),
-        }
-    }
-}
-
 pub(super) use crate::ui::window::shortcuts::normalize_key;
 /// Keys that used to bypass focused widgets. Clipboard and selection commands
 /// intentionally stay out so text fields retain their native shortcuts.
@@ -276,6 +232,107 @@ pub(super) const INPUT_ACTIONS: &[&str] = &[
     "NEXTLAYOUT",
     "PREVLAYOUT",
 ];
+
+/// The key of the table as the customization file writes it
+/// (`CTRL+SHIFT+K` → `Ctrl+Shift+K`); none for one it cannot hold (with
+/// Cmd).
+pub(crate) fn cui_key_text(key: &str) -> Option<String> {
+    let parts: Vec<&str> = key.split('+').collect();
+    let (last, modifiers) = parts.split_last()?;
+    if last.is_empty() || modifiers.iter().any(|m| m.is_empty()) {
+        return None;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for modifier in modifiers {
+        out.push(
+            match *modifier {
+                "CTRL" => "Ctrl",
+                "ALT" => "Alt",
+                "SHIFT" => "Shift",
+                _ => return None,
+            }
+            .to_string(),
+        );
+    }
+    let function_key = last.len() > 1
+        && last.starts_with('F')
+        && last[1..].chars().all(|c| c.is_ascii_digit());
+    out.push(match *last {
+        "DELETE" => "Del".to_string(),
+        key if key.chars().count() == 1 || function_key => key.to_string(),
+        key => {
+            let mut chars = key.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_string() + &chars.as_str().to_lowercase()
+            })
+        }
+    });
+    Some(out.join("+"))
+}
+
+/// The key of the table for a key as the customization file writes it.
+pub(crate) fn table_key(text: &str) -> String {
+    let key = normalize_key(text);
+    // The file's `Del` is the table's Delete.
+    match key.rsplit_once('+') {
+        Some((modifiers, "DEL")) => format!("{modifiers}+DELETE"),
+        None if key == "DEL" => "DELETE".to_string(),
+        _ => key,
+    }
+}
+
+fn same_key(a: &str, b: &str) -> bool {
+    table_key(a) == table_key(b)
+}
+
+/// What a key of `command` runs in the key table: its command's name, when
+/// its macro runs just that command.
+fn command_action(command: &crate::ui::cui::command::CommandDef) -> Option<String> {
+    let plain = |text: &str| {
+        text.trim()
+            .trim_start_matches(['\'', '_', '.'])
+            .to_ascii_uppercase()
+    };
+    let verb = plain(&crate::ui::cui::xml::macro_command(&command.macro_)?);
+    let line = plain(&crate::ui::cui::xml::macro_as_line(&command.macro_)?);
+    (!verb.is_empty() && line == verb).then_some(verb)
+}
+
+/// The commands of `file` by what their keys run (the first of each).
+fn commands_by_action(file: &crate::ui::cui::CuiFile) -> FxHashMap<String, String> {
+    let mut out = FxHashMap::default();
+    for command in &file.commands {
+        if let Some(action) = command_action(command) {
+            out.entry(action).or_insert_with(|| command.id.clone());
+        }
+    }
+    out
+}
+
+/// Whether OCS's key action `own` is what `command` does, with more to it:
+/// it also works in the text editor, a list or a running command.
+fn same_action(own: &str, command: &str) -> bool {
+    own == command
+        || [
+            ("SAVE", "QSAVE"),
+            ("UNDO", "U"),
+            ("DELETESELECTED", "ERASE"),
+            ("SELECTALL", "AI_SELALL"),
+        ]
+        .contains(&(own, command))
+}
+
+/// The keys `file` gives its commands, as the key table holds them.
+fn cui_key_bindings(file: &crate::ui::cui::CuiFile) -> FxHashMap<String, String> {
+    let mut out = FxHashMap::default();
+    for accelerator in &file.accelerators {
+        let action = file.command(&accelerator.command).and_then(command_action);
+        if let (Some(action), false) = (action, accelerator.key.is_empty()) {
+            out.entry(table_key(&accelerator.key)).or_insert(action);
+        }
+    }
+    out
+}
 
 impl OpenCADStudio {
     /// Objects overlap under the cursor, or a vertex is in its reach: Tab,
@@ -439,26 +496,6 @@ impl OpenCADStudio {
         }
     }
 
-    /// Load imported shortcut text into the editor rows only; Apply persists.
-    pub(super) fn import_shortcut_rows(&mut self, bytes: &[u8]) {
-        let (imported, skipped) = match read_shortcut_import(bytes) {
-            Ok(read) => read,
-            Err(message) => {
-                self.command_line.push_error(&message);
-                return;
-            }
-        };
-        let count = imported.len();
-        merge_shortcut_rows(&mut self.shortcut_editor.shortcut_editor_rows, imported);
-        self.shortcut_editor.shortcut_capture_row = None;
-        self.command_line.push_output(
-            crate::tf!(
-                "Shortcuts: imported {count} shortcut(s), skipped {skipped} line(s). Apply to keep them."
-            )
-            .as_ref(),
-        );
-    }
-
     pub(super) fn apply_shortcut_editor_rows(&mut self) {
         let bindings: FxHashMap<String, String> = self
             .shortcut_editor.shortcut_editor_rows
@@ -469,9 +506,314 @@ impl OpenCADStudio {
                 (!key.is_empty() && !action.is_empty()).then_some((key, action))
             })
             .collect();
-        self.shortcut_editor.shortcut_bindings = bindings;
-        sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
+        let before = std::mem::replace(&mut self.shortcut_editor.shortcut_bindings, bindings);
+        // A key of a command of the customization file, new or changed,
+        // goes into the user's file; the rest stays in the settings.
+        self.keys_into_cui(&before);
+        self.refresh_cui_bindings();
         self.persist_settings_if_changed();
+    }
+
+    /// Put imported `keys` in effect: one with an empty command is taken
+    /// out.
+    pub(in crate::app) fn take_in_keys(
+        &mut self,
+        keys: &std::collections::BTreeMap<String, String>,
+    ) {
+        if keys.is_empty() {
+            return;
+        }
+        let bindings = &mut self.shortcut_editor.shortcut_bindings;
+        let before = bindings.clone();
+        for (key, command) in keys {
+            let (key, command) = (normalize_key(key), command.trim().to_uppercase());
+            if command.is_empty() {
+                bindings.remove(&key);
+            } else if !key.is_empty() {
+                bindings.insert(key, command);
+            }
+        }
+        self.keys_into_cui(&before);
+        self.refresh_cui_bindings();
+        self.persist_settings_if_changed();
+    }
+
+    /// Take the keys the customization file gives its commands into the
+    /// key table: in place of those it gave before, except where a key of
+    /// the settings is bound to something else. A key in the user's own
+    /// file wins over one of OCS's the user did not change.
+    pub(in crate::app) fn refresh_cui_bindings(&mut self) {
+        let given = |file: &crate::ui::cui::CuiFile| -> FxHashSet<String> {
+            let keys = file.accelerators.iter().filter(|a| !a.key.is_empty());
+            keys.map(|a| table_key(&a.key)).collect()
+        };
+        let own = given(self.cui.user());
+        let shipped = given(crate::ui::cui::main_cui());
+        let defaults = default_bindings();
+        let mut new = cui_key_bindings(self.cui.resolved());
+        let editor = &mut self.shortcut_editor;
+        let bindings = &mut editor.shortcut_bindings;
+        let old = std::mem::take(&mut editor.cui_bindings);
+        for (key, action) in std::mem::take(&mut editor.replaced_keys) {
+            if bindings.get(&key) == old.get(&key) {
+                bindings.insert(key, action);
+            }
+        }
+        // A key the settings had before a loaded file (or the user's, for
+        // one of OCS's) gave it the same command stays theirs, so it is
+        // still there when that file goes.
+        new.retain(|key, action| {
+            let action = &*action;
+            let settings_have = !shipped.contains(key)
+                && old.get(key) != Some(action)
+                && bindings.get(key) == Some(action);
+            !settings_have || (own.contains(key) && defaults.get(key) != Some(action))
+        });
+        for (key, action) in &old {
+            if bindings.get(key) == Some(action) && new.get(key) != Some(action) {
+                bindings.remove(key);
+            }
+        }
+        for (key, action) in &new {
+            if editor.removed_keys.contains(key) {
+                continue;
+            }
+            match bindings.get(key) {
+                None => {
+                    bindings.insert(key.clone(), action.clone());
+                }
+                Some(have)
+                    if own.contains(key)
+                        && defaults.get(key) == Some(have)
+                        && !same_action(have, action) =>
+                {
+                    editor.replaced_keys.insert(key.clone(), have.clone());
+                    bindings.insert(key.clone(), action.clone());
+                }
+                Some(_) => {}
+            }
+        }
+        editor.cui_bindings = new;
+        sync_space_dispatch_flag(&editor.shortcut_bindings);
+    }
+
+    /// The user's customization file changed from `before`: a key that runs
+    /// a command of theirs by the name typed for it takes the new name, and
+    /// goes when nothing runs by the old one any more.
+    pub(in crate::app) fn keys_follow_names(&mut self, before: &crate::ui::cui::CuiFile) {
+        for command in &before.commands {
+            let Some(old) = command.typed_name() else {
+                continue;
+            };
+            // Another command, or a plugin's, has the name.
+            if crate::ui::runnable::runs(&old) {
+                continue;
+            }
+            let new = self
+                .cui
+                .resolved()
+                .command(&command.id)
+                .and_then(|command| command.typed_name());
+            let bindings = &mut self.shortcut_editor.shortcut_bindings;
+            match new {
+                Some(new) => bindings
+                    .values_mut()
+                    .filter(|action| action.eq_ignore_ascii_case(&old))
+                    .for_each(|action| *action = new.clone()),
+                None => bindings.retain(|_, action| !action.eq_ignore_ascii_case(&old)),
+            }
+        }
+        sync_space_dispatch_flag(&self.shortcut_editor.shortcut_bindings);
+    }
+
+    /// The keys the settings keep (not the customization file) that are not
+    /// OCS's own: added or changed ones, and OCS's the user took out, with
+    /// an empty command.
+    pub(in crate::app) fn own_setting_keys(&self) -> std::collections::BTreeMap<String, String> {
+        let editor = &self.shortcut_editor;
+        let shipped = default_bindings()
+            .into_iter()
+            .filter(|(key, _)| editor.shortcut_bindings.get(key) != editor.cui_bindings.get(key)
+                || !editor.shortcut_bindings.contains_key(key))
+            .collect();
+        let have = editor
+            .shortcut_bindings
+            .iter()
+            .filter(|(key, action)| editor.cui_bindings.get(*key) != Some(*action));
+        crate::ui::cui::share::own_entries(have, &shipped)
+    }
+
+    /// After the key table changed from `before`: the commands of the
+    /// customization file whose keys changed get them in the user's file
+    /// (the keys of their rows; none takes the keys below away).
+    fn keys_into_cui(&mut self, before: &FxHashMap<String, String>) {
+        let resolved = self.cui.resolved();
+        let by_action = commands_by_action(resolved);
+        let bindings = &self.shortcut_editor.shortcut_bindings;
+        let mut changed: Vec<String> = Vec::new();
+        let mut note = |id: &String| {
+            if !changed.iter().any(|c| c.eq_ignore_ascii_case(id)) {
+                changed.push(id.clone());
+            }
+        };
+        // A key bound anew to a command.
+        for (key, action) in bindings {
+            if before.get(key) == Some(action) || cui_key_text(key).is_none() {
+                continue;
+            }
+            if let Some(id) = by_action.get(action) {
+                note(id);
+            }
+        }
+        // A key of the file, in effect, taken away or bound to another.
+        for (key, action) in &cui_key_bindings(resolved) {
+            if before.get(key) == Some(action) && bindings.get(key) != Some(action) {
+                if let Some(id) = by_action.get(action) {
+                    note(id);
+                }
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        let below = self.cui.below_user();
+        let mut accelerators = self.cui.user().accelerators.clone();
+        for id in changed {
+            let Some(action) = resolved.command(&id).and_then(command_action) else {
+                continue;
+            };
+            let mut keys: Vec<String> = bindings
+                .iter()
+                .filter(|(_, a)| **a == action)
+                .filter_map(|(key, _)| cui_key_text(key))
+                .collect();
+            keys.sort();
+            accelerators.retain(|a| !a.command.eq_ignore_ascii_case(&id));
+            let mut shipped: Vec<String> = below.keys_of(&id).iter().map(|k| k.to_string()).collect();
+            shipped.sort();
+            // As the files below have them: nothing of the user's own.
+            if keys == shipped {
+                continue;
+            }
+            if keys.is_empty() {
+                accelerators.push(crate::ui::cui::Accelerator {
+                    key: String::new(),
+                    command: id.clone(),
+                });
+            }
+            accelerators.extend(keys.into_iter().map(|key| crate::ui::cui::Accelerator {
+                key,
+                command: id.clone(),
+            }));
+        }
+        self.set_user_keys(accelerators);
+    }
+
+    /// The user's customization file with `accelerators` as its keys: in
+    /// effect, in the Customize window's working copy, and written.
+    fn set_user_keys(&mut self, accelerators: Vec<crate::ui::cui::Accelerator>) {
+        if self.cui.user().accelerators == accelerators {
+            return;
+        }
+        if let Some(draft) = self
+            .cui_editor
+            .as_mut()
+            .and_then(|state| state.draft.as_mut())
+        {
+            // Only the commands whose keys changed: the working copy may
+            // have keys of its own, not yet applied.
+            let old = &self.cui.user().accelerators;
+            let keys = |list: &[crate::ui::cui::Accelerator], id: &str| -> Vec<_> {
+                let of = |a: &&crate::ui::cui::Accelerator| a.command.eq_ignore_ascii_case(id);
+                list.iter().filter(of).cloned().collect()
+            };
+            let mut changed: Vec<String> = old
+                .iter()
+                .chain(&accelerators)
+                .map(|a| a.command.to_ascii_lowercase())
+                .filter(|id| keys(old, id) != keys(&accelerators, id))
+                .collect();
+            changed.sort();
+            changed.dedup();
+            let mut user = draft.cui.user().clone();
+            for id in &changed {
+                user.accelerators
+                    .retain(|a| !a.command.eq_ignore_ascii_case(id));
+                user.accelerators.extend(keys(&accelerators, id));
+            }
+            draft.cui.set_user(user);
+        }
+        let mut user = self.cui.user().clone();
+        user.accelerators = accelerators;
+        let saved = crate::ui::cui::store::save_user(&user);
+        self.note_cui_save(saved);
+        self.cui.set_user(user);
+        self.cui_changed();
+    }
+
+    /// Settings from before the keys of commands were kept in the
+    /// customization file: the keys the user gave its commands (not the
+    /// shipped ones) move into the user's file, once.
+    pub(in crate::app) fn migrate_shortcut_keys(&mut self) {
+        if std::mem::replace(&mut self.shortcut_editor.keys_in_cui, true) {
+            return;
+        }
+        let defaults = default_bindings();
+        let resolved = self.cui.resolved();
+        let by_action = commands_by_action(resolved);
+        let mut own: Vec<(&String, &String)> = self
+            .shortcut_editor
+            .shortcut_bindings
+            .iter()
+            .filter(|(key, action)| defaults.get(*key) != Some(*action))
+            .collect();
+        own.sort();
+        let mut accelerators = self.cui.user().accelerators.clone();
+        let below = self.cui.below_user();
+        // A shipped key the settings took away: the file's goes too.
+        let file_keys = cui_key_bindings(resolved);
+        let mut removed: Vec<&String> = self.shortcut_editor.removed_keys.iter().collect();
+        removed.sort();
+        for key in removed {
+            let (Some(action), Some(text)) = (file_keys.get(key), cui_key_text(key)) else {
+                continue;
+            };
+            let Some(id) = by_action.get(action) else {
+                continue;
+            };
+            keep_keys_below(&mut accelerators, below, id);
+            accelerators.retain(|a| {
+                !(a.command.eq_ignore_ascii_case(id) && same_key(&a.key, &text))
+            });
+            if !accelerators.iter().any(|a| a.command.eq_ignore_ascii_case(id)) {
+                accelerators.push(crate::ui::cui::Accelerator {
+                    key: String::new(),
+                    command: id.clone(),
+                });
+            }
+        }
+        for (key, action) in own {
+            let (Some(id), Some(text)) = (by_action.get(action), cui_key_text(key)) else {
+                continue;
+            };
+            if resolved.keys_of(id).iter().any(|k| same_key(k, &text)) {
+                continue;
+            }
+            // The first own key of a command keeps the ones it had.
+            keep_keys_below(&mut accelerators, below, id);
+            accelerators.push(crate::ui::cui::Accelerator {
+                key: text,
+                command: id.clone(),
+            });
+        }
+        if accelerators != self.cui.user().accelerators {
+            let mut user = self.cui.user().clone();
+            user.accelerators = accelerators;
+            if crate::ui::cui::store::save_user(&user).is_ok() {
+                self.cui.set_user(user);
+            }
+        }
+        self.shortcut_editor.removed_keys.clear();
     }
 
     /// Ctrl+R: make the next viewport of the layout current, from paper
@@ -622,9 +964,14 @@ impl OpenCADStudio {
             "QUADTOGGLE" => Message::Quad(crate::ui::popup::quad_menu::QuadMsg::Toggle),
             // The one-shot snap override menu at the cursor (#337).
             "SNAPMENU" => {
-                let pos = self.tabs[self.active_tab].scene.selection.borrow().input.last_move_pos;
+                let i = self.active_tab;
+                let pos = self.tabs[i].scene.selection.borrow().input.last_move_pos;
                 if let Some(p) = pos {
-                    self.snap_ui.snap_override_popup = Some(p);
+                    let mut sel = self.tabs[i].scene.selection.borrow_mut();
+                    sel.menu.open(p);
+                    sel.menu.snap = true;
+                    drop(sel);
+                    return self.unfocus_widgets();
                 }
                 return Task::none();
             }
@@ -687,11 +1034,215 @@ impl OpenCADStudio {
     }
 }
 
+/// Command `id`'s keys in the files below the user's into `accelerators`,
+/// unless these already say its keys: the user's keys replace them all.
+fn keep_keys_below(
+    accelerators: &mut Vec<crate::ui::cui::Accelerator>,
+    below: &crate::ui::cui::CuiFile,
+    id: &str,
+) {
+    if accelerators
+        .iter()
+        .any(|a| a.command.eq_ignore_ascii_case(id))
+    {
+        return;
+    }
+    accelerators.extend(
+        below
+            .keys_of(id)
+            .iter()
+            .map(|key| crate::ui::cui::Accelerator {
+                key: key.to_string(),
+                command: id.to_string(),
+            }),
+    );
+}
+
+#[cfg(test)]
+mod cui_key_tests {
+    use crate::app::OpenCADStudio;
+
+    /// The table's keys and the customization file's go both ways.
+    #[test]
+    fn keys_read_as_the_file_writes_them() {
+        use super::{cui_key_text, table_key};
+        assert_eq!(cui_key_text("CTRL+SHIFT+K").as_deref(), Some("Ctrl+Shift+K"));
+        assert_eq!(cui_key_text("F11").as_deref(), Some("F11"));
+        assert_eq!(cui_key_text("CTRL+DELETE").as_deref(), Some("Ctrl+Del"));
+        assert_eq!(cui_key_text("CMD+K"), None);
+        assert_eq!(table_key("Ctrl+Shift+K"), "CTRL+SHIFT+K");
+        assert_eq!(table_key("Del"), "DELETE");
+    }
+
+    /// Ctrl+Y brings back what Ctrl+Z took, and the menus show it at Redo.
+    #[test]
+    fn redos_key_redoes() {
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.cui_changed();
+        let i = app.active_tab;
+        let count = |app: &OpenCADStudio| app.tabs[i].scene.session.document.entities().count();
+        let _ = app.run_command_line("CIRCLE 0,0 5");
+        let drawn = count(&app);
+        let _ = app.run_shortcut("CTRL+Z");
+        assert_eq!(count(&app), drawn - 1);
+        let _ = app.run_shortcut("CTRL+Y");
+        assert_eq!(count(&app), drawn);
+        assert_eq!(app.ribbon.menu_set.key_of("mredo"), Some("Ctrl+Y"));
+    }
+
+    /// Each shipped key is given once, to the command the Keyboard shortcuts
+    /// page changes (another one would bring back a key taken away), and
+    /// that command runs.
+    #[test]
+    fn shipped_keys_can_be_changed_and_run() {
+        let file = crate::ui::cui::main_cui();
+        let by_action = super::commands_by_action(file);
+        let names = crate::app::commands::command_names();
+        let mut seen = std::collections::HashSet::new();
+        let mut wrong = Vec::new();
+        for accelerator in file.accelerators.iter().filter(|a| !a.key.is_empty()) {
+            let action = file
+                .command(&accelerator.command)
+                .and_then(super::command_action);
+            let runs = action.as_ref().is_some_and(|action| {
+                super::INPUT_ACTIONS.contains(&action.as_str())
+                    || names.iter().any(|name| name.eq_ignore_ascii_case(action))
+            });
+            let changed = action.and_then(|action| by_action.get(&action));
+            if !seen.insert(super::table_key(&accelerator.key))
+                || !runs
+                || !changed.is_some_and(|id| id.eq_ignore_ascii_case(&accelerator.command))
+            {
+                wrong.push((&accelerator.key, &accelerator.command, runs, changed));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// A key bound to a command on the Keyboard shortcuts page lands in
+    /// the user's customization file, not the settings, and the menu row
+    /// of that command shows it.
+    #[test]
+    fn a_key_bound_to_a_command_is_kept_in_the_customization_file() {
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+        let mut app = OpenCADStudio::new_for_test();
+        let circle = super::commands_by_action(app.cui.resolved())
+            .get("CIRCLE")
+            .cloned()
+            .expect("a Circle command");
+        let mut rows: Vec<(String, String)> = app
+            .shortcut_editor
+            .shortcut_bindings
+            .iter()
+            .map(|(k, a)| (k.clone(), a.clone()))
+            .collect();
+        rows.push(("Ctrl+Shift+K".into(), "CIRCLE".into()));
+        app.shortcut_editor.shortcut_editor_rows = rows;
+        app.apply_shortcut_editor_rows();
+        assert_eq!(
+            app.shortcut_editor.shortcut_bindings.get("CTRL+SHIFT+K").map(String::as_str),
+            Some("CIRCLE")
+        );
+        assert!(app.cui.user().keys_of(&circle).contains(&"Ctrl+Shift+K"));
+        assert_eq!(app.ribbon.menu_set.key_of(&circle), Some("Ctrl+Shift+K"));
+        let saved = app.current_config();
+        assert!(!saved.shortcuts.bindings.contains_key("CTRL+SHIFT+K"));
+        // Written, and read back.
+        let stored = crate::ui::cui::store::load();
+        assert!(stored.cui.user().keys_of(&circle).contains(&"Ctrl+Shift+K"));
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    }
+
+    /// A key in the user's customization file runs its command, also one of
+    /// OCS's own keys (Ctrl+S, Del, F3), and those come back when the file
+    /// no longer has them. A key changed in the settings stays, and so does
+    /// Ctrl+Z given to its usual command.
+    #[test]
+    fn a_key_in_the_users_file_wins_over_ocs_own() {
+        let _file = crate::app::update::customization_file_lock();
+        let mut app = OpenCADStudio::new_for_test();
+        let by_action = super::commands_by_action(app.cui.resolved());
+        let give = |key: &str, action: &str| crate::ui::cui::Accelerator {
+            key: key.into(),
+            command: by_action[action].clone(),
+        };
+        let user = crate::ui::cui::CuiFile {
+            accelerators: vec![
+                give("Ctrl+S", "CIRCLE"),
+                give("Del", "CIRCLE"),
+                give("F3", "CIRCLE"),
+                give("F8", "CIRCLE"),
+                give("Ctrl+Z", "U"),
+            ],
+            ..Default::default()
+        };
+        let bound = |app: &OpenCADStudio| {
+            ["CTRL+S", "DELETE", "F3", "F8", "CTRL+Z"]
+                .map(|key| app.shortcut_editor.shortcut_bindings[key].clone())
+        };
+        app.shortcut_editor.shortcut_bindings.insert("F8".into(), "GRID".into());
+        let before = bound(&app);
+        assert_eq!(before, ["SAVE", "DELETESELECTED", "TOGGLEOSNAP", "GRID", "UNDO"]);
+        app.cui.set_user(user);
+        app.cui_changed();
+        let given = ["CIRCLE", "CIRCLE", "CIRCLE", "GRID", "UNDO"];
+        assert_eq!(bound(&app), given);
+        // As after a restart.
+        app.apply_config(app.current_config());
+        assert_eq!(bound(&app), given);
+        app.cui.set_user(Default::default());
+        app.cui_changed();
+        assert_eq!(bound(&app), before);
+        let _ = crate::ui::cui::store::save_user(&crate::ui::cui::CuiFile::default());
+    }
+
+    /// A key given to the user's own command by its typed name follows a
+    /// new name, and goes with the command.
+    #[test]
+    fn a_key_follows_the_new_name_of_an_own_command() {
+        use crate::ui::cui::{command::CommandDef, CuiFile};
+        let _file = crate::app::update::customization_file_lock();
+        let _ = crate::ui::cui::store::save_user(&CuiFile::default());
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let with = |cli: &str| CuiFile {
+            commands: vec![CommandDef {
+                id: "keyed".into(),
+                name: "Keyed".into(),
+                macro_: "^C^C_LINE 0,0 9,0".into(),
+                cli: cli.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        app.cui.set_user(with("KEYEDONE"));
+        app.cui_changed();
+        let bindings = &mut app.shortcut_editor.shortcut_bindings;
+        bindings.insert("CTRL+ALT+9".into(), "KEYEDONE".into());
+        bindings.insert("CTRL+ALT+8".into(), "CIRCLE".into());
+        let _ = app.open_customize(None);
+        let mut apply = |user: CuiFile| {
+            app.with_cui_draft(|app| app.cui.set_user(user));
+            app.apply_open_customize();
+            ["CTRL+ALT+9", "CTRL+ALT+8"]
+                .map(|key| app.shortcut_editor.shortcut_bindings.get(key).cloned())
+        };
+        let circle = Some("CIRCLE".to_string());
+        assert_eq!(apply(with("KEYEDTWO")), [Some("KEYEDTWO".into()), circle.clone()]);
+        assert_eq!(apply(CuiFile::default()), [None, circle]);
+        let _ = crate::ui::cui::store::save_user(&CuiFile::default());
+    }
+}
+
 #[cfg(test)]
 mod suggestion_tests {
     use crate::ui::window::shortcuts::ShortcutMsg;
     use crate::app::{Message, OpenCADStudio};
-    use crate::ui::window::shortcuts::{suggestions, ShortcutField};
+    use crate::ui::window::shortcuts::{command_input_id, suggestions, ShortcutField};
 
     /// Rows of the test table: more than the window shows at once.
     const ROWS: usize = 40;
@@ -700,12 +1251,15 @@ mod suggestion_tests {
         format!("ALT+F{}", idx + 1)
     }
 
-    /// The editor open on a full table, `typed` typed into the Command box
-    /// of row `idx`.
+    /// The page open on a full table, `typed` typed into the Command box of
+    /// row `idx`. The last two rows have one key: the page saves as it goes,
+    /// but not while a key is used twice.
     fn editor_with_typed(idx: usize, typed: &str) -> OpenCADStudio {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.update(Message::ShortcutsPanel(crate::ui::messages::ShortcutsPanelMsg::Open));
-        app.shortcut_editor.shortcut_editor_rows = (0..ROWS).map(|row| (key(row), "CIRCLE".to_string())).collect();
+        app.shortcut_editor.shortcut_editor_rows = (0..ROWS)
+            .map(|row| (key(row.min(ROWS - 2)), "CIRCLE".to_string()))
+            .collect();
         if !typed.is_empty() {
             let _ = app.update(Message::Shortcut(ShortcutMsg::EditorInput {
                 idx,
@@ -737,6 +1291,18 @@ mod suggestion_tests {
             .and_then(|found| found.visible_bounds())
     }
 
+    /// Where the Command box of row `idx` shows, if it shows.
+    fn box_at(app: &OpenCADStudio, idx: usize) -> Option<iced::Rectangle> {
+        let mut ui = iced_test::Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(1280.0, 900.0),
+            app.view_main(),
+        );
+        ui.find(command_input_id(idx))
+            .ok()
+            .and_then(|found| found.visible_bounds())
+    }
+
     #[test]
     fn the_list_is_the_command_lines_and_empty_for_a_finished_name() {
         let app = OpenCADStudio::new_for_test();
@@ -762,13 +1328,12 @@ mod suggestion_tests {
     #[test]
     fn typing_shows_the_list_and_moves_no_row() {
         let plain = editor_with_typed(0, "");
-        let below_before = shown(&plain, &key(1)).expect("the second row shows");
-        let apply_before = shown(&plain, "Apply").expect("Apply shows");
+        let below_before = box_at(&plain, 1).expect("the second row shows");
 
         let typed = editor_with_typed(0, "lin");
         let wanted = offered(&typed, "lin");
         assert!(wanted.len() > 1, "{wanted:?}");
-        let box_row = shown(&typed, &key(0)).expect("the typed row shows");
+        let box_row = box_at(&typed, 0).expect("the typed row shows");
         for name in &wanted {
             let row = shown(&typed, name).unwrap_or_else(|| panic!("{name} does not show"));
             assert!(row.height > 10.0, "{name} is cut off: {row:?}");
@@ -777,26 +1342,20 @@ mod suggestion_tests {
                 "{name} {row:?} is not under {box_row:?}"
             );
         }
-        assert_eq!(shown(&typed, &key(1)), Some(below_before), "the next row moved");
-        assert_eq!(shown(&typed, "Apply"), Some(apply_before), "Apply moved");
+        assert_eq!(box_at(&typed, 1), Some(below_before), "the next row moved");
     }
 
-    /// The lowest row the table shows: its list still shows whole, and
-    /// never covers the Apply buttons.
+    /// The lowest row the table shows: its list still shows whole, inside
+    /// the window.
     #[test]
     fn the_lowest_row_shows_its_whole_list() {
         let plain = editor_with_typed(0, "");
-        let apply = shown(&plain, "Apply").expect("Apply shows");
         let lowest = (0..ROWS)
-            .filter(|&row| shown(&plain, &key(row)).is_some_and(|at| at.height > 10.0))
+            .filter(|&row| box_at(&plain, row).is_some_and(|at| at.height > 10.0))
             .last()
             .expect("a row shows");
         assert!(lowest > 5 && lowest < ROWS - 1, "the table scrolls: {lowest}");
 
-        // The list floats over what lies under the table (it may reach the
-        // footer row), but shows whole, inside the window, and never covers
-        // the Apply buttons.
-        let apply_exit = shown(&plain, "Apply & Exit").expect("Apply & Exit shows");
         let typed = editor_with_typed(lowest, "lin");
         for name in &offered(&typed, "lin") {
             let row = shown(&typed, name).unwrap_or_else(|| panic!("{name} does not show"));
@@ -804,12 +1363,6 @@ mod suggestion_tests {
                 row.height > 10.0 && row.y + row.height <= 900.0,
                 "{name} {row:?} is cut off"
             );
-            for button in [apply, apply_exit] {
-                assert!(
-                    row.intersection(&button).is_none(),
-                    "{name} {row:?} covers an Apply button {button:?}"
-                );
-            }
         }
     }
 
@@ -912,20 +1465,21 @@ mod suggestion_tests {
         let none = rustc_hash::FxHashSet::default();
         let list = vec!["LINE".to_string(), "LINETYPE".to_string()];
         let view = |open: bool| {
-            crate::ui::window::shortcuts::view_window(
-                &rows,
-                "",
-                None,
-                open.then_some(1),
-                if open { &list } else { &[] },
-                false,
-                false,
-                &none,
-                &[],
-                &none,
-                false,
-                crate::ui::modal::ModalSizing::FILL,
-            )
+            let page = crate::ui::window::shortcuts::KeysView {
+                rows: &rows,
+                filter: "",
+                capture_row: None,
+                suggest_row: open.then_some(1),
+                suggestions: if open { list.clone() } else { Vec::new() },
+                pending_add: false,
+                reset_confirm: false,
+                duplicate_keys: none.clone(),
+                duplicate_conflicts: Vec::new(),
+                unknown_commands: none.clone(),
+                selected: None,
+                dirty: false,
+            };
+            crate::ui::window::shortcuts::page(&page, &|_| String::new(), |_| Message::Noop)
         };
         let mut window = view(false);
         let mut tree = Tree::new(window.as_widget());
@@ -948,114 +1502,10 @@ mod tests {
     use super::*;
     use crate::app::OpenCADStudio;
 
-    fn export_text(rows: &[(&str, &str)], ext: &str) -> String {
-        let table: Vec<Vec<String>> =
-            std::iter::once(vec!["Key".to_string(), "Command".to_string()])
-                .chain(rows.iter().map(|(k, c)| vec![k.to_string(), c.to_string()]))
-                .collect();
-        let path = std::env::temp_dir().join(format!(
-            "ocs-shortcut-import-{}-{ext}.{ext}",
-            std::process::id()
-        ));
-        crate::app::annotation_data::write_extraction_file(&path, &table).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
-        text
-    }
-
     fn pairs(rows: &[(&str, &str)]) -> Vec<(String, String)> {
         rows.iter()
             .map(|(k, c)| (k.to_string(), c.to_string()))
             .collect()
-    }
-
-    #[test]
-    fn import_round_trips_the_editor_csv_and_txt_export() {
-        let rows = [
-            ("CTRL+1", "PROPERTIES"),
-            ("F2", "TEXT"),
-            ("CTRL+,", "OPTIONS"),
-            ("F3", "LINE 0,0"),
-            ("F4", "SAY \"HI\""),
-        ];
-        for ext in ["csv", "txt"] {
-            let (parsed, skipped) = parse_shortcut_import(&export_text(&rows, ext));
-            assert_eq!(skipped, 0, "{ext}");
-            assert_eq!(parsed, pairs(&rows), "{ext}");
-        }
-    }
-
-    fn export_bytes(rows: &[(&str, &str)], ext: &str) -> Vec<u8> {
-        let table: Vec<Vec<String>> =
-            std::iter::once(vec!["Key".to_string(), "Command".to_string()])
-                .chain(rows.iter().map(|(k, c)| vec![k.to_string(), c.to_string()]))
-                .collect();
-        // Tests run side by side: each call writes a file of its own.
-        static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "ocs-shortcut-import-bytes-{}-{call}.{ext}",
-            std::process::id()
-        ));
-        crate::app::annotation_data::write_extraction_file(&path, &table).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
-        bytes
-    }
-
-    const ROUND_TRIP_ROWS: [(&str, &str); 4] = [
-        ("CTRL+1", "PROPERTIES"),
-        ("CTRL+,", "OPTIONS"),
-        ("F3", "LINE 0,0"),
-        ("F4", "ZOOM EXTENTS"),
-    ];
-
-    #[test]
-    fn import_reads_the_xlsx_export_by_content() {
-        let bytes = export_bytes(&ROUND_TRIP_ROWS, "xlsx");
-        assert!(bytes.starts_with(b"PK\x03\x04"));
-        let (rows, skipped) = read_shortcut_import(&bytes).unwrap();
-        assert_eq!(skipped, 0);
-        assert_eq!(rows, pairs(&ROUND_TRIP_ROWS));
-    }
-
-    #[test]
-    fn import_reads_csv_and_txt_export_bytes() {
-        for ext in ["csv", "txt"] {
-            let (rows, skipped) = read_shortcut_import(&export_bytes(&ROUND_TRIP_ROWS, ext))
-                .unwrap_or_else(|e| panic!("{ext}: {e}"));
-            assert_eq!(skipped, 0, "{ext}");
-            assert_eq!(rows, pairs(&ROUND_TRIP_ROWS), "{ext}");
-        }
-    }
-
-    #[test]
-    fn import_never_turns_binary_into_rows() {
-        let garbage: Vec<u8> = (0..=255u8).cycle().take(2048).collect();
-        assert!(read_shortcut_import(&garbage).is_err());
-        // A truncated workbook is no list either.
-        let xlsx = export_bytes(&ROUND_TRIP_ROWS, "xlsx");
-        assert!(read_shortcut_import(&xlsx[..40]).is_err());
-        // Text with a control character anywhere is refused whole.
-        assert!(read_shortcut_import(b"F1 HELP\nF2 \x01TEXT\n").is_err());
-        let mut app = OpenCADStudio::new_for_test();
-        app.shortcut_editor.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
-        app.import_shortcut_rows(&garbage);
-        assert_eq!(app.shortcut_editor.shortcut_editor_rows, pairs(&[("F1", "HELP")]));
-    }
-
-    #[test]
-    fn import_accepts_a_utf8_bom_and_skips_a_workbook_row_with_a_control_character() {
-        let (rows, _) = read_shortcut_import(b"\xEF\xBB\xBFF1 HELP\n").unwrap();
-        assert_eq!(rows, pairs(&[("F1", "HELP")]));
-        let table: Vec<Vec<String>> = [["Key", "Command"], ["F1", "HELP"], ["F2", "TE\u{1}XT"]]
-            .iter()
-            .map(|r| r.iter().map(|c| c.to_string()).collect())
-            .collect();
-        let bytes = crate::app::annotation_data::xlsx_bytes(&table).unwrap();
-        let (rows, skipped) = read_shortcut_import(&bytes).unwrap();
-        assert_eq!(rows, pairs(&[("F1", "HELP")]));
-        assert_eq!(skipped, 1);
     }
 
     #[test]
@@ -1091,30 +1541,6 @@ mod tests {
             parse_shortcut_import("\n  \n# only a comment\n"),
             (vec![], 0)
         );
-    }
-
-    #[test]
-    fn import_merge_replaces_an_existing_key_and_appends_a_new_one() {
-        let mut rows = pairs(&[("F1", "HELP"), ("CTRL+1", "PROPERTIES")]);
-        let (imported, _) = parse_shortcut_import("ctrl+1 LINE\nF9 CIRCLE\n");
-        merge_shortcut_rows(&mut rows, imported);
-        assert_eq!(
-            rows,
-            pairs(&[("F1", "HELP"), ("CTRL+1", "LINE"), ("F9", "CIRCLE")])
-        );
-    }
-
-    #[test]
-    fn import_goes_to_the_editor_rows_not_the_saved_bindings() {
-        let mut app = OpenCADStudio::new_for_test();
-        app.shortcut_editor.shortcut_editor_rows = pairs(&[("F1", "HELP")]);
-        let before = app.shortcut_editor.shortcut_bindings.clone();
-        app.import_shortcut_rows(b"F1 LINE\nF9 CIRCLE\nbad\n");
-        assert_eq!(
-            app.shortcut_editor.shortcut_editor_rows,
-            pairs(&[("F1", "LINE"), ("F9", "CIRCLE")])
-        );
-        assert_eq!(app.shortcut_editor.shortcut_bindings, before);
     }
 
     /// Bare F12 toggles dynamic input and SHIFT+F12 toggles the quad, also

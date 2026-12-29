@@ -1,17 +1,15 @@
 //! Up and Down in the lists of Find and Replace, the Plugin Manager, Point
-//! Group Properties, Customize User Interface, Check Spelling, View
-//! Templates and the surface list, after a click in the list. A step sends what a click on the
-//! row sends.
+//! Group Properties, Check Spelling, View Templates, the surface list and
+//! Customize User Interface, after a click in the list. A step sends what a
+//! click on the row sends.
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::ui::list_keys::step;
 use crate::ui::messages::ArrowKey;
 use crate::ui::window::find_replace::{self, FindMsg};
 use crate::ui::window::point_group::{self, PgTab, PointGroupMsg};
-use crate::ui::window::ribbon_customize::{List, Msg as CustomizeMsg};
 use crate::ui::window::spell_dialog::{self, SpellMsg};
 use crate::ui::window::surface_list::SurfaceListMsg;
-use crate::ui::window::user_command_editor as own;
 use iced::Task;
 
 impl OpenCADStudio {
@@ -20,16 +18,64 @@ impl OpenCADStudio {
     pub(super) fn tool_list_step(&mut self, kind: ModalKind, direction: ArrowKey) -> Task<Message> {
         let stepped = match kind {
             ModalKind::FindReplace => self.find_list_step(direction),
+            ModalKind::Cui => self.cui_list_step(direction),
             #[cfg(not(target_arch = "wasm32"))]
             ModalKind::PluginManager => self.plugin_list_step(direction),
             ModalKind::PointGroup => self.point_group_list_step(direction),
-            ModalKind::RibbonCustomize => self.customize_list_step(direction),
             ModalKind::Spell => self.spell_list_step(direction),
             ModalKind::SurfaceList => self.surface_list_step(direction),
             ModalKind::ViewTemplates => self.view_templates_list_step(direction),
             _ => None,
         };
         stepped.unwrap_or_else(Task::none)
+    }
+
+    /// Customize User Interface: the tree, the Command List or the Keyboard
+    /// Shortcuts, whichever was last clicked in. A step picks the row above
+    /// or below, as a click on it does, and scrolls it into view.
+    fn cui_list_step(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
+        use crate::ui::kit::reveal_picked;
+        use crate::ui::window::cui_editor::{tree, KeyList, Msg};
+        let state = self.cui_editor.as_ref()?;
+        // An open dialog or menu keeps the keys.
+        if state.dialog.is_some() || state.tree_menu.is_some() {
+            return None;
+        }
+        let list = state.list_keys?;
+        let (press, scroll) = match list {
+            KeyList::Keys => {
+                // A key being captured takes every key, arrows too.
+                let editor = &self.shortcut_editor;
+                if editor.shortcut_capture_row.is_some() || editor.shortcut_reset_confirm {
+                    return None;
+                }
+                let rows = crate::ui::window::shortcuts::visible_rows(
+                    &editor.shortcut_editor_rows,
+                    &editor.shortcut_filter,
+                    editor.shortcut_pending_add,
+                );
+                let at = state
+                    .keys_selected
+                    .and_then(|picked| rows.iter().position(|row| *row == picked));
+                let to = step(at, rows.len(), 1, direction)?;
+                let press = Message::Cui(crate::ui::cui::Msg::Editor(Msg::SelectKey(rows[to])));
+                (
+                    press,
+                    reveal_picked(crate::ui::window::shortcuts::PAGE_LIST_ID),
+                )
+            }
+            KeyList::Tree | KeyList::Commands => {
+                let forward = matches!(direction, ArrowKey::Down);
+                let (press, to, count) = state.key_rows(list)?.step(forward)?;
+                let scroll = match list {
+                    KeyList::Commands => command_list_show(state.list_view, to, count),
+                    _ => reveal_picked(tree::TREE_ID),
+                };
+                (press, scroll)
+            }
+        };
+        let picked = self.update_cui_editor(Msg::Keyed(list, Box::new(press)));
+        Some(Task::batch([picked, scroll]))
     }
 
     fn spell_list_step(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
@@ -105,51 +151,6 @@ impl OpenCADStudio {
         Some(Task::batch([self.on_point_group(message), scroll]))
     }
 
-    fn customize_list_step(&mut self, direction: ArrowKey) -> Option<Task<Message>> {
-        // A shortcut being captured takes every key, arrows too.
-        if self.shortcut_editor.shortcut_capture_row.is_some()
-            || self.shortcut_editor.shortcut_reset_confirm
-        {
-            return None;
-        }
-        let state = self.menus.ribbon_customize.as_mut()?;
-        let list = state.keys_list()?;
-        let panels = self.ribbon.custom_panels();
-        let (at, rows) = match list {
-            List::Panels => (state.selected, (0..panels.len()).collect()),
-            List::PanelCommands => {
-                let panel = panels.get(state.selected?)?;
-                (state.command, (0..panel.commands.len()).collect())
-            }
-            List::MyCommands => (
-                state.own.selected,
-                own::shown(self.ribbon.user_commands(), &state.own.filter),
-            ),
-            List::Shortcuts => (
-                state.keys_selected,
-                crate::ui::window::shortcuts::visible_rows(
-                    &self.shortcut_editor.shortcut_editor_rows,
-                    &self.shortcut_editor.shortcut_filter,
-                    self.shortcut_editor.shortcut_pending_add,
-                ),
-            ),
-        };
-        let at = at.and_then(|index| rows.iter().position(|row| *row == index));
-        let to = step(at, rows.len(), 1, direction)?;
-        let scroll =
-            state
-                .keys_mut(list)
-                .show_row(iced::widget::Id::new(list.id()), to, rows.len());
-        let row = rows[to];
-        let picked = self.on_ribbon_customize(match list {
-            List::Panels => CustomizeMsg::Select(row),
-            List::PanelCommands => CustomizeMsg::SelectCommand(row),
-            List::MyCommands => CustomizeMsg::Own(own::Msg::Select(row)),
-            List::Shortcuts => CustomizeMsg::SelectKey(row),
-        });
-        Some(Task::batch([picked, scroll]))
-    }
-
     /// A step reads the plugin's README, as a click does: once for each
     /// plugin, unless the read failed.
     #[cfg(not(target_arch = "wasm32"))]
@@ -180,4 +181,30 @@ impl OpenCADStudio {
         let shown = self.update_plugin(PluginMsg::ReadmeSelect(repo));
         Some(Task::batch([shown, scroll]))
     }
+}
+
+/// Scrolls the Command List, `view` its offset and height, as little as
+/// needed to show row `index` of `count`: its rows are all one height, and
+/// only those in view are built, so the row is found by its place.
+fn command_list_show(view: (f32, f32), index: usize, count: usize) -> Task<Message> {
+    use crate::ui::style::kit_metrics::TREE_ROW_H;
+    let (offset, height) = view;
+    if height <= 0.0 || index >= count {
+        return crate::ui::kit::reveal_picked(crate::ui::window::cui_editor::tools::LIST_ID);
+    }
+    let top = index as f32 * TREE_ROW_H;
+    let y = if top < offset {
+        top
+    } else if top + TREE_ROW_H > offset + height {
+        top + TREE_ROW_H - height
+    } else {
+        return Task::none();
+    };
+    iced::widget::operation::scroll_to(
+        iced::widget::Id::new(crate::ui::window::cui_editor::tools::LIST_ID),
+        iced::widget::scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        },
+    )
 }

@@ -2503,6 +2503,31 @@ impl OpenCADStudio {
                 state.selected = pages;
                 return Ok(Task::none());
             }
+            // The Customize window on the ribbon's panels, the panel of the
+            // user's tab on show picked (as Customize… on the ribbon).
+            "customize_ribbon" => {
+                return Ok(self.update(Message::Ribbon(
+                    crate::ui::ribbon::RibbonMsg::CustomizeOpen,
+                )));
+            }
+            "cui_set" => {
+                self.control_cui_set(req)?;
+                return Ok(Task::none());
+            }
+            "customize_toolbar" => {
+                let alias = string(req, "value")?.to_string();
+                if self.cui.resolved().toolbar(&alias).is_none() {
+                    return Err(failure("no_toolbar", "No such toolbar"));
+                }
+                let task = self.open_customize(Some(alias.clone()));
+                let item = req.get("item").and_then(Value::as_u64).map(|i| i as usize);
+                if let (Some(state), Some(index)) = (self.cui_editor.as_mut(), item) {
+                    state.item = Some(index);
+                    let key = crate::ui::window::cui_editor::flyout_fold_key(&alias, index);
+                    state.open.insert(key);
+                }
+                return Ok(task);
+            }
             // Bring a ribbon tab forward by module id.
             "ribbon_tab" => {
                 let id = string(req, "value")?;

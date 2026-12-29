@@ -364,6 +364,7 @@ use std::sync::Arc;
 mod controls;
 mod cursor_prompt;
 mod modal;
+mod toolbars;
 pub(in crate::app) mod overlay;
 mod viewcube;
 
@@ -416,8 +417,7 @@ use crate::ui::messages::ChromeMsg;
 // the `view::` path as before the split.
 pub(in crate::app) use overlay::{MTEXT_TEXT_ID, TEXT_INLINE_ID};
 
-pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str =
-    crate::ui::ribbon::VIEWPORT_BOUNDS_ID;
+pub(in crate::app) const VIEWPORT_CAPTURE_BOUNDS_ID: &str = "viewport-capture-bounds";
 
 /// The area the command line floats over, measured for its suggestion list.
 const COMMAND_LINE_AREA_ID: &str = "command_line_area";
@@ -4016,26 +4016,15 @@ bg={bg_ms:.1}ms n={view_count}"
                     )
                 };
                 if let Some(p) = ctx_pos {
-                    if let Some(draft) = &self.menus.context_menu_editing {
-                        let raw = self.uncustomized_context_menu();
-                        viewport_stack = viewport_stack.push(overlay::context_menu_editor_overlay(
-                            p,
-                            command_line_inset,
-                            &raw.rows,
-                            &self.menus.context_menu_custom,
-                            draft,
-                        ));
-                    } else {
-                        let menu = self.current_context_menu();
-                        viewport_stack = viewport_stack.push(viewport_context_menu_overlay(
-                            p,
-                            command_line_inset,
-                            &menu,
-                            highlighted,
-                            placed,
-                            self.prefs.context_submenus_beside,
-                        ));
-                    }
+                    let menu = self.current_context_menu();
+                    viewport_stack = viewport_stack.push(viewport_context_menu_overlay(
+                        p,
+                        command_line_inset,
+                        &menu,
+                        highlighted,
+                        placed,
+                        self.prefs.context_submenus_beside,
+                    ));
                 }
             }
 
@@ -4378,7 +4367,8 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             0.0
         };
-        let outlined = crate::ui::title_bar::window_outline(top, line);
+        let active = self.windows.focused_window == Some(window.id);
+        let outlined = crate::ui::title_bar::window_outline(top, line, active);
         let framed = crate::ui::title_bar::with_resize_edges_by(
             outlined,
             frameless && !window.maximized,
@@ -4568,16 +4558,6 @@ bg={bg_ms:.1}ms n={view_count}"
         if let Some(e) = left_edge {
             parts.push(e);
         }
-        // Ribbon panels docked as toolbars sit between the pallets and the
-        // drawing, which gives them their room.
-        let docked_toolbar = |edge| {
-            (!self.clean_screen_saved.clean_screen && !tab.is_start)
-                .then(|| self.ribbon.docked_toolbars(edge))
-                .flatten()
-        };
-        if let Some(e) = docked_toolbar(crate::ui::ribbon::ToolbarEdge::Left) {
-            parts.push(e);
-        }
         let viewport: Element<'_, Message> =
             crate::ui::wrap_bar::PosReport::new(VIEWPORT_CAPTURE_BOUNDS_ID, viewport_stack).into();
         #[cfg(not(target_arch = "wasm32"))]
@@ -4610,11 +4590,6 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             viewport
         };
-        // Toolbars docked at the top run above the drawing and its tabs.
-        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Top) {
-            Some(top) => column![top, center].width(Fill).height(Fill).into(),
-            None => center,
-        };
         // Under a pallet docked along the bottom the command bar has a band
         // of its own below the drawing (`command_line_band`); one prompt
         // line floats over the drawing's bottom. When a detached tab owns the
@@ -4630,16 +4605,9 @@ bg={bg_ms:.1}ms n={view_count}"
         } else {
             center
         };
-        // Toolbars docked at the bottom run under the drawing and the
-        // command line floating over it.
-        let center: Element<'_, Message> = match docked_toolbar(crate::ui::ribbon::ToolbarEdge::Bottom) {
-            Some(bottom) => column![center, bottom].width(Fill).height(Fill).into(),
-            None => center,
-        };
-        parts.push(center);
-        if let Some(e) = docked_toolbar(crate::ui::ribbon::ToolbarEdge::Right) {
-            parts.push(e);
-        }
+        // The docked toolbars have bands of their own round the drawing
+        // area, inside the docked pallets.
+        parts.push(self.with_toolbar_bands(center));
         if let Some(e) = right_edge {
             parts.push(e);
         }
@@ -4666,6 +4634,7 @@ bg={bg_ms:.1}ms n={view_count}"
         // selection state.
         #[cfg(not(target_arch = "wasm32"))]
         crate::plugin::bindings::refresh_declared_command_tools(self);
+        self.ribbon.set_qat_lists(self.qat_app_lists());
         let main_ui = container({
             // Clean-screen mode drops the ribbon for a full-canvas view; the
             // menu bar and status bar stay so commands remain reachable and
@@ -4848,7 +4817,8 @@ bg={bg_ms:.1}ms n={view_count}"
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
                         sub_object_picks: self.prefs.sub_modes(),
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
-                        workspace: self.workspace_menu(),
+                        workspaces: &self.ribbon.workspaces,
+                        current_workspace: &self.ribbon.current_workspace,
                         menu_max_height: self.win_size.1
                             - 5.0 * crate::ui::statusbar::ROW_HEIGHT,
                     };
@@ -4906,6 +4876,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             quick_properties: self.prefs.quick_properties,
                             selection_filter_active: tab.scene.session.selection_filter_active(),
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            toolbars_locked: self.prefs.lockui > 0,
                             lasso: self.prefs.pick_auto & 4 != 0,
                             render_mode: status_render_mode,
                             render_style_name: named_visual_style(&tab.scene, status_render_mode),
@@ -4925,7 +4896,7 @@ bg={bg_ms:.1}ms n={view_count}"
                             modemacro: if self.status_ui.modemacro.is_empty() {
                                 String::new()
                             } else {
-                                crate::app::commands::diesel(&tab.scene.session.document, &self.status_ui.modemacro)
+                                self.diesel(&self.status_ui.modemacro)
                             },
                         },
                         &self.status_ui.statusbar_config,
@@ -4969,14 +4940,15 @@ bg={bg_ms:.1}ms n={view_count}"
         // otherwise an empty slice short-circuits the overlay gate
         // (`dropdown_overlay` returns `None` for empty labels anyway).
         let open_dropdown = self.ribbon.open_dropdown.as_deref();
-        let undo_labels: Vec<String> = if open_dropdown == Some(crate::ui::ribbon::UNDO_HISTORY_ID)
+        let open_history = open_dropdown.map(crate::ui::ribbon::history_base);
+        let undo_labels: Vec<String> = if open_history == Some(crate::ui::ribbon::UNDO_HISTORY_ID)
         {
             let i = self.active_tab;
             history_dropdown_labels(&self.tabs[i].history.undo_stack, self.open_command_run(i))
         } else {
             Vec::new()
         };
-        let redo_labels: Vec<String> = if open_dropdown == Some(crate::ui::ribbon::REDO_HISTORY_ID)
+        let redo_labels: Vec<String> = if open_history == Some(crate::ui::ribbon::REDO_HISTORY_ID)
         {
             let i = self.active_tab;
             history_dropdown_labels(&self.tabs[i].history.redo_stack, self.open_command_run(i))
@@ -4985,7 +4957,7 @@ bg={bg_ms:.1}ms n={view_count}"
         };
         let dropdown_layer: Element<'_, Message> = if self.block_gallery_open() {
             self.ribbon.place_dropdown(
-                crate::modules::insert::insert_block::GALLERY_ID,
+                open_dropdown.unwrap_or(crate::modules::insert::insert_block::GALLERY_ID),
                 crate::ui::window::block_palette::gallery(&self.block_dialogs.block_palette),
                 crate::ui::window::block_palette::GALLERY_W,
                 self.win_size.0,
@@ -5027,13 +4999,6 @@ bg={bg_ms:.1}ms n={view_count}"
                     )
                 })
                 .unwrap_or_else(|| iced::widget::Space::new().width(0).height(0).into())
-        };
-
-        let snap_override_layer: Element<'_, Message> = if let Some(pos) = self.snap_ui.snap_override_popup
-        {
-            overlay::snap_override_overlay(pos)
-        } else {
-            iced::widget::Space::new().width(0).height(0).into()
         };
 
         let open_progress_layer: Element<'_, Message> = if let Some(p) = self
@@ -5110,9 +5075,11 @@ bg={bg_ms:.1}ms n={view_count}"
 
         let doc_tab_layouts_layer = self.doc_tab_layouts_layer();
         let doc_tab_menu_layer = self.doc_tab_menu_layer();
+        let toolbar_float_layer = self.toolbar_float_layer();
         let composed = stack![
             main_ui,
             floating_layer,
+            toolbar_float_layer,
             pinned_layer,
             ribbon_popup_layer,
             keytip_bar,
@@ -5121,7 +5088,6 @@ bg={bg_ms:.1}ms n={view_count}"
             dropdown_layer,
             search_layer,
             ribbon_menu_layer,
-            snap_override_layer,
             saving_layer,
             open_progress_layer,
             keytip_layer,
@@ -5175,6 +5141,9 @@ bg={bg_ms:.1}ms n={view_count}"
                     && matches!(self.active_modal, Some(super::ModalKind::PluginManager))
                 {
                     crate::ui::modal::ModalOptions::NOTICE
+                } else if self.active_modal == Some(super::ModalKind::Cui) {
+                    // Customize is a kit window, as its Manage dialog is.
+                    crate::ui::modal::ModalOptions::KIT
                 } else {
                     crate::ui::modal::ModalOptions::STANDARD
                 };
@@ -5290,6 +5259,11 @@ bg={bg_ms:.1}ms n={view_count}"
         );
         // Without a system frame and not maximized, the window's outline.
         let outlined = crate::ui::title_bar::frameless() && !self.windows.main_maximized;
+        #[cfg(not(target_arch = "wasm32"))]
+        let active = self.windows.focused_window.is_some()
+            && self.windows.focused_window == self.windows.main_window;
+        #[cfg(target_arch = "wasm32")]
+        let active = false;
         let framed = crate::ui::title_bar::window_outline(
             iced::widget::stack![top, controls],
             if outlined {
@@ -5297,6 +5271,7 @@ bg={bg_ms:.1}ms n={view_count}"
             } else {
                 0.0
             },
+            active,
         );
         crate::ui::title_bar::with_resize_edges(
             framed,
@@ -5549,6 +5524,13 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        // A held flyout button opens its list after a moment.
+        let flyout_hold = if self.toolbars_ui.hold.is_some() {
+            every(std::time::Duration::from_millis(50))
+                .map(|_| Message::Toolbars(crate::ui::toolbars::Msg::FlyoutTick))
+        } else {
+            Subscription::none()
+        };
         // Turns the Plugin Manager's spinners while a download or a release
         // check runs.
         let plugin_spinner = if self.plugins.plugin_installing.is_empty()
@@ -5765,6 +5747,7 @@ impl OpenCADStudio {
             quick_calc_flash,
             assistant_poll,
             ribbon_minimize,
+            flyout_hold,
             plugin_spinner,
             ole_edits,
             xref_notify,
@@ -5933,8 +5916,23 @@ impl OpenCADStudio {
             drawings: self.open_drawings(),
             aliases: &self.command_line.command_aliases,
             is_start: self.tabs[self.active_tab].is_start,
+            shown_toolbars: self.shown_toolbar_aliases(),
+            set: &self.ribbon.menu_set,
+            diesel: self.menu_diesel(),
+            room: self.win_size.1,
+            open: self.menus.menu_bar_open,
+            marks: self.ribbon.menu_marks(),
             state: self.menu_state(),
         }
+    }
+
+    /// The toolbars on show in the current workspace (aliases).
+    pub(in crate::app) fn shown_toolbar_aliases(&self) -> Vec<String> {
+        self.toolbar_layout()
+            .shown
+            .iter()
+            .map(|(alias, _)| alias.clone())
+            .collect()
     }
 }
 

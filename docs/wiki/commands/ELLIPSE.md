@@ -1,7 +1,7 @@
 ---
 summary: Draws an ellipse or an elliptical arc from its center, axis endpoints and minor axis.
 related: ARC, CIRCLE, PLINE
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

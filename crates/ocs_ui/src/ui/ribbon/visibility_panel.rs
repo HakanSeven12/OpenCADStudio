@@ -1,5 +1,5 @@
 //! The contextual visibility controls share the ribbon's buttons, tips and collapse layout.
-use iced::widget::{button, column, container, pick_list, row, text};
+use iced::widget::{button, column, container, row, text};
 use iced::{Element, Fill, Theme};
 
 use super::collapse::{Level, Panel};
@@ -8,11 +8,11 @@ use super::widgets::{
     tool_btn_style, LARGE_H, LARGE_ICON, LARGE_W, PANEL_TITLE_H, PANEL_TITLE_SIZE, ROW_H,
     SMALL_ICON, SMALL_W, TOOL_BAR_H,
 };
-use crate::ui::message::Message;
 use crate::modules::IconKind;
+use crate::ui::message::Message;
+use crate::ui::messages::BlockWindowsMsg;
 use crate::ui::style::{chrome, ribbon_metrics as metrics};
 use crate::ui::window::block_visibility::{Action, RibbonContext};
-use crate::ui::messages::BlockWindowsMsg;
 
 fn tool(
     id: &'static str,
@@ -75,7 +75,8 @@ fn view(context: Option<RibbonContext>, compact: bool) -> Element<'static, Messa
         include_bytes!("../../../../../assets/icons/ui/list.svg"),
         !compact,
         false,
-        target.map(|target| Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Open(target)))),
+        target
+            .map(|target| Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Open(target)))),
     );
     let toggles = row![
         tool(
@@ -84,7 +85,9 @@ fn view(context: Option<RibbonContext>, compact: bool) -> Element<'static, Messa
             crate::ui::icons::EYE_ALL,
             false,
             mode,
-            target.map(|target| Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Mode(target))))
+            target.map(
+                |target| Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Mode(target)))
+            )
         ),
         tool(
             "BVSHOW",
@@ -109,15 +112,17 @@ fn view(context: Option<RibbonContext>, compact: bool) -> Element<'static, Messa
         .map(|context| context.names.clone())
         .unwrap_or_default();
     let current = context.as_ref().and_then(|context| context.current.clone());
-    let mut selector = pick_list(current, names, |name: &String| name.clone())
-        .placeholder(crate::t!("Visibility state").into_owned())
-        .text_size(11)
-        .padding([3, 6])
-        .width(Fill);
-    if let Some(target) = target {
-        selector =
-            selector.on_select(move |name| Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Current(target, name))));
-    }
+    let selector = super::widgets::text_list(
+        names,
+        current,
+        crate::t!("Visibility state").into_owned(),
+        Fill,
+        target.map(|target| -> Box<dyn Fn(String) -> Message> {
+            Box::new(move |name| {
+                Message::BlockWindows(BlockWindowsMsg::Visibility(Action::Current(target, name)))
+            })
+        }),
+    );
     let selector = container(selector).id("BVSTATE_CURRENT").width(Fill);
     let controls: Element<'static, Message> = if compact {
         column![row![manager, toggles].spacing(3), selector]

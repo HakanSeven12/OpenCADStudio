@@ -233,7 +233,7 @@ impl Scene {
 
     /// Whether the layer of an object plots. What the Selection Sets palette
     /// reveals is for the screen only.
-    fn object_plots(&self, object: Handle) -> bool {
+    pub(in crate::scene) fn object_plots(&self, object: Handle) -> bool {
         let document = &self.session.document;
         let layer = document
             .get_entity(object)

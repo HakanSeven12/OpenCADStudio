@@ -1,7 +1,7 @@
 ---
 summary: Freezes the layers of the objects you select.
 related: LAYTHW, LAYOFF, LAYISO, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

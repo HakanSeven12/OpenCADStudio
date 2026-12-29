@@ -2,7 +2,6 @@
 //! the application to do. Its payloads are ui-level types or below.
 
 use iced::time::Instant;
-use crate::ui::messages::ContextMenuEditMsg;
 use crate::ui::messages::ModalKind;
 use crate::ui::messages::ArrowKey;
 
@@ -265,10 +264,10 @@ pub enum Message {
     Shortcut(crate::ui::window::shortcuts::ShortcutMsg),
     /// The command alias editor.
     Alias(crate::ui::window::alias_editor::AliasMsg),
-    /// An edit of the right-click menu in its in-place editor.
-    ContextMenuEdit(ContextMenuEditMsg),
-    /// An edit in Customize User Interface.
-    RibbonCustomize(crate::ui::window::ribbon_customize::Msg),
+    /// A toolbar moved, reshaped, raised or closed.
+    Toolbars(crate::ui::toolbars::Msg),
+    /// A customization file loaded or changed (CUILOAD).
+    Cui(crate::ui::cui::Msg),
     /// An edit in the Hatch panel shown while HATCH runs.
     HatchPanel(crate::ui::window::hatch_panel::HatchPanelMsg),
     /// The named parameters palette.

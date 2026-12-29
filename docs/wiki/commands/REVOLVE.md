@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D solid or surface by sweeping 2D profiles around an axis.
 related: EXTRUDE, SWEEP, LOFT, PRESSPULL
-ribbon: Model tab › Create panel
+ribbon: Solid tab › Solids panel
 ---
 
 ## Usage

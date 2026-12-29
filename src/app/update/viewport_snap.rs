@@ -11,8 +11,6 @@ use crate::app::OpenCADStudio;
 use crate::scene::viewport_ref::{AcceptedSnap, ViewportFrame};
 use crate::snap::{SnapResult, SnapType};
 use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::messages::SnapMsg;
-use crate::ui::command_line::CommandLineMsg;
 
 /// Bound on the retained accepted-snap history. A command's point steps are a
 /// handful at most; the cap only stops a long polyline from growing forever.
@@ -309,37 +307,10 @@ impl OpenCADStudio {
         }
     }
 
-    /// Keys while the snap override menu is open: a snap's letter (see
-    /// [`crate::snap::override_menu_key`]) picks it; any other command-line
-    /// key is swallowed so it cannot land in the prompt behind the menu.
-    pub(in crate::app) fn intercept_snap_override_key(
-        &mut self,
-        msg: &crate::app::Message,
-    ) -> Option<iced::Task<crate::app::Message>> {
-        use crate::app::Message;
-        let typed = match msg {
-            Message::CommandLine(CommandLineMsg::AppendChar(s)) => s.chars().next(),
-            // The focused field delivers its whole buffer; take the new char.
-            Message::CommandInput(buf) => buf
-                .strip_prefix(self.command_line.input.as_str())
-                .and_then(|rest| rest.chars().next()),
-            _ => None,
-        };
-        if typed.is_some_and(|ch| ch.eq_ignore_ascii_case(&'F')) {
-            return Some(self.update(Message::Snap(SnapMsg::OverrideFrom)));
-        }
-        if let Some(t) = typed.and_then(crate::snap::override_menu_snap) {
-            self.apply_snap_override(crate::snap::SnapOverrideKind::Mode(t));
-            return Some(iced::Task::none());
-        }
-        super::is_modal_blocked_key_msg(msg).then(iced::Task::none)
-    }
-
     /// Apply a transparent one-shot snap override (from typed input or the context menu).
     pub(crate) fn apply_snap_override(&mut self, kind: crate::snap::SnapOverrideKind) {
         match kind {
             crate::snap::SnapOverrideKind::Mode(t) => {
-                self.snap_ui.snap_override_popup = None;
                 self.snapper.set_override(t);
                 let label = crate::snap::ALL_SNAP_MODES
                     .iter()
@@ -351,7 +322,6 @@ impl OpenCADStudio {
                     .push_info(crate::tf!("Snap override: {label} (next pick only).").as_ref());
             }
             crate::snap::SnapOverrideKind::None => {
-                self.snap_ui.snap_override_popup = None;
                 self.snapper.set_override_none();
                 self.command_line
                     .push_info(crate::t!("Snap override: None (next pick only).").as_ref());

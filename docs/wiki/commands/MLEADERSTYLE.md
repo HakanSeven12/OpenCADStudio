@@ -1,7 +1,7 @@
 ---
 summary: Opens the Multileader Style manager, where you create, edit and set the current multileader style.
 related: MLEADER, MLSTYLE, DIMSTYLE, TABLESTYLE
-ribbon: Annotate tab › Leaders panel
+ribbon: Annotate tab › Leaders panel; Home tab › Annotation panel (slide-out)
 ---
 
 ## Usage
@@ -26,6 +26,6 @@ Properties for NEW and SET: `text_height`, `arrowhead_size`, `landing_distance`,
 
 ## Notes
 - In the window, the arrowhead size, break size, landing distance, landing gap and text height are lengths in the drawing unit (`2cm`). The overall scale and the block scale take arithmetic (`=3/2`), but not a unit name. **Maximum leader points** is a whole number. A box whose text does not read shows a red edge; put the pointer on it to see the reason.
-- New multileaders use the current style. You can also choose it in the style list on the Leaders panel.
+- New multileaders use the current style. You can also choose it in the style list on the Leaders panel. With multileaders selected, that list shows and sets their style.
 - The compare list shows how the selected style differs from another one.
 - `MLEADERSTYLE SET <style> <property> <value>` reads a text height, arrowhead size, landing distance or gap as a length (`2.5mm`) and the scale as a factor (`=3/2`); see [Typing numbers](Precision-Drawing#typing-numbers).

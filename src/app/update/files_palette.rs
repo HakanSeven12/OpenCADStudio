@@ -37,10 +37,10 @@ impl OpenCADStudio {
         }
     }
 
-    /// FILESPALETTE and FILESPALETTECLOSE.
+    /// FILESPALETTE, which closes an open palette, and FILESPALETTECLOSE.
     pub(in crate::app) fn dispatch_files_palette(&mut self, cmd: &str) -> Option<Task<Message>> {
         match cmd {
-            "FILESPALETTE" => self.set_files_palette(true),
+            "FILESPALETTE" => self.set_files_palette(!self.palettes.files_palette.show),
             "FILESPALETTECLOSE" => self.set_files_palette(false),
             _ => return None,
         }

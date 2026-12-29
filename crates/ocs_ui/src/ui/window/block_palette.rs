@@ -41,8 +41,8 @@ const LIST_SPACING: f32 = 4.0;
 const LIST_ROW_H: f32 = 16.0;
 /// Padding inside a card of Small Icons, Details and List.
 const LIST_CARD_PAD: f32 = 3.0;
-/// Width of the list at the panel's default width, where each view shows
-/// its base number of cards per row.
+/// Width of the list where each view shows its base number of cards per
+/// row; a wider list, as at the panel's default width, shows more.
 const DEFAULT_LIST_W: f32 = 260.0;
 /// Rows built beyond each end of the visible ones, so a fast scroll doesn't
 /// show an empty row before the list catches up.
@@ -148,10 +148,10 @@ impl ViewMode {
     /// list reports it): cards per row, the height of a row, and the height
     /// above the first row (the Details header and its gap). Every row is
     /// exactly this tall, so only the rows in view are built. A wider panel
-    /// fits more cards per row; the default width keeps the base count.
+    /// fits more cards per row; a narrow one keeps the base count.
     fn rows(self, width: f32) -> (usize, f32, f32) {
         let list_row_h = LIST_ROW_H + 2.0 * LIST_CARD_PAD;
-        // Cards keep about the size they have at the panel's default width.
+        // Cards keep about the size they have in a list of that width.
         let fit = |base: usize| base.max((base as f32 * width / DEFAULT_LIST_W) as usize);
         match (self.grid(), self) {
             (Some((per_row, size)), _) => (fit(per_row), grid_row_h(size), 0.0),

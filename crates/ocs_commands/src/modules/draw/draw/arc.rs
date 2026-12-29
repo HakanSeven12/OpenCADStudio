@@ -61,9 +61,6 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("ARC_CONT", "Continue", ICON_CONT),
 ];
 
-/// Default icon — falls back to 3-Point before first use.
-pub const ICON: IconKind = ICON_3P;
-
 // ── Shared math helpers ────────────────────────────────────────────────────
 
 /// Angle in radians from `center` to `pt`.

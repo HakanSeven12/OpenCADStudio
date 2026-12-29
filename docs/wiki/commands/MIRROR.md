@@ -1,7 +1,7 @@
 ---
 summary: Creates a mirrored copy of selected objects across a line defined by two points, optionally erasing the originals.
 related: 3DMIRROR, COPY, ROTATE, MOVE
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

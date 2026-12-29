@@ -1,7 +1,7 @@
 ---
 summary: Copies the selected objects to the clipboard, with the lower-left corner of the selection as the base point.
 related: COPYBASE, CUTCLIP, PASTECLIP, PASTEBLOCK, PASTEORIG
-ribbon: Draw tab › Clipboard panel
+ribbon: Home tab › Clipboard panel
 ---
 
 ## Usage

@@ -63,7 +63,7 @@ These are the default shortcuts. Change them under `CUI` › **Keyboard Shortcut
 | Ctrl+R | Next viewport |
 | Ctrl+PgDn | Next layout tab |
 | Ctrl+PgUp | Previous layout tab |
-| Alt | Ribbon key tips |
+| Alt | Ribbon key tips, and the underlined letters of the menu bar |
 
 ## At the command line
 

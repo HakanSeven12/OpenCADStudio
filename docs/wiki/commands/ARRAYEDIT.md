@@ -1,6 +1,7 @@
 ---
 summary: Edits an associative array: its source objects, single items, or all items back to their places.
 related: ARRAYRECT, ARRAYPOLAR, ARRAYPATH, BEDIT, EXPLODE
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

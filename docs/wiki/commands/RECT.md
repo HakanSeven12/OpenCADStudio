@@ -1,7 +1,7 @@
 ---
 summary: Draws a rectangle as a closed polyline from two opposite corners, with optional chamfers, fillets, rotation, width, elevation and thickness.
 related: RECTANG, POLYGON, PLINE
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

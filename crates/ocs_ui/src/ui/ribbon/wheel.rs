@@ -48,14 +48,29 @@ fn steps(delta: mouse::ScrollDelta) -> f32 {
 }
 
 impl Ribbon {
-    /// Indices of the modules whose tab shows, in the order they show.
+    /// Indices of the modules whose tab shows, in the order they show: a
+    /// workspace that lists its tabs puts them in its order, the tabs it
+    /// does not list (the contextual ones) after them.
     pub(super) fn shown_tabs(&self) -> Vec<usize> {
-        self.modules
+        let mut shown: Vec<usize> = self
+            .modules
             .iter()
             .enumerate()
             .filter(|(i, module)| self.tab_shows(*i, module.id()))
             .map(|(i, _)| i)
-            .collect()
+            .collect();
+        if let Some(listed) = &self.workspace_tabs {
+            let place = |index: &usize| {
+                let id = self.modules[*index].id();
+                let id = id.strip_prefix("user:").unwrap_or(id);
+                listed
+                    .iter()
+                    .position(|tab| tab.eq_ignore_ascii_case(id))
+                    .unwrap_or(listed.len())
+            };
+            shown.sort_by_key(place);
+        }
+        shown
     }
 
     /// A wheel turn over the ribbon. Returns whether another tab came up.
@@ -350,8 +365,7 @@ mod tests {
     fn tabs_that_do_not_show_are_passed_over() {
         let mut ribbon = ribbon();
         let shown = ribbon.shown_tabs();
-        // Neither the Layout module nor a contextual tab out of context has
-        // a tab on the row.
+        // A contextual tab out of context has no tab on the row.
         for id in [
             "layout",
             "block_editor",

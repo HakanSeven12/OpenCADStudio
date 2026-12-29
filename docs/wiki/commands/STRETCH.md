@@ -1,7 +1,7 @@
 ---
 summary: Moves the points of objects that fall inside one or more crossing windows, so the objects stretch while points outside stay put.
 related: MOVE, SCALE, LENGTHEN
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

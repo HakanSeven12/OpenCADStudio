@@ -1,7 +1,7 @@
 ---
 summary: Opens the plot dialog for the current layout, where you set the printer, paper size, orientation, plot area, scale and plot style table.
 related: PLOT, PRINTALL, MVSETUP, PLOTSTYLE
-ribbon: View tab › Plot panel; Layout tab › Plot panel
+ribbon: Output tab › Plot panel; Layout tab › Layout panel
 ---
 
 ## Usage

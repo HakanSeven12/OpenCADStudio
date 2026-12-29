@@ -124,8 +124,6 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("ELLIPSE_ARC", "Ellipse Arc", ICON_ARC),
 ];
 
-pub const ICON: IconKind = ICON_CTR;
-
 // ── Shared helpers ────────────────────────────────────────────────────────
 
 /// Preview wire for a full or partial ellipse.

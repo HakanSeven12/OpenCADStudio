@@ -1,7 +1,7 @@
 ---
 summary: Creates many kinds of dimensions in one command; the kind follows the object or points you pick.
 related: DIMLINEAR, DIMALIGNED, DIMANGULAR, DIMRADIUS, DIMDIAMETER, DIMBASELINE, DIMCONTINUE, DIMSPACE, DIMSTYLE
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

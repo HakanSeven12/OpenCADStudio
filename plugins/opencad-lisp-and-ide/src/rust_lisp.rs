@@ -3871,6 +3871,9 @@ fn push_common_dxf_groups(
     }
     if let Some(rgb) = common.color.to_true_color_value() {
         list.push((420, DxfValue::Int(rgb as i64)));
+        if let Some(name) = &common.color_name {
+            list.push((430, DxfValue::Str(name.clone())));
+        }
     }
     if common.line_weight != ocs_plugin_api::host::codec::types::LineWeight::ByLayer {
         list.push((370, DxfValue::Int(common.line_weight.value() as i64)));
@@ -3955,6 +3958,16 @@ fn apply_common_dxf_groups(
                 common.color =
                     ocs_plugin_api::host::codec::types::Color::from_true_color_value(rgb as i32);
             }
+        }
+    }
+    // The color book name belongs to the color given with it.
+    if elist.iter().any(|(code, _)| matches!(code, 62 | 420)) {
+        let name = elist.iter().find_map(|(code, val)| match val {
+            DxfValue::Str(name) if *code == 430 && !name.is_empty() => Some(name.clone()),
+            _ => None,
+        });
+        if common.color_name != name {
+            common.color_name = name;
         }
     }
 }
@@ -17590,5 +17603,30 @@ mod ssget_early_filter_tests {
             out.contains("C1=2 RGB5=(0 0 255)"),
             "unexpected AcCmColor output: {out}"
         );
+    }
+
+    #[test]
+    fn a_true_color_keeps_its_book_name_and_gives_way_to_an_index() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq o (vla-getinterfaceobject (vlax-get-acad-object) "AutoCAD.AcCmColor"))
+              (vla-setrgb o 1 2 3)
+              (vla-setnames o "437 C" "PANTONE")
+              (setq line (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+              (setq obj (vlax-ename->vla-object line))
+              (vla-put-truecolor obj o)
+              (setq tc (vla-get-truecolor obj))
+              (princ (strcat (vla-get-bookname tc) "/" (vla-get-colorname tc) "/" (itoa (vla-get-blue tc))))
+              (vla-put-color obj 1)
+              (setq ed (entget line))
+              (princ (strcat " " (itoa (vla-get-color obj)) (if (or (assoc 420 ed) (assoc 430 ed)) " kept" " gone"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("PANTONE/437 C/3 1 gone"), "{out}");
     }
 }

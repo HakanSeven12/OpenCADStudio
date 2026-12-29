@@ -1180,6 +1180,8 @@ pub fn vlax_put_property(
         }
         "COLOR" => {
             let new_color = val_to_f64(val)? as i64;
+            // A true color left in the list would win over the new index.
+            records.retain(|(c, _)| *c != 420 && *c != 430);
             set_dxf_code(&mut records, 62, DxfValue::Int(new_color));
         }
         "TRUECOLOR" => {

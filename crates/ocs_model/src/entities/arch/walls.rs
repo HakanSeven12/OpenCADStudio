@@ -5,9 +5,9 @@ use super::hatch::{Fill, Hatch};
 use super::look::{Look, PlanStyles};
 use super::openings::{shape_of, style_body, total_height, total_width, SWING_STEP};
 use super::shape::{self, Ring};
-use super::{arch_entity, object_record, on_wall, Frame, Line};
+use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
 use crate::entities::proxy_graphics::ProxyStyle;
-use document::classes::aec::AecRecord;
+use document::classes::aec::{AecRecord, AecValue};
 use document::classes::ToolsetEntity;
 use document::types::Handle;
 use document::Document;
@@ -98,6 +98,127 @@ pub(super) struct Wall {
     height: f64,
     group: Option<Handle>,
     pub(super) layers: Vec<Layer>,
+    shaped: Vec<Shaped>,
+}
+
+/// Where a wall modifier gives a face of a layer another line: a niche in
+/// it, or a part that stands out.
+#[derive(Clone, Debug, PartialEq)]
+struct Shaped {
+    /// The [`Layer::index`] it is in.
+    layer: usize,
+    /// Along the wall and across it, the line the lower face follows.
+    line: Vec<DVec2>,
+}
+
+/// The modifiers in the record of a wall.
+fn modifiers(body: &AecRecord) -> impl Iterator<Item = &AecRecord> {
+    body.all("")
+        .filter_map(AecValue::as_object)
+        .flat_map(|list| list.all("item"))
+        .filter_map(AecValue::as_object)
+        .filter(|item| item.class_name == "AecWallModifier")
+}
+
+impl Shaped {
+    /// The line a modifier of a straight wall draws. Only the kind that could
+    /// be compared with a picture its own program had saved: over the whole
+    /// height of the wall, on the lower face, as large as its style is drawn,
+    /// and the same from both ends. `None` for the others.
+    fn read(modifier: &AecRecord, document: &Document, length: f64, layers: &[Layer]) -> Option<Self> {
+        const LOWER_FACE_AS_DRAWN: [i16; 2] = [1, 2];
+        /// From the foot of the wall to its top, as its layers stand.
+        const WHOLE_HEIGHT: [(f64, i32); 2] = [(0.0, 3), (0.0, 2)];
+        let shorts: Vec<i16> = modifier
+            .all("")
+            .filter_map(|value| if let AecValue::Short(value) = value { Some(*value) } else { None })
+            .collect();
+        let [component, face, size] = shorts[..] else { return None };
+        if [face, size] != LOWER_FACE_AS_DRAWN {
+            return None;
+        }
+        let objects: Vec<&AecRecord> = modifier.all("").filter_map(AecValue::as_object).collect();
+        let [hold, foot, top] = objects[..] else { return None };
+        for (end, (offset, from)) in [foot, top].into_iter().zip(WHOLE_HEIGHT) {
+            let stands = end.all("").any(|v| *v == AecValue::Real(offset))
+                && end.all("").any(|v| matches!(v, AecValue::Short(v) if i32::from(*v) == from));
+            if !stands {
+                return None;
+            }
+        }
+        let style = modifier.all("").find_map(|value| match value {
+            AecValue::Reference(handle, _) if !handle.is_null() => Some(*handle),
+            _ => None,
+        })?;
+        let style = object_record(document, style)?;
+        let ring = style.body()?.all("").find_map(AecValue::as_object)?;
+        let mut drawn = ring_points(ring)?;
+        let layer = usize::try_from(i32::from(component) - 99).ok()?;
+        let face = layers.iter().find(|l| l.index == layer)?;
+
+        let size = drawn.iter().fold(0.0_f64, |size, p| size.max(p.x.abs()).max(p.y.abs()));
+        let near = size * 1e-6;
+        let (first, last) = (*drawn.first()?, *drawn.last()?);
+        let width = last.x - first.x;
+        let even = drawn.iter().zip(drawn.iter().rev()).all(|(a, b)| {
+            (a.x - first.x - (last.x - b.x)).abs() <= near && (a.y - b.y).abs() <= near
+        });
+        let onward = drawn.windows(2).all(|p| p[1].x >= p[0].x - near);
+        let inside = drawn.iter().all(|p| face.low + p.y < face.high - near);
+        if !(width > near && even && onward && inside) || first.y.abs() > near {
+            return None;
+        }
+        let base = [0.0, length, length / 2.0].get(usize::try_from(hold.integer("curve_point")?).ok()?).copied()?;
+        // Held at its middle, or at the edge nearer to the start or the end.
+        let own = [width / 2.0, 0.0, width].get(usize::try_from(hold.integer("object_point")?).ok()?).copied()?;
+        let start = base + hold.real("offset")? - own - first.x;
+        let mut at = f64::NEG_INFINITY;
+        for p in &mut drawn {
+            at = at.max(start + p.x);
+            *p = DVec2::new(at, face.low + p.y);
+        }
+        Some(Self { layer, line: drawn })
+    }
+
+    /// The parts of `layer` beside the line, each as wide as one side of it:
+    /// along the wall, and where its lower face is at the two ends.
+    fn parts(&self, tolerance: f64) -> impl Iterator<Item = [DVec2; 2]> + '_ {
+        self.line.windows(2).filter(move |side| side[1].x - side[0].x > tolerance).map(|side| [side[0], side[1]])
+    }
+}
+
+/// Puts the modifiers of a wall that was scaled by `scale`, and runs from its
+/// other end when `reversed`, where they stood.
+pub(super) fn modifiers_follow(body: &mut AecRecord, scale: f64, reversed: bool) {
+    let objects = |record: &mut AecRecord, name: &str, act: &mut dyn FnMut(&mut AecRecord)| {
+        for field in record.fields.iter_mut().filter(|field| field.name == name) {
+            if let AecValue::Object(object) | AecValue::Optional(Some(object)) = &mut field.value {
+                act(object);
+            }
+        }
+    };
+    objects(body, "", &mut |list| {
+        objects(list, "item", &mut |item| {
+            if item.class_name != "AecWallModifier" {
+                return;
+            }
+            objects(item, "", &mut |hold| {
+                let (Some(offset), Some(curve), Some(object)) =
+                    (hold.real("offset"), hold.integer("curve_point"), hold.integer("object_point"))
+                else {
+                    return;
+                };
+                let turn = if reversed { -1.0 } else { 1.0 };
+                hold.set("offset", AecValue::Real(offset * scale * turn));
+                if reversed {
+                    for (name, value, other) in [("curve_point", curve, [1, 0, 2]), ("object_point", object, [0, 2, 1])] {
+                        let turned = usize::try_from(value).ok().and_then(|value| other.get(value).copied());
+                        hold.set(name, AecValue::Short(turned.unwrap_or(value as i16)));
+                    }
+                }
+            });
+        });
+    });
 }
 
 /// A width or offset of a wall style, given or worked out from the wall's
@@ -173,6 +294,10 @@ impl Wall {
             .collect::<Option<Vec<_>>>()?;
         // An arc whose inner face has no radius left is not a wall.
         let bends = path.bend.is_none_or(|(radius, _)| layers.iter().all(|l| l.low.abs().max(l.high.abs()) < radius));
+        let shaped = modifiers(body)
+            .filter(|_| path.bend.is_none())
+            .filter_map(|modifier| Shaped::read(modifier, document, path.length, &layers))
+            .collect();
         (width > 0.0 && !layers.is_empty() && bends).then(|| Self {
             frame,
             path,
@@ -180,6 +305,7 @@ impl Wall {
             height: body.real("height").unwrap_or(0.0),
             group: body.reference("cleanup_group"),
             layers,
+            shaped,
         })
     }
 
@@ -309,6 +435,9 @@ impl Wall {
             }
             whole.extend(piece(start, last));
         }
+        for shaped in &self.shaped {
+            self.shape(shaped, &mut whole);
+        }
         (whole, around)
     }
 }
@@ -349,6 +478,69 @@ impl Wall {
             solid.corners.push(Corner { layer: index, faces });
         }
         solid.seams.extend(across);
+    }
+}
+
+impl Wall {
+    /// Splits the part of a layer that `shaped` lies in at the corners of its
+    /// line. One that reaches an opening or an end of the wall stays away.
+    fn shape(&self, shaped: &Shaped, whole: &mut Vec<Piece>) {
+        let Some((from, to)) = shaped.line.first().zip(shaped.line.last()) else { return };
+        let Some(at) = whole.iter().position(|piece| {
+            let ([a, b], [c, d]) = (&piece.low[..], &piece.high[..]) else { return false };
+            self.layers[piece.layer].index == shaped.layer
+                && a.y == self.layers[piece.layer].low
+                && b.y == a.y
+                && a.x.max(d.x.min(c.x)) <= from.x
+                && b.x.min(c.x.max(d.x)) >= to.x
+        }) else {
+            return;
+        };
+        let piece = whole.remove(at);
+        let ([a, b], [c, d]) = (&piece.low[..], &piece.high[..]) else { return };
+        let part = |low: [DVec2; 2], high: [DVec2; 2]| Piece {
+            priority: piece.priority,
+            layer: piece.layer,
+            low: low.to_vec(),
+            high: high.to_vec(),
+        };
+        let above = |p: DVec2| DVec2::new(p.x, c.y);
+        let tolerance = self.tolerance();
+        let mut parts = Vec::new();
+        if from.x - a.x.max(c.x) > -tolerance && (from.x - a.x).max(from.x - c.x) > tolerance {
+            parts.push(part([*a, *from], [*c, above(*from)]));
+        }
+        parts.extend(shaped.parts(tolerance).map(|[p, q]| part([p, q], [above(p), above(q)])));
+        if (b.x - to.x).max(d.x - to.x) > tolerance {
+            parts.push(part([*to, *b], [above(*to), *d]));
+        }
+        drop(whole.splice(at..at, parts));
+    }
+
+    /// The edges the parts beside a modifier do not have where they go on
+    /// into each other.
+    fn join_shaped(&self, pieces: &[Piece], solid: &mut Solid) {
+        let up = self.frame.z * self.height;
+        for pair in pieces.windows(2).filter(|_| !self.shaped.is_empty()) {
+            let (one, next) = (&pair[0], &pair[1]);
+            let (Some(a), Some(b), Some(c), Some(d)) = (one.low.last(), next.low.first(), one.high.last(), next.high.first())
+            else {
+                continue;
+            };
+            if one.layer != next.layer || c != d || a.x != b.x {
+                continue;
+            }
+            let point = |p: DVec2| DVec3::from(self.frame.at(p));
+            let inner = DVec2::new(a.x, a.y.max(b.y));
+            let mut seams = vec![[point(inner), point(*c)], [point(*c), point(*c) + up]];
+            seams.push(seams[0].map(|p| p + up));
+            // The sides of an arc run smoothly into each other.
+            let turn = (*a - one.low[0]).angle_to(next.low[next.low.len() - 1] - *b).abs();
+            if a.y == b.y && turn <= 0.2 {
+                seams.push([point(*a), point(*a) + up]);
+            }
+            solid.seams.extend(seams.into_iter().map(|seam| (one.layer, seam)));
+        }
     }
 }
 
@@ -464,7 +656,8 @@ fn cell_hides(cell: &[DVec2; 4], (a, b): (DVec2, DVec2), inward: DVec2, toleranc
 }
 
 /// The outline of `pieces` where none of `hiding` covers it.
-fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) -> Outline {
+fn outline(wall: &Wall, pieces: &[Piece], hiding: &[Piece]) -> Outline {
+    let (frame, tolerance) = (&wall.frame, wall.tolerance());
     let mut lines: Vec<Vec<DVec2>> = Vec::new();
     let mut layers = Vec::new();
     for piece in pieces {
@@ -480,6 +673,8 @@ fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) ->
             let mut hidden: Vec<[f64; 2]> = hiding
                 .iter()
                 .filter(|other| other.priority == piece.priority)
+                // The parts a modifier split go on into each other.
+                .chain(pieces.iter().filter(|other| !wall.shaped.is_empty() && other.layer == piece.layer))
                 .flat_map(|other| other.hides(side, inward, tolerance))
                 .collect();
             hidden.push([1.0, 1.0]);
@@ -537,8 +732,10 @@ impl Drawn {
         (whole, mut parts): (Vec<Piece>, Vec<(Piece, [f64; 2])>),
         cuts: &[Cut],
     ) -> Self {
+        let mut solid = Solid { parts: Vec::new(), corners: Vec::new(), seams: Vec::new() };
+        wall.join_shaped(&whole, &mut solid);
         parts.extend(whole.into_iter().map(|piece| (piece, [0.0, wall.height])));
-        let mut solid = Solid { parts, corners: Vec::new(), seams: Vec::new() };
+        solid.parts = parts;
         for (k, layer) in wall.layers.iter().enumerate() {
             for cut in cuts {
                 wall.join(cut, k, layer, &mut solid);
@@ -551,7 +748,7 @@ impl Drawn {
     /// A wall on its own.
     fn alone(wall: Wall) -> Self {
         let pieces = wall.pieces(&[], &[]);
-        let outline = outline(&wall.frame, &pieces.0, &[], wall.tolerance());
+        let outline = outline(&wall, &pieces.0, &[]);
         Self::new(wall, outline, pieces, &[])
     }
 }
@@ -629,7 +826,7 @@ impl Plan {
                     .flat_map(|&j| pieces[j].0.iter().map(move |piece| (j, piece)))
                     .map(|(j, piece)| piece.seen_from(&walls[j].1.frame, &wall.frame))
                     .collect();
-                outline(&wall.frame, &pieces[i].0, &hiding, wall.tolerance())
+                outline(wall, &pieces[i].0, &hiding)
             })
             .collect();
         let walls = walls
@@ -843,4 +1040,85 @@ pub fn walls_redrawn(document: &Document, changed: &[Handle]) -> Vec<Handle> {
         *plan = Arc::new(fresh);
     }
     redrawn
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A niche as a drawing holds it in its own picture of the wall: 0.65 wide
+    /// and 0.25 deep, 2.35 from the start of a wall 0.6 thick.
+    fn wall_with_a_niche() -> Wall {
+        let line = [[2.35, -0.6], [2.35, -0.35], [3.0, -0.35], [3.0, -0.6]].map(DVec2::from).to_vec();
+        Wall {
+            frame: Frame { origin: DVec3::new(22.05, 36.0, 0.0), x: -DVec3::Y, y: DVec3::X, z: DVec3::Z },
+            path: Path { length: 3.7, bend: None },
+            width: 0.6,
+            height: 3.0,
+            group: None,
+            layers: vec![Layer { name: String::new(), priority: 1, low: -0.6, high: 0.0, index: 1, material: None }],
+            shaped: vec![Shaped { layer: 1, line }],
+        }
+    }
+
+    #[test]
+    fn a_niche_cuts_the_outline_and_the_body_of_its_wall() {
+        let drawn = Drawn::alone(wall_with_a_niche());
+        let mut sides: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for line in &drawn.outline.lines {
+            let points: Vec<[f64; 3]> = line.iter().map(|p| [p[0], p[1], p[2]]).collect();
+            sides.extend(points.windows(2).map(|p| ([p[0][0], p[0][1]], [p[1][0], p[1][1]])));
+        }
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+        let has = |a, b| sides.iter().any(|(p, q)| (near(*p, a) && near(*q, b)) || (near(*p, b) && near(*q, a)));
+        for (a, b) in [
+            ([21.45, 36.0], [21.45, 33.65]),
+            ([21.45, 33.65], [21.7, 33.65]),
+            ([21.7, 33.65], [21.7, 33.0]),
+            ([21.7, 33.0], [21.45, 33.0]),
+            ([21.45, 33.0], [21.45, 32.3]),
+        ] {
+            assert!(has(a, b), "{a:?} {b:?} in {sides:?}");
+        }
+        // Nothing runs across the wall beside the niche.
+        let across = sides.iter().filter(|(a, b)| (a[1] - b[1]).abs() < 1e-9).count();
+        assert_eq!(across, 4, "{sides:?}");
+        assert_eq!(drawn.solid.parts.len(), 3);
+        // Three edges at each side of the niche, and none up its closed face.
+        assert_eq!(drawn.solid.seams.len(), 6);
+    }
+
+    #[test]
+    fn a_modifier_that_reaches_the_end_of_its_wall_leaves_it_whole() {
+        let mut wall = wall_with_a_niche();
+        wall.path.length = 2.8;
+        assert_eq!(Drawn::alone(wall).solid.parts.len(), 1);
+    }
+    /// A niche 2.35 from the start stands 2.35 before the end once the wall
+    /// runs the other way, and twice as far in a wall twice as large.
+    #[test]
+    fn a_modifier_follows_a_mirrored_and_scaled_wall() {
+        use document::classes::aec::record::{AecClassTag, AecField};
+        let record = |class: &str, fields: Vec<(&str, AecValue)>| AecRecord {
+            class_name: class.into(),
+            class_tag: AecClassTag::Implied,
+            fields: fields.into_iter().map(|(name, value)| AecField { name: name.into(), value }).collect(),
+        };
+        let object = |record| AecValue::Object(Box::new(record));
+        let hold = record(
+            "AecAnchorToCurveX",
+            vec![
+                ("offset", AecValue::Real(2.35)),
+                ("curve_point", AecValue::Short(0)),
+                ("object_point", AecValue::Short(1)),
+            ],
+        );
+        let modifier = record("AecWallModifier", vec![("", object(hold))]);
+        let list = record("AecImpArray", vec![("item", object(modifier))]);
+        let mut body = record("AecImpWallLinear", vec![("", object(list))]);
+        modifiers_follow(&mut body, 2.0, true);
+        let hold = modifiers(&body).next().and_then(|item| item.object("")).expect("the anchor");
+        assert_eq!(hold.real("offset"), Some(-4.7));
+        assert_eq!((hold.integer("curve_point"), hold.integer("object_point")), (Some(1), Some(2)));
+    }
 }

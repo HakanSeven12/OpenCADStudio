@@ -12,6 +12,11 @@ const MAX_LINES: usize = 2_000;
 /// minutes later must still be in the copy.
 const MAX_DIAGNOSTIC_LINES: usize = 240;
 
+/// The frames that took longest to draw, longest first: they are what a
+/// report of a stutter needs, and the ring is overwritten within seconds.
+const MAX_SLOW_FRAMES: usize = 10;
+static SLOW_FRAMES: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
+
 static UI_ENABLED: AtomicBool = AtomicBool::new(false);
 static ENV_ENABLED: OnceLock<bool> = OnceLock::new();
 static LINES: OnceLock<Mutex<VecDeque<String>>> = OnceLock::new();
@@ -179,6 +184,23 @@ pub fn record_diagnostic(args: fmt::Arguments<'_>) {
     keep(line, &diagnostic_lines(), MAX_DIAGNOSTIC_LINES);
 }
 
+/// Record what a frame that took `encode_ms` drew. The slowest of them stay
+/// in [`snapshot_text`] however long ago they were.
+pub fn record_frame_draws(encode_ms: f64, args: fmt::Arguments<'_>) {
+    if !enabled() {
+        return;
+    }
+    let line = format!("[perf] frame-draws encode={encode_ms:.2}ms {args}");
+    let mut slow = SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let at = slow.partition_point(|(ms, _)| *ms >= encode_ms);
+    if at < MAX_SLOW_FRAMES {
+        slow.insert(at, (encode_ms, line.clone()));
+        slow.truncate(MAX_SLOW_FRAMES);
+    }
+    drop(slow);
+    keep(line, &lines(), MAX_LINES);
+}
+
 fn keep(line: String, sink: &Mutex<VecDeque<String>>, max: usize) {
     // Terminal writes can block the UI/render thread when its pipe is slow.
     // PERF is diagnostic and must not create the hitch it is measuring.
@@ -225,6 +247,14 @@ pub fn snapshot_text() -> String {
                 .join("\n"),
         );
     }
+    let slow = SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if !slow.is_empty() {
+        text.push_str("\n-- slowest frames --");
+        for (_, line) in slow.iter() {
+            text.push('\n');
+            text.push_str(line);
+        }
+    }
     text
 }
 
@@ -248,6 +278,7 @@ pub fn clear() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
+    SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[macro_export]
@@ -275,4 +306,27 @@ pub struct OpenTimings {
     /// tessellation plus interaction index. Previously unmeasured, which made
     /// it indistinguishable from parse time in an open that appeared to stall.
     pub finalize_ms: u32,
+}
+
+#[cfg(test)]
+mod slow_frame_tests {
+    use super::*;
+
+    /// The frames of a stutter are still in the copy after thousands of lines
+    /// of the idle frames that follow it.
+    #[test]
+    fn the_slowest_frames_outlive_the_ring() {
+        set_ui_enabled(true);
+        for ms in 0..30 {
+            record_frame_draws(1000.0 + f64::from(ms), format_args!("slow-frame-test={ms}"));
+        }
+        for _ in 0..2 * MAX_LINES {
+            record(format_args!("[perf] slow-frame-test idle"));
+        }
+        let text = snapshot_text();
+        set_ui_enabled(false);
+        let kept: Vec<&str> = text.lines().filter(|line| line.contains("slow-frame-test=")).collect();
+        assert_eq!(kept.len(), MAX_SLOW_FRAMES);
+        assert!(kept[0].ends_with("=29") && kept[9].ends_with("=20"), "{kept:?}");
+    }
 }

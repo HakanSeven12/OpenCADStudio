@@ -123,6 +123,8 @@
 - **Plugins in a large drawing:** a command that adds blocks, layers and many objects takes less time and memory. Each new block, layer lock and question about the units had the whole drawing looked at again (#6151).
 - **Plugins without a window:** a session started with `--headless-session` answers a plugin at once. It looked ten times a second (#6151).
 - **Draw order:** a label under a line of the same command keeps its edge. It lost a few pixels until `REGEN` (#6151).
+- **Layouts and large plans:** panning or zooming in one viewport of a layout no longer draws the other viewports again, and in Model only the visible part of a large reference goes to the graphics card (#6236). *([@zeber05](https://github.com/zeber05))*
+- **Performance panel:** the copied log ends with the ten slowest frames and what each of them drew. They were overwritten a second or two after a stutter (#6142).
 
 ## External References
 

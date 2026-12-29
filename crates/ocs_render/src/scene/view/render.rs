@@ -3002,7 +3002,7 @@ retained_contributors={}",
                 for vp in &self.viewports {
                     let slot = pipeline.slot_by_instance.get(&vp.instance_id);
                     if let Some(inner) = slot.and_then(|slot| pipeline.inners.get(*slot)) {
-                        crate::perf_record!("[perf] frame-draws {}", inner.draw_counts());
+                        crate::perf::record_frame_draws(render_ms, format_args!("{}", inner.draw_counts()));
                     }
                 }
             }

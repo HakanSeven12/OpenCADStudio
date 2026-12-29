@@ -79,6 +79,53 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
         .join("\n")
 }
 
+/// Marks the rows of [`view_frame_rows`].
+const VIEW_FRAME_FIELD: &str = "view_frame";
+
+/// The centre and size of the current view, as the panel lists them while
+/// nothing is selected: the active model tile's, or in a layout the entered
+/// viewport's, else the sheet's. Lengths read the thread's unit context.
+fn view_frame_rows(
+    scene: &crate::scene::Scene,
+    ucs: &super::helpers::UcsXform,
+) -> Vec<crate::scene::model::object::Property> {
+    use crate::entities::common::{format_length, ro_prop};
+    let entered = scene.session.active_viewport.and_then(|handle| {
+        match scene.session.document.get_entity(handle) {
+            Some(EntityType::Viewport(vp)) => {
+                Some((scene.camera_for_viewport(handle)?, vp.width, vp.height))
+            }
+            _ => None,
+        }
+    });
+    let (camera, width, height) = entered.unwrap_or_else(|| {
+        let (width, height) = scene.selection.borrow().view.vp_size;
+        let tile = scene.active_model_tile_bounds(width, height);
+        let camera = scene.view_state.camera.borrow().clone();
+        (camera, f64::from(tile.width), f64::from(tile.height))
+    });
+    let aspect = if height > 0.0 { width / height } else { 1.0 };
+    let view_height = f64::from(camera.ortho_size()) * 2.0;
+    // The centre is where the line of sight meets the UCS plane; a view along
+    // that plane keeps the point it looks at.
+    let mut center = ucs.to_ucs(camera.target);
+    let sight = ucs.vec_to_ucs((camera.rotation * glam::Vec3::Z).as_dvec3());
+    if sight.z.abs() > 1e-6 {
+        center -= sight * (center.z / sight.z);
+        center.z = 0.0;
+    }
+    [
+        (t!("Center X"), center.x),
+        (t!("Center Y"), center.y),
+        (t!("Center Z"), center.z),
+        (t!("Height"), view_height),
+        (t!("Width"), view_height * aspect),
+    ]
+    .into_iter()
+    .map(|(label, value)| ro_prop(label.as_ref(), VIEW_FRAME_FIELD, format_length(value)))
+    .collect()
+}
+
 /// Marks the rows plugins give for the selection (API v86).
 #[cfg(not(target_arch = "wasm32"))]
 const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
@@ -2617,6 +2664,26 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// Brings the panel's view rows up to the view on screen. Panning,
+    /// zooming, a UCS change and resizing the drawing area change them without
+    /// a selection change, so no panel rebuild follows; only these rows are
+    /// redone.
+    pub(super) fn sync_view_frame_rows(&mut self) {
+        use crate::entities::common::{with_unit_context, UnitContext};
+        let Some(tab) = self.tabs.get_mut(self.active_tab) else {
+            return;
+        };
+        let Some(at) = tab.properties.sections.iter().position(|section| {
+            section.props.first().is_some_and(|row| row.field == VIEW_FRAME_FIELD)
+        }) else {
+            return;
+        };
+        let units = UnitContext::from_header(&tab.scene.session.document.header);
+        let ucs = tab.ucs_xform();
+        tab.properties.sections[at].props =
+            with_unit_context(units, || view_frame_rows(&tab.scene, &ucs));
+    }
+
     pub(super) fn refresh_properties(&mut self) {
         if self.pointer_pulses.properties_refresh_pending == Some(self.active_tab) {
             self.pointer_pulses.properties_refresh_pending = None;
@@ -2781,15 +2848,6 @@ impl OpenCADStudio {
                     let scene = &tab.scene;
                     let doc = &scene.session.document;
                     let header = &doc.header;
-                    let camera = scene.view_state.camera.borrow();
-                    let (viewport_width, viewport_height) = scene.selection.borrow().view.vp_size;
-                    let aspect = if viewport_height > 0.0 {
-                        viewport_width as f64 / viewport_height as f64
-                    } else {
-                        1.0
-                    };
-                    let view_height = camera.ortho_size() as f64 * 2.0;
-                    let view_width = view_height * aspect;
                     let format_length = crate::entities::common::format_length;
                     let format_decimal = crate::entities::common::format_decimal;
                     let read_only = |label: &str, value: String| Property {
@@ -3028,13 +3086,7 @@ impl OpenCADStudio {
                         },
                         PropSection {
                             title: t!("View").into_owned(),
-                            props: vec![
-                                read_only(t!("Center X").as_ref(), format_length(camera.target.x)),
-                                read_only(t!("Center Y").as_ref(), format_length(camera.target.y)),
-                                read_only(t!("Center Z").as_ref(), format_length(camera.target.z)),
-                                read_only(t!("Height").as_ref(), format_length(view_height)),
-                                read_only(t!("Width").as_ref(), format_length(view_width)),
-                            ],
+                            props: view_frame_rows(scene, &tab.ucs_xform()),
                         },
                         PropSection {
                             title: t!("Misc").into_owned(),

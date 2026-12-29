@@ -185,39 +185,58 @@ pub fn extrim_entity(
             let kept = kept_spans(&ts, ends, false, &|t| on(&curve, t))?;
             Some(kept.into_iter().filter_map(|span| xline_span(x, span)).collect())
         }
-        EntityType::LwPolyline(p) => {
-            let n = p.vertices.len();
-            if n < 2 {
-                return None;
-            }
-            let total = if p.is_closed { n } else { n - 1 };
-            let ts = lwpoly_cut_params(p, geos);
-            let kept = kept_spans(&ts, (0.0, total as f64), p.is_closed, &|t| {
-                let segment = t.floor();
-                let i = segment as usize % total;
-                let (a, b) = (&p.vertices[i], &p.vertices[(i + 1) % n]);
-                let (a, b, bulge) = (
-                    [a.location.x, a.location.y],
-                    [b.location.x, b.location.y],
-                    a.bulge,
-                );
-                side(match BulgeArc::from_bulge(a, b, bulge) {
-                    Some(arc) => arc.sample(t - segment),
-                    None => lerp2(a, b, t - segment),
-                })
-            })?;
+        EntityType::LwPolyline(p) => Some(
+            lwpoly_spans_kept(p, geos, side)?
+                .into_iter()
+                .filter_map(|(a, b)| extract_sub_polyline(p, a, b))
+                .map(EntityType::LwPolyline)
+                .collect(),
+        ),
+        EntityType::Polyline3D(p) => {
+            let Some(plan) = plan_of_polyline3d(p) else {
+                return extrim_sampled(e, geos, side);
+            };
             Some(
-                kept.into_iter()
-                    .filter_map(|(a, b)| extract_sub_polyline(p, a, b))
-                    .map(EntityType::LwPolyline)
+                lwpoly_spans_kept(&plan, geos, side)?
+                    .into_iter()
+                    .filter_map(|span| polyline3d_span(p, span))
+                    .map(|piece| EntityType::Polyline3D(Box::new(piece)))
                     .collect(),
             )
         }
-        EntityType::Polyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
+        EntityType::Polyline(_) | EntityType::Polyline2D(_) => {
             extrim_sampled(e, geos, side)
         }
         _ => None,
     }
+}
+
+/// The stretches of a polyline [`extrim_entity`] keeps.
+fn lwpoly_spans_kept(
+    p: &LwPolyline,
+    geos: &[Geo],
+    side: &dyn Fn([f64; 2]) -> bool,
+) -> Option<Vec<(f64, f64)>> {
+    let n = p.vertices.len();
+    if n < 2 {
+        return None;
+    }
+    let total = if p.is_closed { n } else { n - 1 };
+    let ts = lwpoly_cut_params(p, geos);
+    kept_spans(&ts, (0.0, total as f64), p.is_closed, &|t| {
+        let segment = t.floor();
+        let i = segment as usize % total;
+        let (a, b) = (&p.vertices[i], &p.vertices[(i + 1) % n]);
+        let (a, b, bulge) = (
+            [a.location.x, a.location.y],
+            [b.location.x, b.location.y],
+            a.bulge,
+        );
+        side(match BulgeArc::from_bulge(a, b, bulge) {
+            Some(arc) => arc.sample(t - segment),
+            None => lerp2(a, b, t - segment),
+        })
+    })
 }
 
 /// Sample any entity to a dense XY polyline for the sampled trim path.
@@ -426,7 +445,7 @@ pub fn insert_boundary_crossings(pts: &[[f64; 2]], geos: &[Geo]) -> Vec<[f64; 2]
     out
 }
 
-/// [`extrim_entity`] for the heavy polylines: the surviving pieces are
+/// [`extrim_entity`] for the polylines no cut is solved on: the surviving pieces are
 /// LwPolylines with the properties of the original.
 /// Classification is per SEGMENT midpoint (samples + exact crossings), so a
 /// vertex sitting exactly on the boundary can't flip the parity test.
@@ -497,7 +516,7 @@ impl ExtrimCommand {
     pub fn new(all: Vec<(Handle, EntityType)>) -> Self {
         let all = all
             .into_iter()
-            .map(|(handle, entity)| (handle, entity_with_lwpolyline_world_xy(&entity)))
+            .map(|(handle, entity)| (handle, trim_target(entity)))
             .collect();
         Self {
             all,

@@ -796,6 +796,17 @@ pub fn trim_lwpolyline_with_cuts(
     cy: f64,
     cuts: &[f64],
 ) -> Option<Vec<EntityType>> {
+    let pieces: Vec<EntityType> = lwpoly_spans_left(poly, cx, cy, cuts)?
+        .into_iter()
+        .filter_map(|(from, to)| extract_sub_polyline(poly, from, to))
+        .map(EntityType::LwPolyline)
+        .collect();
+    (!pieces.is_empty()).then_some(pieces)
+}
+
+/// The stretches of `poly` that stay when the one clicked goes, as segment
+/// numbers with the fraction along the segment.
+fn lwpoly_spans_left(poly: &LwPolyline, cx: f64, cy: f64, cuts: &[f64]) -> Option<Vec<(f64, f64)>> {
     let n = poly.vertices.len();
     if n < 2 || cuts.is_empty() {
         return None;
@@ -857,7 +868,7 @@ pub fn trim_lwpolyline_with_cuts(
     }
     let t_click = best.1;
 
-    let mut out: Vec<EntityType> = Vec::new();
+    let mut out: Vec<(f64, f64)> = Vec::new();
     if closed {
         if cuts.len() < 2 {
             return None;
@@ -883,9 +894,7 @@ pub fn trim_lwpolyline_with_cuts(
         while s1 <= hi {
             s1 += total;
         }
-        if let Some(piece) = extract_sub_polyline(poly, hi, s1) {
-            out.push(EntityType::LwPolyline(piece));
-        }
+        out.push((hi, s1));
     } else {
         let mut bounds = vec![0.0];
         bounds.extend(cuts.iter().copied());
@@ -905,22 +914,14 @@ pub fn trim_lwpolyline_with_cuts(
             return None;
         };
         if lo > 1e-6 {
-            if let Some(piece) = extract_sub_polyline(poly, 0.0, lo) {
-                out.push(EntityType::LwPolyline(piece));
-            }
+            out.push((0.0, lo));
         }
         if hi < total - 1e-6 {
-            if let Some(piece) = extract_sub_polyline(poly, hi, total) {
-                out.push(EntityType::LwPolyline(piece));
-            }
+            out.push((hi, total));
         }
     }
 
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    Some(out)
 }
 
 pub fn trim_lwpolyline(
@@ -942,19 +943,132 @@ pub fn quick_trim_lwpolyline(
     cy: f64,
     cuts: &[f64],
 ) -> Option<Vec<EntityType>> {
-    let n = poly.vertices.len();
-    let segments = if poly.is_closed { n } else { n.saturating_sub(1) };
-    if segments == 0 || cuts.len() >= if poly.is_closed { 2 } else { 1 } {
-        return trim_lwpolyline_with_cuts(poly, cx, cy, cuts);
+    if poly.vertices.len() < 2 {
+        return None;
     }
-    if segments == 1 {
+    let cuts = quick_cuts(poly, cuts);
+    if cuts.is_empty() {
         return Some(Vec::new());
     }
+    trim_lwpolyline_with_cuts(poly, cx, cy, &cuts)
+}
+
+/// The cuts of a quick trim: those of the edges, or every corner too when the
+/// edges do not cut the polyline apart. None at all for a single segment that
+/// goes as a whole.
+fn quick_cuts(poly: &LwPolyline, cuts: &[f64]) -> Vec<f64> {
+    let n = poly.vertices.len();
+    let segments = if poly.is_closed { n } else { n.saturating_sub(1) };
     let mut cuts = cuts.to_vec();
+    if segments <= 1 || cuts.len() >= if poly.is_closed { 2 } else { 1 } {
+        return cuts;
+    }
     cuts.extend((0..segments).map(|vertex| vertex as f64));
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-    trim_lwpolyline_with_cuts(poly, cx, cy, &cuts)
+    cuts
+}
+
+// ── 3D polylines ──────────────────────────────────────────────────────────
+
+/// The corners a 3D polyline runs through, or `None` when it follows a spline
+/// drawn from them.
+fn corners(poly: &Polyline3D) -> Option<Vec<Vector3>> {
+    (!poly.flags.spline_fit && poly.vertices.len() >= 2)
+        .then(|| poly.vertices.iter().map(|v| v.position).collect())
+}
+
+/// A 3D polyline seen from above: the same segments, flat. Cuts are solved on
+/// it, and what they give is laid out in space again by [`polyline3d_span`].
+pub fn plan_of_polyline3d(poly: &Polyline3D) -> Option<LwPolyline> {
+    let mut plan = LwPolyline::new();
+    plan.common = poly.common.clone();
+    plan.vertices = corners(poly)?
+        .iter()
+        .map(|p| LwVertex::from_coords(p.x, p.y))
+        .collect();
+    plan.is_closed = poly.is_closed();
+    Some(plan)
+}
+
+/// The stretch of a 3D polyline between two of its segment parameters, open,
+/// at the heights it had.
+pub fn polyline3d_span(poly: &Polyline3D, (from, to): (f64, f64)) -> Option<Polyline3D> {
+    if to <= from + 1e-9 {
+        return None;
+    }
+    let corners = corners(poly)?;
+    let n = corners.len();
+    let at = |t: f64| {
+        let segment = t.floor();
+        let a = corners[segment as usize % n];
+        let b = corners[(segment as usize + 1) % n];
+        a + (b - a) * (t - segment)
+    };
+    let mut points = vec![at(from)];
+    let mut corner = (from + 1e-9).floor() + 1.0;
+    while corner < to - 1e-9 {
+        points.push(corners[corner as usize % n]);
+        corner += 1.0;
+    }
+    // The end of an open polyline has no segment after it to start.
+    let end = to.round();
+    points.push(if (to - end).abs() <= 1e-9 {
+        corners[end as usize % n]
+    } else {
+        at(to)
+    });
+    let mut piece = poly.clone();
+    piece.common.handle = Handle::NULL;
+    piece.flags.closed = false;
+    piece.vertices = points.into_iter().map(Vertex3DPolyline::new).collect();
+    Some(piece)
+}
+
+/// Quick mode takes the clicked segment of one that nothing cuts apart.
+pub fn trim_polyline3d(
+    poly: &Polyline3D,
+    cx: f64,
+    cy: f64,
+    geos: &[Geo],
+    quick: bool,
+) -> Option<Vec<EntityType>> {
+    let plan = plan_of_polyline3d(poly)?;
+    let mut cuts = lwpoly_cut_params(&plan, geos);
+    if quick {
+        cuts = quick_cuts(&plan, &cuts);
+        if cuts.is_empty() {
+            return Some(Vec::new());
+        }
+    }
+    let pieces: Vec<EntityType> = lwpoly_spans_left(&plan, cx, cy, &cuts)?
+        .into_iter()
+        .filter_map(|span| polyline3d_span(poly, span))
+        .map(|piece| EntityType::Polyline3D(Box::new(piece)))
+        .collect();
+    (!pieces.is_empty()).then_some(pieces)
+}
+
+/// Runs the end nearest the click on to the first boundary, up or down the
+/// slope of the segment it ends.
+pub fn extend_polyline3d(poly: &Polyline3D, cx: f64, cy: f64, geos: &[Geo]) -> Option<EntityType> {
+    let EntityType::LwPolyline(plan) = extend_lwpoly(&plan_of_polyline3d(poly)?, cx, cy, geos)?
+    else {
+        return None;
+    };
+    let mut longer = poly.clone();
+    longer.common.handle = Handle::NULL;
+    let n = poly.vertices.len();
+    for (end, inner) in [(0, 1), (n - 1, n - 2)] {
+        let (a, b) = (poly.vertices[inner].position, poly.vertices[end].position);
+        let to = plan.vertices[end].location;
+        let run = (b.x - a.x).hypot(b.y - a.y);
+        if run > 1e-12 && (to.x != b.x || to.y != b.y) {
+            let along = (to.x - a.x).hypot(to.y - a.y) / run;
+            longer.vertices[end].position = Vector3::new(to.x, to.y, a.z + (b.z - a.z) * along);
+        }
+    }
+    Some(EntityType::Polyline3D(Box::new(longer)))
 }
 
 // ── Extend helpers ────────────────────────────────────────────────────────
@@ -1549,6 +1663,7 @@ pub fn pick_trim_at(
             Some(trim_spline(s, &ts, t_click))
         }
         Some(EntityType::LwPolyline(p)) => trim_lwpolyline(p, px, py, geos),
+        Some(EntityType::Polyline3D(p)) => trim_polyline3d(p, px, py, geos, false),
         Some(EntityType::MLine(m)) => {
             super::super::mledit::trim_mline_at(m, DVec3::new(px, py, 0.0), |a, b| {
                 line_seg_ts(a.x, a.y, b.x, b.y, handle, geos)
@@ -1596,6 +1711,9 @@ pub fn quick_trim_at(
     }
     if let Some(EntityType::LwPolyline(poly)) = all.iter().find(|e| e.common().handle == handle) {
         return quick_trim_lwpolyline(poly, px, py, &lwpoly_cut_params(poly, geos));
+    }
+    if let Some(EntityType::Polyline3D(poly)) = all.iter().find(|e| e.common().handle == handle) {
+        return trim_polyline3d(poly, px, py, geos, true);
     }
     pick_trim_at(all, geos, handle, px, py)
 }
@@ -1658,6 +1776,7 @@ pub fn pick_extend_at(
             extend_ellipse(e, t_click, geos)
         }
         Some(EntityType::LwPolyline(p)) => extend_lwpoly(p, px, py, geos),
+        Some(EntityType::Polyline3D(p)) => extend_polyline3d(p, px, py, geos),
         Some(EntityType::Spline(s)) => {
             let t_click = spline_nearest_t(s, px, py)
                 .and_then(|t_actual| {

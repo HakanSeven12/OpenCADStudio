@@ -2266,17 +2266,21 @@ pub fn write_real_gradings(document: &mut Document) {
     write_grading_records(document);
     write_infill_records(document);
     let left = document.entities().filter(|e| link_of(e).is_some() || infill_of(e).is_some()).count();
-    LEFT_AS_BLOCKS.store(left, std::sync::atomic::Ordering::Relaxed);
+    LEFT_AS_BLOCKS.set(left);
 }
 
-/// How many gradings and infills the last save wrote as blocks, their
-/// records refused.
-// ponytail: one count for every tab; another tab's save ending in between can take it.
-static LEFT_AS_BLOCKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// How many gradings and infills the last write on this thread left as
+    /// blocks, their records refused.
+    static LEFT_AS_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// [`LEFT_AS_BLOCKS`], one time.
-pub fn take_left_as_blocks() -> usize {
-    LEFT_AS_BLOCKS.swap(0, std::sync::atomic::Ordering::Relaxed)
+/// How many gradings and infills `save` writes as blocks: it runs whole on
+/// the calling thread, so the count is its own, whatever another tab or an
+/// autosave writes meanwhile.
+pub fn count_left_as_blocks<T>(save: impl FnOnce() -> T) -> (T, usize) {
+    LEFT_AS_BLOCKS.set(0);
+    (save(), LEFT_AS_BLOCKS.take())
 }
 
 /// The gradings' part of [`write_real_gradings`].
@@ -3399,8 +3403,11 @@ mod ring_tests {
         let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
         let infill = Infill { group, boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
         let handle = place_infill(&mut document, &infill, "0").unwrap();
-        write_real_gradings(&mut document);
+        assert_eq!(count_left_as_blocks(|| write_real_gradings(&mut document)).1, 1);
         assert_eq!(document.get_entity(handle).and_then(infill_of), Some(infill));
+        // A write nobody counted, as an autosave's, adds nothing to the next.
+        write_real_gradings(&mut document);
+        assert_eq!(count_left_as_blocks(|| ()).1, 0);
         adopt_real_gradings(&mut document);
         assert!(document.get_entity(handle).is_some());
     }

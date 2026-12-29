@@ -466,6 +466,8 @@ pub struct SaveOutcome {
     pub continuation: SaveContinuation,
     pub refreshed_preview: Option<Option<document::Preview>>,
     pub own_folders: crate::io::own_folders::Carried,
+    /// Gradings and infills written as blocks, their records refused.
+    pub gradings_as_blocks: usize,
     pub result: Result<(), crate::io::SaveFailure>,
 }
 

@@ -736,7 +736,7 @@ impl OpenCADStudio {
                 self.dispatch_plugin_dialog_action(id, "right_click".to_string(), Some(value))
             }
             PluginDialogMsg::FilePick(id) => {
-                use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
+                use crate::ui::window::plugin_dialog::{pick_target, PickTarget};
                 let (target, start) = match &self.plugins.plugin_dialog_state {
                     Some(state) => (
                         state
@@ -754,7 +754,7 @@ impl OpenCADStudio {
                     extensions: Vec::new(),
                 });
                 let id_clone = id.clone();
-                iced::Task::perform(pick_path(target, start), move |path| {
+                self.run_plugin_file_pick(target, start, move |path| {
                     Message::PluginDialog(PluginDialogMsg::FilePicked(id_clone, path))
                 })
             }
@@ -1199,7 +1199,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginPanelMsg::FilePick(panel_id, control_id) => {
-                use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
+                use crate::ui::window::plugin_dialog::{pick_target, PickTarget};
                 let panel = self.plugin_panels.get(&panel_id);
                 let target = panel
                     .and_then(|p| pick_target(&p.def.controls, &control_id))
@@ -1213,7 +1213,7 @@ impl OpenCADStudio {
                     .map(std::path::PathBuf::from);
                 let pid = panel_id.clone();
                 let cid = control_id.clone();
-                iced::Task::perform(pick_path(target, start), move |path| {
+                self.run_plugin_file_pick(target, start, move |path| {
                     Message::PluginPanel(PluginPanelMsg::FilePicked(pid, cid, path))
                 })
             }
@@ -1566,5 +1566,34 @@ impl OpenCADStudio {
         };
         let mut host = crate::app::plugin_host::HostSession::new(self, self.active_tab);
         host.host_table_expand_toggled(&owner, panel_id, table_id, row);
+    }
+
+    /// Launch a plugin file/folder picker dialog, parenting it to the main window on
+    /// Windows so closing the native dialog returns focus to OpenCAD Studio instead of
+    /// activating a window behind it.
+    fn run_plugin_file_pick<F>(
+        &self,
+        target: crate::ui::window::plugin_dialog::PickTarget,
+        start: Option<std::path::PathBuf>,
+        map: F,
+    ) -> Task<Message>
+    where
+        F: FnOnce(Option<std::path::PathBuf>) -> Message + Send + 'static,
+    {
+        use crate::ui::window::plugin_dialog::{build_pick_dialog, run_pick_dialog};
+        let dialog = build_pick_dialog(&target, start.as_deref());
+        #[cfg(target_os = "windows")]
+        if let Some(owner) = self.windows.main_window {
+            let mut state = Some((target, map));
+            return iced::window::run(owner, move |window| dialog.set_parent(window)).then(
+                move |dialog| {
+                    let Some((target, map)) = state.take() else {
+                        return Task::none();
+                    };
+                    Task::perform(run_pick_dialog(dialog, target), map)
+                },
+            );
+        }
+        Task::perform(run_pick_dialog(dialog, target), map)
     }
 }

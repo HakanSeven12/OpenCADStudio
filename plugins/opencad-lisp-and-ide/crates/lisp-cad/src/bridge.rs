@@ -274,9 +274,14 @@ pub trait CadBridge: Send + Sync {
         None
     }
 
-    /// Make a block definition without entities, its base point at 0,0,0.
-    fn block_make(&mut self, _name: &str) -> Result<(), String> {
+    /// Make a block definition without entities at `base_point`.
+    fn block_make(&mut self, _name: &str, _base_point: [f64; 3]) -> Result<(), String> {
         Err("blocks cannot be made in this host".into())
+    }
+
+    /// Explode a block reference (`INSERT`) into newly created entities in the same space.
+    fn explode_insert(&mut self, _handle: u64) -> Result<Vec<u64>, String> {
+        Err("exploding block references is not available in this host".into())
     }
 
     fn block_delete(&mut self, _name: &str) -> Result<(), String> {
@@ -682,6 +687,11 @@ pub trait CadBridge: Send + Sync {
     /// `block`; returns the copy.
     fn copy_entity_to_layout_block(&mut self, _handle: u64, _block: &str) -> Result<u64, String> {
         Err("entities cannot be copied to another layout in this host".into())
+    }
+
+    /// Copy an entity into a non-layout block definition; returns the copy's handle.
+    fn copy_entity_to_block(&mut self, _handle: u64, _block: &str) -> Result<u64, String> {
+        Err("entities cannot be copied into a block definition in this host".into())
     }
 
     /// The names of the drawing's named groups.

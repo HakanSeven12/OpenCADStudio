@@ -144,12 +144,7 @@ pub(crate) fn add(br: &mut dyn CadBridge, extra: &[Value]) -> Result<Value, Lisp
     let name = match existing {
         Some(name) => name,
         None => {
-            if origin.iter().any(|v| *v != 0.0) {
-                return Err(LispError::Cad(format!(
-                    "Block '{name}': only the origin 0,0,0 is supported"
-                )));
-            }
-            br.block_make(name).map_err(LispError::Cad)?;
+            br.block_make(name, origin).map_err(LispError::Cad)?;
             name.to_string()
         }
     };

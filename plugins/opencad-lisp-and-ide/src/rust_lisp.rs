@@ -6380,8 +6380,8 @@ impl CadBridge for OpenCadRustBridge {
             .flatten()
     }
 
-    fn block_make(&mut self, name: &str) -> Result<(), String> {
-        block_objects::make_block(name)
+    fn block_make(&mut self, name: &str, base_point: [f64; 3]) -> Result<(), String> {
+        block_objects::make_block(name, base_point)
     }
 
     fn block_delete(&mut self, name: &str) -> Result<(), String> {
@@ -9211,6 +9211,113 @@ impl CadBridge for OpenCadRustBridge {
         }
     }
 
+    fn copy_entity_to_block(&mut self, handle: u64, block: &str) -> Result<u64, String> {
+        self.invalidate_ent_next_cache();
+        self.flush_host_writes_now();
+        let target_h = Handle::new(handle);
+        let mut entity = self
+            .deferred_entmods
+            .iter()
+            .rev()
+            .find(|(h, _, _)| *h == target_h)
+            .map(|(_, e, _)| e.clone())
+            .or_else(|| {
+                active_interactive().and_then(|active| {
+                    active
+                        .coordinator
+                        .pending_entities
+                        .lock()
+                        .ok()
+                        .and_then(|list| list.iter().rev().find(|e| e.common().handle == target_h).cloned())
+                })
+            })
+            .or_else(|| with_document(|doc| doc.get_entity(target_h).cloned()).ok().flatten())
+            .ok_or_else(|| format!("Entity handle {:X} not found", handle))?;
+        entity.common_mut().handle = Handle::NULL;
+        entity.common_mut().owner_handle = Handle::NULL;
+        if let EntityType::Insert(insert) = &mut entity {
+            for attribute in &mut insert.attributes {
+                attribute.common.handle = Handle::NULL;
+                attribute.common.owner_handle = Handle::NULL;
+            }
+            insert.seqend_handle = None;
+        }
+        block_objects::add_member(block, entity)
+    }
+
+    fn explode_insert(&mut self, handle: u64) -> Result<Vec<u64>, String> {
+        self.invalidate_ent_next_cache();
+        self.flush_host_writes_now();
+        let target_h = Handle::new(handle);
+        let insert_entity = self
+            .deferred_entmods
+            .iter()
+            .rev()
+            .find(|(h, _, _)| *h == target_h)
+            .map(|(_, e, _)| e.clone())
+            .or_else(|| {
+                active_interactive().and_then(|active| {
+                    active
+                        .coordinator
+                        .pending_entities
+                        .lock()
+                        .ok()
+                        .and_then(|list| {
+                            list.iter()
+                                .rev()
+                                .find(|e| e.common().handle == target_h)
+                                .cloned()
+                        })
+                })
+            })
+            .or_else(|| with_document(|doc| doc.get_entity(target_h).cloned()).ok().flatten())
+            .ok_or_else(|| format!("Entity handle {:X} not found", handle))?;
+
+        let EntityType::Insert(insert) = insert_entity else {
+            return Err(format!("Entity handle {:X} is not an INSERT", handle));
+        };
+        if insert.is_minsert() {
+            return Err("Cannot explode an array insert (MINSERT)".into());
+        }
+        let owner_handle = insert.common.owner_handle;
+
+        let pieces = with_document(|doc| {
+            let Some(br) = doc.block_records.get(&insert.block_name) else {
+                return Err(format!("Block '{}' not found", insert.block_name));
+            };
+            if !br.explodable {
+                return Err(format!("Block '{}' cannot be exploded", insert.block_name));
+            }
+            if br.flags.is_xref
+                || br.flags.is_xref_overlay
+                || br.flags.is_external
+                || !br.xref_path.is_empty()
+            {
+                return Err(format!(
+                    "External reference '{}' cannot be exploded",
+                    insert.block_name
+                ));
+            }
+            Ok(insert.explode_from_document(doc))
+        })??;
+
+        let mut created = Vec::with_capacity(pieces.len());
+        for mut piece in pieces {
+            piece.common_mut().handle = Handle::NULL;
+            piece.common_mut().owner_handle = owner_handle;
+            if let EntityType::Insert(nested) = &mut piece {
+                for attribute in &mut nested.attributes {
+                    attribute.common.handle = Handle::NULL;
+                    attribute.common.owner_handle = Handle::NULL;
+                }
+                nested.seqend_handle = None;
+            }
+            let new_h = self.commit_entity(piece, None)?;
+            created.push(new_h);
+        }
+        Ok(created)
+    }
+
     fn group_names(&self) -> Vec<String> {
         with_document(|doc| {
             let mut groups: Vec<_> = doc
@@ -10522,6 +10629,39 @@ fn dxf_to_entity_shape(
         insert.rotation = rotation_rad;
         if let Some(norm) = normalize_dxf_normal(elist) {
             insert.normal = norm;
+        }
+        for (c, v) in elist {
+            match *c {
+                70 => {
+                    if let DxfValue::Int(n) = v {
+                        insert.column_count = (*n).clamp(1, u16::MAX as i64) as u16;
+                    }
+                }
+                71 => {
+                    if let DxfValue::Int(n) = v {
+                        insert.row_count = (*n).clamp(1, u16::MAX as i64) as u16;
+                    }
+                }
+                44 => {
+                    if let Some(s) = match v {
+                        DxfValue::Real(r) => Some(*r),
+                        DxfValue::Int(i) => Some(*i as f64),
+                        _ => None,
+                    } {
+                        insert.column_spacing = s;
+                    }
+                }
+                45 => {
+                    if let Some(s) = match v {
+                        DxfValue::Real(r) => Some(*r),
+                        DxfValue::Int(i) => Some(*i as f64),
+                        _ => None,
+                    } {
+                        insert.row_spacing = s;
+                    }
+                }
+                _ => {}
+            }
         }
         insert.common.layer = layer;
         if let Some(col) = ent_color {
@@ -17748,5 +17888,229 @@ mod ssget_early_filter_tests {
         let out = host.captured_output.lock().unwrap().join("");
         assert!(ok, "eval failed: {out}");
         assert!(out.contains("PANTONE/437 C/3 1 gone"), "{out}");
+    }
+
+    #[test]
+    fn block_add_nonzero_origin_copyobjects_and_explode_roundtrip() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq ms (vla-get-modelspace doc))
+              (setq line (entmakex '((0 . "LINE") (8 . "0") (10 10.0 20.0 0.0) (11 20.0 20.0 0.0))))
+              (setq obj (vlax-ename->vla-object line))
+              ;; Create block with non-zero base point (10, 20, 0)
+              (setq def (vla-add (vla-get-blocks doc) (vlax-3d-point '(10.0 20.0 0.0)) "$tmp_test"))
+              (setq orig (vlax-safearray->list (vlax-variant-value (vla-get-origin def))))
+              ;; Copy the line into the block definition
+              (setq sa (vlax-make-safearray vlax-vbobject '(0 . 0)))
+              (vlax-safearray-fill sa (list obj))
+              (vla-copyobjects doc (vlax-make-variant sa) def)
+              ;; Insert at (100, 50, 0) rotated 90 deg (pi/2)
+              (setq blk (vla-insertblock ms (vlax-3d-point '(100.0 50.0 0.0)) "$tmp_test" 1.0 1.0 1.0 (/ pi 2.0)))
+              (setq exp (vlax-safearray->list (vlax-variant-value (vla-explode blk))))
+              (setq e0 (vlax-vla-object->ename (car exp)))
+              (setq p10 (cdr (assoc 10 (entget e0))))
+              (setq p11 (cdr (assoc 11 (entget e0))))
+              (vla-delete blk)
+              (vla-delete def)
+              (princ (strcat "ORIG=" (rtos (car orig) 2 1) "," (rtos (cadr orig) 2 1)
+                             " P10=" (rtos (car p10) 2 1) "," (rtos (cadr p10) 2 1)
+                             " P11=" (rtos (car p11) 2 1) "," (rtos (cadr p11) 2 1)
+                             " DEL=" (if (tblsearch "BLOCK" "$tmp_test") "no" "yes"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("ORIG=10,20 P10=100,50 P11=100,60 DEL=yes"),
+            "unexpected block add/copy/explode output: {out}"
+        );
+    }
+
+    #[test]
+    fn vla_explode_nonuniform_circle_mirrored_and_minsert() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq ms (vla-get-modelspace doc))
+              ;; Block with a circle at (0,0,0) radius 5
+              (entmake '((0 . "BLOCK") (2 . "CIRCBLK") (70 . 0) (10 0.0 0.0 0.0)))
+              (entmake '((0 . "CIRCLE") (8 . "0") (10 0.0 0.0 0.0) (40 . 5.0)))
+              (entmake '((0 . "ENDBLK")))
+              ;; 1) Non-uniform scale X=2, Y=1 around a circle -> ELLIPSE
+              (setq b1 (vla-insertblock ms (vlax-3d-point '(10.0 20.0 0.0)) "CIRCBLK" 2.0 1.0 1.0 0.0))
+              (setq e1 (vlax-vla-object->ename (car (vlax-safearray->list (vlax-variant-value (vla-explode b1))))))
+              (setq d1 (entget e1))
+              (setq t1 (cdr (assoc 0 d1)))
+              (setq c1 (cdr (assoc 10 d1)))
+              (setq m1 (cdr (assoc 11 d1)))
+              (setq r1 (cdr (assoc 40 d1)))
+
+              ;; 2) Mirrored insert (210 = (0 0 -1)) around a circle at (3,0,0) radius 2
+              (entmake '((0 . "BLOCK") (2 . "MIRBLK") (70 . 0) (10 0.0 0.0 0.0)))
+              (entmake '((0 . "CIRCLE") (8 . "0") (10 3.0 0.0 0.0) (40 . 2.0)))
+              (entmake '((0 . "ENDBLK")))
+              (setq b2e (entmakex '((0 . "INSERT") (8 . "0") (2 . "MIRBLK") (10 10.0 0.0 0.0)
+                                    (41 . 1.0) (42 . 1.0) (43 . 1.0) (50 . 0.0) (210 0.0 0.0 -1.0))))
+              (setq e2 (vlax-vla-object->ename (car (vlax-safearray->list (vlax-variant-value (vla-explode (vlax-ename->vla-object b2e)))))))
+              (setq d2 (entget e2))
+              (setq t2 (cdr (assoc 0 d2)))
+              (setq c2 (cdr (assoc 10 d2)))
+              (setq n2 (cdr (assoc 210 d2)))
+
+              ;; 3) Array insert (MINSERT) -> vla-Explode returns an error
+              (setq b3e (entmakex '((0 . "INSERT") (8 . "0") (2 . "CIRCBLK") (10 0.0 0.0 0.0)
+                                    (41 . 1.0) (42 . 1.0) (43 . 1.0) (50 . 0.0)
+                                    (70 . 2) (71 . 3) (44 . 10.0) (45 . 10.0))))
+              (setq err3 (vl-catch-all-apply 'vla-explode (list (vlax-ename->vla-object b3e))))
+
+              (princ (strcat "T1=" t1
+                             " C1=" (rtos (car c1) 2 1) "," (rtos (cadr c1) 2 1)
+                             " M1=" (rtos (car m1) 2 1) "," (rtos (cadr m1) 2 1)
+                             " R1=" (rtos r1 2 2)
+                             " T2=" t2
+                             " C2=" (rtos (car c2) 2 1) "," (rtos (cadr c2) 2 1)
+                             " N2=" (rtos (caddr n2) 2 1)
+                             " MINS=" (if (vl-catch-all-error-p err3) "err" "ok"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("T1=ELLIPSE C1=10,20 M1=10,0 R1=0.5 T2=CIRCLE C2=13,0 N2=-1 MINS=err")
+                || out.contains("T1=ELLIPSE C1=10,20 M1=10,0 R1=0.50 T2=CIRCLE C2=13,0 N2=-1 MINS=err"),
+            "unexpected explode results: {out}"
+        );
+    }
+
+    #[test]
+    fn vla_copyobjects_attributed_insert_into_block_resets_child_handles() {
+        let mut host = crate::context::DebugHost::new(None);
+        let setup = eval_lisp_expr(
+            r#"
+            (progn
+              (entmake '((0 . "BLOCK") (2 . "TAGBLK") (70 . 2) (10 0.0 0.0 0.0)))
+              (entmake '((0 . "ATTDEF") (8 . "0") (10 0.0 0.0 0.0) (40 . 1.0)
+                         (1 . "VAL") (2 . "TAG") (3 . "Prompt") (70 . 0)))
+              (entmake '((0 . "ENDBLK"))))
+            "#,
+            &mut host,
+        );
+        assert!(setup);
+
+        // Add an attributed INSERT with explicit non-null ATTRIB and SEQEND handles, as the host stores it.
+        let orig_attr_h = ocs_plugin_api::host::Handle::new(0x501);
+        let orig_seqend_h = ocs_plugin_api::host::Handle::new(0x502);
+        let mut ins = ocs_plugin_api::host::codec::entities::Insert::new(
+            "TAGBLK",
+            ocs_plugin_api::host::codec::types::Vector3::ZERO,
+        );
+        let mut attr = ocs_plugin_api::host::codec::entities::AttributeEntity::new(
+            "TAG".to_string(),
+            "HELLO".to_string(),
+        );
+        attr.common.handle = orig_attr_h;
+        attr.common.owner_handle = ocs_plugin_api::host::Handle::new(0x500);
+        ins.attributes.push(attr);
+        ins.seqend_handle = Some(orig_seqend_h);
+        let orig_h = host.add_entity(EntityType::Insert(Box::new(ins)));
+
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq ins (entlast))
+              (setq hostdef (vla-add (vla-get-blocks doc) (vlax-3d-point '(0.0 0.0 0.0)) "HOSTBLK"))
+              (setq sa (vlax-make-safearray vlax-vbobject '(0 . 0)))
+              (vlax-safearray-fill sa (list (vlax-ename->vla-object ins)))
+              (vla-copyobjects doc (vlax-make-variant sa) hostdef)
+              (princ "OK"))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok && out.contains("OK"), "eval failed: {out}");
+
+        let doc = host.document();
+        let copy = doc
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Insert(i) if i.block_name == "TAGBLK" && i.common.handle != orig_h => {
+                    Some(i)
+                }
+                _ => None,
+            })
+            .next()
+            .expect("expected copied attributed insert inside HOSTBLK");
+        assert_eq!(copy.attributes.len(), 1);
+        assert_ne!(
+            copy.attributes[0].common.handle, orig_attr_h,
+            "copied insert must not share ATTRIB handle with original"
+        );
+        assert_ne!(
+            copy.attributes[0].common.owner_handle,
+            ocs_plugin_api::host::Handle::new(0x500),
+            "copied insert must not share ATTRIB owner handle with original"
+        );
+        assert_ne!(
+            copy.seqend_handle,
+            Some(orig_seqend_h),
+            "copied insert must not share SEQEND handle with original"
+        );
+    }
+
+    #[test]
+    fn refused_block_name_during_grread_returns_error() {
+        let mut host = crate::context::DebugHost::new(None);
+        // Pre-create a real block "DUP" in the host document.
+        let ok = eval_lisp_expr(
+            r#"(progn (entmake '((0 . "BLOCK") (2 . "DUP") (70 . 0) (10 0.0 0.0 0.0)))
+                      (entmake '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0)))
+                      (entmake '((0 . "ENDBLK"))))"#,
+            &mut host,
+        );
+        assert!(ok);
+
+        let snap = host.document().clone();
+        let (bridge, _cmd) = crate::interactive::LispInteractiveBridge::new(
+            String::new(),
+            crate::interactive::InteractionMode::GrRead,
+            snap.next_handle(),
+            Some(snap),
+        );
+        crate::context::set_active_interactive(Some(bridge.clone()));
+
+        // Hosted grread step: host refuses duplicate name "DUP" and invalid name "*BAD" ->
+        // must return Err, never silently fall back to snapshot-only.
+        {
+            let _guard = crate::context::HostGuard::new(&mut host);
+            let dup_err = super::block_objects::make_block("DUP", [0.0; 3]);
+            assert!(
+                dup_err.is_err(),
+                "duplicate block name refused by host must return Err during grread"
+            );
+            assert!(
+                !bridge.coordinator.is_snapshot_only_block("DUP"),
+                "refused block name must not be marked snapshot-only"
+            );
+
+            let invalid_err = super::block_objects::make_block("*BAD", [0.0; 3]);
+            assert!(
+                invalid_err.is_err(),
+                "invalid block name refused by host must return Err during grread"
+            );
+            assert!(
+                !bridge.coordinator.is_snapshot_only_block("*BAD"),
+                "refused invalid block name must not be marked snapshot-only"
+            );
+        }
+
+        crate::context::set_active_interactive(None);
     }
 }

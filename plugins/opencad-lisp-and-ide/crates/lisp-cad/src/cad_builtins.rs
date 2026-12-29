@@ -2802,6 +2802,7 @@ pub fn register_cad_builtins(env: &mut Env, bridge: Arc<Mutex<dyn CadBridge>>) {
         ("DELETE", "VLA-DELETE"),
         ("ERASE", "VLA-ERASE"),
         ("COPY", "VLA-COPY"),
+        ("EXPLODE", "VLA-EXPLODE"),
         ("MOVE", "VLA-MOVE"),
         ("ROTATE", "VLA-ROTATE"),
         ("SCALEENTITY", "VLA-SCALEENTITY"),

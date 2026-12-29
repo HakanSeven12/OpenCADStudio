@@ -4,11 +4,42 @@
 use super::{attrib_chains, find_insert_child, InsertChild};
 use crate::context::{active_interactive, get_global_sender, with_host};
 use lisp_cad::bridge::DxfValue;
-use ocs_plugin_api::host::codec::entities::Point;
+use ocs_plugin_api::host::codec::entities::{Block, BlockEnd, Point};
 use ocs_plugin_api::host::codec::tables::BlockRecord;
 use ocs_plugin_api::host::codec::types::Vector3;
 use ocs_plugin_api::host::Document as CadDocument;
 use ocs_plugin_api::host::{EntityType, Handle, HostApi, LayerConfig, TableOperation};
+
+fn is_snapshot_only(name: &str) -> bool {
+    active_interactive().is_some_and(|a| a.coordinator.is_snapshot_only_block(name))
+}
+
+fn mark_snapshot_only(name: &str) {
+    if let Some(active) = active_interactive() {
+        active.coordinator.mark_snapshot_only_block(name);
+    }
+}
+
+fn take_snapshot_only(name: &str) -> bool {
+    active_interactive().is_some_and(|a| a.coordinator.take_snapshot_only_block(name))
+}
+
+fn validate_snapshot_block_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("a block name cannot be empty".into());
+    }
+    if trimmed.starts_with('*') {
+        return Err("a block name cannot start with '*'".into());
+    }
+    if trimmed
+        .chars()
+        .any(|c| matches!(c, '<' | '>' | '/' | '\\' | '"' | ':' | ';' | '?' | '*' | '|' | ',' | '=' | '`'))
+    {
+        return Err(format!("invalid block name {trimmed:?}"));
+    }
+    Ok(trimmed.to_owned())
+}
 
 /// The entities of a block in drawing order, without its begin and end markers.
 pub(super) fn members(doc: &CadDocument, record: &BlockRecord) -> Vec<u64> {
@@ -203,23 +234,40 @@ pub(super) fn edit_snapshot(edit: impl FnOnce(&mut CadDocument)) {
     }
 }
 
-/// A block definition without entities, its base point at 0,0,0.
-pub(super) fn make_block(name: &str) -> Result<(), String> {
-    with_host(|h| {
+/// A block definition without entities, with its base point at `base_point`.
+pub(super) fn make_block(name: &str, base_point: [f64; 3]) -> Result<(), String> {
+    enum MakeBlockError {
+        Unhosted,
+        Other(String),
+    }
+
+    let host_res: Result<(), MakeBlockError> = with_host(|h| {
         // The host makes a block from drawn entities only.
-        let stand_in = add_stand_in(h)?;
+        let stand_in = match add_stand_in(h) {
+            Ok(handle) => handle,
+            Err(err) => {
+                // During an interactive `grread` cursor-move step, the host serves
+                // `CursorMove` unhosted (`AddEntity` returns `Handle::NULL`). Only
+                // fall back to `doc_snapshot` in that specific unhosted case; pass
+                // every other host error (including refused block names) straight on.
+                if active_interactive().is_some_and(|a| a.coordinator.is_answered_move()) {
+                    return Err(MakeBlockError::Unhosted);
+                }
+                return Err(MakeBlockError::Other(err));
+            }
+        };
         let made = h.table_operation(TableOperation::BlockCreate {
             name: name.to_owned(),
             entities: vec![stand_in],
-            base_point: [0.0; 3],
+            base_point,
             erase_originals: false,
             description: None,
         });
         h.remove_entity(stand_in);
-        made?;
+        made.map_err(MakeBlockError::Other)?;
         let mut doc = host_document(h);
         let Some(record) = doc.block_records.get(name).cloned() else {
-            return Err(format!("block \"{name}\" was not made"));
+            return Err(MakeBlockError::Other(format!("block \"{name}\" was not made")));
         };
         for member in members(&doc, &record) {
             h.remove_entity(Handle::new(member));
@@ -246,11 +294,111 @@ pub(super) fn make_block(name: &str) -> Result<(), String> {
         }
         Ok(())
     })
-    .map_err(|e| e.to_string())?
+    .map_err(|e| MakeBlockError::Other(e.to_string()))
+    .and_then(|inner| inner);
+
+    match host_res {
+        Ok(()) => Ok(()),
+        Err(MakeBlockError::Other(err)) => Err(err),
+        Err(MakeBlockError::Unhosted) => {
+            let Some(active) = active_interactive() else {
+                return Err("layer 0 is locked".into());
+            };
+            let validated_name = validate_snapshot_block_name(name)?;
+            if base_point.iter().any(|v| !v.is_finite()) {
+                return Err("the block base point must be finite".into());
+            }
+            let (layer_0_locked, already_exists) = active
+                .doc_snapshot
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().map(|doc| {
+                        let locked = doc
+                            .layers
+                            .iter()
+                            .any(|l| l.name.eq_ignore_ascii_case("0") && l.is_locked());
+                        let exists = doc.block_records.get(&validated_name).is_some();
+                        (locked, exists)
+                    })
+                })
+                .unwrap_or((false, false));
+            if layer_0_locked {
+                return Err("layer 0 is locked".into());
+            }
+            if already_exists {
+                return Err(format!("block {validated_name:?} already exists"));
+            }
+            let owner = active.allocate_handle();
+            let begin = active.allocate_handle();
+            let end = active.allocate_handle();
+            let base = Vector3::new(base_point[0], base_point[1], base_point[2]);
+            let mut record = BlockRecord::new(validated_name.clone());
+            record.handle = owner;
+            record.block_entity_handle = begin;
+            record.block_end_handle = end;
+            record.base_point = base;
+            let mut begin_ent = EntityType::Block(Box::new(Block::new(validated_name.clone(), base)));
+            begin_ent.common_mut().handle = begin;
+            begin_ent.common_mut().owner_handle = owner;
+            let mut end_ent = EntityType::BlockEnd(BlockEnd::new());
+            end_ent.common_mut().handle = end;
+            end_ent.common_mut().owner_handle = owner;
+            edit_snapshot(|copy| {
+                if copy.block_records.get(&validated_name).is_none() {
+                    let _ = copy.block_records.add(record);
+                    let _ = copy.add_entity(begin_ent);
+                    let _ = copy.add_entity(end_ent);
+                }
+            });
+            mark_snapshot_only(&validated_name);
+            Ok(())
+        }
+    }
 }
 
 /// Add `entity` to the definition of `block`.
 pub(super) fn add_member(block: &str, entity: EntityType) -> Result<u64, String> {
+    let mut pending = Some(entity);
+    if is_snapshot_only(block) {
+        if let Some(active) = active_interactive() {
+            let handle = active.allocate_handle();
+            let mut added = false;
+            edit_snapshot(|copy| {
+                let owner = copy.block_records.get(block).map(|r| r.handle);
+                if let Some(owner) = owner {
+                    if let Some(mut ent) = pending.take() {
+                        if let EntityType::Insert(ins) = &mut ent {
+                            for attr in &mut ins.attributes {
+                                let ah = active.allocate_handle();
+                                if !ah.is_null() {
+                                    attr.common.handle = ah;
+                                    attr.common.owner_handle = handle;
+                                }
+                            }
+                            if !ins.attributes.is_empty() {
+                                let sh = active.allocate_handle();
+                                if !sh.is_null() {
+                                    ins.seqend_handle = Some(sh);
+                                }
+                            }
+                        }
+                        ent.common_mut().handle = handle;
+                        ent.common_mut().owner_handle = owner;
+                        let _ = copy.add_entity(ent);
+                        if let Some(rec) = copy.block_records.get_mut(block) {
+                            rec.entity_handles.push(handle);
+                        }
+                        added = true;
+                    }
+                }
+            });
+            if added {
+                return Ok(handle.value());
+            }
+        }
+    }
+    let entity = pending.ok_or_else(|| "missing entity".to_string())?;
     with_host(|h| {
         pass_uncommitted_handles(h)?;
         let layer = entity.common().layer.clone();
@@ -291,9 +439,11 @@ pub(super) fn add_member(block: &str, entity: EntityType) -> Result<u64, String>
 
 /// Delete a block definition. The host refuses one that is in use.
 pub(super) fn delete_block(name: &str) -> Result<(), String> {
-    super::table_op(TableOperation::BlockDelete {
-        name: name.to_owned(),
-    })?;
+    if !take_snapshot_only(name) {
+        super::table_op(TableOperation::BlockDelete {
+            name: name.to_owned(),
+        })?;
+    }
     edit_snapshot(|copy| {
         let Some(record) = copy.block_records.remove(name) else {
             return;
@@ -395,7 +545,8 @@ mod tests {
           (vla-put-Units b 6)
           (princ (list "FILLED" (vla-get-Count b) (vla-get-Units b) (vla-get-Radius (vla-Item b 0)) (vla-get-Color (vla-Item b 0)))) (terpri)
           (princ (list "AGAIN" (vla-get-Count (vla-Add blocks (vlax-3d-point '(0.0 0.0 0.0)) "dot")))) (terpri)
-          (princ (list "MOVED" (vl-catch-all-error-p (vl-catch-all-apply 'vla-Add (list blocks (vlax-3d-point '(1.0 0.0 0.0)) "OFF"))))) (terpri)
+          (setq off (vla-Add blocks (vlax-3d-point '(1.0 0.0 0.0)) "OFF"))
+          (princ (list "MOVED" (vlax-safearray->list (vlax-variant-value (vla-get-Origin off))))) (terpri)
           (princ (list "DRAWN" (entnext) (ssget "_X"))) (terpri)
           (vla-Add blocks (vlax-3d-point '(0.0 0.0 0.0)) "GONE")
           (vla-Delete (vla-Item blocks "GONE"))
@@ -408,7 +559,7 @@ mod tests {
             r#"("EMPTY" "DOT" 0 nil)"#,
             r#"("FILLED" 2 6 2.5 3)"#,
             r#"("AGAIN" 2)"#,
-            r#"("MOVED" T)"#,
+            r#"("MOVED" (1.0 0.0 0.0))"#,
             r#"("DRAWN" nil nil)"#,
             r#"("GONE" nil)"#,
             r#"("SPACE" "LINE")"#,
@@ -475,7 +626,7 @@ mod tests {
         let circle = || super::add_member("DOT", EntityType::Circle(Circle::new())).unwrap();
 
         let mut handles = vec![drawn(), drawn()];
-        super::make_block("DOT").unwrap();
+        super::make_block("DOT", [0.0; 3]).unwrap();
         handles.push(drawn());
         let first = circle();
         let second = circle();

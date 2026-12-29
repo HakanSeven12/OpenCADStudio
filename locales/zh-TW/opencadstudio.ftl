@@ -15113,6 +15113,7 @@ grading-cmd =
     .gr-the-group-s-surface-its-volume-base-surface-and-what = 群組的曲面、體積基準曲面及其分級所使用的項目。
     .gr-the-object-is-not-a-feature-line-whose-elevations-can = 此物件不是可編輯高程的地勢線。
     .gr-the-tessellation-values-must-be-numbers = 三角剖分值必須為數字。
+    .gr-group-name-taken = A grading group named "__ocs_fmt_0__" already exists.
     .gr-unselect-all-rows = 取消選取所有列
     .gr-grade-back = 後視坡度比
     .gr-grade-ahead = 前視坡度比

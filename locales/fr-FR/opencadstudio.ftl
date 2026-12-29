@@ -15129,6 +15129,7 @@ grading-cmd =
     .gr-the-group-s-surface-its-volume-base-surface-and-what = La surface du groupe, sa surface de base de volume et ce que ses nivellements utilisent.
     .gr-the-object-is-not-a-feature-line-whose-elevations-can = L'objet n'est pas une ligne d'élément dont les cotes peuvent être modifiées.
     .gr-the-tessellation-values-must-be-numbers = Les valeurs de tessellation doivent être des nombres.
+    .gr-group-name-taken = A grading group named "__ocs_fmt_0__" already exists.
     .gr-unselect-all-rows = Désélectionner toutes les lignes
     .gr-grade-back = Noter en arrière
     .gr-grade-ahead = Noter en avant

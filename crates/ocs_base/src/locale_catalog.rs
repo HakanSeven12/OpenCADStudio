@@ -11390,6 +11390,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The group's surface, its volume base surface and what its gradings use." => Some(("grading-cmd", "gr-the-group-s-surface-its-volume-base-surface-and-what")),
         "The object is not a feature line whose elevations can be edited." => Some(("grading-cmd", "gr-the-object-is-not-a-feature-line-whose-elevations-can")),
         "The tessellation values must be numbers." => Some(("grading-cmd", "gr-the-tessellation-values-must-be-numbers")),
+        "A grading group named \"{}\" already exists." => Some(("grading-cmd", "gr-group-name-taken")),
         "Unselect all rows" => Some(("grading-cmd", "gr-unselect-all-rows")),
         "Grade back" => Some(("grading-cmd", "gr-grade-back")),
         "Grade ahead" => Some(("grading-cmd", "gr-grade-ahead")),

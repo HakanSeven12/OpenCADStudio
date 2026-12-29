@@ -15040,6 +15040,7 @@ grading-cmd =
     .gr-the-group-s-surface-its-volume-base-surface-and-what = Grubun yüzeyi, hacim taban yüzeyi ve derecelendirmelerinin kullandıkları.
     .gr-the-object-is-not-a-feature-line-whose-elevations-can = Nesne, kotları düzenlenebilen bir öznitelik çizgisi değil.
     .gr-the-tessellation-values-must-be-numbers = Mozaik değerleri sayı olmalıdır.
+    .gr-group-name-taken = "__ocs_fmt_0__" adlı bir derecelendirme grubu zaten var.
     .gr-unselect-all-rows = Tüm satırların seçimini kaldır
     .gr-grade-back = Geri eğim
     .gr-grade-ahead = İleri eğim

@@ -506,7 +506,10 @@ pub enum StyleMsg {
 pub struct GroupPropsWindow {
     pub group: u64,
     pub tab: usize,
+    /// The group's name as written (the title's).
     pub name: String,
+    /// The Name field's text, written on Apply.
+    pub name_text: String,
     pub description: String,
     /// The automatic surface's name, when the group has one.
     pub surface: Option<String>,
@@ -716,6 +719,8 @@ pub enum GradingDialogMsg {
     // Create Grading Group
     Name(String),
     OpenName,
+    /// Grading Group Properties' Name field.
+    GroupName(String),
     Description(iced::widget::text_editor::Action),
     DescriptionText(String),
     AutoSurface(bool),
@@ -2080,7 +2085,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(4);
     let summary = crate::tf!("{} gradings · {} criteria · {} styles", w.gradings, w.criteria.len(), w.styles.len()).into_owned();
     let body = column![
-        stacked(t!("Name").into_owned(), field(&w.name, None)),
+        stacked(t!("Name").into_owned(), field(&w.name_text, Some(GradingDialogMsg::GroupName))),
         fold(t!("Description").into_owned(), if w.folds.open(Fold::GroupDescription) { String::new() } else { first_line(&w.description) }, Fold::GroupDescription, w.folds, field(&w.description, Some(GradingDialogMsg::DescriptionText))),
         fold(t!("Automatic surface").into_owned(), w.surface.clone().unwrap_or_default(), Fold::GroupSurface, w.folds, surface),
         fold(t!("Volume base surface").into_owned(), if w.base_on { base_name } else { String::new() }, Fold::GroupBase, w.folds, base),

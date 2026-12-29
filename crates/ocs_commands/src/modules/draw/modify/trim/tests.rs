@@ -3405,6 +3405,34 @@ fn extrim_line_between(a: [f64; 2], b: [f64; 2]) -> EntityType {
 }
 
 #[test]
+fn a_cut_or_extended_line_keeps_its_slope() {
+    // It rises by one for every five along x.
+    let mut line = LineEnt::new();
+    line.start = Vector3::new(-20.0, 5.0, 0.0);
+    line.end = Vector3::new(20.0, 5.0, 8.0);
+    let ends = |piece: &EntityType| {
+        let EntityType::Line(line) = piece else { panic!("{piece:?}") };
+        [line.start.x, line.start.z, line.end.x, line.end.z]
+    };
+    let same = |found: Vec<[f64; 4]>, wanted: &[[f64; 4]]| {
+        assert_eq!(found.len(), wanted.len(), "{found:?}");
+        for (a, b) in found.iter().flatten().zip(wanted.iter().flatten()) {
+            assert!((a - b).abs() < 1e-9, "{found:?} instead of {wanted:?}");
+        }
+    };
+
+    let trimmed = trim_line(&line, &[0.25, 0.75], 0.5);
+    same(trimmed.iter().map(ends).collect(), &[[-20.0, 0.0, -10.0, 2.0], [10.0, 6.0, 20.0, 8.0]]);
+
+    let edges = build_geos(&[xline_at(30.0, -5.0, 30.0, 15.0, 2), xline_at(-30.0, -5.0, -30.0, 15.0, 3)]);
+    let longer = [1.0, 0.0].map(|pick| extend_line(&line, pick, &edges).unwrap());
+    same(longer.iter().map(ends).collect(), &[[-20.0, 0.0, 30.0, 10.0], [-30.0, -2.0, 20.0, 8.0]]);
+
+    let outside = extrim_in_square(EntityType::Line(line), false).unwrap();
+    same(outside.iter().map(ends).collect(), &[[-20.0, 0.0, 0.0, 4.0], [10.0, 6.0, 20.0, 8.0]]);
+}
+
+#[test]
 fn extrim_leaves_objects_the_boundary_does_not_cut() {
     let inside = || {
         [

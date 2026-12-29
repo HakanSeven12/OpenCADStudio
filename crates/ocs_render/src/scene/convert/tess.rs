@@ -2047,8 +2047,10 @@ fn tessellate_entity_inner(
         // SDF text wires carry a glyph-bounds AABB (the true text extent) set
         // in the Text arm; entity_aabb would mis-place the pick box for MTEXT,
         // so don't clobber it. Every other wire takes the entity AABB.
+        // The strokes of a hatch pattern keep the box of their own piece.
         if b.text_verts.is_empty() {
-            set_wire_aabb(b, aabb);
+            let own = matches!(e, EntityType::Hatch(_));
+            set_wire_aabb(b, if own { WireModel::UNBOUNDED_AABB } else { aabb });
         }
         if let Some(mode) = frame_mode {
             b.display_visible = mode != 0;
@@ -2167,7 +2169,8 @@ fn tessellate_entity_inner(
     // path along its tangent. A polyline with arc segments tessellates to one
     // wire per arc plus one wire of its straight segments, so it walks its own
     // ordered path (`polyline_lt_path`); every other entity is one wire.
-    let own_complex = (!matches!(e, EntityType::MLine(_)))
+    // A hatch has only hidden strokes for the snaps, and no path to walk.
+    let own_complex = (!matches!(e, EntityType::MLine(_) | EntityType::Hatch(_)))
         .then(|| crate::catalog::linetypes::resolve_complex_lt(document, lt_name))
         .flatten();
     if let Some(clt) = own_complex {

@@ -1450,23 +1450,35 @@ fn tessellate_wires(
         let Some(model) = crate::scene::Scene::hatch_model_from_dxf(hatch, color) else {
             return Vec::new();
         };
-        let strokes = model.pattern_strokes_in_space();
-        if strokes.is_empty() {
-            return Vec::new();
-        }
-        let mut points = Vec::with_capacity(strokes.len() * 3);
-        for [start, end] in strokes {
-            if !points.is_empty() {
-                points.push([f64::NAN; 3]);
-            }
-            points.extend([start, end]);
-        }
-        let mut wire = WireModel::solid_f64_named(name, points.clone(), color, false);
-        wire.key_vertices = points;
-        wire.snap_only = true;
-        wire.display_visible = false;
-        wire.plot_visible = false;
-        return vec![wire];
+        // A snap looks at every stroke of a wire near the cursor, so a wire
+        // holds a few neighbouring ones only.
+        const STROKES_PER_WIRE: usize = 32;
+        return model
+            .pattern_strokes_in_space()
+            .chunks(STROKES_PER_WIRE)
+            .map(|strokes| {
+                let mut points = Vec::with_capacity(strokes.len() * 3);
+                for &[start, end] in strokes {
+                    if !points.is_empty() {
+                        points.push([f64::NAN; 3]);
+                    }
+                    points.extend([start, end]);
+                }
+                let mut wire = WireModel::solid_f64_named(name.clone(), points.clone(), color, false);
+                wire.tangent_geoms = strokes
+                    .iter()
+                    .map(|ends| {
+                        let [p1, p2] = ends.map(|end| end.map(|x| x as f32));
+                        TangentGeom::Line { p1, p2 }
+                    })
+                    .collect();
+                wire.key_vertices = points;
+                wire.snap_only = true;
+                wire.display_visible = false;
+                wire.plot_visible = false;
+                wire
+            })
+            .collect();
     }
 
     // MultiLeader is handled by scene/mod.rs since it emits multiple WireModels
@@ -3608,6 +3620,7 @@ mod tests {
         let [wire] = wires.as_slice() else { panic!("expected a hatch pattern snap wire") };
         assert!(wire.snap_only && !wire.display_visible && !wire.plot_visible);
         assert!(wire.key_vertices.len() > 3);
+        assert_eq!(wire.tangent_geoms.len(), wire.key_vertices.split(|point| point[0].is_nan()).count());
         for stroke in wire.key_vertices.split(|point| point[0].is_nan()) {
             let [start, end] = stroke else { panic!("expected a clipped stroke") };
             assert_eq!(start[1], end[1]);

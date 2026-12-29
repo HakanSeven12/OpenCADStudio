@@ -13679,6 +13679,10 @@ impl Scene {
                     // only the stubs intersecting their local aperture.
                     rebuilt += 1;
                     wires.extend(self.preview_wires_for_entity(&context, handle));
+                    // The preview of a hatch is its boundary alone.
+                    if self.display_settings.display_options.hatch_osnap && matches!(entity, EntityType::Hatch(_)) {
+                        wires.extend(self.tessellate_one_in(&context, entity));
+                    }
                 }
             }
             ranges.insert(handle, start..wires.len());

@@ -1327,7 +1327,9 @@ impl Primitive {
             // The step the view draws its wires at and the levels of detail
             // ready for it: one that lands makes another frame. A view at
             // rest asks for the levels it lacks.
-            let lod_step = lod_step(vp, clip_size, headless);
+            let lod_step = lod_step(vp, clip_size, headless, || {
+                inner.faces_among_wires(vp.wire_content_id, || vp.wires.upgrade())
+            });
             let base_lod_choice = |inner: &crate::scene::pipeline::Pipeline,
                                    owner: Option<&crate::scene::pipeline::Pipeline>| {
                 let source = if inner.wire_borrowed { owner } else { Some(inner) };
@@ -3208,10 +3210,15 @@ impl Primitive {
 /// The zoom step a view draws its wires at, `None` for the full detail: a
 /// perspective view, a capture (headless), and a view whose wires are tested
 /// against shaded or hidden faces, where a thinned chord could sink under the
-/// surface it lies on.
-fn lod_step(vp: &ViewportData, clip: Size<u32>, headless: bool) -> Option<i32> {
+/// surface it lies on. The faces of blocks come among the wires.
+fn lod_step(
+    vp: &ViewportData,
+    clip: Size<u32>,
+    headless: bool,
+    faces_among_wires: impl FnOnce() -> bool,
+) -> Option<i32> {
     let faces = (vp.mesh_fill || vp.hidden_line)
-        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty());
+        && (!vp.meshes.is_empty() || !vp.face3d_wires.is_empty() || faces_among_wires());
     if headless || faces || !crate::scene::pipeline::wire_lod::enabled() {
         return None;
     }
@@ -10049,3 +10056,7 @@ mod off_canvas_slot_tests;
 #[cfg(test)]
 #[path = "settle_frame_tests.rs"]
 mod settle_frame_tests;
+
+#[cfg(test)]
+#[path = "faces_detail_tests.rs"]
+mod faces_detail_tests;

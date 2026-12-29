@@ -95,10 +95,11 @@ fn in_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     return vec4<f32>(clip.xy, clip.z - kept * scale, clip.w);
 }
 
-// Draw order only sorts 2D among itself. The depth of the filled 3D meshes in
-// front, written before any 2D by a pass of its own (`Pipeline::render`), still
-// hides a fragment whose real depth (`raw`, the clip z and w before
-// `apply_draw_order`) is behind them, however far its order moved it forward.
+// Draw order only sorts 2D among itself. The depth of the filled 3D meshes and
+// 3-D faces in front, written before any 2D by a pass of its own
+// (`Pipeline::render`), still hides a fragment whose real depth (`raw`, the clip
+// z and w before `apply_draw_order`) is behind them, however far its order moved
+// it forward.
 // A fragment on a mesh's face is not behind it: that pass leaves the faces a
 // few pixels' slope further back. Overlays drawn over everything (selection,
 // previews) turn this off.

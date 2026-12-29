@@ -365,6 +365,22 @@ impl OpenCADStudio {
         }
     }
 
+    /// Waits for the clouds of the current drawing that are still being read. A
+    /// plot or a picture of it has no later frame to show them in.
+    pub(in crate::app) fn finish_cloud_reads(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let i = self.active_tab;
+            let files = cloud_files(&self.tabs[i].scene.session.document).map(|(_, path)| path);
+            let unread: Vec<_> = files.filter(|path| point_cloud::cached(path).is_none()).collect();
+            unread.iter().for_each(|path| point_cloud::wait_for_read(path));
+            if unread.iter().any(|path| point_cloud::cached(path).is_some()) {
+                self.redraw_read_clouds(i);
+            }
+            self.point_ui.held_clouds.extend(unread);
+        }
+    }
+
     /// The end of a read that the drawing started
     /// ([`point_cloud::cached`]): each open drawing with a cloud of that
     /// file draws it again, now with its points, and the clouds that no
@@ -1094,6 +1110,10 @@ mod cloud_georeference_tests;
 #[cfg(test)]
 #[path = "cloud_hide_tests.rs"]
 mod cloud_hide_tests;
+
+#[cfg(test)]
+#[path = "cloud_plot_tests.rs"]
+mod cloud_plot_tests;
 
 #[cfg(test)]
 #[path = "cloud_adjust_tests.rs"]

@@ -2555,6 +2555,7 @@ impl Pipeline {
             skip_geometry: false,
             skip_hatch_frame: false,
             skip_background: false,
+            points_alone: false,
             occluded_edges: false,
             slot_id: u64::MAX,
             slot_owner: std::sync::Weak::new(),

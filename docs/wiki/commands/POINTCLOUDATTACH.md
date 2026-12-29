@@ -79,5 +79,6 @@ Versions 1.0 to 1.4 with point formats 0 to 10 are read: the position of each po
 - The command-line form stores the path relative to the drawing. If the drawing has not been saved yet, the full path is stored and made relative on the first save.
 - From the command line, the cloud is locked when the `POINTCLOUDLOCK` variable is 1.
 - The points show in the 3D visual styles. In 2D Wireframe, which a new drawing starts with, only the box of the cloud shows ([`POINTCLOUD2DVSDISPLAY`](POINTCLOUD2DVSDISPLAY-System-Variable)); pick another one with [`VS`](VS-Command).
+- A plot has the points of every view that shows them, as a picture under the lines, texts and fills of the drawing.
 - If the file cannot be read, the command line reports `All scans are not found or invalid.` and nothing is attached.
 - Attaching is one undo step.

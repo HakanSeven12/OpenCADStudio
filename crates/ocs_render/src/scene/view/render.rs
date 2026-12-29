@@ -1,6 +1,9 @@
 // GPU rendering primitives, shader::Program / shader::Primitive impls,
 // and entity render-style helpers for the Scene.
 
+mod view_part;
+pub use view_part::{PlottedView, ViewPart};
+
 use super::overlay_window::OverlayWindow;
 use crate::catalog::plot_style::PlotStyleTableExt as _;
 use document::types::{Color as AcadColor, LineWeight};
@@ -390,6 +393,8 @@ pub struct ViewportData {
     /// viewport on a paper layout sits ON the sheet: anything it painted first
     /// would cover the page it is supposed to be a window in.
     pub(in crate::scene) skip_background: bool,
+    /// Its points alone, for a plot of the rest as lines ([`ViewPart::Points`]).
+    points_alone: bool,
     pub(in crate::scene) geometry_epoch: u64,
     /// Camera generation captured when this Primitive was assembled. Paired
     /// with `geometry_epoch` so the per-frame scissor / LOD recompute runs.
@@ -1377,6 +1382,7 @@ impl Primitive {
             // Interaction LOD: skip the hatch draw this frame while navigating.
             inner.skip_hatch_frame = vp.skip_hatch;
             inner.skip_background = vp.skip_background;
+            inner.points_alone = vp.points_alone;
             inner.occluded_edges = vp.occluded_edges;
             if skip {
                 // The solids the halo mask rings: the frame is kept, so a
@@ -3407,6 +3413,7 @@ fn render_signature(
     // frame (skip_hatch flips false) re-renders with hatches and re-caches.
     vp.skip_hatch.hash(&mut h);
     vp.skip_background.hash(&mut h);
+    vp.points_alone.hash(&mut h);
     placement.size.width.hash(&mut h);
     placement.size.height.hash(&mut h);
     // The fraction of a pixel the frame is placed at is not part of it:
@@ -7007,6 +7014,22 @@ impl Scene {
         }
     }
 
+    /// What `build` makes of a view, for a picture off the screen. Nothing draws
+    /// it again when the points come that its views ask for, and a plot draws a
+    /// view in parts that have to match.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn for_a_picture<T>(&self, build: impl Fn() -> T) -> T {
+        use crate::scene::model::point_cloud::detail;
+        let before = detail::arrivals();
+        self.view_state.picture.set(true);
+        let mut made = build();
+        if detail::settle() != before {
+            made = build();
+        }
+        self.view_state.picture.set(false);
+        made
+    }
+
     /// Build a headless off-screen [`Primitive`] for the active layout without
     /// mutating `vp_size`, render aspect, nav-perf, or live selection state.
     #[cfg(not(target_arch = "wasm32"))]
@@ -7049,21 +7072,12 @@ impl Scene {
             instances
         };
 
-        let build = || -> Vec<ViewportData> {
+        let mut viewports: Vec<ViewportData> = self.for_a_picture(|| {
             instances
                 .iter()
                 .filter_map(|inst| self.viewport_data_for(inst, canvas, None, false, false, true))
                 .collect()
-        };
-        // Nothing draws this again when the points come that its views ask for,
-        // and a plot draws a view in parts that have to match.
-        let before = crate::scene::model::point_cloud::detail::arrivals();
-        self.view_state.picture.set(true);
-        let mut viewports = build();
-        if crate::scene::model::point_cloud::detail::settle() != before {
-            viewports = build();
-        }
-        self.view_state.picture.set(false);
+        });
 
         // Retain strong Arcs so async background GPU preparation never loses Weak targets.
         for vp in &mut viewports {
@@ -7099,22 +7113,7 @@ impl Scene {
             if paper_space_last && viewports.len() > 1 {
                 let sheet = viewports.remove(0);
                 let mut bg_sheet = sheet.clone();
-                let empty_wires = Arc::new(Vec::new());
-                bg_sheet.wires = Arc::downgrade(&empty_wires);
-                bg_sheet._wires_copy = Some(empty_wires);
-                bg_sheet.points = Arc::default();
-                bg_sheet.face3d_wires = Arc::new(Vec::new());
-                bg_sheet.text_verts = Arc::default();
-                bg_sheet.annotation_context_wires = Arc::new(Vec::new());
-                bg_sheet.selected_annotation_context_wires = Arc::new(Vec::new());
-                bg_sheet.preview_wires = Arc::new(Vec::new());
-                bg_sheet.preview_hatches = Arc::new(Vec::new());
-                bg_sheet.selection_hatches = Arc::new(Vec::new());
-                bg_sheet.halo_wires = Arc::new(Vec::new());
-                bg_sheet.preview_text_verts = Arc::new(Vec::new());
-                bg_sheet.wipeout_hatches = Arc::new(Vec::new());
-                bg_sheet.images = Arc::new(Vec::new());
-                bg_sheet.meshes = Arc::new(Vec::new());
+                bg_sheet.drop_objects();
                 let bg_hatches: Vec<_> = sheet
                     .hatches
                     .iter()
@@ -7123,7 +7122,6 @@ impl Scene {
                     .collect();
                 bg_sheet.hatches = Arc::new(bg_hatches);
                 bg_sheet.skip_background = false;
-                bg_sheet.wire_content_id = 0;
 
                 let mut overlay_sheet = sheet;
                 overlay_sheet.instance_id ^= 0x5053_4f56_4552_4c41;
@@ -8350,6 +8348,7 @@ impl Scene {
                 || (!inst.paper_sheet
                     && self.session.current_layout != "Model"
                     && display.background.params[0] < 0.5),
+            points_alone: false,
             geometry_epoch: self.epochs.geometry_epoch,
             camera_generation: self.epochs.camera_generation,
             wire_content_id,

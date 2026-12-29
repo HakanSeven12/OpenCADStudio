@@ -861,15 +861,7 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
-                        self.plugins.last_list_click = None;
-                        if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                            let tab_id = state.tab_id;
-                            let plugin_id = state.plugin_id.clone();
-                            let command_id = state.command_id;
-                            *state =
-                                crate::ui::window::plugin_dialog::PluginDialogState::new(*new_def)
-                                    .with_owner(tab_id, plugin_id, command_id);
-                        }
+                        self.replace_plugin_dialog(*new_def);
                         return Task::none();
                     }
                     Some(ocs_plugin_api::dialog::DialogActionResponse::Submit) => {

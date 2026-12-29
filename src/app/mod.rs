@@ -4484,11 +4484,29 @@ impl OpenCADStudio {
         } else {
             (None, explicit_plugin_id, None)
         };
+        // The next dialog of the same answer comes in the window of the last.
+        if def.fit_window {
+            self.refit_tool_window(ModalKind::PluginDialog);
+        }
         let mut state = crate::ui::window::plugin_dialog::PluginDialogState::new(def)
             .with_owner(tab_id, plugin_id, command_id);
         state.of_command = of_command;
         self.plugins.plugin_dialog_state = Some(state);
         self.active_modal = Some(ModalKind::PluginDialog);
+    }
+
+    /// Show `def` in place of the open plugin dialog, which keeps its owner.
+    pub(crate) fn replace_plugin_dialog(&mut self, def: ocs_plugin_api::dialog::DialogDef) {
+        self.plugins.last_list_click = None;
+        let Some(state) = &mut self.plugins.plugin_dialog_state else { return };
+        let fit_window = def.fit_window;
+        let of_command = state.of_command;
+        *state = crate::ui::window::plugin_dialog::PluginDialogState::new(def)
+            .with_owner(state.tab_id, state.plugin_id.clone(), state.command_id);
+        state.of_command = of_command;
+        if fit_window {
+            self.refit_tool_window(ModalKind::PluginDialog);
+        }
     }
 
     /// Whether a plugin dialog that blocks the main window is open (#6225).
@@ -4660,16 +4678,7 @@ impl OpenCADStudio {
                 }
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::ReplaceDialog(new_def)) => {
-                self.plugins.last_list_click = None;
-                if let Some(state) = &mut self.plugins.plugin_dialog_state {
-                    let tab_id = state.tab_id;
-                    let plugin_id = state.plugin_id.clone();
-                    let command_id = state.command_id;
-                    let of_command = state.of_command;
-                    *state = crate::ui::window::plugin_dialog::PluginDialogState::new(*new_def)
-                        .with_owner(tab_id, plugin_id, command_id);
-                    state.of_command = of_command;
-                }
+                self.replace_plugin_dialog(*new_def);
             }
             Some(ocs_plugin_api::dialog::DialogActionResponse::Submit) => {
                 return self.on_plugin_dialog_submit();

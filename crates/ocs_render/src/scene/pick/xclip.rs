@@ -496,6 +496,7 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         .iter()
         .map(|&[x, y]| [(x - rx) as f32, (y - ry) as f32])
         .collect();
+    let bounds = ClipBounds::new(poly);
     let boundary: Vec<Curve> = poly
         .iter()
         .zip(poly.iter().cycle().skip(1))
@@ -516,7 +517,16 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
         // A wire the boundary does not touch keeps its geometry as it is, and
         // with it the curve a circle or an arc is drawn from. One that is cut
         // becomes a plain polyline, so take fine enough points first.
-        let untouched = wire_lies_inside(w, poly);
+        let untouched = match wire_position(w, poly, bounds.as_ref()) {
+            ClipPosition::Outside => {
+                // The caller compacts the batch in draw order. Do not detach
+                // the prototype's shared point storage just to clear it.
+                *w = WireModel::default();
+                continue;
+            }
+            ClipPosition::Inside => true,
+            ClipPosition::Cut => false,
+        };
         if !untouched {
             w.resample_plot_curve(None);
         }
@@ -639,8 +649,14 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
             }
             w.text_verts = kept;
         }
+        // A short surviving stroke can otherwise keep the entire uncut
+        // reference's snap buffers alive in every resident view.
+        if !has_clipped_geometry(w) {
+            continue;
+        }
         w.key_vertices
             .retain(|v| point_in_poly((v[0] - rx) as f32, (v[1] - ry) as f32, &lpoly));
+        trim_clipped(&mut w.key_vertices);
         if let Some(p) = w.implicit_node_snap() {
             if !point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly) {
                 w.node_snap_from_dot = false;
@@ -652,6 +668,7 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
                 extras
                     .snap_pts
                     .retain(|(p, _)| point_in_poly((p.x - rx) as f32, (p.y - ry) as f32, &lpoly));
+                trim_clipped(&mut extras.snap_pts);
                 if extras.is_empty() {
                     geom.extras = None;
                 }
@@ -683,10 +700,85 @@ fn clip_materialized(wires: &mut [WireModel], poly: &[[f64; 2]]) {
     }
 }
 
-/// Whether everything `wire` draws lies inside the closed ring `poly`, clear of
-/// its edges. Judged by the box around the wire, so `false` may also mean
-/// "near an edge".
-fn wire_lies_inside(wire: &WireModel, poly: &[[f64; 2]]) -> bool {
+fn trim_clipped<T>(values: &mut Vec<T>) {
+    if values.capacity() >= 128 && values.len() <= values.capacity() / 2 {
+        values.shrink_to_fit();
+    }
+}
+
+enum ClipPosition {
+    Outside,
+    Inside,
+    Cut,
+}
+
+struct ClipBounds {
+    min: [f64; 2],
+    max: [f64; 2],
+}
+
+impl ClipBounds {
+    fn new(poly: &[[f64; 2]]) -> Option<Self> {
+        let mut min = *poly.first()?;
+        let mut max = min;
+        for point in poly {
+            for axis in 0..2 {
+                let v = point[axis];
+                if !v.is_finite() {
+                    return None;
+                }
+                min[axis] = min[axis].min(v);
+                max[axis] = max[axis].max(v);
+            }
+        }
+        Some(Self { min, max })
+    }
+
+    // The local f32 clipper interpolates between the endpoints. Keep a
+    // margin for rounding in the local frame and the high/low split.
+    fn disjoint(&self, lo: [f64; 2], hi: [f64; 2]) -> bool {
+        (0..2).any(|axis| {
+            let a = self.min[axis];
+            let b = self.max[axis];
+            let span = b.max(hi[axis]) - a.min(lo[axis]);
+            let margin =
+                32. * (f32::EPSILON as f64 * span.max(1.) + f64::EPSILON * a.abs().max(b.abs()));
+            hi[axis] < a - margin || lo[axis] > b + margin
+        })
+    }
+
+    // Display chords alone cannot reject an arc. Include every curve
+    // resample_plot_curve can add, even when the displayed run is coarse.
+    fn misses_stroke(&self, wire: &WireModel, mut lo: [f64; 2], mut hi: [f64; 2]) -> bool {
+        use crate::display::wire_model::TangentGeom;
+        if !self.disjoint(lo, hi) {
+            return false;
+        }
+        for curve in &wire.tangent_geoms {
+            let (x, y, r) = match *curve {
+                TangentGeom::Line { .. } => continue,
+                TangentGeom::Circle { center, radius } => {
+                    (center[0] as f64, center[1] as f64, radius.abs() as f64)
+                }
+                // Even for non-orthogonal axes each normalized axis
+                // contributes at most one radius in either coordinate.
+                TangentGeom::Arc { center, radius, .. }
+                | TangentGeom::PlanarCircle { center, radius, .. } => {
+                    (center[0], center[1], 2. * radius.abs())
+                }
+                TangentGeom::PlanarEllipse { .. } => return false,
+            };
+            if !(x.is_finite() && y.is_finite() && r.is_finite()) {
+                return false;
+            }
+            lo = [lo[0].min(x - r), lo[1].min(y - r)];
+            hi = [hi[0].max(x + r), hi[1].max(y + r)];
+        }
+        self.disjoint(lo, hi)
+    }
+}
+
+fn wire_position(wire: &WireModel, poly: &[[f64; 2]], bounds: Option<&ClipBounds>) -> ClipPosition {
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     let mut add = |high: [f32; 3], low: [f32; 3]| {
         for axis in 0..2 {
@@ -707,7 +799,7 @@ fn wire_lies_inside(wire: &WireModel, poly: &[[f64; 2]]) -> bool {
         add(vert.pos, vert.pos_low);
     }
     if lo[0] > hi[0] || lo[1] > hi[1] {
-        return false;
+        return ClipPosition::Cut;
     }
     // Half the width of a wide line, and the bulge of a curve past its chords.
     let mut pad = wire
@@ -718,7 +810,19 @@ fn wire_lies_inside(wire: &WireModel, poly: &[[f64; 2]]) -> bool {
     if !wire.tangent_geoms.is_empty() {
         pad += 0.02 * (hi[0] - lo[0]).max(hi[1] - lo[1]);
     }
-    box_lies_inside(lo.map(|v| v - pad), hi.map(|v| v + pad), poly)
+    let (lo, hi) = (lo.map(|v| v - pad), hi.map(|v| v + pad));
+    if wire.point_marker.is_none()
+        && wire.fill_tris.is_empty()
+        && wire.text_verts.is_empty()
+        && bounds.is_some_and(|b| b.misses_stroke(wire, lo, hi))
+    {
+        return ClipPosition::Outside;
+    }
+    if box_lies_inside(lo, hi, poly) {
+        ClipPosition::Inside
+    } else {
+        ClipPosition::Cut
+    }
 }
 
 /// Whether the box from `lo` to `hi` lies inside the closed ring `poly`, clear of
@@ -1524,6 +1628,64 @@ mod tests {
             radius: radius as f32,
         }]);
         wire
+    }
+
+    #[test]
+    fn a_short_clipped_stroke_releases_discarded_snap_storage() {
+        let mut wire = WireModel::solid_f64(
+            "1".into(),
+            vec![[-2., 1., 0.], [1024., 1., 0.]],
+            [1.; 4],
+            false,
+        );
+        wire.key_vertices = (0..1024).map(|i| [i as f64 + 0.5, 1., 0.]).collect();
+        let mut wires = vec![wire];
+        clip_wires(&mut wires, &[[0., 0.], [2., 0.], [2., 2.], [0., 2.]]);
+        assert_eq!(wires[0].key_vertices, [[0.5, 1., 0.], [1.5, 1., 0.]]);
+        assert!(wires[0].key_vertices.capacity() < 128);
+    }
+
+    #[test]
+    fn outside_test_includes_curves_and_high_precision_points() {
+        let x = 6_000_000.;
+        let poly = [[x, 0.], [x + 1., 0.], [x + 1., 1.], [x, 1.]];
+        let bounds = ClipBounds::new(&poly);
+        let position = |wire: &WireModel| wire_position(wire, &poly, bounds.as_ref());
+        let line = |a, b| {
+            WireModel::solid_f64(
+                "1".into(),
+                vec![[x + a, 0.5, 0.], [x + b, 0.5, 0.]],
+                [1.; 4],
+                false,
+            )
+        };
+        assert!(matches!(position(&line(1.05, 2.)), ClipPosition::Outside));
+        assert!(matches!(position(&line(0.95, 2.)), ClipPosition::Cut));
+        assert!(matches!(position(&line(1., 2.)), ClipPosition::Cut));
+        let mut stroke = line(2., 4.);
+        stroke.world_width = 3.;
+        assert!(!matches!(position(&stroke), ClipPosition::Outside));
+
+        // A coarse run alone misses the clip, but its arc can enter it.
+        let mut arc = WireModel::solid_f64(
+            "2".into(),
+            vec![[x + 2., 2., 0.], [x + 2., -1., 0.]],
+            [1.; 4],
+            false,
+        );
+        arc.set_tangent_geoms(vec![crate::display::wire_model::TangentGeom::Arc {
+            center: [x + 2., 0.5, 0.],
+            axis_x: [1., 0., 0.],
+            axis_y: [0., 1., 0.],
+            radius: 1.5,
+            start_angle: std::f64::consts::FRAC_PI_2,
+            end_angle: 3. * std::f64::consts::FRAC_PI_2,
+        }]);
+        assert!(!matches!(position(&arc), ClipPosition::Outside));
+        let mut wires = vec![arc, line(1.05, 2.), line(0.95, 2.)];
+        clip_wires(&mut wires, &poly);
+        assert_eq!(wires.len(), 2);
+        assert!(wires[0].points.len() > 2);
     }
 
     #[test]

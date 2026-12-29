@@ -1671,22 +1671,31 @@ impl OpenCADStudio {
                     };
                     let crossing = req["crossing"].as_bool().unwrap_or(false);
                     let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;
-                    let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+                    // Like a pointer selection, project and pick in the same
+                    // pane. In MSPACE the sheet camera sees paper coordinates.
+                    let scene = &self.tabs[i].scene;
+                    let (edit_cam, tile) = match scene.viewport_edit_frame((vw, vh)) {
+                        Some((camera, rect)) => (Some(camera), rect),
+                        None => (None, scene.active_model_tile_bounds(vw, vh)),
+                    };
                     let bounds = iced::Rectangle {
                         width: tile.width,
                         height: tile.height,
                         ..iced::Rectangle::default()
                     };
                     let screen = |x: f64, y: f64| {
-                        let camera = self.tabs[i].scene.view_state.camera.borrow();
-                        camera.project(glam::DVec3::new(x, y, 0.0), bounds)
+                        let point = glam::DVec3::new(x, y, 0.0);
+                        match &edit_cam {
+                            Some(camera) => camera.project(point, bounds),
+                            None => scene.view_state.camera.borrow().project(point, bounds),
+                        }
                     };
                     let (Some(a), Some(p)) = (screen(x1, y1), screen(x2, y2)) else {
                         return err("select: the window is not in view");
                     };
                     let (mut handles, _) = self.box_selection_handles(
                         i,
-                        &None,
+                        &edit_cam,
                         bounds,
                         iced::Point::new(a.x, a.y),
                         iced::Point::new(p.x, p.y),
@@ -4823,6 +4832,40 @@ DEAD
         // With nothing to apply, `clear` alone still empties the selection.
         let r = app.automation_op(r#"{"op":"select","clear":true}"#);
         assert_eq!(r["selected"], 0, "{r}");
+    }
+
+    #[test]
+    fn select_window_uses_the_active_viewport_camera_and_model_geometry() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.automation_op(r#"{"op":"run","cmd":"CIRCLE 5000,2500 5"}"#);
+        let scene = &mut app.tabs[app.active_tab].scene;
+        scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        scene.add_layout("Sheet").unwrap();
+        scene.set_current_layout("Sheet".into());
+        let mut vp = document::entities::Viewport::new();
+        vp.id = 2;
+        vp.center = document::types::Vector3::new(100., 80., 0.);
+        vp.width = 120.;
+        vp.height = 60.;
+        vp.view_height = 60.;
+        vp.view_target = document::types::Vector3::new(5000., 2500., 0.);
+        vp.turn_on();
+        let handle = scene.add_entity(document::EntityType::Viewport(Box::new(vp)));
+        scene.session.active_viewport = Some(handle);
+        assert!(scene.viewport_edit_frame((800., 600.)).is_some());
+
+        for (window, crossing, expected) in [
+            ([4990, 2490, 5010, 2510], false, 1),
+            ([5003, 2503, 5012, 2512], false, 0),
+            ([5003, 2503, 5012, 2512], true, 1),
+        ] {
+            let request = serde_json::json!({
+                "op": "select", "clear": true, "window": window, "crossing": crossing,
+            });
+            let result = app.automation_op(&request.to_string());
+            assert_eq!(result["selected"], expected, "{result}");
+        }
     }
 
     /// A window selects what it wholly contains; `crossing` is the mirror box

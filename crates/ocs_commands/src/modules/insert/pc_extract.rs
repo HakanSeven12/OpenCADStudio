@@ -1415,7 +1415,7 @@ mod tests {
             .collect();
         Clouds(vec![(
             Handle::new(1),
-            Arc::new(PlacedCloud { key: 0, instances }),
+            Arc::new(PlacedCloud { key: 0, instances, details: Vec::new() }),
         )])
     }
 

@@ -5280,6 +5280,7 @@ insert =
     .pc-other-crs = 図面は別の座標系です: __ocs_fmt_0__
     .pc-other-heights = ファイルの高さは別の単位です: __ocs_fmt_0__
     .pc-thinned = ファイルには __ocs_fmt_0__ 個の点があり、__ocs_fmt_1__ 個に 1 個を読み込みます。
+    .pc-thinned-close = 近くのビューは残りの点をファイルから読み込みます。
     .pc-not-on-the-web = Web アプリでは点群ファイルをアタッチできません。
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

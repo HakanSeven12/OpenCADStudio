@@ -5296,6 +5296,7 @@ insert =
     .pc-other-crs = The drawing is in another coordinate system: __ocs_fmt_0__.
     .pc-other-heights = The heights of the file are in another unit: __ocs_fmt_0__.
     .pc-thinned = The file holds __ocs_fmt_0__ points; one of every __ocs_fmt_1__ is read.
+    .pc-thinned-close = Close views read the others from the file.
     .pc-not-on-the-web = Point cloud files cannot be attached in the web app.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

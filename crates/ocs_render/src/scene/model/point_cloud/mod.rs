@@ -6,6 +6,7 @@ pub use crate::entities::point_cloud::register_source;
 // re-tessellate or a new render set reuses them.
 
 pub mod classes;
+pub mod detail;
 pub mod las;
 pub mod measured;
 mod rcp;
@@ -24,6 +25,7 @@ use std::time::SystemTime;
 
 /// A scan file's points, in the file's own coordinates (the frame a
 /// PointCloudEx places with its origin and axes).
+#[derive(Default)]
 pub struct CloudPoints {
     /// Unique per decoded file version: keys the placed point sets.
     id: u64,
@@ -57,6 +59,8 @@ pub struct CloudPoints {
     /// The points its file holds, and one of every how many is here.
     pub total: u64,
     pub step: u64,
+    /// How the others are read, for the views close to them ([`detail`]).
+    pub parts: Option<las::parts::Parts>,
     /// The coordinate system its file says it is in.
     pub crs: Option<las::Crs>,
     /// Its unit as INSUNITS numbers it: scans are in metres, and a LAS file is
@@ -128,6 +132,9 @@ fn view_steps(kept_in: usize, kept_out: usize, limit: usize) -> (usize, usize) {
 /// up directions (unit) and its half width and height there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewFocus {
+    /// Which view it is: what it asks for takes the place of what it asked
+    /// for before.
+    pub view: u64,
     pub center: [f64; 3],
     pub right: [f64; 3],
     pub up: [f64; 3],
@@ -191,6 +198,23 @@ impl OctreeNode {
             let share = |along: usize| along * some / all;
             place < whole || place < next && share(place - whole + 1) > share(place - whole)
         }
+    }
+}
+
+impl ViewFocus {
+    /// Whether the view shows some of a box: its `corners`, placed, reach into
+    /// the view's rectangle (any depth).
+    fn reaches(&self, corners: impl Iterator<Item = Vector3>) -> bool {
+        let mut span = [[f64::MAX, f64::MIN]; 2];
+        for w in corners {
+            let d = [w.x - self.center[0], w.y - self.center[1], w.z - self.center[2]];
+            for (axis, s) in [self.right, self.up].iter().zip(&mut span) {
+                let t = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+                s[0] = s[0].min(t);
+                s[1] = s[1].max(t);
+            }
+        }
+        span.iter().zip(self.half).all(|(s, half)| s[0] <= half && s[1] >= -half)
     }
 }
 
@@ -461,6 +485,14 @@ pub fn cached(path: &Path) -> Option<Arc<CloudPoints>> {
 pub struct ReadDone {
     pub path: PathBuf,
     pub failure: Option<String>,
+    /// It was of the points for some close view ([`detail`]).
+    pub detail: bool,
+}
+
+fn tell(done: ReadDone) {
+    if let Some(listener) = read_listener().as_ref() {
+        let _ = listener.unbounded_send(done);
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -515,9 +547,7 @@ fn request_with(path: PathBuf, reader: fn(&Path)) {
                 })
                 .or_else(|| stopped_read(&path));
             reads_running().remove(&path);
-            if let Some(listener) = read_listener().as_ref() {
-                let _ = listener.unbounded_send(ReadDone { path, failure });
-            }
+            tell(ReadDone { path, failure, detail: false });
         });
     if spawned.is_err() {
         reads_running().remove(&path);
@@ -553,7 +583,6 @@ fn remember_failure(path: &Path) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
@@ -573,6 +602,7 @@ pub fn hold(path: &Path, cloud: &Arc<CloudPoints>) {
 /// Lets go of the held cloud of `path`.
 pub fn release(path: &Path) {
     held_clouds().remove(path);
+    detail::release_unreferenced(|other| other != path);
 }
 
 /// The unit of the cloud in `path` ([`CloudPoints::unit`]), 0 while a LAS file
@@ -589,6 +619,7 @@ pub fn unit(path: &Path) -> i16 {
 /// gives the files that its open drawings refer to.
 pub fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     held_clouds().retain(|path, _| keep(path));
+    detail::release_unreferenced(&keep);
     measured::release_unreferenced(keep);
 }
 
@@ -629,6 +660,7 @@ fn surveyed(path: &Path, most: usize) -> Option<CloudPoints> {
         classes: (!read.classes.is_empty()).then(|| classes::Classes::new(read.classes)),
         total: read.total,
         step: read.step,
+        parts: read.parts,
         unit: read.crs.as_ref().and_then(|crs| crs.unit).unwrap_or(0),
         modified: None,
         crs: read.crs,
@@ -637,6 +669,16 @@ fn surveyed(path: &Path, most: usize) -> Option<CloudPoints> {
         intensity: read.intensity,
         normals: Vec::new(),
     })
+}
+
+/// Holds the cloud of the LAS file `path` with `most` of its points at most, as
+/// one of a larger file is, for the tests of other modules.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn test_hold_thinned(path: &Path, most: usize) -> Option<()> {
+    let modified = load(path)?.modified;
+    cloud_cache().pop(&path.to_path_buf());
+    hold(path, &Arc::new(CloudPoints { modified, ..surveyed(path, most)? }));
+    Some(())
 }
 
 /// [`load`] of a LAS file with `most` of its points at most, for the tests of
@@ -780,6 +822,7 @@ fn points_of(scans: &[PlacedScan], preview: Option<Vec<u8>>) -> Result<CloudPoin
         classes: None,
         total: total as u64,
         step: 1,
+        parts: None,
         crs: None,
         unit: 6,
         modified: None,
@@ -819,6 +862,8 @@ pub struct PlacedCloud {
     /// hold equal points, so GPU buffers are reused by key.
     pub key: u64,
     pub instances: Vec<PointInstance>,
+    /// The points it has besides those of the cloud, held while it is shown.
+    pub details: Vec<Arc<detail::Detail>>,
 }
 
 /// Every cloud a view shows, with the POINTCLOUDPOINTSIZE they draw at.
@@ -958,6 +1003,14 @@ impl Measured {
     }
 }
 
+/// Whether the points that a cloud left out of its file can be coloured as its
+/// own are: what was found here for these is not known of them.
+fn known_of_others(cloud: &CloudPoints, style: &Stylization, found: Option<&classes::Classes>, measured: &Measured) -> bool {
+    let own = |found: &classes::Classes| cloud.classes.as_ref().is_some_and(|own| own.generation == found.generation);
+    let by_class = matches!(style, Stylization::Classes(_));
+    measured.colours.is_none() && measured.normals.is_none() && (!by_class || found.is_none_or(own))
+}
+
 /// The colour of each point of one cloud as the drawing shows it.
 struct Painter<'a> {
     cloud: &'a CloudPoints,
@@ -1067,26 +1120,31 @@ impl Painter<'_> {
 fn elevation_range(
     data: &PointCloudExData,
     cloud: &CloudPoints,
-    world: impl Fn(&[f64; 3]) -> Vector3,
+    world: impl Fn(&[f64; 3]) -> Vector3 + Sync,
 ) -> (f64, f64) {
     if data.elevation_apply_to_fixed_range {
         (data.elevation_min, data.elevation_max)
     } else {
-        cloud
-            .positions
-            .iter()
-            .fold((f64::MAX, f64::MIN), |(lo, hi), p| {
-                let z = world(p).z;
-                (lo.min(z), hi.max(z))
-            })
+        heights(cloud, |p| world(p).z)
     }
+}
+
+/// The lowest and the highest point of a cloud, as `height` places them.
+fn heights(cloud: &CloudPoints, height: impl Fn(&[f64; 3]) -> f64 + Sync) -> (f64, f64) {
+    let none = (f64::MAX, f64::MIN);
+    let of = |points: &[[f64; 3]]| {
+        points.iter().map(&height).fold(none, |(lo, hi), z| (lo.min(z), hi.max(z)))
+    };
+    let parts: Vec<_> = cloud.positions.par_chunks(CHUNK_POINTS).map(of).collect();
+    parts.into_iter().fold(none, |a, b| (a.0.min(b.0), a.1.max(b.1)))
 }
 
 /// The points `data` shows, placed through its origin and axes and then
 /// `transform` (a block instance), with its crops applied and the `hidden`
 /// scans left out. With a `focus`, the points in view take most of the
-/// budget, so zooming in shows more of them. `None` when the scan file is
-/// missing or unreadable.
+/// budget, so zooming in shows more of them, and of a thinned cloud also those
+/// that it left out, once they are read ([`detail`]). `None` when the scan file
+/// is missing or unreadable.
 pub fn placed(
     document: &Document,
     data: &PointCloudExData,
@@ -1116,50 +1174,41 @@ pub fn placed(
     let kept = |i: usize, p: &[f64; 3]| {
         !skipped.iter().any(|r| r.contains(&i)) && crops.iter().all(|crop| keeps(crop, p))
     };
-    // The chunks the view shows: their bounds' corners, placed, reach into
-    // the view's rectangle (any depth).
-    let in_view: Vec<bool> = cloud
-        .chunks
-        .iter()
-        .map(|chunk| {
-            let Some(focus) = focus else { return true };
-            let [lo, hi] = chunk.bounds;
-            let mut span = [[f64::MAX, f64::MIN]; 2];
-            for corner in 0..8 {
-                let w = world(&[
-                    if corner & 1 == 0 { lo[0] } else { hi[0] },
-                    if corner & 2 == 0 { lo[1] } else { hi[1] },
-                    if corner & 4 == 0 { lo[2] } else { hi[2] },
-                ]);
-                let d = [w.x - focus.center[0], w.y - focus.center[1], w.z - focus.center[2]];
-                for (axis, s) in [focus.right, focus.up].iter().zip(&mut span) {
-                    let t = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
-                    s[0] = s[0].min(t);
-                    s[1] = s[1].max(t);
-                }
-            }
-            span.iter()
-                .zip(focus.half)
-                .all(|(s, half)| s[0] <= half && s[1] >= -half)
-        })
-        .collect();
-    // Kept points in view and out of it.
-    let (kept_in, kept_out) = cloud.chunks.iter().zip(&in_view).fold(
-        (0usize, 0usize),
-        |(kept_in, kept_out), (chunk, &shown)| {
-            let n = if skipped.is_empty() && crops.is_empty() {
-                chunk.range.len()
-            } else {
-                chunk
-                    .range
-                    .clone()
-                    .filter(|&i| kept(i, &cloud.positions[i]))
-                    .count()
-            };
-            if shown { (kept_in + n, kept_out) } else { (kept_in, kept_out + n) }
-        },
-    );
+    let reaches = |bounds| focus.is_none_or(|focus| focus.reaches(corners(bounds).map(|p| world(&p))));
+    let in_view: Vec<bool> = cloud.chunks.iter().map(|chunk| reaches(chunk.bounds)).collect();
+    // The points kept in view and out of it, and those before each chunk on
+    // its side.
+    let whole = skipped.is_empty() && crops.is_empty();
+    let kept_of = |chunk: &Chunk| {
+        if whole {
+            chunk.range.len()
+        } else if crops.iter().all(|crop| may_keep(crop, chunk.bounds)) {
+            chunk.range.clone().filter(|&i| kept(i, &cloud.positions[i])).count()
+        } else {
+            0
+        }
+    };
+    let kept_of: Vec<usize> = cloud.chunks.par_iter().map(kept_of).collect();
+    let [mut kept_in, mut kept_out] = [0usize; 2];
+    let sides = kept_of.iter().zip(&in_view).map(|(n, &shown)| {
+        let side = if shown { &mut kept_in } else { &mut kept_out };
+        std::mem::replace(side, *side + n)
+    });
+    let before: Vec<usize> = sides.collect();
     let (in_step, out_step) = view_steps(kept_in, kept_out, limit);
+    // The others that the file has there, in a view with room for more than
+    // the points of the cloud.
+    let known = known_of_others(&cloud, &style, found.as_ref(), &measured);
+    let details = match (&cloud.parts, focus) {
+        (Some(parts), Some(focus)) if in_step == 1 && known && skipped.is_empty() => {
+            let room = limit.saturating_sub(kept_in + kept_out.div_ceil(out_step));
+            let levels = (room / kept_in.max(1)).min(parts.levels() as usize) as u32;
+            let places = parts.places(|bounds| reaches(bounds) && crops.iter().all(|crop| may_keep(crop, bounds)));
+            let memory = shown("POINTCLOUDCACHESIZE") as usize * 1024 * 1024;
+            detail::of(&source, &cloud, focus.view, places, levels, memory)
+        }
+        _ => Vec::new(),
+    };
 
     let mut h = rustc_hash::FxHasher::default();
     cloud.id.hash(&mut h);
@@ -1182,6 +1231,7 @@ pub fn placed(
     style.hash(&mut h);
     measured.generations().hash(&mut h);
     skipped.hash(&mut h);
+    details.iter().for_each(|(detail, count)| (detail.cloud.id, count).hash(&mut h));
     let key = h.finish();
 
     type Placed = Mutex<FxHashMap<u64, Weak<PlacedCloud>>>;
@@ -1193,7 +1243,10 @@ pub fn placed(
 
     let started = crate::perf::enabled().then(iced::time::Instant::now);
     // Elevation runs over the cloud's own height unless a fixed range is set.
-    let (low, high) = elevation_range(data, &cloud, world);
+    let (low, high) = match style {
+        Stylization::Ramp { intensity: false, .. } => elevation_range(data, &cloud, world),
+        _ => (0.0, 0.0),
+    };
     let painter = Painter {
         cloud: &cloud,
         style: &style,
@@ -1205,26 +1258,10 @@ pub fn placed(
         high,
         fixed: data.elevation_apply_to_fixed_range,
     };
-    let mut instances = Vec::with_capacity(kept_in / in_step + kept_out / out_step + 2);
-    // Counted apart, so each side is an even sample of its own points.
-    let mut nth = [0usize; 2];
-    let points = cloud.chunks.iter().zip(&in_view).flat_map(|(chunk, &shown)| {
-        chunk.range.clone().map(move |i| (i, shown))
-    });
-    for (i, shown) in points {
-        let p = &cloud.positions[i];
-        if !kept(i, p) {
-            continue;
-        }
-        let (n, step) = if shown { (&mut nth[0], in_step) } else { (&mut nth[1], out_step) };
-        *n += 1;
-        if (*n - 1) % step != 0 {
-            continue;
-        }
-        let w = world(p);
-        let Some([r, g, b]) = painter.color(i, w.z) else {
-            continue;
-        };
+    let instance = |painter: &Painter, i: usize| {
+        let cloud = painter.cloud;
+        let w = world(&cloud.positions[i]);
+        let [r, g, b] = painter.color(i, w.z)?;
         let color = [r, g, b, 255];
         let pos = [w.x as f32, w.y as f32, w.z as f32];
         let normal = cloud.normals.get(i).map_or([0; 4], |n| {
@@ -1233,7 +1270,7 @@ pub fn placed(
             let v = v / v.length().max(1e-12);
             [v.x, v.y, v.z, 0.0].map(|c| (c * 127.0).round() as i8)
         });
-        instances.push(PointInstance {
+        Some(PointInstance {
             pos,
             pos_low: [
                 (w.x - pos[0] as f64) as f32,
@@ -1242,22 +1279,50 @@ pub fn placed(
             ],
             color,
             normal,
-        });
-    }
+        })
+    };
+    // Counted apart, so each side is an even sample of its own points.
+    let of_chunk = |k: usize| -> Vec<PointInstance> {
+        let step = if in_view[k] { in_step } else { out_step };
+        let first = before[k].next_multiple_of(step) - before[k];
+        let show = |i| instance(&painter, i);
+        let chunk = cloud.chunks[k].range.clone();
+        if whole {
+            chunk.skip(first).step_by(step).filter_map(show).collect()
+        } else if kept_of[k] == 0 {
+            Vec::new()
+        } else {
+            let kept = chunk.filter(|&i| kept(i, &cloud.positions[i]));
+            kept.skip(first).step_by(step).filter_map(show).collect()
+        }
+    };
+    let of_detail = |(detail, count): &(Arc<detail::Detail>, usize)| -> Vec<PointInstance> {
+        let cloud = &detail.cloud;
+        let painter = Painter { cloud, found: cloud.classes.as_ref(), ..painter };
+        let kept = |i: &usize| crops.iter().all(|crop| keeps(crop, &cloud.positions[*i]));
+        (0..*count).filter(kept).filter_map(|i| instance(&painter, i)).collect()
+    };
+    let mut instances: Vec<_> = (0..cloud.chunks.len()).into_par_iter().flat_map_iter(of_chunk).collect();
+    instances.extend(details.par_iter().flat_map_iter(of_detail).collect::<Vec<_>>());
     // Spread the points so any leading part of the list is an even sample:
     // a real-time density draws only that part.
-    let instances = spread(instances);
+    let mut instances = spread(instances);
+    instances.truncate(limit);
     crate::perf::record(format_args!(
         "[perf] point-cloud-place {:>7.1}ms shown={}",
         crate::perf::elapsed_ms(started),
         instances.len(),
     ));
-    let placed = Arc::new(PlacedCloud { key, instances });
+    let details = details.into_iter().map(|(detail, _)| detail).collect();
+    let placed = Arc::new(PlacedCloud { key, instances, details });
     let mut cache = placed_cache.lock().ok()?;
     cache.retain(|_, weak| weak.strong_count() > 0);
     cache.insert(key, Arc::downgrade(&placed));
     Some(placed)
 }
+
+/// Points that were taken from a cloud, each with its colour.
+type Taken<T> = Vec<(T, [u8; 3])>;
 
 /// One cloud as the drawing shows it, apart from the drawing: its file, where
 /// it is placed, its crops, its hidden scans and its colours. A worker reads
@@ -1362,6 +1427,36 @@ impl CloudView {
         [w.x, w.y, w.z]
     }
 
+    /// The colours of the points of `cloud`.
+    fn painter<'a>(&'a self, cloud: &'a CloudPoints, found: Option<&'a classes::Classes>, measured: &'a Measured) -> Painter<'a> {
+        let ramp_by_elevation = matches!(self.style, Stylization::Ramp { intensity: false, .. });
+        let (low, high) = match self.fixed {
+            Some(range) => range,
+            None if ramp_by_elevation => heights(cloud, |p| self.world(p)[2]),
+            None => (0.0, 0.0),
+        };
+        Painter {
+            cloud,
+            style: &self.style,
+            found,
+            measured,
+            object_color: self.object_color,
+            axes: self.axes,
+            low,
+            high,
+            fixed: self.fixed.is_some(),
+        }
+    }
+
+    /// The box of some points in plan, once they are placed: its lowest and its
+    /// highest corner.
+    fn plan_of(&self, bounds: [[f64; 3]; 2]) -> [[f64; 2]; 2] {
+        corners(bounds).fold([[f64::MAX; 2], [f64::MIN; 2]], |[low, high], corner| {
+            let [x, y, _] = self.world(&corner);
+            [[low[0].min(x), low[1].min(y)], [high[0].max(x), high[1].max(y)]]
+        })
+    }
+
     /// Every point of `cloud` the drawing shows, none thinned out, that
     /// `pick` takes (from its place in the drawing), with its colour, in the
     /// cloud's order. A run of the file's points whose plan box `near`
@@ -1373,38 +1468,15 @@ impl CloudView {
         near: impl Fn([f64; 2], [f64; 2]) -> bool + Sync,
         pick: impl Fn([f64; 3]) -> Option<T> + Sync,
         stop: &std::sync::atomic::AtomicBool,
-    ) -> Option<Vec<(T, [u8; 3])>> {
+    ) -> Option<Taken<T>> {
         use crate::par::prelude::*;
         use std::sync::atomic::Ordering;
         let found = classes::of(&self.source, cloud);
         let measured = Measured::of(&self.source, cloud, self.lie(), self.stylization);
         let skipped = skipped_of(cloud, &self.hidden);
-        let world = |p: &[f64; 3]| self.origin + self.axes[0] * p[0] + self.axes[1] * p[1] + self.axes[2] * p[2];
-        let ramp_by_elevation = matches!(self.style, Stylization::Ramp { intensity: false, .. });
-        let (low, high) = match self.fixed {
-            Some(range) => range,
-            None if ramp_by_elevation => cloud
-                .positions
-                .iter()
-                .fold((f64::MAX, f64::MIN), |(lo, hi), p| {
-                    let z = world(p).z;
-                    (lo.min(z), hi.max(z))
-                }),
-            None => (0.0, 0.0),
-        };
-        let painter = Painter {
-            cloud,
-            style: &self.style,
-            found: found.as_ref(),
-            measured: &measured,
-            object_color: self.object_color,
-            axes: self.axes,
-            low,
-            high,
-            fixed: self.fixed.is_some(),
-        };
+        let painter = self.painter(cloud, found.as_ref(), &measured);
         let crops: Vec<&PointCloudExCrop> = self.crops.iter().collect();
-        let runs: Option<Vec<Vec<(T, [u8; 3])>>> = cloud
+        let runs: Option<Vec<Taken<T>>> = cloud
             .chunks
             .par_iter()
             .map(|chunk| {
@@ -1415,20 +1487,8 @@ impl CloudView {
                 if skipped.iter().any(|r| r.start <= chunk.range.start && chunk.range.end <= r.end) {
                     return Some(got);
                 }
-                let [lo, hi] = chunk.bounds;
-                let mut plan = [[f64::MAX; 2], [f64::MIN; 2]];
-                for corner in 0..8 {
-                    let w = world(&[
-                        if corner & 1 == 0 { lo[0] } else { hi[0] },
-                        if corner & 2 == 0 { lo[1] } else { hi[1] },
-                        if corner & 4 == 0 { lo[2] } else { hi[2] },
-                    ]);
-                    plan = [
-                        [plan[0][0].min(w.x), plan[0][1].min(w.y)],
-                        [plan[1][0].max(w.x), plan[1][1].max(w.y)],
-                    ];
-                }
-                if !near(plan[0], plan[1]) {
+                let [low, high] = self.plan_of(chunk.bounds);
+                if !near(low, high) {
                     return Some(got);
                 }
                 for i in chunk.range.clone() {
@@ -1436,9 +1496,9 @@ impl CloudView {
                     if skipped.iter().any(|r| r.contains(&i)) || !crops.iter().all(|crop| keeps(crop, p)) {
                         continue;
                     }
-                    let w = world(p);
-                    let Some(taken) = pick([w.x, w.y, w.z]) else { continue };
-                    if let Some(color) = painter.color(i, w.z) {
+                    let w = self.world(p);
+                    let Some(taken) = pick(w) else { continue };
+                    if let Some(color) = painter.color(i, w[2]) {
                         got.push((taken, color));
                     }
                 }
@@ -1449,6 +1509,42 @@ impl CloudView {
             return None;
         }
         Some(runs?.into_iter().flatten().collect())
+    }
+
+    /// The points that a thinned `cloud` left out of its file, as
+    /// [`CloudView::points`] gives those of the cloud. They are read here, only
+    /// from where `near` takes them. `Some(None)` when they cannot be read, or
+    /// not be coloured as the others.
+    pub fn others<T>(
+        &self,
+        cloud: &CloudPoints,
+        near: impl Fn([f64; 2], [f64; 2]) -> bool,
+        pick: impl Fn([f64; 3]) -> Option<T>,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Option<Option<Taken<T>>> {
+        let found = classes::of(&self.source, cloud);
+        let measured = Measured::of(&self.source, cloud, self.lie(), self.stylization);
+        if !known_of_others(cloud, &self.style, found.as_ref(), &measured) {
+            return Some(None);
+        }
+        let shown = skipped_of(cloud, &self.hidden).is_empty();
+        let own = self.painter(cloud, found.as_ref(), &measured);
+        let mut got = Vec::new();
+        let reaches = |bounds| {
+            let [low, high] = self.plan_of(bounds);
+            shown && near(low, high) && self.crops.iter().all(|crop| may_keep(crop, bounds))
+        };
+        let read = detail::each(&self.source, cloud, reaches, stop, |others| {
+            let painter = Painter { cloud: others, found: others.classes.as_ref(), ..own };
+            for (i, p) in others.positions.iter().enumerate() {
+                let w = self.world(p);
+                let Some(taken) = pick(w) else { continue };
+                if self.crops.iter().all(|crop| keeps(crop, p)) {
+                    got.extend(painter.color(i, w[2]).map(|color| (taken, color)));
+                }
+            }
+        })?;
+        Some(read.then_some(got))
     }
 }
 
@@ -1490,16 +1586,43 @@ fn spread<T: Copy>(items: Vec<T>) -> Vec<T> {
     (0..n).map(|k| items[k * stride % n]).collect()
 }
 
+/// The corners of a box.
+fn corners([lo, hi]: [[f64; 3]; 2]) -> impl Iterator<Item = [f64; 3]> {
+    (0..8).map(move |corner| [0, 1, 2].map(|k| if corner >> k & 1 == 0 { lo[k] } else { hi[k] }))
+}
+
+/// A point or a corner of the outline of a crop on its plane, along its normal.
+fn on_plane(crop: &PointCloudExCrop, v: Vector3) -> Vector3 {
+    let d = v - crop.plane;
+    Vector3::new(d.dot(&crop.x_direction), d.dot(&crop.y_direction), 0.0)
+}
+
+/// False when a crop ([`crops_of`]) keeps no point in a box (file coordinates):
+/// it keeps what is inside, and the box is on one side of it.
+fn may_keep(crop: &PointCloudExCrop, bounds: [[f64; 3]; 2]) -> bool {
+    let span = |points: &mut dyn Iterator<Item = Vector3>| {
+        points.fold([[f64::MAX, f64::MIN]; 2], |[x, y], p| {
+            [[x[0].min(p.x), x[1].max(p.x)], [y[0].min(p.y), y[1].max(p.y)]]
+        })
+    };
+    let mut outline = span(&mut crop.points.iter().map(|p| on_plane(crop, *p)));
+    if crop.crop_type == 3 {
+        let [centre, edge] = [0, 1].map(|k| on_plane(crop, crop.points[k]));
+        let radius = (edge.x - centre.x).hypot(edge.y - centre.y);
+        outline = [centre.x, centre.y].map(|c| [c - radius, c + radius]);
+    }
+    let mut of_box = corners(bounds).map(|[x, y, z]| on_plane(crop, Vector3::new(x, y, z)));
+    let of_box = span(&mut of_box);
+    let meet = (0..2).all(|k| of_box[k][0] <= outline[k][1] && of_box[k][1] >= outline[k][0]);
+    meet || crop.inside == crop.inverted
+}
+
 /// Whether a crop keeps point `p` (file coordinates). The crop is a prism
 /// through the plane at `plane` spanned by its two directions; its polygon
 /// is in that plane's coordinates. `inside` keeps the prism's interior and
 /// `inverted` flips it.
 fn keeps(crop: &PointCloudExCrop, p: &[f64; 3]) -> bool {
-    // Points and crop outline on the crop plane, along its normal.
-    let on_plane = |v: Vector3| {
-        let d = v - crop.plane;
-        Vector3::new(d.dot(&crop.x_direction), d.dot(&crop.y_direction), 0.0)
-    };
+    let on_plane = |v| on_plane(crop, v);
     let Vector3 { x, y, .. } = on_plane(Vector3::new(p[0], p[1], p[2]));
     let points: Vec<Vector3> = crop.points.iter().copied().map(on_plane).collect();
     // A circle: its centre and a point on it.

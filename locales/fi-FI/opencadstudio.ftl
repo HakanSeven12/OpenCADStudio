@@ -5294,6 +5294,7 @@ insert =
     .pc-other-crs = Piirustus on toisessa koordinaatistossa: __ocs_fmt_0__.
     .pc-other-heights = Tiedoston korkeudet ovat toisessa yksikössä: __ocs_fmt_0__.
     .pc-thinned = Tiedostossa on __ocs_fmt_0__ pistettä; luetaan joka __ocs_fmt_1__. piste.
+    .pc-thinned-close = Lähinäkymät lukevat loput tiedostosta.
     .pc-not-on-the-web = Pistepilvitiedostoja ei voi liittää verkkosovelluksessa.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

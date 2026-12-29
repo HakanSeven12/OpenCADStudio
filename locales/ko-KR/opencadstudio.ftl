@@ -5294,6 +5294,7 @@ insert =
     .pc-other-crs = 도면이 다른 좌표계에 있습니다: __ocs_fmt_0__.
     .pc-other-heights = 파일의 높이가 다른 단위로 되어 있습니다: __ocs_fmt_0__.
     .pc-thinned = 파일에 점이 __ocs_fmt_0__개 있으며 __ocs_fmt_1__개마다 1개를 읽습니다.
+    .pc-thinned-close = 가까운 뷰는 나머지 점을 파일에서 읽습니다.
     .pc-not-on-the-web = 웹 애플리케이션에서는 포인트 클라우드 파일을 부착할 수 없습니다.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

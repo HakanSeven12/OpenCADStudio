@@ -5293,6 +5293,7 @@ insert =
     .pc-other-crs = De tekening heeft een ander coördinatenstelsel: __ocs_fmt_0__.
     .pc-other-heights = De hoogten van het bestand hebben een andere eenheid: __ocs_fmt_0__.
     .pc-thinned = Het bestand bevat __ocs_fmt_0__ punten; één op de __ocs_fmt_1__ wordt gelezen.
+    .pc-thinned-close = Weergaven van dichtbij lezen de overige uit het bestand.
     .pc-not-on-the-web = Puntenwolkbestanden kunnen niet worden bijgevoegd in de webapplicatie.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

@@ -5295,6 +5295,7 @@ insert =
     .pc-other-crs = O desenho está em outro sistema de coordenadas: __ocs_fmt_0__.
     .pc-other-heights = As alturas do arquivo estão em outra unidade: __ocs_fmt_0__.
     .pc-thinned = O arquivo tem __ocs_fmt_0__ pontos; é lido um a cada __ocs_fmt_1__.
+    .pc-thinned-close = As vistas próximas leem os demais do arquivo.
     .pc-not-on-the-web = Arquivos de nuvens de pontos não podem ser anexados no aplicativo web.
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

@@ -5279,6 +5279,7 @@ insert =
     .pc-other-crs = ड्रॉइंग किसी दूसरी निर्देशांक प्रणाली में है: __ocs_fmt_0__.
     .pc-other-heights = फ़ाइल की ऊँचाइयाँ किसी दूसरी इकाई में हैं: __ocs_fmt_0__.
     .pc-thinned = फ़ाइल में __ocs_fmt_0__ बिंदु हैं; हर __ocs_fmt_1__ में से एक पढ़ा जाता है।
+    .pc-thinned-close = पास के दृश्य बाकी बिंदु फ़ाइल से पढ़ते हैं।
     .pc-not-on-the-web = वेब अनुप्रयोग में पॉइंट क्लाउड फ़ाइलें संलग्न नहीं की जा सकतीं।
     .pc-clouds = Point Clouds
     .pc-help = Attaches a point cloud scan or project.

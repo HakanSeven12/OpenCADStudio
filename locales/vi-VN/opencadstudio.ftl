@@ -5302,6 +5302,7 @@ insert =
     .pc-other-crs = Bản vẽ ở trong hệ tọa độ khác: __ocs_fmt_0__.
     .pc-other-heights = Độ cao trong tệp dùng đơn vị khác: __ocs_fmt_0__.
     .pc-thinned = Tệp có __ocs_fmt_0__ điểm; cứ __ocs_fmt_1__ điểm thì đọc một điểm.
+    .pc-thinned-close = Các khung nhìn gần đọc các điểm còn lại từ tệp.
     .pc-not-on-the-web = Không thể đính kèm tệp đám mây điểm trong ứng dụng web.
     .pc-clouds = Đám mây điểm
     .pc-help = Đính kèm bản quét hoặc dự án đám mây điểm.

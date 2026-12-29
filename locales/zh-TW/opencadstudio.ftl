@@ -5290,6 +5290,7 @@ insert =
     .pc-other-crs = 圖面使用另一個座標系統：__ocs_fmt_0__。
     .pc-other-heights = 檔案中的高程使用另一種單位：__ocs_fmt_0__。
     .pc-thinned = 檔案包含 __ocs_fmt_0__ 個點；每 __ocs_fmt_1__ 個點讀取一個。
+    .pc-thinned-close = 近距離視圖會從檔案讀取其餘的點。
     .pc-not-on-the-web = 網頁應用程式中無法附加點雲檔案。
     .pc-clouds = 點雲
     .pc-help = 附加點雲掃描或專案。

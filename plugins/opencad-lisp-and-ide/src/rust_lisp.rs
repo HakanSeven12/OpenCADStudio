@@ -8696,9 +8696,32 @@ impl CadBridge for OpenCadRustBridge {
     ) -> Result<Option<lisp_cad::bridge::NentSelResult>, String> {
         use lisp_cad::bridge::NentSelResult;
 
-        if let Some(pick_pt) = pt {
+        if let Some(pick_pt_ucs) = pt {
             self.flush_host_writes_now();
             const PICK_TOL: f64 = 2.0;
+            // `nentselp` accepts a UCS point; transform to WCS for entity hit-testing.
+            let ucs_org = match self.get_var("UCSORG") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 0.0, 0.0],
+            };
+            let ucs_x = match self.get_var("UCSXDIR") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [1.0, 0.0, 0.0],
+            };
+            let ucs_y = match self.get_var("UCSYDIR") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 1.0, 0.0],
+            };
+            let ucs_z = [
+                ucs_x[1] * ucs_y[2] - ucs_x[2] * ucs_y[1],
+                ucs_x[2] * ucs_y[0] - ucs_x[0] * ucs_y[2],
+                ucs_x[0] * ucs_y[1] - ucs_x[1] * ucs_y[0],
+            ];
+            let pick_pt = [
+                ucs_org[0] + pick_pt_ucs[0] * ucs_x[0] + pick_pt_ucs[1] * ucs_y[0] + pick_pt_ucs[2] * ucs_z[0],
+                ucs_org[1] + pick_pt_ucs[0] * ucs_x[1] + pick_pt_ucs[1] * ucs_y[1] + pick_pt_ucs[2] * ucs_z[1],
+                ucs_org[2] + pick_pt_ucs[0] * ucs_x[2] + pick_pt_ucs[1] * ucs_y[2] + pick_pt_ucs[2] * ucs_z[2],
+            ];
             let active_tab = match self.get_var("CTAB") {
                 Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
                 _ => "Model".to_string(),
@@ -8732,8 +8755,9 @@ impl CadBridge for OpenCadRustBridge {
                     }
                     let h = ent.common().handle.value();
                     if let EntityType::Insert(ins) = ent {
-                        if let Some((d, res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
+                        if let Some((d, mut res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
                             if d <= PICK_TOL && d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                                res.pick_pt = pick_pt_ucs;
                                 best = Some((d, res));
                             }
                         }
@@ -8744,7 +8768,7 @@ impl CadBridge for OpenCadRustBridge {
                                 d,
                                 NentSelResult {
                                     handle: h,
-                                    pick_pt,
+                                    pick_pt: pick_pt_ucs,
                                     matrix: None,
                                     containers: Vec::new(),
                                 },
@@ -11046,15 +11070,13 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
+            list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             list.push((70, DxfValue::Int(if p.is_closed { 1 } else { 0 })));
             if let Some(w) = polyline_width::constant(p) {
                 list.push((43, DxfValue::Real(w)));
             }
             list.push((38, DxfValue::Real(p.elevation)));
-            if p.thickness.abs() > 1e-12 {
-                list.push((39, DxfValue::Real(p.thickness)));
-            }
-            list.push((90, DxfValue::Int(p.vertices.len() as i64)));
+            list.push((39, DxfValue::Real(p.thickness)));
             for (v, (start, end)) in p.vertices.iter().zip(polyline_width::widths(p)) {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
                 list.push((40, DxfValue::Real(start)));
@@ -17602,6 +17624,66 @@ mod ssget_early_filter_tests {
         assert!(
             out.contains("C1=2 RGB5=(0 0 255)"),
             "unexpected AcCmColor output: {out}"
+        );
+    }
+
+    #[test]
+    fn test_lwpolyline_dxf_header_order_and_nentselp_vertex_insert() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq e (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                  (90 . 3) (70 . 0)
+                                  (10 0.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0)
+                                  (10 10.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0)
+                                  (10 10.0 10.0) (40 . 0.0) (41 . 0.0) (42 . 0.0))))
+              (setq hit (nentselp '(5.0 0.0 0.0)))
+              (setq enx (entget (car hit)))
+              (setq h (reverse (member (assoc 39 enx) (reverse enx))))
+              (setq v (assoc 90 h))
+              (setq modded (entmod
+                (append
+                  (subst (cons 90 (1+ (cdr v))) v h)
+                  (list '(10 0.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 5.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 10.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 10.0 10.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        (assoc 210 enx)))))
+              (setq new-n (cdr (assoc 90 (entget e))))
+              (princ (strcat "HIT=" (if hit "1" "0") " V=" (itoa (cdr v)) " NEW=" (itoa new-n))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("HIT=1 V=3 NEW=4"),
+            "unexpected lwpolyline nentselp/entmod output: {out}"
+        );
+    }
+
+    #[test]
+    fn test_nentselp_hits_large_bulge_arc_and_elevated_lwpolyline() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              ;; Semicircle of radius 1000 from (0,0) to (2000,0) with bulge 1.0 (midpoint at (1000,-1000))
+              (setq arc_pl (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                       (90 . 2) (70 . 0) (38 . 25.0)
+                                       (10 0.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 1.0)
+                                       (10 2000.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0))))
+              (setq hit (nentselp '(1000.0 -1000.0 0.0)))
+              (princ (strcat "BULGE_HIT=" (if (and hit (equal (car hit) arc_pl)) "1" "0"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("BULGE_HIT=1"),
+            "expected nentselp to hit large-radius elevated bulged polyline: {out}"
         );
     }
 

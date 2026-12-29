@@ -509,10 +509,12 @@ impl OpenCADStudio {
             let g = Handle::new(w.group);
             let surface = grading::group_surfaces(doc, g).0;
             w.surface = surface.map(|s| surface_text(doc, Some(s.value())));
-            // Measured: the tessellation shows the group's values once it
-            // has a surface (10.000m, 3.0000 (d) for a new one), zero again
-            // without.
-            let (spacing, angle) = if surface.is_some() { grading::tessellation_of(doc, g) } else { (0.0, 0.0) };
+            // Measured: without a surface the values the group's record
+            // keeps show (read only), zero without them.
+            let (spacing, angle) = match surface {
+                Some(_) => grading::tessellation_of(doc, g),
+                None => grading::group_settings(doc, g).map_or((0.0, 0.0), |s| (s.spacing, s.angle)),
+            };
             w.spacing = format!("{spacing:.3}{unit}");
             w.angle = format!("{:.4} (d)", angle.to_degrees());
         }
@@ -727,6 +729,11 @@ impl OpenCADStudio {
             _ if w.auto_surface => return fail(self, crate::t!("The tessellation spacing and angle must be more than 0.").into_owned()),
             _ => grading::TESSELLATION,
         };
+        // The site Select Grading Group shows, when it opened this window.
+        let chosen = self.dialogs.grading_dialogs.windows.iter().rev().find_map(|w| match w {
+            GradingWindow::SelectGroup(s) => s.sites.get(s.site).map(|x| x.0.clone()),
+            _ => None,
+        });
         self.push_undo_snapshot(i, "CREATEGRADINGGROUP");
         let doc = &mut self.tabs[i].scene.session.document;
         let mut added = Vec::new();
@@ -741,7 +748,15 @@ impl OpenCADStudio {
         }
         // The group's record keeps its description and tessellation (measured).
         let description = w.description.text().trim_end().to_string();
-        let group = match c3d::create::add_grading_group_named(doc, &name).and_then(|h| c3d::create::set_grading_group_settings(doc, h, &description, tessellation.0, tessellation.1).map(|_| h)) {
+        // The group's record names its site (the first by name otherwise,
+        // where the windows list a group without one).
+        let sites = super::parcels::sites(doc);
+        let site = chosen.and_then(|n| sites.iter().find(|s| s.1 == n)).or_else(|| sites.iter().min_by_key(|s| s.1.to_lowercase())).map(|s| s.0);
+        let made = match site {
+            Some(s) => c3d::create::add_grading_group_in_site(doc, &name, s),
+            None => c3d::create::add_grading_group_named(doc, &name),
+        };
+        let group = match made.and_then(|h| c3d::create::set_grading_group_settings(doc, h, &description, tessellation.0, tessellation.1).map(|_| h)) {
             Ok(h) => h,
             Err(e) => {
                 self.discard_last_undo_entry(i);
@@ -2037,21 +2052,18 @@ impl OpenCADStudio {
             },
             G::AutoSurface(on) => match top {
                 Some(GradingWindow::CreateGroup(w)) => w.auto_surface = on,
-                // Measured: checked, Create Surface at once (Cancel of
-                // the properties takes the surface back); cleared, the
-                // group keeps no surface.
+                // Measured: checked, Create Surface at once under the next
+                // surface name (Cancel of the properties takes the surface
+                // back); cleared, whether the surface goes is asked first.
                 Some(GradingWindow::GroupProps(w)) => {
                     let (group, base) = (w.group, w.base_on.then(|| w.surfaces.get(w.base).map(|s| s.1)).flatten());
                     let i = self.active_tab;
                     let doc = &self.tabs[i].scene.session.document;
                     let tessellation = grading::tessellation_of(doc, Handle::new(group));
                     if on {
-                        let name = group_name(doc, Some(group));
                         self.open_create_surface(Purpose::Grading(group, base, tessellation.0, tessellation.1));
-                        // Measured: the surface is named after the group.
-                        if let Some(s) = self.dialogs.surface_dialogs.create.as_mut() {
-                            s.name = name;
-                        }
+                    } else if let Some(name) = w.surface.clone() {
+                        self.grading_window(GradingWindow::DeleteSurface(name));
                     } else {
                         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
                         let doc = &mut self.tabs[i].scene.session.document;
@@ -2227,6 +2239,44 @@ impl OpenCADStudio {
                 Some(GradingWindow::FromSurface(w)) => w.surface = w.surfaces.iter().position(|x| x.0 == s).unwrap_or(w.surface),
                 _ => {}
             },
+            // Measured: Yes deletes the surface; No keeps it built from the
+            // gradings' lines, no longer the group's ("converted to a
+            // detached surface"); either way the group keeps its base.
+            G::DeleteSurface(delete) => {
+                let Some(GradingWindow::DeleteSurface(name)) = self.dialogs.grading_dialogs.windows.pop() else { return Task::none() };
+                self.reset_modal_geometry();
+                self.refit_tool_window(ModalKind::Grading);
+                let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last() else { return Task::none() };
+                let (group, base) = (Handle::new(w.group), w.base_on.then(|| w.surfaces.get(w.base).map(|s| Handle::new(s.1))).flatten());
+                let i = self.active_tab;
+                let surface = grading::group_surfaces(&self.tabs[i].scene.session.document, group).0;
+                if surface.is_some_and(|s| self.reject_locked_edit(i, s)) {
+                    return Task::none();
+                }
+                self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
+                let doc = &mut self.tabs[i].scene.session.document;
+                match grading::clear_group_surface(doc, group, base, delete) {
+                    Ok(surface) => {
+                        if let Some(s) = surface {
+                            // On the screen, in the selection and in what
+                            // follows the surface too.
+                            match delete {
+                                true => self.tabs[i].scene.erase_entities(&[s]),
+                                false => self.tabs[i].scene.bump_entities(&[(s, crate::scene::ChangeKind::Modified)]),
+                            }
+                            self.refresh_properties();
+                        }
+                        self.tabs[i].dirty = true;
+                        self.grading_group_props_refresh();
+                        if !delete {
+                            self.command_line.push_info(&crate::tf!("Surface \"{}\" has been converted to a detached surface.", name));
+                        }
+                    }
+                    Err(e) => {
+                        self.group_props_failed(e);
+                    }
+                }
+            }
             G::FlattenGrade(grade) => {
                 if let Some(GradingWindow::Flatten(g)) = top {
                     *g = grade;
@@ -2473,6 +2523,10 @@ impl OpenCADStudio {
             }
             GradingWindow::InsertPoint(w) => self.elevation_insert_ok(&w),
             GradingWindow::FromSurface(w) => self.elevation_from_surface_ok(&w),
+            // Enter answers Yes.
+            GradingWindow::DeleteSurface(_) => {
+                let _ = self.on_grading_dialog(G::DeleteSurface(true));
+            }
         }
     }
 
@@ -3088,10 +3142,12 @@ impl OpenCADStudio {
         if new_base == base && !described && grading::tessellation_of(doc, g) == (spacing, angle) {
             return true;
         }
+        let retessellated = grading::tessellation_of(doc, g) != (spacing, angle);
         self.push_undo_snapshot(i, "GRADINGGROUPPROPERTIES");
         let doc = &mut self.tabs[i].scene.session.document;
         let recorded = c3d::create::set_grading_group_settings(doc, g, w.description.trim_end(), spacing, angle).map_err(|e| e.to_string());
-        match recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle))) {
+        let surfaces = recorded.and_then(|_| grading::set_group_surfaces(doc, g, Some(surface), new_base, (spacing, angle)));
+        match surfaces.and_then(|_| if retessellated { grading::rebuild_group_surface(doc, g) } else { Ok(()) }) {
             Ok(()) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -3958,6 +4014,8 @@ impl OpenCADStudio {
             (GradingWindow::GroupProps(_), "base") => m(G::Base(value.into())),
             (GradingWindow::GroupProps(_), "apply") => m(G::Apply),
             (GradingWindow::Flatten(_), "grade") => m(G::FlattenGrade(on)),
+            (GradingWindow::DeleteSurface(_), "yes") => m(G::DeleteSurface(true)),
+            (GradingWindow::DeleteSurface(_), "no") => m(G::DeleteSurface(false)),
             (GradingWindow::InsertPoint(_), "station") => m(G::InsertStation(value.into())),
             (GradingWindow::InsertPoint(_), "elevation") => m(G::InsertElevation(value.into())),
             (GradingWindow::FromSurface(_), "surface") => m(G::Surface(value.into())),

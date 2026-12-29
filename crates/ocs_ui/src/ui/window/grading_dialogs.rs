@@ -610,6 +610,9 @@ pub enum GradingWindow {
     GroupProps(GroupPropsWindow),
     /// The Grading Elevation Editor's Flatten (`true`: Constant Grade).
     Flatten(bool),
+    /// Automatic surface creation cleared: whether the group's surface
+    /// (named) is deleted, or kept as a surface of its own.
+    DeleteSurface(String),
     /// The Grading Elevation Editor's Insert Elevation Point.
     InsertPoint(InsertPointWindow),
     /// The Grading Elevation Editor's Elevations from Surface.
@@ -659,6 +662,7 @@ impl GradingWindow {
             GradingWindow::GradingProps(_) => t!("Grading Properties").into_owned(),
             GradingWindow::GroupProps(w) => crate::tf!("Grading Group Properties - {}", w.name).into_owned(),
             GradingWindow::Flatten(_) => t!("Flatten").into_owned(),
+            GradingWindow::DeleteSurface(_) => t!("Delete Surface").into_owned(),
             GradingWindow::InsertPoint(_) => t!("Insert PVI").into_owned(),
             GradingWindow::FromSurface(_) => t!("Set Elevations from Surface").into_owned(),
             GradingWindow::Style(w) => crate::tf!("Grading Style - {}", w.title).into_owned(),
@@ -686,6 +690,7 @@ impl GradingWindow {
             GradingWindow::Criteria(_) => (560, 640),
             GradingWindow::AutoBalance(_) => (380, 230),
             GradingWindow::Flatten(_) => (380, 260),
+            GradingWindow::DeleteSurface(_) => (400, 170),
             GradingWindow::InsertPoint(_) => (380, 280),
             GradingWindow::FromSurface(_) => (420, 380),
             GradingWindow::Style(_) => (800, 560),
@@ -762,6 +767,8 @@ pub enum GradingDialogMsg {
     Elevation(ElevationMsg),
     // Flatten / Insert PVI / Set Elevations from Surface
     FlattenGrade(bool),
+    /// The automatic surface cleared: deleted (`true`) or kept detached.
+    DeleteSurface(bool),
     InsertStation(String),
     InsertElevation(String),
     SurfaceBreaks(bool),
@@ -971,6 +978,7 @@ pub fn view_window<'a>(w: &'a GradingWindow, sizing: crate::ui::modal::ModalSizi
         GradingWindow::GradingProps(w) => view_grading_props(w, sizing.height),
         GradingWindow::GroupProps(w) => view_group_props(w, sizing.height),
         GradingWindow::Flatten(grade) => view_flatten(*grade, sizing.height),
+        GradingWindow::DeleteSurface(name) => view_delete_surface(name, sizing.height),
         GradingWindow::InsertPoint(w) => view_insert_point(w, sizing.height),
         GradingWindow::FromSurface(w) => view_from_surface(w, sizing.height),
         GradingWindow::Style(w) => view_style(w, sizing.height),
@@ -1480,6 +1488,19 @@ fn view_flatten<'a>(grade: bool, h: Length) -> Element<'a, Message> {
     ]
     .spacing(10);
     column![body, Space::new().height(h), footer("flatten", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+}
+
+fn view_delete_surface<'a>(name: &str, h: Length) -> Element<'a, Message> {
+    let body = heading(SURFACE_ICON, t!("Delete Surface").into_owned(), crate::tf!("Delete the surface, {}?", name).into_owned());
+    let buttons = row![
+        Space::new().width(Fill),
+        dialog_button(t!("Cancel"), Message::CloseModal, false),
+        dialog_button(t!("No"), msg(GradingDialogMsg::DeleteSurface(false)), false),
+        crate::ui::style::form::dialog_button_styled_opt(t!("Yes"), crate::ui::style::form::on_enter_maybe(Some(msg(GradingDialogMsg::DeleteSurface(true)))), button::primary),
+    ]
+    .spacing(6)
+    .align_y(iced::Center);
+    column![body, Space::new().height(h), buttons].spacing(10).into()
 }
 
 fn view_insert_point(w: &InsertPointWindow, h: Length) -> Element<'_, Message> {
@@ -2037,9 +2058,11 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .spacing(8);
     let base_name = w.surfaces.get(w.base).map(|s| s.0.clone()).unwrap_or_default();
     let base = row![
-        container(crate::ui::kit::form::check(String::new(), w.base_on, Some(msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
-        choice(base_name.clone(), w.surfaces.iter().map(|s| s.0.clone()).collect(), w.base_on.then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg)),
-        icon_button(PICK_ICON, w.base_on.then_some(GradingDialogMsg::PickSurface)),
+        // Measured: without an automatic surface the switch and the surface
+        // are greyed (the base the group keeps stays shown).
+        container(crate::ui::kit::form::check(String::new(), w.base_on, has_surface.then(|| msg(GradingDialogMsg::BaseOn(!w.base_on))))).width(Length::Fixed(30.0)),
+        choice(base_name.clone(), w.surfaces.iter().map(|s| s.0.clone()).collect(), (has_surface && w.base_on).then_some(GradingDialogMsg::Base as fn(String) -> GradingDialogMsg)),
+        icon_button(PICK_ICON, (has_surface && w.base_on).then_some(GradingDialogMsg::PickSurface)),
     ]
     .spacing(6)
     .align_y(iced::Center);

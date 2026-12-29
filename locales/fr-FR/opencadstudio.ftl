@@ -4027,6 +4027,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTENSION__ocs_fmt_0__ Traversage: coin opposé:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ Fence: points de sélection [__ocs_fmt_1__ placé, Entrée = extension croisée]:
     .extrim-click-the-side-to-trim-away = EXTRIM Cliquez sur le côté pour couper :
+    .extrim-erase-uncut-objects-no = Effacer les objets non coupés : Non
+    .extrim-erase-uncut-objects-yes = Effacer les objets non coupés : Oui
     .extrim-select-cutting-boundary = EXTRIM Sélectionnez la limite de coupe :
     .edge-extend-title-case = Edge: Étendre
     .erase = Effacer

@@ -161,7 +161,7 @@
 
 ## Layer Manager
 
-- **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager, and a layer created with `LAYER NEW` appears in both lists right away (#6238).
+- **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes
@@ -199,6 +199,8 @@
 
 ## Fixes
 
+- **Automation:** in `--serve`, a plain `open` shows a drawing on the layout it was saved on, with its view and entered viewport, as the window does. A script that needs model space says so with `CTAB Model` (#6256).
+- **`EXTRIM` trims only what crosses the boundary:** Objects that lie wholly on the clicked side stay now; the new option **Erase uncut objects** removes them too, as before. Cut polylines, ellipses and splines keep their type, arcs, color and layer instead of becoming white polylines of many short lines, and rays and construction lines are trimmed as well (#6254).
 - **MCP:** a layout made by `layout_create` with `viewport: false` gets no viewport from `page_setup_set`, a plot or its first opening either (#6249).
 - **Status bar menus:** with many layouts the list of the ☰ menu no longer ends in an empty space; it fits above the bar however many rows of tabs that has (#6246).
 - **Paste between drawings with a different UCS:** `PASTECLIP` and `PASTEBLOCK` place the objects along the axes of the current UCS, as they lay in the UCS they were copied in; the preview shows it. `PASTEBLOCK` no longer turns objects in a drawing whose UCS is turned. `PASTEORIG` keeps the world coordinates (#6235).
@@ -297,3 +299,4 @@
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).
 - `OSOPTIONS` 2 lets object snaps find the strokes of **hatch patterns**: their ends, midpoints, crossings and nearest points. With 3, the default, they are left out as before. *([@emrahoksak](https://github.com/emrahoksak))*
 - The joined letter **ن** in the middle of a word shows again in text with Persian SHX fonts such as Sade and Naskhd. It was left blank (#6252).
+- `TEXT` shows a frame with the size and the angle of the text while it asks for the height and the rotation, so a click there does not turn the text unseen (#6255).

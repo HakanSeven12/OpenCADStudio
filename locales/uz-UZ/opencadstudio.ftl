@@ -4028,6 +4028,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Kesişuvçi: qarama-qarşi burçak:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Çegara çiziği: nuqtalarni tanlang [__ocs_fmt_1__ ta qöyildi, Enter = kesib ötganlarini uzaytiriş]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Qirqib taşlanadigan tomonni bosing:
+    .extrim-erase-uncut-objects-no = Kesilmagan obyektlarni öçiriş: Yöq
+    .extrim-erase-uncut-objects-yes = Kesilmagan obyektlarni öçiriş: Ha
     .extrim-select-cutting-boundary = EXTRIM  Kesuvçi çegarani tanlang:
     .edge-extend-title-case = Qirra: Uzaytiriş
     .erase = Öçiriş

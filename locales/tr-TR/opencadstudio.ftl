@@ -4005,6 +4005,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Kesişen seçim: karşı köşe:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Çit: noktaları seçin [__ocs_fmt_1__ yerleştirildi, Enter = kesişenleri uzat]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Kırpılacak tarafa tıklayın:
+    .extrim-erase-uncut-objects-no = Kesilmeyen nesneleri sil: Hayır
+    .extrim-erase-uncut-objects-yes = Kesilmeyen nesneleri sil: Evet
     .extrim-select-cutting-boundary = EXTRIM  Kesme sınırını seçin:
     .edge-extend-title-case = Kenar: Uzat
     .erase = Sil

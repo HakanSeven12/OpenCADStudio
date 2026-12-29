@@ -4011,6 +4011,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  क्रॉसिंग: विपरीत कोना:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ फ़ेंस: बिंदु चुनें [__ocs_fmt_1__ रखे गए, Enter=आर-पार ऑब्जेक्ट बढ़ाएँ]:
     .extrim-click-the-side-to-trim-away = EXTRIM क्लिक करें, साइड को ट्रिम करने के लिए:
+    .extrim-erase-uncut-objects-no = बिना कटे ऑब्जेक्ट मिटाएँ: नहीं
+    .extrim-erase-uncut-objects-yes = बिना कटे ऑब्जेक्ट मिटाएँ: हाँ
     .extrim-select-cutting-boundary = EXTRIM चुनें काटने की सीमा:
     .edge-extend-title-case = एज: विस्तार
     .erase = एरेस

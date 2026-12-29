@@ -7,7 +7,6 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
         t1 += TAU;
     }
     let span = t1 - t0;
-    let angle_at = |t: f64| t0 + span * t;
 
     // A closed ellipse has no ends for `trim_intervals` to anchor on. Handing
     // it one makes it invent cuts at the parameter seam, so the survivor comes
@@ -35,13 +34,8 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
             return vec![];
         };
         // The survivor runs from the far edge of the removed gap all the way
-        // round to its near edge. Leaving the end below the start is what
-        // signals the wrap to everything downstream.
-        let mut e = orig.clone();
-        e.common.handle = Handle::NULL;
-        e.start_parameter = angle_at(to % 1.0);
-        e.end_parameter = angle_at(from % 1.0);
-        return vec![EntityType::Ellipse(Box::new(e))];
+        // round to its near edge.
+        return ellipse_span(orig, (to, from)).into_iter().collect();
     }
 
     let major_radius = orig.major_axis.x.hypot(orig.major_axis.y);
@@ -63,17 +57,30 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
     });
     trim_intervals(&curve, ts, t_click)
         .into_iter()
-        .filter_map(|(ta, tb)| {
-            if (tb - ta).abs() < 1e-6 {
-                return None;
-            }
-            let mut e = orig.clone();
-            e.common.handle = Handle::NULL;
-            e.start_parameter = angle_at(ta);
-            e.end_parameter = angle_at(tb);
-            Some(EntityType::Ellipse(Box::new(e)))
-        })
+        .filter_map(|span| ellipse_span(orig, span))
         .collect()
+}
+
+/// The part of an ellipse between two parameters of its own span (`0..=1`).
+/// On a closed one the part may run over the seam: leaving the end below the
+/// start is what signals the wrap to everything downstream.
+pub fn ellipse_span(orig: &EllipseEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
+    if (tb - ta).abs() < 1e-6 {
+        return None;
+    }
+    let t0 = orig.start_parameter;
+    let mut t1 = orig.end_parameter;
+    if t1 <= t0 {
+        t1 += TAU;
+    }
+    let span = t1 - t0;
+    let closed = (span - TAU).abs() < 1e-9;
+    let angle_at = |t: f64| t0 + span * if closed { t % 1.0 } else { t };
+    let mut e = orig.clone();
+    e.common.handle = Handle::NULL;
+    e.start_parameter = angle_at(ta);
+    e.end_parameter = angle_at(tb);
+    Some(EntityType::Ellipse(Box::new(e)))
 }
 
 /// Extend an Ellipse arc to the nearest boundary (along the arc direction).
@@ -122,37 +129,40 @@ pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<E
 
 /// Trim a Spline entity. Returns surviving spline pieces (one or two).
 
-pub fn trim_spline(spl: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
-    let Some(curve) = spline_to_nurbs(spl) else {
+pub fn trim_spline(orig: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
+    let Some(curve) = spline_to_nurbs(orig) else {
         return vec![];
     };
-    let (t0, t1) = curve.domain();
     let curve = Curve::Nurbs(curve);
 
     trim_intervals(&curve, ts, t_click)
         .into_iter()
-        .filter_map(|(ta, tb)| {
-            let t_lo = t0 + ta * (t1 - t0);
-            let t_hi = t0 + tb * (t1 - t0);
-            if t_hi - t_lo < 1e-9 {
-                return None;
-            }
-            // Cut away everything before the interval, then everything after
-            // it, leaving [t_lo, t_hi]. Either cut is a no-op when the
-            // interval already reaches that end of the curve — dropping the
-            // piece there would delete the half the user meant to keep.
-            let after_low = match spline_cut(spl, t_lo) {
-                Some((_, right)) => right,
-                None => spl.clone(),
-            };
-            let kept = match spline_cut(&after_low, t_hi) {
-                Some((middle, _)) => middle,
-                // The interval reaches the far end, so nothing is left to cut.
-                None => after_low,
-            };
-            Some(EntityType::Spline(Box::new(kept)))
-        })
+        .filter_map(|span| spline_span(orig, span))
         .collect()
+}
+
+/// The part of a spline between two parameters of its domain (`0..=1`).
+pub fn spline_span(orig: &SplineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
+    let (t0, t1) = spline_to_nurbs(orig)?.domain();
+    let t_lo = t0 + ta * (t1 - t0);
+    let t_hi = t0 + tb * (t1 - t0);
+    if t_hi - t_lo < 1e-9 {
+        return None;
+    }
+    // Cut away everything before the interval, then everything after
+    // it, leaving [t_lo, t_hi]. Either cut is a no-op when the
+    // interval already reaches that end of the curve — dropping the
+    // piece there would delete the half the user meant to keep.
+    let after_low = match spline_cut(orig, t_lo) {
+        Some((_, right)) => right,
+        None => orig.clone(),
+    };
+    let kept = match spline_cut(&after_low, t_hi) {
+        Some((middle, _)) => middle,
+        // The interval reaches the far end, so nothing is left to cut.
+        None => after_low,
+    };
+    Some(EntityType::Spline(Box::new(kept)))
 }
 
 /// Continue an open spline along its endpoint tangent to the nearest boundary.
@@ -240,23 +250,28 @@ pub fn trim_intervals(curve: &Curve, ts: &[f64], t_click: f64) -> Vec<(f64, f64)
 pub fn trim_line(orig: &LineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let p1 = [orig.start.x, orig.start.y];
     let p2 = [orig.end.x, orig.end.y];
-    let z = orig.start.z;
     let curve = Curve::Line(KernelLine { start: p1, end: p2 });
     trim_intervals(&curve, ts, t_click)
         .into_iter()
-        .filter_map(|(ta, tb)| {
-            let a = lerp2(p1, p2, ta);
-            let b = lerp2(p1, p2, tb);
-            if (b[0] - a[0]).hypot(b[1] - a[1]) < 1e-6 {
-                return None;
-            }
-            let mut l = orig.clone();
-            l.common.handle = Handle::NULL;
-            l.start = Vector3::new(a[0], a[1], z);
-            l.end = Vector3::new(b[0], b[1], z);
-            Some(EntityType::Line(l))
-        })
+        .filter_map(|span| line_span(orig, span))
         .collect()
+}
+
+/// The part of a line between two parameters (`0..=1`).
+pub fn line_span(orig: &LineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
+    let p1 = [orig.start.x, orig.start.y];
+    let p2 = [orig.end.x, orig.end.y];
+    let z = orig.start.z;
+    let a = lerp2(p1, p2, ta);
+    let b = lerp2(p1, p2, tb);
+    if (b[0] - a[0]).hypot(b[1] - a[1]) < 1e-6 {
+        return None;
+    }
+    let mut l = orig.clone();
+    l.common.handle = Handle::NULL;
+    l.start = Vector3::new(a[0], a[1], z);
+    l.end = Vector3::new(b[0], b[1], z);
+    Some(EntityType::Line(l))
 }
 
 /// Return the part removed by this trim pick, found as the gap containing the
@@ -320,15 +335,6 @@ pub fn extend_arc(orig: &ArcEnt, t_click: f64, geos: &[Geo]) -> Option<EntityTyp
 pub fn trim_arc(orig: &ArcEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let a0 = orig.start_angle;
     let a1 = orig.end_angle;
-    let span = {
-        let s = norm(a1) - norm(a0);
-        if s <= 0.0 {
-            s + TAU
-        } else {
-            s
-        }
-    };
-    let angle_at = |t: f64| norm(a0) + span * t;
     let curve = Curve::Arc(KernelArc {
         centre: [orig.center.x, orig.center.y],
         radius: orig.radius,
@@ -338,17 +344,31 @@ pub fn trim_arc(orig: &ArcEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
 
     trim_intervals(&curve, ts, t_click)
         .into_iter()
-        .filter_map(|(ta, tb)| {
-            if (tb - ta).abs() < 1e-6 {
-                return None;
-            }
-            let mut a = orig.clone();
-            a.common.handle = Handle::NULL;
-            a.start_angle = angle_at(ta);
-            a.end_angle = angle_at(tb);
-            Some(EntityType::Arc(a))
-        })
+        .filter_map(|span| arc_span(orig, span))
         .collect()
+}
+
+/// The part of an arc between two parameters (`0..=1`).
+pub fn arc_span(orig: &ArcEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
+    let a0 = orig.start_angle;
+    let a1 = orig.end_angle;
+    let span = {
+        let s = norm(a1) - norm(a0);
+        if s <= 0.0 {
+            s + TAU
+        } else {
+            s
+        }
+    };
+    let angle_at = |t: f64| norm(a0) + span * t;
+    if (tb - ta).abs() < 1e-6 {
+        return None;
+    }
+    let mut a = orig.clone();
+    a.common.handle = Handle::NULL;
+    a.start_angle = angle_at(ta);
+    a.end_angle = angle_at(tb);
+    Some(EntityType::Arc(a))
 }
 
 /// Trim a clicked Circle. A full circle has no endpoints, so it needs ≥2
@@ -382,6 +402,12 @@ pub fn trim_circle(orig: &CircleEnt, ts: &[f64], t_click: f64) -> Vec<EntityType
 
     // Surviving arc runs CCW from the far edge of the removed gap all the way
     // around to its near edge.
+    vec![circle_span(orig, (tb, ta))]
+}
+
+/// The arc of a circle between two parameters (angle / TAU), counter-clockwise
+/// and over the seam when it has to.
+pub fn circle_span(orig: &CircleEnt, (ta, tb): (f64, f64)) -> EntityType {
     let mut arc = ArcEnt::new();
     arc.common = orig.common.clone();
     arc.common.handle = Handle::NULL;
@@ -389,9 +415,9 @@ pub fn trim_circle(orig: &CircleEnt, ts: &[f64], t_click: f64) -> Vec<EntityType
     arc.radius = orig.radius;
     arc.thickness = orig.thickness;
     arc.normal = orig.normal;
-    arc.start_angle = (tb % 1.0) * TAU;
-    arc.end_angle = (ta % 1.0) * TAU;
-    vec![EntityType::Arc(arc)]
+    arc.start_angle = (ta % 1.0) * TAU;
+    arc.end_angle = (tb % 1.0) * TAU;
+    EntityType::Arc(arc)
 }
 
 /// Extract a sub-polyline between parameter `s0` and `s1` (`s0 < s1`).
@@ -1139,6 +1165,15 @@ pub fn extend_line(orig: &LineEnt, t_click: f64, geos: &[Geo]) -> Option<EntityT
 /// infinity stays a Ray; one with two ends becomes a Line.
 
 pub fn trim_ray(orig: &RayEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
+    let curve = ray_curve(orig);
+    trim_intervals(&curve, ts, t_click)
+        .into_iter()
+        .filter_map(|span| ray_span(orig, span))
+        .collect()
+}
+
+/// The part of a ray between two of its parameters; the end may be infinite.
+pub fn ray_span(orig: &RayEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
     let bx = orig.base_point.x;
     let by = orig.base_point.y;
     let bz = orig.base_point.z;
@@ -1147,36 +1182,30 @@ pub fn trim_ray(orig: &RayEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
     let dz = orig.direction.z;
     let pt = |t: f64| [bx + t * dx, by + t * dy, bz + t * dz];
 
-    let curve = ray_curve(orig);
-    trim_intervals(&curve, ts, t_click)
-        .into_iter()
-        .filter_map(|(ta, tb)| {
-            let pa = pt(ta);
-            let pb = pt(tb);
-            if tb.is_finite() && (pb[0] - pa[0]).hypot(pb[1] - pa[1]) < 1e-6 {
-                return None;
-            }
+    let pa = pt(ta);
+    let pb = pt(tb);
+    if tb.is_finite() && (pb[0] - pa[0]).hypot(pb[1] - pa[1]) < 1e-6 {
+        return None;
+    }
 
-            if tb.is_infinite() {
-                // Still extends to infinity → remains a Ray with new base
-                let r = RayEnt::new(Vector3::new(pa[0], pa[1], pa[2]), Vector3::new(dx, dy, dz));
-                let mut r = r;
-                r.common = orig.common.clone();
-                r.common.handle = Handle::NULL;
-                Some(EntityType::Ray(r))
-            } else {
-                // Finite segment → Line
-                let mut l = LineEnt {
-                    common: orig.common.clone(),
-                    ..LineEnt::new()
-                };
-                l.common.handle = Handle::NULL;
-                l.start = Vector3::new(pa[0], pa[1], pa[2]);
-                l.end = Vector3::new(pb[0], pb[1], pb[2]);
-                Some(EntityType::Line(l))
-            }
-        })
-        .collect()
+    if tb.is_infinite() {
+        // Still extends to infinity → remains a Ray with new base
+        let r = RayEnt::new(Vector3::new(pa[0], pa[1], pa[2]), Vector3::new(dx, dy, dz));
+        let mut r = r;
+        r.common = orig.common.clone();
+        r.common.handle = Handle::NULL;
+        Some(EntityType::Ray(r))
+    } else {
+        // Finite segment → Line
+        let mut l = LineEnt {
+            common: orig.common.clone(),
+            ..LineEnt::new()
+        };
+        l.common.handle = Handle::NULL;
+        l.start = Vector3::new(pa[0], pa[1], pa[2]);
+        l.end = Vector3::new(pb[0], pb[1], pb[2]);
+        Some(EntityType::Line(l))
+    }
 }
 
 /// Trim an XLine entity.
@@ -1187,6 +1216,16 @@ pub fn trim_ray(orig: &RayEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
 /// one, and it is a Ray; neither, and it is a Line.
 
 pub fn trim_xline(orig: &XLineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> {
+    let curve = xline_curve(orig);
+    trim_intervals(&curve, ts, t_click)
+        .into_iter()
+        .filter_map(|span| xline_span(orig, span))
+        .collect()
+}
+
+/// The part of a construction line between two of its parameters; either end
+/// may be infinite.
+pub fn xline_span(orig: &XLineEnt, (ta, tb): (f64, f64)) -> Option<EntityType> {
     let bx = orig.base_point.x;
     let by = orig.base_point.y;
     let bz = orig.base_point.z;
@@ -1195,56 +1234,50 @@ pub fn trim_xline(orig: &XLineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType> 
     let dz = orig.direction.z;
     let pt = |t: f64| [bx + t * dx, by + t * dy, bz + t * dz];
 
-    let curve = xline_curve(orig);
-    trim_intervals(&curve, ts, t_click)
-        .into_iter()
-        .filter_map(|(ta, tb)| {
-            let pa = pt(ta);
-            let pb = pt(tb);
-            let ext_neg = ta.is_infinite();
-            let ext_pos = tb.is_infinite();
+    let pa = pt(ta);
+    let pb = pt(tb);
+    let ext_neg = ta.is_infinite();
+    let ext_pos = tb.is_infinite();
 
-            match (ext_neg, ext_pos) {
-                (true, true) => {
-                    // Whole XLine survived (shouldn't happen after a real trim)
-                    let mut x = orig.clone();
-                    x.common.handle = Handle::NULL;
-                    Some(EntityType::XLine(x))
-                }
-                (true, false) => {
-                    // Extends toward -infinity: Ray at pb pointing in -dir
-                    let r = RayEnt::new(
-                        Vector3::new(pb[0], pb[1], pb[2]),
-                        Vector3::new(-dx, -dy, -dz),
-                    );
-                    let mut r = r;
-                    r.common = orig.common.clone();
-                    r.common.handle = Handle::NULL;
-                    Some(EntityType::Ray(r))
-                }
-                (false, true) => {
-                    // Extends toward +infinity: Ray at pa pointing in +dir
-                    let r =
-                        RayEnt::new(Vector3::new(pa[0], pa[1], pa[2]), Vector3::new(dx, dy, dz));
-                    let mut r = r;
-                    r.common = orig.common.clone();
-                    r.common.handle = Handle::NULL;
-                    Some(EntityType::Ray(r))
-                }
-                (false, false) => {
-                    // Finite segment
-                    let mut l = LineEnt {
-                        common: orig.common.clone(),
-                        ..LineEnt::new()
-                    };
-                    l.common.handle = Handle::NULL;
-                    l.start = Vector3::new(pa[0], pa[1], pa[2]);
-                    l.end = Vector3::new(pb[0], pb[1], pb[2]);
-                    Some(EntityType::Line(l))
-                }
-            }
-        })
-        .collect()
+    match (ext_neg, ext_pos) {
+        (true, true) => {
+            // Whole XLine survived (shouldn't happen after a real trim)
+            let mut x = orig.clone();
+            x.common.handle = Handle::NULL;
+            Some(EntityType::XLine(x))
+        }
+        (true, false) => {
+            // Extends toward -infinity: Ray at pb pointing in -dir
+            let r = RayEnt::new(
+                Vector3::new(pb[0], pb[1], pb[2]),
+                Vector3::new(-dx, -dy, -dz),
+            );
+            let mut r = r;
+            r.common = orig.common.clone();
+            r.common.handle = Handle::NULL;
+            Some(EntityType::Ray(r))
+        }
+        (false, true) => {
+            // Extends toward +infinity: Ray at pa pointing in +dir
+            let r =
+                RayEnt::new(Vector3::new(pa[0], pa[1], pa[2]), Vector3::new(dx, dy, dz));
+            let mut r = r;
+            r.common = orig.common.clone();
+            r.common.handle = Handle::NULL;
+            Some(EntityType::Ray(r))
+        }
+        (false, false) => {
+            // Finite segment
+            let mut l = LineEnt {
+                common: orig.common.clone(),
+                ..LineEnt::new()
+            };
+            l.common.handle = Handle::NULL;
+            l.start = Vector3::new(pa[0], pa[1], pa[2]);
+            l.end = Vector3::new(pb[0], pb[1], pb[2]);
+            Some(EntityType::Line(l))
+        }
+    }
 }
 
 // ── Dimensions ────────────────────────────────────────────────────────────

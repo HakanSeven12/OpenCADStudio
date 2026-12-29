@@ -4034,6 +4034,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Cắt ngang: góc đối diện:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Hàng rào: chọn điểm [__ocs_fmt_1__ đã đặt, Enter = kéo dài các đối tượng bị cắt]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Nhấp vào phía cần cắt bỏ:
+    .extrim-erase-uncut-objects-no = Xóa đối tượng không bị cắt: Không
+    .extrim-erase-uncut-objects-yes = Xóa đối tượng không bị cắt: Có
     .extrim-select-cutting-boundary = EXTRIM Chọn ranh giới cắt:
     .edge-extend-title-case = Cạnh: Kéo dài
     .erase = Xóa

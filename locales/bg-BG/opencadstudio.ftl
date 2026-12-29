@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Пресичане: противоположен ъгъл:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Ограда: избери точки [__ocs_fmt_1__ поставени, Enter = удължи пресечените]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Кликни страната за изрязване:
+    .extrim-erase-uncut-objects-no = Изтриване на неотрязаните обекти: Не
+    .extrim-erase-uncut-objects-yes = Изтриване на неотрязаните обекти: Да
     .extrim-select-cutting-boundary = EXTRIM  Избери режеща граница:
     .edge-extend-title-case = Ръб: Удължи
     .erase = Изтрий

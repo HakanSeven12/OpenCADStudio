@@ -4029,6 +4029,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__  Crossing: opposite corner:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__  Fence: pick points [__ocs_fmt_1__ placed, Enter = extend crossed]:
     .extrim-click-the-side-to-trim-away = EXTRIM  Click the side to trim away:
+    .extrim-erase-uncut-objects-no = Erase uncut objects: No
+    .extrim-erase-uncut-objects-yes = Erase uncut objects: Yes
     .extrim-select-cutting-boundary = EXTRIM  Select cutting boundary:
     .edge-extend-title-case = Edge: Extend
     .erase = Erase

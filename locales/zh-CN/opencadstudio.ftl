@@ -4003,6 +4003,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ 过道:对角:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ 栏选：拾取点 [已放置 __ocs_fmt_1__ 个，Enter=延伸相交对象]：
     .extrim-click-the-side-to-trim-away = EXTRIM 单击侧面去剪切 :
+    .extrim-erase-uncut-objects-no = 删除未被剪切的对象: 否
+    .extrim-erase-uncut-objects-yes = 删除未被剪切的对象: 是
     .extrim-select-cutting-boundary = EXTRIM 选择剪接边界 :
     .edge-extend-title-case = 边缘: 扩展
     .erase = 擦除

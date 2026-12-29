@@ -5,7 +5,8 @@ use crate::command::result::DocumentEdit;
 // ExtrimCommand — EXTRIM (Express-Tools cookie-cutter trim). #253
 //
 // Pick one boundary, then a side: every object crossing the boundary is trimmed
-// on the picked side, and objects lying wholly on that side are erased. The side
+// on the picked side. Objects the boundary does not cut stay as they are; the
+// Erase option erases those lying wholly on that side too (#6254). The side
 // test is a parity count — a segment from a candidate point to the pick point
 // that crosses the boundary an even number of times lands on the pick side.
 // ══════════════════════════════════════════════════════════════════════════
@@ -32,128 +33,191 @@ pub fn extend_line_geos(geos: &mut [Geo]) {
     }
 }
 
-/// Kept parametric intervals — those whose midpoint is NOT on the pick side.
-
-pub fn extrim_keep(
+/// What stays of a curve cut at `ts`: the spans whose middle is not `gone`,
+/// neighbours joined. `ends` is the curve's own parameter range; a `closed`
+/// one has no ends, so its last span runs on past the seam.
+///
+/// `None` when all of it stays, an empty list when all of it is gone.
+pub fn kept_spans(
     ts: &[f64],
-    point_at: &dyn Fn(f64) -> [f64; 2],
-    on_pick_side: &dyn Fn([f64; 2]) -> bool,
-) -> Vec<(f64, f64)> {
-    let mut bounds = vec![0.0f64];
-    bounds.extend_from_slice(ts);
-    bounds.push(1.0);
-    bounds.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
-    bounds
+    ends: (f64, f64),
+    closed: bool,
+    gone: &dyn Fn(f64) -> bool,
+) -> Option<Vec<(f64, f64)>> {
+    const EPS: f64 = 1e-6;
+    let (from, to) = ends;
+    let mut cuts: Vec<f64> = if closed {
+        ts.iter().map(|t| from + (t - from).rem_euclid(to - from)).collect()
+    } else {
+        ts.iter().copied().filter(|t| *t > from + EPS && *t < to - EPS).collect()
+    };
+    cuts.sort_by(f64::total_cmp);
+    if closed {
+        let first = cuts.first().copied().unwrap_or(from);
+        cuts.insert(0, first);
+        cuts.push(first + (to - from));
+    } else {
+        cuts.insert(0, from);
+        cuts.push(to);
+    }
+    cuts.dedup_by(|b, a| *b - *a < EPS);
+    let middle = |a: f64, b: f64| match (a.is_finite(), b.is_finite()) {
+        (true, true) => (a + b) * 0.5,
+        (true, false) => a + 1.0,
+        (false, true) => b - 1.0,
+        (false, false) => 0.0,
+    };
+    let mut pieces: Vec<(f64, f64, bool)> = cuts
         .windows(2)
-        .filter_map(|w| {
-            if w[1] - w[0] <= 1e-6 {
-                return None;
-            }
-            let mid = point_at((w[0] + w[1]) * 0.5);
-            if on_pick_side(mid) {
-                None
-            } else {
-                Some((w[0], w[1]))
-            }
-        })
-        .collect()
-}
-
-pub fn extrim_line(
-    orig: &LineEnt,
-    ts: &[f64],
-    side: &dyn Fn([f64; 2]) -> bool,
-) -> Vec<EntityType> {
-    let p1 = [orig.start.x, orig.start.y];
-    let p2 = [orig.end.x, orig.end.y];
-    let z = orig.start.z;
-    let pa = |t: f64| lerp2(p1, p2, t);
-    extrim_keep(ts, &pa, side)
-        .into_iter()
-        .filter_map(|(ta, tb)| {
-            let a = lerp2(p1, p2, ta);
-            let b = lerp2(p1, p2, tb);
-            if (b[0] - a[0]).hypot(b[1] - a[1]) < 1e-6 {
-                return None;
-            }
-            let mut l = orig.clone();
-            l.common.handle = Handle::NULL;
-            l.start = Vector3::new(a[0], a[1], z);
-            l.end = Vector3::new(b[0], b[1], z);
-            Some(EntityType::Line(l))
-        })
-        .collect()
-}
-
-pub fn extrim_arc(
-    orig: &ArcEnt,
-    ts: &[f64],
-    side: &dyn Fn([f64; 2]) -> bool,
-) -> Vec<EntityType> {
-    let a0 = orig.start_angle;
-    let a1 = orig.end_angle;
-    let span = {
-        let s = norm(a1) - norm(a0);
-        if s <= 0.0 {
-            s + TAU
-        } else {
-            s
-        }
-    };
-    let angle_at = |t: f64| norm(a0) + span * t;
-    let (cx, cy, r) = (orig.center.x, orig.center.y, orig.radius);
-    let pt = |t: f64| {
-        let a = angle_at(t);
-        [cx + r * a.cos(), cy + r * a.sin()]
-    };
-    extrim_keep(ts, &pt, side)
-        .into_iter()
-        .filter_map(|(ta, tb)| {
-            if (tb - ta).abs() < 1e-6 {
-                return None;
-            }
-            let mut a = orig.clone();
-            a.common.handle = Handle::NULL;
-            a.start_angle = angle_at(ta);
-            a.end_angle = angle_at(tb);
-            Some(EntityType::Arc(a))
-        })
-        .collect()
-}
-
-pub fn extrim_circle(
-    orig: &CircleEnt,
-    ts: &[f64],
-    side: &dyn Fn([f64; 2]) -> bool,
-) -> Vec<EntityType> {
-    if ts.len() < 2 {
-        return vec![];
+        .map(|w| (w[0], w[1], gone(middle(w[0], w[1]))))
+        .collect();
+    if pieces.iter().all(|piece| !piece.2) {
+        return None;
     }
-    let (cx, cy, r) = (orig.center.x, orig.center.y, orig.radius);
-    let mut s = ts.to_vec();
-    s.sort_by(|a, b| a.total_cmp(b));
-    let n = s.len();
-    let mut out = Vec::new();
-    for i in 0..n {
-        let ta = s[i];
-        let tb = if i + 1 < n { s[i + 1] } else { s[0] + 1.0 };
-        let mt = ((ta + tb) * 0.5).rem_euclid(1.0) * TAU;
-        let mid = [cx + r * mt.cos(), cy + r * mt.sin()];
-        if side(mid) {
-            continue; // removed side
+    if closed {
+        // Start behind a removed piece, so that no kept run is split.
+        let start = pieces.iter().position(|piece| piece.2).map_or(0, |i| i + 1) % pieces.len();
+        pieces.rotate_left(start);
+        let wrapped = pieces.len() - start;
+        for piece in &mut pieces[wrapped..] {
+            piece.0 += to - from;
+            piece.1 += to - from;
         }
-        let mut arc = ArcEnt::new();
-        arc.common = orig.common.clone();
-        arc.common.handle = Handle::NULL;
-        arc.center = orig.center;
-        arc.radius = orig.radius;
-        arc.thickness = orig.thickness;
-        arc.normal = orig.normal;
-        arc.start_angle = ta.rem_euclid(1.0) * TAU;
-        arc.end_angle = tb.rem_euclid(1.0) * TAU;
-        out.push(EntityType::Arc(arc));
     }
-    out
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    let mut open = false;
+    for (a, b, gone) in pieces {
+        match kept.last_mut() {
+            Some(last) if open && !gone => last.1 = b,
+            _ if !gone => kept.push((a, b)),
+            _ => {}
+        }
+        open = !gone;
+    }
+    for span in &mut kept {
+        if closed && span.0 >= to {
+            span.0 -= to - from;
+            span.1 -= to - from;
+        }
+    }
+    Some(kept)
+}
+
+/// What stays of `e` when the side of the boundary `side` names is cut away:
+/// `None` when it does not reach that side, an empty list when it lies wholly
+/// on it. The pieces keep the type and the properties of the object.
+pub fn extrim_entity(
+    e: &EntityType,
+    geos: &[Geo],
+    side: &dyn Fn([f64; 2]) -> bool,
+) -> Option<Vec<EntityType>> {
+    let h = e.common().handle;
+    let on = |curve: &Curve, t: f64| side(curve.point_at(t));
+    match e {
+        EntityType::Line(l) => {
+            let (p1, p2) = ([l.start.x, l.start.y], [l.end.x, l.end.y]);
+            let ts = line_seg_ts(p1[0], p1[1], p2[0], p2[1], h, geos);
+            let kept = kept_spans(&ts, (0.0, 1.0), false, &|t| side(lerp2(p1, p2, t)))?;
+            Some(kept.into_iter().filter_map(|span| line_span(l, span)).collect())
+        }
+        EntityType::Arc(a) => {
+            let (from, to) = (a.start_angle, a.end_angle);
+            let ts = arc_seg_ts(a.center.x, a.center.y, a.radius, from, to, h, geos);
+            let sweep = match norm(to) - norm(from) {
+                s if s <= 0.0 => s + TAU,
+                s => s,
+            };
+            let kept = kept_spans(&ts, (0.0, 1.0), false, &|t| {
+                let angle = from + sweep * t;
+                side([
+                    a.center.x + a.radius * angle.cos(),
+                    a.center.y + a.radius * angle.sin(),
+                ])
+            })?;
+            Some(kept.into_iter().filter_map(|span| arc_span(a, span)).collect())
+        }
+        EntityType::Circle(c) => {
+            let ts = arc_seg_ts(c.center.x, c.center.y, c.radius, 0.0, TAU, h, geos);
+            let kept = kept_spans(&ts, (0.0, 1.0), true, &|t| {
+                let (sin, cos) = (t * TAU).sin_cos();
+                side([c.center.x + c.radius * cos, c.center.y + c.radius * sin])
+            })?;
+            Some(kept.into_iter().map(|span| circle_span(c, span)).collect())
+        }
+        EntityType::Ellipse(el) => {
+            let a = el.major_axis.x.hypot(el.major_axis.y);
+            let b = a * el.minor_axis_ratio;
+            if a < 1e-9 || b < 1e-9 {
+                return None;
+            }
+            let (nx, ny) = (el.major_axis.x / a, el.major_axis.y / a);
+            let t0 = el.start_parameter;
+            let mut t1 = el.end_parameter;
+            if t1 <= t0 {
+                t1 += TAU;
+            }
+            let (cx, cy) = (el.center.x, el.center.y);
+            let ts = ellipse_seg_ts(cx, cy, a, b, nx, ny, t0, t1, h, geos);
+            let closed = (t1 - t0 - TAU).abs() < 1e-9;
+            let kept = kept_spans(&ts, (0.0, 1.0), closed, &|t| {
+                let (sin, cos) = (t0 + (t1 - t0) * t).sin_cos();
+                let (u, v) = (a * cos, b * sin);
+                side([cx + u * nx - v * ny, cy + u * ny + v * nx])
+            })?;
+            Some(kept.into_iter().filter_map(|span| ellipse_span(el, span)).collect())
+        }
+        EntityType::Spline(s) => {
+            let curve = Curve::Nurbs(spline_to_nurbs(s)?);
+            let ts = cut_params(&curve, h, geos);
+            let kept = kept_spans(&ts, (0.0, 1.0), false, &|t| on(&curve, t))?;
+            Some(kept.into_iter().filter_map(|span| spline_span(s, span)).collect())
+        }
+        EntityType::Ray(r) => {
+            let curve = ray_curve(r);
+            let ts = cut_params(&curve, h, geos);
+            let kept = kept_spans(&ts, (0.0, f64::INFINITY), false, &|t| on(&curve, t))?;
+            Some(kept.into_iter().filter_map(|span| ray_span(r, span)).collect())
+        }
+        EntityType::XLine(x) => {
+            let curve = xline_curve(x);
+            let ts = cut_params(&curve, h, geos);
+            let ends = (f64::NEG_INFINITY, f64::INFINITY);
+            let kept = kept_spans(&ts, ends, false, &|t| on(&curve, t))?;
+            Some(kept.into_iter().filter_map(|span| xline_span(x, span)).collect())
+        }
+        EntityType::LwPolyline(p) => {
+            let n = p.vertices.len();
+            if n < 2 {
+                return None;
+            }
+            let total = if p.is_closed { n } else { n - 1 };
+            let ts = lwpoly_cut_params(p, geos);
+            let kept = kept_spans(&ts, (0.0, total as f64), p.is_closed, &|t| {
+                let segment = t.floor();
+                let i = segment as usize % total;
+                let (a, b) = (&p.vertices[i], &p.vertices[(i + 1) % n]);
+                let (a, b, bulge) = (
+                    [a.location.x, a.location.y],
+                    [b.location.x, b.location.y],
+                    a.bulge,
+                );
+                side(match BulgeArc::from_bulge(a, b, bulge) {
+                    Some(arc) => arc.sample(t - segment),
+                    None => lerp2(a, b, t - segment),
+                })
+            })?;
+            Some(
+                kept.into_iter()
+                    .filter_map(|(a, b)| extract_sub_polyline(p, a, b))
+                    .map(EntityType::LwPolyline)
+                    .collect(),
+            )
+        }
+        EntityType::Polyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
+            extrim_sampled(e, geos, side)
+        }
+        _ => None,
+    }
 }
 
 /// Sample any entity to a dense XY polyline for the sampled trim path.
@@ -362,20 +426,21 @@ pub fn insert_boundary_crossings(pts: &[[f64; 2]], geos: &[Geo]) -> Vec<[f64; 2]
     out
 }
 
-/// Sampled trim: `None` leaves the entity unchanged, `Some(vec![])` erases it,
-/// `Some(runs)` replaces it with the surviving pieces as LwPolylines.
+/// [`extrim_entity`] for the heavy polylines: the surviving pieces are
+/// LwPolylines with the properties of the original.
 /// Classification is per SEGMENT midpoint (samples + exact crossings), so a
 /// vertex sitting exactly on the boundary can't flip the parity test.
 
 pub fn extrim_sampled(
-    pts: &[[f64; 2]],
+    e: &EntityType,
     geos: &[Geo],
     side: &dyn Fn([f64; 2]) -> bool,
 ) -> Option<Vec<EntityType>> {
+    let pts = sample_entity_xy(e);
     if pts.len() < 2 {
         return None;
     }
-    let dense = insert_boundary_crossings(pts, geos);
+    let dense = insert_boundary_crossings(&pts, geos);
     let seg_kept: Vec<bool> = dense
         .windows(2)
         .map(|w| !side([(w[0][0] + w[1][0]) * 0.5, (w[0][1] + w[1][1]) * 0.5]))
@@ -384,7 +449,7 @@ pub fn extrim_sampled(
         return None; // wholly on the kept side — untouched
     }
     if seg_kept.iter().all(|&k| !k) {
-        return Some(vec![]); // wholly on the pick side — erased
+        return Some(vec![]); // wholly on the pick side
     }
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
     let mut cur: Vec<[f64; 2]> = Vec::new();
@@ -407,6 +472,7 @@ pub fn extrim_sampled(
         runs.into_iter()
             .map(|run| {
                 let mut pl = LwPolyline::new();
+                pl.common = e.common().clone();
                 pl.common.handle = Handle::NULL;
                 pl.is_closed = false;
                 pl.vertices = run
@@ -423,6 +489,8 @@ pub struct ExtrimCommand {
     pub all: Vec<(Handle, EntityType)>,
     pub boundary: Option<Handle>,
     pub geos: Vec<Geo>,
+    /// Objects wholly on the picked side go too, not only the parts cut off.
+    pub erase_uncut: bool,
 }
 
 impl ExtrimCommand {
@@ -435,6 +503,7 @@ impl ExtrimCommand {
             all,
             boundary: None,
             geos: Vec::new(),
+            erase_uncut: false,
         }
     }
 }
@@ -449,6 +518,32 @@ impl CadCommand for ExtrimCommand {
             crate::t!("EXTRIM  Select cutting boundary:").into_owned()
         } else {
             crate::t!("EXTRIM  Click the side to trim away:").into_owned()
+        }
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        if self.boundary.is_none() {
+            return Vec::new();
+        }
+        let label = if self.erase_uncut {
+            "Erase uncut objects: Yes"
+        } else {
+            "Erase uncut objects: No"
+        };
+        vec![crate::command::CmdOption::new(label, "E")]
+    }
+
+    fn wants_text_input(&self) -> bool {
+        self.boundary.is_some()
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        match text.trim().to_uppercase().as_str() {
+            "E" | "ERASE" if self.boundary.is_some() => {
+                self.erase_uncut = !self.erase_uncut;
+                Some(CmdResult::NeedPoint)
+            }
+            _ => None,
         }
     }
 
@@ -494,72 +589,17 @@ impl CadCommand for ExtrimCommand {
                 .len()
                 .is_multiple_of(2)
         };
-        let mut repl: Vec<(Handle, Vec<EntityType>)> = Vec::new();
-        for (h, e) in &self.all {
-            if *h == bh {
-                continue;
-            }
-            match e {
-                EntityType::Line(l) => {
-                    let ts = line_seg_ts(l.start.x, l.start.y, l.end.x, l.end.y, *h, &geos);
-                    if ts.is_empty() {
-                        let mid = [(l.start.x + l.end.x) * 0.5, (l.start.y + l.end.y) * 0.5];
-                        if side(mid) {
-                            repl.push((*h, vec![]));
-                        }
-                    } else {
-                        repl.push((*h, extrim_line(l, &ts, &side)));
-                    }
-                }
-                EntityType::Arc(a) => {
-                    let ts = arc_seg_ts(
-                        a.center.x,
-                        a.center.y,
-                        a.radius,
-                        a.start_angle,
-                        a.end_angle,
-                        *h,
-                        &geos,
-                    );
-                    if ts.is_empty() {
-                        let am = norm(a.start_angle);
-                        let mid = [
-                            a.center.x + a.radius * am.cos(),
-                            a.center.y + a.radius * am.sin(),
-                        ];
-                        if side(mid) {
-                            repl.push((*h, vec![]));
-                        }
-                    } else {
-                        repl.push((*h, extrim_arc(a, &ts, &side)));
-                    }
-                }
-                EntityType::Circle(c) => {
-                    let ts = arc_seg_ts(c.center.x, c.center.y, c.radius, 0.0, TAU, *h, &geos);
-                    if ts.len() < 2 {
-                        if side([c.center.x, c.center.y]) {
-                            repl.push((*h, vec![]));
-                        }
-                    } else {
-                        repl.push((*h, extrim_circle(c, &ts, &side)));
-                    }
-                }
-                EntityType::LwPolyline(_)
-                | EntityType::Polyline(_)
-                | EntityType::Polyline2D(_)
-                | EntityType::Polyline3D(_)
-                | EntityType::Ellipse(_)
-                | EntityType::Spline(_) => {
-                    let pts = sample_entity_xy(e);
-                    if let Some(res) = extrim_sampled(&pts, &geos, &side) {
-                        repl.push((*h, res));
-                    }
-                }
-                _ => {}
-            }
-        }
+        let repl: Vec<(Handle, Vec<EntityType>)> = self
+            .all
+            .iter()
+            .filter(|(h, _)| *h != bh)
+            .filter_map(|(h, e)| Some((*h, extrim_entity(e, &geos, &side)?)))
+            .filter(|(_, pieces)| self.erase_uncut || !pieces.is_empty())
+            .collect();
         if repl.is_empty() {
-            return CmdResult::Cancel;
+            return CmdResult::ReportError(
+                crate::t!("Nothing crosses the object there.").into_owned(),
+            );
         }
         CmdResult::Edit(DocumentEdit::ReplaceMany(repl, Vec::new()))
     }
@@ -586,6 +626,9 @@ impl CadCommand for ExtrimCommand {
             }
             let pts = preview_sample_xy(e);
             if pts.len() < 2 {
+                continue;
+            }
+            if !self.erase_uncut && pts.iter().all(|&p| side(p)) {
                 continue;
             }
             collect_runs(&pts, &side, &mut removed);

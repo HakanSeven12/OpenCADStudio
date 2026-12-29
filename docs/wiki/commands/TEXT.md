@@ -8,9 +8,11 @@ ribbon: Home tab › Annotation panel; Annotate tab › Text panel
 1. The command line shows the current text style, height, annotative setting and justification.
 2. Specify the start point of the text, or type an option.
 3. Specify the height (type a value or pick a point). This step is skipped when the text style has a fixed height.
-4. Specify the rotation angle (type a value or pick a point).
+4. Specify the rotation angle: type a value, press Enter to keep the angle shown in brackets, or pick a point. A pick turns the text towards that point. For horizontal text type `0`.
 5. Type the text in the in-place editor. Press Enter to start the next line below; each line is its own object.
 6. Press Enter on an empty line, or Esc, to finish.
+
+A frame at the start point shows the size and the angle while you are asked for the height and the rotation.
 
 ## Options
 | Option | What it does |

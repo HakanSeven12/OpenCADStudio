@@ -1004,6 +1004,37 @@ fn layers_command_opens_a_floating_pallet_and_toggles_it_closed() {
     assert!(app.dock_ui.dock.float_rect(PanelId::Layers).is_some());
 }
 
+fn submit_layers(app: &mut OpenCADStudio) -> iced::Task<Message> {
+    let _ = app.update(Message::CommandInput("LAYERS".into()));
+    app.update(Message::CommandLine(CommandLineMsg::Submit))
+}
+
+#[test]
+fn layers_reopens_only_the_manager_in_clean_screen() {
+    use crate::ui::dock::PanelId;
+    with_stack(|| {
+        let toggle = || Message::Panels(PanelsMsg::ToggleCleanScreen);
+        for initially_open in [false, true] {
+            let mut app = dock_app();
+            if initially_open {
+                let _ = submit_layers(&mut app);
+            }
+            let _ = app.update(toggle());
+            assert!(!app.dock_panel_visible(PanelId::Layers));
+
+            let _ = submit_layers(&mut app);
+            assert!(app.clean_screen_saved.clean_screen);
+            assert!(!app.dock_panel_visible(PanelId::Properties));
+            assert!(try_find_in_view(&app, "Current layer:").is_some());
+
+            let _ = app.update(toggle());
+            assert!(app.dock_panel_visible(PanelId::Layers));
+            let _ = app.update(toggle());
+            assert!(!app.dock_panel_visible(PanelId::Layers));
+        }
+    });
+}
+
 /// A headless renderer for driving the real view.
 fn headless_renderer() -> iced::Renderer {
     iced_test::futures::futures::executor::block_on(
@@ -3779,19 +3810,23 @@ use crate::ui::window::layers::LayerMsg;
 /// `PALLET_WINDOW_AT`, scale 1.5).
 #[cfg(not(target_arch = "wasm32"))]
 fn app_with_pallet_window() -> (OpenCADStudio, iced::window::Id) {
-    use crate::ui::dock::PanelId;
+    app_with_detached_pallet(crate::ui::dock::PanelId::QuickCalc)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn app_with_detached_pallet(panel: crate::ui::dock::PanelId) -> (OpenCADStudio, iced::window::Id) {
     let mut app = dock_app();
     app.windows.main_window = Some(iced::window::Id::unique());
     app.windows.main_window_at = Some(iced::Point::ORIGIN);
     app.dock_ui.dock_workspace_origin = Some(iced::Point::new(0.0, WORKSPACE_TOP));
-    let _ = app.dock_set_open(PanelId::QuickCalc, true);
-    let _ = app.detach_panel(PanelId::QuickCalc);
+    let _ = app.dock_set_open(panel, true);
+    let _ = app.detach_panel(panel);
     let _ = app.update_root(Message::Noop);
     let window = app
         .windows
         .os_windows
         .iter_mut()
-        .find(|w| w.content == crate::app::tool_windows::Detached::Panel(PanelId::QuickCalc))
+        .find(|w| w.content == crate::app::tool_windows::Detached::Panel(panel))
         .expect("its own window");
     window.placement.x = PALLET_WINDOW_AT.x;
     window.placement.y = PALLET_WINDOW_AT.y;
@@ -4174,6 +4209,35 @@ fn hover_settled(app: &mut OpenCADStudio, window: iced::window::Id, inside: bool
     app.update_root(Message::Dock(DockMsg::WindowFoldSettled(
         window, !inside, gen,
     )))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn layers_unfolds_its_window_and_keeps_auto_hide() {
+    use crate::ui::dock::{DockMsg, PanelId};
+    use iced_runtime::window::Action;
+    let (mut app, window) = app_with_detached_pallet(PanelId::Layers);
+    let full = os_window(&app, window).placement;
+    let _ = app.update_root(Message::Dock(DockMsg::AutoCollapseToggle(PanelId::Layers)));
+    let _ = hover_settled(&mut app, window, false);
+    assert!(os_window(&app, window).folded);
+
+    let actions = window_actions(submit_layers(&mut app));
+    assert!(!os_window(&app, window).folded);
+    assert!(actions.iter().any(|a| matches!(a, Action::Resize(id, size)
+        if *id == window && (size.width, size.height) == (full.w, full.h))));
+    assert!(actions
+        .iter()
+        .any(|a| matches!(a, Action::GainFocus(id) if *id == window)));
+
+    // An earlier pointer exit must not fold the window just raised by LAYERS.
+    let _ = app.update_root(Message::Dock(DockMsg::WindowHover(window, false)));
+    let gen = os_window(&app, window).fold_gen;
+    let _ = submit_layers(&mut app);
+    let _ = app.update_root(Message::Dock(DockMsg::WindowFoldSettled(window, true, gen)));
+    assert!(!os_window(&app, window).folded);
+    let _ = hover_settled(&mut app, window, false);
+    assert!(os_window(&app, window).folded);
 }
 
 /// With its pin off, a pallet's window folds down to its title bar once the

@@ -4026,6 +4026,8 @@ modify =
     .extend-edge-crossing-opposite-corner = EXTEND__ocs_fmt_0__ Skrzyżowanie: przeciwny róg:
     .extend-edge-fence-pick-points-placed-enter-ext = EXTEND__ocs_fmt_0__ Ogrodzenie: wybierz punkty [__ocs_fmt_1__ umieszczone, Enter = przedłużone skrzyżowane]:
     .extrim-click-the-side-to-trim-away = EXTRIM Kliknij bok, który chcesz przyciąć:
+    .extrim-erase-uncut-objects-no = Wymaż nieprzecięte obiekty: Nie
+    .extrim-erase-uncut-objects-yes = Wymaż nieprzecięte obiekty: Tak
     .extrim-select-cutting-boundary = EXTRIM Wybierz granicę cięcia:
     .edge-extend-title-case = Krawędź: Rozszerz
     .erase = Wymaż

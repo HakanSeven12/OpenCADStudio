@@ -593,6 +593,12 @@ fn draw_and_modify_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
             "EXTRIM inside the circle",
             vec![Step::Run(format!("EXTRIM {circle} 20,5"))],
         ),
+        // This line lies wholly in the circle: only Erase takes it.
+        with_setup(
+            &["LINE 19,5 21,5 "],
+            "EXTRIM erasing what is inside the circle",
+            vec![Step::Run(format!("EXTRIM {circle} E 20,5"))],
+        ),
         // A copy of the upright line on top of it; -OVERKILL deletes one.
         // (OVERKILL itself opens its settings dialog after the selection.)
         with_setup(

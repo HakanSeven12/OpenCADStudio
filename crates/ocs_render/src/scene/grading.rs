@@ -2725,7 +2725,13 @@ pub fn clear_group_surface(document: &mut Document, group: Handle, base: Option<
             Some(d) => (d, true),
             None => (group_definitions(document, group), false),
         };
+        // Measured: the triangles stay as they are (1907 before and after);
+        // the definitions build them again only on a rebuild.
+        let kept = document.get_entity(s).and_then(tie::arch).and_then(|a| a.tin_surface());
         c3d::set_tin_surface_definitions(document, s, &definitions, auto).map_err(tie::refused)?;
+        if let Some(tin) = kept.filter(|t| !t.triangles.is_empty()) {
+            c3d::create::set_tin_surface_stored_triangles(document, s, &tin).map_err(tie::refused)?;
+        }
         ocs_model::entities::civil::refresh_elevation_ranges(document, s);
     }
     set_group_surfaces(document, group, None, base, TESSELLATION)?;

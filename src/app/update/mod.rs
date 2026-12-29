@@ -1129,6 +1129,7 @@ impl OpenCADStudio {
         // A dock change leaves the drawing where it was on screen, and the
         // viewport's size follows dock and window changes at once.
         self.dock_keep_view();
+        self.sync_view_frame_rows();
         // Thumbnails the block palette asked for are read in the background.
         task = Task::batch([task, self.palette_thumbnail_task()]);
         // A script waiting on an open or a save goes on once it is done,

@@ -268,6 +268,7 @@ mod viewport_freeze_block_member_tests;
 mod off_layer_reference_tests;
 pub mod viewport_ref;
 pub mod viewport_walk;
+mod wide_lines;
 #[cfg(test)]
 mod viewport_underlay_tests;
 pub use selection::pe_url_of;
@@ -9128,7 +9129,7 @@ impl Scene {
                         hiding.pattern_scale = self.model_pattern_scale();
                         // As a plot takes them; a part of an arc is no longer one.
                         wires.iter_mut().for_each(|wire| wire.resample_plot_curve(None));
-                        hiding.cut_wires(&mut wires, |name| self.band_looks(name));
+                        hiding.cut_wires(&mut wires, &self.session.document);
                     }
                     wires.extend(edges);
                     wires

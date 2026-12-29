@@ -573,8 +573,9 @@ fn a_circle_partly_hidden_stays_round() {
     }
 }
 
-/// A wide line drawn on a wall, just before it or on a floor is not cut by it, also in a
-/// block; one on the floor at the foot of a wall is, up to its middle.
+/// A wide line drawn on a wall, just before it or on a floor is not cut by it; one on the
+/// floor at the foot of a wall is, up to its middle. So is one in a block, or in a block
+/// within another, unless the block has lines along it that look another way.
 #[test]
 fn a_wide_line_shows_whole_on_the_face_it_is_drawn_on() {
     for view in [View::Aslant, View::Sheet] {
@@ -606,18 +607,40 @@ fn a_wide_line_shows_whole_on_the_face_it_is_drawn_on() {
         sign.normal = front;
         let sign = drawing.add(EntityType::Insert(Box::new(sign)));
         let foot = drawing.add(line(up, middle[2] - 4.0, y - 2.0));
+        let kerb = Insert::new("SIGN", Vector3::new(0.0, y - 2.0, middle[2] - 4.0));
+        let kerb = drawing.add(EntityType::Insert(Box::new(kerb)));
+        // Stood up in one block, and that block stood up again: it lies flat.
+        let mut upright = Insert::new("SIGN", Vector3::ZERO);
+        upright.normal = front;
+        let upright = vec![EntityType::Insert(Box::new(upright))];
+        drawing
+            .scene
+            .define_block_raw("SITE", Vector3::ZERO, upright);
+        let mut site = Insert::new("SITE", Vector3::new(0.0, middle[2] - 4.0, 2.0 - y));
+        site.normal = front;
+        let site = drawing.add(EntityType::Insert(Box::new(site)));
+        let both = vec![
+            line(front, 2.0 - y, middle[2]),
+            line(up, middle[2] - 4.0, y - 2.0),
+        ];
+        drawing.scene.define_block_raw("BOTH", Vector3::ZERO, both);
+        let both = Insert::new("BOTH", Vector3::ZERO);
+        let both = drawing.add(EntityType::Insert(Box::new(both)));
         let plot = drawing.plot(HIDDEN);
-        let left: f64 = plot
-            .of(foot)
-            .iter()
-            .map(|wire| area(&fill_corners(wire)))
-            .sum();
-        assert!((left - 6.0).abs() < 0.01, "{view:?}, at the foot: {left}");
+        for (what, line) in [("line", foot), ("block", kerb), ("block in a block", site)] {
+            let wires = plot.of(line);
+            let left: f64 = wires.iter().map(|wire| area(&fill_corners(wire))).sum();
+            assert!(
+                (left - 6.0).abs() < 0.01,
+                "{view:?}, {what} at the foot: {left}"
+            );
+        }
         for (what, line) in [
             ("wall", on_the_wall),
             ("just before it", before_it),
             ("floor", on_the_floor),
             ("block", sign),
+            ("block of two", both),
         ] {
             let wires = plot.of(line);
             assert!(
@@ -1084,7 +1107,7 @@ fn a_fill_past_the_eye_is_cut_before_it() {
     let hiding =
         Hiding::new(sight, std::iter::empty::<&std::sync::Arc<_>>(), [&face]).expect("a face");
     let mut wires = vec![slope];
-    hiding.cut_wires(&mut wires, |_| None);
+    hiding.cut_wires(&mut wires, &document::Document::new());
     let corners: Vec<DVec3> = wires.iter().flat_map(fill_corners).collect();
     let (lo, hi) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), at| {
         (lo.min(at.x), hi.max(at.x))

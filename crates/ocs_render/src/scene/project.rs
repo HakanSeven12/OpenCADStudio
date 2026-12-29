@@ -1,5 +1,5 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
-use super::plot_hiding::{BandLooks, Hiding, Sight};
+use super::plot_hiding::{Hiding, Sight};
 use super::*;
 
 /// The sagitta a plotted curve may keep, as a fraction of its viewport's
@@ -278,7 +278,7 @@ impl Scene {
                 }
                 hollow_solids_seen_aslant(model_wires.to_mut(), cam_frame.rotation * glam::Vec3::Z);
                 if let Some(hiding) = &hiding {
-                    hiding.cut_wires(model_wires.to_mut(), |name| self.band_looks(name));
+                    hiding.cut_wires(model_wires.to_mut(), &self.session.document);
                 }
                 model_wires.to_mut().extend(mesh_wires);
             }
@@ -877,20 +877,6 @@ impl Scene {
                 && !(revealed && handle().is_some_and(|handle| self.reveal_only(handle)))
         };
         Hiding::new(sight, meshes.iter().filter(solid), wires.iter().filter(face))
-    }
-
-    /// Which way a wide line looks, by the name of its wire: as its polyline does, or as
-    /// the block it is in, where most lie flat.
-    pub(super) fn band_looks(&self, name: &str) -> Option<BandLooks> {
-        let handle = Self::handle_from_wire_name(name)?;
-        let (normal, sure) = match self.session.document.get_entity(handle)? {
-            EntityType::LwPolyline(line) => (line.normal, true),
-            EntityType::Polyline2D(line) => (line.normal, true),
-            EntityType::Insert(insert) => (insert.normal, false),
-            _ => return None,
-        };
-        let normal = glam::DVec3::new(normal.x, normal.y, normal.z);
-        Some(BandLooks { normal, sure })
     }
 
     /// What the Model tab makes of a unit of a linetype pattern in a plot.

@@ -400,6 +400,7 @@ impl OpenCADStudio {
     pub(crate) fn sync_display_options(&mut self) {
         // The profile's display settings, as the views take them.
         self.display_options.field_display = self.prefs.field_display;
+        self.display_options.hatch_osnap = self.prefs.hatch_osnap;
         self.display_options.xref = self.prefs.xref_fade;
         self.display_options.layer_lock = self.prefs.layer_lock_fade;
         self.display_options.refedit = i32::from(self.prefs.xfadectl);

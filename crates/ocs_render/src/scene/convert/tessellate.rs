@@ -1441,14 +1441,32 @@ fn tessellate_wires(
         _ => entity,
     };
 
-    // A HATCH is drawn as a fill by the hatch pipeline and highlighted via a
-    // fill tint when selected (issue #71), so it carries no boundary outline in
-    // the wire set. Skipping it here drops the dense boundary polyline — the
-    // dominant wire-instance cost on hatch-heavy drawings (issue #131). Picking
-    // is unaffected: hatches are caught by their fill area through the existing
-    // `pick::hit_test::click_hit_hatch` path, not this outline.
-    if matches!(entity, EntityType::Hatch(_)) {
-        return vec![];
+    // Fill rendering and picking use the hatch model. Only add the clipped
+    // pattern strokes to the snap geometry when the user opts in.
+    if let EntityType::Hatch(hatch) = entity {
+        if !display_options.hatch_osnap || hatch.is_solid || hatch.gradient_color.enabled {
+            return Vec::new();
+        }
+        let Some(model) = crate::scene::Scene::hatch_model_from_dxf(hatch, color) else {
+            return Vec::new();
+        };
+        let strokes = model.pattern_strokes_in_space();
+        if strokes.is_empty() {
+            return Vec::new();
+        }
+        let mut points = Vec::with_capacity(strokes.len() * 3);
+        for [start, end] in strokes {
+            if !points.is_empty() {
+                points.push([f64::NAN; 3]);
+            }
+            points.extend([start, end]);
+        }
+        let mut wire = WireModel::solid_f64_named(name, points.clone(), color, false);
+        wire.key_vertices = points;
+        wire.snap_only = true;
+        wire.display_visible = false;
+        wire.plot_visible = false;
+        return vec![wire];
     }
 
     // MultiLeader is handled by scene/mod.rs since it emits multiple WireModels
@@ -3552,6 +3570,74 @@ fn fallback_geometry(entity: &EntityType) -> Geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hatch_osnap_adds_hidden_pattern_strokes_only_when_enabled() {
+        use document::entities::hatch::HatchPatternLine;
+        use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
+        use document::types::Vector2;
+
+        let mut hatch = Hatch::new();
+        hatch.is_solid = false;
+        hatch.pattern.name = "TEST".into();
+        hatch.pattern.lines = vec![HatchPatternLine {
+            angle: 0.0,
+            base_point: Vector2::new(0.0, 1.0),
+            offset: Vector2::new(0.0, 2.0),
+            dash_lengths: Vec::new(),
+        }];
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            vec![Vector2::new(0.0, 0.0), Vector2::new(10.0, 0.0),
+                Vector2::new(10.0, 10.0), Vector2::new(0.0, 10.0)],
+            true,
+        )));
+        hatch.paths.push(path);
+        let entity = EntityType::Hatch(Box::new(hatch));
+        let doc = Document::new();
+        let build = |display_options| tessellate(
+            &doc, Handle::new(123), &entity, false, [1.0; 4], 0.0, [0.0; 8],
+            1.0, 1.0, None, None, [0.0, 0.0, 0.0, 1.0], false, display_options,
+        );
+        let off = build(Default::default());
+        assert!(off.is_empty());
+        let wires = build(crate::scene::cache::block_cache::DisplayOptions {
+            hatch_osnap: true,
+            ..Default::default()
+        });
+        let [wire] = wires.as_slice() else { panic!("expected a hatch pattern snap wire") };
+        assert!(wire.snap_only && !wire.display_visible && !wire.plot_visible);
+        assert!(wire.key_vertices.len() > 3);
+        for stroke in wire.key_vertices.split(|point| point[0].is_nan()) {
+            let [start, end] = stroke else { panic!("expected a clipped stroke") };
+            assert_eq!(start[1], end[1]);
+            assert!(start[1] > 0.0 && start[1] < 10.0);
+        }
+
+        use crate::snap::{SnapType, Snapper};
+        let mut snapper = Snapper::default();
+        snapper.enabled = [SnapType::Midpoint].into_iter().collect();
+        let a = glam::DVec3::from_array(wire.key_vertices[0]);
+        let b = glam::DVec3::from_array(wire.key_vertices[1]);
+        let mid = (a + b) * 0.5;
+        let snap = |wires: &Vec<WireModel>| {
+            snapper.snap(
+                mid,
+                iced::Point::new(500.0 + mid.x as f32 * 10.0, 500.0 - mid.y as f32 * 10.0),
+                wires,
+                glam::Mat4::from_scale(glam::Vec3::splat(0.02)),
+                glam::DVec3::ZERO,
+                iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1000.0, 1000.0)),
+                glam::Vec3::ZERO,
+                (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z),
+                None,
+            )
+        };
+        assert!(snap(&off).is_none());
+        let hit = snap(&wires).expect("pattern stroke midpoint when enabled");
+        assert_eq!(hit.snap_type, SnapType::Midpoint);
+        assert_eq!(hit.source_handle(), Some(Handle::new(123)));
+    }
 
     #[test]
     fn none_arrow_draws_what_its_block_holds() {

@@ -892,6 +892,16 @@ fn error_band<'a>(error: &Option<String>) -> Option<Element<'a, Message>> {
     )
 }
 
+/// A window's body (scrolled or not), its error band under it where it is
+/// always seen, then its footer.
+fn framed<'a>(body: Element<'a, Message>, error: &Option<String>, footer: Element<'a, Message>) -> Element<'a, Message> {
+    let mut out = column![body].spacing(10);
+    if let Some(band) = error_band(error) {
+        out = out.push(band);
+    }
+    out.push(footer).into()
+}
+
 fn footer<'a>(help: &'static str, ok: Option<Message>) -> Element<'a, Message> {
     row![
         button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
@@ -1041,11 +1051,8 @@ fn view_create_group(w: &CreateGroupWindow, h: Length) -> Element<'_, Message> {
             crate::ui::window::pdf_dialogs::card_row(vec![(Some(t!("Automatic surface").into_owned()), surface.into()), (Some(t!("Volume").into_owned()), volume.into())], 10.0)
         }
     };
-    let mut body = column![heading(GROUP_ICON, t!("Create Grading Group").into_owned(), t!("Name and description; the surface and volume settings are on the second page.").into_owned()), tabs, page].spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
-    column![scrollable(body).height(h), footer("group", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    let body = column![heading(GROUP_ICON, t!("Create Grading Group").into_owned(), t!("Name and description; the surface and volume settings are on the second page.").into_owned()), tabs, page].spacing(10);
+    framed(scrollable(body).height(h).into(), &w.error, footer("group", Some(msg(GradingDialogMsg::Ok))))
 }
 
 /// A label over its control.
@@ -1283,10 +1290,7 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
         .spacing(10)
         .into(),
     };
-    let mut body = column![heading(GRADING_ICON, w.name.clone(), t!("How gradings of this style draw.").into_owned()), tabs, page].spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
+    let body = column![heading(GRADING_ICON, w.name.clone(), t!("How gradings of this style draw.").into_owned()), tabs, page].spacing(10);
     let footer = row![
         button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help("grading_style"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
@@ -1300,7 +1304,7 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(h), footer].spacing(10).into()
+    framed(scrollable(body).height(h).into(), &w.error, footer.into())
 }
 
 /// Style Detail: the list's styles, the one shown's Information or its
@@ -1479,7 +1483,7 @@ fn view_flatten<'a>(grade: bool, h: Length) -> Element<'a, Message> {
 }
 
 fn view_insert_point(w: &InsertPointWindow, h: Length) -> Element<'_, Message> {
-    let mut body = column![
+    let body = column![
         heading(NEW_ICON, t!("Insert PVI").into_owned(), t!("An elevation point is inserted at the station.").into_owned()),
         card(
             t!("Elevation point").into_owned(),
@@ -1487,15 +1491,12 @@ fn view_insert_point(w: &InsertPointWindow, h: Length) -> Element<'_, Message> {
         ),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
-    column![body, Space::new().height(h), footer("insert_point", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    framed(column![body, Space::new().height(h)].spacing(10).into(), &w.error, footer("insert_point", Some(msg(GradingDialogMsg::Ok))))
 }
 
 fn view_from_surface(w: &FromSurfaceWindow, h: Length) -> Element<'_, Message> {
     let surface = w.surfaces.get(w.surface).map(|s| s.0.clone()).unwrap_or_default();
-    let mut body = column![
+    let body = column![
         heading(SURFACE_ICON, t!("Set Elevations from Surface").into_owned(), t!("The rows picked, or the whole line when none is, take the surface's elevations.").into_owned()),
         card(t!("Surface").into_owned(), row![choice(surface, w.surfaces.iter().map(|s| s.0.clone()).collect(), Some(GradingDialogMsg::Surface)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickSurface))].spacing(6).align_y(iced::Center)),
         card(
@@ -1513,10 +1514,7 @@ fn view_from_surface(w: &FromSurfaceWindow, h: Length) -> Element<'_, Message> {
         ),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
-    column![body, Space::new().height(h), footer("from_surface", (!w.surfaces.is_empty()).then(|| msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    framed(column![body, Space::new().height(h)].spacing(10).into(), &w.error, footer("from_surface", (!w.surfaces.is_empty()).then(|| msg(GradingDialogMsg::Ok))))
 }
 
 fn view_set(w: &CriteriaSetWindow, h: Length) -> Element<'_, Message> {
@@ -1559,15 +1557,12 @@ fn view_end_criteria(w: &EndCriteriaWindow, h: Length) -> Element<'_, Message> {
 }
 
 fn view_balance(w: &AutoBalanceWindow, h: Length) -> Element<'_, Message> {
-    let mut body = column![
+    let body = column![
         heading(BALANCE_ICON, t!("Auto-Balance Volumes").into_owned(), t!("The group is raised or lowered until fill less cut is the volume required.").into_owned()),
         card(t!("Required volume").into_owned(), field(&w.required, Some(GradingDialogMsg::Required))),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
-    column![body, Space::new().height(h), footer("balance", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    framed(column![body, Space::new().height(h)].spacing(10).into(), &w.error, footer("balance", Some(msg(GradingDialogMsg::Ok))))
 }
 
 /// One row of a criteria grid.
@@ -1756,16 +1751,13 @@ fn view_criteria(w: &CriteriaWindow, h: Length) -> Element<'_, Message> {
         labelled(t!("Date modified").into_owned(), read_only(c.modified.clone())),
     ]
     .spacing(6);
-    let mut body = column![
+    let body = column![
         heading(GRADING_ICON, crate::tf!("Grading Criteria - {}", c.name).into_owned(), t!("What the grading projects to and how; a locked value is not asked while grading.").into_owned()),
         card(t!("Information").into_owned(), info),
         card(t!("Criteria").into_owned(), criteria_grid(c, &w.edits, w.precision, w.unit, GradingDialogMsg::CriteriaParam, Some(GradingDialogMsg::CriteriaLock), None)),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
-    column![scrollable(body).height(h), footer("criteria", Some(msg(GradingDialogMsg::Ok)))].spacing(10).into()
+    framed(scrollable(body).height(h).into(), &w.error, footer("criteria", Some(msg(GradingDialogMsg::Ok))))
 }
 
 /// One toolbar button: its icon, tooltip and message.
@@ -1973,7 +1965,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
         }
         c.into()
     };
-    let mut body = column![
+    let body = column![
         stacked(
             t!("Grading group").into_owned(),
             row![choice(group.map(|g| g.0.clone()).unwrap_or_default(), w.groups.iter().map(|g| g.0.clone()).collect(), Some(GradingDialogMsg::Group)), icon_button(PICK_ICON, Some(GradingDialogMsg::PickGroup))]
@@ -2002,9 +1994,6 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
         ),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
     let pick = button(row![crate::ui::icons::themed(PICK_ICON, 12.0), small(t!("Select").into_owned())].spacing(6).align_y(iced::Center))
         .on_press(msg(GradingDialogMsg::SelectGrading))
         .style(button_style(false))
@@ -2022,7 +2011,7 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(h), footer].spacing(10).into()
+    framed(scrollable(body).height(h).into(), &w.error, footer.into())
 }
 
 fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
@@ -2066,7 +2055,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(4);
     let summary = crate::tf!("{} gradings · {} criteria · {} styles", w.gradings, w.criteria.len(), w.styles.len()).into_owned();
-    let mut body = column![
+    let body = column![
         stacked(t!("Name").into_owned(), field(&w.name, None)),
         fold(t!("Description").into_owned(), if w.folds.open(Fold::GroupDescription) { String::new() } else { first_line(&w.description) }, Fold::GroupDescription, w.folds, field(&w.description, Some(GradingDialogMsg::DescriptionText))),
         fold(t!("Automatic surface").into_owned(), w.surface.clone().unwrap_or_default(), Fold::GroupSurface, w.folds, surface),
@@ -2074,9 +2063,6 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         fold(t!("Uses").into_owned(), summary, Fold::GroupUses, w.folds, uses),
     ]
     .spacing(10);
-    if let Some(band) = error_band(&w.error) {
-        body = body.push(band);
-    }
     let footer = row![
         button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help("group_props"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
@@ -2090,7 +2076,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     ]
     .spacing(6)
     .align_y(iced::Center);
-    column![scrollable(body).height(h), footer].spacing(10).into()
+    framed(scrollable(body).height(h).into(), &w.error, footer.into())
 }
 
 /// The Grading Editor pallet: the grading's values, typed in place.

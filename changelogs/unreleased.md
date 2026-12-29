@@ -271,4 +271,5 @@
 - The border of a **surface** draws over its triangles and contours. A contour along the border lightened it (#6221).
 - `SWEEP` takes a spline that does not lie in one plane and keeps its shape. The result is a surface, and the command line says why it is no solid (#6232).
 - `SURFPATCH` fills one closed curve, such as a closed spline or a circle, or two curves that close a loop. It answered "invalid argument" (#6232).
+- `PLANESURF` makes its surfaces of the objects you select. After Enter it asked for the objects again, without end (#6232).
 - A flat spline that stands upright or slanted in a DWG counts as flat, so `PLANESURF`, `EXTRUDE`, `REVOLVE` and `SWEEP` take it (#6232).

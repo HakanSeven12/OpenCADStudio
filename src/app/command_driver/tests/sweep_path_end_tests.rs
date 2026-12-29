@@ -151,3 +151,43 @@ mod sweep_path_end_tests {
         assert!(app.command_line.history.iter().any(|entry| entry.text.contains("not flat")));
     }
 }
+
+#[cfg(test)]
+mod planesurf_tests {
+    use crate::app::{Message, OpenCADStudio};
+    use crate::ui::command_line::CommandLineMsg;
+
+    /// Enter, the objects, Enter: PLANESURF makes a surface of them and ends
+    /// (#6232).
+    #[test]
+    fn planesurf_of_selected_objects() {
+        use document::types::Vector3;
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        // Upright, closed, with a periodic spline's knots.
+        let at = |k: usize| {
+            let a = std::f64::consts::TAU * (k % 8) as f64 / 8.0;
+            Vector3::new(8.0 * a.cos(), 0.0, 8.0 * a.sin())
+        };
+        spline.control_points = (0..11).map(at).collect();
+        spline.knots = (0..15).map(|k| k as f64).collect();
+        spline.flags.closed = true;
+        spline.flags.periodic = true;
+        app.tabs[i].scene.add_entity(document::EntityType::Spline(Box::new(spline)));
+        for line in ["PLANESURF", "", "ALL", ""] {
+            let _ = app.update(Message::CommandInput(line.to_string()));
+            let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        }
+        let surfaces = app.tabs[i]
+            .scene
+            .session.document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Surface(_)))
+            .count();
+        assert_eq!(surfaces, 1);
+        assert!(app.tabs[i].active_cmd.is_none(), "the command ends");
+    }
+}

@@ -563,7 +563,7 @@ impl CadCommand for SurfaceCommand {
             return CmdResult::NeedPoint;
         }
         // PLANESURF: Enter at its first corner selects the objects to make planar surfaces of.
-        if self.request.command == "PLANESURF" && self.at == 0 {
+        if self.request.command == "PLANESURF" && self.at == 0 && matches!(self.step(), Some(Step::Point { .. })) {
             self.steps = vec![Step::Objects { prompt: "Select objects:", filter: Filter::Curves, slot: 0 }];
             return CmdResult::NeedPoint;
         }

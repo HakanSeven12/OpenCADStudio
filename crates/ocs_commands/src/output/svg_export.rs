@@ -603,7 +603,8 @@ fn emit_wire(
     // width is a plain line at the pen weight.
     if band && !wire.taper_widths.is_empty() {
         let (mut areas, mut lines) = (String::new(), String::new());
-        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+        let dot = linetype_dot_mm(true, pen_mm as f32);
+        for piece in crate::output::plot::taper_pieces(wire, view_h, s as f32, dot, window) {
             match piece {
                 crate::output::plot::TaperPiece::Quad(quad) => {
                     let [a, b, c, d] = quad.map(place);

@@ -907,6 +907,39 @@ fn hatches_and_masks_end_where_the_face_begins() {
     }
 }
 
+/// The shaft of an arrow has no width, and so no area: it ends where a face begins as any
+/// line does, whether that hides something of the head or not.
+#[test]
+fn the_shaft_of_an_arrow_ends_where_the_face_begins() {
+    for view in VIEWS {
+        for (head, stretches, left) in [
+            (8.0, vec![[0.0, 4.0]], 2.0),
+            (14.0, vec![[0.0, 4.0], [12.0, 14.0], [14.0, 16.0]], 0.0),
+        ] {
+            let mut drawing = Drawing::new(view, Cover::Face);
+            let mut arrow = LwPolyline::new();
+            arrow.vertices = [0.0, head, 16.0]
+                .map(|x| LwVertex::new(Vector2::new(x, view.behind())))
+                .to_vec();
+            arrow.vertices[1].start_width = 2.0;
+            let arrow = drawing.add(EntityType::LwPolyline(arrow));
+            let plot = drawing.plot(HIDDEN);
+            let [wire] = plot.of(arrow)[..] else {
+                panic!("{view:?}: {} wires", plot.of(arrow).len());
+            };
+            let lines = wire.points.split(|at| !at[0].is_finite());
+            let ends = |line: &[[f32; 3]]| {
+                [line[0][0], line[line.len() - 1][0]].map(|x| (f64::from(x) * 1e3).round() / 1e3)
+            };
+            let ends: Vec<[f64; 2]> = lines.filter(|line| !line.is_empty()).map(ends).collect();
+            assert_eq!(ends, stretches, "{view:?}, a head from {head}");
+            assert_eq!(wire.taper_widths.len(), wire.points.len());
+            let head = area(&fill_corners(wire));
+            assert!((head - left).abs() < 0.01, "{view:?}: {head}");
+        }
+    }
+}
+
 /// A wide line and a picture are left as far as they show.
 #[test]
 fn a_wide_line_and_a_picture_end_where_the_face_begins() {

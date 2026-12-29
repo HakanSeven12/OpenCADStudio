@@ -2512,7 +2512,9 @@ fn append_pdf_page(
             // pieces, a 70 MB page for a layout of inch-scale sheets (#3334).
             let pattern_len = wire.pattern_length();
             let pattern = wire.pattern();
-            let dash_arr = if pattern_len * scale < MIN_PLOT_PATTERN_MM {
+            // The pieces of a tapered band are cut into its dashes below.
+            let tapered = wire.world_width > 0.0 && !wire.taper_widths.is_empty();
+            let dash_arr = if tapered || pattern_len * scale < MIN_PLOT_PATTERN_MM {
                 Vec::new()
             } else {
                 dash_array_from_pattern(pattern_len, &pattern, MM_TO_PT)
@@ -2625,7 +2627,7 @@ fn append_pdf_page(
             // A tapered band varies along each segment, which one stroke width
             // cannot draw: each segment fills its own quad, and a segment
             // without width is a plain line at the pen weight.
-            if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
+            if tapered {
                 let page_h = paper_h as f64 / scale.max(1e-6) as f64;
                 let mm = |p: glam::DVec2| LinePoint {
                     p: Point::new(Mm((p.x + ox) as f32), Mm((p.y + oy) as f32)),
@@ -2638,7 +2640,10 @@ fn append_pdf_page(
                 } / pen_divisor;
                 // The band's quads meet at its vertices: one path for all.
                 let mut quads: Vec<[[f32; 2]; 4]> = Vec::new();
-                for piece in crate::output::plot::taper_pieces(wire, page_h) {
+                let dot = linetype_dot_mm(true, thin * pen_divisor / MM_TO_PT);
+                for piece in
+                    crate::output::plot::taper_pieces(wire, page_h, scale, dot, dash_window)
+                {
                     match piece {
                         crate::output::plot::TaperPiece::Line(a, b) => {
                             if last_lw.is_none_or(|last| pen_differs(last, thin)) {
@@ -5322,6 +5327,34 @@ mod tests {
         // Only a pen with a butt end needs a length to show one.
         assert_eq!(super::linetype_dot_mm(true, 0.5), 0.5);
         assert!(super::linetype_dot_mm(false, 0.5) < 0.1);
+    }
+
+    /// The dots in the linetype of an arrow are as long as its pen is wide, whatever the
+    /// scale of the plot. In one of 1:100 each was as long as a hundred, and closed the gaps.
+    #[test]
+    fn the_dots_of_a_tapered_line_are_points_on_the_paper() {
+        let points = vec![[1000.0, 1000.0, 0.0], [9000.0, 1000.0, 0.0]];
+        let mut wire = WireModel::solid("synthetic".into(), points, WireModel::WHITE, false);
+        wire.world_width = 1.0;
+        wire.taper_widths = vec![0.0; 2];
+        wire.set_dash_pattern(1000.0, [500.0, -250.0, 0.0, -250.0, 0.0, 0.0, 0.0, 0.0]);
+        let mut page = test_page(vec![PlotWire { wire, draw_depth: 0.0 }]);
+        page.scale = 0.01;
+        let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+        let across = |line: &str| line.split(' ').next().unwrap().parse::<f32>().unwrap();
+        let (mut from, mut lengths) = (0.0, Vec::new());
+        for line in text.lines() {
+            if line.ends_with(" m") {
+                from = across(line);
+            } else if line.ends_with(" l") {
+                lengths.push(across(line) - from);
+            }
+        }
+        // The page is drawn in hundredths of a point, and a dash is 5 mm long.
+        let mm = 100.0 * MM_TO_PT;
+        let dashes = lengths.iter().filter(|length| (**length - 5.0 * mm).abs() < 2.0).count();
+        let dots = lengths.iter().filter(|length| **length < mm).count();
+        assert!(dashes >= 6 && dots >= 6, "{lengths:?}");
     }
 
     /// Two dashed segments that meet, the sheet showing only the corner. The

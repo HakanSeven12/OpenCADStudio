@@ -507,7 +507,7 @@ fn spline_and_array_rows_take_the_selected_object() {
         spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
         let handle = app.tabs[0]
             .scene
-            .add_entity(document::EntityType::Spline(spline));
+            .add_entity(document::EntityType::Spline(Box::new(spline)));
         let before = app.tabs[0]
             .scene
             .session
@@ -588,7 +588,7 @@ fn objects_name_the_menu_of_their_kind() {
     with_stack(|| {
         let mut app = app();
         let doc = &app.tabs[0].scene.session.document;
-        let underlay = |kind| EntityType::Underlay(Underlay::new(kind));
+        let underlay = |kind| EntityType::Underlay(Box::new(Underlay::new(kind)));
         let surface = |kind| EntityType::Surface(Box::new(Surface::new(kind)));
         for (entity, kind) in [
             (underlay(UnderlayType::Pdf), "PDFUNDERLAY"),

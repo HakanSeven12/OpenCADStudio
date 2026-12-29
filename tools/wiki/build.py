@@ -14,7 +14,8 @@ Everything written by hand lives in docs/wiki/:
 Everything else is read from the code, so the reference follows the
 registry on every release: the registered command names (`CommandRegistration`),
 the system variables (`SYSTEM_VARIABLES`), the default aliases (assets/ocad.pgp),
-the default keyboard shortcuts (src/app/shortcuts.rs) and the ribbon icons.
+the default keyboard shortcuts (src/app/shortcuts.rs) and the icons of the
+commands (assets/cui/main.cui).
 
 Front matter is a few `key: value` lines between `---` lines:
 
@@ -33,6 +34,7 @@ import os
 import re
 import shutil
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "src")
@@ -79,9 +81,23 @@ def registry():
             for name in re.findall(r'"([A-Z0-9_-]+)"', m.group(1)):
                 if os.path.exists(os.path.join(WIKI, "commands", name.lstrip("-") + ".md")):
                     names.add(name)
-        for m in re.finditer(r'id:\s*"([A-Z0-9_-]+)"[^}]{0,400}?assets/icons/([\w/.-]+\.svg)', text, re.S):
-            icons.setdefault(m.group(1), m.group(2))
-    reg = read(os.path.join(CRATES, "ocs_commands", "src", "modules", "registry.rs"))
+    # A command's picture is in the shipped customization file: an icon by its
+    # path below assets/icons, or by its file name alone when no other has it.
+    files = {}
+    for folder, below, found in os.walk(ICONS):
+        # The large drawings of the same icons.
+        below[:] = [name for name in below if name != "32"]
+        for name in found:
+            if name.endswith(".svg"):
+                path = os.path.relpath(os.path.join(folder, name), ICONS).replace(os.sep, "/")
+                files.setdefault(name[:-4], []).append(path)
+                files[path[:-4]] = [path]
+    for macro in ET.parse(os.path.join(ROOT, "assets", "cui", "main.cui")).iter("Macro"):
+        image = macro.find("Image")
+        line = (macro.findtext("Command") or "").replace("^C", "").strip(" _'")
+        found = files.get(image.get("ID"), []) if image is not None else []
+        if re.fullmatch(r"[A-Z0-9_-]+", line) and found:
+            icons.setdefault(line, found[0])
     # The variable pages: a test (src/commands_tests/variable_pages.rs) keeps
     # them in step with the variables the registry knows.
     sysvars = {
@@ -89,10 +105,7 @@ def registry():
         for name in os.listdir(os.path.join(WIKI, "sysvars"))
         if name.endswith(".md")
     }
-    icon_alias = dict(
-        re.findall(r'\(\s*"([A-Z0-9_-]+)",\s*"([A-Z0-9_-]+)"\s*\)', reg[: reg.index("pub fn command_icon")])
-    )
-    return names, sysvars, icons, icon_alias
+    return names, sysvars, icons
 
 
 def aliases():
@@ -141,7 +154,7 @@ def version():
 
 
 def main(out):
-    names, sysvars, icon_ids, icon_alias = registry()
+    names, sysvars, icon_ids = registry()
     alias_of = aliases()
     alias_target = {a: c for c, al in alias_of.items() for a in al}
     keys = shortcuts()
@@ -151,6 +164,7 @@ def main(out):
     # hand run between releases marks them as coming in the next one.
     current = os.environ.get("WIKI_NEW_SINCE") or version()
     used_icons = set()
+    stands_for = {alias: name for name, short in aliases().items() for alias in short}
 
     def icon(name):
         seen = set()
@@ -158,7 +172,7 @@ def main(out):
             seen.add(name)
             if name in icon_ids:
                 return icon_ids[name]
-            name = icon_alias.get(name) or (name[1:] if name.startswith("-") else None)
+            name = stands_for.get(name) or (name[1:] if name.startswith("-") else None)
         return None
 
     def img(path, size=20):

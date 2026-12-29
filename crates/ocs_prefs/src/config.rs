@@ -282,7 +282,12 @@ impl AppConfig {
         #[cfg(not(target_arch = "wasm32"))]
         let (config, notice) = match config_path() {
             Some(path) => match load_file(&path) {
-                FileLoad::Loaded(config) => (config, None),
+                FileLoad::Loaded(config) => {
+                    if !config.settings.layout_in_cui {
+                        keep_before_cui(&path);
+                    }
+                    (config, None)
+                }
                 FileLoad::Missing => (Self::default(), None),
                 FileLoad::Unreadable { error, backup } => (
                     Self::default(),
@@ -420,6 +425,19 @@ pub fn finish_saving() {
     SAVER.finish();
 }
 
+/// The interface layout is about to move out of the settings at `path` into
+/// the customization file, and the settings no longer hold it then: a copy
+/// from before stays beside them, for going back to an earlier version.
+#[cfg(not(target_arch = "wasm32"))]
+fn keep_before_cui(path: &std::path::Path) {
+    let copy = path.with_extension("before-cui.json");
+    if !copy.exists() {
+        if let Err(error) = std::fs::copy(path, &copy) {
+            eprintln!("Unable to keep a copy of the settings: {error}");
+        }
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_settings(path: &std::path::Path, json: &str) {
     if let Err(error) = write_atomic(path, json.as_bytes()) {
@@ -427,8 +445,6 @@ pub(crate) fn write_settings(path: &std::path::Path, json: &str) {
     }
 }
 
-/// A field that is `None` when its value cannot be read, so that one bad
-/// value does not reset the whole profile.
 /// The pallets' own settings, without where they are (the workspace keeps
 /// that). A plugin's pallets, which a workspace does not name, keep their
 /// places here.
@@ -451,6 +467,8 @@ fn dock_settings_only<S: serde::Serializer>(
     value.serialize(serializer)
 }
 
+/// A field that is `None` when its value cannot be read, so that one bad
+/// value does not reset the whole profile.
 fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,

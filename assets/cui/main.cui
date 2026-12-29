@@ -2222,7 +2222,7 @@
       </MenuMacro>
       <MenuMacro UID="gradingtools">
         <Macro>
-          <Name>Grading Creation Tools</Name>
+          <Name>Create Gradings</Name>
           <Command>^C^C_GRADINGTOOLS</Command>
           <Image ID="civil/grading_create"/>
           <CLICommand>GRADINGTOOLS</CLICommand>
@@ -2240,7 +2240,7 @@
     <MacroGroup Name="Civil Parcels">
       <MenuMacro UID="createparcel">
         <Macro>
-          <Name>Parcel Creation Tools</Name>
+          <Name>Create Parcels</Name>
           <Command>^C^C_CREATEPARCELBYLAYOUT</Command>
           <Image ID="parcel"/>
           <CLICommand>CREATEPARCELBYLAYOUT</CLICommand>
@@ -16680,7 +16680,7 @@
             </MenuItem>
           </PopMenuItem>
           <PopMenuItem>
-            <NameRef>&amp;Parcel Creation Tools...</NameRef>
+            <NameRef>Create &amp;Parcels</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="createparcel"/>
             </MenuItem>
@@ -16763,7 +16763,7 @@
           </PopMenuItem>
           <PopMenuItem IsSeparator="true"/>
           <PopMenuItem>
-            <NameRef>Grading Creation &amp;Tools...</NameRef>
+            <NameRef>Crea&amp;te Gradings</NameRef>
             <MenuItem>
               <MacroRef MenuMacroID="gradingtools"/>
             </MenuItem>

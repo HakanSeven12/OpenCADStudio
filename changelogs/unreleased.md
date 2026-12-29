@@ -76,6 +76,7 @@
 * **New tools on the ribbon and in the menus:** Parts lists, balloons, view titles and scale bars have the panels **Parts** and **View Labels** on the Annotate tab. **Plan Sheets** is in Plot on the Output tab, **View Templates** in Viewport on the Layout tab, and the **Online Map** list in Location on the Insert tab. The point cloud tools are in the right-click menu of a point cloud and under Modify. The ten new icons have a large drawing too, and Zoom Next, Clip to Photo, Online Map and the point cloud tools **Align** and **Hide** have icons of their own. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Wider lists on the Quick Access Toolbar:** Each list has a width in the Customize window. The slider for the layer list is gone from Options; a width you set there before is kept. When the title bar is short of room, the lists give up their extra width before a button disappears. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Style lists follow the selection:** With texts, dimensions or multileaders selected, their style list shows the style they have, and picking another gives it to them. With nothing of that kind selected, it sets the current style. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Existing settings:** Your tabs, panels, workspaces, shortcuts and Quick Access Toolbar move into the customization file at the first start. A copy of the settings from before stays beside them as `settings.before-cui.json`: to go back to an earlier version, put it back as `settings.json`.
 
 ## Point clouds
 

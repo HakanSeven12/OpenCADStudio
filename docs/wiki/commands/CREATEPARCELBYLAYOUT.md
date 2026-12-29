@@ -4,7 +4,7 @@ related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPAR
 ---
 
 ## Usage
-1. Run the command (Civil › Parcels & Grading › Parcel › Parcel Creation Tools). The **Create Parcels** palette opens at the right edge, docked like **Create Points**, and the command line asks `Select from the layout tools or [eXit]`.
+1. Run the command (Civil › Parcels & Grading › Parcel › Create Parcels). The **Create Parcels** palette opens at the right edge, docked like **Create Points**, and the command line asks `Select from the layout tools or [eXit]`.
 2. Pick a tool in the palette. The tools are in groups that fold open one at a time: **Lot Lines**, **Subdivide** and **Edit**. The row of the running tool is lit. The first drawing tool asks for **Create Parcels - Layout**: the site, parcel style, layers and label styles the new lot lines take (the same settings as [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command)). **Create Parcels - Layout** at the foot of the palette opens this window at any time.
 3. Follow the tool's prompts. A drawing tool starts again after each lot line, ready for the next.
 4. Type `X` (eXit) or press Esc to end; closing the palette ends the command too.

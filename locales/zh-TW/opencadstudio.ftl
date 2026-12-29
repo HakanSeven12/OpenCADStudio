@@ -14700,6 +14700,7 @@ grading-cmd =
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = 此區域具有弧形邊緣：填補目前尚無法填滿它。
     .gr-infills-in-this-drawing-take-the-style-picked = 此圖面中的填補會採用所選取的樣式。
     .gr-gradings-could-not-be-written-as-grading-records = __ocs_fmt_0__ gradings could not be written as grading records and are saved as blocks.
+    .gr-1-grading-could-not-be-written-as-a-grading-record = 1 grading could not be written as a grading record and is saved as a block.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

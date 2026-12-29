@@ -36,7 +36,8 @@ use crate::entities::curve::{
 
 use crate::command::{CadCommand, CmdResult};
 use crate::modules::draw::modify::spline_ops::{
-    spline_cut, spline_nearest_t, spline_range, spline_to_nurbs, t_to_rel,
+    is_closed_spline, joined_splines, spline_cut, spline_nearest_t, spline_range, spline_to_nurbs,
+    t_to_rel,
 };
 use crate::modules::IconKind;
 use crate::scene::model::wire_model::WireModel;

@@ -14,18 +14,7 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::command::result::DocumentEdit;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "MINSERT",
-        label: "Array Insert",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/blocks/insert.svg")),
-        event: ModuleEvent::Command("MINSERT".to_string()),
-    }
-}
 
 /// Which step the command is currently collecting.
 enum Step {

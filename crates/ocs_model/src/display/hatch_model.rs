@@ -341,6 +341,36 @@ impl HatchModel {
         self.plane_frame().map_or(self.world_origin, |(_, _, anchor)| anchor)
     }
 
+    /// Gives the fill the outline a cut leaves of it: `above`, from `world_origin`, and
+    /// `in_plane`, in its own plane. Its pattern stays where it was, though the one of a
+    /// fill that does not lie level is laid out from the middle of the outline.
+    pub fn set_cut_outline(&mut self, above: Vec<[f32; 2]>, in_plane: Vec<[f32; 2]>) {
+        let from = self.pattern_anchor();
+        self.boundary = Arc::new(above);
+        self.fill_plane_boundary = Some(Arc::new(in_plane));
+        let to = self.pattern_anchor();
+        let moved = glam::DVec2::from(from) - glam::DVec2::from(to);
+        let HatchPattern::Pattern(families) = &mut self.pattern else {
+            return;
+        };
+        if moved == glam::DVec2::ZERO || self.scale == 0.0 {
+            return;
+        }
+        // The families are turned and scaled around that point.
+        let back = glam::DVec2::from_angle(-f64::from(self.angle_offset));
+        let shift = back.rotate(moved) / f64::from(self.scale);
+        for family in families {
+            family.x0 = (f64::from(family.x0) + shift.x) as f32;
+            family.y0 = (f64::from(family.y0) + shift.y) as f32;
+        }
+        // A plan lays the same pattern out from `world_origin`: that goes along.
+        self.world_origin = (glam::DVec2::from(self.world_origin) - moved).to_array();
+        let along = |[x, y]: &[f32; 2]| {
+            [(f64::from(*x) + moved.x) as f32, (f64::from(*y) + moved.y) as f32]
+        };
+        self.boundary = Arc::new(self.boundary.iter().map(along).collect());
+    }
+
     /// Where a point of the drawn frame ([`Self::drawn_mesh`]) lies: its
     /// world XY from `world_origin` and its height.
     pub fn drawn_placement(&self) -> impl Fn([f32; 2]) -> ([f32; 2], f32) + Copy {

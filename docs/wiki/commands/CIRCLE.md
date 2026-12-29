@@ -1,7 +1,7 @@
 ---
 summary: Draws a circle by center and radius or diameter, by two or three points, or tangent to two or three objects.
 related: ARC, ELLIPSE, DONUT
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

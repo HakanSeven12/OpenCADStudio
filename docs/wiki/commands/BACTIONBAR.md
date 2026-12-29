@@ -1,6 +1,7 @@
 ---
 summary: In the Block Editor, shows, hides or resets the action bars of dynamic-block parameters.
 related: BACTION, BACTIONSET, BEDIT
+ribbon: Block Editor tab › Action Parameters panel (slide-out)
 ---
 
 ## Usage

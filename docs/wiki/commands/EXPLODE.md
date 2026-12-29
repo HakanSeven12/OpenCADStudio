@@ -1,7 +1,7 @@
 ---
 summary: Breaks compound objects such as polylines, blocks, dimensions and hatches into simple objects.
 related: BURST, TXTEXP, PEDIT, JOIN
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

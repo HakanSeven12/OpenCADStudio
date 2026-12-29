@@ -1,7 +1,7 @@
 ---
 summary: Measures the area and perimeter of a region you pick point by point, or of selected objects, with running totals for added and subtracted areas.
 related: DIST, MEASUREGEOM, MASSPROP, LIST
-ribbon: Draw tab › Measure panel (Measure drop-down)
+ribbon: Home tab › Utilities panel (Measure drop-down)
 ---
 
 ## Usage

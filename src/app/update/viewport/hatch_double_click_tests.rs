@@ -91,15 +91,16 @@ fn a_selected_hatch_gets_edit_hatch_in_the_context_menu() {
     let (mut app, handle, _, _) = app_with_hatch();
     let i = app.active_tab;
     app.tabs[i].scene.select_entity(handle, true);
+    // The menu opens: the selection's object menu is noted then.
+    app.note_object_menus();
     assert!(matches!(
         app.context_menu_context(),
         MenuContext::Idle {
-            single_hatch: true,
-            single_mleader: false,
+            ref object_menus,
             single_block: None,
             single_xref: false,
             ..
-        }
+        } if object_menus == &["OBJECT_HATCH".to_string()]
     ));
 }
 

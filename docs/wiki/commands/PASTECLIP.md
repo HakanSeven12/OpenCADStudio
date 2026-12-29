@@ -1,7 +1,7 @@
 ---
 summary: Pastes the copied objects into the current space at a point you pick.
 related: COPYCLIP, CUTCLIP, COPYBASE, CUTBASE, PASTEORIG, PASTEBLOCK, PASTESPEC
-ribbon: Draw tab › Clipboard panel
+ribbon: Home tab › Clipboard panel
 ---
 
 ## Usage

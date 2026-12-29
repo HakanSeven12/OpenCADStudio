@@ -20,20 +20,10 @@ use document::{EntityType, Handle, LwPolyline};
 use glam::{DVec2, DVec3, Vec2, Vec3};
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "PLINE",
-        label: "Polyline",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/polyline.svg")),
-        event: ModuleEvent::Command("PLINE".to_string()),
-    }
-}
 
 // ── Segment mode ───────────────────────────────────────────────────────────
 

@@ -1,7 +1,7 @@
 ---
 summary: Opens the Selection Sets palette, which lists the selection sets saved in the drawing and selects, saves, changes, renames, deletes, hides and isolates them.
 related: NAMEDSELCLOSE, NAMEDSEL, GROUP, QSELECT
-ribbon: Home tab › Groups panel
+ribbon: Home tab › Groups panel (expanded)
 ---
 
 ## Usage

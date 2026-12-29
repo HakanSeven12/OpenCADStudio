@@ -347,7 +347,7 @@ pub struct NestedRef {
     /// filter lives in `doc.objects`, which isn't reachable at expand time; on
     /// expansion it is mapped to world by the accumulated transform and the
     /// nested wires are clipped to it.
-    pub clip_poly: Option<Vec<[f64; 2]>>,
+    pub clip: Option<crate::scene::pick::xclip::Clip>,
     /// The nested INSERT's own signed draw-order rank in (-1,1) within the
     /// parent block — narrows the depth sub-range its children may occupy.
     pub local_rank: f32,
@@ -505,7 +505,7 @@ impl BlockCache {
                             r.block_name.capacity()
                                 + r.source_layer.len()
                                 + heap(&r.instance_offsets)
-                                + r.clip_poly.as_ref().map_or(0, heap)
+                                + r.clip.as_ref().map_or(0, |clip| 2 * std::mem::size_of_val(clip.ring()))
                                 + heap(&r.attachments)
                                 + r.attachments.iter().map(wire_heap).sum::<usize>()
                         }
@@ -832,6 +832,28 @@ impl BlockCache {
             shape.push(quantize_clip_coord(point[0] - translation[0]));
             shape.push(quantize_clip_coord(point[1] - translation[1]));
         }
+        self.source_id_of(source_id, shape)
+    }
+
+    /// [`Self::clip_source_id`] for a boundary that may look any way.
+    pub fn clipped_source_id(
+        &self,
+        source_id: u64,
+        clip: &crate::scene::pick::xclip::Clip,
+        translation: [f64; 3],
+    ) -> u64 {
+        let translation = glam::DVec3::from(translation);
+        match (clip.plan_outline(), clip.turn()) {
+            (Some(outline), _) => self.clip_source_id(source_id, outline, translation.to_array()),
+            (None, turn) => {
+                let from = clip.ring().iter().map(|at| *at - translation);
+                let shape = from.chain(turn.into_iter().flatten()).flat_map(|at| at.to_array());
+                self.source_id_of(source_id, shape.map(quantize_clip_coord).collect())
+            }
+        }
+    }
+
+    fn source_id_of(&self, source_id: u64, shape: Vec<i64>) -> u64 {
         let mut cache = self
             .clip_prototypes
             .lock()
@@ -843,6 +865,7 @@ impl BlockCache {
         cache.put((source_id, shape), id);
         id
     }
+
     pub fn new() -> Self {
         Self {
             defns: HashMap::default(),
@@ -1315,7 +1338,7 @@ impl BlockCache {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
-                        if nested.clip_poly.is_none() && nested.attachments.is_empty() =>
+                        if nested.clip.is_none() && nested.attachments.is_empty() =>
                     {
                         let name = nested.block_name.as_str();
                         let per_instance = match nested_costs.get(name) {
@@ -2043,8 +2066,8 @@ fn build_nested_ref(
         anno_scale,
         scale_policy,
     );
-    let clip_poly = crate::scene::pick::xclip::insert_spatial_filter(doc, nested_ins)
-        .map(|filter| crate::scene::pick::xclip::world_clip_polygon_for_transform(filter, &xform));
+    let clip = crate::scene::pick::xclip::insert_spatial_filter(doc, nested_ins)
+        .map(|filter| crate::scene::pick::xclip::Clip::of(filter, &xform));
     let plot_l0 = crate::scene::view::render::is_effective_layer_zero(&nested_ins.common.layer);
     let layer_rec = doc.layers.get(&nested_ins.common.layer);
     let plot_visible = layer_rec.map(|layer| layer.is_plottable).unwrap_or(true);
@@ -2086,7 +2109,7 @@ fn build_nested_ref(
         plot_l0,
         source_layer: Arc::from(nested_ins.common.layer.as_str()),
         layer_locked,
-        clip_poly,
+        clip,
         local_rank: depth_map
             .get(&nested_ins.common.handle.value())
             .map_or(0.0, |d| d[0]),
@@ -2910,7 +2933,7 @@ pub(in crate::scene) fn expand_insert_with_clip(
     suppress_root_points: bool,
     complex_lt_anno: f32,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
-    clip: Option<&[[f64; 2]]>,
+    clip: Option<&crate::scene::pick::xclip::Clip>,
 ) -> Option<Vec<WireModel>> {
     let (ins_complex, l0_complex) = inherited_linetypes(doc, cache, ins);
     let xform = crate::scene::render_graph::insert_transform_with_policy(
@@ -2951,8 +2974,8 @@ pub(in crate::scene) fn expand_insert_with_clip(
     }
 
     let finish = |mut wires: Vec<WireModel>| {
-        if let Some(polygon) = clip {
-            crate::scene::pick::xclip::clip_wires(&mut wires, polygon);
+        if let Some(clip) = clip {
+            clip.clip_wires(&mut wires);
         }
         Some(wires)
     };
@@ -3064,6 +3087,7 @@ pub(in crate::scene) fn expand_insert_with_clip(
     // A cached prototype or an array must remain whole for the other
     // placements. Only the single-use root can clip during expansion.
     let mut grouped = clip
+        .and_then(|clip| clip.plan_outline())
         .filter(|poly| {
             !cfg!(target_arch = "wasm32")
                 && poly.len() >= 3
@@ -4309,7 +4333,7 @@ fn expand_defn<'a>(
                 );
                 let composed_for =
                     |offset: &[f64; 3]| nested_instance_transform(nref, *offset).then(accum_xform);
-                if nested_defn.inline_point_cost.is_some() && nref.clip_poly.is_none() {
+                if nested_defn.inline_point_cost.is_some() && nref.clip.is_none() {
                     for offset in &nref.instance_offsets {
                         expand_defn(
                             nested_defn,
@@ -4323,16 +4347,10 @@ fn expand_defn<'a>(
                             None,
                         );
                     }
-                } else if let Some(cp) = &nref.clip_poly {
+                } else if let Some(clip) = &nref.clip {
                     let base_composed = nref.xform.then(accum_xform);
                     let base_translation = transform_translation(&base_composed);
-                    let base_poly: Vec<[f64; 2]> = cp
-                        .iter()
-                        .map(|&[x, y]| {
-                            let w = accum_xform.apply(Vector3::new(x, y, 0.0));
-                            [w.x, w.y]
-                        })
-                        .collect();
+                    let base_clip = clip.transformed(accum_xform);
                     let mut first: Option<(Vec<WireModel>, [f64; 3])> = None;
                     for offset in &nref.instance_offsets {
                         let composed = composed_for(offset);
@@ -4363,15 +4381,9 @@ fn expand_defn<'a>(
                             None,
                         );
                         let mut wires = sub.finalize("", ctx.selected, ctx.bg_color);
-                        let poly_delta = [
-                            translation[0] - base_translation[0],
-                            translation[1] - base_translation[1],
-                        ];
-                        let world_poly: Vec<[f64; 2]> = base_poly
-                            .iter()
-                            .map(|point| [point[0] + poly_delta[0], point[1] + poly_delta[1]])
-                            .collect();
-                        crate::scene::pick::xclip::clip_wires(&mut wires, &world_poly);
+                        let further =
+                            glam::DVec3::from(translation) - glam::DVec3::from(base_translation);
+                        base_clip.moved(further).clip_wires(&mut wires);
                         for wire in &mut wires {
                             if !is_standalone_analytical_curve(wire) {
                                 wire.render_instance =
@@ -5567,7 +5579,7 @@ fn emit_wire(
         }
     }
     let entry = by_style.entry(key).or_insert_with(|| {
-        BatchEntry::new(
+        let mut batch = BatchEntry::new(
             Arc::clone(&effective_layer),
             final_color,
             lw.contrast_bg,
@@ -5586,7 +5598,17 @@ fn emit_wire(
             lw.fill_is_3d,
             plot_visible,
             lw.hide_unselected,
-        )
+        );
+        // A style and draw depth often belong to a single member. Starting
+        // with that member's lengths avoids four tangent slots for one arc
+        // and repeated growth of long paths in every resident view. Later
+        // members can still grow the batch geometrically.
+        batch.points.reserve_exact(lw.points.len());
+        batch.points_low.reserve_exact(lw.points.len());
+        batch.key_vertices.reserve_exact(lw.key_vertices.len());
+        batch.snap_pts.reserve_exact(lw.snap_pts.len());
+        batch.tangent_geoms.reserve_exact(lw.tangent_geoms.len());
+        batch
     });
     entry.plot_member = lw.plot_member;
     entry.container_layers = ctx.container_layers.clone();
@@ -6240,7 +6262,7 @@ mod compact_nested_tests {
             // A top-level array must place every uncut copy before clipping.
             insert.column_count = columns;
             insert.column_spacing = 4.;
-            let expand = |clip: Option<&[[f64; 2]]>| {
+            let expand = |clip: Option<&crate::scene::pick::xclip::Clip>| {
                 expand_insert_with_clip(
                     &doc,
                     &cache,
@@ -6278,7 +6300,8 @@ mod compact_nested_tests {
             };
             let mut reference = expand(None);
             clip_wires(&mut reference, &polygon);
-            let clipped = expand(Some(&polygon));
+            let clip = crate::scene::pick::xclip::Clip::on_plan(&polygon);
+            let clipped = expand(Some(&clip));
             assert!(reference.len() > 5);
             assert_eq!(clipped.len(), reference.len());
             for (wire, expected) in clipped.iter().zip(&reference) {

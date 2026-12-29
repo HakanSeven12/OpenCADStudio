@@ -1,7 +1,7 @@
 ---
 summary: Places point objects or blocks at equal spacing along an object, splitting it into a given number of segments.
 related: MEASURE, POINT, DDPTYPE, INSERT
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

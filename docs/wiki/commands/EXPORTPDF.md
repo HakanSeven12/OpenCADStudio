@@ -1,6 +1,7 @@
 ---
 summary: Exports the current layout or model space straight to a PDF file, using the current plot settings.
 related: EXPORT, EXPORTSVG, PLOT, PUBLISH
+ribbon: Output tab › Export panel; Layout tab › Plot panel
 web: In the web app the PDF is downloaded by the browser instead of saved to a folder you pick.
 ---
 

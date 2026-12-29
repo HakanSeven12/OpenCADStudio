@@ -498,9 +498,9 @@ impl OpenCADStudio {
         match msg {
             ToolWindowFrameMsg::Grab(kind) => {
                 self.windows.keyboard_tool = Some(kind);
-                self.on_tool_grab(kind, false)
+                self.on_tool_grab(kind, None)
             }
-            ToolWindowFrameMsg::ResizeGrab(kind) => self.on_tool_grab(kind, true),
+            ToolWindowFrameMsg::ResizeGrab(kind, side) => self.on_tool_grab(kind, Some(side)),
             ToolWindowFrameMsg::DragMove(point) => self.on_tool_drag_move(point),
             ToolWindowFrameMsg::DragRelease => self.on_tool_drag_release(),
             ToolWindowFrameMsg::Raise(kind) => {

@@ -1,7 +1,7 @@
 ---
 summary: Creates a multiline text object in a text box, with paragraphs, columns and rich formatting.
 related: TEXT, TEXTEDIT, STYLE, TXT2MTXT
-ribbon: Annotate tab › Text panel; Draw tab › Annotation panel
+ribbon: Annotate tab › Text panel; Home tab › Annotation panel
 ---
 
 ## Usage

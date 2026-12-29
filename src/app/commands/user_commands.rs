@@ -5,7 +5,7 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::ScriptMsg;
-use crate::ui::user_commands::{find, sequence_rows};
+use crate::ui::user_commands::find;
 
 /// A running user command and the script rows that were waiting when it
 /// started; its own rows are the ones before them.
@@ -49,9 +49,31 @@ impl OpenCADStudio {
     /// answers to that name.
     pub(in crate::app) fn user_command_rows(&self, name: &str) -> Option<Vec<String>> {
         let command = find(self.ribbon.user_commands(), name)?;
-        self.command_name_owner(name)
-            .is_none()
-            .then(|| sequence_rows(&command.sequence))
+        if self.command_name_owner(name).is_some() {
+            return None;
+        }
+        Some(macro_entries(&command.sequence))
+    }
+
+    /// Run a macro of a menu, toolbar, ribbon button or right-click menu:
+    /// what runs is cancelled first when it starts with `^C`, then its
+    /// entries are typed through the script runner, waiting at each `\`
+    /// for the user's input.
+    pub(in crate::app) fn run_macro(
+        &mut self,
+        macro_: &str,
+        run: crate::ui::cui::xml::MacroRun,
+    ) -> Task<Message> {
+        let i = self.active_tab;
+        if run.cancel && self.tabs[i].active_cmd.is_some() {
+            let _ = self.update(Message::CommandLine(
+                crate::ui::command_line::CommandLineMsg::Escape,
+            ));
+        }
+        self.ribbon.close_dropdown();
+        self.ribbon.close_app_menu();
+        self.tabs[i].scene.selection.borrow_mut().menu.close();
+        self.run_user_command(macro_, run.rows)
     }
 
     /// Type `rows` for the user's command `name`: before the rest of a
@@ -104,6 +126,7 @@ impl OpenCADStudio {
     /// Drop the rows the running user commands have not typed yet; a script
     /// that called them goes on.
     pub(in crate::app) fn stop_user_commands(&mut self) {
+        self.scripts.waits_for_user = false;
         self.forget_finished_user_runs();
         if let Some(outer) = self.scripts.user_runs.first() {
             let rest = self.scripts.script_queue.len() - outer.waiting;
@@ -130,10 +153,15 @@ impl OpenCADStudio {
     }
 }
 
+/// The entries a user's command types: its macro's ([`crate::ui::cui::xml::macro_rows`]).
+fn macro_entries(sequence: &str) -> Vec<String> {
+    crate::ui::cui::xml::macro_rows(sequence).map_or_else(Vec::new, |run| run.rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::ribbon::{CustomPanel, RibbonLayout};
+    use crate::ui::ribbon::RibbonLayout;
     use crate::ui::user_commands::UserCommand;
 
     fn command(name: &str, sequence: &str) -> UserCommand {
@@ -187,10 +215,6 @@ mod tests {
     #[test]
     fn a_panel_button_runs_its_sequence() {
         let mut app = app_with(&[("MARK", "CIRCLE\n5,5\n2\nLINE;0,0;10,0;;")]);
-        app.ribbon.set_custom_panels(vec![CustomPanel {
-            title: "Mine".into(),
-            commands: vec!["MARK".into()],
-        }]);
         type_line(&mut app, "PLINE");
         let task = app.update(Message::Ribbon(crate::ui::ribbon::RibbonMsg::ToolClick {
             tool_id: "MARK".into(),
@@ -345,8 +369,40 @@ CIRCLE
         assert!(app.check_script_command_allowed("OUTER").is_err());
     }
 
-    /// A settings file from before user commands loads as it was, and one
-    /// with them comes back.
+    /// A menu's macro types its entries: `^C^C` ends what runs, `;` and
+    /// a space are Enter, and at `\` the rest waits for the user's input.
+    #[test]
+    fn a_menu_macro_runs_through_its_pauses() {
+        let mut app = app_with(&[]);
+        let task = app.update(Message::MenuCommand("^C^C_line;0,0;10,0;;".into()));
+        run(&mut app, task);
+        assert_eq!(drawn(&app), (0, 1));
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+
+        // The centre is the user's; the radius comes from the macro.
+        type_line(&mut app, "PLINE");
+        let task = app.update(Message::MenuCommand("^C^C_circle \\ 3".into()));
+        run(&mut app, task);
+        assert_eq!(drawn(&app), (0, 1), "nothing before the centre");
+        assert!(app.tabs[app.active_tab].active_cmd.is_some());
+        let task = app.feed_active_cmd("5,5");
+        run(&mut app, task);
+        assert_eq!(drawn(&app), (1, 1));
+        assert!(!app.scripts.waits_for_user);
+
+        // Escape at a pause drops the rest.
+        let task = app.update(Message::MenuCommand("^C^C_circle;\\;3".into()));
+        run(&mut app, task);
+        let _ = app.update(Message::CommandLine(
+            crate::ui::command_line::CommandLineMsg::Escape,
+        ));
+        assert!(app.scripts.script_queue.is_empty());
+        assert!(!app.scripts.waits_for_user);
+        assert_eq!(drawn(&app), (1, 1));
+    }
+
+    /// A settings file from before user commands loads as it was; one with
+    /// them is read, and the settings are written without them.
     #[test]
     fn settings_load_with_and_without_user_commands() {
         let old = r#"{"custom_panels":[{"title":"Mine","commands":["LINE"]}]}"#;
@@ -354,11 +410,13 @@ CIRCLE
         assert_eq!(layout.custom_panels[0].commands, ["LINE"]);
         assert!(layout.user_commands.is_empty());
 
-        let mut app = app_with(&[("MARK", "CIRCLE;5,5;2")]);
+        // Older settings with commands are read (to move them into the
+        // customization file); the settings do not keep them any more.
+        let older = r#"{"user_commands":[{"name":"MARK","sequence":"CIRCLE;5,5;2"}]}"#;
+        let layout: RibbonLayout = serde_json::from_str(older).expect("older settings");
+        assert_eq!(layout.user_commands[0].name, "MARK");
+        let app = app_with(&[("MARK", "CIRCLE;5,5;2")]);
         let saved = serde_json::to_string(app.ribbon.layout()).unwrap();
-        app.ribbon.set_user_commands(Vec::new());
-        app.ribbon.set_layout(serde_json::from_str(&saved).unwrap());
-        type_line(&mut app, "MARK");
-        assert_eq!(drawn(&app), (1, 0));
+        assert!(!saved.contains("MARK"), "{saved}");
     }
 }

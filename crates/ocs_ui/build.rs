@@ -1,10 +1,81 @@
 //! Build script: pairs the 32 px icons with their 16 px drawings for the
-//! UI (`icon_pairs.rs` in `OUT_DIR`).
+//! UI (`icon_pairs.rs` in `OUT_DIR`), and names every 16 px icon for the
+//! customization file (`icon_names.rs`, with `ICON_LEAVES` for the file
+//! names no other icon has).
 
 use std::path::{Path, PathBuf};
 
 fn main() {
     write_icon_pairs();
+    write_icon_names();
+}
+
+/// Name every 16 px icon (`assets/icons/<name>.svg`, outside `32/`) in
+/// `$OUT_DIR/icon_names.rs`, sorted, so a customization file can refer to
+/// a built-in picture as `draw/line`.
+fn write_icon_names() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("manifest dir"));
+    let icons = manifest.join("../../assets").join("icons");
+    let mut relative = Vec::new();
+    let mut dirs = Vec::new();
+    collect_svgs(&icons, &icons, &mut relative, &mut dirs);
+    for dir in &dirs {
+        if !dir.starts_with("32") {
+            let watched = Path::new("../../assets").join("icons").join(dir);
+            println!("cargo:rerun-if-changed={}", watched.display());
+        }
+    }
+    let mut named: Vec<(String, PathBuf)> = relative
+        .into_iter()
+        .filter(|path| !path.starts_with("32"))
+        .map(|path| {
+            let name = path
+                .with_extension("")
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            (name, path)
+        })
+        .collect();
+    named.sort();
+    let mut source = String::from("pub static ICON_NAMES: &[(&str, &[u8])] = &[\n");
+    for (name, path) in &named {
+        source.push_str(&format!(
+            "    ({:?}, include_bytes!({:?})),\n",
+            name,
+            icons.join(path).display().to_string()
+        ));
+    }
+    source.push_str("];\n");
+    // The file names without their folder that only one icon has, sorted:
+    // `gc_horizontal` finds `constrain/gc_horizontal` whatever its folder.
+    let mut leaves: Vec<(String, String)> = named
+        .iter()
+        .map(|(name, _)| {
+            let leaf = name.rsplit('/').next().unwrap_or(name).to_string();
+            (leaf, name.clone())
+        })
+        .collect();
+    leaves.sort();
+    let unique: Vec<&(String, String)> = leaves
+        .iter()
+        .enumerate()
+        .filter(|(i, (leaf, _))| {
+            let before = i.checked_sub(1).and_then(|j| leaves.get(j));
+            let after = leaves.get(i + 1);
+            before.is_none_or(|(other, _)| other != leaf)
+                && after.is_none_or(|(other, _)| other != leaf)
+        })
+        .map(|(_, pair)| pair)
+        .collect();
+    source.push_str("pub static ICON_LEAVES: &[(&str, &str)] = &[\n");
+    for (leaf, name) in unique {
+        source.push_str(&format!("    ({leaf:?}, {name:?}),\n"));
+    }
+    source.push_str("];\n");
+    let out = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("icon_names.rs");
+    std::fs::write(out, source).expect("write icon_names.rs");
 }
 
 /// Pair every icon drawn for 32 px (`assets/icons/32/<p>`) with its 16 px
@@ -37,7 +108,10 @@ fn write_icon_pairs() {
 
     let mut source = String::from("pub static ICON_PAIRS: &[(&[u8], &[u8])] = &[\n");
     for path in &relative {
-        let large_rel = Path::new("../../assets").join("icons").join("32").join(path);
+        let large_rel = Path::new("../../assets")
+            .join("icons")
+            .join("32")
+            .join(path);
         println!("cargo:rerun-if-changed={}", large_rel.display());
         let small = icons.join(path);
         if !small.is_file() {

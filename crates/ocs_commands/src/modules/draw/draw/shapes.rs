@@ -70,8 +70,6 @@ pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("POLY_E", "Polygon - Edge", ICON_POLY_E),
 ];
 
-pub const ICON: IconKind = ICON_RECT;
-
 // ── Shared geometry helpers ────────────────────────────────────────────────
 
 fn make_pline(points: &[DVec3], plane: WorkingPlane) -> EntityType {

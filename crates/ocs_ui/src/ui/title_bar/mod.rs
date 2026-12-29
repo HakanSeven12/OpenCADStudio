@@ -653,16 +653,22 @@ pub fn controls<'a>(maximized: bool, pressed: bool) -> Element<'a, Message> {
 /// its own), `line` wide: one physical pixel of that window
 /// ([`crate::ui::style::kit_metrics::line`] for the main window). With
 /// `line` 0 the outline is left out, but the widget tree keeps its shape, so
-/// no widget below loses its state.
+/// no widget below loses its state. While the window is `active` (it has
+/// the focus) the outline is the accent colour.
 pub fn window_outline<'a>(
     content: impl Into<Element<'a, Message>>,
     line: f32,
+    active: bool,
 ) -> Element<'a, Message> {
     container(content)
         .padding(line)
         .style(move |theme: &Theme| container::Style {
             border: iced::Border {
-                color: chrome::edge(theme),
+                color: if active {
+                    chrome::accent(theme)
+                } else {
+                    chrome::edge(theme)
+                },
                 width: line,
                 radius: 0.0.into(),
             },

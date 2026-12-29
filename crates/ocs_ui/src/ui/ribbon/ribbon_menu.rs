@@ -3,21 +3,15 @@
 //! It opens where the tab row or the tool area is right-clicked; its two
 //! lists open beside it on hover.
 
-use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{self, tree, Widget};
-use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::widget::{
     button, column, container, mouse_area, opaque, row, stack, text, tooltip, Space,
 };
-use iced::{
-    Background, Border, Color, Element, Event, Fill, Length, Padding, Point, Rectangle, Renderer,
-    Size, Theme, Vector,
-};
+use iced::{Background, Border, Color, Element, Fill, Length, Padding, Point, Theme};
 
 use super::layout::QatItem;
 use super::{extras, Ribbon};
-use crate::ui::message::Message;
 use crate::ui::icons;
+use crate::ui::message::Message;
 use crate::ui::popup::context_menu::{MENU_ROW_H, MENU_SEP_H};
 use crate::ui::style::{chrome, text_metrics};
 
@@ -37,8 +31,6 @@ const MARK_GAP: f32 = km::MENU_PAD_X;
 pub enum Submenu {
     Tabs,
     Panels,
-    /// The panels of this tab, to show or hide as toolbars.
-    ToolbarTab(&'static str),
 }
 
 /// What was right-clicked, which decides what the menu offers.
@@ -53,8 +45,6 @@ pub enum MenuTarget {
     Tool(QatItem),
     /// The Quick Access item at this index.
     Qat(usize),
-    /// A docked toolbar band (its edge) or a floating toolbar (`None`).
-    Toolbars(Option<super::layout::ToolbarEdge>),
 }
 
 #[derive(Clone, Debug)]
@@ -94,15 +84,10 @@ pub enum RibbonMenuMsg {
     QatHide(bool),
     /// Put this command on the My Tools tab, or take it off.
     MyToolsToggle(String),
-    /// Show panel `title` of tab `module` as a toolbar (docked at `edge`, or
-    /// floating), or put it back in the ribbon.
-    ToggleToolbar {
-        module: &'static str,
-        title: &'static str,
-        edge: Option<super::layout::ToolbarEdge>,
-    },
-    /// Docked toolbars with small buttons (`true`) or large ones.
-    SetSmallToolbarButtons(bool),
+    /// Put this list on the My Tools tab, or take it off.
+    MyToolsControl(crate::ui::cui::ControlKind),
+    /// Open the Customize window on the ribbon's panels.
+    Customize,
 }
 
 #[derive(Clone, Debug)]
@@ -152,12 +137,11 @@ impl Ribbon {
             }
             RibbonMenuMsg::QatRemove(index) => {
                 self.menu = None;
-                if let Some(item) = self.layout.qat.get(index).cloned() {
-                    if item == QatItem::Separator {
-                        self.layout.qat.remove(index);
-                    } else {
-                        self.layout.qat_remove(&item);
-                    }
+                // Only the copy right-clicked: an item may be on twice.
+                if index < self.layout.qat.len()
+                    && self.layout.qat.remove(index) != QatItem::Separator
+                {
+                    self.layout.tidy_qat_separators();
                 }
                 true
             }
@@ -195,29 +179,12 @@ impl Ribbon {
                 self.layout.qat_hidden = hidden;
                 true
             }
-            RibbonMenuMsg::MyToolsToggle(command) => {
+            // Handled by the app: the customization file changes.
+            RibbonMenuMsg::MyToolsToggle(_)
+            | RibbonMenuMsg::MyToolsControl(_)
+            | RibbonMenuMsg::Customize => {
                 self.menu = None;
-                self.my_tools_toggle(&command);
-                true
-            }
-            RibbonMenuMsg::ToggleToolbar { module, title, edge } => {
-                self.menu = None;
-                let shown = self
-                    .toolbars()
-                    .into_iter()
-                    .any(|(m, t, shown)| m == module && t == title && shown);
-                // New floating toolbars line up from the drawing's corner.
-                let origin = crate::ui::wrap_bar::recent_bounds(super::docked::VIEWPORT_BOUNDS_ID)
-                    .map_or(Point::new(60.0, 120.0), |b| Point::new(b.x + 8.0, b.y + 8.0));
-                match edge {
-                    Some(edge) if !shown => self.dock_toolbar(module, title, edge),
-                    _ => self.show_toolbar(module, title, !shown, origin),
-                }
-            }
-            RibbonMenuMsg::SetSmallToolbarButtons(small) => {
-                self.menu = None;
-                self.layout.small_toolbar_buttons = small;
-                true
+                false
             }
             RibbonMenuMsg::Close => {
                 self.menu = None;
@@ -237,7 +204,11 @@ impl Ribbon {
             }
             RibbonMenuMsg::ToggleTab(id) => {
                 self.menu = None;
-                if !self.layout.hidden_tabs.remove(id) {
+                if self.unlisted(id) {
+                    // Into the workspace, which leaves it out.
+                    self.layout.hidden_tabs.remove(id);
+                    self.added_tabs.push(id.to_string());
+                } else if !self.layout.hidden_tabs.remove(id) {
                     self.layout.hidden_tabs.insert(id.to_string());
                 }
                 self.show_a_visible_tab();
@@ -282,12 +253,12 @@ impl Ribbon {
             .modules
             .iter()
             .filter(|module| module.id() != "block_editor")
-            .map(|module| (module, !self.layout.hidden_tabs.contains(module.id())))
+            .map(|module| (module, !self.left_out(module.id())))
             .collect();
         let shown = tabs.iter().filter(|(_, shown)| *shown).count();
         tabs.into_iter()
             .map(|(module, checked)| Row {
-                label: crate::i18n::ribbon_module_title(module.id(), module.title()),
+                label: super::user_tabs::list_title(module.id(), module.title()),
                 checked,
                 // The last tab shown stays.
                 enabled: !(checked && shown == 1),
@@ -330,22 +301,6 @@ impl Ribbon {
                     reason: None,
                     action: RibbonMenuMsg::TogglePanel(extras::panel_key(id, group.title)),
                 }
-            })
-            .collect()
-    }
-
-    /// The panels of tab `module`, each with whether it shows as a toolbar;
-    /// ticking one docks it at `edge` (or floats it).
-    fn toolbar_rows(&self, module: &'static str, edge: Option<super::layout::ToolbarEdge>) -> Vec<Row> {
-        self.toolbars()
-            .into_iter()
-            .filter(|(m, _, _)| *m == module)
-            .map(|(module, title, shown)| Row {
-                label: crate::t!(title).into_owned(),
-                checked: shown,
-                enabled: true,
-                reason: None,
-                action: RibbonMenuMsg::ToggleToolbar { module, title, edge },
             })
             .collect()
     }
@@ -484,46 +439,21 @@ impl Ribbon {
                 },
                 None,
             )),
+            None,
+            Some((
+                Row {
+                    label: crate::tr!("ribbon-menu", "customize"),
+                    checked: false,
+                    enabled: true,
+                    reason: None,
+                    action: RibbonMenuMsg::Customize,
+                },
+                None,
+            )),
         ];
 
         let rows: Vec<Option<(Row, Option<Submenu>)>> = match &menu.target {
             MenuTarget::Ribbon => ribbon_rows,
-            // Every tab opens its panels; then the button size, the menu
-            // bar and the ribbon.
-            MenuTarget::Toolbars(_) => {
-                let mut rows: Vec<Option<(Row, Option<Submenu>)>> = self
-                    .toolbar_tabs()
-                    .into_iter()
-                    .map(|(id, title)| {
-                        Some((
-                            Row {
-                                label: title,
-                                checked: false,
-                                enabled: true,
-                                reason: None,
-                                action: RibbonMenuMsg::Hover(Some(Submenu::ToolbarTab(id))),
-                            },
-                            Some(Submenu::ToolbarTab(id)),
-                        ))
-                    })
-                    .collect();
-                let small = self.layout.small_toolbar_buttons;
-                rows.push(None);
-                rows.push(Some((
-                    Row {
-                        label: crate::tr!("ribbon-menu", "large-toolbar-buttons"),
-                        checked: !small,
-                        enabled: true,
-                        reason: None,
-                        action: RibbonMenuMsg::SetSmallToolbarButtons(!small),
-                    },
-                    None,
-                )));
-                rows.push(None);
-                let len = ribbon_rows.len();
-                rows.extend(ribbon_rows.into_iter().skip(len.saturating_sub(2)));
-                rows
-            }
             MenuTarget::TabRow => {
                 let mut rows = ribbon_rows;
                 rows.push(None);
@@ -573,6 +503,17 @@ impl Ribbon {
                         crate::tr!("ribbon-menu", "add-to-my-tools")
                     };
                     rows.push(plain(label, RibbonMenuMsg::MyToolsToggle(command)));
+                }
+                // A list goes on My Tools as the list.
+                if let QatItem::Builtin(builtin) = item {
+                    if let Some(kind) = crate::ui::cui::qat::list_kind(*builtin) {
+                        let label = if self.my_tools_has_control(kind) {
+                            crate::tr!("ribbon-menu", "remove-from-my-tools")
+                        } else {
+                            crate::tr!("ribbon-menu", "add-to-my-tools")
+                        };
+                        rows.push(plain(label, RibbonMenuMsg::MyToolsControl(kind)));
+                    }
                 }
                 rows.push(None);
                 rows.extend(ribbon_rows);
@@ -696,13 +637,6 @@ impl Ribbon {
             let rows = match list {
                 Submenu::Tabs => self.tab_rows(),
                 Submenu::Panels => self.panel_rows(),
-                Submenu::ToolbarTab(module) => {
-                    let edge = match menu.target {
-                        MenuTarget::Toolbars(edge) => edge,
-                        _ => None,
-                    };
-                    self.toolbar_rows(module, edge)
-                }
             };
             let width = fit_width(rows.iter().map(|row| row.label.as_str()));
             let height = list_height(rows.iter().map(|_| true));
@@ -892,25 +826,15 @@ fn row_style(theme: &Theme, status: button::Status) -> button::Style {
     }
 }
 
-/// Opens the ribbon menu where `child` is right-clicked, for `target`. It
-/// reports the press only, so moving the pointer over the ribbon sends
-/// nothing. The innermost one under the pointer answers.
-pub(super) struct RightPress<'a> {
-    child: Element<'a, Message>,
+/// `child`, which opens the ribbon menu where it is right-clicked, for
+/// `target`.
+pub(super) fn menu_on_right_press<'a>(
     target: MenuTarget,
-}
-
-impl<'a> RightPress<'a> {
-    pub(super) fn new(child: impl Into<Element<'a, Message>>) -> Self {
-        Self::for_target(MenuTarget::Ribbon, child)
-    }
-
-    pub(super) fn for_target(target: MenuTarget, child: impl Into<Element<'a, Message>>) -> Self {
-        Self {
-            child: child.into(),
-            target,
-        }
-    }
+    child: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    crate::ui::kit::right_press(child, move |at| {
+        Message::RibbonMenu(RibbonMenuMsg::Open(at, target.clone()))
+    })
 }
 
 /// The Quick Access item of a ribbon tool: the command it runs.
@@ -929,7 +853,11 @@ pub(super) fn item_qat(item: &crate::modules::RibbonItem) -> Option<QatItem> {
         RibbonItem::Tool(t) | RibbonItem::LabeledTool(t) | RibbonItem::LargeTool(t) => tool_qat(t),
         RibbonItem::Dropdown { id, .. }
         | RibbonItem::LabeledDropdown { id, .. }
-        | RibbonItem::LargeDropdown { id, .. } => Some(QatItem::Command(id.to_string())),
+        | RibbonItem::LargeDropdown { id, .. } => {
+            // A copy on a panel of the user's is the list it copies.
+            let id = super::user_panel::list_source(id);
+            Some(QatItem::Command(id.to_string()))
+        }
         _ => None,
     }
 }
@@ -941,138 +869,8 @@ pub(super) fn tool_target<'a>(
     child: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     match item {
-        Some(item) => RightPress::for_target(MenuTarget::Tool(item), child).into(),
+        Some(item) => menu_on_right_press(MenuTarget::Tool(item), child),
         None => child.into(),
-    }
-}
-
-impl<'a> Widget<Message, Theme, Renderer> for RightPress<'a> {
-    fn diff(&mut self, tree: &mut widget::Tree) {
-        tree.diff_children(std::slice::from_mut(&mut self.child));
-    }
-
-    fn tag(&self) -> tree::Tag {
-        tree::Tag::stateless()
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.child.as_widget().size()
-    }
-
-    fn layout(
-        &mut self,
-        tree: &mut widget::Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
-        self.child
-            .as_widget_mut()
-            .layout(&mut tree.children[0], renderer, limits)
-    }
-
-    fn update(
-        &mut self,
-        tree: &mut widget::Tree,
-        event: &Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &Renderer,
-        shell: &mut Shell<'_, Message>,
-        viewport: &Rectangle,
-    ) {
-        self.child.as_widget_mut().update(
-            &mut tree.children[0],
-            event,
-            layout,
-            cursor,
-            renderer,
-            shell,
-            viewport,
-        );
-        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) = event {
-            if let Some(at) = cursor.position_over(layout.bounds()) {
-                if !shell.is_event_captured() {
-                    shell.publish(Message::RibbonMenu(RibbonMenuMsg::Open(
-                        at,
-                        self.target.clone(),
-                    )));
-                    shell.capture_event();
-                }
-            }
-        }
-    }
-
-    fn mouse_interaction(
-        &self,
-        tree: &widget::Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        self.child.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
-    fn operate(
-        &mut self,
-        tree: &mut widget::Tree,
-        layout: Layout<'_>,
-        renderer: &Renderer,
-        operation: &mut dyn widget::Operation,
-    ) {
-        self.child
-            .as_widget_mut()
-            .operate(&mut tree.children[0], layout, renderer, operation);
-    }
-
-    fn draw(
-        &self,
-        tree: &widget::Tree,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        self.child.as_widget().draw(
-            &tree.children[0],
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            viewport,
-        );
-    }
-
-    fn overlay<'b>(
-        &'b mut self,
-        tree: &'b mut widget::Tree,
-        layout: Layout<'b>,
-        renderer: &Renderer,
-        viewport: &Rectangle,
-        translation: Vector,
-    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.child.as_widget_mut().overlay(
-            &mut tree.children[0],
-            layout,
-            renderer,
-            viewport,
-            translation,
-        )
-    }
-}
-
-impl<'a> From<RightPress<'a>> for Element<'a, Message> {
-    fn from(w: RightPress<'a>) -> Self {
-        Element::new(w)
     }
 }
 

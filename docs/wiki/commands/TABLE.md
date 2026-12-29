@@ -1,7 +1,7 @@
 ---
 summary: Inserts a table, either empty, from a table style's starting table, from a data link, or from a data extraction.
 related: TABLESTYLE, TABLEDIT, DATALINK, DATAEXTRACTION
-ribbon: Annotate tab › Tables panel
+ribbon: Annotate tab › Tables panel; Home tab › Annotation panel
 ---
 
 ## Usage

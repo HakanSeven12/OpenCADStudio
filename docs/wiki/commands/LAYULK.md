@@ -1,7 +1,7 @@
 ---
 summary: Unlocks the layers of the objects you select.
 related: LAYLCK, LAYON, LAYTHW, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

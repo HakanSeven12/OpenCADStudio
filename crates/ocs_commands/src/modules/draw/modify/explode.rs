@@ -4,20 +4,10 @@
 pub use crate::scene::explode::*;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
 use glam::DVec3;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "EXPLODE",
-        label: "Explode",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/explode.svg")),
-        event: ModuleEvent::Command("EXPLODE".to_string()),
-    }
-}
 
 pub struct ExplodeCommand;
 

@@ -1,6 +1,7 @@
 ---
 summary: Copies the drawing and its external dependencies into a folder named after the drawing.
 related: ETRANSMIT, XREF, SAVE
+ribbon: Output tab › Export panel
 web: The files are collected into a ZIP file that is downloaded instead of a folder.
 ---
 

@@ -9,25 +9,7 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::modules::surface::command::{Filter, Opt, OptKind, Step};
-use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 use crate::command::result::DocumentEdit;
-
-pub struct MeshModule;
-
-macro_rules! icon {
-    ($name:literal) => {
-        IconKind::Svg(include_bytes!(concat!("../../../../../assets/icons/mesh/", $name, ".svg")))
-    };
-}
-
-fn def(id: &'static str, label: &'static str, icon: IconKind) -> ToolDef {
-    ToolDef {
-        id,
-        label,
-        icon,
-        event: ModuleEvent::Command(id.to_string()),
-    }
-}
 
 /// The mesh commands run as steps (see [`steps`]).
 pub const COMMANDS: &[&str] = &[
@@ -487,93 +469,6 @@ pub fn by_entity(picks: &[(Handle, DVec3)]) -> Vec<(Handle, Vec<DVec3>)> {
         }
     }
     out
-}
-
-impl CadModule for MeshModule {
-    fn id(&self) -> &'static str {
-        "mesh"
-    }
-
-    fn title(&self) -> &'static str {
-        "Mesh"
-    }
-
-    fn ribbon_groups(&self) -> &[RibbonGroup] {
-        static GROUPS: OnceLock<Vec<RibbonGroup>> = OnceLock::new();
-        GROUPS.get_or_init(|| {
-            vec![
-                RibbonGroup {
-                    title: "Primitives",
-                    tools: vec![
-                        RibbonItem::LargeDropdown {
-                            id: "MESH_PRIMITIVES",
-                            label: ocs_plugin_api::ribbon::FOLLOW_CHOSEN,
-                            icon: icon!("box"),
-                            items: vec![
-                                ("MESH BOX", "Mesh Box", icon!("box")),
-                                ("MESH CYLINDER", "Mesh Cylinder", icon!("cylinder")),
-                                ("MESH CONE", "Mesh Cone", icon!("cone")),
-                                ("MESH SPHERE", "Mesh Sphere", icon!("sphere")),
-                                ("MESH PYRAMID", "Mesh Pyramid", icon!("pyramid")),
-                                ("MESH WEDGE", "Mesh Wedge", icon!("wedge")),
-                                ("MESH TORUS", "Mesh Torus", icon!("torus")),
-                            ],
-                            default: "MESH BOX",
-                        },
-                        RibbonItem::ToolGrid {
-                            columns: vec![
-                                vec![def("REVSURF", "Revolved Surface", icon!("revsurf")), def("RULESURF", "Ruled Surface", icon!("rulesurf"))],
-                                vec![def("EDGESURF", "Edge Surface", icon!("edgesurf")), def("TABSURF", "Tabulated Surface", icon!("tabsurf"))],
-                                vec![def("MESHPRIMITIVEOPTIONS", "Mesh Primitive Options", icon!("primitiveoptions"))],
-                            ],
-                        },
-                    ],
-                },
-                RibbonGroup {
-                    title: "Mesh",
-                    tools: vec![
-                        RibbonItem::LargeTool(def("MESHSMOOTH", "Smooth Object", icon!("smooth"))),
-                        RibbonItem::LabeledTool(def("MESHSMOOTHMORE", "Smooth More", icon!("smoothmore"))),
-                        RibbonItem::LabeledTool(def("MESHSMOOTHLESS", "Smooth Less", icon!("smoothless"))),
-                        RibbonItem::LabeledTool(def("MESHREFINE", "Refine Mesh", icon!("refine"))),
-                        RibbonItem::LargeTool(def("MESHCREASE", "Add Crease", icon!("crease"))),
-                        RibbonItem::LargeTool(def("MESHUNCREASE", "Remove Crease", icon!("uncrease"))),
-                        RibbonItem::LabeledTool(def("MESHOPTIONS", "Tessellation Options", icon!("options"))),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Mesh Edit",
-                    tools: vec![
-                        RibbonItem::LargeTool(def("MESHEXTRUDE", "Extrude Face", icon!("extrude"))),
-                        RibbonItem::LabeledTool(def("MESHSPLIT", "Split Face", icon!("split"))),
-                        RibbonItem::LabeledTool(def("MESHMERGE", "Merge Face", icon!("merge"))),
-                        RibbonItem::LabeledTool(def("MESHCAP", "Close Hole", icon!("cap"))),
-                        RibbonItem::LabeledTool(def("MESHCOLLAPSE", "Collapse Face or Edge", icon!("collapse"))),
-                        RibbonItem::LabeledTool(def("MESHSPIN", "Spin Triangle Face", icon!("spin"))),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Convert Mesh",
-                    tools: vec![
-                        RibbonItem::LabeledTool(def("CONVTOSOLID", "Convert to Solid", icon!("tosolid"))),
-                        RibbonItem::LabeledTool(def("CONVTOSURFACE", "Convert to Surface", icon!("tosurface"))),
-                        RibbonItem::LargeDropdown {
-                            id: "SMOOTHMESHCONVERT",
-                            label: ocs_plugin_api::ribbon::FOLLOW_CHOSEN,
-                            icon: icon!("smoothoptimized"),
-                            items: vec![
-                                ("SMOOTHMESHCONVERT 0", "Smooth, optimized", icon!("smoothoptimized")),
-                                ("SMOOTHMESHCONVERT 1", "Smooth, not optimized", icon!("smooth")),
-                                ("SMOOTHMESHCONVERT 2", "Faceted, optimized", icon!("facetedoptimized")),
-                                ("SMOOTHMESHCONVERT 3", "Faceted, not optimized", icon!("faceted")),
-                            ],
-                            default: "SMOOTHMESHCONVERT 0",
-                        },
-                    ],
-                },
-            ]
-        })
-    }
 }
 
 #[cfg(test)]

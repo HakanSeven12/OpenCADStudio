@@ -1,7 +1,7 @@
 ---
 summary: Removes duplicate and overlapping objects from a selection and merges overlapping or end-to-end collinear lines and arcs.
 related: PURGE, JOIN, ERASE
-ribbon: Manage tab › Cleanup panel
+ribbon: Manage tab › Cleanup panel; Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

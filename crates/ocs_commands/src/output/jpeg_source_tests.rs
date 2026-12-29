@@ -76,6 +76,7 @@ fn placed(name: &str, file: &[u8]) -> PlotImage {
             pixelated: true,
             use_alpha: false,
             cuts: Vec::new(),
+            turned_cuts: Vec::new(),
             atlas: None,
         },
         clips: Vec::new(),

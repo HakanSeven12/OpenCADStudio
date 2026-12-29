@@ -2684,6 +2684,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         pixelated: false,
         use_alpha: false,
         cuts: Vec::new(),
+        turned_cuts: Vec::new(),
         atlas: None,
     };
 

@@ -1,7 +1,7 @@
 ---
 summary: Turns off the layer of each object you pick.
 related: LAYON, LAYFRZ, LAYISO, LAYERS
-ribbon: Draw tab › Layers panel
+ribbon: Home tab › Layers panel
 ---
 
 ## Usage

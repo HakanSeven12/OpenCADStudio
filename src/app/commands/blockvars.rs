@@ -39,7 +39,7 @@ impl OpenCADStudio {
         let value = parts.next().map(str::trim).filter(|v| !v.is_empty());
         match name.as_str() {
             "BLOCKSTATE" => {
-                let state = self.tabs[i].refedit_session.is_some() as u8;
+                let state = u8::from(self.panels_shown.show_block_palette);
                 self.command_line
                     .push_output(&format!("BLOCKSTATE = {state} (read only)"));
             }

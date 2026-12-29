@@ -16,14 +16,30 @@ impl OpenCADStudio {
     /// What the menus gray out and check now: VPAREAS is checked when it is
     /// on, and grayed out when it is off and the current drawing has no
     /// viewport area to show. A checked row stays enabled, so the check can
-    /// always be cleared from the menu.
+    /// always be cleared from the menu. The View menu's Show Annotative
+    /// Objects has its choice checked too.
     pub(crate) fn menu_state(&self) -> crate::ui::menu_bar::MenuState {
         let mut state = crate::ui::menu_bar::MenuState::default();
+        // Window > Lock Location: what LOCKUI locks now (it is suspended
+        // when negative).
+        state.checked.extend(match self.prefs.lockui.max(0) & 5 {
+            1 => Some("LOCKUI;1"),
+            4 => Some("LOCKUI;4"),
+            5 => Some("LOCKUI;5"),
+            _ => None,
+        });
+        let tab = &self.tabs[self.active_tab];
+        if !tab.is_start {
+            state.checked.push(if tab.scene.annotation_all_visible() {
+                "ANNOALLVISIBLE;1"
+            } else {
+                "ANNOALLVISIBLE;0"
+            });
+        }
         if self.prefs.viewport_areas {
             state.checked.push("VPAREAS");
             return state;
         }
-        let tab = &self.tabs[self.active_tab];
         if tab.is_start || tab.scene.viewport_areas().is_empty() {
             state.disabled.push("VPAREAS");
         }

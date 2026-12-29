@@ -47,6 +47,17 @@ For example `~/.config/OpenCADStudio/locales/fr-FR/opencadstudio.ftl`. A file th
 
 The one-line help in ribbon tooltips and in the command line's suggestions comes from the `summary:` line of each command's and system variable's help page, in English. A language can translate them in `locales/<tag>/command-summaries.txt`, one `NAME = summary` per line (German has one: [`locales/de-DE/command-summaries.txt`](https://github.com/HakanSeven12/OpenCADStudio/blob/main/locales/de-DE/command-summaries.txt)). A name missing from the file shows the English summary, so the file can grow a few lines at a time. Keep `NAME` as it is, and command names and options inside the text in English.
 
+## Commands, toolbars, menus and the ribbon
+
+What the toolbars, menus, ribbon and Customize window show of the main customization file (`assets/cui/main.cui`) comes from two places, so there is no customization file per language:
+
+- **Titles** are translated in `opencadstudio.ftl` like the rest of the interface, found by their English text. Many are under `cui-title`; a title that is used elsewhere too has its key there.
+- **Help** in the tooltips comes from the command summaries above.
+
+Help that users type themselves in the Customize window shows as typed in every language; so does a title, unless the catalogs have the same English text.
+
+A new title in `main.cui` needs a key: add its English text to `crates/ocs_base/src/locale_catalog.rs` and the key to `opencadstudio.ftl` of every language (English is fine where you do not know the translation). The test `every_title_can_be_translated` names the titles without one.
+
 ## Adding a new language
 
 1. Copy `locales/en-US/` to `locales/<tag>/`, where `<tag>` is the language tag, such as `sv-SE` or `uk-UA`, and translate `opencadstudio.ftl`. Text you have not translated yet can stay in English, but every key must be there.

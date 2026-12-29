@@ -1,7 +1,7 @@
 ---
 summary: Creates single-line text; each line you type becomes a separate text object.
 related: MTEXT, TEXTEDIT, STYLE, JUSTIFYTEXT, TEXTALIGN
-ribbon: Draw tab › Annotation panel; Annotate tab › Text panel
+ribbon: Home tab › Annotation panel; Annotate tab › Text panel
 ---
 
 ## Usage

@@ -1,7 +1,7 @@
 ---
 summary: Splits an object into two at a point you pick, without removing any part.
 related: BREAK, JOIN
-ribbon: Draw tab › Modify panel (expanded)
+ribbon: Home tab › Modify panel (expanded)
 ---
 
 ## Usage

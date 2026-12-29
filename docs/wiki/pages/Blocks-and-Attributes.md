@@ -62,7 +62,7 @@ When you insert a block with attributes, its prompts ask for the values, either 
 
 ### Dynamic blocks
 
-Dynamic blocks change shape through grips on each reference: a door that sets its width, a table that adds chairs, a symbol with several looks. You build them in the Block Editor by adding **parameters** and **actions**.
+Dynamic blocks change shape through grips on each reference: a door that sets its width, a table that adds chairs, a symbol with several looks. You build them in the Block Editor by adding **parameters** and **actions**, from the lists in the **Action Parameters** panel or from the authoring palettes.
 
 **Parameters** add grips and properties:
 

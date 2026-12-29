@@ -1,5 +1,6 @@
 ---
 summary: Turns the performance panel on or off.
+ribbon: Manage tab › Performance panel
 ---
 
 ## Usage

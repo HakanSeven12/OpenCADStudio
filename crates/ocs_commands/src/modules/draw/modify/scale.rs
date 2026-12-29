@@ -22,19 +22,8 @@ use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, DynField, EntityTransform};
 use crate::modules::draw::defaults;
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "SCALE",
-        label: "Scale",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/scale.svg")),
-        event: ModuleEvent::Command("SCALE".to_string()),
-    }
-}
 
 enum Step {
     Base,

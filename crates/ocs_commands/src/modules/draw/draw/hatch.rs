@@ -37,7 +37,6 @@ const ICON_SHRINK_WRAP: IconKind = IconKind::Svg(include_bytes!(
 // ── Dropdown metadata ──────────────────────────────────────────────────────
 
 pub const DROPDOWN_ID: &str = "HATCH";
-pub const ICON: IconKind = ICON_HATCH;
 
 pub const DROPDOWN_ITEMS: &[(&str, &str, IconKind)] = &[
     ("HATCH", "Hatch", ICON_HATCH),

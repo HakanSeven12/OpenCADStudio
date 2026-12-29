@@ -26,7 +26,7 @@ macro_rules! icon {
 }
 
 static GROUP_ICON: &[u8] = icon!("civil/gradinggroup");
-static GRADING_ICON: &[u8] = icon!("civil/grading");
+static GRADING_ICON: &[u8] = icon!("civil/grading_create");
 static INFILL_ICON: &[u8] = icon!("civil/gradinginfill");
 static SURFACE_ICON: &[u8] = icon!("civil/surface");
 static LAYER_ICON: &[u8] = icon!("layers/panel");
@@ -40,7 +40,7 @@ static ELEVATION_ICON: &[u8] = icon!("civil/editfeatureline");
 static GROUP_PROPS_ICON: &[u8] = icon!("ui/gear");
 static PROPS_ICON: &[u8] = icon!("properties");
 static EXPAND_ICON: &[u8] = icon!("civil/parcel/expand");
-static COLLAPSE_ICON: &[u8] = icon!("civil/parcel/collapse");
+static COLLAPSE_ICON: &[u8] = icon!("civil/parcel/parcel_collapse");
 static PICK_ICON: &[u8] = icon!("blocks/select_objects");
 static RAISE_ICON: &[u8] = icon!("ui/up");
 static LOWER_ICON: &[u8] = icon!("ui/down");
@@ -54,7 +54,7 @@ static UNSELECT_ICON: &[u8] = icon!("ui/close");
 static PROFILE_ICON: &[u8] = icon!("civil/profile");
 static FOLD_OPEN_ICON: &[u8] = icon!("ui/tri_down");
 static FOLD_SHUT_ICON: &[u8] = icon!("ui/tri_right");
-static COPY_ICON: &[u8] = icon!("ui/copy");
+static COPY_ICON: &[u8] = icon!("ui/clipboard_copy");
 static RAISE_LOWER_ICON: &[u8] = icon!("ui/resize");
 static INCREMENT_ICON: &[u8] = icon!("ui/pencil");
 static LOCK_ICON: &[u8] = icon!("ui/view_lock");

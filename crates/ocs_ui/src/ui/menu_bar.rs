@@ -2,8 +2,12 @@
 //! command, so the menus stay a view of the command set rather than a second
 //! implementation of it.
 
+use crate::ui::cui;
+use crate::ui::menu_keys::{Key, Letter};
 use crate::ui::message::Message;
+use crate::ui::runnable::runs;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
+use crate::ui::toolbars::{self, menu::Group};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Widget};
 use iced::advanced::{mouse, overlay, renderer, Shell};
@@ -18,18 +22,6 @@ use iced_aw::menu::{DrawPath, Item, Menu, MenuBar};
 const ROW_H: f32 = 25.0;
 const TITLE_H: f32 = 20.0;
 
-/// One menu entry.
-#[derive(Clone, Copy)]
-enum Entry {
-    /// Label, command line (a space separates the answers to its prompts,
-    /// as in a menu macro) and shortcut text.
-    Cmd(&'static str, &'static str, &'static str),
-    Sep,
-    /// Label and the entries of a submenu.
-    Sub(&'static str, &'static [Entry]),
-}
-
-use Entry::{Cmd, Sep, Sub};
 use crate::ui::messages::TabMsg;
 
 /// Where the classic pull-down menus show (MENUBAR 1). Kept with the menu
@@ -44,699 +36,289 @@ pub enum MenuBarPosition {
     OwnRow,
 }
 
-/// The Toolbars submenu: each entry shows that ribbon panel as a toolbar
-/// over the drawing, or puts it back. `TOOLBAR` alone lists them all.
-const TOOLBARS: &[Entry] = &[
-    Cmd("Draw", "TOOLBAR draw/Draw", ""),
-    Cmd("Modify", "TOOLBAR draw/Modify", ""),
-    Cmd("Layers", "TOOLBAR draw/Layers", ""),
-    Cmd("Properties", "TOOLBAR draw/Properties", ""),
-    Cmd("Annotation", "TOOLBAR draw/Annotation", ""),
-    Cmd("Block", "TOOLBAR draw/Block", ""),
-    Cmd("Groups", "TOOLBAR draw/Groups", ""),
-    Cmd("Clipboard", "TOOLBAR draw/Clipboard", ""),
-    Cmd("Measure", "TOOLBAR draw/Measure", ""),
-    Sep,
-    Cmd("Text", "TOOLBAR annotate/Text", ""),
-    Cmd("Dimensions", "TOOLBAR annotate/Dimensions", ""),
-    Cmd("Leaders", "TOOLBAR annotate/Leaders", ""),
-    Cmd("Tables", "TOOLBAR annotate/Tables", ""),
-    Sep,
-    Cmd("Navigate", "TOOLBAR view/Navigate", ""),
-    Cmd("Visual Style", "TOOLBAR view/Visual Style", ""),
-];
-
-/// The menus in menu-bar order. The Window menu also lists the open
-/// drawings (see `view`).
-/// The key that closes the active drawing (`PLATFORM_BINDINGS`, #4870).
+/// The key that closes the active drawing, a key of the platform's rather
+/// than of the customization (`PLATFORM_BINDINGS`).
 pub const CLOSE_KEY: &str = if cfg!(target_os = "macos") {
     "Cmd+W"
 } else {
     "Ctrl+F4"
 };
 
-const MENUS: &[(&str, &[Entry])] = &[
-    (
-        "File",
-        &[
-            Cmd("New...", "NEW", "Ctrl+N"),
-            Cmd("New Sheet Set...", "NEWSHEETSET", ""),
-            Cmd("Open...", "OPEN", "Ctrl+O"),
-            Cmd("Open Sheet Set...", "OPENSHEETSET", ""),
-            Cmd("Load Markup Set...", "MARKUP", ""),
-            Cmd("Close", "CLOSE", CLOSE_KEY),
-            Cmd("Close All", "CLOSEALL", ""),
-            Sep,
-            Cmd("Import...", "IMPORT", ""),
-            Cmd("Attach...", "ATTACH", ""),
-            Sep,
-            Cmd("Save", "QSAVE", "Ctrl+S"),
-            Cmd("Save As...", "SAVEAS", "Ctrl+Shift+S"),
-            Cmd("Export...", "EXPORT", ""),
-            Cmd("Export STL", "STLOUT", ""),
-            Cmd("Export STEP AP214", "STEPOUT", ""),
-            Cmd("eTransmit...", "ETRANSMIT", ""),
-            Sep,
-            Cmd("Page Setup Manager...", "PAGESETUP", ""),
-            Cmd("Plotter Manager...", "PLOTTERMANAGER", ""),
-            Cmd("Plot Style Manager...", "STYLESMANAGER", ""),
-            Cmd("Plot Preview", "PREVIEW", ""),
-            Cmd("Plot...", "PLOT", "Ctrl+P"),
-            Cmd("Publish...", "PUBLISH", ""),
-            Cmd("MultiPlot (Model Space)...", "MULTIPLOT", ""),
-            Cmd("View Plot and Publish Details...", "VIEWPLOTDETAILS", ""),
-            Sep,
-            Sub(
-                "Drawing Utilities",
-                &[
-                    Cmd("Audit", "AUDIT", ""),
-                    Cmd("Status", "STATUS", ""),
-                    Cmd("Purge...", "PURGE", ""),
-                    Cmd("Recover...", "RECOVER", ""),
-                    Cmd("Recover Drawing and Xrefs...", "RECOVERALL", ""),
-                ],
-            ),
-            Cmd("Send...", "SEND", ""),
-            Cmd("Drawing Properties...", "DWGPROPS", ""),
-            Sep,
-            Cmd("Exit", "QUIT", "Ctrl+Q"),
-        ],
-    ),
-    (
-        "Edit",
-        &[
-            Cmd("Undo", "U", "Ctrl+Z"),
-            Cmd("Redo", "MREDO", "Ctrl+Y"),
-            Sep,
-            Cmd("Cut", "CUTCLIP", "Ctrl+X"),
-            Cmd("Copy", "COPYCLIP", "Ctrl+C"),
-            Cmd("Copy with Base Point", "COPYBASE", "Ctrl+Shift+C"),
-            Cmd("Cut with Base Point", "CUTBASE", "Ctrl+Shift+X"),
-            Cmd("Copy Link", "COPYLINK", ""),
-            Cmd("Paste", "PASTECLIP", "Ctrl+V"),
-            Cmd("Paste as Block", "PASTEBLOCK", "Ctrl+Shift+V"),
-            Cmd("Paste as Hyperlink", "PASTEASHYPERLINK", ""),
-            Cmd("Paste to Original Coordinates", "PASTEORIG", ""),
-            Cmd("Paste Special...", "PASTESPEC", ""),
-            Sep,
-            Cmd("Clear", "ERASE", "Del"),
-            Cmd("Select All", "AI_SELALL", "Ctrl+A"),
-            Sep,
-            Cmd("OLE Links...", "OLELINKS", ""),
-            Cmd("Find...", "FIND", ""),
-        ],
-    ),
-    (
-        "View",
-        &[
-            Cmd("Redraw", "REDRAWALL", ""),
-            Cmd("Regen", "REGEN", ""),
-            Cmd("Regen All", "REGENALL", ""),
-            Cmd("Viewport Areas", "VPAREAS", ""),
-            Sep,
-            Sub(
-                "Zoom",
-                &[
-                    Cmd("Realtime", "ZOOM", ""),
-                    Cmd("Previous", "ZOOM P", ""),
-                    Cmd("Next", "ZOOM N", ""),
-                    Cmd("Window", "ZOOM W", ""),
-                    Cmd("Dynamic", "ZOOM D", ""),
-                    Cmd("Scale", "ZOOM S", ""),
-                    Cmd("Center", "ZOOM C", ""),
-                    Cmd("Object", "ZOOM O", ""),
-                    Sep,
-                    Cmd("In", "ZOOM 2X", ""),
-                    Cmd("Out", "ZOOM .5X", ""),
-                    Sep,
-                    Cmd("All", "ZOOM A", ""),
-                    Cmd("Extents", "ZOOM E", ""),
-                ],
-            ),
-            Sub(
-                "Pan",
-                &[
-                    Cmd("Realtime", "PAN", ""),
-                    Cmd("Point", "-PAN", ""),
-                    Sep,
-                    Cmd("Left", "PANLEFT", ""),
-                    Cmd("Right", "PANRIGHT", ""),
-                    Cmd("Up", "PANUP", ""),
-                    Cmd("Down", "PANDOWN", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Clean Screen", "CLEANSCREEN", "Ctrl+0"),
-            Sep,
-            Sub(
-                "Viewports",
-                &[
-                    Cmd("Named Viewports...", "VPORTS", ""),
-                    Cmd("New Viewports...", "VPORTS", ""),
-                    Sep,
-                    Cmd("1 Viewport", "-VPORTS 1", ""),
-                    Cmd("2 Viewports", "-VPORTS 2", ""),
-                    Cmd("3 Viewports", "-VPORTS 3", ""),
-                    Cmd("4 Viewports", "-VPORTS 4", ""),
-                    Sep,
-                    Cmd("Join", "VPJOIN", ""),
-                ],
-            ),
-            Cmd("Named Views...", "VIEW", ""),
-            Sub(
-                "3D Views",
-                &[
-                    Cmd("Viewpoint Presets...", "DDVPOINT", ""),
-                    Cmd("Plan View", "PLAN", ""),
-                    Sep,
-                    Cmd("Top", "-VIEW TOP", ""),
-                    Cmd("Bottom", "-VIEW BOTTOM", ""),
-                    Cmd("Left", "-VIEW LEFT", ""),
-                    Cmd("Right", "-VIEW RIGHT", ""),
-                    Cmd("Front", "-VIEW FRONT", ""),
-                    Cmd("Back", "-VIEW BACK", ""),
-                    Sep,
-                    Cmd("SW Isometric", "-VIEW SWISO", ""),
-                    Cmd("SE Isometric", "-VIEW SEISO", ""),
-                    Cmd("NE Isometric", "-VIEW NEISO", ""),
-                    Cmd("NW Isometric", "-VIEW NWISO", ""),
-                ],
-            ),
-            Sep,
-            Sub(
-                "Visual Styles",
-                &[
-                    Cmd("2D Wireframe", "VSCURRENT 2", ""),
-                    Cmd("Wireframe", "VSCURRENT W", ""),
-                    Cmd("Hidden", "VSCURRENT H", ""),
-                    Cmd("Realistic", "VSCURRENT R", ""),
-                    Cmd("Conceptual", "VSCURRENT C", ""),
-                    Cmd("Shaded", "VSCURRENT S", ""),
-                    Sep,
-                    Cmd("Visual Styles Manager...", "VISUALSTYLES", ""),
-                ],
-            ),
-            Sep,
-            Sub(
-                "Display",
-                &[
-                    Cmd("UCS Icon", "UCSICON", ""),
-                    Cmd("Attribute Display", "ATTDISP", ""),
-                    Cmd("Text Window", "TEXTSCR", "Ctrl+F2"),
-                ],
-            ),
-            Sub("Toolbars", TOOLBARS),
-        ],
-    ),
-    (
-        "Insert",
-        &[
-            Cmd("Block...", "INSERT", ""),
-            Cmd("DWG Reference...", "XATTACH", ""),
-            Cmd("DWF Underlay...", "DWFATTACH", ""),
-            Cmd("DGN Underlay...", "DGNATTACH", ""),
-            Cmd("PDF Underlay...", "PDFATTACH", ""),
-            Cmd("Raster Image Reference...", "IMAGEATTACH", ""),
-            Sep,
-            Cmd("Field...", "FIELD", ""),
-            Sep,
-            Sub(
-                "Layout",
-                &[
-                    Cmd("New Layout", "LAYOUT N", ""),
-                    Cmd("Layout from Template...", "LAYOUT T", ""),
-                    Cmd("Create Layout Wizard", "LAYOUTWIZARD", ""),
-                ],
-            ),
-            Sep,
-            Cmd("OLE Object...", "INSERTOBJ", ""),
-            Sep,
-            Cmd("External References", "EXTERNALREFERENCES", ""),
-            Cmd("Hyperlink...", "HYPERLINK", "Ctrl+K"),
-        ],
-    ),
-    (
-        "Format",
-        &[
-            Cmd("Layer...", "LAYERS", ""),
-            Cmd("Layer States Manager...", "LAYERSTATE", ""),
-            Cmd("Layer Walk...", "LAYWALK", ""),
-            Sub(
-                "Layer Tools",
-                &[
-                    Cmd("Make Object's Layer Current", "LAYMCUR", ""),
-                    Cmd("Layer Previous", "LAYERP", ""),
-                    Cmd("Layer Match", "LAYMCH", ""),
-                    Cmd("Change to Current Layer", "LAYCUR", ""),
-                    Cmd("Copy Objects to New Layer", "COPYTOLAYER", ""),
-                    Sep,
-                    Cmd("Layer Isolate", "LAYISO", ""),
-                    Cmd("Layer Unisolate", "LAYUNISO", ""),
-                    Cmd("Layer Off", "LAYOFF", ""),
-                    Cmd("Turn All Layers On", "LAYON", ""),
-                    Cmd("Layer Freeze", "LAYFRZ", ""),
-                    Cmd("Thaw All Layers", "LAYTHW", ""),
-                    Cmd("Layer Lock", "LAYLCK", ""),
-                    Cmd("Layer Unlock", "LAYULK", ""),
-                    Sep,
-                    Cmd("Layer Merge", "LAYMRG", ""),
-                    Cmd("Layer Delete", "LAYDEL", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Color...", "COLOR", ""),
-            Cmd("Linetype...", "LINETYPE", ""),
-            Cmd("Lineweight...", "LWEIGHT", ""),
-            Cmd("Transparency", "TRANSPARENCY", ""),
-            Cmd("Scale List...", "SCALELISTEDIT", ""),
-            Sep,
-            Cmd("Text Style...", "STYLE", ""),
-            Cmd("Dimension Style...", "DIMSTYLE", ""),
-            Cmd("Table Style...", "TABLESTYLE", ""),
-            Cmd("Multileader Style...", "MLEADERSTYLE", ""),
-            Cmd("Plot Style...", "PLOTSTYLE", ""),
-            Cmd("Point Style...", "PTYPE", ""),
-            Cmd("Multiline Style...", "MLSTYLE", ""),
-            Sep,
-            Cmd("Units...", "UNITS", ""),
-            Cmd("Thickness", "THICKNESS", ""),
-            Cmd("Drawing Limits", "LIMITS", ""),
-            Sep,
-            Cmd("Rename...", "RENAME", ""),
-        ],
-    ),
-    (
-        "Tools",
-        &[
-            Sub(
-                "Workspaces",
-                &[
-                    Cmd("Ribbon", "WSCURRENT RIBBON", ""),
-                    Cmd("Classic", "WSCURRENT CLASSIC", ""),
-                ],
-            ),
-            Sub(
-                "Palettes",
-                &[
-                    Cmd("Properties", "PROPERTIES", "Ctrl+1"),
-                    Cmd("Layers", "LAYERS", ""),
-                    Cmd("Design Center", "ADCENTER", "Ctrl+2"),
-                    Cmd("Tool Palettes", "TOOLPALETTES", "Ctrl+3"),
-                    Cmd("Sheet Set Manager", "SHEETSET", "Ctrl+4"),
-                    Cmd("Markup Set Manager", "MARKUP", "Ctrl+7"),
-                    Cmd("QuickCalc", "QUICKCALC", "Ctrl+8"),
-                    Cmd("External References", "EXTERNALREFERENCES", ""),
-                ],
-            ),
-            Sub("Toolbars", TOOLBARS),
-            Cmd("Command Line", "COMMANDLINETOGGLE", "Ctrl+9"),
-            Cmd("Clean Screen", "CLEANSCREEN", "Ctrl+0"),
-            Sep,
-            Cmd("Spelling", "SPELL", ""),
-            Sep,
-            // Selection (#2611 mockup, Menus): saved filters are in FILTER's
-            // list and the drawing's right-click menu.
-            Cmd("Quick Select...", "QSELECT", ""),
-            Cmd("Filter...", "FILTER", ""),
-            Cmd("Select Similar", "SELECTSIMILAR", ""),
-            Cmd("Select All", "SELECTALL", "Ctrl+A"),
-            Sep,
-            Sub(
-                "Draw Order",
-                &[
-                    Cmd("Bring to Front", "DRAWORDER F", ""),
-                    Cmd("Send to Back", "DRAWORDER B", ""),
-                    Cmd("Bring Above Objects", "DRAWORDER A", ""),
-                    Cmd("Send Under Objects", "DRAWORDER U", ""),
-                    Sep,
-                    Cmd("Bring Text to Front", "TEXTTOFRONT T", ""),
-                    Cmd("Bring Dimensions to Front", "TEXTTOFRONT D", ""),
-                    Cmd("Bring Leaders to Front", "TEXTTOFRONT L", ""),
-                    Cmd("Send Hatches to Back", "HATCHTOBACK", ""),
-                ],
-            ),
-            Sub(
-                "Inquiry",
-                &[
-                    Cmd("Distance", "MEASUREGEOM D", ""),
-                    Cmd("Radius", "MEASUREGEOM R", ""),
-                    Cmd("Angle", "MEASUREGEOM A", ""),
-                    Cmd("Area", "MEASUREGEOM AR", ""),
-                    Cmd("Volume", "MEASUREGEOM V", ""),
-                    Sep,
-                    Cmd("Region/Mass Properties", "MASSPROP", ""),
-                    Cmd("List", "LIST", ""),
-                    Cmd("ID Point", "ID", ""),
-                    Cmd("Time", "TIME", ""),
-                    Cmd("Status", "STATUS", ""),
-                    Cmd("Set Variable", "SETVAR", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Update Fields", "UPDATEFIELD", ""),
-            Cmd("Block Editor", "BEDIT", ""),
-            Cmd("Data Extraction...", "DATAEXTRACTION", ""),
-            Sep,
-            Cmd("Load Application...", "APPLOAD", ""),
-            Cmd("Run Script...", "SCRIPT", ""),
-            Sep,
-            Cmd("Named UCS...", "UCSMAN", ""),
-            Sub(
-                "New UCS",
-                &[
-                    Cmd("World", "UCS W", ""),
-                    Cmd("Origin", "UCS O", ""),
-                    Cmd("3 Point", "UCS 3", ""),
-                    Cmd("Object", "UCS OB", ""),
-                    Cmd("View", "UCS V", ""),
-                ],
-            ),
-            Cmd("Geographic Location...", "GEOGRAPHICLOCATION", ""),
-            Sub(
-                "Online Map",
-                &[
-                    Cmd("Map Aerial", "GEOMAP AERIAL", ""),
-                    Cmd("Map Road", "GEOMAP ROAD", ""),
-                    Cmd("Map Hybrid", "GEOMAP HYBRID", ""),
-                    Cmd("Map Off", "GEOMAP OFF", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Drafting Settings...", "DSETTINGS", ""),
-            Cmd("Group", "GROUP", ""),
-            Cmd("Ungroup", "UNGROUP", ""),
-            Sub(
-                "Customize",
-                &[
-                    Cmd("Interface...", "CUI", ""),
-                    Cmd("Command Aliases", "ALIASEDIT", ""),
-                    Cmd("Keyboard Shortcuts", "SHORTCUTS", ""),
-                    Cmd("Tool Palettes...", "CUSTOMIZE", ""),
-                    Cmd("Edit Program Parameters (ocad.pgp)", "AI_EDITCUSTFILE", ""),
-                ],
-            ),
-            Cmd("Options...", "OPTIONS", ""),
-        ],
-    ),
-    (
-        "Draw",
-        &[
-            Cmd("Line", "LINE", ""),
-            Cmd("Ray", "RAY", ""),
-            Cmd("Construction Line", "XLINE", ""),
-            Cmd("Multiline", "MLINE", ""),
-            Sep,
-            Cmd("Polyline", "PLINE", ""),
-            Cmd("3D Polyline", "3DPOLY", ""),
-            Cmd("Polygon", "POLYGON", ""),
-            Cmd("Rectangle", "RECTANG", ""),
-            Cmd("Helix", "HELIX", ""),
-            Sep,
-            Sub(
-                "Arc",
-                &[
-                    Cmd("3 Points", "ARC", ""),
-                    Cmd("Start, Center, End", "ARC SCE", ""),
-                    Cmd("Start, Center, Angle", "ARC SCA", ""),
-                    Cmd("Start, Center, Length", "ARC SCL", ""),
-                    Cmd("Start, End, Angle", "ARC SEA", ""),
-                    Cmd("Start, End, Direction", "ARC SED", ""),
-                    Cmd("Start, End, Radius", "ARC SER", ""),
-                    Sep,
-                    Cmd("Center, Start, End", "ARC CSE", ""),
-                    Cmd("Center, Start, Angle", "ARC CSA", ""),
-                    Cmd("Center, Start, Length", "ARC CSL", ""),
-                    Sep,
-                    Cmd("Continue", "ARC C", ""),
-                ],
-            ),
-            Sub(
-                "Circle",
-                &[
-                    Cmd("Center, Radius", "CIRCLE", ""),
-                    Cmd("Center, Diameter", "CIRCLE D", ""),
-                    Sep,
-                    Cmd("2 Points", "CIRCLE 2P", ""),
-                    Cmd("3 Points", "CIRCLE 3P", ""),
-                    Sep,
-                    Cmd("Tan, Tan, Radius", "CIRCLE TTR", ""),
-                    Cmd("Tan, Tan, Tan", "CIRCLE TTT", ""),
-                ],
-            ),
-            Cmd("Donut", "DONUT", ""),
-            Sub(
-                "Spline",
-                &[
-                    Cmd("Fit Points", "SPLINE F", ""),
-                    Cmd("Control Vertices", "SPLINE CV", ""),
-                ],
-            ),
-            Sub(
-                "Ellipse",
-                &[
-                    Cmd("Center", "ELLIPSE C", ""),
-                    Cmd("Axis, End", "ELLIPSE", ""),
-                    Cmd("Arc", "ELLIPSE A", ""),
-                ],
-            ),
-            Sub(
-                "Block",
-                &[
-                    Cmd("Make...", "BLOCK", ""),
-                    Cmd("Write Block...", "WBLOCK", ""),
-                    Cmd("Base", "BASE", ""),
-                    Sep,
-                    Cmd("Define Attributes...", "ATTDEF", ""),
-                ],
-            ),
-            Cmd("Table...", "TABLE", ""),
-            Sub(
-                "Point",
-                &[
-                    Cmd("Single Point", "POINT", ""),
-                    Cmd("Multiple Point", "POINT M", ""),
-                    Sep,
-                    Cmd("Divide", "DIVIDE", ""),
-                    Cmd("Measure", "MEASURE", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Hatch...", "HATCH", ""),
-            Cmd("Gradient...", "GRADIENT", ""),
-            Cmd("Boundary...", "BOUNDARY", ""),
-            Cmd("Region", "REGION", ""),
-            Cmd("Wipeout", "WIPEOUT", ""),
-            Cmd("Revision Cloud", "REVCLOUD", ""),
-            Sep,
-            Sub(
-                "Section",
-                &[
-                    Cmd("Section Plane", "SECTIONPLANE", ""),
-                    Cmd("Section", "SECTION", ""),
-                    Cmd("Section Cull", "SECTIONCULL", ""),
-                    Cmd("Flatshot", "FLATSHOT", ""),
-                ],
-            ),
-            Sep,
-            Sub(
-                "Text",
-                &[
-                    Cmd("Multiline Text...", "MTEXT", ""),
-                    Cmd("Single Line Text", "TEXT", ""),
-                ],
-            ),
-        ],
-    ),
-    (
-        "Dimension",
-        &[
-            Cmd("Quick Dimension", "QDIM", ""),
-            Cmd("Dimension", "DIM", ""),
-            Sep,
-            Cmd("Linear", "DIMLINEAR", ""),
-            Cmd("Aligned", "DIMALIGNED", ""),
-            Cmd("Arc Length", "DIMARC", ""),
-            Cmd("Ordinate", "DIMORDINATE", ""),
-            Sep,
-            Cmd("Radius", "DIMRADIUS", ""),
-            Cmd("Jogged", "DIMJOGGED", ""),
-            Cmd("Diameter", "DIMDIAMETER", ""),
-            Cmd("Angular", "DIMANGULAR", ""),
-            Sep,
-            Cmd("Baseline", "DIMBASELINE", ""),
-            Cmd("Continue", "DIMCONTINUE", ""),
-            Cmd("Dimension Space", "DIMSPACE", ""),
-            Cmd("Dimension Break", "DIMBREAK", ""),
-            Sep,
-            Cmd("Multileader", "MLEADER", ""),
-            Cmd("Tolerance...", "TOLERANCE", ""),
-            Cmd("Center Mark", "DIMCENTER", ""),
-            Cmd("Inspection", "DIMINSPECT", ""),
-            Cmd("Jogged Linear", "DIMJOGLINE", ""),
-            Sep,
-            Cmd("Oblique", "DIMEDIT O", ""),
-            Sub(
-                "Align Text",
-                &[
-                    Cmd("Home", "DIMTEDIT H", ""),
-                    Cmd("Angle", "DIMTEDIT A", ""),
-                    Sep,
-                    Cmd("Left", "DIMTEDIT L", ""),
-                    Cmd("Center", "DIMTEDIT C", ""),
-                    Cmd("Right", "DIMTEDIT R", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Dimension Style...", "DIMSTYLE", ""),
-            Cmd("Override", "DIMOVERRIDE", ""),
-            Cmd("Update", "-DIMSTYLE A", ""),
-            Cmd("Reassociate Dimensions", "DIMREASSOCIATE", ""),
-        ],
-    ),
-    (
-        "Modify",
-        &[
-            Cmd("Properties", "PROPERTIES", "Ctrl+1"),
-            Cmd("Match Properties", "MATCHPROP", ""),
-            Cmd("Change to ByLayer", "SETBYLAYER", ""),
-            Sub(
-                "Object",
-                &[
-                    Cmd("Hatch...", "HATCHEDIT", ""),
-                    Cmd("Polyline", "PEDIT", ""),
-                    Cmd("Spline", "SPLINEDIT", ""),
-                    Cmd("Multiline...", "MLEDIT", ""),
-                    Sep,
-                    Cmd("Block Description...", "BLOCKDESC", ""),
-                    Cmd("Attribute", "EATTEDIT", ""),
-                    Sep,
-                    Cmd("Text Edit...", "TEXTEDIT", ""),
-                    Cmd("Text Scale", "SCALETEXT", ""),
-                    Cmd("Text Justify", "JUSTIFYTEXT", ""),
-                ],
-            ),
-            Sub(
-                "Clip",
-                &[
-                    Cmd("Xref", "XCLIP", ""),
-                    Cmd("Image", "IMAGECLIP", ""),
-                    Cmd("Underlay", "CLIP", ""),
-                    Cmd("Viewport", "VPCLIP", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Erase", "ERASE", ""),
-            Cmd("Copy", "COPY", ""),
-            Cmd("Mirror", "MIRROR", ""),
-            Cmd("Offset", "OFFSET", ""),
-            Cmd("Follow Line", "FOLLOWLINE", ""),
-            Sub(
-                "Array",
-                &[
-                    Cmd("Rectangular Array", "ARRAYRECT", ""),
-                    Cmd("Path Array", "ARRAYPATH", ""),
-                    Cmd("Polar Array", "ARRAYPOLAR", ""),
-                ],
-            ),
-            Cmd("Delete Duplicate Objects", "OVERKILL", ""),
-            Sep,
-            Cmd("Move", "MOVE", ""),
-            Cmd("Rotate", "ROTATE", ""),
-            Cmd("Scale", "SCALE", ""),
-            Cmd("Stretch", "STRETCH", ""),
-            Cmd("Lengthen", "LENGTHEN", ""),
-            Sep,
-            Cmd("Trim", "TRIM", ""),
-            Cmd("Extend", "EXTEND", ""),
-            Cmd("Break", "BREAK", ""),
-            Cmd("Join", "JOIN", ""),
-            Cmd("Chamfer", "CHAMFER", ""),
-            Cmd("Fillet", "FILLET", ""),
-            Sep,
-            Cmd("Change Space", "CHSPACE", ""),
-            Cmd("Explode", "EXPLODE", ""),
-        ],
-    ),
-    (
-        "Parametric",
-        &[
-            Cmd("AutoConstrain", "AUTOCONSTRAIN", ""),
-            Sub(
-                "Geometric Constraints",
-                &[
-                    Cmd("Coincident", "GCCOINCIDENT", ""),
-                    Cmd("Collinear", "GCCOLLINEAR", ""),
-                    Cmd("Concentric", "GCCONCENTRIC", ""),
-                    Cmd("Fix", "GCFIX", ""),
-                    Cmd("Parallel", "GCPARALLEL", ""),
-                    Cmd("Perpendicular", "GCPERPENDICULAR", ""),
-                    Cmd("Horizontal", "GCHORIZONTAL", ""),
-                    Cmd("Vertical", "GCVERTICAL", ""),
-                    Cmd("Tangent", "GCTANGENT", ""),
-                    Cmd("Smooth (G2)", "GCSMOOTH", ""),
-                    Cmd("Symmetric", "GCSYMMETRIC", ""),
-                    Cmd("Equal", "GCEQUAL", ""),
-                ],
-            ),
-            Sub(
-                "Constraint Bars",
-                &[
-                    Cmd("Select Objects", "CONSTRAINTBAR", ""),
-                    Cmd("Show All", "CONSTRAINTBAR S", ""),
-                    Cmd("Hide All", "CONSTRAINTBAR H", ""),
-                ],
-            ),
-            Sub(
-                "Dimensional Constraints",
-                &[
-                    Cmd("Aligned", "DCALIGNED", ""),
-                    Cmd("Horizontal", "DCHORIZONTAL", ""),
-                    Cmd("Vertical", "DCVERTICAL", ""),
-                    Cmd("Angular", "DCANGULAR", ""),
-                    Cmd("Radius", "DCRADIUS", ""),
-                    Cmd("Diameter", "DCDIAMETER", ""),
-                    Sep,
-                    Cmd("Convert", "DCCONVERT", ""),
-                ],
-            ),
-            Sub(
-                "Dynamic Dimensions",
-                &[
-                    Cmd("Select Objects", "DCDISPLAY", ""),
-                    Cmd("Show All", "DCDISPLAY S", ""),
-                    Cmd("Hide All", "DCDISPLAY H", ""),
-                ],
-            ),
-            Sep,
-            Cmd("Delete Constraints", "DELCONSTRAINT", ""),
-            Cmd("Constraint Settings...", "CONSTRAINTSETTINGS", ""),
-            Cmd("Parameters Manager", "PARAMETERS", ""),
-        ],
-    ),
-    (
-        "Window",
-        &[
-            Cmd("Close", "CLOSE", CLOSE_KEY),
-            Cmd("Close All", "CLOSEALL", ""),
-            Sep,
-            Cmd("Cascade", "SYSWINDOWS C", ""),
-            Cmd("Tile Horizontally", "SYSWINDOWS H", ""),
-            Cmd("Tile Vertically", "SYSWINDOWS V", ""),
-            Cmd("Arrange Icons", "SYSWINDOWS A", ""),
-        ],
-    ),
-    (
-        "Help",
-        &[
-            Cmd("Help", "HELP", "F1"),
-            Cmd("Keyboard Shortcuts", "SHORTCUTS", ""),
-            Cmd("Send Feedback", "FEEDBACK", ""),
-            Sep,
-            Cmd("Check for Updates...", "CHECKFORUPDATES", ""),
-            Cmd("About Open CAD Studio", "ABOUT", ""),
-        ],
-    ),
-];
+/// The menus in effect and the toolbars the generated Toolbars submenu
+/// lists. The app keeps it (in the ribbon) and makes a new one when the
+/// customization changes.
+#[derive(Clone, Debug)]
+pub struct MenuSet {
+    menus: Vec<cui::Menu>,
+    /// The listable toolbars, per customization group.
+    toolbars: Vec<Group>,
+    /// The first key of each command (by its id, lower case).
+    keys: rustc_hash::FxHashMap<String, String>,
+    /// The labels with DIESEL in them (see [`diesel_labels`]).
+    diesel: Vec<String>,
+    /// The Command List, for the command search.
+    commands: Vec<ListedCommand>,
+    /// Counts the changes, so cached rows are rebuilt.
+    generation: u64,
+}
+
+impl Default for MenuSet {
+    /// The shipped customization's menus.
+    fn default() -> Self {
+        Self::new(cui::main_cui(), 0)
+    }
+}
+
+impl MenuSet {
+    /// The menus of `file` (the customization in effect); `generation`
+    /// counts the sets made, so each new one is told apart.
+    pub fn new(file: &cui::CuiFile, generation: u64) -> Self {
+        let mut keys = rustc_hash::FxHashMap::default();
+        for accelerator in file.accelerators.iter().filter(|a| !a.key.is_empty()) {
+            keys.entry(accelerator.command.to_ascii_lowercase())
+                .or_insert_with(|| shown_key(&accelerator.key));
+        }
+        // A command of a loaded file that does what a key already runs shows
+        // that key (its own Save, Ctrl+S).
+        let aliases = crate::command::aliases::default_map();
+        let runs = |command: &cui::command::CommandDef| {
+            let macro_ = cui::xml::wrapped_macro(&command.macro_).unwrap_or(&command.macro_);
+            let line = cui::xml::macro_as_line(macro_)?
+                .trim_start_matches('\'')
+                .to_ascii_uppercase();
+            let line = aliases.get(&line).cloned().unwrap_or(line);
+            (!line.is_empty()).then_some(line)
+        };
+        let mut by_line = rustc_hash::FxHashMap::default();
+        for accelerator in file.accelerators.iter().filter(|a| !a.key.is_empty()) {
+            if let Some(line) = file.command(&accelerator.command).and_then(runs) {
+                by_line
+                    .entry(line)
+                    .or_insert_with(|| accelerator.key.clone());
+            }
+        }
+        for command in &file.commands {
+            if let Some(key) = runs(command).and_then(|line| by_line.get(&line)) {
+                keys.entry(command.id.to_ascii_lowercase())
+                    .or_insert_with(|| key.clone());
+            }
+        }
+        // Close shows the platform's key unless the file gives it one.
+        keys.entry("close".to_string())
+            .or_insert_with(|| CLOSE_KEY.to_string());
+        Self {
+            diesel: diesel_labels(&file.menus),
+            menus: file.menus.clone(),
+            toolbars: toolbars::menu::groups(file, &[]),
+            commands: listed_commands(file),
+            keys,
+            generation,
+        }
+    }
+
+    /// The menus workspace `name` of the customization in effect shows, in
+    /// its order (every menu when it lists none), replacing this set.
+    pub fn next_for(&self, cui: &cui::merge::Cui, name: &str) -> Self {
+        let file = cui.resolved();
+        let mut set = Self::new(file, self.generation + 1);
+        set.toolbars = toolbars::menu::groups(file, &cui.partial_groups());
+        if let Some(ids) = file.workspace(name).and_then(cui::Workspace::shown_menus) {
+            set.menus = ids
+                .into_iter()
+                .filter_map(|id| file.menu(id).cloned())
+                .collect();
+            set.diesel = diesel_labels(&set.menus);
+        }
+        set
+    }
+
+    /// The pull-down menus, in menu-bar order.
+    pub fn menus(&self) -> &[cui::Menu] {
+        &self.menus
+    }
+
+    /// The menus' labels with DIESEL in them, each once: the app evaluates
+    /// them for [`MenuContext::diesel`].
+    pub fn diesel(&self) -> &[String] {
+        &self.diesel
+    }
+
+    /// The commands of the Command List, those OCS lacks too.
+    pub fn commands(&self) -> &[ListedCommand] {
+        &self.commands
+    }
+
+    /// The key a menu row of command `id` shows, if it has one.
+    pub fn key_of(&self, id: &str) -> Option<&str> {
+        self.keys.get(&id.to_ascii_lowercase()).map(String::as_str)
+    }
+}
+
+/// A key as the menus show it, however its file writes it: `SHIFT+CTRL+A` →
+/// `Ctrl+Shift+A`.
+fn shown_key(key: &str) -> String {
+    let order = |part: &str| {
+        ["Ctrl", "Shift", "Alt"]
+            .into_iter()
+            .position(|name| name.eq_ignore_ascii_case(part.trim()))
+    };
+    let Some((held, last)) = key.rsplit_once('+').filter(|(_, last)| !last.is_empty()) else {
+        return key.to_string();
+    };
+    let Some(mut held) = held.split('+').map(order).collect::<Option<Vec<_>>>() else {
+        return key.to_string();
+    };
+    held.sort_unstable();
+    held.into_iter()
+        .map(|at| ["Ctrl+", "Shift+", "Alt+"][at])
+        .chain([last.trim()])
+        .collect()
+}
+
+/// A menu's or item's title as shown: a shipped one translated, without the
+/// `&` that marks its mnemonic.
+pub fn shown_title(title: &str) -> String {
+    crate::t!(&plain_title(title)).into_owned()
+}
+
+/// `title` without its DIESEL, a key written behind it and the `&` that
+/// marks its mnemonic: the
+/// English text it is translated by.
+pub fn plain_title(title: &str) -> String {
+    cui::xml::without_key(&cui::xml::without_diesel(title))
+        .replace("&&", "\u{1}")
+        .replace('&', "")
+        .replace('\u{1}', "&")
+}
+
+/// Where in `shown` (the title as shown, perhaps translated) the letter is
+/// that the `&` in `title` marks; `None` when it has no such letter.
+fn marked_at(title: &str, shown: &str) -> Option<usize> {
+    let letter = access_letter(title, shown)?;
+    let is_letter = |c: char| c.to_uppercase().next() == Some(letter);
+    let plain = cui::xml::without_diesel(title);
+    let before = plain
+        .split_once('&')
+        .map_or("", |(before, _)| before.trim_start_matches(['!', '.', '~']));
+    // Untranslated: the very letter behind the `&`.
+    shown
+        .strip_prefix(before)
+        .filter(|rest| rest.chars().next().is_some_and(is_letter))
+        .map(|_| before.len())
+        .or_else(|| {
+            shown
+                .char_indices()
+                .find(|(_, c)| is_letter(*c))
+                .map(|(i, _)| i)
+        })
+}
+
+/// Where in a menu's title as shown the letters of its key tip `code` are:
+/// the marked letter, then the others in turn. `None` when it lacks one.
+pub fn code_marks(title: &str, shown: &str, code: &str) -> Option<Vec<usize>> {
+    let mut marks: Vec<usize> = Vec::new();
+    for want in code.chars() {
+        let is_it = |c: char| c.to_uppercase().next() == Some(want);
+        let marked = marked_at(title, shown)
+            .filter(|_| marks.is_empty())
+            .filter(|&at| shown[at..].chars().next().is_some_and(is_it));
+        let at = marked.or_else(|| {
+            shown
+                .char_indices()
+                .find(|(i, c)| is_it(*c) && !marks.contains(i))
+                .map(|(i, _)| i)
+        })?;
+        marks.push(at);
+    }
+    Some(marks)
+}
+
+/// `label` with the letters at `marks` underlined.
+fn underlined<'a>(label: String, marks: &[usize], size: f32) -> Element<'a, Message> {
+    if marks.is_empty() {
+        return text(label).size(size).into();
+    }
+    let spans: Vec<iced::widget::text::Span<'a, ()>> = label
+        .char_indices()
+        .map(|(i, c)| iced::widget::span(c.to_string()).underline(marks.contains(&i)))
+        .collect();
+    iced::widget::rich_text(spans).size(size).into()
+}
+
+/// The letter the `&` in `title` marks, upper case, when `shown` (the title
+/// as shown, perhaps translated) still has it; else the menu gives the row
+/// a letter of its own.
+pub fn access_letter(title: &str, shown: &str) -> Option<char> {
+    let plain = cui::xml::without_diesel(title).replace("&&", "");
+    let letter = plain
+        .split_once('&')
+        .and_then(|(_, rest)| rest.chars().next())?
+        .to_uppercase()
+        .next()?;
+    shown
+        .chars()
+        .any(|c| c.to_uppercase().next() == Some(letter))
+        .then_some(letter)
+}
+
+/// The labels of `menus` with DIESEL in them (`$(if,$(getvar,GRIDMODE),!.)&Grid`),
+/// each once.
+fn diesel_labels(menus: &[cui::Menu]) -> Vec<String> {
+    fn walk(items: &[cui::MenuItem], out: &mut Vec<String>) {
+        for item in items {
+            let title = match item {
+                cui::MenuItem::Item(tool) => &tool.title,
+                cui::MenuItem::Sub(sub) => {
+                    walk(&sub.items, out);
+                    &sub.title
+                }
+                _ => continue,
+            };
+            if title.contains("$(") && !out.contains(title) {
+                out.push(title.clone());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for menu in menus {
+        walk(&menu.items, &mut out);
+    }
+    out
+}
+
+/// A label as shown and its marks: its DIESEL's value when `diesel` has
+/// one (a value that could not be worked out leaves the DIESEL out), then
+/// `!.` before the text ticks the item and `~` greys it out.
+fn marked_title(title: &str, diesel: &[(String, String)]) -> (String, bool, bool) {
+    let value = diesel
+        .iter()
+        .find(|(raw, _)| raw == title)
+        .map(|(_, value)| value.as_str())
+        .filter(|value| !value.contains("$?"));
+    let mut rest = match value {
+        Some(value) => value.to_string(),
+        None => cui::xml::without_diesel(title).into_owned(),
+    };
+    let (mut ticked, mut greyed) = (false, false);
+    loop {
+        if let Some(after) = rest.strip_prefix("!.") {
+            ticked = true;
+            rest = after.to_string();
+        } else if let Some(after) = rest.strip_prefix('~') {
+            greyed = true;
+            rest = after.to_string();
+        } else {
+            break;
+        }
+    }
+    (shown_title(&rest), ticked, greyed)
+}
+
+/// Whether the Start tab keeps menu `menu`: it has no drawing for the
+/// others.
+fn start_menu(menu: &cui::Menu) -> bool {
+    START_MENUS.contains(&menu.alias.to_ascii_lowercase().as_str())
+}
 
 const ENTRY_H: f32 = km::MENU_ITEM_H;
 const ICON: f32 = crate::ui::style::ribbon_metrics::SMALL_ICON;
@@ -748,13 +330,16 @@ const TAIL_SIZE: f32 = ui_text::UI;
 const ROW_SPACING: f32 = 8.0;
 const ROW_PAD: f32 = km::MENU_PAD_X;
 const TAIL_GAP: f32 = 8.0;
+/// How far a letter's underline is below the middle of its row, as a part
+/// of the text size: just under the baseline.
+const UNDERLINE_BELOW: f32 = 0.45;
 const ARROW: f32 = km::CARET;
 /// The menus the Start tab keeps: it has no drawing for the others.
-const START_MENUS: [&str; 3] = ["File", "Window", "Help"];
+const START_MENUS: [&str; 3] = ["mnfile", "mnwindow", "mnhelp"];
 
 /// What the menus gray out and check now, by command line: the state of
 /// the drawing, not of OCS's command set.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct MenuState {
     /// Lines that do nothing now (VPAREAS with no viewport area to show).
     pub disabled: Vec<&'static str>,
@@ -772,25 +357,6 @@ impl MenuState {
     }
 }
 
-/// What a command row sends now (`None`: grayed out), and whether it shows
-/// a check, after `state`.
-fn row_state(on_press: &Option<Box<Message>>, state: &MenuState) -> (Option<Message>, bool) {
-    let line = row_line(on_press);
-    let press = on_press
-        .as_deref()
-        .filter(|_| !line.is_some_and(|line| state.disabled(line)))
-        .cloned();
-    (press, line.is_some_and(|line| state.checked(line)))
-}
-
-/// The line a row runs, while OCS has its command.
-fn row_line(on_press: &Option<Box<Message>>) -> Option<&str> {
-    match on_press.as_deref() {
-        Some(Message::MenuCommand(line)) => Some(line.as_str()),
-        _ => None,
-    }
-}
-
 /// What the menu bar shows besides its fixed menus.
 pub struct MenuContext<'a> {
     /// The open drawings the Window menu lists: tab index and name.
@@ -799,6 +365,20 @@ pub struct MenuContext<'a> {
     pub aliases: &'a rustc_hash::FxHashMap<String, String>,
     /// The Start tab is on show: only File, Window and Help.
     pub is_start: bool,
+    /// The toolbars on show (aliases): ticked in the Toolbars submenu.
+    pub shown_toolbars: Vec<String>,
+    /// The menus in effect.
+    pub set: &'a MenuSet,
+    /// The DIESEL labels (see [`diesel_labels`]) and their values now.
+    pub diesel: Vec<(String, String)>,
+    /// The height the menus can hang down in: a longer list ends in More.
+    pub room: f32,
+    /// The menu Alt+letter or its key tip opens (index in `set`), once for
+    /// each new number beside it.
+    pub open: Option<(usize, u64)>,
+    /// While the key tips show: the letters underlined in each menu's title
+    /// (index in `set`, places in the title as shown).
+    pub marks: Vec<(usize, Vec<usize>)>,
     /// The rows grayed out or checked now.
     pub state: MenuState,
 }
@@ -815,14 +395,26 @@ pub fn view_inline<'a>(context: MenuContext<'_>) -> Element<'a, Message> {
 }
 
 fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Message> {
-    let menus = menu_rows(context.aliases);
-    let roots = MENUS
+    let set = context.set;
+    let menus = menu_rows(
+        set,
+        context.aliases,
+        &context.shown_toolbars,
+        &context.diesel,
+        &context.state,
+    );
+    // The menus on show, by their index in `set`.
+    let mut shown = Vec::new();
+    let (roots, keys): (Vec<_>, Vec<_>) = set
+        .menus
         .iter()
         .zip(menus.iter())
-        .filter(|((title, _), _)| !context.is_start || START_MENUS.contains(title))
-        .map(|(&(title, _), rows)| {
+        .enumerate()
+        .filter(|(_, (def, _))| !context.is_start || start_menu(def))
+        .map(|(index, (def, rows))| {
+            shown.push(index);
             let mut extra = Vec::new();
-            if title == "Window" && !context.drawings.is_empty() {
+            if def.alias.eq_ignore_ascii_case("mnWindow") && !context.drawings.is_empty() {
                 extra.push(Row::Sep);
                 extra.extend(context.drawings.iter().enumerate().map(|(n, (tab, name))| {
                     Row::Cmd {
@@ -830,20 +422,45 @@ fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Messa
                         label: format!("{} {name}", n + 1),
                         tail: String::new(),
                         on_press: Some(Box::new(Message::Tab(TabMsg::Switch(*tab)))),
+                        key: None,
                     }
                 }));
             }
             let rows: Vec<&Row> = rows.iter().chain(&extra).collect();
-            Item::with_menu(
-                Title::new(
-                    container(text(crate::t!(title).into_owned()).size(12))
-                        .center_y(TITLE_H)
-                        .padding([0, 9]),
-                ),
-                menu(&rows, 0.0, &context.state),
-            )
+            // The menu hangs from under its title.
+            let top = TITLE_H + 1.0;
+            let (menu, keys) = menu(
+                &rows,
+                0.0,
+                rows_within(context.room - top),
+                top,
+                context.room,
+            );
+            let item = Item::with_menu(
+                Title::new(crate::ui::ribbon::menu_title_anchor(
+                    index,
+                    container(underlined(
+                        shown_title(&def.title),
+                        context
+                            .marks
+                            .iter()
+                            .find(|(n, _)| *n == index)
+                            .map_or(&[], |(_, marks)| marks),
+                        12.0,
+                    ))
+                    .center_y(TITLE_H)
+                    .padding([0, 9]),
+                )),
+                menu,
+            );
+            (item, keys)
         })
-        .collect();
+        .unzip();
+    // A workspace whose menus are all gone shows no menus; the bar's
+    // widget cannot be built without one.
+    if roots.is_empty() {
+        return Space::new().width(width).height(TITLE_H).into();
+    }
     let bar = MenuBar::new(roots)
         .close_on_item_click_global(true)
         // The open menu's title stays lit while the pointer is in the menu.
@@ -864,6 +481,13 @@ fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Messa
             path: Background::Color(chrome::hover(theme)),
             path_border: Border::default(),
         });
+    // The open menu takes every event, so the redraw is passed on past it:
+    // the widgets under it would draw greyed out without it.
+    let bar = crate::ui::redraw_through::redraw_through(bar);
+    let open = context
+        .open
+        .and_then(|(index, seq)| Some((shown.iter().position(|&n| n == index)?, seq)));
+    let bar = crate::ui::menu_keys::keyboard(bar, keys, open);
     // Where the menus are, for the keyboard menu (Alt+letter) to open under
     // its title, in the title bar or the row of its own.
     container(crate::ui::wrap_bar::PosReport::new(MENUS_ID, bar))
@@ -884,11 +508,11 @@ fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Messa
 pub const MENUS_ID: &str = "menu_bar_menus";
 
 /// The width the menu titles take side by side (as the bar draws them).
-pub fn menus_width(is_start: bool) -> f32 {
-    MENUS
+pub fn menus_width(set: &MenuSet, is_start: bool) -> f32 {
+    set.menus
         .iter()
-        .filter(|(title, _)| !is_start || START_MENUS.contains(title))
-        .map(|(title, _)| title_width(&crate::t!(*title)))
+        .filter(|menu| !is_start || start_menu(menu))
+        .map(|menu| title_width(&shown_title(&menu.title)))
         .sum()
 }
 
@@ -899,15 +523,24 @@ fn title_width(label: &str) -> f32 {
 
 /// The menu whose (translated) title starts with `letter`, for Alt+letter,
 /// and where its title sits along the bar.
-pub fn menu_for_letter(letter: char, is_start: bool) -> Option<(usize, f32)> {
+pub fn menu_for_letter(set: &MenuSet, letter: char, is_start: bool) -> Option<(usize, f32)> {
     let letter = letter.to_uppercase().next()?;
     let mut x = 0.0;
-    for (index, (title, _)) in MENUS.iter().enumerate() {
-        if is_start && !START_MENUS.contains(title) {
+    for (index, menu) in set.menus.iter().enumerate() {
+        if is_start && !start_menu(menu) {
             continue;
         }
-        let label = crate::t!(*title).into_owned();
-        if label.chars().next().and_then(|c| c.to_uppercase().next()) == Some(letter) {
+        let label = shown_title(&menu.title);
+        // The letter after `&`, else the first.
+        let marked = menu
+            .title
+            .split_once('&')
+            .and_then(|(_, rest)| rest.chars().next())
+            .filter(|c| *c != '&');
+        let key = marked
+            .and_then(|c| c.to_uppercase().next())
+            .or_else(|| label.chars().next().and_then(|c| c.to_uppercase().next()));
+        if key == Some(letter) {
             return Some((index, x));
         }
         x += title_width(&label);
@@ -915,77 +548,16 @@ pub fn menu_for_letter(letter: char, is_start: bool) -> Option<(usize, f32)> {
     None
 }
 
-/// Menu `index` as a keyboard-driven shortcut menu: its commands, its
-/// submenus (deeper levels flattened into them), every row with a letter.
-pub fn keyboard_menu(
-    index: usize,
-    aliases: &rustc_hash::FxHashMap<String, String>,
-    state: &MenuState,
-    open: Option<crate::ui::popup::context_menu::SubmenuId>,
-) -> Option<crate::ui::popup::context_menu::ContextMenu> {
-    use crate::ui::popup::context_menu::{menu_line_item, ContextMenu, MenuRow, SubmenuId};
-    let menus = menu_rows(aliases);
-    let rows = menus.get(index)?;
-    fn item(row: &Row, state: &MenuState) -> Option<crate::ui::popup::context_menu::MenuItem> {
-        let Row::Cmd {
-            icon,
-            label,
-            tail,
-            on_press,
-        } = row
-        else {
-            return None;
-        };
-        let line = row_line(on_press);
-        let mut item = menu_line_item(
-            label.clone(),
-            line.filter(|line| !state.disabled(line))
-                .map(str::to_string),
-            tail.clone(),
-            *icon,
-        );
-        item.checked = line.is_some_and(|line| state.checked(line));
-        Some(item)
-    }
-    fn flatten(
-        rows: &[Row],
-        state: &MenuState,
-        out: &mut Vec<crate::ui::popup::context_menu::MenuItem>,
-    ) {
-        for row in rows {
-            match row {
-                Row::Sub(_, inner) => flatten(inner, state, out),
-                _ => out.extend(item(row, state)),
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for (n, row) in rows.iter().enumerate() {
-        match row {
-            Row::Sep => out.push(MenuRow::Separator),
-            Row::Sub(label, inner) => {
-                let id = SubmenuId::MenuBar(n as u16);
-                let mut items = Vec::new();
-                flatten(inner, state, &mut items);
-                out.push(MenuRow::Submenu {
-                    id,
-                    label: label.clone(),
-                    icon: None,
-                    items,
-                    open: open == Some(id),
-                });
-            }
-            _ => out.extend(item(row, state).map(MenuRow::Item)),
-        }
-    }
-    crate::ui::popup::context_menu::give_mnemonics(&mut out);
-    Some(ContextMenu::from_rows(out))
-}
-
 /// The rows of every menu, in `MENUS` order: built again only when the
-/// language or the alias → command table changes, since the bar is built
-/// every frame.
-fn menu_rows(aliases: &rustc_hash::FxHashMap<String, String>) -> std::rc::Rc<Vec<Vec<Row>>> {
+/// language, the alias → command table or the toolbars on show change,
+/// since the bar is built every frame.
+fn menu_rows(
+    set: &MenuSet,
+    aliases: &rustc_hash::FxHashMap<String, String>,
+    shown_toolbars: &[String],
+    diesel: &[(String, String)],
+    state: &MenuState,
+) -> std::rc::Rc<Vec<Vec<Row>>> {
     use std::hash::{Hash, Hasher};
     type Menus = std::rc::Rc<Vec<Vec<Row>>>;
     thread_local! {
@@ -998,7 +570,17 @@ fn menu_rows(aliases: &rustc_hash::FxHashMap<String, String>) -> std::rc::Rc<Vec
         pair.hash(&mut hasher);
         acc ^ hasher.finish()
     });
-    let key = (crate::i18n::language_generation(), fingerprint);
+    let shown_print = {
+        let mut hasher = rustc_hash::FxHasher::default();
+        shown_toolbars.hash(&mut hasher);
+        diesel.hash(&mut hasher);
+        state.hash(&mut hasher);
+        hasher.finish()
+    };
+    let key = (
+        crate::i18n::language_generation(),
+        fingerprint ^ set.generation.rotate_left(32) ^ shown_print.rotate_left(16),
+    );
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some((seen, menus)) = cache.as_ref() {
@@ -1008,9 +590,19 @@ fn menu_rows(aliases: &rustc_hash::FxHashMap<String, String>) -> std::rc::Rc<Vec
         }
         let by_command = group_aliases(aliases);
         let menus: Menus = std::rc::Rc::new(
-            MENUS
+            set.menus
                 .iter()
-                .map(|&(_, entries)| rows(entries, &by_command))
+                .map(|menu| {
+                    rows(
+                        &menu.items,
+                        &set.keys,
+                        &set.toolbars,
+                        shown_toolbars,
+                        &by_command,
+                        diesel,
+                        state,
+                    )
+                })
                 .collect(),
         );
         *cache = Some((key, menus.clone()));
@@ -1035,26 +627,22 @@ fn group_aliases(
     by_command
 }
 
-/// Whether OCS has the command a menu line starts, or the user made it.
-pub fn implemented(line: &str) -> bool {
-    built_in(line)
-        || line
-            .split_whitespace()
-            .next()
-            .is_some_and(crate::ui::user_commands::exists)
-}
-
-/// Whether the command a line starts is one of OCS's own.
+/// Whether the command a line starts is one of OCS's own, or a shipped
+/// alias of one (`-HATCH`).
 pub fn built_in(line: &str) -> bool {
     thread_local! {
-        static KNOWN: rustc_hash::FxHashSet<&'static str> =
-            crate::command::all_registered_command_names().into_iter().collect();
+        static ALIASES: rustc_hash::FxHashMap<String, String> =
+            crate::command::aliases::default_map();
     }
-    let Some(verb) = line.split_whitespace().next() else {
+    let Some(verb) = cui::xml::macro_command(line) else {
         return false;
     };
-    let verb = verb.to_uppercase();
-    KNOWN.with(|known| known.contains(verb.as_str()))
+    let verb = verb.trim_start_matches('\'');
+    let known = cui::xml::has_command;
+    // The command alone: a line under another name can bring its answers
+    // (`VPORTS 3R`).
+    let verb = verb.split(' ').next().unwrap_or_default();
+    known(verb) || ALIASES.with(|aliases| aliases.get(verb).is_some_and(|c| known(c)))
 }
 
 /// A menu item as the command search lists it.
@@ -1063,51 +651,112 @@ pub struct SearchEntry {
     /// The menu and submenus it is in, e.g. `File › Drawing Utilities`.
     pub path: String,
     /// Its command line.
-    pub line: &'static str,
+    pub line: String,
     pub icon: Option<&'static [u8]>,
+}
+
+/// A command of the Command List as the command search lists it.
+#[derive(Clone, Debug)]
+pub struct ListedCommand {
+    /// Its name, untranslated.
+    pub name: String,
+    /// The toolbox it is in, untranslated.
+    pub group: String,
+    /// The name typed to run it.
+    pub command: String,
+    /// The command line it stands for ([`run_key`]).
+    pub key: String,
+    pub macro_: String,
+    pub icon: Option<&'static [u8]>,
+    /// Whether it ran when the list was made. If not, it may by now: a
+    /// LISP file brought it ([`ListedCommand::runs`]).
+    known: bool,
+}
+
+impl ListedCommand {
+    /// Whether it starts something.
+    pub fn runs(&self) -> bool {
+        self.known || runs(&self.macro_)
+    }
+}
+
+/// The command line `line` or macro stands for, in capitals: the same for
+/// two buttons that do the same.
+pub fn run_key(line: &str) -> String {
+    cui::xml::shown_line(line)
+        .trim_start_matches('\'')
+        .to_ascii_uppercase()
+}
+
+/// The commands of `file`, one for each command line.
+fn listed_commands(file: &cui::CuiFile) -> Vec<ListedCommand> {
+    let mut seen = rustc_hash::FxHashSet::default();
+    file.commands
+        .iter()
+        .filter_map(|c| {
+            let key = run_key(&c.macro_);
+            if key.is_empty() || !seen.insert(key.clone()) {
+                return None;
+            }
+            let verb = || key.split([' ', ';']).next().unwrap_or_default().to_string();
+            Some(ListedCommand {
+                name: plain_title(&c.name),
+                group: c.group.clone(),
+                command: c.typed_name().unwrap_or_else(verb),
+                icon: c.picture(),
+                macro_: c.macro_.clone(),
+                known: runs(&c.macro_),
+                key,
+            })
+        })
+        .collect()
 }
 
 /// The label and icon of the first menu item that runs the command line
 /// `line` (ignoring case), whether OCS has the command or not.
-pub fn entry_for_line(line: &str) -> Option<(String, Option<&'static [u8]>)> {
-    fn walk(entries: &'static [Entry], line: &str) -> Option<(String, Option<&'static [u8]>)> {
-        entries.iter().find_map(|entry| match *entry {
-            Cmd(label, cmd, _) if cmd.eq_ignore_ascii_case(line) => {
-                Some((crate::ui::popup::view_direction_popup::tool_label(cmd, label).into_owned(), command_icon(cmd)))
+pub fn entry_for_line(menus: &[cui::Menu], line: &str) -> Option<(String, Option<&'static [u8]>)> {
+    fn walk(items: &[cui::MenuItem], line: &str) -> Option<(String, Option<&'static [u8]>)> {
+        items.iter().find_map(|item| match item {
+            cui::MenuItem::Item(tool)
+                if cui::xml::macro_as_line(&tool.command)
+                    .is_some_and(|own| own.eq_ignore_ascii_case(line)) =>
+            {
+                Some((shown_title(&cui::tool_title(tool)), item_icon(tool)))
             }
-            Sub(_, entries) => walk(entries, line),
+            cui::MenuItem::Sub(sub) => walk(&sub.items, line),
             _ => None,
         })
     }
-    MENUS
-        .iter()
-        .find_map(|(_, entries)| walk(entries, line.trim()))
+    menus.iter().find_map(|menu| walk(&menu.items, line.trim()))
 }
 
 /// Every menu item that runs a command, in menu order.
-pub fn search_entries() -> Vec<SearchEntry> {
-    fn walk(entries: &'static [Entry], path: &str, out: &mut Vec<SearchEntry>) {
-        for entry_def in entries {
-            match *entry_def {
+pub fn search_entries(menus: &[cui::Menu]) -> Vec<SearchEntry> {
+    fn walk(items: &[cui::MenuItem], path: &str, out: &mut Vec<SearchEntry>) {
+        for item in items {
+            match item {
                 // The menu greys out what has no command yet; search leaves
                 // it out rather than offer it as runnable.
-                Cmd(label, line, _) if implemented(line) => out.push(SearchEntry {
-                    label: crate::ui::popup::view_direction_popup::tool_label(line, label).into_owned(),
+                cui::MenuItem::Item(tool) if runs(&tool.command) => out.push(SearchEntry {
+                    label: shown_title(&cui::tool_title(tool)),
                     path: path.to_string(),
-                    line,
-                    icon: command_icon(line),
+                    line: tool.command.clone(),
+                    icon: item_icon(tool),
                 }),
-                Cmd(..) => {}
-                Sep => {}
-                Sub(label, entries) => {
-                    walk(entries, &format!("{path} › {}", crate::t!(label)), out);
+                cui::MenuItem::Item(_) | cui::MenuItem::Separator | cui::MenuItem::Kept(_) => {}
+                cui::MenuItem::Sub(sub) => {
+                    walk(
+                        &sub.items,
+                        &format!("{path} › {}", shown_title(&sub.title)),
+                        out,
+                    );
                 }
             }
         }
     }
     let mut out = Vec::new();
-    for &(title, entries) in MENUS {
-        walk(entries, &crate::t!(title), &mut out);
+    for menu in menus {
+        walk(&menu.items, &shown_title(&menu.title), &mut out);
     }
     out
 }
@@ -1122,9 +771,12 @@ enum Row {
         label: String,
         tail: String,
         on_press: Option<Box<Message>>,
+        /// Where the letter its `&` marks is, when the shown label has it.
+        key: Option<usize>,
     },
     Sep,
-    Sub(String, Vec<Row>),
+    /// A submenu: its label, rows and where the letter its `&` marks is.
+    Sub(String, Vec<Row>, Option<usize>),
 }
 
 impl Row {
@@ -1134,7 +786,7 @@ impl Row {
         let (label, end) = match self {
             Row::Cmd { label, tail, .. } if tail.is_empty() => (label, 0.0),
             Row::Cmd { label, tail, .. } => (label, TAIL_GAP + width(tail, TAIL_SIZE, false)),
-            Row::Sub(label, _) => (label, TAIL_GAP + ARROW),
+            Row::Sub(label, ..) => (label, TAIL_GAP + ARROW),
             Row::Sep => return 0.0,
         };
         // Icon, label, filler and tail with a gap between each.
@@ -1142,56 +794,153 @@ impl Row {
     }
 }
 
+/// The rows a menu shows at most in `room` px of height (at least 3).
+fn rows_within(room: f32) -> usize {
+    ((room - 2.0) / ENTRY_H).floor().max(3.0) as usize
+}
+
+/// Where a submenu of `len` rows from the row at `y` goes in a window
+/// `h` high: the most rows it shows and its top. It hangs down from the
+/// row; one that does not fit is moved up to end at the row, so it takes
+/// the side with more room.
+fn place(y: f32, len: usize, h: f32) -> (usize, f32) {
+    let (below, above) = (h - y, y + ENTRY_H);
+    let tall = |n: usize| n as f32 * ENTRY_H + 2.0;
+    if tall(len) <= below || below >= above {
+        (rows_within(below), y)
+    } else {
+        let max = rows_within(above);
+        (max, above - tall(len.min(max)))
+    }
+}
+
 /// A menu as wide as its widest row, `offset` from its title or item: a
 /// submenu overlaps its parent by their border, so the two share one line.
-fn menu<'a>(rows: &[&Row], offset: f32, state: &MenuState) -> Menu<'a, Message, Theme, Renderer> {
-    let width = rows.iter().map(|row| row.width()).fold(0.0, f32::max) + 2.0;
-    let items = rows
+/// A list longer than `max` rows shows its first ones, a separator and a
+/// More submenu with the rest, cut the same way; the menu's top is at `top`
+/// in a window `h` high, so its submenus can be cut to fit where they open.
+fn menu<'a>(
+    rows: &[&Row],
+    offset: f32,
+    max: usize,
+    top: f32,
+    h: f32,
+) -> (Menu<'a, Message, Theme, Renderer>, Vec<Key>) {
+    let (shown, rest) = if rows.len() > max {
+        rows.split_at(max - 2)
+    } else {
+        (rows, &[][..])
+    };
+    let more = crate::tr!("toolbar", "menu-more");
+    let mut width = shown.iter().map(|row| row.width()).fold(0.0, f32::max);
+    if !rest.is_empty() {
+        width = width.max(Row::Sub(more.clone(), Vec::new(), None).width());
+    }
+    let width = width + 2.0;
+    // Each row's top, for where its submenu opens.
+    let mut y = top + 1.0;
+    let mut at = |row: &Row| {
+        let here = y;
+        y += match row {
+            Row::Sep => km::MENU_SEPARATOR_H,
+            _ => ENTRY_H,
+        };
+        here
+    };
+    let (mut items, mut keys): (Vec<Item<'a, Message, Theme, Renderer>>, Vec<Key>) = shown
         .iter()
-        .map(|row| match row {
+        .map(|row| (at(row), row))
+        .map(|(row_y, row)| match row {
             Row::Cmd {
                 icon,
                 label,
                 tail,
                 on_press,
-            } => {
-                let (press, checked) = row_state(on_press, state);
+                key,
+            } => (
                 Item::new(entry(
                     *icon,
                     label.clone(),
                     tail.clone(),
-                    press,
+                    on_press.as_deref().cloned(),
                     false,
-                    checked,
-                ))
-            }
-            Row::Sep => Item::new(idle(separator())),
-            Row::Sub(label, rows) => Item::with_menu(
-                entry(None, label.clone(), String::new(), None, true, false),
-                menu(
+                )),
+                Key::Cmd(letter(label, *key)),
+            ),
+            Row::Sep => (Item::new(idle(separator())), Key::Sep),
+            Row::Sub(label, rows, key) => {
+                let (max, top) = place(row_y, rows.len(), h);
+                let (sub, sub_keys) = menu(
                     &rows.iter().collect::<Vec<_>>(),
                     -crate::ui::icons::hairline(),
-                    state,
-                ),
-            ),
+                    max,
+                    top,
+                    h,
+                );
+                (
+                    Item::with_menu(entry(None, label.clone(), String::new(), None, true), sub),
+                    Key::Sub(letter(label, *key), sub_keys),
+                )
+            }
         })
-        .collect();
+        .unzip();
+    if !rest.is_empty() {
+        items.push(Item::new(idle(separator())));
+        keys.push(Key::Sep);
+        let (max, top) = place(y + km::MENU_SEPARATOR_H, rest.len(), h);
+        let (sub, sub_keys) = menu(rest, -crate::ui::icons::hairline(), max, top, h);
+        keys.push(Key::Sub(letter(&more, None), sub_keys));
+        items.push(Item::with_menu(
+            entry(None, more, String::new(), None, true),
+            sub,
+        ));
+    }
     // The rows sit just inside the one-pixel border, with no room above the
     // first or below the last; the menu's edge lines up with its title.
-    Menu::new(items)
+    let menu = Menu::new(items)
         .width(width)
         .padding(crate::ui::icons::hairline())
-        .offset(offset)
+        .offset(offset);
+    (menu, keys)
+}
+
+/// The letter a row goes by, and its line: the one at `marked` in its
+/// label, else its first.
+fn letter(label: &str, marked: Option<usize>) -> Option<Letter> {
+    use crate::ui::style::text_metrics::width;
+    let at = marked.or_else(|| {
+        label
+            .char_indices()
+            .find(|(_, c)| c.is_alphanumeric())
+            .map(|(i, _)| i)
+    })?;
+    let own = label[at..].chars().next()?;
+    let end = at + own.len_utf8();
+    let before = width(&label[..at], LABEL_SIZE, false);
+    Some(Letter {
+        key: own.to_uppercase().next()?,
+        x: ROW_PAD + ICON + ROW_SPACING + before,
+        width: width(&label[..end], LABEL_SIZE, false) - before,
+        below: LABEL_SIZE * UNDERLINE_BELOW,
+    })
 }
 
 fn rows(
-    entries: &'static [Entry],
+    items: &[cui::MenuItem],
+    keys: &rustc_hash::FxHashMap<String, String>,
+    toolbars: &[Group],
+    shown: &[String],
     aliases: &rustc_hash::FxHashMap<String, Vec<String>>,
+    diesel: &[(String, String)],
+    state: &MenuState,
 ) -> Vec<Row> {
-    entries
+    items
         .iter()
-        .map(|entry_def| match *entry_def {
-            Cmd(label, command, shortcut) => {
+        // An item OCS does not know is left out.
+        .filter(|item| !matches!(item, cui::MenuItem::Kept(_)))
+        .map(|item| match item {
+            cui::MenuItem::Item(tool) => {
+                let command = tool.command.as_str();
                 // A command's aliases follow its shortcut; not those of a
                 // line that answers prompts too.
                 let own = (!command.contains(' '))
@@ -1199,28 +948,96 @@ fn rows(
                     .flatten()
                     .map(|list| list.join(", "))
                     .unwrap_or_default();
-                let tail = [shortcut, own.as_str()]
+                let key = keys
+                    .get(&tool.cmd.to_ascii_lowercase())
+                    .map_or("", String::as_str);
+                let tail = [key, own.as_str()]
                     .into_iter()
                     .filter(|part| !part.is_empty())
                     .collect::<Vec<_>>()
                     .join("   ");
+                let (label, ticked, greyed) = marked_title(&cui::tool_title(tool), diesel);
+                let line = cui::xml::plain_line(command);
+                let (ticked, greyed) = (
+                    ticked || state.checked(line),
+                    greyed || state.disabled(line),
+                );
                 Row::Cmd {
-                    icon: command_icon(command),
-                    label: crate::ui::popup::view_direction_popup::tool_label(command, label).into_owned(),
+                    icon: if ticked {
+                        Some(crate::icon_assets::CHECK)
+                    } else {
+                        item_icon(tool)
+                    },
+                    key: marked_at(&tool.title, &label),
+                    label,
                     tail,
-                    on_press: implemented(command)
+                    on_press: (runs(command) && !greyed)
                         .then(|| Box::new(Message::MenuCommand(command.to_string()))),
                 }
             }
-            Sep => Row::Sep,
-            Sub(label, entries) => Row::Sub(crate::t!(label).into_owned(), rows(entries, aliases)),
+            cui::MenuItem::Separator | cui::MenuItem::Kept(_) => Row::Sep,
+            // The toolbar list, as in the toolbars' right-click menu: a
+            // submenu per customization group, A to Z, those that start
+            // with the same word bundled. A tick at each toolbar on show;
+            // an entry shows or hides its toolbar.
+            cui::MenuItem::Sub(sub) if sub.generated == "toolbars" => Row::Sub(
+                shown_title(&sub.title),
+                toolbars
+                    .iter()
+                    .map(|(group, list)| {
+                        Row::Sub(group.clone(), toolbar_rows(list.clone(), shown), None)
+                    })
+                    .collect(),
+                marked_at(&sub.title, &shown_title(&sub.title)),
+            ),
+            cui::MenuItem::Sub(sub) => {
+                let label = marked_title(&sub.title, diesel).0;
+                let key = marked_at(&sub.title, &label);
+                Row::Sub(
+                    label,
+                    rows(&sub.items, keys, toolbars, shown, aliases, diesel, state),
+                    key,
+                )
+            }
         })
         .collect()
 }
 
+/// The rows of a group's toolbars. A toolbar's name has no mnemonic: its
+/// `&` stays.
+fn toolbar_rows(list: Vec<(String, String)>, shown: &[String]) -> Vec<Row> {
+    toolbars::menu::bundle(
+        list,
+        &|alias, title| Row::Cmd {
+            icon: shown
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(&alias))
+                .then_some(crate::icon_assets::CHECK),
+            label: title,
+            tail: String::new(),
+            on_press: Some(Box::new(Message::Toolbars(toolbars::Msg::ToggleShown(
+                alias,
+            )))),
+            key: None,
+        },
+        &|label, rows| Row::Sub(label, rows, None),
+    )
+}
+
+/// A menu item's picture: its own, else its command's ribbon icon.
+fn item_icon(tool: &cui::Tool) -> Option<&'static [u8]> {
+    cui::tool_icon(tool)
+}
+
 /// The ribbon icon of the command a menu line starts.
 fn command_icon(line: &str) -> Option<&'static [u8]> {
-    crate::modules::registry::command_icon(line.split_whitespace().next()?)
+    cui::command_icon(line)
+}
+
+/// The name of the built-in icon a menu row shows for command line `line`
+/// when its command has no picture of its own.
+pub fn command_icon_name(line: &str) -> Option<&'static str> {
+    command_icon(line).and_then(crate::ui::icons::builtin_icon_name)
 }
 
 /// `content` with the plain pointer: a row that takes no click would let the
@@ -1234,22 +1051,16 @@ fn idle<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
 /// A 22 px menu row: a 16 px icon column, the label, and the shortcut and
 /// aliases right-aligned in muted text; a `submenu`'s row has an arrow
 /// instead. Without `on_press` a command row is greyed out: OCS does not
-/// have that command yet, or it has nothing to do now. A `checked` row
-/// shows a check in the icon column.
+/// have that command yet, or it has nothing to do now.
 fn entry<'a>(
     icon: Option<&'static [u8]>,
     label: String,
     tail: String,
     on_press: Option<Message>,
     submenu: bool,
-    checked: bool,
 ) -> Element<'a, Message> {
     let enabled = on_press.is_some() || submenu;
     let icon: Element<'a, Message> = match icon {
-        _ if checked => container(crate::ui::icons::themed_check_cell(true))
-            .width(ICON)
-            .center_x(ICON)
-            .into(),
         Some(bytes) if enabled => crate::ui::icons::tool(bytes, ICON),
         Some(bytes) => crate::ui::icons::tool_disabled(bytes, ICON),
         None => Space::new().width(ICON).height(ICON).into(),
@@ -1464,15 +1275,60 @@ impl<'a> From<Title<'a>> for Element<'a, Message> {
 
 #[cfg(test)]
 mod tests {
+    /// Alt+letter goes by the letter each title's `&` marks, and in the
+    /// open menu each row by its own marked letter, not its first.
+    #[test]
+    fn the_menus_open_and_pick_by_their_marked_letters() {
+        let set = super::MenuSet::new(crate::ui::cui::main_cui(), 0);
+        let title = |index: usize| super::shown_title(&set.menus[index].title);
+        let (dimension, _) = super::menu_for_letter(&set, 'n', false).expect("Alt+N");
+        assert_eq!(title(dimension), "Dimension");
+        let (file, _) = super::menu_for_letter(&set, 'f', false).expect("Alt+F");
+        let aliases = rustc_hash::FxHashMap::default();
+        let menus = super::menu_rows(&set, &aliases, &[], &[], &Default::default());
+        let rows: Vec<&super::Row> = menus[file].iter().collect();
+        let (_, keys) = super::menu(&rows, 0.0, 100, 0.0, 4000.0);
+        // Matched by label: the test has no command table to run lines.
+        let letter = |label: &str| {
+            let label = super::shown_title(label);
+            rows.iter()
+                .zip(&keys)
+                .find_map(|(row, key)| match (row, key) {
+                    (super::Row::Cmd { label: shown, .. }, super::Key::Cmd(letter))
+                        if *shown == label =>
+                    {
+                        letter.map(|l| l.key)
+                    }
+                    _ => None,
+                })
+        };
+        assert_eq!(letter("Open..."), Some('O'));
+        assert_eq!(letter("Plot Style Manager..."), Some('Y'));
+        // The marked letter itself is underlined, not the first like it.
+        assert_eq!(super::marked_at("Save &As...", "Save As..."), Some(5));
+        assert_eq!(super::marked_at("Save &As...", "Opslaan als"), Some(4));
+        // A key tip's letters in a title: the marked one, then the next.
+        let marks = |code| super::code_marks("&Help", "Help", code);
+        assert_eq!(marks("H"), Some(vec![0]));
+        assert_eq!(marks("HE"), Some(vec![0, 1]));
+        assert_eq!(marks("HX"), None);
+    }
 
     #[test]
     fn the_title_bar_menus_leave_the_rest_of_the_row_free() {
         use iced::Length;
         let aliases = rustc_hash::FxHashMap::default();
+        let set = super::MenuSet::default();
         let context = || super::MenuContext {
             drawings: Vec::new(),
             aliases: &aliases,
             is_start: false,
+            shown_toolbars: Vec::new(),
+            set: &set,
+            diesel: Vec::new(),
+            room: 600.0,
+            open: None,
+            marks: Vec::new(),
             state: super::MenuState::default(),
         };
         // In the title bar the menus take their own width, so the rest of
@@ -1487,36 +1343,91 @@ mod tests {
         );
     }
 
+    /// A key written behind a label is left out, and a loaded command that
+    /// does what one of OCS's does shows the key that runs it.
+    #[test]
+    fn a_label_leaves_out_the_key_written_behind_it() {
+        assert_eq!(super::shown_title("&Save\tCtrl+S"), "Save");
+        assert_eq!(super::shown_title("Help\\tF1"), "Help");
+        let mut file = crate::ui::cui::main_cui().clone();
+        file.commands.push(crate::ui::cui::command::CommandDef {
+            id: "ACME:save".into(),
+            macro_: "^C^C_qsave".into(),
+            ..Default::default()
+        });
+        let set = super::MenuSet::new(&file, 0);
+        assert_eq!(set.key_of("ACME:save"), Some("Ctrl+S"));
+        assert_eq!(super::shown_key("SHIFT+CTRL+A"), "Ctrl+Shift+A");
+        assert_eq!(super::shown_key("Ctrl++"), "Ctrl++");
+    }
+
+    /// A DIESEL label shows its value: `!.` ticks it, `~` greys it out; a
+    /// value that could not be worked out leaves the DIESEL out.
+    #[test]
+    fn a_diesel_label_shows_its_value_and_marks() {
+        let raw = "$(if,$(getvar,GRIDMODE),!.)&Grid";
+        let value = |v: &str| vec![(raw.to_string(), v.to_string())];
+        assert_eq!(
+            super::marked_title(raw, &value("!.&Grid")),
+            ("Grid".to_string(), true, false)
+        );
+        assert_eq!(
+            super::marked_title(raw, &value("&Grid")),
+            ("Grid".to_string(), false, false)
+        );
+        assert_eq!(
+            super::marked_title(raw, &value("~!.&Grid")),
+            ("Grid".to_string(), true, true)
+        );
+        assert_eq!(
+            super::marked_title(raw, &value("$?")),
+            ("Grid".to_string(), false, false)
+        );
+        let menus = vec![crate::ui::cui::Menu {
+            items: vec![crate::ui::cui::MenuItem::Item(crate::ui::cui::Tool {
+                title: raw.to_string(),
+                ..Default::default()
+            })],
+            ..Default::default()
+        }];
+        assert_eq!(super::diesel_labels(&menus), vec![raw.to_string()]);
+    }
+
+    /// A command that has nothing to do now is grayed out, and one whose
+    /// setting is on shows a check.
     #[test]
     fn a_row_is_grayed_out_or_checked_by_the_menu_state() {
-        use super::{row_state, MenuState};
-        use crate::ui::message::Message;
-        let press = Some(Box::new(Message::MenuCommand("VPAREAS".into())));
-        let other = Some(Box::new(Message::MenuCommand("REGEN".into())));
-        let state = MenuState {
-            disabled: vec!["VPAREAS"],
+        use super::{MenuState, Row};
+        let item = |command: &str| {
+            crate::ui::cui::MenuItem::Item(crate::ui::cui::Tool {
+                title: command.to_string(),
+                command: format!("^C^C_{command}"),
+                ..Default::default()
+            })
+        };
+        let items = [item("LINE"), item("CIRCLE")];
+        // Whether each row runs, and whether it shows the check.
+        let look = |state: &MenuState| -> Vec<(bool, bool)> {
+            let none = Default::default();
+            super::rows(&items, &none, &[], &[], &Default::default(), &[], state)
+                .iter()
+                .map(|row| match row {
+                    Row::Cmd { on_press, icon, .. } => {
+                        (on_press.is_some(), *icon == Some(crate::icon_assets::CHECK))
+                    }
+                    _ => unreachable!("two commands"),
+                })
+                .collect()
+        };
+        let disabled = MenuState {
+            disabled: vec!["LINE"],
             checked: Vec::new(),
         };
-        assert!(
-            row_state(&press, &state).0.is_none(),
-            "a disabled line sends nothing"
-        );
-        assert!(
-            row_state(&other, &state).0.is_some(),
-            "other lines still run"
-        );
-        let state = MenuState {
+        assert_eq!(look(&disabled), [(false, false), (true, false)]);
+        let checked = MenuState {
             disabled: Vec::new(),
-            checked: vec!["VPAREAS"],
+            checked: vec!["LINE"],
         };
-        assert!(
-            row_state(&press, &state).1,
-            "a checked line shows the check"
-        );
-        assert!(!row_state(&other, &state).1);
-        assert!(
-            row_state(&None, &state).0.is_none(),
-            "a missing command stays grayed out"
-        );
+        assert_eq!(look(&checked), [(true, true), (true, false)]);
     }
 }

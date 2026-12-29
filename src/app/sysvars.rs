@@ -138,6 +138,18 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_statusbar,
     },
     AppVar {
+        names: &["TOOLBUTTONSIZE"],
+        run: setvar_toolbuttonsize,
+    },
+    AppVar {
+        names: &["LOCKUI"],
+        run: setvar_lockui,
+    },
+    AppVar {
+        names: &["WSAUTOSAVE"],
+        run: setvar_wsautosave,
+    },
+    AppVar {
         names: &["HPASSOC"],
         run: setvar_hpassoc,
     },
@@ -1117,6 +1129,75 @@ fn setvar_statusbar(
     }
 }
 
+/// TOOLBUTTONSIZE: the tool button size of the current workspace's
+/// toolbars, 0 small (16), 1 large (24) or 2 extra large (32).
+fn setvar_toolbuttonsize(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v) => match v
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .and_then(crate::ui::cui::ButtonSize::from_index)
+        {
+            Some(size) => {
+                app.set_toolbar_button_size(size);
+                Ok((format!("TOOLBUTTONSIZE = {}", size.index()), true))
+            }
+            None => Err("SETVAR: 0, 1 or 2 required.".into()),
+        },
+        None => Ok((
+            format!("TOOLBUTTONSIZE = {}", app.toolbar_button_size().index()),
+            false,
+        )),
+    }
+}
+
+/// LOCKUI: bit 1 docked toolbars, 2 docked windows, 4 floating toolbars,
+/// 8 floating windows; a negative value suspends the lock.
+fn setvar_lockui(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref() {
+        Some(v) => match v.trim().parse::<i16>() {
+            Ok(n) if (-15..=15).contains(&n) => {
+                app.prefs.lockui = n;
+                Ok((format!("LOCKUI = {n}"), true))
+            }
+            _ => Err("SETVAR: a value from -15 to 15 required.".into()),
+        },
+        None => Ok((format!("LOCKUI = {}", app.prefs.lockui), false)),
+    }
+}
+
+/// WSAUTOSAVE: 1 keeps the panels, menu bar and ribbon in the workspace
+/// left on a switch; 0 leaves it as saved.
+fn setvar_wsautosave(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    match value.as_deref().map(str::trim) {
+        Some(v @ ("0" | "1")) => {
+            app.prefs.ws_autosave = v == "1";
+            Ok((format!("WSAUTOSAVE = {v}"), true))
+        }
+        Some(_) => Err("SETVAR: 0 or 1 required.".into()),
+        None => Ok((
+            format!("WSAUTOSAVE = {}", u8::from(app.prefs.ws_autosave)),
+            false,
+        )),
+    }
+}
+
 /// HPASSOC.
 fn setvar_hpassoc(
     app: &mut OpenCADStudio,
@@ -1777,6 +1858,21 @@ fn setvar_gripsize(
         )),
     }
 }
+
+// The ribbon's filter buttons: each turns one kind of SELECTIONMODES on or
+// off and leaves a running command running.
+inventory::submit!(super::commands::AppTransparentFamily {
+    dispatch: |app, cmd, _| {
+        let bit = match cmd.trim_start_matches(['_', '.']) {
+            "SELECTIONMODES_EDGES" => 1,
+            "SELECTIONMODES_FACES" => 2,
+            "SELECTIONMODES_AREAS" => 4,
+            "SELECTIONMODES_VERTICES" => 8,
+            _ => return None,
+        };
+        Some(app.update(Message::StatusBar(StatusBarMsg::ToggleSubObjectPicks(bit))))
+    },
+});
 
 /// SELECTIONMODES: the parts of objects a Ctrl+click picks.
 fn setvar_selectionmodes(
@@ -4110,7 +4206,14 @@ fn setvar_frame(
                             })
                             .collect();
                         if !changes.is_empty() {
-                            app.tabs[i].scene.bump_entities(&changes);
+                            // One in a block is drawn by the references of the
+                            // block, from the lines kept of it.
+                            app.tabs[i].scene.bump_entities_with_block_deps(
+                                &changes,
+                                &[],
+                                &[],
+                                false,
+                            );
                         }
                         app.tabs[i].dirty = true;
                         // IMAGEFRAME (and FRAME, which sets it) also lands in

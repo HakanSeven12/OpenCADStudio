@@ -1,6 +1,7 @@
 ---
 summary: Draws a 3D polyline of straight segments whose vertices can each have their own Z value.
 related: PLINE, PEDIT, 3DFACE
+ribbon: Home tab › Draw panel (expanded)
 ---
 
 ## Usage

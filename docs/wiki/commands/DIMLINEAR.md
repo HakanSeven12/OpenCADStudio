@@ -1,7 +1,7 @@
 ---
 summary: Creates a horizontal, vertical or rotated linear dimension.
 related: DIMALIGNED, DIMCONTINUE, DIMBASELINE, DIMJOGLINE, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

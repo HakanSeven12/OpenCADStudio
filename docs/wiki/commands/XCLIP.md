@@ -26,6 +26,7 @@ related: CLIP, XATTACH, XREF, VPCLIP
 ## Notes
 - **ON**, **OFF**, **Clipdepth**, **Delete** and **generate Polyline** need a reference that already has a clip; otherwise you see `No clip boundary found.`
 - A front plane that lies behind the back plane is not applied.
+- A new boundary lies on the current work plane and cuts straight through it. To clip a block that stands upright, such as a facade, put the [`UCS`](UCS-Command) on it first.
 - The ribbon's **Clip** tool runs [`CLIP`](CLIP-Command), which hands a selected block reference to `XCLIP`.
 - [`XCLIPFRAME`](XCLIPFRAME-System-Variable) controls whether clip boundaries are shown.
 - A clipping depth takes unit names and arithmetic (`50cm`); see [Typing numbers](Precision-Drawing#typing-numbers).

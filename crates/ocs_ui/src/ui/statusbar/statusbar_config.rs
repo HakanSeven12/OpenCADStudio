@@ -163,6 +163,8 @@ impl StatusPill {
 #[serde(default)]
 pub struct StatusBarConfig {
     hidden: HashSet<StatusPill>,
+    /// The workspace's name beside the Workspace Switching gear.
+    pub workspace_label: bool,
 }
 
 impl Default for StatusBarConfig {
@@ -188,7 +190,10 @@ impl Default for StatusBarConfig {
         ]
         .into_iter()
         .collect();
-        Self { hidden }
+        Self {
+            hidden,
+            workspace_label: false,
+        }
     }
 }
 

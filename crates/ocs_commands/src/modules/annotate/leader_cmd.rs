@@ -16,21 +16,9 @@ use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/leader.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "LEADER",
-        label: "Leader",
-        icon: ICON,
-        event: ModuleEvent::Command("LEADER".to_string()),
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {

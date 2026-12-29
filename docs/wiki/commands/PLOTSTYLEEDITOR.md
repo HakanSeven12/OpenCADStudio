@@ -1,6 +1,7 @@
 ---
 summary: Opens the plot style editor, where you change the plot colour, lineweight and screening of each colour in a CTB table.
 related: PLOTSTYLE, PLOTSTYLEPANEL, PLOT, PAGESETUP
+ribbon: Output tab › Plot panel
 ---
 
 ## Usage

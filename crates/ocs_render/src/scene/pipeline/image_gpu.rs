@@ -266,7 +266,7 @@ impl ImageGpu {
             // its own.
             let key = model
                 .render_instance
-                .filter(|_| model.cuts.is_empty())
+                .filter(|_| !model.is_cut())
                 .map(|instance| (true, instance.source_id))
                 .unwrap_or((false, index as u64));
             let slot = *slots.entry(key).or_insert_with(|| {

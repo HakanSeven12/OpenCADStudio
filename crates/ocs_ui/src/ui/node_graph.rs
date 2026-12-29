@@ -1676,7 +1676,7 @@ impl Graph {
 
     fn palette_entry(&self, item: PaletteItem) -> Element<'_, Message> {
         let icon: Element<'_, Message> = match item {
-            PaletteItem::Object(kind) => crate::modules::registry::command_icon(kind.command())
+            PaletteItem::Object(kind) => crate::ui::command_table::command_icon(kind.command())
                 .map_or_else(
                     || Space::new().width(km::ROW_ICON).into(),
                     |bytes| crate::ui::icons::semantic(bytes, km::ROW_ICON),

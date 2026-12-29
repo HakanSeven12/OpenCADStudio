@@ -140,7 +140,16 @@ pub const ACTION_NAMES: &[&str] = &[
     "layout_switch",
     "plot_printer",
     "plot_commit",
+    "customize_ribbon",
+    // The Customize window on toolbar `value`; `item=<n>` picks its n-th
+    // item and unfolds it when it is a flyout.
+    "customize_toolbar",
+    // The open right-click menu's Customize row: the Customize window on
+    // that menu.
     "context_menu_customize",
+    // The user's customization file (read it with the `cui` read): `value`,
+    // a file's XML, in its place.
+    "cui_set",
     // Viewport pointer events: `x` and `y` in viewport pixels.
     "pointer_move",
     "pointer_press",

@@ -8,4 +8,4 @@ related: RIBBON, MENUBAR, TOOLBAR, WSCURRENT
 
 ## Notes
 - [`RIBBON`](RIBBON-Command) shows the ribbon again.
-- The choice is saved in your settings and is used the next time you start the program.
+- The current workspace keeps the choice in your customization file (see [`WSAUTOSAVE`](WSAUTOSAVE-System-Variable)), so each workspace can show or hide the ribbon.

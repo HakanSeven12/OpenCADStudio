@@ -1,6 +1,7 @@
 ---
 summary: Turns the Quick Properties panel on or off; when on, it shows the main properties of the selected objects next to the cursor.
 related: PROPERTIES
+ribbon: Home tab › Properties panel (expanded)
 ---
 
 ## Usage

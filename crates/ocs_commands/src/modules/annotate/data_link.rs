@@ -1,44 +1,12 @@
 // DATALINK command — manages persistent links to external tabular data.
 
 use crate::command::{CadCommand, CmdOption, CmdResult, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use document::entities::Table;
 use document::EntityType;
 use glam::DVec3;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/data_link.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DATALINK",
-        label: "Link\nData",
-        icon: ICON,
-        event: ModuleEvent::Command("DATALINK".to_string()),
-    }
-}
-
-/// Download from Source: refresh linked tables from their files.
-pub fn download_tool() -> ToolDef {
-    ToolDef {
-        id: "DATALINKUPDATE",
-        label: "Download from Source",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/sync.svg")),
-        event: ModuleEvent::Command("DATALINKUPDATE;_U".to_string()),
-    }
-}
-
-/// Upload to Source: write linked tables back to their files.
-pub fn upload_tool() -> ToolDef {
-    ToolDef {
-        id: "DATALINKUPDATE_WRITE",
-        label: "Upload to Source",
-        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/ui/file_export.svg")),
-        event: ModuleEvent::Command("DATALINKUPDATE;_W".to_string()),
-    }
-}
 
 /// Marks a table waiting to be linked to the extraction settings named after
 /// the marker.

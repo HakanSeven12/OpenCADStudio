@@ -49,13 +49,13 @@ The same commands combine 2D regions.
 
 | | Tool | Command | What it does |
 |---|---|---|---|
-| <img src="images/icons/model/fillet.svg" width="24" alt=""> | Fillet Edge | `FILLETEDGE` | Rounds edges of a solid, singly or as connected chains. |
-| <img src="images/icons/model/chamfer.svg" width="24" alt=""> | Chamfer Edge | `CHAMFEREDGE` | Bevels edges of a solid. |
+| <img src="images/icons/model/solid_fillet.svg" width="24" alt=""> | Fillet Edge | `FILLETEDGE` | Rounds edges of a solid, singly or as connected chains. |
+| <img src="images/icons/model/solid_chamfer.svg" width="24" alt=""> | Chamfer Edge | `CHAMFEREDGE` | Bevels edges of a solid. |
 | <img src="images/icons/model/shell.svg" width="24" alt=""> | Shell | `SHELL` | Hollows a box, cylinder or sphere to a wall thickness, optionally leaving faces open. |
 
 ## Cutting and sections
 
-The Model tab's Section panel and the **Draw › Section** menu hold Section Plane, Section, Section Cull and Flatshot.
+The Solid tab's Section panel and the **Draw › Section** menu hold Section Plane, Section, Section Cull and Flatshot.
 
 | | Tool | Command | What it does |
 |---|---|---|---|

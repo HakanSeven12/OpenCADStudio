@@ -1,7 +1,7 @@
 ---
 summary: Bevels the corner between two lines, or between two adjacent segments of a polyline, by two distances.
 related: FILLET, CHAMFEREDGE, TRIM, EXTEND
-ribbon: Draw tab › Modify panel
+ribbon: Home tab › Modify panel
 ---
 
 ## Usage

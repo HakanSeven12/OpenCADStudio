@@ -4,7 +4,7 @@ pub use crate::ui::messages::{
 pub(crate) use crate::ui::window::find_replace::{FindMatchKey, FindPart, FindReplaceState, FindResult};
 pub use crate::ui::window::open_progress::OpenProgress;
 pub use crate::ui::messages::{
-    ContextMenuEditMsg, ContextMenuNav, ModalKind, PasteFocus, RecentView, StartSection,
+    ContextMenuNav, ModalKind, PasteFocus, RecentView, StartSection,
     SystemClipboardText,
 };
 #[cfg(not(target_arch = "wasm32"))]
@@ -833,6 +833,13 @@ pub(super) struct OpenCADStudio {
     pub(crate) linetype_manager: LinetypeManager,
     /// The keyboard shortcut editor (`ShortcutEditor`).
     pub(crate) shortcut_editor: ShortcutEditor,
+    /// The customization in effect: the shipped file, the partial files
+    /// and the user's edits (toolbars, menus, the QAT).
+    pub(crate) cui: crate::ui::cui::merge::Cui,
+    /// A toolbar being moved or reshaped.
+    pub(crate) toolbars_ui: crate::ui::toolbars::ToolbarsUi,
+    /// The Customize window's state while it is open.
+    pub(crate) cui_editor: Option<Box<crate::ui::window::cui_editor::State>>,
     /// The Text Style manager (`TextStyleManager`).
     pub(crate) text_style_manager: Box<TextStyleManager>,
     /// The Table Style dialog's working copy (`TableStyleDialog`).
@@ -1000,6 +1007,13 @@ pub(crate) struct Lifecycle {
     failed_views: std::sync::Mutex<Vec<iced::window::Id>>,
     /// The app asked to exit; a headless batch run stops there.
     pub(super) exit_requested: bool,
+    /// The user's customization file could not be written when the
+    /// workspace kept its layout, and the user was told so.
+    pub(super) layout_not_saved_told: bool,
+    /// The ribbon's hidden tabs and panels last written into a workspace
+    /// (by name): what a workspace cannot keep (a plugin's panel) is not
+    /// written again after every message.
+    pub(super) ribbon_hidden_synced: Option<(String, update::workspace_ribbon::RibbonHidden)>,
     /// SIGTERM arrived: leave once the recovery copies are written.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) terminating: bool,
@@ -1023,16 +1037,15 @@ pub(crate) struct ExtractionState {
 
 /// Customised context menus and ribbon, and the menu bar popup.
 pub(crate) struct MenuEditing {
-    /// The user's changes to the right-click menu.
+    /// The right-click menu changes an earlier version kept in the
+    /// settings: carried over into the customization file once.
     context_menu_custom: crate::ui::popup::context_menu::MenuCustomization,
-    /// Customize User Interface while it is open.
-    ribbon_customize: Option<crate::ui::window::ribbon_customize::State>,
-    /// The right-click menu is being edited in place; the command typed
-    /// to add.
-    context_menu_editing: Option<String>,
-    /// The menu-bar menu Alt+letter opened as a keyboard-driven shortcut
-    /// menu; the shortcut menu shows it instead of its own rows.
-    pub(super) menu_bar_popup: Option<usize>,
+    /// The object menus the selection adds to the Edit menu, found when
+    /// the menu opens (see `object_menus`).
+    pub(super) object_menus: Vec<String>,
+    /// The menu-bar menu Alt+letter or its key tip last asked to open
+    /// (index in the menu set), with a number that grows at each ask.
+    pub(super) menu_bar_open: Option<(usize, u64)>,
 }
 
 type LayerPickChange = (u64, crate::scene::LayerPickReceiver);
@@ -1625,6 +1638,9 @@ pub(crate) struct ScriptRunner {
     pub(super) script_running: bool,
     /// The next row waits for an open or save to finish.
     pub(super) script_paused: bool,
+    /// A macro's pause (`\`): the next row waits for the user's input to
+    /// the command running.
+    pub(in crate::app) waits_for_user: bool,
     /// The user's commands whose rows are running, the outermost first.
     pub(in crate::app) user_runs: Vec<commands::UserRun>,
     /// The next Escape is the runner's own, which ends TEXT after its row:
@@ -2376,9 +2392,6 @@ pub(crate) struct SnapUi {
     /// move stashes `(last_move_at, point, tab)` here; `SnapDwellTick`
     /// runs the full snap once the cursor has been still for `SNAP_DWELL_MS`.
     snap_dwell: Option<SnapDwell>,
-    /// Cursor-anchored one-shot snap override menu (Shift+RMB): the canvas
-    /// point it opened at, or `None` when closed (#337).
-    snap_override_popup: Option<iced::Point>,
 }
 
 
@@ -3263,6 +3276,8 @@ impl OpenCADStudio {
     }
 
     pub(crate) fn new() -> Self {
+        commands::publish_runnable();
+        crate::ui::runnable::publish_registered(&[]);
         // Surface records are built by the surface engine, not the codec.
         crate::entities::civil::use_surface_engine();
         crate::sys::startup_times::mark("App::new: begin");
@@ -3285,6 +3300,8 @@ impl OpenCADStudio {
                 update_progress: None,
                 update_status: None,
                 exit_requested: false,
+                layout_not_saved_told: false,
+                ribbon_hidden_synced: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 terminating: false,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -3299,9 +3316,8 @@ impl OpenCADStudio {
             },
             menus: MenuEditing {
                 context_menu_custom: Default::default(),
-                ribbon_customize: None,
-                context_menu_editing: None,
-                menu_bar_popup: None,
+                object_menus: Vec::new(),
+                menu_bar_open: None,
             },
             interaction_index: InteractionIndexState {
                 active_interaction_index: None,
@@ -3580,6 +3596,7 @@ impl OpenCADStudio {
                 script_queue: std::collections::VecDeque::new(),
                 script_running: false,
                 script_paused: false,
+                waits_for_user: false,
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
                 note_rows: false,
@@ -3919,7 +3936,6 @@ impl OpenCADStudio {
                 snap_marker_color_input: String::new(),
                 snap_angle_input: "0".to_string(),
                 snap_dwell: None,
-                snap_override_popup: None,
             },
             plot_ui: Box::new(PlotUi {
                 plot_preview: None,
@@ -4092,6 +4108,9 @@ impl OpenCADStudio {
                 attr_editor_list_keys: Default::default(),
             },
             linetype_manager: LinetypeManager::default(),
+            cui: crate::ui::cui::merge::Cui::shipped(),
+            toolbars_ui: Default::default(),
+            cui_editor: None,
             shortcut_editor: ShortcutEditor::default(),
             text_style_manager: Box::new(TextStyleManager {
                 textstyle_selected: "Standard".to_string(),
@@ -4337,6 +4356,12 @@ impl OpenCADStudio {
                     .push_back(ModalKind::PluginConsent);
             }
             app.rebuild_ribbon_modules();
+        }
+        // Tests share one settings folder: each test starts from the
+        // shipped customization, and loads the stored one when it asks.
+        if !cfg!(test) {
+            app.load_customization();
+            app.start_in_default_workspace();
         }
         crate::sys::startup_times::mark("App::new: done");
         // Plugin panels numbered just now are not in the file yet: without

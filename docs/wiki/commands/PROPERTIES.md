@@ -1,7 +1,7 @@
 ---
 summary: Shows or hides the Properties palette, where you view and change the properties of the selected objects.
 related: QUICKPROPERTIES, MATCHPROP, PROPS, PARAMETERS
-ribbon: View tab › Palettes panel
+ribbon: View tab › Palettes panel; Home tab › Properties panel (arrow in the title bar)
 ---
 
 Run `PROPERTIES` to open the Properties palette. Run it again to close it.

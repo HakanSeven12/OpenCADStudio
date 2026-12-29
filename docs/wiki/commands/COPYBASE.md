@@ -1,6 +1,7 @@
 ---
 summary: Copies the selected objects to the clipboard with a base point you pick.
 related: COPYCLIP, PASTECLIP, PASTEBLOCK, CUTCLIP, CUTBASE
+ribbon: Home tab › Clipboard panel (Copy drop-down)
 ---
 
 ## Usage

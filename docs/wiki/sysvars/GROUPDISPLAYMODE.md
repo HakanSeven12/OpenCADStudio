@@ -15,3 +15,4 @@ related: GROUP, PICKSTYLE
 
 ## Notes
 - Grips already shown keep their look until you select again.
+- **Group Bounding Box** on the Home tab, in the slide-out of the Groups panel, switches between 2 and 1. A selected group shows the change at once.

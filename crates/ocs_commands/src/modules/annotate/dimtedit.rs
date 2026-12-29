@@ -5,21 +5,9 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_tedit.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMTEDIT",
-        label: "Dim Text Edit",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMTEDIT".to_string()),
-    }
-}
 
 enum Step {
     PickDim,

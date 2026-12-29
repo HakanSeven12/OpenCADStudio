@@ -7,7 +7,6 @@ use crate::command::{
     CadCommand, CmdOption, CmdResult, DimensionAssociationInput, DimensionPreview, InputKind,
     WorkingPlane,
 };
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
 use glam::DVec3;
@@ -34,17 +33,6 @@ pub fn measure_axis(first: DVec3, second: DVec3, def: DVec3) -> DVec3 {
         DVec3::X
     } else {
         DVec3::Y
-    }
-}
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_linear.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMLINEAR",
-        label: "Linear",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMLINEAR".to_string()),
     }
 }
 

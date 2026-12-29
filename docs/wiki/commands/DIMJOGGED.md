@@ -1,7 +1,7 @@
 ---
 summary: Creates a jogged radius dimension, for arcs and circles whose center is far away or off the sheet.
 related: DIMRADIUS, DIMDIAMETER, DIMSTYLE, DIM
-ribbon: Annotate tab › Dimensions panel
+ribbon: Annotate tab › Dimensions panel; Home tab › Annotation panel
 ---
 
 ## Usage

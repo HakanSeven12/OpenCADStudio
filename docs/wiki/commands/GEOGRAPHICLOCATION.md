@@ -1,10 +1,11 @@
 ---
 summary: Sets the root drawing coordinate reference system stored in GEODATA.
 related: UNITS, DWGUNITS, PDFATTACH
+ribbon: Insert tab › Location panel
 ---
 
 ## Usage
-1. Run `GEOGRAPHICLOCATION`, or choose **Geographic Location…** from the Edit menu.
+1. Run `GEOGRAPHICLOCATION`, click **Geographic Location** on the Insert tab, or choose **Geographic Location…** from the Tools menu.
 2. Enter an **EPSG code** (for example `EPSG:5514`), a **WKT** coordinate-system definition, or paste a **MapGuide XML** definition that carries an EPSG **CoordinateSystem alias**.
 3. Click **OK**. An invalid or unsupported definition leaves the dialog open and does not change the drawing.
 

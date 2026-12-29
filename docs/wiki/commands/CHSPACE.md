@@ -1,6 +1,7 @@
 ---
 summary: Moves selected objects between model space and paper space through a layout viewport, keeping their size and position on the sheet.
 related: MSPACE, PSPACE, MVIEW
+ribbon: Home tab › Modify panel (slide-out)
 ---
 
 ## Usage

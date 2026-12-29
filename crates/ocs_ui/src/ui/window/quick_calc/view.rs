@@ -22,7 +22,7 @@ pub const ICON: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc
 pub(super) const POINT: &[u8] = include_bytes!("../../../../../../assets/icons/point.svg");
 const DISTANCE: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc/distance.svg");
 const ANGLE: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc/angle.svg");
-const COPY: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc/copy.svg");
+const COPY: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc/calc_copy.svg");
 const SEND: &[u8] = include_bytes!("../../../../../../assets/icons/quickcalc/send.svg");
 const KEYPAD_STANDARD: &[u8] =
     include_bytes!("../../../../../../assets/icons/quickcalc/keypad_standard.svg");

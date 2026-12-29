@@ -9,20 +9,8 @@ use ocs_geom::geom2d::{polygon_frame, Tolerance};
 use ocs_geom::space::Plane;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../../assets/icons/wipeout.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "WIPEOUT",
-        label: "Wipeout",
-        icon: ICON,
-        event: ModuleEvent::Command("WIPEOUT".to_string()),
-    }
-}
 
 pub struct WipeoutCommand {
     mode: WipeoutMode,

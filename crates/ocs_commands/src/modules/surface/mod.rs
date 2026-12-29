@@ -3,50 +3,7 @@
 
 pub mod command;
 
-use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 use command::{Filter, Opt, OptKind, Step};
-
-pub struct SurfaceModule;
-
-macro_rules! icon {
-    ($name:literal) => {
-        IconKind::Svg(include_bytes!(concat!("../../../../../assets/icons/surface/", $name, ".svg")))
-    };
-}
-
-fn tool(id: &'static str, label: &'static str, icon: IconKind) -> RibbonItem {
-    RibbonItem::LargeTool(ToolDef {
-        id,
-        label,
-        icon,
-        event: ModuleEvent::Command(id.to_string()),
-    })
-}
-
-macro_rules! model_icon {
-    ($name:literal) => {
-        IconKind::Svg(include_bytes!(concat!("../../../../../assets/icons/model/", $name, ".svg")))
-    };
-}
-
-/// A tool `id` that runs `command` (a menu macro: `;` is Enter).
-fn command(id: &'static str, command: &'static str, label: &'static str, icon: IconKind) -> ToolDef {
-    ToolDef {
-        id,
-        label,
-        icon,
-        event: ModuleEvent::Command(command.to_string()),
-    }
-}
-
-fn small(id: &'static str, label: &'static str, icon: IconKind) -> RibbonItem {
-    RibbonItem::LabeledTool(ToolDef {
-        id,
-        label,
-        icon,
-        event: ModuleEvent::Command(id.to_string()),
-    })
-}
 
 /// The surface commands this module runs.
 pub const COMMANDS: &[&str] = &[
@@ -207,86 +164,6 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
         }],
         _ => return None,
     })
-}
-
-impl CadModule for SurfaceModule {
-    fn id(&self) -> &'static str {
-        "surface"
-    }
-
-    fn title(&self) -> &'static str {
-        "Surface"
-    }
-
-    fn ribbon_groups(&self) -> &[RibbonGroup] {
-        static GROUPS: std::sync::OnceLock<Vec<RibbonGroup>> = std::sync::OnceLock::new();
-        GROUPS.get_or_init(|| {
-            vec![
-                RibbonGroup {
-                    title: "Create",
-                    tools: vec![
-                        tool("SURFNETWORK", "Network", icon!("network")),
-                        RibbonItem::LabeledTool(command("LOFT", "LOFT;MO;SU", "Loft", model_icon!("loft"))),
-                        RibbonItem::LabeledTool(command("SWEEP", "SWEEP;MO;SU", "Sweep", model_icon!("sweep"))),
-                        small("PLANESURF", "Planar", icon!("planesurf")),
-                        RibbonItem::LabeledTool(command("EXTRUDE", "EXTRUDE;MO;SU", "Extrude", model_icon!("extrude"))),
-                        RibbonItem::LabeledTool(command("REVOLVE", "REVOLVE;MO;SU", "Revolve", model_icon!("revolve"))),
-                        tool("SURFBLEND", "Blend", icon!("blend")),
-                        tool("SURFPATCH", "Patch", icon!("patch")),
-                        tool("SURFOFFSET", "Offset", icon!("offset")),
-                        RibbonItem::LargeTool(command("SURFACEASSOCIATIVITY", "SURFACEASSOCIATIVITY TOGGLE", "Surface Associativity", icon!("associativity"))),
-                        RibbonItem::LargeTool(command("SURFACEMODELINGMODE", "SURFACEMODELINGMODE TOGGLE", "NURBS Creation", icon!("nurbscreation"))),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Edit",
-                    tools: vec![
-                        tool("SURFFILLET", "Fillet", icon!("fillet")),
-                        tool("SURFTRIM", "Trim", icon!("trim")),
-                        small("SURFUNTRIM", "Untrim", icon!("untrim")),
-                        small("SURFEXTEND", "Extend", icon!("extend")),
-                        small("SURFSCULPT", "Sculpt", icon!("sculpt")),
-                        small("EXTRACTINTERSECTIONS", "Extract Intersections", icon!("extractintersections")),
-                        small("OFFSETEDGE", "Offset Edge", icon!("offsetedge")),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Control Vertices",
-                    tools: vec![
-                        tool("3DEDITBAR", "CV Edit Bar", icon!("editbar")),
-                        tool("CONVTONURBS", "Convert to NURBS", icon!("convtonurbs")),
-                        tool("CVSHOW", "Show CV", icon!("cvshow")),
-                        tool("CVHIDE", "Hide CV", icon!("cvhide")),
-                        small("CVREBUILD", "Rebuild", icon!("cvrebuild")),
-                        small("CVADD", "Add", icon!("cvadd")),
-                        small("CVREMOVE", "Remove", icon!("cvremove")),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Curves",
-                    tools: vec![tool("SURFEXTRACTCURVE", "Extract Isolines", icon!("extractcurve"))],
-                },
-                RibbonGroup {
-                    title: "Project Geometry",
-                    tools: vec![
-                        RibbonItem::LargeTool(command("SURFACEAUTOTRIM", "SURFACEAUTOTRIM TOGGLE", "Auto Trim", icon!("autotrim"))),
-                        RibbonItem::LabeledTool(command("PROJECTGEOMETRY UCS", "PROJECTGEOMETRY UCS", "Project to UCS", icon!("projectucs"))),
-                        RibbonItem::LabeledTool(command("PROJECTGEOMETRY VIEW", "PROJECTGEOMETRY VIEW", "Project to View", icon!("projectview"))),
-                        RibbonItem::LabeledTool(command("PROJECTGEOMETRY POINTS", "PROJECTGEOMETRY POINTS", "Project to 2 Points", icon!("project2points"))),
-                    ],
-                },
-                RibbonGroup {
-                    title: "Analysis",
-                    tools: vec![
-                        tool("ANALYSISOPTIONS", "Analysis Options", icon!("analysisoptions")),
-                        small("ANALYSISZEBRA", "Zebra", icon!("zebra")),
-                        small("ANALYSISCURVATURE", "Curvature", icon!("curvature")),
-                        small("ANALYSISDRAFT", "Draft", icon!("draft")),
-                    ],
-                },
-            ]
-        })
-    }
 }
 
 thread_local! {

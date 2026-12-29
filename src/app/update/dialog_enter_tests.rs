@@ -136,22 +136,13 @@ fn enter_does_not_reach_a_button_under_a_question() {
         Some("Drafting(SettingsCloseKeep)")
     );
 
-    let mut app = OpenCADStudio::new_for_test();
-    let enter = |app: &OpenCADStudio, kind| answer(app, kind).unwrap_or_default();
-    assert_eq!(enter(&app, ModalKind::Aliases), "Alias(EditorApplyExit)");
-    app.alias_editor.alias_reset_confirm = true;
+    // The reset questions of the keys and aliases pages of Customize.
+    let mut app = with_dialog("SHORTCUTS", ModalKind::Cui);
     app.shortcut_editor.shortcut_reset_confirm = true;
-    assert_eq!(enter(&app, ModalKind::Aliases), "");
-    assert_eq!(enter(&app, ModalKind::Shortcuts), "");
-    app.alias_editor.alias_reset_confirm = false;
-    app.shortcut_editor.shortcut_reset_confirm = false;
-    app.alias_editor.alias_close_confirm = true;
-    app.shortcut_editor.shortcut_close_confirm = true;
-    assert_eq!(enter(&app, ModalKind::Aliases), "Alias(EditorCloseKeep)");
-    assert_eq!(
-        enter(&app, ModalKind::Shortcuts),
-        "Shortcut(EditorCloseKeep)"
-    );
+    assert_eq!(answer(&app, ModalKind::Cui), None);
+    let mut app = with_dialog("ALIASEDIT", ModalKind::Cui);
+    app.alias_editor.alias_reset_confirm = true;
+    assert_eq!(answer(&app, ModalKind::Cui), None);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 ---
 summary: Removes the part of an object you click, cut back to where it meets other objects.
 related: EXTEND, EXTRIM, BREAK, FILLET, LENGTHEN
-ribbon: Draw tab › Modify panel (Trim drop-down)
+ribbon: Home tab › Modify panel (Trim drop-down)
 ---
 ## Usage
 1. At `Click segment to remove (Shift+click extends):`, click the part of an object you want to remove. A preview shows what will go before you click.

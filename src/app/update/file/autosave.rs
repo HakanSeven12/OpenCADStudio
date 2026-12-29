@@ -693,6 +693,10 @@ impl OpenCADStudio {
     /// after this one has let go of its window and single-instance port;
     /// headless runs (no main window) return to their caller as before.
     fn quit(&mut self) -> Task<Message> {
+        // WSAUTOSAVE: the workspace keeps the layout it is left in.
+        if self.prefs.ws_autosave {
+            self.keep_workspace_state();
+        }
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::config::finish_saving();
         crate::app::commands::release_speller();

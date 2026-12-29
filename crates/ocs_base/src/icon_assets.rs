@@ -47,7 +47,7 @@ pub static OSNAP_APPARENT: &[u8] = include_bytes!("../../../assets/icons/osnap/a
 
 pub static OSNAP_PARALLEL: &[u8] = include_bytes!("../../../assets/icons/osnap/parallel.svg");
 
-pub static OSNAP_GRID: &[u8] = include_bytes!("../../../assets/icons/osnap/grid.svg");
+pub static OSNAP_GRID: &[u8] = include_bytes!("../../../assets/icons/osnap/snap_grid.svg");
 
 pub static OSNAP_MTP: &[u8] = include_bytes!("../../../assets/icons/osnap/mtp.svg");
 
@@ -93,11 +93,11 @@ pub static TRASH: &[u8] = include_bytes!("../../../assets/icons/ui/trash.svg");
 
 pub static NODE_GRAPH: &[u8] = include_bytes!("../../../assets/icons/ui/node_graph.svg");
 
-pub static COPY: &[u8] = include_bytes!("../../../assets/icons/ui/copy.svg");
+pub static COPY: &[u8] = include_bytes!("../../../assets/icons/ui/clipboard_copy.svg");
 
 pub static MENU: &[u8] = include_bytes!("../../../assets/icons/ui/menu.svg");
 
-pub static MOVE: &[u8] = include_bytes!("../../../assets/icons/ui/move.svg");
+pub static MOVE: &[u8] = include_bytes!("../../../assets/icons/ui/drag_move.svg");
 
 /// The space bar's open box (U+2423), for the literal-spaces toggle.
 pub static SPACE: &[u8] = include_bytes!("../../../assets/icons/ui/space.svg");
@@ -194,7 +194,7 @@ pub static EYE_ALL: &[u8] = include_bytes!("../../../assets/icons/ui/eye_all.svg
 pub static AUTHORING_PALETTES: &[u8] = include_bytes!("../../../assets/icons/authoring_palettes.svg");
 
 // ── Status-bar toggle icons (issue #216) ──────────────────────────────────
-pub static ST_ORTHO: &[u8] = include_bytes!("../../../assets/icons/status/ortho.svg");
+pub static ST_ORTHO: &[u8] = include_bytes!("../../../assets/icons/status/status_ortho.svg");
 
 pub static ST_POLAR: &[u8] = include_bytes!("../../../assets/icons/status/polar.svg");
 
@@ -208,7 +208,7 @@ pub static ST_DUCS: &[u8] = include_bytes!("../../../assets/icons/status/ducs.sv
 
 pub static ST_LWT: &[u8] = include_bytes!("../../../assets/icons/status/lwt.svg");
 
-pub static ST_TRANSPARENCY: &[u8] = include_bytes!("../../../assets/icons/status/transparency.svg");
+pub static ST_TRANSPARENCY: &[u8] = include_bytes!("../../../assets/icons/status/status_transparency.svg");
 
 pub static ST_ISOLATE: &[u8] = include_bytes!("../../../assets/icons/status/isolate.svg");
 
@@ -234,13 +234,6 @@ pub fn mtp_icon() -> &'static [u8] {
 pub fn from_icon() -> &'static [u8] {
     br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#B4B6B9" stroke-width="1.5">
 <circle cx="5" cy="18" r="3"/><path d="M7 16L19 4M12 4h7v7"/>
-</svg>"##
-}
-
-/// Dashed tracking path through two points for the TRACKING point modifier.
-pub fn tracking_icon() -> &'static [u8] {
-    br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#B4B6B9" stroke-width="1.5">
-<path d="M5 19V5h14" stroke-dasharray="2.5 2"/><path d="M3 17l4 4M7 17l-4 4M17 3l4 4M21 3l-4 4"/>
 </svg>"##
 }
 

@@ -282,15 +282,6 @@ pub fn override_menu_key(t: SnapType) -> Option<char> {
     })
 }
 
-/// The override-menu snap a typed letter picks, case-insensitively.
-pub fn override_menu_snap(ch: char) -> Option<SnapType> {
-    let ch = ch.to_ascii_uppercase();
-    ALL_SNAP_MODES
-        .iter()
-        .map(|&(t, _, _)| t)
-        .find(|&t| override_menu_key(t) == Some(ch))
-}
-
 /// 3D object-snap modes: solid B-rep features with their own master toggle
 /// (`Snapper::snap3d_enabled`, F4) and mode set (`Snapper::enabled3d`),
 /// configured on the Drafting Settings "3D Object Snap" tab. Deliberately

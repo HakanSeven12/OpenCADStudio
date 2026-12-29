@@ -79,22 +79,18 @@ fn a_plugin_adds_its_entries_to_the_right_click_menu_of_its_entities() {
             continue;
         }
         assert_eq!(items, [("Edit owned".to_owned(), edit.clone())]);
+        // The group comes last, before the separator and Customize.
         let rows = app.current_context_menu().rows;
         let n = rows.len();
         assert!(
-            matches!(rows[n - 2], MenuRow::Separator),
+            matches!(rows[n - 4], MenuRow::Separator),
             "the group starts with a separator"
         );
         assert!(
-            matches!(&rows[n - 1], MenuRow::Item(item) if item.action == edit),
-            "the group ends the menu"
+            matches!(&rows[n - 3], MenuRow::Item(item) if item.action == edit),
+            "the group ends the menu's own rows"
         );
-        let editor_rows = app.uncustomized_context_menu().rows;
-        let is_plugin_row = |row: &MenuRow| match row {
-            MenuRow::Item(item) => matches!(item.action, MenuAction::Plugin { .. }),
-            _ => false,
-        };
-        assert!(!editor_rows.iter().any(is_plugin_row));
+        assert!(matches!(rows[n - 2], MenuRow::Separator));
 
         let _ = app.update(Message::ContextMenu(ContextMenuMsg::Pick(edit)));
         let picks = TEST_CONTEXT_MENU_PICKS.with(|picks| picks.borrow().clone());

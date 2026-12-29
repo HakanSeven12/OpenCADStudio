@@ -1,7 +1,7 @@
 ---
 summary: Creates a wall-like 3D solid of a set height and width, along a path you draw or along an existing line, arc, circle, ellipse, polyline or spline.
 related: EXTRUDE, SWEEP, BOX, PLINE
-ribbon: Model tab › Create panel (primitives drop-down)
+ribbon: Solid tab › Primitive panel
 ---
 
 ## Usage

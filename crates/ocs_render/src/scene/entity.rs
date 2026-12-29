@@ -2851,46 +2851,8 @@ impl Scene {
                 model.line_weight_px = style.3;
                 model.draw_depth =
                     context.draw_depth(source_hatch.common.handle, depth_map.as_ref());
-                for clip in &context.clips {
-                    let clipped = pick::xclip::clip_hatch_boundary(
-                        &model.boundary,
-                        model.world_origin,
-                        clip,
-                    );
-                    if clipped.is_empty() {
-                        return;
-                    }
-                    model.boundary = std::sync::Arc::new(clipped);
-                }
-                if !context.clips.is_empty() {
-                    // The plane-local outline is a second copy of the boundary
-                    // that viewport plotting prefers; rebuild it from the
-                    // clipped outline or the XCLIP is lost there. (#1508)
-                    model.fill_plane_boundary = model.fill_plane.map(|plane| {
-                        let origin = glam::DVec3::from_array(plane.origin);
-                        let (x_axis, y_axis) = (
-                            glam::DVec3::from_array(plane.x_axis),
-                            glam::DVec3::from_array(plane.y_axis),
-                        );
-                        std::sync::Arc::new(
-                            model
-                                .boundary
-                                .iter()
-                                .map(|&[x, y]| {
-                                    if x.is_nan() || y.is_nan() {
-                                        return [f32::NAN, f32::NAN];
-                                    }
-                                    let world = glam::DVec3::new(
-                                        model.world_origin[0] + x as f64,
-                                        model.world_origin[1] + y as f64,
-                                        origin.z,
-                                    );
-                                    let local = world - origin;
-                                    [local.dot(x_axis) as f32, local.dot(y_axis) as f32]
-                                })
-                                .collect(),
-                        )
-                    });
+                if !pick::xclip::clip_hatch(&mut model, &context.clips, &context.turned_clips) {
+                    return;
                 }
                 model.color = self.count_color(context.root_handle, model.color, hatch_bg);
                 if tint_selected && self.session.selection_set.selected.contains(&context.root_handle) {
@@ -2908,12 +2870,19 @@ impl Scene {
                     matrix[2][1].to_bits(),
                     matrix[2][2].to_bits(),
                 ];
+                // Two cuts of an upright fill may look the same from above.
+                let upright = model
+                    .fill_plane_boundary
+                    .iter()
+                    .filter(|_| !context.turned_clips.is_empty())
+                    .flat_map(|outline| outline.iter());
                 let key = (
                     source_hatch.common.handle.value(),
                     linear,
                     model
                         .boundary
                         .iter()
+                        .chain(upright)
                         .flat_map(|point| point.map(f32::to_bits))
                         .collect::<Vec<_>>(),
                     model.color.map(f32::to_bits),
@@ -3083,6 +3052,14 @@ impl Scene {
                     };
                     fill_plane.1 = local;
                 }
+                for clip in &context.turned_clips {
+                    fill_plane.1 = clip.cut_in_plane(&fill_plane.0, &fill_plane.1);
+                    boundary =
+                        pick::xclip::outline_from_above(&fill_plane.0, world_origin, &fill_plane.1);
+                }
+                if boundary.len() < 3 {
+                    return;
+                }
                 // A selected mask keeps its look; the halo shows the
                 // selection (`selected_hatch_overlay_models`).
                 let color = bg_color;
@@ -3099,11 +3076,13 @@ impl Scene {
                         matrix[2][1].to_bits(),
                         matrix[2][2].to_bits(),
                     ];
+                    let upright = fill_plane.1.iter().filter(|_| !context.turned_clips.is_empty());
                     let key = (
                         source.common.handle.value(),
                         linear,
                         boundary
                             .iter()
+                            .chain(upright)
                             .flat_map(|point| point.map(f32::to_bits))
                             .collect::<Vec<_>>(),
                         color.map(f32::to_bits),

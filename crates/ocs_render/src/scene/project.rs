@@ -1,10 +1,11 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
+use super::plot_hiding::{Hiding, Sight};
 use super::*;
 
 /// The sagitta a plotted curve may keep, as a fraction of its viewport's
 /// larger paper side: about 0.006 mm on a 600 mm viewport, below what a
 /// 1200 DPI printer resolves.
-const PLOT_SAGITTA_OF_VIEWPORT: f64 = 1e-5;
+pub(super) const PLOT_SAGITTA_OF_VIEWPORT: f64 = 1e-5;
 
 /// Share of a body's colour its edges keep when a shaded viewport plots them.
 const PLOT_EDGE_SHADE: f32 = 0.3;
@@ -30,6 +31,45 @@ fn viewport_of_the_tab(camera: &view::camera::Camera) -> document::entities::Vie
 /// How near the eye a perspective shows anything, as a share of how far the point it
 /// looks at is (`Camera::view_proj_rte`).
 const NEAREST_IN_SIGHT: f64 = 0.001;
+
+/// How far from the point a viewport looks at a thing may lie to be in sight, towards
+/// the eye: the back and the front plane it switches on, and what a perspective
+/// whose eye is `eye` away has before the eye.
+fn depths_in_sight(vp: &document::entities::Viewport, eye: Option<f64>) -> [f64; 2] {
+    let back = match vp.status.back_clipping {
+        true => vp.back_clip_z,
+        false => f64::NEG_INFINITY,
+    };
+    // Nothing beside the eye or behind it is in sight.
+    let nearest = eye.map_or(f64::INFINITY, |eye| eye * (1.0 - NEAREST_IN_SIGHT));
+    let front = match vp.status.front_clipping && vp.status.front_clip_not_at_eye {
+        true => nearest.min(vp.front_clip_z),
+        false => nearest,
+    };
+    [back, front]
+}
+
+/// How `vp` shows the drawing on its page, `scale` units of it for one of the drawing.
+/// The Model tab is its own page (`tab`), whose edges are out of reach.
+fn sight_of(
+    vp: &document::entities::Viewport,
+    camera: &view::camera::Camera,
+    scale: f64,
+    tab: bool,
+) -> Sight {
+    let turn = camera.rotation.as_dquat().normalize();
+    let perspective = vp.status.perspective && vp.lens_length > 1.0;
+    let eye = perspective.then(|| (vp.view_height * vp.lens_length / 24.0).max(0.001));
+    Sight {
+        target: camera.target,
+        middle: glam::DVec2::new(vp.center.x, vp.center.y),
+        axes: [glam::DVec3::X, glam::DVec3::Y, glam::DVec3::Z].map(|axis| turn * axis),
+        scale,
+        eye,
+        depths: depths_in_sight(vp, eye),
+        reach: (!tab).then(|| vp.width.max(vp.height)),
+    }
+}
 
 /// A plot fills a 2-D solid only where it faces the viewer, as the screen does.
 /// Elsewhere it is its outline, a line like any other (measured).
@@ -178,32 +218,55 @@ impl Scene {
             let hw = (vp.width / 2.0) as f32;
             let hh = (vp.height / 2.0) as f32;
 
+            let vp_x0 = pcx - hw;
+            let vp_x1 = pcx + hw;
+            let vp_y0 = pcy - hh;
+            let vp_y1 = pcy + hh;
+
+            let plot_clip = if plot && crate::entities::viewport::is_clipped(vp) {
+                let ring = self.clip_boundary_polygon(vp.clip_boundary_handle, pcz);
+                (ring.len() >= 3).then(|| {
+                    ring.into_iter()
+                        .map(|[x, y, _]| [x.into(), y.into()])
+                        .collect::<std::sync::Arc<[[f64; 2]]>>()
+                })
+            } else {
+                None
+            };
+
+            let border: std::sync::Arc<[[f64; 2]]> =
+                [[vp_x0, vp_y0], [vp_x1, vp_y0], [vp_x1, vp_y1], [vp_x0, vp_y1]]
+                    .map(|corner| corner.map(f64::from))
+                    .into();
+
+            // Wire patterns stay in their base model units. Projection
+            // normally scales them with the geometry; PSLTSCALE instead
+            // keeps dash sizes constant in paper units (the on-screen path
+            // applies the same factor through its viewport uniform).
+            let dash_scale = if self.session.document.header.paper_space_linetype_scaling {
+                1.0
+            } else {
+                scale
+            };
+
             // ── Use cached tessellation (model_wires_for_viewport_arc) ────
             // This eliminates the per-frame tessellate_one() loop that was here
             // previously; tessellation is now O(1) on navigation frames.
-            // Pass 0.0 for screen height — the CPU-projection / hit-test
-            // path wants the full-fidelity (no-LOD-stub) wire list,
-            // regardless of paper zoom.
-            // A plot has no later frame to catch up on a zoom that just ended,
-            // and no pixel to leave a complex linetype's pattern under.
-            self.tessellation.complex_lt_plot.set(plot && tab.is_none());
-            let model_wires = match viewport {
-                Some(handle) => self.model_wires_for_viewport_arc(handle, 0.0),
-                None => self.entity_wires_arc(),
-            };
-            let model_wires = self.wires_seen_by(model_wires, &cam_frame, viewport).all();
-            self.tessellation.complex_lt_plot.set(false);
+            let model_wires = self.wires_in_view(&cam_frame, viewport, plot);
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {
-                let frozen: HashSet<Handle> = vp.frozen_layers.iter().copied().collect();
-                let meshes = match viewport {
-                    Some(handle) => self.meshes_for_viewport(handle, &frozen),
-                    None => self.meshes_arc(),
-                };
-                let meshes = self.with_arch_bodies(meshes, &cam_frame, vp_handle, &frozen);
+                let meshes = self.meshes_in_view(vp, &cam_frame, viewport);
                 let view = (cam_frame.rotation * glam::Vec3::Z).as_dvec3().to_array();
-                let mesh_wires = self.mesh_plot_wires(&meshes, view, viewport, shade);
-                model_wires.to_mut().extend(mesh_wires);
+                let sight = sight_of(vp, &cam_frame, f64::from(scale), tab.is_some());
+                let hiding = self.hiding_in(sight, &meshes, &model_wires, shade).map(|mut hiding| {
+                    hiding.window = page_outline(plot_clip.as_ref().unwrap_or(&border), tab.is_some());
+                    hiding.pattern_scale = match tab {
+                        Some(_) => self.model_pattern_scale(),
+                        None => f64::from(dash_scale),
+                    };
+                    hiding
+                });
+                let mesh_wires = self.mesh_wires_behind(&meshes, view, viewport, shade, hiding.as_ref());
                 // Curves are resampled for what this viewport can show: a
                 // sagitta of PLOT_SAGITTA_OF_VIEWPORT of its paper size, in
                 // model units. Independent of the paper unit (mm or inch).
@@ -214,28 +277,13 @@ impl Scene {
                     wire.resample_plot_curve(max_sagitta);
                 }
                 hollow_solids_seen_aslant(model_wires.to_mut(), cam_frame.rotation * glam::Vec3::Z);
+                if let Some(hiding) = &hiding {
+                    hiding.cut_wires(model_wires.to_mut(), &self.session.document);
+                }
+                model_wires.to_mut().extend(mesh_wires);
             }
 
             // ── Project and clip wires into viewport ──────────────────────
-            let vp_x0 = pcx - hw;
-            let vp_x1 = pcx + hw;
-            let vp_y0 = pcy - hh;
-            let vp_y1 = pcy + hh;
-
-            let plot_clip = if plot && crate::entities::viewport::is_clipped(vp) {
-                let ring = self.clip_boundary_polygon(vp.clip_boundary_handle, pcz);
-                (ring.len() >= 3).then(|| {
-                    ring.into_iter()
-                        .map(|[x, y, _]| [x, y])
-                        .collect::<std::sync::Arc<[[f32; 2]]>>()
-                })
-            } else {
-                None
-            };
-
-            let border: std::sync::Arc<[[f32; 2]]> =
-                [[vp_x0, vp_y0], [vp_x1, vp_y0], [vp_x1, vp_y1], [vp_x0, vp_y1]].into();
-
             // camera_dist: how far the camera is from the target plane.
             let use_perspective = vp.status.perspective && vp.lens_length > 1.0;
             let camera_dist = if use_perspective {
@@ -315,19 +363,7 @@ impl Scene {
                     + (p.y - display_center_y) * view_fwd_d.1
                     + (p.z - display_center_z) * view_fwd_d.2
             };
-            let back = match vp.status.back_clipping {
-                true => vp.back_clip_z,
-                false => f64::NEG_INFINITY,
-            };
-            // Nothing beside the eye or behind it is in sight.
-            let nearest = match use_perspective {
-                true => camera_dist_d * (1.0 - NEAREST_IN_SIGHT),
-                false => f64::INFINITY,
-            };
-            let front = match vp.status.front_clipping && vp.status.front_clip_not_at_eye {
-                true => nearest.min(vp.front_clip_z),
-                false => nearest,
-            };
+            let [back, front] = depths_in_sight(vp, use_perspective.then_some(camera_dist_d));
             let out_of_depth = |(at, depth): &(glam::DVec3, f64)| {
                 at.is_finite() && (*depth < back || *depth > front)
             };
@@ -673,7 +709,12 @@ impl Scene {
                 out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
                     snap_pts,
                     tangent_geoms: Vec::new(),
-                    plot_clip: plot_clip.clone().or_else(|| overhangs.then(|| border.clone())),
+                    // A text that a face hides in part comes with what shows of it.
+                    plot_clip: wire
+                        .plot_clip
+                        .clone()
+                        .or_else(|| plot_clip.clone())
+                        .or_else(|| overhangs.then(|| border.clone())),
                     fill_tris: projected_fill,
                     fill_tris_low: Vec::new(),
                     pick_tris: Vec::new(),
@@ -696,15 +737,6 @@ impl Scene {
                 };
                 out.color = super::viewport_color::projected_color(adapted, plot);
                 out.line_weight_px = wire.line_weight_px;
-                // Wire patterns stay in their base model units. Projection
-                // normally scales them with the geometry; PSLTSCALE instead
-                // keeps dash sizes constant in paper units (the on-screen path
-                // applies the same factor through its viewport uniform).
-                let dash_scale = if self.session.document.header.paper_space_linetype_scaling {
-                    1.0
-                } else {
-                    scale
-                };
                 out.set_dash_pattern(
                     wire.pattern_length() * dash_scale,
                     wire.pattern().map(|v| v * dash_scale),
@@ -776,6 +808,108 @@ impl Scene {
         result
     }
 
+    /// The lines of the model as `camera` shows them, through `viewport` or, without
+    /// one, on the Model tab.
+    fn wires_in_view(
+        &self,
+        camera: &view::camera::Camera,
+        viewport: Option<Handle>,
+        plot: bool,
+    ) -> Arc<Vec<WireModel>> {
+        // A plot has no later frame to catch up on a zoom that just ended,
+        // and no pixel to leave a complex linetype's pattern under.
+        self.tessellation.complex_lt_plot.set(plot && viewport.is_some());
+        // Pass 0.0 for screen height — the CPU-projection / hit-test
+        // path wants the full-fidelity (no-LOD-stub) wire list,
+        // regardless of paper zoom.
+        let wires = match viewport {
+            Some(handle) => self.model_wires_for_viewport_arc(handle, 0.0),
+            None => self.entity_wires_arc(),
+        };
+        let wires = self.wires_seen_by(wires, camera, viewport).all();
+        self.tessellation.complex_lt_plot.set(false);
+        wires
+    }
+
+    /// The solids and other bodies of the model in that view.
+    fn meshes_in_view(
+        &self,
+        vp: &document::entities::Viewport,
+        camera: &view::camera::Camera,
+        viewport: Option<Handle>,
+    ) -> Arc<MeshList> {
+        let frozen: HashSet<Handle> = vp.frozen_layers.iter().copied().collect();
+        let meshes = match viewport {
+            Some(handle) => self.meshes_for_viewport(handle, &frozen),
+            None => self.meshes_arc(),
+        };
+        self.with_arch_bodies(meshes, camera, vp.common.handle, &frozen)
+    }
+
+    /// The faces that hide what lies behind them in a view that plots in `shade`:
+    /// those of `meshes` and the 3D faces among `wires`, but for the objects that do
+    /// not plot. As on the screen, a 3D face one sees through hides nothing, and a
+    /// solid one sees through only in Hidden. `None` in the wireframes, and without a
+    /// face. The copies that stand for the same block (`stubbable`) have none.
+    pub(super) fn hiding_in(
+        &self,
+        sight: Sight,
+        meshes: &[Arc<MeshLodSet>],
+        wires: &[WireModel],
+        shade: Option<document::entities::ViewportRenderMode>,
+    ) -> Option<Hiding> {
+        let flags = view::render::render_mode_flags(shade?);
+        if !flags.mesh_fill {
+            return None;
+        }
+        let plots = |object: Option<Handle>| object.is_none_or(|object| self.object_plots(object));
+        let opaque = |alpha: f32| alpha >= 0.999;
+        let solid = |set: &&Arc<MeshLodSet>| {
+            let seen_through = set.display_color().is_some_and(|color| !opaque(color[3]));
+            plots(set.entity_handle()) && (flags.hidden_line || !seen_through)
+        };
+        let revealed = !self.session.visibility.revealed.is_empty();
+        let face = |wire: &&WireModel| {
+            let handle = || Self::handle_from_wire_name(&wire.name);
+            wire.fill_is_3d
+                && wire.plot_visible
+                && opaque(wire.color[3])
+                && !(revealed && handle().is_some_and(|handle| self.reveal_only(handle)))
+        };
+        Hiding::new(sight, meshes.iter().filter(solid), wires.iter().filter(face))
+    }
+
+    /// What the Model tab makes of a unit of a linetype pattern in a plot.
+    pub(super) fn model_pattern_scale(&self) -> f64 {
+        view::render::model_linetype_ratio(&self.session.document).map_or(1.0, f64::from)
+    }
+
+    /// Takes what the faces hide in a plan of the Model tab out of what goes with its
+    /// lines (`plot_wire_groups`). Hidden draws no solid and no gradient fills.
+    pub fn hide_in_plan(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        hatches: &mut Vec<HatchModel>,
+        masks: &mut Vec<HatchModel>,
+        images: &mut Vec<PlotImage>,
+    ) {
+        let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
+        if view::render::render_mode_flags(mode).hidden_line {
+            hatches.retain(|hatch| matches!(hatch.pattern, model::hatch_model::HatchPattern::Pattern(_)));
+        }
+        if !view::render::render_mode_flags(mode).mesh_fill {
+            return;
+        }
+        let wires = self.entity_wires_arc().all();
+        let sight = Sight::along([0.0, 0.0, 1.0]);
+        let Some(hiding) = self.hiding_in(sight, &self.meshes_arc(), &wires, Some(mode)) else {
+            return;
+        };
+        hatches.retain_mut(|hatch| hiding.cut_plan_fill(hatch));
+        masks.retain_mut(|mask| hiding.cut_plan_fill(mask));
+        images.retain_mut(|image| hiding.cut_image(&mut image.image));
+    }
+
     /// Model-space fills projected into every active paper viewport for vector
     /// plotting. The screen renderer projects these on the GPU; PDF generation
     /// needs the equivalent paper-space geometry explicitly.
@@ -787,13 +921,15 @@ impl Scene {
         Vec<HatchModel>,
         Vec<PlotImage>,
     ) {
-        self.viewport_plot_fills_skipping(&[])
+        self.viewport_plot_fills_skipping(None, &[])
     }
 
     /// [`Self::viewport_plot_fills`] without the viewports in `skip`, which a
-    /// plot draws as rasters.
+    /// plot draws as rasters. The others plot in `render_mode_override`, or each in
+    /// its own mode.
     pub fn viewport_plot_fills_skipping(
         &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
     ) -> (
         Vec<(WireModel, f32)>,
@@ -821,20 +957,22 @@ impl Scene {
                 _ => None,
             })
             .collect();
-        self.content_fills(&viewports, None)
+        self.content_fills(&viewports, None, render_mode_override)
     }
 
     /// The fills, masks and pictures that go with [`Self::tab_view_wires`].
     pub fn tab_view_fills(
         &self,
         camera: &view::camera::Camera,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
     ) -> (
         Vec<(WireModel, f32)>,
         Vec<HatchModel>,
         Vec<HatchModel>,
         Vec<PlotImage>,
     ) {
-        self.content_fills(&[&viewport_of_the_tab(camera)], Some(camera))
+        let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
+        self.content_fills(&[&viewport_of_the_tab(camera)], Some(camera), Some(mode))
     }
 
     /// The fills of the model as each of `viewports` shows them, or the Model tab
@@ -843,6 +981,7 @@ impl Scene {
         &self,
         viewports: &[&document::entities::Viewport],
         tab: Option<&view::camera::Camera>,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
     ) -> (
         Vec<(WireModel, f32)>,
         Vec<HatchModel>,
@@ -922,6 +1061,17 @@ impl Scene {
                 cut.into_iter().map(Into::into).collect()
             };
 
+            let mode = render_mode_override.unwrap_or(viewport_plot_mode(viewport));
+            let flags = view::render::render_mode_flags(mode);
+            let hiding = flags.mesh_fill.then(|| {
+                let through = tab.is_none().then_some(viewport.common.handle);
+                let sight = sight_of(viewport, &camera, viewport_scale, tab.is_some());
+                let wires = self.wires_in_view(&camera, through, true);
+                let meshes = self.meshes_in_view(viewport, &camera, through);
+                self.hiding_in(sight, &meshes, &wires, Some(mode))
+            });
+            let hiding = hiding.flatten();
+
             let frozen: rustc_hash::FxHashSet<Handle> =
                 viewport.frozen_layers.iter().copied().collect();
             // The Model tab has no edges to cut at.
@@ -969,6 +1119,10 @@ impl Scene {
                     true,
                 ),
             };
+            let images = images.into_iter().filter_map(|mut plot| match &hiding {
+                Some(hiding) => hiding.cut_image(&mut plot.image).then_some(plot),
+                None => Some(plot),
+            });
             for mut plot in images {
                 // The outline of a block cuts straight down: seen at an angle, it
                 // is where it meets the plane of the picture. Where that has no
@@ -1040,7 +1194,12 @@ impl Scene {
                         f32::NEG_INFINITY,
                         f32::NEG_INFINITY,
                     ];
-                    for mut stroke in hatch.pattern_strokes_in_space() {
+                    let strokes = hatch.pattern_strokes_in_space().into_iter();
+                    let strokes = strokes.flat_map(|stroke| match &hiding {
+                        Some(hiding) => hiding.line_parts(stroke),
+                        None => vec![stroke],
+                    });
+                    for mut stroke in strokes {
                         let ends = [with_depth(&stroke[0]), with_depth(&stroke[1])];
                         if perspective && ends.iter().any(|(_, depth)| *depth > nearest) {
                             let cut = clip_polyline_to_depth(&ends, f64::NEG_INFINITY, nearest);
@@ -1082,12 +1241,21 @@ impl Scene {
                         wire.aci = hatch.aci;
                         wire.line_weight_px = hatch.line_weight_px;
                         wire.aabb = aabb;
-                        wire.plot_clip = outline.clone();
+                        wire.plot_clip = outline
+                            .as_deref()
+                            .map(|ring| ring.iter().map(|at| at.map(f64::from)).collect());
                         pattern_wires.push((wire, hatch.draw_depth));
                     }
                     continue;
                 }
-                if let Some(hatch) = project_plot_fill(hatch, &project_3d, &in_sight, &sheet_clip) {
+                // Hidden draws no solid and no gradient fills, as on the screen.
+                if flags.hidden_line {
+                    continue;
+                }
+                let before = hiding.as_ref().map_or_else(Vec::new, |hiding| hiding.before_fill(&hatch));
+                if let Some(hatch) =
+                    project_plot_fill(hatch, &project_3d, &in_sight, &sheet_clip, &before)
+                {
                     projected_hatches.push(hatch);
                 }
             }
@@ -1102,8 +1270,9 @@ impl Scene {
                 ),
             };
             for wipeout in wipeouts {
+                let before = hiding.as_ref().map_or_else(Vec::new, |hiding| hiding.before_fill(&wipeout));
                 if let Some(wipeout) =
-                    project_plot_fill(wipeout, &project_3d, &in_sight, &sheet_clip)
+                    project_plot_fill(wipeout, &project_3d, &in_sight, &sheet_clip, &before)
                 {
                     projected_wipeouts.push(wipeout);
                 }
@@ -1204,11 +1373,23 @@ impl Scene {
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
     ) -> Vec<WireModel> {
+        let hiding = self.hiding_in(Sight::along(view), meshes, &[], shade);
+        self.mesh_wires_behind(meshes, view, viewport, shade, hiding.as_ref())
+    }
+
+    /// [`Self::mesh_plot_wires`] without what `hiding` hides of them, which are the
+    /// faces of the view they are part of in the modes that fill faces.
+    pub(super) fn mesh_wires_behind(
+        &self,
+        meshes: &[Arc<MeshLodSet>],
+        view: [f64; 3],
+        viewport: Option<Handle>,
+        shade: Option<document::entities::ViewportRenderMode>,
+        hiding: Option<&Hiding>,
+    ) -> Vec<WireModel> {
         let flags = shade.map(view::render::render_mode_flags);
-        // Hidden and shaded modes hide the edges that faces cover; shaded
-        // modes also fill the faces, and drop the edges unless the mode
+        // Shaded modes also fill the faces, and drop the edges unless the mode
         // shows them.
-        let hidden = flags.is_some_and(|f| f.mesh_fill);
         let shaded = flags.is_some_and(|f| f.mesh_fill && !f.hidden_line);
         let edges = !shaded || flags.is_some_and(|f| f.show_3d_edges);
         let mut wires = if shaded {
@@ -1219,20 +1400,20 @@ impl Scene {
         if !edges {
             return wires;
         }
-        let occluders = hidden.then(|| Occluders::new(meshes, view));
         for set in meshes {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
             let mut points: Vec<[f64; 3]> = Vec::new();
-            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match &occluders {
-                Some(occluders) => points.extend(occluders.visible_parts(a, b, through)),
+            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match hiding {
+                Some(hiding) => hiding.edge_parts(a, b, through, &mut points),
                 None => points.extend([a, b, [f64::NAN; 3]]),
             });
             if points.is_empty() {
                 continue;
             }
-            let body = set.display_color().unwrap_or([0.0, 0.0, 0.0, 1.0]);
+            // Of the object: with a material, that of the faces is another.
+            let body = set.edge_color.or_else(|| set.display_color()).unwrap_or([0.0, 0.0, 0.0, 1.0]);
             // Over shaded faces an edge in the body's own colour vanishes (a white insulator on
             // white paper): draw it in a dark shade of that colour, as the screen does.
             let color = if shaded {
@@ -1366,234 +1547,20 @@ impl Scene {
     }
 }
 
-/// One face of a plotted mesh.
-struct Occluder {
-    corners: [[f64; 3]; 3],
-    /// Its extent across the view: `[min_u, min_v, max_u, max_v]`.
-    extent: [f64; 4],
-    /// Its nearest depth toward the viewer.
-    near: f64,
-    /// How far the flat face may lie from the curved surface it stands for;
-    /// 0 for a face of a flat surface.
-    sagitta: f64,
-}
-
 /// How far a flat triangle strays from the smooth surface its vertex
-/// `normals` describe: the sagitta over its longest-reaching side.
-fn facet_sagitta(corners: [[f64; 3]; 3], normals: [[f32; 3]; 3]) -> f64 {
+/// `normals` describe: the sagitta over the side that turns the most. The length of a
+/// pipe does not count, only what lies across it.
+pub(super) fn facet_sagitta(corners: [[f64; 3]; 3], normals: [[f32; 3]; 3]) -> f64 {
     [[0, 1], [1, 2], [2, 0]]
         .into_iter()
         .map(|[a, b]| {
-            let side = glam::DVec3::from(corners[a]).distance(glam::DVec3::from(corners[b]));
+            let side = glam::DVec3::from(corners[b]) - glam::DVec3::from(corners[a]);
             let unit = |i: usize| glam::Vec3::from(normals[i]).as_dvec3().normalize_or_zero();
-            let turn = unit(a).distance(unit(b));
+            let turn = unit(b) - unit(a);
             // Normals that agree to single precision are those of a flat face.
-            if turn > 1e-5 { side * turn / 8.0 } else { 0.0 }
+            if turn.length() > 1e-5 { side.dot(turn).abs() / 8.0 } else { 0.0 }
         })
         .fold(0.0, f64::max)
-}
-
-/// The faces of every plotted mesh, for hiding the edges they cover when a
-/// viewport plots hidden or shaded.
-struct Occluders {
-    tris: Vec<Occluder>,
-    axes: [glam::DVec3; 3],
-    eps: f64,
-    /// The triangles whose extent touches each cell of a `cells` × `cells`
-    /// grid over `bounds` (`[min_u, min_v, max_u, max_v]`), so a sample only
-    /// tests the faces around it.
-    grid: Vec<Vec<u32>>,
-    cells: usize,
-    bounds: [f64; 4],
-}
-
-impl Occluders {
-    fn new(meshes: &[Arc<MeshLodSet>], view: [f64; 3]) -> Self {
-        use document::types::Vector3;
-        let w = glam::DVec3::from(view).normalize_or(glam::DVec3::Z);
-        let u = w.any_orthonormal_vector();
-        let axes = [u, w.cross(u), w];
-        let mut tris = Vec::new();
-        let (mut lo, mut hi) = (glam::DVec3::splat(f64::MAX), glam::DVec3::splat(f64::MIN));
-        for set in meshes {
-            let Some(mesh) = set.geometry_lods().first() else {
-                continue;
-            };
-            let vertex = |i: u32| {
-                let i = i as usize;
-                let low = mesh.verts_low.get(i).copied().unwrap_or([0.0; 3]);
-                let p: [f64; 3] =
-                    std::array::from_fn(|k| mesh.verts[i][k] as f64 + low[k] as f64);
-                set.instance_transform.map_or(p, |xform| {
-                    let q = xform.apply(Vector3::new(p[0], p[1], p[2]));
-                    [q.x, q.y, q.z]
-                })
-            };
-            for tri in mesh.indices.chunks_exact(3) {
-                let corners = [vertex(tri[0]), vertex(tri[1]), vertex(tri[2])];
-                let mut extent = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-                let mut near = f64::MIN;
-                for c in corners {
-                    let c = glam::DVec3::from(c);
-                    lo = lo.min(c);
-                    hi = hi.max(c);
-                    let (pu, pv) = (c.dot(axes[0]), c.dot(axes[1]));
-                    extent = [
-                        extent[0].min(pu),
-                        extent[1].min(pv),
-                        extent[2].max(pu),
-                        extent[3].max(pv),
-                    ];
-                    near = near.max(c.dot(w));
-                }
-                let sagitta = if mesh.normals.len() == mesh.verts.len() {
-                    facet_sagitta(corners, [0, 1, 2].map(|k| mesh.normals[tri[k] as usize]))
-                } else {
-                    0.0
-                };
-                tris.push(Occluder { corners, extent, near, sagitta });
-            }
-        }
-        let eps = if tris.is_empty() {
-            0.0
-        } else {
-            (hi - lo).length() * 1e-7
-        };
-        let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for Occluder { extent: e, .. } in &tris {
-            bounds = [
-                bounds[0].min(e[0]),
-                bounds[1].min(e[1]),
-                bounds[2].max(e[2]),
-                bounds[3].max(e[3]),
-            ];
-        }
-        let cells = ((tris.len() as f64).sqrt().ceil() as usize).clamp(1, 256);
-        let mut occluders = Self {
-            tris: Vec::new(),
-            axes,
-            eps,
-            grid: vec![Vec::new(); cells * cells],
-            cells,
-            bounds,
-        };
-        for (index, Occluder { extent: e, .. }) in tris.iter().enumerate() {
-            let (c0, r0) = occluders.cell(e[0], e[1]);
-            let (c1, r1) = occluders.cell(e[2], e[3]);
-            for row in r0..=r1 {
-                for col in c0..=c1 {
-                    occluders.grid[row * cells + col].push(index as u32);
-                }
-            }
-        }
-        // Nearest first: a sample stops at the first face behind it.
-        for cell in &mut occluders.grid {
-            cell.sort_unstable_by(|a, b| tris[*b as usize].near.total_cmp(&tris[*a as usize].near));
-        }
-        occluders.tris = tris;
-        occluders
-    }
-
-    /// The grid cell `(column, row)` holding view coordinates `(pu, pv)`,
-    /// clamped to the grid.
-    fn cell(&self, pu: f64, pv: f64) -> (usize, usize) {
-        let [u0, v0, u1, v1] = self.bounds;
-        let at = |p: f64, lo: f64, hi: f64| {
-            let t = if hi > lo { (p - lo) / (hi - lo) } else { 0.0 };
-            ((t * self.cells as f64) as usize).min(self.cells - 1)
-        };
-        (at(pu, u0, u1), at(pv, v0, v1))
-    }
-
-    /// Whether a face lies between `p` and the viewer. A point drawn on a
-    /// curved surface may lie behind the flat faces that stand for it, by
-    /// as much as those stray from the surface; that does not hide it. Nor
-    /// does the face an outline runs `through` or one beside it: the surface
-    /// turns away from the viewer there, the next flat face not yet.
-    fn hidden(&self, p: glam::DVec3, through: Option<[[f64; 3]; 3]>) -> bool {
-        let [u, v, w] = self.axes;
-        let (pu, pv, pw) = (p.dot(u), p.dot(v), p.dot(w));
-        let [u0, v0, u1, v1] = self.bounds;
-        if self.tris.is_empty() || pu < u0 || pu > u1 || pv < v0 || pv > v1 {
-            return false;
-        }
-        let (col, row) = self.cell(pu, pv);
-        self.grid[row * self.cells + col]
-            .iter()
-            .map(|&index| &self.tris[index as usize])
-            .take_while(|tri| tri.near > pw + self.eps)
-            .any(|tri| {
-                let e = tri.extent;
-                if pu < e[0] || pu > e[2] || pv < e[1] || pv > e[3] {
-                    return false;
-                }
-                // Ray from `p` toward the viewer against the triangle.
-                let [a, b, c] = tri.corners.map(glam::DVec3::from);
-                let (e1, e2) = (b - a, c - a);
-                let h = w.cross(e2);
-                let det = e1.dot(h);
-                if det.abs() < 1e-18 {
-                    return false;
-                }
-                let s = p - a;
-                let bu = s.dot(h) / det;
-                if !(0.0..=1.0).contains(&bu) {
-                    return false;
-                }
-                let q = s.cross(e1);
-                let bv = w.dot(q) / det;
-                let ahead = e2.dot(q) / det;
-                if bv < 0.0 || bu + bv > 1.0 || ahead <= self.eps {
-                    return false;
-                }
-                // `det` is the ray along the face's normal, by its length.
-                let off = ahead * det.abs() / e1.cross(e2).length();
-                off > 2.0 * tri.sagitta && !through.is_some_and(|face| self.touch(tri, face))
-            })
-    }
-
-    /// Whether `tri` shares a corner with `face`.
-    fn touch(&self, tri: &Occluder, face: [[f64; 3]; 3]) -> bool {
-        // Corners in single precision pairs against the same in double.
-        let near = self.eps * 10.0;
-        tri.corners.iter().any(|a| {
-            let a = glam::DVec3::from(*a);
-            face.iter().any(|b| a.distance(glam::DVec3::from(*b)) <= near)
-        })
-    }
-
-    /// The pieces of `a`–`b` no face hides, as `[start, end, NaN]` triples.
-    /// `through` is the smooth face an outline runs through.
-    fn visible_parts(
-        &self,
-        a: [f64; 3],
-        b: [f64; 3],
-        through: Option<[[f64; 3]; 3]>,
-    ) -> Vec<[f64; 3]> {
-        let (a, b) = (glam::DVec3::from(a), glam::DVec3::from(b));
-        if !a.is_finite() || !b.is_finite() {
-            return Vec::new();
-        }
-        let n = (((b - a).length() / (self.eps * 1e4)).ceil() as usize).clamp(1, 64);
-        let at = |i: usize| a.lerp(b, i as f64 / n as f64);
-        let mut out = Vec::new();
-        let mut start = None;
-        for i in 0..n {
-            let shown = !self.hidden(a.lerp(b, (i as f64 + 0.5) / n as f64), through);
-            match (shown, start) {
-                (true, None) => start = Some(i),
-                (false, Some(s)) => {
-                    out.extend([at(s).to_array(), at(i).to_array(), [f64::NAN; 3]]);
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-        if let Some(s) = start {
-            out.extend([at(s).to_array(), b.to_array(), [f64::NAN; 3]]);
-        }
-        out
-    }
 }
 
 /// What a plot draws of a mesh that carries no edges of its own.
@@ -2109,6 +2076,18 @@ fn sample_polyline_clip_boundary(
     output
 }
 
+/// The outline of what a page shows; the Model tab has none.
+fn page_outline(outline: &[[f64; 2]], tab: bool) -> Option<Vec<[f64; 2]>> {
+    if tab {
+        return None;
+    }
+    let mut outline = outline.to_vec();
+    if ocs_geom::geom2d::signed_area(&outline) < 0.0 {
+        outline.reverse();
+    }
+    Some(outline)
+}
+
 /// What a viewport shows of the sheet: its rectangle, and its outline when that
 /// is another shape.
 struct SheetClip<'a> {
@@ -2118,26 +2097,35 @@ struct SheetClip<'a> {
 }
 
 impl SheetClip<'_> {
-    /// The parts of a ring that show.
-    fn rings(&self, ring: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+    /// The parts of a ring that show, without the pieces of the sheet in `before`,
+    /// which other things take.
+    fn rings(&self, ring: &[[f32; 2]], before: &[Vec<[f64; 2]>]) -> Vec<Vec<[f32; 2]>> {
         let [xmin, ymin, xmax, ymax] = self.rect;
         let ring = clip_polygon_to_rect(ring, xmin, ymin, xmax, ymax);
         if ring.len() < 3 {
             return Vec::new();
         }
-        match self.outline {
+        let rings = match self.outline {
             Some(outline) => ocs_geom::geom2d::intersect_rings_even_odd_f32(&[&ring], outline),
             None => vec![ring],
+        };
+        if before.is_empty() {
+            return rings;
         }
+        let rings = rings.iter().map(|ring| ring.iter().map(|at| at.map(f64::from)).collect());
+        let left = ocs_geom::geom2d::area_without(&rings.collect::<Vec<_>>(), before);
+        left.iter().map(|ring| ring.iter().map(|at| at.map(|v| v as f32)).collect()).collect()
     }
 }
 
-/// `in_sight` leaves of a ring what is before the eye.
+/// `in_sight` leaves of a ring what is before the eye. `before` are the pieces of the
+/// sheet that the faces before the fill take.
 fn project_plot_fill<F, G>(
     mut fill: HatchModel,
     project: &F,
     in_sight: &G,
     clip: &SheetClip,
+    before: &[Vec<[f64; 2]>],
 ) -> Option<HatchModel>
 where
     F: Fn([f64; 3]) -> Option<[f32; 2]>,
@@ -2160,7 +2148,7 @@ where
         if gradient {
             whole.extend(ring.iter());
         }
-        for mut clipped in clip.rings(ring) {
+        for mut clipped in clip.rings(ring, before) {
             if clipped.first() != clipped.last() {
                 clipped.push(clipped[0]);
             }
@@ -2367,7 +2355,7 @@ fn cs_clip(
 
 /// Cut a convex polygon (each corner with its depth toward the eye) to the depths
 /// `back..=front`.
-fn clip_polygon_to_depth(
+pub(super) fn clip_polygon_to_depth(
     corners: &[(glam::DVec3, f64)],
     back: f64,
     front: f64,
@@ -2396,7 +2384,7 @@ fn clip_polygon_to_depth(
 
 /// Cut a polyline of the drawing (each point with its depth toward the eye) to
 /// the depths `back..=front`, breaking it with NaN where it leaves them.
-fn clip_polyline_to_depth(pts: &[(glam::DVec3, f64)], back: f64, front: f64) -> Vec<glam::DVec3> {
+pub(super) fn clip_polyline_to_depth(pts: &[(glam::DVec3, f64)], back: f64, front: f64) -> Vec<glam::DVec3> {
     const NAN3: glam::DVec3 = glam::DVec3::NAN;
     let lerp = |a: glam::DVec3, b: glam::DVec3, t: f64| a.lerp(b, t);
     let mut out: Vec<glam::DVec3> = Vec::new();

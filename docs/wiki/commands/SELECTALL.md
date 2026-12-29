@@ -1,6 +1,7 @@
 ---
 summary: Selects every visible object in the current space.
 related: SA, DESELECT, SELECTSIMILAR, QSELECT
+ribbon: Home tab › Utilities panel
 ---
 
 ## Usage

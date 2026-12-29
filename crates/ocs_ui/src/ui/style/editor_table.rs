@@ -1,9 +1,6 @@
 use iced::widget::{text, text_input};
 use iced::{Background, Theme};
 
-/// Right-hand lane reserved for the scrollbar in editable command tables.
-pub const EDITOR_TABLE_GUTTER: f32 = 16.0;
-
 /// Text style for a value flagged as invalid in an editable command table.
 pub fn danger_text_style(theme: &Theme) -> text::Style {
     text::Style {

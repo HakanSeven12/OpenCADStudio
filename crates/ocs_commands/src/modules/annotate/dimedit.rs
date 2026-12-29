@@ -4,20 +4,8 @@ use document::Handle;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdOption, CmdResult, DimensionEditOperation, InputKind};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::t;
 use crate::command::result::DocumentEdit;
-
-pub const ICON: IconKind = IconKind::Svg(include_bytes!("../../../../../assets/icons/dim_edit.svg"));
-
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "DIMEDIT",
-        label: "Dim Edit",
-        icon: ICON,
-        event: ModuleEvent::Command("DIMEDIT".to_string()),
-    }
-}
 
 enum Step {
     Choose,

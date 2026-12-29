@@ -1,7 +1,7 @@
 ---
 summary: Creates a 3D helix, or a flat spiral when the height is zero.
 related: SPLINE, SWEEP
-ribbon: Draw tab › Draw panel
+ribbon: Home tab › Draw panel
 ---
 
 ## Usage

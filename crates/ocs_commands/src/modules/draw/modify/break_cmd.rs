@@ -17,21 +17,10 @@ use document::{EntityType, Handle};
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult};
-use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
 // ── Ribbon definition ──────────────────────────────────────────────────────
-
-#[allow(dead_code)]
-pub fn tool() -> ToolDef {
-    ToolDef {
-        id: "BREAK",
-        label: "Break",
-        icon: IconKind::Svg(include_bytes!("../../../../../../assets/icons/trim.svg")),
-        event: ModuleEvent::Command("BREAK".to_string()),
-    }
-}
 
 // ── Geometry ───────────────────────────────────────────────────────────────
 

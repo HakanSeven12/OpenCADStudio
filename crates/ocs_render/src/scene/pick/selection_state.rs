@@ -154,8 +154,8 @@ pub struct SelectionMenu {
     /// belongs to the selection boundary, and [`SelectionMenu::open`] /
     /// [`SelectionMenu::close`] reset it exactly like the context-menu state.
     pub quad: Option<QuadUi>,
-    /// The open menu is POPMENU's: only the user's own commands.
-    pub user: bool,
+    /// The open menu is the Object Snap menu (Shift+right-click).
+    pub snap: bool,
     /// The open menu asks what to do with a selection dropped by a
     /// right-button drag.
     pub drop: bool,
@@ -188,7 +188,7 @@ impl SelectionMenu {
         self.open_at = Some(at);
         self.ui = ContextMenuUi::default();
         self.quad = None;
-        self.user = false;
+        self.snap = false;
         self.drop = false;
         self.placed.set(None);
     }
@@ -200,7 +200,7 @@ impl SelectionMenu {
         self.open_at = None;
         self.ui = ContextMenuUi::default();
         self.quad = None;
-        self.user = false;
+        self.snap = false;
         self.drop = false;
         self.placed.set(None);
     }
@@ -299,7 +299,7 @@ pub enum SubmenuId {
     SavedFilters,
     /// A submenu of a menu-bar menu opened from the keyboard.
     MenuBar(u16),
-    /// A group of the user's own commands in the right-click menu, by the
-    /// index of its entry.
-    UserGroup(u16),
+    /// A submenu of a right-click menu of the customization file, by its
+    /// place among the menu's submenus.
+    Cui(u16),
 }

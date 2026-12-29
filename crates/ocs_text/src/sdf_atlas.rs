@@ -210,9 +210,9 @@ const MAX_TILE_PX: u32 = 512;
 
 /// Largest atlas dimension the packer will grow the texture to, kept within the
 /// common wgpu `max_texture_dimension_2d` limit (8192). The atlas starts at
-/// 1024² and doubles its height on demand up to this bound. Atlas V is
-/// normalized against it; `text.wgsl` and `block_text.wgsl` hold the same
-/// value as `ATLAS_V_EXTENT`.
+/// 2048², doubles its height on demand up to this bound, and then its width.
+/// Atlas UVs are normalized against it; `text.wgsl` and `block_text.wgsl`
+/// hold the same value as `ATLAS_EXTENT`.
 const MAX_ATLAS_PX: u32 = 8192;
 
 // ── Public types ─────────────────────────────────────────────────────────────
@@ -281,7 +281,12 @@ pub struct GlyphAtlas {
     /// its nearest stroke segment ([`NO_SEGMENT`] elsewhere). Zoomed in, the
     /// shaders measure a pixel against the segments of the texels around it,
     /// so a slanted stroke and a joint stay exact at any zoom (#4909).
+    /// Covers the first [`Self::nearest_width`] columns only: at four bytes a
+    /// texel the columns the atlas widens by would cost more than all the
+    /// rest, and what fills them is mostly filled glyphs, which have no
+    /// segments. A stroke glyph there draws from the field alone.
     nearest: Vec<u32>,
+    nearest_width: u32,
     /// Stroke segments `[ax, ay, bx, by]` in atlas texel coordinates
     /// (texel `(i, j)`'s centre at `(i, j)`).
     segments: Vec<[f32; 4]>,
@@ -289,6 +294,9 @@ pub struct GlyphAtlas {
     /// glyph with no ink (nothing to draw), cached so we do not re-resolve it.
     /// Bold bakes the same glyph with a wider pen (a separate atlas entry).
     entries: HashMap<(String, char, bool), Option<AtlasEntry>>,
+    /// First column of the band being packed: 0, then where the atlas ended
+    /// before it last widened. A band is as tall as the atlas can be.
+    band_left: u32,
     // Shelf packer cursor.
     cursor_x: u32,
     cursor_y: u32,
@@ -350,14 +358,16 @@ impl GlyphAtlas {
             height,
             data,
             nearest: vec![NO_SEGMENT; (width * height) as usize],
+            nearest_width: width,
             segments: Vec::new(),
             entries: HashMap::new(),
+            band_left: 0,
             cursor_x: solid + SOLID_GUTTER_PX,
             cursor_y: 0,
             shelf_h: solid + SOLID_GUTTER_PX,
             // Centre of the solid block, safely inside it under bilinear filtering.
             solid_uv: [
-                (solid as f32 * 0.5) / width as f32,
+                (solid as f32 * 0.5) / MAX_ATLAS_PX as f32,
                 (solid as f32 * 0.5) / MAX_ATLAS_PX as f32,
             ],
             revision: next_revision(),
@@ -380,10 +390,13 @@ impl GlyphAtlas {
     pub fn data(&self) -> &[u8] {
         &self.data
     }
-    /// Per texel, its nearest stroke segment (`R32Uint`), laid out like
-    /// [`Self::data`].
+    /// Per texel, its nearest stroke segment (`R32Uint`), row-major over the
+    /// first [`Self::nearest_width`] columns of [`Self::data`].
     pub fn nearest(&self) -> &[u32] {
         &self.nearest
+    }
+    pub fn nearest_width(&self) -> u32 {
+        self.nearest_width
     }
     /// The stroke segments the [`Self::nearest`] texels index.
     pub fn segments(&self) -> &[[f32; 4]] {
@@ -394,12 +407,14 @@ impl GlyphAtlas {
     }
 
     /// First row of the shelf being filled: packing only ever writes from
-    /// here down, so rows above it never change again (until a reset).
+    /// here down, so rows above it never change again (until the atlas widens
+    /// or resets).
     pub fn shelf_top(&self) -> u32 {
         self.cursor_y
     }
 
-    /// Rows holding packed tiles: everything below is still zero.
+    /// Rows holding packed tiles of the band being filled: everything below
+    /// is still zero there.
     pub fn packed_rows(&self) -> u32 {
         (self.cursor_y + self.shelf_h).min(self.height)
     }
@@ -407,7 +422,8 @@ impl GlyphAtlas {
     /// Drop every cached glyph and re-init the texture, so glyphs re-bake on
     /// next use (e.g. after TEXTFILL toggles between fill and outline).
     pub fn reset(&mut self) {
-        *self = GlyphAtlas::new(self.width, self.height);
+        // Back to its first columns, the ones that hold segments.
+        *self = GlyphAtlas::new(self.nearest_width, self.height);
         // The packer rewound, so every previously handed-out UV is now stale.
         bump_generation();
     }
@@ -493,49 +509,76 @@ impl GlyphAtlas {
     }
 
     /// Grow the atlas taller, keeping the width. Packed tiles keep their U and
-    /// V: V is normalized against `MAX_ATLAS_PX`, not the height. Returns false once the height hits `MAX_ATLAS_PX` — text-heavy
-    /// drawings would otherwise silently drop glyphs once the single page filled
-    /// (issue #347). Width is unchanged, so the row-major data just grows with
-    /// zeroed rows appended at the bottom.
+    /// V: both are normalized against `MAX_ATLAS_PX`, not the atlas's size.
+    /// Returns false once the height hits `MAX_ATLAS_PX`. Width is unchanged,
+    /// so the row-major data just grows with zeroed rows appended at the bottom.
     fn grow_height(&mut self) -> bool {
         if self.height >= MAX_ATLAS_PX {
             return false;
         }
         let new_h = (self.height * 2).min(MAX_ATLAS_PX);
         self.data.resize((self.width * new_h) as usize, 0);
-        self.nearest.resize((self.width * new_h) as usize, NO_SEGMENT);
+        self.nearest.resize((self.nearest_width * new_h) as usize, NO_SEGMENT);
         self.height = new_h;
         self.revision = next_revision();
-        // V is baked against `MAX_ATLAS_PX` and the text shaders scale it by
-        // the texture's height, so quads already laid out stay valid: no
+        // UVs are baked against `MAX_ATLAS_PX` and the text shaders scale them
+        // by the texture's size, so quads already laid out stay valid: no
         // generation bump, and no second layout of every text (#2761).
+        true
+    }
+
+    /// Double the width of an atlas that is as tall as it can be, and go on
+    /// packing in the columns gained. Packed tiles keep their UVs, as in
+    /// [`Self::grow_height`]. Returns false once the width hits
+    /// `MAX_ATLAS_PX`. A Hangul or Han drawing with a few TrueType fonts needs
+    /// more glyphs than the first columns hold (about 2500); every glyph past
+    /// them was left out, its room in the line kept.
+    fn grow_width(&mut self) -> bool {
+        if self.width >= MAX_ATLAS_PX {
+            return false;
+        }
+        let (old_w, new_w) = (self.width as usize, (self.width * 2).min(MAX_ATLAS_PX) as usize);
+        let mut data = vec![0u8; new_w * self.height as usize];
+        for (to, from) in data.chunks_exact_mut(new_w).zip(self.data.chunks_exact(old_w)) {
+            to[..old_w].copy_from_slice(from);
+        }
+        self.data = data;
+        self.band_left = self.width;
+        self.width = new_w as u32;
+        (self.cursor_x, self.cursor_y, self.shelf_h) = (self.band_left, 0, 0);
+        self.revision = next_revision();
         true
     }
 
     /// Blit a baked tile into the atlas via a simple shelf packer. Grows the
     /// atlas when a tile doesn't fit; returns `None` only once it can grow no
-    /// further (or the tile is wider than the atlas, which the tile cap prevents).
+    /// further (or the tile is larger than the atlas, which the tile cap prevents).
     fn pack(&mut self, tile: BakedTile) -> Option<AtlasEntry> {
+        if tile.w > self.width - self.band_left || tile.h > MAX_ATLAS_PX {
+            return None; // tile larger than the atlas (MAX_TILE_PX guards this)
+        }
         // Wrap to a new shelf if the tile overflows the current row.
         if self.cursor_x + tile.w > self.width {
             self.cursor_y += self.shelf_h;
-            self.cursor_x = 0;
+            self.cursor_x = self.band_left;
             self.shelf_h = 0;
         }
-        if self.cursor_x + tile.w > self.width {
-            return None; // tile wider than the atlas (MAX_TILE_PX guards this)
-        }
         while self.cursor_y + tile.h > self.height {
-            if !self.grow_height() {
+            if !self.grow_height() && !self.grow_width() {
                 return None; // atlas full and cannot grow further
             }
         }
         let (ox, oy) = (self.cursor_x, self.cursor_y);
+        let has_segments = ox < self.nearest_width;
         for row in 0..tile.h {
             let dst = ((oy + row) * self.width + ox) as usize;
             let src = (row * tile.w) as usize;
             self.data[dst..dst + tile.w as usize]
                 .copy_from_slice(&tile.data[src..src + tile.w as usize]);
+            if !has_segments {
+                continue;
+            }
+            let dst = ((oy + row) * self.nearest_width + ox) as usize;
             let base = self.segments.len() as u32;
             for (to, &from) in self.nearest[dst..dst + tile.w as usize]
                 .iter_mut()
@@ -545,21 +588,23 @@ impl GlyphAtlas {
             }
         }
         let (fx, fy) = (ox as f32, oy as f32);
-        self.segments
-            .extend(tile.segments.iter().map(|s| [s[0] + fx, s[1] + fy, s[2] + fx, s[3] + fy]));
+        if has_segments {
+            self.segments
+                .extend(tile.segments.iter().map(|s| [s[0] + fx, s[1] + fy, s[2] + fx, s[3] + fy]));
+        }
         self.cursor_x += tile.w;
         self.shelf_h = self.shelf_h.max(tile.h);
         self.revision = next_revision();
 
-        // V against the largest height, so growing never moves a tile.
-        let (fw, fh) = (self.width as f32, MAX_ATLAS_PX as f32);
+        // Against the largest size, so growing never moves a tile.
+        let extent = MAX_ATLAS_PX as f32;
         Some(AtlasEntry {
             // Sample the centers of the edge texels rather than the tile boundaries.
             // This prevents bilinear filtering from bleeding into neighbouring tiles.
-            uv_min: [(ox as f32 + 0.5) / fw, (oy as f32 + 0.5) / fh],
+            uv_min: [(ox as f32 + 0.5) / extent, (oy as f32 + 0.5) / extent],
             uv_max: [
-                ((ox + tile.w) as f32 - 0.5) / fw,
-                ((oy + tile.h) as f32 - 0.5) / fh,
+                ((ox + tile.w) as f32 - 0.5) / extent,
+                ((oy + tile.h) as f32 - 0.5) / extent,
             ],
             plane_min: tile.plane_min,
             plane_max: tile.plane_max,
@@ -1024,11 +1069,11 @@ mod tests {
         assert!(!(overlap_u && overlap_v), "tiles overlap in the atlas");
     }
 
-    /// The text shaders scale V by the texture height against the same
-    /// extent the packer normalizes V by.
+    /// The text shaders scale UVs by the texture size against the same
+    /// extent the packer normalizes them by.
     #[test]
-    fn text_shaders_know_the_atlas_v_extent() {
-        let line = format!("const ATLAS_V_EXTENT: f32 = {MAX_ATLAS_PX}.0;");
+    fn text_shaders_know_the_atlas_extent() {
+        let line = format!("const ATLAS_EXTENT: f32 = {MAX_ATLAS_PX}.0;");
         for shader in [
             include_str!("../../../src/shaders/text.wgsl"),
             include_str!("../../../src/shaders/block_text.wgsl"),
@@ -1075,6 +1120,56 @@ mod tests {
         assert!(atlas.height() <= MAX_ATLAS_PX);
     }
 
+    /// The byte of the field `uv` samples, as the text shaders address it.
+    fn field_at(atlas: &GlyphAtlas, uv: [f32; 2]) -> u8 {
+        let [x, y] = uv.map(|c| (c * MAX_ATLAS_PX as f32) as usize);
+        atlas.data()[y * atlas.width() as usize + x]
+    }
+
+    /// A drawing with several TrueType fonts in Hangul or Han needs more
+    /// glyphs than the atlas's first columns hold at full height. Every one
+    /// past them was dropped for good, only its advance kept.
+    #[test]
+    fn a_full_height_atlas_widens_instead_of_dropping_glyphs() {
+        // As tall as it gets from the start, and narrow, to fill up soon.
+        let mut atlas = GlyphAtlas::new(128, MAX_ATLAS_PX);
+        let (width, tile) = (atlas.width(), || bake_glyph(&filled_square(), PEN_HALF_UNITS).unwrap());
+        let first = atlas.pack(tile()).expect("room for the first");
+        let mut last = first;
+        for n in 1..1000 {
+            last = atlas.pack(tile()).unwrap_or_else(|| panic!("glyph {n} dropped"));
+        }
+        assert!(atlas.width() > width && atlas.width() <= MAX_ATLAS_PX);
+        assert_eq!(atlas.height(), MAX_ATLAS_PX);
+        assert!(last.uv_min[0] * MAX_ATLAS_PX as f32 > width as f32, "in the columns gained");
+        // Both still address their own tile: inside in the middle, empty at
+        // the corner.
+        for e in [first, last] {
+            let middle = [0, 1].map(|axis| (e.uv_min[axis] + e.uv_max[axis]) / 2.0);
+            assert!(field_at(&atlas, middle) > 200);
+            assert!(field_at(&atlas, e.uv_min) < 50);
+        }
+    }
+
+    /// The columns an atlas widens by hold no stroke segments, and a stroke
+    /// glyph packed there touches none of the first columns'.
+    #[test]
+    fn widened_columns_hold_no_segments() {
+        let mut atlas = GlyphAtlas::new(128, MAX_ATLAS_PX);
+        let width = atlas.width();
+        while atlas.width() == width {
+            atlas.pack(bake_glyph(&filled_square(), PEN_HALF_UNITS).unwrap()).expect("room");
+        }
+        assert_eq!(atlas.nearest_width(), width);
+        let entry = atlas.pack(bake_glyph(&diagonal_stroke(), PEN_HALF_UNITS).unwrap()).expect("room");
+        assert!(entry.uv_min[0] * MAX_ATLAS_PX as f32 > width as f32);
+        assert!(atlas.segments().is_empty());
+        assert!(atlas.nearest().iter().all(|&n| n == NO_SEGMENT));
+        assert_eq!(atlas.nearest().len(), (width * MAX_ATLAS_PX) as usize);
+        atlas.reset();
+        assert_eq!(atlas.width(), width);
+    }
+
     // Full path over a real, embedded stroke font (no system fonts needed):
     // Face::resolve -> glyph -> bake -> pack, plus the (font, char) cache.
     // The first glyphs packed keep a gap to the solid block, wider than the
@@ -1089,10 +1184,10 @@ mod tests {
         // A glyph about 2 px tall (footprint ~36 texels) samples about 13
         // texels past its tile's edge, plus a texel of filtering.
         let reach = 16.0;
-        let (fw, fh) = (atlas.width() as f32, MAX_ATLAS_PX as f32);
+        let extent = MAX_ATLAS_PX as f32;
         for e in entries {
-            let left = e.uv_min[0] * fw - 0.5;
-            let top = e.uv_min[1] * fh - 0.5;
+            let left = e.uv_min[0] * extent - 0.5;
+            let top = e.uv_min[1] * extent - 0.5;
             assert!(
                 left >= SOLID_PX as f32 + reach || top >= SOLID_PX as f32 + reach,
                 "a tile at ({left}, {top}) samples the solid block when minified"

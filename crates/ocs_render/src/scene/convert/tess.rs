@@ -479,8 +479,8 @@ pub fn expand_block_object(
                 anno_scale,
                 options.scale_policy,
             );
-            let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
-            (filter, transform, polygon)
+            let clip = pick::xclip::Clip::of(filter, &transform);
+            (filter, transform, clip)
         })
     } else {
         None
@@ -510,15 +510,15 @@ pub fn expand_block_object(
         options.suppress_root_points,
         options.complex_lt_anno.unwrap_or(1.0),
         display_options,
-        clip.as_ref().map(|(_, _, polygon)| polygon.as_slice()),
+        clip.as_ref().map(|(_, _, clip)| clip),
     )
     .unwrap_or_default();
 
-    if let Some((filter, transform, polygon)) = clip {
+    if let Some((filter, transform, clip)) = clip {
         for wire in &mut wires {
             if let Some(instance) = wire.render_instance.as_deref_mut() {
                 instance.source_id =
-                    cache.clip_source_id(instance.source_id, &polygon, instance.translation);
+                    cache.clipped_source_id(instance.source_id, &clip, instance.translation);
             }
         }
         let frame_mode = crate::scene::frame::mode(
@@ -527,9 +527,9 @@ pub fn expand_block_object(
             crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME,
         );
         let outline = pick::xclip::clip_outline_world(document, filter, &transform);
-        if polygon.len() >= 3 {
+        if clip.is_area() {
             let mut frame = pick::xclip::frame_wire(
-                &outline,
+                outline.ring(),
                 owner.value().to_string(),
                 style.color,
                 selected,
@@ -599,15 +599,15 @@ pub fn reference_walks(
         anno_scale,
         crate::scene::BlockScalePolicy::default(),
     );
-    let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
+    let clip = pick::xclip::Clip::of(filter, &transform);
     let cache = std::sync::Arc::clone(block_cache);
     Some(Box::new(move || {
         let mut wires = walks();
-        pick::xclip::clip_wires(&mut wires, &polygon);
+        clip.clip_wires(&mut wires);
         for wire in &mut wires {
             if let Some(instance) = wire.render_instance.as_deref_mut() {
                 instance.source_id =
-                    cache.clip_source_id(instance.source_id, &polygon, instance.translation);
+                    cache.clipped_source_id(instance.source_id, &clip, instance.translation);
             }
         }
         wires

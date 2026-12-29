@@ -1638,7 +1638,14 @@ impl OpenCADStudio {
         let (ww, wh) = self.dock_workspace_size();
         let x = (p.x - grab.x).clamp(0.0, (ww - 60.0).max(0.0));
         let y = (p.y - grab.y).clamp(0.0, (wh - 30.0).max(0.0));
-        let (w, _) = self.dock_float_size(panel);
+        let (w, h) = self.dock_float_size(panel);
+        let iced::Point { x, y } = self.dock_float_snap(
+            panel,
+            iced::Rectangle::new(
+                iced::Point::new(x, y),
+                iced::Size::new(w + crate::ui::dock::DOCK_FLOAT_BAR_W, h),
+            ),
+        );
         let right = x + w + crate::ui::dock::DOCK_FLOAT_BAR_W;
         let docking = self.dock_ui.dock.docking(panel) && !self.keys.ctrl_down;
         // How far in from the workspace edge `side` the frame has to come to
@@ -1657,6 +1664,41 @@ impl OpenCADStudio {
             _ => bar,
         };
         crate::ui::dock::DropTarget::Float { x, y, bar }
+    }
+
+    /// Where floating `panel`, moved to `frame` (workspace pixels), lands:
+    /// edge to edge with the other floating pallets and the floating
+    /// toolbars, or against the workspace's edges, as ribbon panels snap.
+    fn dock_float_snap(&self, panel: crate::ui::dock::PanelId, frame: iced::Rectangle) -> iced::Point {
+        use crate::ui::wrap_bar::recent_bounds;
+        let (ww, wh) = self.dock_workspace_size();
+        let mut others: Vec<iced::Rectangle> = self
+            .dock_ui
+            .dock
+            .floating
+            .iter()
+            .filter(|f| f.id != panel && self.dock_panel_visible(f.id))
+            .map(|f| self.dock_float_bounds(*f))
+            .collect();
+        // Toolbars report window pixels; the workspace is offset in it.
+        if let Some(origin) = recent_bounds(super::DOCK_WORKSPACE_ID) {
+            let shift = iced::Vector::new(-origin.x, -origin.y);
+            let layout = self.toolbar_layout();
+            others.extend(
+                layout
+                    .z
+                    .iter()
+                    .filter_map(|alias| recent_bounds(&crate::ui::toolbars::band::bounds_id(alias)))
+                    .map(|bounds| bounds + shift),
+            );
+        }
+        crate::ui::snap::snap(
+            frame,
+            &others,
+            iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(ww, wh)),
+            None,
+            crate::ui::style::toolbar_metrics::FLOAT_SNAP,
+        )
     }
 }
 

@@ -32,7 +32,7 @@ fn add_text(app: &mut OpenCADStudio, style: &str, height: f64, width: f64) -> Ha
     text.height = height;
     text.width_factor = width;
     let doc = &mut app.tabs[app.active_tab].scene.session.document;
-    doc.add_entity(EntityType::Text(text)).unwrap()
+    doc.add_entity(EntityType::Text(Box::new(text))).unwrap()
 }
 
 fn add_mtext(app: &mut OpenCADStudio, style: &str, value: &str) -> Handle {

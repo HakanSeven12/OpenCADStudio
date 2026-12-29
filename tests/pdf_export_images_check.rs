@@ -149,6 +149,7 @@ fn image() -> PlotImage {
                     uv: uv[i],
                 })
                 .collect(),
+            cuts: Vec::new(),
             pixelated: true,
             use_alpha: true,
             atlas: None,
@@ -426,7 +427,7 @@ fn depth_and_paper_model_groups_order_images_with_wipeouts_and_wires() {
         ],
         0.0,
     );
-    scene.add_entity(EntityType::Wipeout(wipeout));
+    scene.add_entity(EntityType::Wipeout(Box::new(wipeout)));
     let mut input = page(vec![image()]);
     input.content.wipeouts = scene.paper_plot_wipeouts().as_ref().clone();
     assert_eq!(input.content.wipeouts.len(), 1);
@@ -467,7 +468,7 @@ fn viewport_projection_clips_images_and_respects_frozen_and_nonplot_layers() {
     insert.common.layer = "Bitmap".into();
     insert.set_x_scale(20.0);
     insert.set_y_scale(20.0);
-    scene.add_entity(EntityType::Insert(insert));
+    scene.add_entity(EntityType::Insert(Box::new(insert)));
     scene.set_current_layout("Layout1".into());
     let mut viewport = Viewport::new();
     viewport.center = Vector3::new(50.0, 50.0, 0.0);
@@ -521,7 +522,7 @@ fn linked_image_uses_decoded_pixels_and_its_image_clip_without_reopening() {
     raster.clip_boundary =
         ClipBoundary::rectangular(Vector2::new(0.0, 0.0), Vector2::new(16.0, 32.0));
     let mut scene = Scene::new();
-    let handle = scene.add_entity(EntityType::RasterImage(raster));
+    let handle = scene.add_entity(EntityType::RasterImage(Box::new(raster)));
     scene.populate_images_from_document();
     std::fs::remove_file(path).unwrap();
     let images = scene.paper_plot_images();

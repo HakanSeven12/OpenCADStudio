@@ -105,6 +105,8 @@ mod scientific_format_tests;
 #[cfg(test)]
 mod text_width_factor_tests;
 #[cfg(test)]
+mod text_wrap_tests;
+#[cfg(test)]
 mod ucs_text_tests;
 #[cfg(test)]
 mod ordinate_leader_tests;

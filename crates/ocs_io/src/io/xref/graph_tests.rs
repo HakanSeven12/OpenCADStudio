@@ -14,7 +14,7 @@ fn xref_import_keeps_owned_instance_clip_and_inversion_record() {
     tile.handle = child.allocate_handle();
     child.block_records.add(tile).unwrap();
     let insert = child
-        .add_entity(EntityType::Insert(Insert::new("TILE", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("TILE", Vector3::ZERO))))
         .unwrap();
     let root = child.ensure_extension_dictionary(insert);
     let parent = child.allocate_handle();
@@ -582,8 +582,8 @@ fn preparing_nested_display_does_not_change_live_reference_merge_index() {
     let mut access = Access::default();
     access.sources.insert(id("C"), source(&[]));
     prepare_xref_closure(id("B"), Arc::new(root), 10, &[], &mut access).unwrap();
-    let observed = merged_copies().lock().unwrap().remove(&handle).unwrap();
-    assert_eq!(observed, sentinel);
+    let observed = merged_copies().lock().unwrap().0.remove(&handle).unwrap();
+    assert_eq!(observed, [sentinel]);
 }
 
 #[test]
@@ -746,10 +746,10 @@ fn cad_parents_share_nested_overlay_and_cycle_rules() {
 #[test]
 fn repeated_placements_share_a_definition_without_losing_an_insert() {
     let mut root = source(&[("B", false)]).document.clone();
-    root.add_entity(EntityType::Insert(Insert::new(
+    root.add_entity(EntityType::Insert(Box::new(Insert::new(
         "B",
         Vector3::new(100., 200., 0.),
-    )))
+    ))))
     .unwrap();
     let root = Arc::new(ParsedXrefSource {
         document: root,
@@ -831,7 +831,7 @@ fn a_reference_placed_through_nested_blocks_is_followed() {
     record(&mut doc, "B", true);
     record(&mut doc, "C", true);
     let place = |doc: &mut Document, owner: Option<Handle>, name: &str| {
-        let mut insert = EntityType::Insert(Insert::new(name, Vector3::ZERO));
+        let mut insert = EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
         if let Some(owner) = owner {
             insert.common_mut().owner_handle = owner;
         }
@@ -1216,10 +1216,10 @@ fn check_xref_image_path(nested: bool) {
         image.common.owner_handle = block.handle;
         child.block_records.add(block).unwrap();
         child
-            .add_entity(EntityType::Insert(Insert::new("TILE", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("TILE", Vector3::ZERO))))
             .unwrap();
     }
-    child.add_entity(EntityType::RasterImage(image)).unwrap();
+    child.add_entity(EntityType::RasterImage(Box::new(image))).unwrap();
     crate::io::resolve_raster_entity_paths(&mut child, Some(&tiles));
     let mut host = source(&[("tiles.dwg", false)]).document.clone();
     let br = host.block_records.get("tiles.dwg").unwrap().handle;
@@ -1291,7 +1291,7 @@ fn host_image_uses_the_edited_definition_even_with_a_cached_entity_path() {
         .insert(handle, ObjectType::ImageDefinition(def));
     let mut image = RasterImage::new(cached.to_string_lossy().as_ref(), Vector3::ZERO, 8., 8.);
     image.definition_handle = Some(handle);
-    host.add_entity(EntityType::RasterImage(image)).unwrap();
+    host.add_entity(EntityType::RasterImage(Box::new(image))).unwrap();
     let rows = collect_entries(&host, dir.path(), &Default::default());
     let row = rows.iter().find(|row| row.kind == RefKind::Image).unwrap();
     assert_eq!(row.status, RefStatus::Loaded);

@@ -41,7 +41,7 @@ fn fixture() -> (OpenCADStudio, Handle) {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("EDIT_ME", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("EDIT_ME", Vector3::ZERO))))
         .unwrap();
     app.tabs[i].dirty = false;
     (app, reference)
@@ -602,10 +602,10 @@ fn block_actions_command_selection_cancel_undo_and_test_block_isolation() {
     app.tabs[test]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::new(50., 0., 0.),
-        )))
+        ))))
         .unwrap();
     let shared_before = app.tabs[test].scene.session.document.clone();
     let id = app.tabs[test].id;
@@ -3737,10 +3737,10 @@ fn block_reference_properties_keys_do_not_retarget_other_selections() {
     let other = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::new(20., 0., 0.),
-        )))
+        ))))
         .unwrap();
     app.tabs[i].scene.select_entity(reference, true);
     app.tabs[i].selected_handle = Some(reference);

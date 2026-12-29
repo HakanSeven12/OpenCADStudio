@@ -201,7 +201,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `XATTACH` | `XA` | Directly opens the file browser to select and attach an external DWG drawing as an Xref. *Tip:* Faster than opening the Xref manager when quickly bringing in a consultant drawing. |
 | `XCLIP` | `XC` | Clips the visible boundary of an external reference (Xref) or block using a rectangular or polygonal border. *Tip:* Allows isolating just one tenant suite or building wing from a massive master site drawing without exploding. |
 | `XOPEN` | — | Select an externally referenced drawing (Xref) and opens its source DWG file directly in a new tab. *Tip:* Much faster than navigating through Windows file explorer to find the referenced drawing path. |
-| `XLA` | — | Inspect the external reference and effective layer of a picked object. Also accepts `XLAYER`. |
+| `XLA` | — | Pick an object to see its external reference and effective layer. Press Enter to finish, H to hide the reference layer, or U then Y to unload the named reference. Also accepts `XLAYER`. |
 | `XREF` | `XR` | Opens the External References palette to attach, reload, unload, detach, or bind external DWG, PDF, DWF, and image files. *Tip:* Choose "Overlay" rather than "Attachment" type for background architectural plans to avoid circular nesting loops. |
 
 ### Dimension (19)
@@ -463,6 +463,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `FILLET` | `F` | Rounds or fillets the edges of two intersecting objects with a specified radius. *Tip:* Type R -> 0 for a sharp 90-degree corner cleanup between crossing o disconnected lines. Use P to fillet an entire polyline at once. |
 | `FILTER` | `FI` | Opens the Object Selection Filter dialog to build complex multi-criteria boolean search filters. *Tip:* Create and name reusable filters (e.g., "All Red Lines on Layer WALLS for complex drawings. |
 | `FLATTEN` | — | Converts 3D geometry and rogue non-zero Z elevations into 2D flat projections on the current UCS plane. *Tip:* Essential when working with survey or Revit DWG exports where lines sit at varying elevations and refuse to fillet or hatch. |
+| `FOLLOWLINE` | — | Draws a line that follows another line at a fixed distance, also a line inside an external reference. It moves along when the reference is reloaded or moved. *Tip:* **Detach** ends the relation, **Rebind** gives the line another source. |
 | `HATCHEDIT` | `HE` | Modifies an existing hatch pattern, angle, scale, origin point, or boundary associativity. *Tip:* Double-clicking any hatch pattern in the drawing automatically launches this command or the Hatch Editor contextual ribbon. |
 | `HATCHTOBACK` | `HB` | Sends all hatch objects behind all other drawing geometry automatically. *Tip:* The counterpart to TEXTTOFRONT. Instantly fixes drawings where hatching covers walls, lines, or notes. |
 | `JOIN` | `J` | Combines collinear lines, arcs, polylines, and splines into a single unified object. *Tip:* Objects must have touching endpoints or be collinear. Quickly turns fragmented lines into a single continuous polyline. |
@@ -983,7 +984,7 @@ Type a name to read it and be prompted for a new value (`OSMODE <4133>`). A dash
 | `POINTCLOUDSHADING` | — | — | — |
 | `POINTCLOUDVISRETAIN` | — | — | — |
 | `POLARANG` | 90.0 | Real Read/Write | Sets polar tracking angle increment in degrees (e.g. 15, 30, 45, 90). Tip: Set to 45 or 30 for isometric/architectural drafting guides. |
-| `POLARMODE` | 0 | Bitmask Read/Write | Controls polar and object snap tracking settings (relative vs. absolute angles). Tip: Set to 1 to measure tracking angles relative to selected segments. |
+| `POLARMODE` | 0 | Integer Read/Write | What polar angles are measured from: 0=the X axis of the UCS; 1=the segment just drawn. |
 | `PRODUCT` | OCS | String Read-Only | Returns the official product name of the active CAD platform. Tip: Used by plugins to differentiate the OCS engine from full OCS or OCS. |
 | `PSLTSCALE` | 1 (On) | Boolean Read/Write | Controls Paper Space linetype scaling: 1=viewports scale dashed lines identical on paper regardless of zoom scale; 0=viewports show raw model scale. Tip: Always keep PSLTSCALE=1 and MSLTSCALE=1 for consistent dashes across viewports at 1/8", 1/4", or 1" scales. |
 | `QTEXTMODE` | — | — | — |

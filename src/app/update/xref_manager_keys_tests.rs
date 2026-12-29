@@ -25,7 +25,7 @@ fn app_with_images() -> (OpenCADStudio, Vec<Handle>) {
             document::entities::RasterImage::new(name, document::types::Vector3::ZERO, 8.0, 8.0);
         image.definition_handle = Some(def_handle);
         images.push(
-            doc.add_entity(document::EntityType::RasterImage(image))
+            doc.add_entity(document::EntityType::RasterImage(Box::new(image)))
                 .unwrap(),
         );
     }

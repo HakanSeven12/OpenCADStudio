@@ -26,7 +26,7 @@ fn app_with_underlay(name: &str) -> (OpenCADStudio, document::Handle) {
     let mut underlay = document::entities::Underlay::pdf();
     underlay.definition_handle = definition;
     underlay.insertion_point = Vector3::new(0.0, 0.0, 0.0);
-    let handle = scene.add_entity(EntityType::Underlay(underlay));
+    let handle = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
     (app, handle)
 }
 

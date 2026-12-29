@@ -151,6 +151,12 @@ pub trait MassPropsCalc {
     fn mass_props(&self) -> MassProps;
 }
 
+impl<T: MassPropsCalc + ?Sized> MassPropsCalc for Box<T> {
+    fn mass_props(&self) -> MassProps {
+        (**self).mass_props()
+    }
+}
+
 /// Read / replace the visible string of text-like entities (Text, MText,
 /// AttributeDefinition, AttributeEntity). `replace` rewrites every
 /// occurrence of `search` with `rep`.
@@ -608,7 +614,7 @@ mod xdata_transform_tests {
         record.add_value(XDataValue::Position3D(Vector3::new(100.0, 100.0, 0.0)));
         record.add_value(XDataValue::Distance(10.0));
         insert.common.extended_data.add_record(record);
-        EntityType::Insert(insert)
+        EntityType::Insert(Box::new(insert))
     }
 
     fn xdata(entity: &EntityType) -> (Vector3, f64) {

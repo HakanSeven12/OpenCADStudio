@@ -82,7 +82,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "865fd0e86549418cf248197f7002e0709dda2a7b", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "4361123a3b0b69e82eb53144b0932ff59a7be15c", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -942,4 +942,4 @@ rfd = "0.18"
 rfd_android = { path = "crates/rfd_android" }
 
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "3146630edbe8f5f666c030c1de2d1cd3160e8919" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "fa568ce7fdad5715c30d7495ddf0eef8042fcb08" }

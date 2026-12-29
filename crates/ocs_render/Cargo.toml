@@ -24,7 +24,7 @@ ocs_session = { path = "../ocs_session" }
 ocs_geom = { path = "../ocs_geom" }
 ocs_solid = { path = "../ocs_solid" }
 ocs_constraints = { path = "../ocs_constraints" }
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "865fd0e86549418cf248197f7002e0709dda2a7b", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "4361123a3b0b69e82eb53144b0932ff59a7be15c", features = ["serde", "mline-pilot", "toolsets"] }
 graph = { package = "opencadgraph", git = "https://github.com/HakanSeven12/opencadgraph.git", rev = "5e4dc20c50d1280bed312598fb757ecf71513b54" }
 solidcore-ops = { git = "https://github.com/tangency-labs/solidcore.git", rev = "8d13606427d8f54d4acb41d01ad6aee88579283a" }
 iced = { git = "https://github.com/iced-rs/iced.git", rev = "23604ff22ab0aad9e00b9327cb7b8546ed84db39", features = ["image", "svg", "advanced", "canvas", "smol", "markdown"] }
@@ -38,6 +38,8 @@ inventory = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
 hayro = "0.9.0"
 kurbo = "0.13"
+# The points of LAZ files, which are compressed LAS files.
+laz = "0.14"
 printpdf = { version = "0.12", default-features = false, features = ["images"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 roxmltree = "0.21"
@@ -60,6 +62,8 @@ tempfile = "3.27"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 getrandom = "0.4"
+# Unpacks on all cores, with the rayon below.
+laz = { version = "0.14", features = ["parallel"] }
 meshopt = "0.7"
 rayon = "1"
 

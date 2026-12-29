@@ -30,7 +30,7 @@ pub(super) fn setup() -> (Document, Handle, Handle, Handle, Vec<Handle>) {
     .unwrap();
     let lookup = create(&mut doc, def, Vector3::ZERO).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
     (doc, def, lookup, insert, inputs)
 }

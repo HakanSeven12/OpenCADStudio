@@ -16,8 +16,8 @@ use ocs_session::view_templates as templates;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, Margins, Paper, PlanSheetsCommand, Request, Settings, ViewTemplate,
-    LABEL_HEIGHT, NAME,
+    layout_name, Drawing, Margins, Paper, PlanSheetsCommand, Request, Settings, TitleBlock,
+    ViewTemplate, LABEL_HEIGHT, NAME,
 };
 use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
 use crate::scene::Scene;
@@ -25,6 +25,24 @@ use crate::scene::Scene;
 /// The XDATA application that marks the viewports of a set, and the match
 /// lines, labels and key plans drawn for it.
 const APP: &str = "OCS_PLANSHEETS";
+
+/// A sheet that a run made or changed.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Sheet {
+    number: usize,
+    layout: String,
+    viewport: Handle,
+}
+
+/// What a run did.
+#[derive(Debug)]
+pub(super) struct Written {
+    /// What to say on the command line.
+    lines: Vec<String>,
+    /// The new sheets, and those the set had before.
+    sheets: Vec<Sheet>,
+    kept: Vec<Sheet>,
+}
 
 /// A viewport of a set, as its XDATA says.
 struct Marked {
@@ -39,6 +57,9 @@ fn marks(set: &str, number: usize, s: &Settings) -> Vec<XDataValue> {
         XDataValue::String(set.to_string()),
         XDataValue::String(s.scale.clone()),
     ];
+    if let Some(TitleBlock { plugin, id }) = &s.title_block {
+        values.extend([plugin, id].map(|text| XDataValue::String(text.clone())));
+    }
     values.extend(
         [
             number as f64,
@@ -80,6 +101,12 @@ fn marked(entity: &EntityType) -> Option<Marked> {
             _ => {}
         }
     }
+    // The title block is there only when the set has one.
+    let title_block = match strings.len() {
+        4 => strings.pop().zip(strings.pop()),
+        _ => None,
+    }
+    .map(|(id, plugin)| TitleBlock { plugin, id });
     let [set, scale] = <[String; 2]>::try_from(strings).ok()?;
     // A set of before had one margin for all sides.
     if let [_, _, _, _, _, _, _, _, margin, _, _] = reals[..] {
@@ -100,6 +127,7 @@ fn marked(entity: &EntityType) -> Option<Marked> {
             scale,
             factor,
             view_template: None,
+            title_block,
         },
     })
 }
@@ -222,12 +250,53 @@ impl OpenCADStudio {
         self.tabs[i].snap_result = None;
         self.restore_pre_cmd_tangent();
         match self.plan_sheets_write(i, request) {
-            Ok(lines) => {
-                for line in lines {
-                    self.command_line.push_info(&line);
-                }
-            }
+            Ok(written) => self.plan_sheets_finish(i, request, written),
             Err(error) => self.command_line.push_error(&error),
+        }
+    }
+
+    /// Tells what was `written` for `request`, and lets the plugin of the
+    /// title block draw it on the sheets.
+    pub(super) fn plan_sheets_finish(&mut self, i: usize, request: &Request, written: Written) {
+        for line in &written.lines {
+            self.command_line.push_info(line);
+        }
+        let Some(TitleBlock { plugin, id }) = &request.settings.title_block else {
+            return;
+        };
+        let list = |sheets: &[Sheet]| -> Vec<serde_json::Value> {
+            let one = |sheet: &Sheet| {
+                serde_json::json!({
+                    "number": sheet.number,
+                    "layout": sheet.layout,
+                    "viewport": format!("{:X}", sheet.viewport.value()),
+                })
+            };
+            sheets.iter().map(one).collect()
+        };
+        let made = serde_json::json!({
+            "id": id,
+            "set": request.set,
+            "sheets": list(&written.sheets),
+            "kept": list(&written.kept),
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        let answer = self.plugin_sheets_made(i, plugin, &made);
+        // The web build runs no plugins.
+        #[cfg(target_arch = "wasm32")]
+        let answer: Result<(), String> = {
+            let _ = (i, made);
+            Err(crate::t!("the plugin is not loaded").into_owned())
+        };
+        if let Err(error) = answer {
+            self.command_line.push_error(
+                crate::tf!(
+                    "PLANSHEETS: the sheets are made, but the plugin \"{}\" could not add the title blocks: {}",
+                    plugin,
+                    error
+                )
+                .as_ref(),
+            );
         }
     }
 
@@ -235,7 +304,7 @@ impl OpenCADStudio {
         &mut self,
         i: usize,
         request: &Request,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Written, String> {
         let settings = &request.settings;
         let grid = settings.grid().map_err(|error| error.message())?;
         let last = grid.centres.len();
@@ -309,6 +378,7 @@ impl OpenCADStudio {
         }
         scene.erase_constraint_owned(&old);
         let mut follow = Vec::new();
+        let (mut new_sheets, mut kept_sheets) = (Vec::new(), Vec::new());
         for (index, name) in names.iter().enumerate() {
             let number = index + 1;
             let viewport = before.get(&number).map(|(viewport, _)| *viewport);
@@ -333,6 +403,16 @@ impl OpenCADStudio {
                     APP,
                     Some(marks(&request.set, number, settings)),
                 );
+                let sheet = Sheet {
+                    number,
+                    layout: name.clone(),
+                    viewport: handle,
+                };
+                if viewport.is_some() {
+                    kept_sheets.push(sheet);
+                } else {
+                    new_sheets.push(sheet);
+                }
                 if new_template || viewport.is_none() {
                     follow.push((name, handle, view));
                 }
@@ -439,7 +519,11 @@ impl OpenCADStudio {
                 .into_owned(),
             );
         }
-        Ok(lines)
+        Ok(Written {
+            lines,
+            sheets: new_sheets,
+            kept: kept_sheets,
+        })
     }
 }
 

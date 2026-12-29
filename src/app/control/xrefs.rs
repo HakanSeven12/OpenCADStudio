@@ -351,7 +351,7 @@ impl OpenCADStudio {
                     document::EntityType::Insert(insert)
                         if insert.block_name.eq_ignore_ascii_case(&block.name) =>
                     {
-                        Some(insert)
+                        Some(insert.as_ref())
                     }
                     _ => None,
                 })
@@ -1237,7 +1237,7 @@ mod tests {
             .handle
             .value();
         let insert = app.tabs[i].scene.add_entity(document::EntityType::Insert(
-            document::entities::Insert::new(&name, document::types::Vector3::ZERO),
+            Box::new(document::entities::Insert::new(&name, document::types::Vector3::ZERO)),
         ));
         app.tabs[i].dirty = false;
         (format!("{id:X}"), format!("{:X}", insert.value()))
@@ -1372,7 +1372,7 @@ mod tests {
             );
             image.definition_handle = Some(definition_handle);
             let entity = document
-                .add_entity(document::EntityType::RasterImage(image))
+                .add_entity(document::EntityType::RasterImage(Box::new(image)))
                 .expect("add image");
             (definition_handle.value(), entity)
         };

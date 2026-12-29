@@ -143,7 +143,7 @@ fn a_plot_draws_the_edges_of_a_mesh_in_its_place_in_the_order() {
         .scene
         .session
         .document
-        .add_entity(EntityType::Mesh(document::entities::Mesh::default()))
+        .add_entity(EntityType::Mesh(Box::new(document::entities::Mesh::default())))
         .unwrap();
     let picture = line(&mut app);
     let note = line(&mut app);

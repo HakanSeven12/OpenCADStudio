@@ -351,7 +351,7 @@ fn entity_grips_are_generic_over_entity_types_including_boxed_variants() {
     // Spline: control-point grips.
     let spline = add(
         &mut app,
-        EntityType::Spline(Spline::from_control_points(
+        EntityType::Spline(Box::new(Spline::from_control_points(
             3,
             vec![
                 Vector3::new(0.0, 0.0, 0.0),
@@ -359,7 +359,7 @@ fn entity_grips_are_generic_over_entity_types_including_boxed_variants() {
                 Vector3::new(10.0, 10.0, 0.0),
                 Vector3::new(0.0, 10.0, 0.0),
             ],
-        )),
+        ))),
     );
     let grips = entity_grips(&mut app, spline);
     assert!(
@@ -1221,10 +1221,10 @@ fn custom_grip_point_is_absolute_while_the_anchor_moves() {
     // host-side movement semantics: the point stays exactly where declared.
     let spline = add(
         &mut app,
-        EntityType::Spline(Spline::from_control_points(
+        EntityType::Spline(Box::new(Spline::from_control_points(
             2,
             vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(5.0, 5.0, 0.0)],
-        )),
+        ))),
     );
     declare(
         &mut app,

@@ -695,6 +695,7 @@ impl OpenCADStudio {
     fn quit(&mut self) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         crate::app::config::finish_saving();
+        crate::app::commands::release_speller();
         #[cfg(not(any(test, target_arch = "wasm32")))]
         if self.windows.main_window.is_some()
             && !crate::app::bootstrap::RESTART_AFTER_EXIT

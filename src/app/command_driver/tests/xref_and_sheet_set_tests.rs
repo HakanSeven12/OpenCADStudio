@@ -903,7 +903,7 @@ mod xref_and_sheet_set_tests {
                 block.handle = doc.allocate_handle();
                 doc.block_records.add(block).unwrap();
                 let insert = document::entities::Insert::new(child, document::types::Vector3::ZERO);
-                doc.add_entity(document::EntityType::Insert(insert)).unwrap();
+                doc.add_entity(document::EntityType::Insert(Box::new(insert))).unwrap();
             }
             let path = dir.path().join(format!("{name}.dwg"));
             crate::io::save(&doc, &path).unwrap();
@@ -940,7 +940,7 @@ mod xref_and_sheet_set_tests {
         let text = app.tabs[i]
             .scene
             .add_entity(document::EntityType::Text(
-                document::entities::Text::with_value("OLD", document::types::Vector3::ZERO),
+                Box::new(document::entities::Text::with_value("OLD", document::types::Vector3::ZERO)),
             ));
         let _ = app.run_command_line(&format!("-FIELD {:X} FILENAME", text.value()));
         text

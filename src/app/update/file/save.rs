@@ -1122,7 +1122,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if purpose != crate::app::SavePurpose::Autosave {
-            self.settle_plugins_before_save(i);
+            self.settle_plugins(i, super::plugins_settle::Waits::Save);
         }
         let mut allow_conversion_loss = std::mem::take(&mut self.save_warnings.conversion_loss_allowed);
         if !allow_conversion_loss && purpose != crate::app::SavePurpose::Autosave {
@@ -1333,8 +1333,14 @@ impl OpenCADStudio {
         let clone_started = iced::time::Instant::now();
         let mut snapshot = self.tabs[i].document_for_save();
         let old_path = self.tabs[i].current_path.clone();
-        let moves = purpose != crate::app::SavePurpose::Autosave && !destination_is_current;
         // Inside the snapshot only: the open drawing follows once it is saved.
+        // A recovery copy lies in another folder and is opened from there. One
+        // of a drawing that has no folder yet keeps its full paths.
+        let moves = if purpose == crate::app::SavePurpose::Autosave {
+            old_path.is_some()
+        } else {
+            !destination_is_current
+        };
         if moves {
             crate::io::xref::move_references(
                 &mut snapshot,
@@ -1484,6 +1490,9 @@ impl OpenCADStudio {
                         if moves {
                             let old_folder = old_path.as_deref().and_then(std::path::Path::parent);
                             own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &destination);
+                        }
+                        if purpose != crate::app::SavePurpose::Autosave {
+                            crate::io::own_folders::name_beside(&mut snapshot, &destination);
                         }
                         let result = crate::io::save_owned_as_version_atomic(
                             snapshot,

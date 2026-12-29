@@ -17,11 +17,11 @@ fn drawing() -> OpenCADStudio {
 fn definition(tag: &str) -> EntityType {
     let mut definition = AttributeDefinition::new(tag.into(), tag.into(), "none".into());
     definition.height = 2.5;
-    EntityType::AttributeDefinition(definition)
+    EntityType::AttributeDefinition(Box::new(definition))
 }
 
 fn insert(block: &str) -> EntityType {
-    EntityType::Insert(document::entities::Insert::new(block, Vector3::ZERO))
+    EntityType::Insert(Box::new(document::entities::Insert::new(block, Vector3::ZERO)))
 }
 
 /// The attribute definition of `block`; `None` names model space.
@@ -182,7 +182,7 @@ fn a_reference_inside_a_pasted_block_keeps_the_field_of_its_attribute() {
 fn a_pasted_text_keeps_its_field_in_a_dwg() {
     let mut app = drawing();
     let scene = &mut app.tabs[0].scene;
-    let text = scene.add_entity(EntityType::Text(document::entities::Text::new()));
+    let text = scene.add_entity(EntityType::Text(Box::new(document::entities::Text::new())));
     let field = Some((CODE.to_string(), Vec::new()));
     crate::entities::field::set_text_field(&mut scene.session.document, text, field, "Acme");
     app.copy_entities_to_clipboard(0, &[text], glam::DVec3::ZERO);

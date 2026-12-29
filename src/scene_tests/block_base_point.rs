@@ -103,7 +103,7 @@ fn block_entities() -> Vec<EntityType> {
     vec![
         EntityType::Line(Line::from_points(v(10.0, 5.0, 0.0), v(30.0, 5.0, 0.0))),
         EntityType::Circle(Circle::from_coords(20.0, 15.0, 0.0, 3.0)),
-        EntityType::AttributeDefinition(attdef("TAG1")),
+        EntityType::AttributeDefinition(Box::new(attdef("TAG1"))),
     ]
 }
 
@@ -136,7 +136,7 @@ fn block_attdefs(document: &Document, block: &str) -> Vec<AttributeDefinition> {
     br.entity_handles
         .iter()
         .filter_map(|h| match document.get_entity(*h) {
-            Some(EntityType::AttributeDefinition(ad)) => Some(ad.clone()),
+            Some(EntityType::AttributeDefinition(ad)) => Some(ad.as_ref().clone()),
             _ => None,
         })
         .collect()
@@ -144,7 +144,7 @@ fn block_attdefs(document: &Document, block: &str) -> Vec<AttributeDefinition> {
 
 /// The model-space INSERT referencing `block`.
 fn instance_of(scene: &Scene, block: &str) -> Insert {
-    scene
+    *scene
         .session.document
         .entities()
         .find_map(|e| match e {
@@ -186,7 +186,7 @@ fn insert_via_command(scene: &mut Scene) -> Insert {
         Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Insert(insert))))
         | Some(CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Insert(insert)))) => {
             scene.add_entity(EntityType::Insert(insert.clone()));
-            insert
+            *insert
         }
         _ => panic!("the command did not commit an INSERT"),
     }
@@ -514,10 +514,10 @@ fn locked_creation_with_a_picked_base_bakes_the_origin_into_the_geometry() {
     );
     // Inserted at (100,100) with no rotation or scale the LINE therefore lands
     // at (100,100)-(120,100): the picked base was honoured on creation.
-    let _ = scene.add_entity(EntityType::Insert(Insert::new(
+    let _ = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         NAME.to_string(),
         v(100.0, 100.0, 0.0),
-    )));
+    ))));
     let (start, end) = instance_line_world(&scene, NAME);
     assert_close(start, [100.0, 100.0, 0.0], 1e-6, "instance line start");
     assert_close(end, [120.0, 100.0, 0.0], 1e-6, "instance line end");
@@ -560,7 +560,7 @@ fn locked_redefine_with_a_changed_base_moves_the_instance() {
     insert.set_y_scale(2.0);
     insert.set_z_scale(2.0);
     insert.rotation = DEG30;
-    let instance = scene.add_entity(EntityType::Insert(insert));
+    let instance = scene.add_entity(EntityType::Insert(Box::new(insert)));
 
     // Block-local LINE is world (10,5)-(30,5) shifted by -(10,5) = (0,0)-(20,0),
     // and the stored base point is (0,0,0), so the instance renders at
@@ -650,7 +650,7 @@ fn locked_noop_redefine_leaves_the_instance_where_it_is() {
     insert.set_y_scale(1.5);
     insert.set_z_scale(1.5);
     insert.rotation = DEG30;
-    let _ = scene.add_entity(EntityType::Insert(insert));
+    let _ = scene.add_entity(EntityType::Insert(Box::new(insert)));
 
     // Render path before: (50,20) + Rot(30)*1.5*((6,4)-(6,4)) = (50,20) and
     // (50,20) + Rot(30)*1.5*((16,4)-(6,4)) = (50,20) + 1.5*Rot(30)*(10,0)
@@ -718,7 +718,7 @@ fn locked_explode_places_geometry_at_convention_positions() {
     let mut scene = scene_with_bp_test();
     let insert = placed_instance(&mut scene);
     let pieces = crate::modules::draw::modify::explode::explode_entity(
-        &EntityType::Insert(insert),
+        &EntityType::Insert(Box::new(insert)),
         &scene.session.document,
     );
     let mut line_start = None;
@@ -791,7 +791,7 @@ fn locked_minsert_explode_restores_attdefs_in_each_rotated_cell() {
         .attributes
         .push(AttributeEntity::new("TAG1".into(), "Instance value".into()));
     let pieces = crate::modules::draw::modify::explode::explode_entity(
-        &EntityType::Insert(insert),
+        &EntityType::Insert(Box::new(insert)),
         &scene.session.document,
     );
     let definitions: Vec<_> = pieces
@@ -861,7 +861,7 @@ fn locked_xclip_boundary_round_trips_through_the_base_point_convention() {
     insert.set_y_scale(2.0);
     insert.set_z_scale(2.0);
     insert.rotation = DEG30;
-    let handle = scene.add_entity(EntityType::Insert(insert));
+    let handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
     let insert = match scene.session.document.get_entity(handle) {
         Some(EntityType::Insert(ins)) => ins.clone(),
         _ => panic!("the INSERT was stored"),
@@ -930,7 +930,7 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
         v(10.0, 5.0, 0.0),
         vec![
             EntityType::Line(Line::from_points(v(10.0, 5.0, 0.0), v(30.0, 5.0, 0.0))),
-            EntityType::AttributeDefinition(attdef("TAG1")),
+            EntityType::AttributeDefinition(Box::new(attdef("TAG1"))),
         ],
     );
     let mut insert = Insert::new(NAME.to_string(), v(100.0, 100.0, 0.0));
@@ -942,7 +942,7 @@ fn locked_reframe_conjugates_attributes_through_the_convention() {
     let mut attribute = AttributeEntity::simple("TAG1", "VALUE1");
     attribute.insertion_point = insert_transform(&scene.session.document, &insert).apply(v(12.0, 8.0, 0.0));
     insert.attributes.push(attribute);
-    let insert_handle = scene.add_entity(EntityType::Insert(insert));
+    let insert_handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
 
     // Reframe: a 90° turn of the block-local frame, the kind of UCS change
     // `commit_active_ucs_change` bakes in. local_from_old maps (x,y) to (-y,x).
@@ -1022,7 +1022,7 @@ fn nested_scene() -> (Scene, Insert) {
         v(10.0, 5.0, 0.0),
         vec![
             EntityType::Line(Line::from_points(v(10.0, 5.0, 0.0), v(30.0, 5.0, 0.0))),
-            EntityType::Insert(nested),
+            EntityType::Insert(Box::new(nested)),
         ],
     );
     // Model space: INSERT of OUTER at (100,100), 30°, scale 2.
@@ -1031,7 +1031,7 @@ fn nested_scene() -> (Scene, Insert) {
     insert.set_y_scale(2.0);
     insert.set_z_scale(2.0);
     insert.rotation = DEG30;
-    let handle = scene.add_entity(EntityType::Insert(insert.clone()));
+    let handle = scene.add_entity(EntityType::Insert(Box::new(insert.clone())));
     let placed = scene
         .session.document
         .get_entity(handle)
@@ -1040,7 +1040,7 @@ fn nested_scene() -> (Scene, Insert) {
             _ => None,
         })
         .expect("the OUTER INSERT");
-    (scene, placed)
+    (scene, *placed)
 }
 
 #[test]
@@ -1078,7 +1078,7 @@ fn locked_nested_reference_explode_matches_the_render_path() {
 
     // Explode path: one level down gives back the nested reference.
     let pieces = crate::modules::draw::modify::explode::explode_entity(
-        &EntityType::Insert(outer.clone()),
+        &EntityType::Insert(Box::new(outer.clone())),
         &scene.session.document,
     );
     let nested_piece = pieces
@@ -1176,7 +1176,7 @@ fn locked_nested_insert_with_attributes_exploded_one_level() {
         v(0.0, 0.0, 0.0),
         vec![
             EntityType::Line(Line::from_points(v(0.0, 0.0, 0.0), v(5.0, 0.0, 0.0))),
-            EntityType::AttributeDefinition(inner_ad),
+            EntityType::AttributeDefinition(Box::new(inner_ad)),
         ],
     );
 
@@ -1201,8 +1201,8 @@ fn locked_nested_insert_with_attributes_exploded_one_level() {
         OUTER,
         v(10.0, 5.0, 0.0),
         vec![
-            EntityType::Insert(inner_ins),
-            EntityType::AttributeDefinition(outer_ad),
+            EntityType::Insert(Box::new(inner_ins)),
+            EntityType::AttributeDefinition(Box::new(outer_ad)),
         ],
     );
 
@@ -1219,7 +1219,7 @@ fn locked_nested_insert_with_attributes_exploded_one_level() {
 
     // Explode outer instance one level
     let pieces = crate::modules::draw::modify::explode::explode_entity(
-        &EntityType::Insert(outer_instance),
+        &EntityType::Insert(Box::new(outer_instance)),
         &scene.session.document,
     );
 
@@ -1274,20 +1274,20 @@ fn locked_redefine_block_raw_refuses_cycle() {
     scene.define_block_raw(
         blk_b,
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new(
+        vec![EntityType::Insert(Box::new(Insert::new(
             blk_a.to_string(),
             Vector3::ZERO,
-        ))],
+        )))],
     );
 
     // Redefining A to contain B would create cycle A -> B -> A; must refuse
     let res = scene.redefine_block_raw(
         blk_a,
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new(
+        vec![EntityType::Insert(Box::new(Insert::new(
             blk_b.to_string(),
             Vector3::ZERO,
-        ))],
+        )))],
     );
 
     assert!(res.is_err());

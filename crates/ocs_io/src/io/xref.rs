@@ -18,12 +18,12 @@ pub use rename::rename_reference;
 pub mod graph_tests;
 mod source_read;
 
-pub struct ReferenceMergeCheckpoint(Vec<(Handle, Option<HashMap<Handle, Handle>>)>);
+pub struct ReferenceMergeCheckpoint(Vec<(Handle, Option<Vec<HashMap<Handle, Handle>>>)>);
 pub fn capture_reference_merges(handles: &HashSet<Handle>) -> ReferenceMergeCheckpoint {
     ReferenceMergeCheckpoint(
         merged_copies()
             .lock()
-            .map(|m| handles.iter().map(|h| (*h, m.get(h).cloned())).collect())
+            .map(|m| handles.iter().map(|h| (*h, m.0.get(h).cloned())).collect())
             .unwrap_or_default(),
     )
 }
@@ -31,9 +31,9 @@ pub fn restore_reference_merges(checkpoint: ReferenceMergeCheckpoint) {
     if let Ok(mut copies) = merged_copies().lock() {
         for (handle, previous) in checkpoint.0 {
             if let Some(previous) = previous {
-                copies.insert(handle, previous);
+                copies.0.insert(handle, previous);
             } else {
-                copies.remove(&handle);
+                copies.0.remove(&handle);
             }
         }
     }
@@ -648,13 +648,45 @@ fn source_cache() -> &'static Mutex<(HashMap<String, Arc<Vec<u8>>>, VecDeque<Str
 /// re-links the dimension references that point at the old copies through
 /// the source handle, which the source file keeps. A save writes those
 /// references by that handle ([`store_references_by_source`]).
-// ponytail: process-global and session-only. Hosts whose xref blocks share a
-// handle share a slot (a map that does not match the block is ignored, see
-// `matches_block`) and closed tabs keep theirs. A reopened host starts empty
-// and fills it as its xrefs are merged.
-pub fn merged_copies() -> &'static Mutex<HashMap<Handle, HashMap<Handle, Handle>>> {
-    static MERGED: OnceLock<Mutex<HashMap<Handle, HashMap<Handle, Handle>>>> = OnceLock::new();
-    MERGED.get_or_init(|| Mutex::new(HashMap::default()))
+// ponytail: process-global and session-only. Open drawings whose xref blocks
+// share a handle (two made from one template) each keep their own map, told
+// apart by `matches_block`; closed ones keep theirs until `MERGES_KEPT` newer
+// ones came. A reopened host starts empty and fills it as its xrefs are merged.
+#[derive(Default)]
+pub struct MergedCopies(HashMap<Handle, Vec<HashMap<Handle, Handle>>>);
+
+/// The maps kept for one block record handle.
+const MERGES_KEPT: usize = 32;
+
+impl MergedCopies {
+    pub fn insert(&mut self, br_handle: Handle, copies: HashMap<Handle, Handle>) {
+        let kept = self.0.entry(br_handle).or_default();
+        if kept.len() >= MERGES_KEPT {
+            kept.remove(0);
+        }
+        kept.push(copies);
+    }
+
+    fn position(&self, doc: &Document, br_handle: Handle) -> Option<usize> {
+        let kept = self.0.get(&br_handle)?;
+        kept.iter().rposition(|copies| matches_block(doc, br_handle, copies))
+    }
+
+    /// The map of the copies `doc` holds in `br_handle` now.
+    fn of(&self, doc: &Document, br_handle: Handle) -> Option<&HashMap<Handle, Handle>> {
+        Some(&self.0.get(&br_handle)?[self.position(doc, br_handle)?])
+    }
+
+    /// Takes the map of the copies `doc` holds in `br_handle` out.
+    pub fn take(&mut self, doc: &Document, br_handle: Handle) -> Option<HashMap<Handle, Handle>> {
+        let at = self.position(doc, br_handle)?;
+        Some(self.0.get_mut(&br_handle)?.remove(at))
+    }
+}
+
+pub fn merged_copies() -> &'static Mutex<MergedCopies> {
+    static MERGED: OnceLock<Mutex<MergedCopies>> = OnceLock::new();
+    MERGED.get_or_init(Mutex::default)
 }
 
 /// The plot style each dependent layer has in its own drawing, by name, keyed
@@ -729,7 +761,7 @@ fn relink_reloaded_references(
     previous: HashMap<Handle, Handle>,
 ) {
     let current = match merged_copies().lock() {
-        Ok(map) => map.get(&br_handle).cloned().unwrap_or_default(),
+        Ok(map) => map.of(doc, br_handle).cloned().unwrap_or_default(),
         Err(_) => return,
     };
     let moved: HashMap<Handle, Handle> = previous
@@ -774,11 +806,6 @@ fn relink_reloaded_references(
 /// Whether `copies` is the map of the copies `doc` holds in `br_handle` now:
 /// every copy is still there, and it names exactly the block's own entities.
 fn matches_block(doc: &Document, br_handle: Handle, copies: &HashMap<Handle, Handle>) -> bool {
-    let owned: HashSet<Handle> = doc
-        .entities()
-        .filter(|e| e.common().owner_handle == br_handle)
-        .map(|e| e.common().handle)
-        .collect();
     let mut direct = 0usize;
     for copy in copies.values() {
         let Some(entity) = doc.get_entity(*copy) else {
@@ -788,7 +815,7 @@ fn matches_block(doc: &Document, br_handle: Handle, copies: &HashMap<Handle, Han
             direct += 1;
         }
     }
-    direct == owned.len()
+    direct == doc.entities().filter(|e| e.common().owner_handle == br_handle).count()
 }
 
 /// The INSERTs that place the xref block `br_handle`.
@@ -808,26 +835,40 @@ fn xref_inserts(doc: &Document, br_handle: Handle) -> HashSet<Handle> {
         .collect()
 }
 
+/// The handle each copy of the xref `br_handle` has in the xref's own
+/// drawing, by the copy's handle. `None` when the xref is not loaded.
+pub fn source_handles(doc: &Document, br_handle: Handle) -> Option<HashMap<Handle, Handle>> {
+    if let Some(keys) = ifc_slice::source_keys(doc, br_handle) {
+        return Some(keys);
+    }
+    let map = merged_copies().lock().ok()?;
+    let copies = map.of(doc, br_handle)?;
+    Some(copies.iter().map(|(source, copy)| (*copy, *source)).collect())
+}
+
+/// Point the lines that follow a line of the xref `br_handle` at the copies
+/// the drawing holds now (see [`crate::entities::follow_line`]).
+fn link_following_lines(doc: &mut Document, br_handle: Handle) {
+    if crate::entities::follow_line::followers(doc).is_empty() {
+        return;
+    }
+    let copies: HashMap<Handle, Handle> = source_handles(doc, br_handle)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(copy, source)| (source, copy))
+        .collect();
+    let inserts = xref_inserts(doc, br_handle);
+    crate::entities::follow_line::relink(doc, |h| inserts.contains(&h), false, |source| copies.get(&source).copied());
+}
+
 /// Write the dimension references that end on a copy of an object of the
 /// xref `br_handle` the way a file keeps them: the chain as far as the INSERT
 /// that places the xref, and the handles the rest of it has in the xref's
 /// own drawing (`xref_paths`). A file does not hold the copies, and their
 /// handles last one session; [`link_stored_references`] is the way back.
 fn store_references_by_source(doc: &mut Document, br_handle: Handle) {
-    let ifc_keys = ifc_slice::source_keys(doc, br_handle);
-    let sources: HashMap<Handle, Handle> = if let Some(keys) = ifc_keys {
-        keys
-    } else {
-        match merged_copies().lock() {
-            Ok(map) => match map.get(&br_handle) {
-                Some(copies) if matches_block(doc, br_handle, copies) => copies
-                    .iter()
-                    .map(|(source, copy)| (*copy, *source))
-                    .collect(),
-                _ => return,
-            },
-            Err(_) => return,
-        }
+    let Some(sources) = source_handles(doc, br_handle) else {
+        return;
     };
     let inserts = xref_inserts(doc, br_handle);
     if inserts.is_empty() {
@@ -1998,6 +2039,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     {
                         diagnostics.push("The IFC projection has warnings. Some lines may be missing.".into());
                     }
+                    link_following_lines(doc, br_handle);
                     diagnostics.push(format!(
                         "IFC XREF: {} retained line bindings, {} fresh lines, {} unresolved dimension references.",
                         s.retained_lines, s.fresh_lines, s.unresolved_references
@@ -2172,8 +2214,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     let is_ifc = ifc_slice::is_ifc(Path::new(&raw_path));
                     let previous = if is_ifc { None } else {
                         merged_copies().lock().ok()
-                            .and_then(|mut map| map.remove(&br_handle))
-                            .filter(|copies| matches_block(doc, br_handle, copies))
+                            .and_then(|mut map| map.take(doc, br_handle))
                     };
                     // A second read of this handle must unload the first one's copies.
                     let _ =
@@ -2189,6 +2230,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                         merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
                     }
                     kept_handles.put_back(doc);
+                    link_following_lines(doc, br_handle);
                     // Frozen IFC relinking is host-local; never read/write another
                     // drawing's numeric-keyed DWG copy map.
                     if let Some(previous) = previous.filter(|_| !is_ifc) {
@@ -2539,7 +2581,7 @@ pub fn ensure_block_entities(doc: &mut Document, block_name: &str) {
         }
         block.common.handle = handle;
         block.common.owner_handle = owner;
-        let _ = doc.add_entity(EntityType::Block(block));
+        let _ = doc.add_entity(EntityType::Block(Box::new(block)));
         if let Some(br) = doc.block_records.get_mut(block_name) {
             br.block_entity_handle = handle;
         }
@@ -5171,6 +5213,10 @@ fn merge_bound_doc(
     };
     let maps = import_xref_symbols(target, source, &mut naming);
     let (unremapped, entity_handle_map) = merge_source_entities(target, source, target_br, &maps);
+    let inserts = xref_inserts(target, target_br);
+    crate::entities::follow_line::relink(target, |h| inserts.contains(&h), true, |source| {
+        entity_handle_map.get(&source).copied()
+    });
     copy_xref_sortents(
         target,
         source,
@@ -5393,6 +5439,8 @@ pub fn strip_resolved_xref_content(doc: &mut Document) {
         // Before the copies go: what refers to them is written by the
         // handles their objects have in the xref's drawing.
         store_references_by_source(doc, handle);
+        let inserts = xref_inserts(doc, handle);
+        crate::entities::follow_line::relink(doc, |h| inserts.contains(&h), false, |_| None);
         let (begin, end) = doc
             .block_records
             .get(&name)
@@ -6113,7 +6161,7 @@ mod tests {
             .insert(image, ObjectType::ImageDefinition(def));
         let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 2., 2.);
         raster.definition_handle = Some(image);
-        media.add_entity(EntityType::RasterImage(raster)).unwrap();
+        media.add_entity(EntityType::RasterImage(Box::new(raster))).unwrap();
         let pdf = media.allocate_handle();
         let mut def = UnderlayDefinition::pdf("notes.pdf", "1");
         def.handle = pdf;
@@ -6134,10 +6182,10 @@ mod tests {
         let second = east.handle.value();
         host.block_records.add(east).unwrap();
         for name in ["WEST", "EAST"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let direct = host.allocate_handle();
@@ -6259,7 +6307,7 @@ mod tests {
         let path = "references/child/tile.tif";
         let mut image = RasterImage::new(path, Vector3::ZERO, 8.0, 8.0);
         image.definition_handle = Some(handle);
-        let mut entity = EntityType::RasterImage(image);
+        let mut entity = EntityType::RasterImage(Box::new(image));
         for prefix in ["CHILD", "PARENT"] {
             let mut host = Document::new();
             let mut naming = SymbolNaming::MergePipe {
@@ -6307,10 +6355,10 @@ mod tests {
         br.flags.is_xref = true;
         br.xref_path = dir.join("inner.dwg").to_string_lossy().into_owned();
         mid.block_records.add(br).unwrap();
-        mid.add_entity(EntityType::Insert(document::entities::Insert::new(
+        mid.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "INNER",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let bytes = crate::io::save_to_bytes(&mid, "dwg", mid.version).unwrap();
         std::fs::write(dir.join("mid.dwg"), &bytes).unwrap();
@@ -6338,10 +6386,10 @@ mod tests {
             host.block_records.add(record).unwrap();
         }
         for name in ["MID", "DIRECT"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let unloaded = [UnloadKey::Direct(parent)].into_iter().collect();
@@ -6386,10 +6434,10 @@ mod tests {
         copy.handle = host.allocate_handle();
         copy.xref_path = "C:/Users/other/Desktop/inner.dwg".into();
         host.block_records.add(copy).unwrap();
-        host.add_entity(EntityType::Insert(document::entities::Insert::new(
+        host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "MID",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let rows = collect_entries(&host, dir.path(), &Default::default());
         assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
@@ -6433,10 +6481,10 @@ mod tests {
         let (mid, _) = write_nested_fixture(base);
         let (mut outer, _) = xref_doc_with("MID", &mid.to_string_lossy());
         outer
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "MID",
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         let path = base.join("outer.dwg");
         std::fs::write(
@@ -6451,10 +6499,10 @@ mod tests {
         east.xref_path = path.to_string_lossy().into_owned();
         host.block_records.add(east).unwrap();
         for name in ["WEST", "EAST"] {
-            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            host.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 name,
                 Vector3::ZERO,
-            )))
+            ))))
             .unwrap();
         }
         let all = collect_entries(&host, base, &Default::default());
@@ -6595,10 +6643,10 @@ mod tests {
         let dir = xref_tmpdir("deferred-nested");
         let (mid, inner) = write_nested_fixture(&dir);
         let (mut doc, _) = xref_doc_with("MID", &mid.to_string_lossy());
-        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+        doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "MID",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let mut alias = document::tables::BlockRecord::new("HOST_COPY");
         alias.handle = doc.allocate_handle();
@@ -6648,10 +6696,10 @@ mod tests {
                 .get(&scan_key)
                 .unwrap()
         ));
-        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+        doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "HOST_COPY",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
         let infos = super::resolve_xrefs_for_keys(&mut doc, &dir, &[key].into_iter().collect());
         assert_eq!(infos[0].status, XrefStatus::Loaded);
@@ -6683,7 +6731,7 @@ mod tests {
         let second = other.handle.value();
         doc.block_records.add(other).unwrap();
         for name in ["FIRST", "SECOND"] {
-            doc.add_entity(EntityType::Insert(document::entities::Insert::new(name, Vector3::ZERO))).unwrap();
+            doc.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(name, Vector3::ZERO)))).unwrap();
         }
         let count = |doc: &document::Document| doc.entities()
             .filter(|e| matches!(e, EntityType::Line(_))).count();
@@ -6759,7 +6807,7 @@ mod tests {
             8.0,
         );
         img.definition_handle = Some(img_h);
-        doc.add_entity(document::EntityType::RasterImage(img))
+        doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         // Unreferenced PDF definition → listed, never merged.
         let pdf_h = doc.allocate_handle();
@@ -7081,7 +7129,7 @@ mod tests {
             ensure_block_entities(&mut host, "WALLS");
             let mut insert = document::entities::Insert::new("WALLS", Vector3::ZERO);
             insert.common.owner_handle = host.header.model_space_block_handle;
-            let insert = host.add_entity(EntityType::Insert(insert)).unwrap();
+            let insert = host.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
             let mut fixture = Self {
                 dir,
                 path,
@@ -7165,7 +7213,7 @@ mod tests {
             strip_resolved_xref_content(&mut saved);
             let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
             // Nothing is left of the copies of the session that saved it.
-            merged_copies().lock().unwrap().remove(&self.br_handle);
+            merged_copies().lock().unwrap().take(&self.host, self.br_handle);
             let host_path = self.dir.join(format!("host.{format}"));
             let mut reopened = crate::io::load_bytes_finalized(&host_path, bytes).unwrap();
             let br = reopened.block_records.get("WALLS").unwrap().handle;
@@ -7252,7 +7300,7 @@ mod tests {
         let mut saved = fixture.host.clone();
         strip_resolved_xref_content(&mut saved);
         let bytes = crate::io::save_to_bytes(&saved, "dwg", saved.version).unwrap();
-        merged_copies().lock().unwrap().remove(&fixture.br_handle);
+        merged_copies().lock().unwrap().take(&fixture.host, fixture.br_handle);
         // The source is drawn again: its line has another handle.
         let stored = format!("{:X}", fixture.source_line.value());
         fixture.source = document::Document::new();
@@ -7297,7 +7345,7 @@ mod tests {
         placed.common.owner_handle = fixture.source.header.model_space_block_handle;
         let placed = fixture
             .source
-            .add_entity(EntityType::Insert(placed))
+            .add_entity(EntityType::Insert(Box::new(placed)))
             .unwrap();
         fixture.write_source();
         let keys: HashSet<_> = [fixture.br_handle].into_iter().collect();
@@ -7414,7 +7462,7 @@ mod tests {
     fn detach_erases_inserts_and_definition() {
         let (mut doc, key) = xref_doc_with("PLAN", "missing.dwg");
         let ins = document::entities::Insert::new("PLAN", document::types::Vector3::ZERO);
-        doc.add_entity(document::EntityType::Insert(ins)).unwrap();
+        doc.add_entity(document::EntityType::Insert(Box::new(ins))).unwrap();
         detach_reference(&mut doc, key).expect("detach");
         assert!(doc.block_records.get("PLAN").is_none());
         assert!(!doc.entities().any(|e| matches!(
@@ -7789,7 +7837,7 @@ mod tests {
                 let mut text = document::entities::Text::new();
                 text.style = "NOTE".to_string();
                 text.common.owner_handle = title_handle;
-                doc.add_entity(document::EntityType::Text(text)).unwrap();
+                doc.add_entity(document::EntityType::Text(Box::new(text))).unwrap();
                 // OTHER: not selected.
                 let mut other = document::tables::BlockRecord::new("OTHER");
                 other.handle = doc.allocate_handle();
@@ -7846,7 +7894,7 @@ mod tests {
             let insert =
                 document::entities::Insert::new("PLAN$0$TITLE", document::types::Vector3::ZERO);
             let handle = host
-                .add_entity(document::EntityType::Insert(insert))
+                .add_entity(document::EntityType::Insert(Box::new(insert)))
                 .expect("insert");
             assert!(host.get_entity(handle).is_some());
             std::fs::remove_dir_all(&dir).ok();
@@ -8078,7 +8126,7 @@ mod tests {
                 inner.common.owner_handle = door_h;
                 doc.add_entity(document::EntityType::Line(inner)).unwrap();
                 let ins = document::entities::Insert::new("DOOR", document::types::Vector3::ZERO);
-                doc.add_entity(document::EntityType::Insert(ins)).unwrap();
+                doc.add_entity(document::EntityType::Insert(Box::new(ins))).unwrap();
                 // Hatch (pattern names have no table — preserved verbatim).
                 let mut hatch = document::entities::Hatch::new();
                 hatch.pattern.name = "ANSI31".to_string();
@@ -8090,7 +8138,7 @@ mod tests {
                     .expect("add dimstyle");
                 let mut tol = document::entities::Tolerance::new();
                 tol.dimension_style_name = "ARCH".to_string();
-                doc.add_entity(document::EntityType::Tolerance(tol))
+                doc.add_entity(document::EntityType::Tolerance(Box::new(tol)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
@@ -8141,7 +8189,7 @@ mod tests {
                     .expect("add text style");
                 let mut text = document::entities::Text::new();
                 text.style = "NOTE".to_string();
-                doc.add_entity(document::EntityType::Text(text)).unwrap();
+                doc.add_entity(document::EntityType::Text(Box::new(text))).unwrap();
                 // Two foreign handles that cannot be remapped (plotstyle_flags
                 // set as a real writer would — otherwise the round-trip
                 // drops the handle).
@@ -8152,7 +8200,7 @@ mod tests {
                 let mut mline = document::entities::MLine::new();
                 mline.style_name = "STD".to_string();
                 mline.style_handle = Some(doc.allocate_handle());
-                doc.add_entity(document::EntityType::MLine(mline)).unwrap();
+                doc.add_entity(document::EntityType::MLine(Box::new(mline))).unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
             let outcome = bind_reference(&mut host, key, &dir, &dir).expect("bind");
@@ -8205,7 +8253,7 @@ mod tests {
                     8.0,
                 );
                 img.definition_handle = Some(h);
-                doc.add_entity(document::EntityType::RasterImage(img))
+                doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);
@@ -8242,7 +8290,7 @@ mod tests {
                     8.0,
                 );
                 img.definition_handle = Some(h);
-                doc.add_entity(document::EntityType::RasterImage(img))
+                doc.add_entity(document::EntityType::RasterImage(Box::new(img)))
                     .unwrap();
             });
             let (mut host, key) = xref_doc_with("PLAN", &xref_path);

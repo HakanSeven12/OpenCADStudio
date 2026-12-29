@@ -129,12 +129,12 @@ pub fn marker() -> Vec<EntityType> {
             true,
         ),
         sheet(&[(0.7, 1.0), (0.7, 0.7), (1.0, 0.7)], false),
-        EntityType::AttributeDefinition(comment),
-        EntityType::AttributeDefinition(definition(
+        EntityType::AttributeDefinition(Box::new(comment)),
+        EntityType::AttributeDefinition(Box::new(definition(
             TAG_STATUS,
             NoteStatus::Open.as_attribute(),
             Vector3::new(1.2, 1.25, 0.0),
-        )),
+        ))),
     ]
 }
 

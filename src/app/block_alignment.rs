@@ -50,7 +50,7 @@ impl OpenCADStudio {
         let anchor = alignment.anchor;
         let cached_wires = tab
             .scene
-            .wires_for_entities(&[document::EntityType::Insert(alignment.reference.clone())]);
+            .wires_for_entities(&[document::EntityType::Insert(Box::new(alignment.reference.clone()))]);
         let command = crate::modules::block_editor::alignment::AlignmentCommand::with_cached_wires(
             tab.id,
             alignment,

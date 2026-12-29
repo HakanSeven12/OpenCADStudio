@@ -643,7 +643,7 @@ impl Scene {
             // Skip the whole-document annotative scan when nothing annotative
             // changed since (PSLTSCALE toggles route through a full delta, which
             // fails this check and forces the recompute below).
-            if self.category_cache_valid(epoch, CACHE_CATEGORY_ANNOTATIVE, |h| {
+            if self.category_unchanged_since(epoch, CACHE_CATEGORY_ANNOTATIVE, |h, _| {
                 self.session.document
                     .get_entity(h)
                     .map(|e| crate::scene::annotative::is_annotative(&self.session.document, e))
@@ -1273,7 +1273,20 @@ impl Scene {
         }
         let previous = self.tessellation.base_exclude.replace(Some(Arc::clone(&reached)));
         let complex = self.tessellation.viewport_complex_lt.replace(None);
-        let wires = self.resident_wires_for(&self.view_spec(self.model_space_block_handle(), None, None, None, style_viewport));
+        // A large Model tile builds this base immediately after the complete
+        // tile. Keep the same annotation context for both passes. Switching
+        // to None here and back after REFEDIT evicts every INSERT from the
+        // tessellation memo when the edit has invalidated the dependency index.
+        let scale = if self.session.current_layout == "Model" {
+            crate::scene::annotative::scale_handle_by_name(
+                &self.session.document,
+                &self.session.document.header.current_annotation_scale,
+            )
+        } else {
+            None
+        };
+        let spec = self.view_spec(self.model_space_block_handle(), None, scale, None, style_viewport);
+        let wires = self.resident_wires_for(&spec);
         let gen = self.tessellation.last_model_wire_gen.get();
         self.tessellation.viewport_complex_lt.set(complex);
         *self.tessellation.base_exclude.borrow_mut() = previous;
@@ -1359,12 +1372,11 @@ impl Scene {
         mix(anno_scale_override
             .map(|scale| scale.to_bits() as u64)
             .unwrap_or(u64::MAX));
-        mix(annotation_scale_handle
-            .map(|handle| handle.value())
-            .unwrap_or(0));
         // The base set leaves out every object the scale (and ANNOALLVISIBLE)
         // reaches: one set for the Model view and every viewport scale.
-        match self.tessellation.base_exclude.borrow().as_ref() {
+        let excluded = self.tessellation.base_exclude.borrow();
+        mix(annotation_scale_handle.filter(|_| excluded.is_none()).map_or(0, |h| h.value()));
+        match excluded.as_ref() {
             Some(_) if family => mix(self.tessellation.base_family_sig.get()),
             Some(_) => mix(self.tessellation.base_exclude_sig.get()),
             None => mix(all_visible as u64),
@@ -2687,7 +2699,7 @@ impl Scene {
         if wire_gpu_patch_enabled() && block == self.model_space_block_handle() {
             let next_patch = WireGpuPatch {
                 preserve_hidden,
-                changes: Arc::new(deltas.clone()),
+                changes: Arc::new(placement),
                 runs: Arc::new(gpu_runs),
                 index_edits: Arc::new(index_edits),
                 new_handles_are_suffix,

@@ -22,7 +22,53 @@ impl<'a> HostSession<'a> {
             .is_some_and(|pending| pending.held)
     }
 
+    /// Whether the open step is one the host lends to a plugin.
+    pub(super) fn step_lent(&self) -> bool {
+        let pending = self.app.tabs[self.tab].history.pending.as_ref();
+        pending.is_some_and(|pending| pending.lent.is_some())
+    }
+
+    /// Lends the open step of the host to plugin `plugin_id`: what the plugin
+    /// writes joins it, and so does an undo group that the plugin begins and
+    /// ends. False when no step is open, or when it is lent already: then the
+    /// one who lent it first takes it back.
+    pub(super) fn lend_step(&mut self, plugin_id: &str) -> bool {
+        let pending = self.app.tabs[self.tab].history.pending.as_mut();
+        let Some(pending) = pending.filter(|pending| pending.lent.is_none()) else {
+            return false;
+        };
+        pending.lent = Some((pending.held, pending.plugin_owned));
+        let outer = pending.held;
+        (pending.held, pending.plugin_owned) = (true, true);
+        // The group of an outer plugin or script stays bound to it.
+        if !outer {
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
+        true
+    }
+
+    /// Takes back the step of [`Self::lend_step`]. It lands, unless something
+    /// around it held it open before.
+    pub(super) fn take_back_step(&mut self) {
+        let pending = self.app.tabs[self.tab].history.pending.as_mut();
+        let Some(was) = pending.and_then(|pending| pending.lent.take()) else {
+            return;
+        };
+        if !was.0 {
+            crate::plugin::writes::op_group_closed(self);
+        }
+        if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
+            (pending.held, pending.plugin_owned) = was;
+        }
+        if !was.0 {
+            self.app.finish_pending_history(self.tab);
+        }
+    }
+
     pub(super) fn check_undo_group_owner(&self, plugin_id: &str) -> Result<(), String> {
+        if self.step_lent() {
+            return Ok(());
+        }
         // Check before begin can reset the join target or end can land the step.
         if crate::plugin::writes::op_group_owner_matches(self, |owner| owner != plugin_id) {
             return Err("another plugin owns the open undo group".into());
@@ -31,6 +77,9 @@ impl<'a> HostSession<'a> {
     }
 
     pub fn begin_undo_group(&mut self, label: &str) {
+        if self.step_lent() {
+            return;
+        }
         self.app.tabs[self.tab].plugin_group_join = None;
         self.push_undo(label);
         if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
@@ -71,18 +120,28 @@ impl<'a> HostSession<'a> {
     }
 
     /// [`Self::begin_undo_group`] for a follow-up to the change the
-    /// `DocumentChangedDelta` of `version` on `tab_id` told of (#5445).
+    /// `DocumentChangedDelta` of `version` on `tab_id` told of (#5445). A
+    /// group that is open and joined already stays so: only the last few
+    /// versions are remembered, and the group itself adds to them.
     pub fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
         let tab = &self.app.tabs[self.tab];
+        if tab.id == tab_id && tab.plugin_group_join.is_some() && self.undo_group_open() {
+            return;
+        }
         let mark = (tab.id == tab_id)
             .then(|| tab.plugin_undo_marks.iter().rev().find(|mark| mark.0 == version))
             .flatten()
             .map(|&(_, changes, pending)| (changes, pending));
         self.begin_undo_group(label);
-        self.app.tabs[self.tab].plugin_group_join = mark;
+        if !self.step_lent() {
+            self.app.tabs[self.tab].plugin_group_join = mark;
+        }
     }
 
     pub fn end_undo_group(&mut self) {
+        if self.step_lent() {
+            return;
+        }
         let join = self.app.tabs[self.tab].plugin_group_join.take();
         if self.undo_group_open() {
             if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
@@ -241,8 +300,8 @@ impl<'a> HostSession<'a> {
             // Every numeric and point variable `getvar` reads; a point comes
             // as "x,y,z".
             other => {
-                let read = crate::app::quick_calc::sysvars(&self.app.tabs[self.tab]);
-                match (read.0)(&other.to_ascii_lowercase())? {
+                let tab = &self.app.tabs[self.tab];
+                match crate::app::quick_calc::sysvar(tab, &other.to_ascii_lowercase())? {
                     crate::calc::SysVar::Number(value) => {
                         Some(HostSettingValue::Number(value))
                     }

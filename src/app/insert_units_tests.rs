@@ -37,7 +37,7 @@ fn drawing() -> OpenCADStudio {
 
 fn placed(app: &OpenCADStudio) -> document::entities::Insert {
     let i = app.active_tab;
-    app.tabs[i]
+    *app.tabs[i]
         .scene
         .session.document
         .entities()

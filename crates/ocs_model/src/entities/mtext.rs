@@ -602,7 +602,7 @@ pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::
             text.rotation = run.rotation as f64;
             text.width_factor = run.width_factor as f64;
             text.oblique_angle = run.oblique as f64;
-            Some(document::EntityType::Text(text))
+            Some(document::EntityType::Text(Box::new(text)))
         })
         .collect()
 }

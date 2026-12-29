@@ -42,7 +42,7 @@ impl<'a> HostSession<'a> {
                         .iter()
                         .find(|b| b.common.handle == a.common.handle)
                         .cloned()
-                        .map(EntityType::AttributeEntity),
+                        .map(|v| EntityType::AttributeEntity(Box::new(v))),
                     _ => None,
                 }
             }
@@ -121,7 +121,7 @@ impl<'a> HostSession<'a> {
                 Some(EntityType::MLine(old)) => Some(old),
                 _ => None,
             };
-            crate::entities::mline::normalize_scripted_mline(old, new, self.document())?;
+            crate::entities::mline::normalize_scripted_mline(old.map(|v| &**v), new, self.document())?;
         }
         Ok(())
     }
@@ -240,7 +240,7 @@ impl<'a> HostSession<'a> {
             {
                 return Handle::NULL;
             }
-            insert.attributes.push(attribute);
+            insert.attributes.push(*attribute);
             if insert.seqend_handle.is_none() {
                 insert.seqend_handle = Some(self.document_mut().allocate_handle());
             }
@@ -386,7 +386,7 @@ impl<'a> HostSession<'a> {
             return false;
         }
         let ok = match entity {
-            EntityType::AttributeEntity(attribute) => self.replace_nested_attribute(attribute),
+            EntityType::AttributeEntity(attribute) => self.replace_nested_attribute(*attribute),
             entity => self.app.tabs[self.tab].scene.update_entity_plugin(entity),
         };
         self.app.sync_registered_layers(self.tab);
@@ -424,7 +424,7 @@ impl<'a> HostSession<'a> {
                     continue;
                 }
                 if let EntityType::AttributeEntity(attribute) = entity {
-                    if self.replace_nested_attribute(attribute) {
+                    if self.replace_nested_attribute(*attribute) {
                         results[idx] = true;
                         dirty_handles.push(handle);
                     }
@@ -556,7 +556,7 @@ impl<'a> HostSession<'a> {
                     if let Some(before) = self.host_model_entity(owner) {
                         rollback_nested.push(before);
                     }
-                    if !self.replace_nested_attribute(attribute) {
+                    if !self.replace_nested_attribute(*attribute) {
                         self.rollback_transaction_writes(
                             &mut rollback_nested,
                             &mut rollback_plain,

@@ -846,7 +846,7 @@ impl OpenCADStudio {
         // open menu or the colour list closes first, one per Escape.
         if let Some(ed) = self.mtext_editor.as_mut() {
             if ed.menu.take().is_some()
-                || std::mem::take(&mut ed.color_picker_open)
+                || ed.color_list_open.take().is_some()
                 || ed.matching.take().is_some()
             {
                 return Task::none();

@@ -36,7 +36,7 @@ fn setup() -> (Document, Handle, Handle, Handle, Handle) {
         .to_vec();
     apply_table(&mut doc, def, first, edited).unwrap();
     let insert = doc
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
     (doc, def, first, second, insert)
 }
@@ -189,7 +189,7 @@ fn lookup_multiple_outputs_reject_incompatible_rows_and_shared_scratch_reference
     let (mut doc, def, first, _, insert) = setup();
     let key = choices(&doc, None, insert)[1].0;
     let baseline = doc.clone();
-    doc.add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::UNIT_Y)))
+    doc.add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::UNIT_Y))))
         .unwrap();
     let before = doc.clone();
     assert!(native::evaluate(&doc, Some(&baseline), key, Input::Choice(1)).is_err());

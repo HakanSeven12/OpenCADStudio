@@ -151,7 +151,7 @@ fn standard_geometry(name: &str) -> Option<Vec<EntityType>> {
     };
     let solid = |c: [[f64; 2]; 4]| {
         let v = |i: usize| Vector3::new(c[i][0], c[i][1], 0.0);
-        EntityType::Solid(Solid::new(v(0), v(1), v(2), v(3)))
+        EntityType::Solid(Box::new(Solid::new(v(0), v(1), v(2), v(3))))
     };
     let (w, s) = (1.0 / 6.0, 0.267949);
     let d = 0.57735;

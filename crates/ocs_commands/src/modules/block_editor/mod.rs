@@ -260,7 +260,7 @@ pub fn bench_start_alignment_command(
     let targets =
         crate::scene::block_alignment::Targets::from_scene(scene, insert, alignment.plane);
     let cached_wires =
-        scene.wires_for_entities(&[document::EntityType::Insert(alignment.reference.clone())]);
+        scene.wires_for_entities(&[document::EntityType::Insert(Box::new(alignment.reference.clone()))]);
     Some(Box::new(alignment::AlignmentCommand::with_cached_wires(
         1,
         alignment,

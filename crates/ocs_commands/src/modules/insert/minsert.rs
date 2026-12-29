@@ -116,7 +116,7 @@ impl MinsertCommand {
         ins.column_count = self.columns.max(1);
         ins.row_spacing = self.row_spacing;
         ins.column_spacing = self.column_spacing;
-        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Insert(ins))))
+        CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Insert(Box::new(ins)))))
     }
 
     /// Store the value typed for `idx`, or say what it needs.

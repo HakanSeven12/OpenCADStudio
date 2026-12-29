@@ -6,7 +6,9 @@
 pub mod named_parameters;
 pub mod parametric_constraints;
 pub mod attached_graphics;
+pub mod raised;
 pub mod reference_only;
+pub mod text_halos;
 pub mod annotative;
 pub mod table_fields;
 pub mod block_metadata;
@@ -379,6 +381,12 @@ pub struct Visibility {
     /// Graphics plugins show with existing objects (API v89): in-memory only,
     /// never written to DWG/DXF (see [`attached_graphics`]).
     pub attached_graphics: attached_graphics::AttachedStore,
+    /// Objects plugins raised only to show them in 3D (API v112): in-memory
+    /// only, never written to DWG/DXF (see [`raised`]).
+    pub raised: raised::Raised,
+    /// Layers whose texts plugins have drawn with a halo (API v113): in-memory
+    /// only, never written to DWG/DXF (see [`text_halos`]).
+    pub text_halos: text_halos::TextHalos,
     /// Existing MTEXT replaced by an in-place editor draft.
     pub mtext_editor_hidden: Option<Handle>,
     /// During in-place block edit (REFEDIT), the handles of the entities being
@@ -401,6 +409,8 @@ pub struct EntityMarks<'a> {
     pub reference_only: &'a rustc_hash::FxHashSet<Handle>,
     /// The graphics plugins show with objects.
     pub attached: Option<&'a attached_graphics::AttachedStore>,
+    /// The layers whose texts have a halo.
+    pub text_halos: Option<&'a text_halos::HaloLayers>,
 }
 
 impl Visibility {
@@ -408,6 +418,7 @@ impl Visibility {
         EntityMarks {
             reference_only: self.reference_only.handles(),
             attached: (!self.attached_graphics.is_empty()).then_some(&self.attached_graphics),
+            text_halos: Some(&**self.text_halos.layers()).filter(|layers| !layers.is_empty()),
         }
     }
 
@@ -419,6 +430,8 @@ impl Visibility {
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
             attached_graphics: Default::default(),
+            raised: Default::default(),
+            text_halos: Default::default(),
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,

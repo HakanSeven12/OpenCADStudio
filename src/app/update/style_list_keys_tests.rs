@@ -222,7 +222,7 @@ fn the_filters_hide_rows_from_the_arrows() {
         .scene
         .session
         .document
-        .add_entity(document::entities::EntityType::Text(text))
+        .add_entity(document::entities::EntityType::Text(Box::new(text)))
         .unwrap();
     let _ = app.update(Message::TextStyle(TextStyleMsg::DialogOpen));
     click(&mut app, kind, "Gamma");

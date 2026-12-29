@@ -21,7 +21,7 @@ fn world_box_handles_leave_out_far_blocks_and_lines() {
         vec![line([0.0, 0.0], [1.0, 1.0])],
     );
     let insert = |x: f64, y: f64| {
-        EntityType::Insert(Insert::new("CHAIR".to_string(), Vector3::new(x, y, 0.0)))
+        EntityType::Insert(Box::new(Insert::new("CHAIR".to_string(), Vector3::new(x, y, 0.0))))
     };
     let far_block = scene.add_entity(insert(-500.0, 0.0));
     let far_line = scene.add_entity(line([-500.0, 10.0], [-490.0, 10.0]));

@@ -173,7 +173,7 @@ fn the_frame_of_a_filled_arrowhead_has_no_weight() {
         Vector3::ZERO,
         Vector3::new(50.0, 50.0, 0.0),
     ]);
-    let weights = stroke_weights(&mut document, EntityType::Leader(leader));
+    let weights = stroke_weights(&mut document, EntityType::Leader(Box::new(leader)));
     assert!(weights.contains(&0.0), "leader arrowhead: {weights:?}");
     assert!(weights.iter().any(|w| *w > 3.0), "its line: {weights:?}");
 }
@@ -185,6 +185,6 @@ fn the_perimeter_of_a_filled_solid_has_no_weight() {
         Vector3::new(3.0, 1.0, 0.0),
         Vector3::new(3.0, -1.0, 0.0),
     );
-    let weights = stroke_weights(&mut Document::new(), EntityType::Solid(solid));
+    let weights = stroke_weights(&mut Document::new(), EntityType::Solid(Box::new(solid)));
     assert!(!weights.is_empty() && weights.iter().all(|w| *w == 0.0), "{weights:?}");
 }

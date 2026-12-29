@@ -32,10 +32,10 @@ fn anonymous_reference(app: &mut OpenCADStudio) -> Handle {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::new(0., 120., 0.),
-        )))
+        ))))
         .unwrap();
     let copy = app.tabs[i]
         .scene

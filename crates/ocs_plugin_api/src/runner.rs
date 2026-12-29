@@ -385,7 +385,9 @@ fn notification_api_version(notification: &crate::host::HostNotification) -> u32
         N::EntityActivated { .. } => 53,
         N::MapTilesWanted { .. } => 105,
         N::TabActivated { .. } => 65,
+        N::PlotWaits { .. } => 110,
         N::SelectionPropertyEdited { .. } => 88,
+        N::LayersChanged { .. } => 111,
         N::DocumentOpened { .. } => 9,
         N::CommandStateChanged { .. } | N::DrawingChanged { .. } => 7,
         N::DocumentChangedV4 { .. }
@@ -547,6 +549,7 @@ fn handle_host_request(
                             s,
                             CommandStep::Done
                                 | CommandStep::Cancel
+                                | CommandStep::Dispatch(_)
                                 | CommandStep::CommitAndEnd(_)
                                 | CommandStep::CommitManyAndEnd(_)
                         );
@@ -886,6 +889,7 @@ fn handle_host_request_v4(
                             s,
                             CommandStep::Done
                                 | CommandStep::Cancel
+                                | CommandStep::Dispatch(_)
                                 | CommandStep::CommitAndEnd(_)
                                 | CommandStep::CommitManyAndEnd(_)
                         );

@@ -338,11 +338,9 @@ fn flags(sp: &Spline) -> i64 {
         (sp.flags.closed, CLOSED),
         (sp.flags.periodic, PERIODIC),
         (sp.flags.rational, RATIONAL),
-        // A spline read from a DWG has no planar bit, it follows from the points.
-        (
-            sp.flags.planar || (sp.dwg_scenario.is_some() && sp.is_planar()),
-            PLANAR,
-        ),
+        // A spline read from a DWG or drawn interactively may not set the planar
+        // flag bit explicitly; derive it from the points as well.
+        (sp.flags.planar || sp.is_planar(), PLANAR),
         (sp.flags.linear, LINEAR),
     ] {
         if on {
@@ -562,5 +560,18 @@ mod tests {
           (show "MOVED" (list (vla-get-objectname obj) (one 12 e) (all 11 e)))
         "#);
         check(&out, &["MOVED=(\"AcDbSpline\" (1.0 0.0 0.0) ((10.0 20.0 0.0) (12.0 23.0 0.0) (15.0 20.0 0.0)))"]);
+    }
+
+    #[test]
+    fn planar_spline_without_explicit_flag_reports_planar_bit() {
+        let mut sp = super::Spline::new();
+        sp.degree = 3;
+        sp.flags.planar = false;
+        sp.fit_points = vec![
+            super::Vector3::new(0.0, 0.0, 0.0),
+            super::Vector3::new(5.0, 4.0, 0.0),
+            super::Vector3::new(10.0, 0.0, 0.0),
+        ];
+        assert_ne!(super::flags(&sp) & super::PLANAR, 0);
     }
 }

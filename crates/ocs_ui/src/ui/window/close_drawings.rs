@@ -1,8 +1,9 @@
 //! The list shown when the application quits with drawings open. Every
 //! open drawing is one line with its state in colour (saved, pending save,
 //! discard, saving, failed); a tick saves it, no tick drops its changes.
-//! Save All / Discard All set every tick, Apply does it and quits; Discard &
-//! Quit (N) drops every change whatever is ticked. Built on
+//! With two or more drawings to decide on, Select All / Deselect All set every
+//! tick; Apply does it and quits; Discard & Quit drops every change whatever is
+//! ticked. Built on
 //! the look of the Customize User Interface export and import chooser.
 
 use iced::widget::{button, column, container, row, scrollable, text, Space};
@@ -206,6 +207,15 @@ fn line_view<'a>(line: &Line, busy: bool) -> Element<'a, Message> {
         .into()
 }
 
+/// A small button of the list's head; greyed out when it would change nothing.
+fn all_button<'a>(label: String, press: Option<Message>) -> Element<'a, Message> {
+    button(text(label).size(11))
+        .padding([3, 10])
+        .on_press_maybe(press)
+        .style(t::secondary_style)
+        .into()
+}
+
 /// The window. `busy`: Apply is running, so the choices are locked.
 pub fn view<'a>(
     lines: &[Line],
@@ -218,11 +228,6 @@ pub fn view<'a>(
     let fill = sizing.width == Length::Fill;
     let open: Vec<&Line> = lines.iter().filter(|l| l.state.open()).collect();
     let ticked = open.iter().filter(|l| l.state.saves()).count();
-    let all_mark = match ticked {
-        0 => Mark::Off,
-        n if n == open.len() => Mark::On,
-        _ => Mark::Some,
-    };
     let lead = if busy {
         crate::t!("Saving the selected drawings…").to_string()
     } else if open.len() == 1 {
@@ -230,26 +235,31 @@ pub fn view<'a>(
     } else {
         crate::tf!("{} drawings have unsaved changes.", open.len()).to_string()
     };
-    let header = row![
-        Space::new().width(4),
-        check(
-            all_mark,
-            (!busy && !open.is_empty()).then(|| {
-                msg(if all_mark == Mark::On {
-                    UnsavedDialogMsg::DiscardAll
-                } else {
-                    UnsavedDialogMsg::SaveAll
-                })
-            })
+    let mut header = row![text(crate::t!("Drawings")).size(14)]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    // One drawing has its own tick; only a longer list needs a way to set them all.
+    if open.len() > 1 {
+        header = header
+            .push(Space::new().width(6))
+            .push(all_button(
+                crate::t!("Select All").into_owned(),
+                (!busy && ticked < open.len()).then(|| msg(UnsavedDialogMsg::SaveAll)),
+            ))
+            .push(all_button(
+                crate::t!("Deselect All").into_owned(),
+                (!busy && ticked > 0).then(|| msg(UnsavedDialogMsg::DiscardAll)),
+            ));
+    }
+    let header = container(
+        header.push(Space::new().width(Length::Fill)).push(
+            text(crate::t!("Action to take"))
+                .size(12)
+                .color(t::MUTED()),
         ),
-        text(crate::t!("Drawings")).size(14).width(Length::Fill),
-        text(crate::t!("Action to take"))
-            .size(12)
-            .color(t::MUTED()),
-    ]
-    .spacing(10)
-    .padding([6, 8])
-    .align_y(Alignment::Center);
+    )
+    .padding([0, 8])
+    .center_y(Length::Fixed(32.0));
     let mut list = column![header].spacing(2);
     for line in lines {
         list = list.push(line_view(line, busy));
@@ -380,7 +390,7 @@ mod tests {
             })
             .collect();
         let folder = std::env::var_os("OCS_QUIT_LIST_SHOTS").map(std::path::PathBuf::from);
-        for (count, (w, h)) in [(12, (420.0, 380.0)), (12, (1400.0, 1000.0)), (12, (900.0, 1300.0)), (3, (800.0, 600.0))] {
+        for (count, (w, h)) in [(12, (420.0, 380.0)), (12, (1400.0, 1000.0)), (12, (900.0, 1300.0)), (3, (640.0, 420.0)), (1, (640.0, 330.0))] {
             lines.truncate(count);
             let shown = lines.clone();
             let window = iced::widget::container(crate::ui::modal::intrinsic(
@@ -398,6 +408,30 @@ mod tests {
                 shot.matches_image(&path).expect("write snapshot");
             }
         }
+    }
+
+    /// What a click on `label` sends, or `None` when it is absent or greyed out.
+    fn click(lines: &[Line], label: &str) -> Option<Message> {
+        let window = view(lines, false, crate::ui::modal::ModalSizing::FILL);
+        let mut ui = iced_test::simulator::Simulator::with_size(iced::Settings::default(), (640.0, 420.0), window);
+        ui.click(label).ok()?;
+        ui.into_messages().next()
+    }
+
+    #[test]
+    fn select_all_and_deselect_all_come_with_a_second_drawing() {
+        let one = [line(1, State::Unsaved { save: true }), line(2, State::Saved)];
+        assert!(click(&one, "Select All").is_none());
+        assert!(click(&one, "Deselect All").is_none());
+
+        let mixed = [line(1, State::Unsaved { save: true }), line(2, State::Unsaved { save: false })];
+        assert!(matches!(click(&mixed, "Select All"), Some(Message::UnsavedDialog(UnsavedDialogMsg::SaveAll))));
+        assert!(matches!(click(&mixed, "Deselect All"), Some(Message::UnsavedDialog(UnsavedDialogMsg::DiscardAll))));
+
+        // Nothing left to tick: greyed out.
+        let ticked = [line(1, State::Unsaved { save: true }), line(2, State::Unsaved { save: true })];
+        assert!(click(&ticked, "Select All").is_none());
+        assert!(click(&ticked, "Deselect All").is_some());
     }
 
     #[test]

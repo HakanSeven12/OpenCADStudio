@@ -22,6 +22,28 @@ fn fade_if_locked(
     }
 }
 
+/// Gives a wire the plot pen of its entity. A member of an arrow block with a
+/// colour of its own keeps that pen, and its colour follows the background and
+/// a locked layer as the entity's does.
+fn set_wire_pen(
+    document: &document::Document,
+    e: &EntityType,
+    wire: &mut WireModel,
+    aci: u8,
+    bg: [f32; 4],
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
+) {
+    let Some(own) = wire.element_color.filter(|_| !matches!(e, EntityType::MLine(_))) else {
+        wire.aci = aci;
+        return;
+    };
+    wire.aci = convert::tessellate::own_colour_index(&own);
+    if !wire.selected {
+        let shown = view::render::adapt_to_bg(wire.color, bg);
+        wire.color = fade_if_locked(document, e, shown, bg, display_options);
+    }
+}
+
 /// A polyline's whole path in vertex order, as absolute points with a NaN
 /// break wherever its linetype restarts (every vertex when PLINEGEN is off) —
 /// the path `tessellate` splits into one wire per arc segment plus one wire of
@@ -423,7 +445,7 @@ pub fn expand_block_object(
     let (cache, defn) = match resolved {
         Some(pair) => pair,
         None => {
-            let built = cache::block_cache::BlockCache::build_for_block(
+            let mut built = cache::block_cache::BlockCache::build_for_block(
                 document,
                 &insert.block_name,
                 anno_scale,
@@ -434,6 +456,9 @@ pub fn expand_block_object(
                 &fallback_depths,
                 display_options,
             );
+            if let Some(resident) = block_cache {
+                built.text_halos = resident.text_halos.clone();
+            }
             let cache_ref = fallback_cache.insert(built);
             let Some(defn) = cache_ref.defn(&insert.block_name) else {
                 return ExpandedBlockObject {
@@ -694,7 +719,9 @@ fn section_symbol_wires(
     sel: bool,
     lw_px: f32,
 ) -> Vec<WireModel> {
-    use crate::scene::convert::tessellate::{append_arrow, arrow_from_block, ArrowKind, DimGeom};
+    use crate::scene::convert::tessellate::{
+        append_arrow, arrow_from_block, own_colour_arrow_wires, ArrowKind, DimGeom,
+    };
 
     let nan = [f64::NAN; 3];
     let (ax, ay) = (s.end_a[0], s.end_a[1]);
@@ -751,6 +778,7 @@ fn section_symbol_wires(
 
     let mut lines: Vec<[f64; 3]> = Vec::new();
     let mut fill: Vec<[f64; 3]> = Vec::new();
+    let mut coloured: Vec<WireModel> = Vec::new();
 
     // Full cutting-plane line through the view, only when the style asks.
     if show_plane_line {
@@ -800,6 +828,14 @@ fn section_symbol_wires(
                 lines.push([p0[0] as f64, p0[1] as f64, 0.0]);
                 lines.push([p1[0] as f64, p1[1] as f64, 0.0]);
             }
+            coloured.extend(own_colour_arrow_wires(
+                &g.arrow_parts,
+                &h.value().to_string(),
+                sel,
+                lw_px,
+                color[3],
+                &|p| [p[0] as f64, p[1] as f64, 0.0],
+            ));
             for t in g.arrow_fill.chunks_exact(3) {
                 for p in t {
                     fill.push([p[0] as f64, p[1] as f64, 0.0]);
@@ -862,6 +898,7 @@ fn section_symbol_wires(
         fw.line_weight_px = lw_px;
         wires.push(fw);
     }
+    wires.extend(coloured);
     wires
 }
 
@@ -1755,7 +1792,7 @@ fn tessellate_entity_inner(
             display_options,
         );
         for w in &mut wires {
-            w.aci = aci;
+            set_wire_pen(document, e, w, aci, bg_color, display_options);
             // The whole-dimension box is a broad-phase hint for stroke/fill
             // wires (picked by proximity). An empty SDF-text wire instead
             // keeps its own tight glyph-box AABB so the text pick box hugs the
@@ -1788,7 +1825,7 @@ fn tessellate_entity_inner(
             display_options,
         );
         for w in &mut wires {
-            w.aci = aci;
+            set_wire_pen(document, e, w, aci, bg_color, display_options);
             // As with dimensions: keep the whole-leader box only on stroke/fill
             // wires; empty SDF-text wires keep their tight glyph-box AABB.
             if !w.points.is_empty() || !w.fill_tris.is_empty() {
@@ -2006,7 +2043,7 @@ fn tessellate_entity_inner(
         crate::scene::frame::entity_kind(e)
             .map(|kind| crate::scene::frame::mode(document, kind, display_options.image_frame));
     for b in &mut bases {
-        b.aci = aci;
+        set_wire_pen(document, e, b, aci, bg_color, display_options);
         // SDF text wires carry a glyph-bounds AABB (the true text extent) set
         // in the Text arm; entity_aabb would mis-place the pick box for MTEXT,
         // so don't clobber it. Every other wire takes the entity AABB.
@@ -2574,7 +2611,7 @@ mod ellipse_bounds_tests {
         el.minor_axis_ratio = 0.3;
         el.start_parameter = start;
         el.end_parameter = end;
-        document::EntityType::Ellipse(el)
+        document::EntityType::Ellipse(Box::new(el))
     }
 
     #[test]
@@ -3198,7 +3235,7 @@ pub(crate) mod proxy_text_tests {
         let mut blob = (8 + body.len() as u32).to_le_bytes().to_vec();
         blob.extend_from_slice(&(records.len() as u32).to_le_bytes());
         blob.extend(body);
-        let mut entity = EntityType::Unknown(document::entities::UnknownEntity::new("ACME_NOTE"));
+        let mut entity = EntityType::Unknown(Box::new(document::entities::UnknownEntity::new("ACME_NOTE")));
         entity.common_mut().handle = Handle::new(1);
         entity.common_mut().graphic_data = Some(blob);
         tessellate_entity(

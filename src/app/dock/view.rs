@@ -147,7 +147,7 @@ impl OpenCADStudio {
                 // Checked = open and docked on this edge.
                 let checked = self.pallet_menu_entries(side, tab);
                 let (_, plus_top) = self.dock_strip_layout(side);
-                let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names);
+                let items = dock_edge_menu_items(side, &checked, self.dock_ui.dock.strip_names, &self.pallets_without_clouds(tab));
                 let (ww, wh) = self.dock_workspace_size();
                 let menu_w = crate::ui::kit::menu::popup_width(&items, wh);
                 let strip = self.dock_strip_width(side);
@@ -221,6 +221,28 @@ impl OpenCADStudio {
             .width(Fill)
             .height(Fill)
             .into()
+    }
+
+    /// The point cloud pallets that cannot open on `tab`, with the reason
+    /// their command gives: the menu shows them greyed (#6153).
+    pub(in crate::app) fn pallets_without_clouds(&self, tab: &DocumentTab) -> Vec<(crate::ui::dock::PanelId, String)> {
+        use crate::ui::dock::PanelId;
+        let model = tab.scene.session.current_layout == "Model";
+        let clouds = crate::ui::window::cloud_align::listed(&tab.scene.session.document).len();
+        let mut out = Vec::new();
+        if !model {
+            out.push((PanelId::CloudAlign, crate::tr!("cloud-align", "model-only")));
+            out.push((PanelId::CloudAdjust, crate::tr!("cloud-adjust", "model-only")));
+            out.push((PanelId::CloudCompare, crate::tr!("cloud-compare", "model-only")));
+        } else if clouds < 2 {
+            out.push((PanelId::CloudAlign, crate::tr!("cloud-align", "two-clouds")));
+            out.push((PanelId::CloudAdjust, crate::tr!("cloud-adjust", "two-clouds")));
+        }
+        if clouds == 0 {
+            out.push((PanelId::CloudCompare, crate::tr!("cloud-compare", "no-clouds")));
+            out.push((PanelId::CloudWeed, crate::tr!("cloud-weed", "no-clouds")));
+        }
+        out
     }
 
     /// The edge (+) pallet menu rows for one edge: built-ins first in their
@@ -1673,16 +1695,21 @@ fn dock_edge_menu_items(
     side: crate::app::config::DockSide,
     checked: &[(MenuPanel, bool)],
     names: crate::ui::dock::StripNames,
+    unavailable: &[(crate::ui::dock::PanelId, String)],
 ) -> Vec<crate::ui::kit::menu::Item> {
     use crate::ui::dock::{DockMsg, StripNames};
     use crate::ui::kit::menu::{Item, Mark};
     let mut items: Vec<Item> = checked
         .iter()
         .map(|(entry, checked)| {
-            Item::new(
-                entry.title(),
-                Message::Dock(DockMsg::EdgeMenuToggle(side, entry.id())),
-            )
+            let why = unavailable.iter().find(|(id, _)| *id == entry.id() && !checked);
+            match why {
+                Some((_, reason)) => Item::disabled(entry.title(), reason.as_str()),
+                None => Item::new(
+                    entry.title(),
+                    Message::Dock(DockMsg::EdgeMenuToggle(side, entry.id())),
+                ),
+            }
             .mark(Mark::Check(*checked))
             .icon(entry.icon())
         })

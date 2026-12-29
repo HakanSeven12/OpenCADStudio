@@ -32,25 +32,34 @@ static LISP_OUTPUT_BUFFER: Mutex<String> = Mutex::new(String::new());
 
 /// Flush any buffered OpenCAD LISP output to the active host session.
 ///
-/// While an interactive command is active the text stays buffered: the host answers
-/// requests that arrive during an interactive step with a placeholder host that discards
-/// output, so it is delivered when the command ends instead.
+/// While an interactive command is active, routes output through
+/// `try_push_interactive_output` so prompts and status messages appear immediately;
+/// if the interactive channel is unavailable, the text stays buffered until the command ends.
 pub fn flush_lisp_output() {
-    if active_interactive().is_some() {
-        return;
-    }
     let text = {
         let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut *buf)
     };
-    if !text.is_empty() {
-        for line in text.split('\n') {
-            let msg = line.trim_end_matches('\r');
-            if !msg.is_empty() {
-                let _ = with_host(|h| {
-                    h.push_output(msg);
-                });
+    if text.is_empty() {
+        return;
+    }
+    if active_interactive().is_some() {
+        if !try_push_interactive_output(&text) {
+            let mut buf = LISP_OUTPUT_BUFFER.lock().unwrap_or_else(|e| e.into_inner());
+            if buf.is_empty() {
+                *buf = text;
+            } else {
+                buf.insert_str(0, &text);
             }
+        }
+        return;
+    }
+    for line in text.split('\n') {
+        let msg = line.trim_end_matches('\r');
+        if !msg.is_empty() {
+            let _ = with_host(|h| {
+                h.push_output(msg);
+            });
         }
     }
 }
@@ -703,6 +712,7 @@ fn close_leaked_undo_marks(bridge: &Arc<Mutex<OpenCadRustBridge>>) {
         let mut br = bridge.lock().unwrap_or_else(|e| e.into_inner());
         if br.undo_mark_depth > 0 {
             br.undo_mark_depth = 0;
+            br.sync_undoctl_group_bit();
             if active_interactive().is_some() {
                 br.deferred_end_undo_group = true;
                 false
@@ -3040,6 +3050,19 @@ fn park_deferred_edits(
 }
 
 impl OpenCadRustBridge {
+    fn sync_undoctl_group_bit(&mut self) {
+        let cur = match self.sysvars.get("UNDOCTL") {
+            Some(DxfValue::Int(n)) => *n,
+            _ => 53,
+        };
+        let next = if self.undo_mark_depth > 0 {
+            cur | 8
+        } else {
+            cur & !8
+        };
+        self.sysvars.insert("UNDOCTL".into(), DxfValue::Int(next));
+    }
+
     fn has_edits(&self) -> bool {
         !(self.deferred_setvars.is_empty()
             && self.deferred_entmods.is_empty()
@@ -3848,6 +3871,9 @@ fn push_common_dxf_groups(
     }
     if let Some(rgb) = common.color.to_true_color_value() {
         list.push((420, DxfValue::Int(rgb as i64)));
+        if let Some(name) = &common.color_name {
+            list.push((430, DxfValue::Str(name.clone())));
+        }
     }
     if common.line_weight != ocs_plugin_api::host::codec::types::LineWeight::ByLayer {
         list.push((370, DxfValue::Int(common.line_weight.value() as i64)));
@@ -3932,6 +3958,16 @@ fn apply_common_dxf_groups(
                 common.color =
                     ocs_plugin_api::host::codec::types::Color::from_true_color_value(rgb as i32);
             }
+        }
+    }
+    // The color book name belongs to the color given with it.
+    if elist.iter().any(|(code, _)| matches!(code, 62 | 420)) {
+        let name = elist.iter().find_map(|(code, val)| match val {
+            DxfValue::Str(name) if *code == 430 && !name.is_empty() => Some(name.clone()),
+            _ => None,
+        });
+        if common.color_name != name {
+            common.color_name = name;
         }
     }
 }
@@ -4104,7 +4140,7 @@ fn attdef_from_elist(elist: &[(i16, DxfValue)]) -> Result<EntityType, String> {
     if !(a.height.is_finite() && a.height > 0.0) {
         return Err("entmake ATTDEF needs a height above 0 (group 40)".into());
     }
-    Ok(EntityType::AttributeDefinition(a))
+    Ok(EntityType::AttributeDefinition(Box::new(a)))
 }
 
 fn apply_elist_to_mtext(mt: &mut MText, elist: &[(i16, DxfValue)]) {
@@ -4284,7 +4320,7 @@ fn attrib_for_host(
     }
     a.common.handle = Handle::new(attrib_handle);
     a.common.owner_handle = insert_handle;
-    Some(EntityType::AttributeEntity(a))
+    Some(EntityType::AttributeEntity(Box::new(a)))
 }
 
 /// Dimension measurement in DXF units: linear distance for linear/radial/arc/ordinate
@@ -5550,7 +5586,7 @@ impl OpenCadRustBridge {
                 let layer = self.current_layer();
                 match dxf_to_entity(elist, &layer, self.current_color)? {
                     EntityType::Insert(ins) => {
-                        self.pending_insert = Some(ins);
+                        self.pending_insert = Some(*ins);
                         self.pending_insert_xdata = xdata;
                     }
                     _ => return Err("entmake INSERT failed".into()),
@@ -5611,7 +5647,7 @@ impl OpenCadRustBridge {
                     .take()
                     .ok_or("entmake SEQEND without an open INSERT (66 . 1) or POLYLINE")?;
                 let xdata = self.pending_insert_xdata.take();
-                self.place_made_entity(EntityType::Insert(ins), xdata).map(Some)
+                self.place_made_entity(EntityType::Insert(Box::new(ins)), xdata).map(Some)
             }
             _ => {
                 if self.pending_insert.take().is_some() {
@@ -8583,6 +8619,7 @@ impl CadBridge for OpenCadRustBridge {
             }
         }
         self.undo_mark_depth += 1;
+        self.sync_undoctl_group_bit();
         Ok(())
     }
 
@@ -8591,6 +8628,7 @@ impl CadBridge for OpenCadRustBridge {
             return Ok(());
         }
         self.undo_mark_depth -= 1;
+        self.sync_undoctl_group_bit();
         if self.undo_mark_depth == 0 {
             if active_interactive().is_some() {
                 self.deferred_end_undo_group = true;
@@ -8637,6 +8675,9 @@ impl CadBridge for OpenCadRustBridge {
             b.check_cancelled()?;
             if let Some((_, pt)) = res {
                 self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
+            } else {
+                // Standard CAD ERRNO 52: user pressed Enter without selecting an entity.
+                self.sysvars.insert("ERRNO".into(), DxfValue::Int(52));
             }
             return Ok(res);
         }
@@ -8655,9 +8696,23 @@ impl CadBridge for OpenCadRustBridge {
     ) -> Result<Option<lisp_cad::bridge::NentSelResult>, String> {
         use lisp_cad::bridge::NentSelResult;
 
-        if let Some(pick_pt) = pt {
+        if let Some(pick_pt_ucs) = pt {
             self.flush_host_writes_now();
             const PICK_TOL: f64 = 2.0;
+            // `nentselp` accepts a UCS point; transform to WCS for entity hit-testing.
+            let ucs_org = match self.get_var("UCSORG") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 0.0, 0.0],
+            };
+            let ucs_x = match self.get_var("UCSXDIR") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [1.0, 0.0, 0.0],
+            };
+            let ucs_y = match self.get_var("UCSYDIR") {
+                Ok(DxfValue::Point(p)) => p,
+                _ => [0.0, 1.0, 0.0],
+            };
+            let pick_pt = ucs_point_to_world(pick_pt_ucs, ucs_org, ucs_x, ucs_y);
             let active_tab = match self.get_var("CTAB") {
                 Ok(DxfValue::Str(s)) if !s.trim().is_empty() => s,
                 _ => "Model".to_string(),
@@ -8691,8 +8746,9 @@ impl CadBridge for OpenCadRustBridge {
                     }
                     let h = ent.common().handle.value();
                     if let EntityType::Insert(ins) = ent {
-                        if let Some((d, res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
+                        if let Some((d, mut res)) = hit_test_insert(doc, h, ins, pick_pt, mat4_identity(), &[], 0) {
                             if d <= PICK_TOL && d < best.as_ref().map_or(f64::INFINITY, |(bd, _)| *bd) {
+                                res.pick_pt = pick_pt_ucs;
                                 best = Some((d, res));
                             }
                         }
@@ -8703,7 +8759,7 @@ impl CadBridge for OpenCadRustBridge {
                                 d,
                                 NentSelResult {
                                     handle: h,
-                                    pick_pt,
+                                    pick_pt: pick_pt_ucs,
                                     matrix: None,
                                     containers: Vec::new(),
                                 },
@@ -10423,7 +10479,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             text.common.color = col;
         }
-        Ok(EntityType::Text(text))
+        Ok(EntityType::Text(Box::new(text)))
     } else if etype.eq_ignore_ascii_case("MTEXT") {
         let mut mtext = MText::default();
         apply_elist_to_mtext(&mut mtext, elist);
@@ -10456,7 +10512,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             solid.common.color = col;
         }
-        Ok(EntityType::Solid(solid))
+        Ok(EntityType::Solid(Box::new(solid)))
     } else if etype.eq_ignore_ascii_case("INSERT") {
         let pt = p10.unwrap_or([0.0, 0.0, 0.0]);
         let mut insert = Insert::new(&block_name, Vector3::new(pt[0], pt[1], pt[2]));
@@ -10471,7 +10527,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             insert.common.color = col;
         }
-        Ok(EntityType::Insert(insert))
+        Ok(EntityType::Insert(Box::new(insert)))
     } else if etype.eq_ignore_ascii_case("DIMENSION") {
         let mut dim = dimension_from_elist(elist)?;
         if !elist.iter().any(|(c, _)| *c == 3) {
@@ -10505,21 +10561,21 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             spline.common.color = col;
         }
-        Ok(EntityType::Spline(spline))
+        Ok(EntityType::Spline(Box::new(spline)))
     } else if etype.eq_ignore_ascii_case("ELLIPSE") {
         let mut e = ellipse::from_elist(elist)?;
         e.common.layer = layer;
         if let Some(col) = ent_color {
             e.common.color = col;
         }
-        Ok(EntityType::Ellipse(e))
+        Ok(EntityType::Ellipse(Box::new(e)))
     } else if etype.eq_ignore_ascii_case("WIPEOUT") {
         let mut wipeout = wipeout::from_elist(elist)?;
         wipeout.common.layer = layer;
         if let Some(col) = ent_color {
             wipeout.common.color = col;
         }
-        Ok(EntityType::Wipeout(wipeout))
+        Ok(EntityType::Wipeout(Box::new(wipeout)))
     } else if etype.eq_ignore_ascii_case("HATCH") {
         let mut hatch = hatch::from_elist(elist)?;
         hatch.common.layer = layer;
@@ -10547,7 +10603,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             face.common.color = col;
         }
-        Ok(EntityType::Face3D(face))
+        Ok(EntityType::Face3D(Box::new(face)))
     } else if etype.eq_ignore_ascii_case("LEADER") {
         let ds = current_dimstyle_from_host().unwrap_or_else(|| "Standard".into());
         let mut leader = dxf_entities::leader_from_elist(elist, &ds)?;
@@ -10555,7 +10611,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             leader.common.color = col;
         }
-        Ok(EntityType::Leader(leader))
+        Ok(EntityType::Leader(Box::new(leader)))
     } else if etype.eq_ignore_ascii_case("TOLERANCE") {
         let ds = current_dimstyle_from_host().unwrap_or_else(|| "Standard".into());
         let mut tol = dxf_entities::tolerance_from_elist(elist, &ds)?;
@@ -10563,7 +10619,7 @@ fn dxf_to_entity_shape(
         if let Some(col) = ent_color {
             tol.common.color = col;
         }
-        Ok(EntityType::Tolerance(tol))
+        Ok(EntityType::Tolerance(Box::new(tol)))
     } else if etype.eq_ignore_ascii_case("MULTILEADER") {
         let mut ml = mleader::from_elist(elist)?;
         ml.common.layer = layer;
@@ -10748,7 +10804,7 @@ fn attrib_chains(doc: &CadDocument) -> Vec<AttribChain> {
         let run: Vec<&ocs_plugin_api::host::codec::entities::AttributeEntity> = all[i + 1..]
             .iter()
             .map_while(|e| match e {
-                EntityType::AttributeEntity(a) => Some(a),
+                EntityType::AttributeEntity(a) => Some(a.as_ref()),
                 _ => None,
             })
             .collect();
@@ -11005,15 +11061,13 @@ fn entity_to_dxf(ent: &EntityType) -> Vec<(i16, DxfValue)> {
         }
         EntityType::LwPolyline(p) => {
             list.insert(0, (0, DxfValue::Str("LWPOLYLINE".into())));
+            list.push((90, DxfValue::Int(p.vertices.len() as i64)));
             list.push((70, DxfValue::Int(if p.is_closed { 1 } else { 0 })));
             if let Some(w) = polyline_width::constant(p) {
                 list.push((43, DxfValue::Real(w)));
             }
             list.push((38, DxfValue::Real(p.elevation)));
-            if p.thickness.abs() > 1e-12 {
-                list.push((39, DxfValue::Real(p.thickness)));
-            }
-            list.push((90, DxfValue::Int(p.vertices.len() as i64)));
+            list.push((39, DxfValue::Real(p.thickness)));
             for (v, (start, end)) in p.vertices.iter().zip(polyline_width::widths(p)) {
                 list.push((10, DxfValue::Point([v.location.x, v.location.y, 0.0])));
                 list.push((40, DxfValue::Real(start)));
@@ -12076,6 +12130,16 @@ fn insert_transform_matrix(
         [0.0, 0.0, sz, tz],
         [0.0, 0.0, 0.0, 1.0],
     ]
+}
+
+/// A point of the UCS with this origin and these axes, in the world.
+fn ucs_point_to_world(p: [f64; 3], origin: [f64; 3], x: [f64; 3], y: [f64; 3]) -> [f64; 3] {
+    let z = [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+    ];
+    std::array::from_fn(|i| origin[i] + p[0] * x[i] + p[1] * y[i] + p[2] * z[i])
 }
 
 fn hit_test_insert(
@@ -15828,7 +15892,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
 
         let mut mock_host = crate::context::DebugHost::new(None);
         let ins = Insert::new("FXB", Vector3::new(1.0, 2.0, 0.0));
-        let ins_h = mock_host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = mock_host.add_entity(EntityType::Insert(Box::new(ins))).value();
         assert_ne!(ins_h, 0);
 
         let code = r#"
@@ -16263,7 +16327,7 @@ NEGF=empty"))
             a.text_style = "Standard".to_string();
             ins.attributes.push(a);
         }
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
         assert_ne!(ins_h, 0);
         let hex = |h: u64| format!("{:X}", h);
         let code = r#"
@@ -16306,11 +16370,11 @@ NEGF=empty"))
         nested.height = 2.5;
         nested.text_style = "Standard".to_string();
         ins.attributes.push(nested);
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
         let mut flat = AttributeEntity::new("TAG1".to_string(), "v1".to_string());
         flat.height = 2.5;
         flat.text_style = "Standard".to_string();
-        let flat_h = host.add_entity(EntityType::AttributeEntity(flat)).value();
+        let flat_h = host.add_entity(EntityType::AttributeEntity(Box::new(flat))).value();
         assert_ne!(ins_h, 0);
         assert_ne!(flat_h, 0);
         let code = r#"
@@ -16356,8 +16420,8 @@ NEGF=empty"))
             a.insertion_point = Vector3::new(4.0, 5.0, 0.0);
             ins.attributes.push(a);
         }
-        let ins_h = host.add_entity(EntityType::Insert(ins)).value();
-        host.add_entity(EntityType::Insert(Insert::new("PLAIN", Vector3::new(0.0, 0.0, 0.0))));
+        let ins_h = host.add_entity(EntityType::Insert(Box::new(ins))).value();
+        host.add_entity(EntityType::Insert(Box::new(Insert::new("PLAIN", Vector3::new(0.0, 0.0, 0.0)))));
         {
             let doc = host.document_mut();
             let mut original = BlockRecord::new("DOOR");
@@ -16437,7 +16501,7 @@ NEGF=empty"))
         a.height = 2.5;
         a.text_style = "Standard".to_string();
         ins.attributes.push(a);
-        host.add_entity(EntityType::Insert(ins));
+        host.add_entity(EntityType::Insert(Box::new(ins)));
         let code = r#"
           (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
           (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
@@ -16496,7 +16560,7 @@ NEGF=empty"))
         a.height = 2.5;
         a.text_style = "Standard".to_string();
         ins.attributes.push(a);
-        host.add_entity(EntityType::Insert(ins));
+        host.add_entity(EntityType::Insert(Box::new(ins)));
         let code = r#"
           (entmake '((0 . "BLOCK") (2 . "FXB") (70 . 2) (10 0.0 0.0 0.0)))
           (entmake '((0 . "POINT") (10 0.0 0.0 0.0)))
@@ -17167,15 +17231,15 @@ mod ssget_early_filter_tests {
                 let mut t = Text::new();
                 t.value = "T".into();
                 t.common.layer = layer.to_string();
-                host.add_entity(EntityType::Text(t));
+                host.add_entity(EntityType::Text(Box::new(t)));
                 let mut e = Ellipse::new();
                 e.common.layer = layer.to_string();
-                host.add_entity(EntityType::Ellipse(e.clone()));
+                host.add_entity(EntityType::Ellipse(Box::new(e.clone())));
                 e.start_parameter = 0.5;
-                host.add_entity(EntityType::Ellipse(e));
+                host.add_entity(EntityType::Ellipse(Box::new(e)));
                 let mut p = Polyline2D::new();
                 p.common.layer = layer.to_string();
-                host.add_entity(EntityType::Polyline2D(p));
+                host.add_entity(EntityType::Polyline2D(Box::new(p)));
             }
             let mut l = Line::new();
             l.common.owner_handle = Handle::new(paper);
@@ -17489,5 +17553,200 @@ mod ssget_early_filter_tests {
                 || out.contains("LTS=2.50 LW=35 THK=4.00 VIS=1 NRM=3"),
             "unexpected output: {out}"
         );
+    }
+
+    #[test]
+    fn test_undoctl_bit_8_tracks_vla_undo_marks() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq doc (vla-get-activedocument (vlax-get-acad-object)))
+              (setq before (logand 8 (getvar 'undoctl)))
+              (vla-startundomark doc)
+              (setq during (logand 8 (getvar 'undoctl)))
+              (while (= 8 (logand 8 (getvar 'undoctl)))
+                (vla-endundomark doc))
+              (setq after (logand 8 (getvar 'undoctl)))
+              (princ (strcat "B=" (itoa before) " D=" (itoa during) " A=" (itoa after))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("B=0 D=8 A=0"), "unexpected UNDOCTL output: {out}");
+    }
+
+    #[test]
+    fn test_entmake_lwpolyline_with_nil_tail() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq src (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                    (90 . 4) (70 . 1)
+                                    (10 0.0 0.0) (10 10.0 0.0) (10 10.0 10.0) (10 0.0 10.0))))
+              (setq circ (entmakex '((0 . "CIRCLE") (8 . "0") (10 5.0 5.0 0.0) (40 . 2.0))))
+              (setq enx (entget circ))
+              (setq made (entmake
+                (append
+                  (list '(0 . "LWPOLYLINE") '(100 . "AcDbEntity") '(100 . "AcDbPolyline") '(90 . 3) '(70 . 1))
+                  (list '(10 20.0 20.0) '(10 24.0 20.0) '(10 22.0 24.0))
+                  (list (assoc 999 enx)))))
+              (princ (strcat "OK=" (if made "1" "0") " CNT=" (itoa (length (vl-remove-if-not '(lambda (x) (= 10 (car x))) (entget src)))))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("OK=1 CNT=4"), "unexpected output: {out}");
+    }
+
+    #[test]
+    fn test_getinterfaceobject_accmcolor_nearest_aci_with_host_palette() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq o (vla-getinterfaceobject
+                        (vlax-get-acad-object)
+                        (strcat "autocad.accmcolor." (substr (getvar 'acadver) 1 2))))
+              (vla-setrgb o 255 255 0)
+              (setq c1 (vla-get-colorindex o))
+              (vla-put-colorindex o 5)
+              (setq rgb5 (list (vla-get-red o) (vla-get-green o) (vla-get-blue o)))
+              (vlax-release-object o)
+              (princ (strcat "C1=" (itoa c1) " RGB5=" (vl-princ-to-string rgb5))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("C1=2 RGB5=(0 0 255)"),
+            "unexpected AcCmColor output: {out}"
+        );
+    }
+
+    #[test]
+    fn test_lwpolyline_dxf_header_order_and_nentselp_vertex_insert() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq e (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                  (90 . 3) (70 . 0)
+                                  (10 0.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0)
+                                  (10 10.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0)
+                                  (10 10.0 10.0) (40 . 0.0) (41 . 0.0) (42 . 0.0))))
+              (setq hit (nentselp '(5.0 0.0 0.0)))
+              (setq enx (entget (car hit)))
+              (setq h (reverse (member (assoc 39 enx) (reverse enx))))
+              (setq v (assoc 90 h))
+              (setq modded (entmod
+                (append
+                  (subst (cons 90 (1+ (cdr v))) v h)
+                  (list '(10 0.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 5.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 10.0 0.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        '(10 10.0 10.0) '(40 . 0.0) '(41 . 0.0) '(42 . 0.0)
+                        (assoc 210 enx)))))
+              (setq new-n (cdr (assoc 90 (entget e))))
+              (princ (strcat "HIT=" (if hit "1" "0") " V=" (itoa (cdr v)) " NEW=" (itoa new-n))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("HIT=1 V=3 NEW=4"),
+            "unexpected lwpolyline nentselp/entmod output: {out}"
+        );
+    }
+
+    #[test]
+    fn test_nentselp_hits_large_bulge_arc_and_elevated_lwpolyline() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              ;; Semicircle of radius 1000 from (0,0) to (2000,0) with bulge 1.0 (midpoint at (1000,-1000))
+              (setq arc_pl (entmakex '((0 . "LWPOLYLINE") (100 . "AcDbEntity") (100 . "AcDbPolyline")
+                                       (90 . 2) (70 . 0) (38 . 25.0)
+                                       (10 0.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 1.0)
+                                       (10 2000.0 0.0) (40 . 0.0) (41 . 0.0) (42 . 0.0))))
+              (setq hit (nentselp '(1000.0 -1000.0 0.0)))
+              (princ (strcat "BULGE_HIT=" (if (and hit (equal (car hit) arc_pl)) "1" "0"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(
+            out.contains("BULGE_HIT=1"),
+            "expected nentselp to hit large-radius elevated bulged polyline: {out}"
+        );
+    }
+
+    /// A 3D polyline and an ellipse that lie above the pick point are hit in plan, as a
+    /// line is, and a large ellipse is not missed between two chords.
+    #[test]
+    fn nentselp_hits_raised_and_large_curves() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq pl (entmakex '((0 . "POLYLINE") (100 . "AcDbEntity") (100 . "AcDb3dPolyline")
+                                   (10 0.0 0.0 0.0) (70 . 8))))
+              (entmake '((0 . "VERTEX") (10 0.0 0.0 40.0) (70 . 32)))
+              (entmake '((0 . "VERTEX") (10 100.0 0.0 60.0) (70 . 32)))
+              (entmake '((0 . "SEQEND")))
+              (setq el (entmakex '((0 . "ELLIPSE") (100 . "AcDbEntity") (100 . "AcDbEllipse")
+                                   (10 0.0 50000.0 30.0) (11 20000.0 0.0 0.0) (40 . 1.0)
+                                   (41 . 0.0) (42 . 6.283185307179586))))
+              (setq a (nentselp '(50.0 0.5 0.0)))
+              (setq u (/ pi 64.0))
+              (setq b (nentselp (list (* 20000.0 (cos u)) (+ 50000.0 (* 20000.0 (sin u))) 0.0)))
+              (princ (strcat "PL=" (if a (cdr (assoc 0 (entget (car a)))) "none")
+                             " EL=" (if (and b (equal (car b) el)) "1" "0"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("PL=POLYLINE EL=1") || out.contains("PL=VERTEX EL=1"), "{out}");
+    }
+
+    // The UCS variables are shared by all tests, so the change of place is tried on its own.
+    #[test]
+    fn a_ucs_point_is_placed_in_the_world() {
+        let place = |p| super::ucs_point_to_world(p, [1000.0, 0.0, 5.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]);
+        assert_eq!(place([50.0, 0.0, 0.0]), [1000.0, 50.0, 5.0]);
+        assert_eq!(place([0.0, 20.0, 3.0]), [980.0, 0.0, 8.0]);
+    }
+
+    #[test]
+    fn a_true_color_keeps_its_book_name_and_gives_way_to_an_index() {
+        let mut host = crate::context::DebugHost::new(None);
+        let ok = eval_lisp_expr(
+            r#"
+            (progn
+              (setq o (vla-getinterfaceobject (vlax-get-acad-object) "AutoCAD.AcCmColor"))
+              (vla-setrgb o 1 2 3)
+              (vla-setnames o "437 C" "PANTONE")
+              (setq line (entmakex '((0 . "LINE") (8 . "0") (10 0.0 0.0 0.0) (11 1.0 0.0 0.0))))
+              (setq obj (vlax-ename->vla-object line))
+              (vla-put-truecolor obj o)
+              (setq tc (vla-get-truecolor obj))
+              (princ (strcat (vla-get-bookname tc) "/" (vla-get-colorname tc) "/" (itoa (vla-get-blue tc))))
+              (vla-put-color obj 1)
+              (setq ed (entget line))
+              (princ (strcat " " (itoa (vla-get-color obj)) (if (or (assoc 420 ed) (assoc 430 ed)) " kept" " gone"))))
+            "#,
+            &mut host,
+        );
+        let out = host.captured_output.lock().unwrap().join("");
+        assert!(ok, "eval failed: {out}");
+        assert!(out.contains("PANTONE/437 C/3 1 gone"), "{out}");
     }
 }

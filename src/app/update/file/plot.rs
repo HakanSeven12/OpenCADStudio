@@ -351,12 +351,12 @@ pub(crate) fn margins_for_settings(
         return stored.margins;
     }
     // A sheet set by size alone, as a plug-in makes one, names no medium and
-    // no device and is printable to its edges. Naming a device for it must
-    // not give it margins: the printable corner is the paper space origin, so
-    // everything on the layout would move against the sheet.
+    // is printable to its edges. Plotting it must not give it margins, also
+    // when an earlier plot already named a device: the printable corner is the
+    // paper space origin, so everything on the layout would move against the
+    // sheet.
     let (width, height) = (stored.paper_width, stored.paper_height);
     if stored.paper_size.is_empty()
-        && stored_device == PlotDevice::None
         && stored.margins == document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0)
         && crate::io::paper_catalog::from_drawing("", width, height).canonical == d.paper
     {
@@ -542,6 +542,42 @@ impl PlotView {
     fn content_origin(&self) -> glam::DVec2 {
         let target = self.camera.as_ref().map(|camera| camera.target);
         target.map_or(glam::DVec2::ZERO, |target| self.place(target))
+    }
+
+    /// The part of the Model tab that a plot in this view has in `window`, framed as
+    /// the content of the plot is.
+    pub(in crate::app) fn of_the_model(
+        &self,
+        scene: &crate::scene::Scene,
+        mode: document::entities::ViewportRenderMode,
+        window: [f64; 4],
+    ) -> crate::app::control::ViewInPlot {
+        let [x0, y0, x1, y1] = window;
+        let mut camera = self.camera.clone().unwrap_or_else(|| {
+            let rotation = glam::Quat::from_rotation_z(self.twist as f32);
+            crate::scene::view::camera::Camera { rotation, ..Default::default() }
+        });
+        let full = if is_orthographic(&camera) {
+            // The eye comes over the middle of the window.
+            let [right, up, _] = self.axes;
+            camera.target += right * ((x0 + x1) * 0.5) + up * ((y0 + y1) * 0.5);
+            camera.distance = ((y1 - y0) * 0.5 / f64::from(camera.fov_y * 0.5).tan()) as f32;
+            window
+        } else {
+            // The eye stays, and sees as far aside as the window reaches.
+            let (across, along) = (x0.abs().max(x1.abs()), y0.abs().max(y1.abs()));
+            camera.fov_y = 2.0 * (along / f64::from(camera.distance)).atan() as f32;
+            [-across, -along, across, along]
+        };
+        if let Some((min, max)) = scene.model_space_extents() {
+            camera.fit_depth_to_bounds_f64(min, max);
+        }
+        let view = crate::scene::view::render::PlottedView {
+            viewport: document::Handle::NULL,
+            camera,
+            mode,
+        };
+        crate::app::control::ViewInPlot { view, full, shown: window, turn: self.twist }
     }
 }
 
@@ -1673,7 +1709,6 @@ impl OpenCADStudio {
     /// The pages a direct export writes: the current layout's, or one for
     /// every paper layout.
     fn direct_export_pages(&mut self, all_layouts: bool) -> Result<Vec<PdfPageInput>, String> {
-        self.stamp_plot_fields();
         let pages = if all_layouts {
             let i = self.active_tab;
             let saved = self.take_print_all_choices();
@@ -1694,6 +1729,7 @@ impl OpenCADStudio {
             }
             pages
         } else {
+            self.before_plot();
             self.refresh_current_plot_context();
             vec![self.direct_plot_page().ok_or_else(|| {
                 crate::t!("Nothing to plot: model space contains no printable geometry.")
@@ -1715,7 +1751,6 @@ impl OpenCADStudio {
                 crate::t!("Nothing to publish: no paper layouts were selected.").into_owned(),
             );
         }
-        self.stamp_plot_fields();
         let saved = self.take_print_all_choices();
         self.print_all.print_all_layouts = names.iter().cloned().map(|name| (name, true)).collect();
         let result = self.print_all_pages();
@@ -1742,7 +1777,7 @@ impl OpenCADStudio {
         &mut self,
         path: &std::path::Path,
     ) -> Result<(usize, u64, (f64, f64), f64, String), String> {
-        self.stamp_plot_fields();
+        self.before_plot();
         self.refresh_current_plot_context();
         let page = self.direct_plot_page().ok_or_else(|| {
             crate::t!("Nothing to preview: the layout contains no printable geometry.").into_owned()
@@ -1770,6 +1805,7 @@ impl OpenCADStudio {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dwf"));
         let raster = raster_file_format(&path);
+        self.settle_for_plot();
         self.refresh_current_plot_context();
         let Some(page) = self.direct_plot_page() else {
             self.command_line.push_error(
@@ -1822,6 +1858,7 @@ impl OpenCADStudio {
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("dwf"));
         let raster = raster_file_format(&path);
+        self.settle_for_plot();
         let job = match self.plot_ui.plot_dialog.area.as_str() {
             "Display" => self.display_plot_job(),
             "Extents" => self.extents_plot_job(),
@@ -2229,9 +2266,24 @@ impl OpenCADStudio {
         task
     }
 
+    /// What every plot does before it reads the drawing: the plugins that
+    /// asked for it finish the last change, and the fields get the plot time.
+    pub(in crate::app) fn before_plot(&mut self) {
+        self.settle_for_plot();
+        self.stamp_plot_fields();
+    }
+
+    /// A plot shows the drawing once: it waits for what is still on its way, from
+    /// the plugins and of the point clouds.
+    fn settle_for_plot(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.settle_plugins(self.active_tab, super::plugins_settle::Waits::Plot);
+        self.finish_cloud_reads();
+    }
+
     /// A plot gives its fields (PlotDate) the plot time, as the reference
     /// stores it; the hosts are redrawn before the plot reads the scene.
-    pub(in crate::app) fn stamp_plot_fields(&mut self) {
+    fn stamp_plot_fields(&mut self) {
         let i = self.active_tab;
         let hosts = crate::entities::field::stamp_plot_fields(&mut self.tabs[i].scene.session.document);
         if !hosts.is_empty() {
@@ -2241,7 +2293,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn print_all_pages(&mut self) -> Result<Vec<crate::output::pdf_export::PdfPageInput>, String> {
-        self.stamp_plot_fields();
+        self.before_plot();
         if self.print_all.print_all_save_to_layouts {
             self.save_print_all_setups_to_layouts()?;
         }
@@ -2731,6 +2783,41 @@ impl OpenCADStudio {
         Some((page, width, height))
     }
 
+    /// The resolution of what the GPU draws for a plot.
+    fn shade_plot_dpi(&self) -> f64 {
+        let session = &self.tabs[self.active_tab].scene.session;
+        let layout = session.plot_settings_for(&session.current_layout);
+        crate::app::control::shade_plot_dpi(&self.plot_ui.plot_dialog.quality, layout.as_ref())
+    }
+
+    /// Lays in the `content` of a plot the points that `window` of it shows, of the
+    /// Model tab as `view` has it or of the viewports of the sheet. `scale` is in
+    /// millimetres a unit.
+    pub(in crate::app) fn lay_points_in_window(
+        &self,
+        content: &mut PlotContent,
+        view: &PlotView,
+        window: [f64; 4],
+        scale: f64,
+    ) {
+        let scene = &self.tabs[self.active_tab].scene;
+        if !scene.has_point_cloud_definition() {
+            return;
+        }
+        let mode = plot_render_mode_override(&self.plot_ui.plot_dialog);
+        let model = scene.session.current_layout == "Model";
+        let views = match model {
+            true => {
+                let mode = mode.unwrap_or_else(|| scene.active_model_tile_render_mode());
+                vec![view.of_the_model(scene, mode, window)]
+            }
+            false => crate::app::control::viewports_in_plot(scene, mode, &[], Some(window)),
+        };
+        let first = model || self.plot_ui.plot_dialog.paperspace_last;
+        let per_unit = self.shade_plot_dpi() / 25.4 * scale;
+        crate::app::control::lay_points(scene, content, &views, per_unit, first);
+    }
+
     /// Assemble a layout page for PDF export, preview, or printing.
     pub(in crate::app) fn layout_plot_page(&self) -> PdfPageInput {
         self.layout_plot_page_for(&self.plot_ui.plot_dialog.area)
@@ -2749,29 +2836,33 @@ impl OpenCADStudio {
         let paper_space = scene.session.current_layout != "Model";
         let selected_sheet = plot_dialog_sheet_mm(&self.plot_ui.plot_dialog);
         let render_mode_override = plot_render_mode_override(&self.plot_ui.plot_dialog);
+        let paper_space_last = self.plot_ui.plot_dialog.paperspace_last;
         // Shaded viewports plot as the GPU draws them, at the layout's
         // shade-plot resolution, as the reference application does.
         let rasters = if paper_space {
-            let layout = scene.session.plot_settings_for(&scene.session.current_layout);
             crate::app::control::shaded_viewport_rasters(
                 scene,
                 render_mode_override,
-                self.plot_ui.plot_dialog.paperspace_last,
-                crate::app::control::shade_plot_dpi(
-                    &self.plot_ui.plot_dialog.quality,
-                    layout.as_ref(),
-                ),
+                paper_space_last,
+                self.shade_plot_dpi(),
                 self.plot_ui.plot_dialog.vector_edges,
             )
         } else {
             Vec::new()
         };
+        let shaded: Vec<document::Handle> = rasters.iter().map(|raster| raster.handle).collect();
         let mut content = plot_scene_content_with_rasters(
             scene,
-            self.plot_ui.plot_dialog.paperspace_last,
+            paper_space_last,
             render_mode_override,
             rasters,
         );
+        if paper_space {
+            use crate::app::control::{lay_points, viewports_in_plot};
+            let views = viewports_in_plot(scene, render_mode_override, &shaded, None);
+            let per_unit = self.shade_plot_dpi() / 25.4 / scene.paper_space_unit_factor().max(1e-9);
+            lay_points(scene, &mut content, &views, per_unit, paper_space_last);
+        }
         // The printable-area rectangle is an on-screen guide, not drawing
         // content. It used to leak into every paper-space PDF/preview/print.
         if paper_space {
@@ -3015,6 +3106,7 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_print_to_printer(&mut self) -> Task<Message> {
+        self.settle_for_plot();
         let Some(page) = self.direct_plot_page() else {
             self.command_line.push_error(
                 crate::t!("Nothing to plot: model space contains no printable geometry.").as_ref(),
@@ -4600,8 +4692,10 @@ impl OpenCADStudio {
         }
         self.active_modal = None;
         self.reset_modal_geometry();
-        if !preview {
-            self.stamp_plot_fields();
+        if preview {
+            self.settle_for_plot();
+        } else {
+            self.before_plot();
         }
 
         // Extents, Window and Display use one plot path in both spaces. Only
@@ -4944,8 +5038,22 @@ impl OpenCADStudio {
                 matches!(entity, Some(AcadEntityType::XLine(_) | AcadEntityType::Ray(_)))
             };
             std::sync::Arc::make_mut(&mut content.wires).retain(|wire| !endless(wire));
-            let (x0, y0, x1, y1) = plot_content_extents(&content)?;
             let from = view.content_origin();
+            // A cloud has no line that would reach its ends.
+            let mode = plot_render_mode_override(&self.plot_ui.plot_dialog)
+                .unwrap_or_else(|| scene.active_model_tile_render_mode());
+            let clouds = match mode {
+                document::entities::ViewportRenderMode::Wireframe2D => Vec::new(),
+                // The GPU starts only for a drawing with a cloud.
+                _ if !scene.has_point_cloud_definition() => Vec::new(),
+                _ if !crate::app::control::plots_points() => Vec::new(),
+                _ => scene.plotted_cloud_corners(),
+            };
+            let corners = clouds.into_iter().map(|corner| view.place(corner) - from);
+            let (x0, y0, x1, y1) = corners.fold(plot_content_extents(&content), |extents, at| {
+                let (x0, y0, x1, y1) = extents.unwrap_or((at.x, at.y, at.x, at.y));
+                Some((x0.min(at.x), y0.min(at.y), x1.max(at.x), y1.max(at.y)))
+            })?;
             return self.area_plot_job((x0 + from.x, y0 + from.y, x1 + from.x, y1 + from.y));
         }
         if scene.session.current_layout == "Model" {
@@ -5219,6 +5327,7 @@ impl OpenCADStudio {
             .filter(|wire| in_window(wire))
             .count();
         std::sync::Arc::make_mut(&mut content.wires).retain(in_window);
+        self.lay_points_in_window(&mut content, view, [x0, y0, x1, y1], scale);
         let (sin, cos) = twist.sin_cos();
         let (frame_x, frame_y) = ((target_x / scale) - x0, (target_y / scale) - y0);
         let offset_x = cos * frame_x - sin * frame_y;

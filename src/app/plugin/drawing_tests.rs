@@ -256,8 +256,8 @@ fn old_style_objects_are_read_by_what_they_draw() {
     }
     mesh.faces.push(PolyfaceFace::triangle(1, -2, 3));
     let scene = &mut drawing.app.tabs[i].scene;
-    let line = hex(scene.add_entity(EntityType::Polyline2D(line)));
-    let mesh = hex(scene.add_entity(EntityType::PolyfaceMesh(mesh)));
+    let line = hex(scene.add_entity(EntityType::Polyline2D(Box::new(line))));
+    let mesh = hex(scene.add_entity(EntityType::PolyfaceMesh(Box::new(mesh))));
     let Some(Shape::Polyline { vertices, .. }) = drawing.object(&line).shape else { panic!("a polyline") };
     assert_eq!(vertices.iter().map(|v| v[0]).collect::<Vec<_>>(), [1.0, 2.0]);
     let read = drawing.object(&mesh);
@@ -635,7 +635,7 @@ fn a_block_reference_carries_its_attributes() {
     drawing.app.tabs[i].scene.define_block_raw(
         "DOOR",
         Vector3::ZERO,
-        vec![EntityType::AttributeDefinition(tag)],
+        vec![EntityType::AttributeDefinition(Box::new(tag))],
     );
     let shape = |x: f64, value: &str| {
         json!({"kind": "block_ref", "block": "DOOR", "at": [x, 0.0, 0.0],

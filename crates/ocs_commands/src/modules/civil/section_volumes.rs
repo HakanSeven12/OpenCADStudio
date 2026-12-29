@@ -238,7 +238,7 @@ pub fn table_texts(reports: &[Report], at: [f64; 2], height: f64) -> Vec<EntityT
                 t.vertical_alignment = TextVerticalAlignment::Top;
                 t.alignment_point = Some(Vector3::new(x, y, 0.0));
             }
-            out.push(EntityType::Text(t));
+            out.push(EntityType::Text(Box::new(t)));
         };
         put(&report.title, at[0], y, false);
         y -= row * 1.5;

@@ -60,7 +60,7 @@ fn place(annotative_block: bool) -> (OpenCADStudio, document::entities::Insert, 
             _ => None,
         })
         .expect("the placed reference");
-    (app, insert, scale)
+    (app, *insert, scale)
 }
 
 /// A reference to an annotative block placed at 1:50 shows straight away,

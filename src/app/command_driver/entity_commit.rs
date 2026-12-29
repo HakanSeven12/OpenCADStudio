@@ -29,7 +29,7 @@ impl OpenCADStudio {
         }
     }
 
-    pub(super) fn handle_commit_entity(
+    pub(in crate::app) fn handle_commit_entity(
         &mut self,
         entity: document::EntityType,
         preserve_commit_layer: bool,
@@ -1414,7 +1414,7 @@ impl OpenCADStudio {
                         if let Some(document::EntityType::AttributeDefinition(ad)) =
                             doc.get_entity(h)
                         {
-                            Some(ad.clone())
+                            Some(ad.as_ref().clone())
                         } else {
                             None
                         }

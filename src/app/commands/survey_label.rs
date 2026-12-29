@@ -62,7 +62,7 @@ pub(crate) fn survey_labels(points: &[DVec3], closed: bool, size: f64, decimals:
     let text = |value: String, at: DVec3, height: f64| {
         let mut text = Text::with_value(value, Vector3::new(at.x, at.y, at.z));
         text.height = height;
-        EntityType::Text(text)
+        EntityType::Text(Box::new(text))
     };
     for (k, p) in points.iter().enumerate() {
         let mut circle = Circle::new();

@@ -4,13 +4,14 @@
 //! tools. Each row runs its command through
 //! [`Message::Ribbon(RibbonMsg::ToolClick)`], like a ribbon button.
 
-use iced::widget::{button, column, container, mouse_area, text, Space};
-use iced::{Background, Color, Element, Length, Padding, Theme};
+use iced::widget::{column, container, mouse_area, text};
+use iced::{Color, Element, Theme};
 
 use crate::modules::ModuleEvent;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::message::Message;
+use crate::ui::tool_pallet::{self, e, label, side_button, tools_bar, top_bar, Entry, Tool, RULE};
 use crate::ui::dropdown_list::{DropdownList, DropdownRow};
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 pub use crate::modules::civil::OPEN_COMMAND;
@@ -20,20 +21,6 @@ macro_rules! icon {
     ($name:literal) => {
         include_bytes!(concat!("../../../../assets/icons/civil/points/", $name, ".svg"))
     };
-}
-
-/// One menu entry: its label, icon and the command it runs.
-pub struct Entry {
-    pub label: &'static str,
-    pub icon: &'static [u8],
-    pub command: &'static str,
-}
-
-/// A rule between entries of a group.
-const RULE: Option<Entry> = None;
-
-const fn e(label: &'static str, icon: &'static [u8], command: &'static str) -> Option<Entry> {
-    Some(Entry { label, icon, command })
 }
 
 /// A foldable group of point creation commands.
@@ -238,33 +225,8 @@ fn run(cmd: &'static str) -> Message {
     Message::Ribbon(RibbonMsg::ToolClick { tool_id: cmd.to_string(), event: ModuleEvent::Command(cmd.to_string()) })
 }
 
-fn label(s: &'static str) -> String {
-    crate::t!(s).to_string()
-}
-
 fn msg(m: PointsMenuMsg) -> Message {
     Message::PointsMenu(m)
-}
-
-/// A command row: its icon and label, lit on hover.
-fn entry_row(entry: &'static Entry) -> Element<'static, Message> {
-    kit::tree_row(label(entry.label))
-        .depth(1)
-        .icon(crate::ui::icons::semantic(entry.icon, km::ROW_ICON))
-        .on_press(run(entry.command))
-        .view()
-}
-
-/// The thin line between runs of a group's rows.
-fn rule() -> Element<'static, Message> {
-    container(
-        container(Space::new()).width(Length::Fill).height(km::line()).style(|theme: &Theme| container::Style {
-            background: Some(Background::Color(chrome::border(theme))),
-            ..Default::default()
-        }),
-    )
-    .padding(Padding::ZERO.top(km::TOOL_GAP).bottom(km::TOOL_GAP).left(km::INDENT))
-    .into()
 }
 
 /// The point groups bar: its title (with the picked group's name) and the
@@ -279,21 +241,9 @@ fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> E
         Some(name) => format!("{} \u{b7} {name}", label("Point Groups")),
         None => label("Point Groups"),
     };
-    let side = |art: &'static [u8], color: fn(&Theme) -> Color, tip: String, press: Option<Message>| -> Element<'static, Message> {
-        kit::tooltip(
-            button(container(crate::ui::icons::tinted(art, km::BAR_ICON, color)).center(Length::Fill))
-                .on_press_maybe(press)
-                .width(Length::Fixed(km::CATEGORY_H))
-                .height(Length::Fixed(km::CATEGORY_H))
-                .padding(0)
-                .style(framed_style),
-            tip,
-            kit::TipPosition::Bottom,
-        )
-    };
     let gear_color: fn(&Theme) -> Color = if selected.is_some() { chrome::accent } else { chrome::muted };
-    let gear = side(crate::ui::icons::GEAR, gear_color, label("Point group properties"), selected.map(|_| msg(PointsMenuMsg::GroupProperties)));
-    let plus = side(crate::ui::icons::PLUS, chrome::text, label("Create Point Group"), Some(run("CREATEPOINTGROUP")));
+    let gear = side_button(crate::ui::icons::GEAR, gear_color, label("Point group properties"), selected.map(|_| msg(PointsMenuMsg::GroupProperties)));
+    let plus = side_button(crate::ui::icons::PLUS, chrome::text, label("Create Point Group"), Some(run("CREATEPOINTGROUP")));
     let caret = if state.groups_open { crate::ui::icons::TRI_DOWN } else { crate::ui::icons::TRI_RIGHT };
     let bar = kit::section_bar(title, vec![kit::bar_button(caret, label("Point Groups"), msg(PointsMenuMsg::ToggleGroups))]);
     let head = mouse_area(bar).on_press(msg(PointsMenuMsg::ToggleGroups)).interaction(iced::mouse::Interaction::Pointer).into();
@@ -319,54 +269,14 @@ fn point_groups(state: &PointsMenu, groups: &[(String, usize)], width: f32) -> E
         .select_first_by_default(current.is_some())
         .on_escape(msg(PointsMenuMsg::CloseGroups));
     let bar = kit::dropdown(head, list, width, msg(PointsMenuMsg::CloseGroups), state.groups_open);
-    iced::widget::row![bar, gear, plus].spacing(km::TOOL_GAP).align_y(iced::alignment::Vertical::Bottom).into()
+    top_bar(bar, vec![gear, plus])
 }
 
-/// The look of the buttons beside the point groups bar: a flat button with
-/// a frame.
-fn framed_style(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = kit::flat_button_style(false)(theme, status);
-    if style.border.width == 0.0 {
-        style.border = iced::Border { color: chrome::border(theme), width: km::line(), radius: style.border.radius };
-    }
-    style
-}
-
-/// The foot of the pallet: Point Creation Settings and the point tools, each
-/// its icon over its name.
-fn tools_bar() -> Element<'static, Message> {
-    const TOOL_H: f32 = 84.0;
-    let tool = |icon: &'static [u8], name: &'static str, press: Message| {
-        let b = button(
-            column![
-                crate::ui::icons::semantic(icon, km::ROW_ICON),
-                text(label(name)).size(9.5).center().width(Length::Fill),
-            ]
-            .spacing(3)
-            .align_x(iced::Center),
-        )
-        .on_press(press)
-        .width(Length::FillPortion(1))
-        .height(Length::Fixed(TOOL_H))
-        .padding([4, 1])
-        .style(kit::flat_button_style(false));
-        kit::tooltip(b, label(name), kit::TipPosition::Top)
-    };
-    let mut bar = iced::widget::row![tool(crate::ui::icons::GEAR, "Point creation settings", msg(PointsMenuMsg::Settings))]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
-    for entry in TOOLS {
-        bar = bar.push(tool(entry.icon, entry.label, run(entry.command)));
-    }
-    container(bar)
-        .width(Length::Fill)
-        .padding(Padding::ZERO.top(km::TOOL_GAP).bottom(km::TOOL_GAP).left(km::GRID_INSET_L).right(km::GRID_INSET_R))
-        .style(|theme: &Theme| container::Style {
-            border: iced::Border { color: chrome::border(theme), width: 0.0, radius: 0.0.into() },
-            background: Some(Background::Color(chrome::surface_raised(theme))),
-            ..Default::default()
-        })
-        .into()
+/// The foot of the pallet: Point Creation Settings and the point tools.
+fn tools() -> Element<'static, Message> {
+    let settings = Tool { label: "Point creation settings", icon: crate::ui::icons::GEAR, on: false, press: Some(msg(PointsMenuMsg::Settings)) };
+    let tool = |entry: &'static Entry| Tool { label: entry.label, icon: entry.icon, on: false, press: Some(run(entry.command)) };
+    tools_bar(std::iter::once(settings).chain(TOOLS.iter().map(tool)).collect(), 84.0)
 }
 
 /// The pallet: the point groups bar, each command group under a fold-open
@@ -376,16 +286,7 @@ pub fn view(state: &PointsMenu, groups: &[(String, usize)], width: f32, chrome: 
     let title_bar = crate::ui::dock::title_bar(PanelId::CreatePoints, label("Create Points"), chrome);
     let mut list = column![point_groups(state, groups, (width - km::GRID_INSET_L - km::GRID_INSET_R).max(80.0))];
     for (i, group) in GROUPS.iter().enumerate() {
-        let open = state.expanded == Some(i);
-        list = list.push(kit::category_bar(label(group.label), !open, msg(PointsMenuMsg::Expand(i))));
-        if open {
-            for entry in group.entries {
-                list = list.push(match entry {
-                    Some(entry) => entry_row(entry),
-                    None => rule(),
-                });
-            }
-        }
+        list = list.push(tool_pallet::group(label(group.label), group.entries, state.expanded == Some(i), msg(PointsMenuMsg::Expand(i)), None, run));
     }
-    kit::palette(title_bar, column![kit::scroll_area(list), tools_bar()], width)
+    kit::palette(title_bar, column![kit::scroll_area(list), tools()], width)
 }

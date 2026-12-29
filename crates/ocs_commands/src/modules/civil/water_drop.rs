@@ -46,7 +46,7 @@ impl CadCommand for WaterDropCommand {
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.path(pt) {
-            Some(path) if path.len() >= 2 => CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Polyline3D(Polyline3D::from_points(path)))),
+            Some(path) if path.len() >= 2 => CmdResult::Edit(DocumentEdit::CommitEntity(EntityType::Polyline3D(Box::new(Polyline3D::from_points(path))))),
             Some(_) => CmdResult::ReportError(crate::tr!("water-drop", "no-run")),
             None => CmdResult::ReportError(crate::tr!("water-drop", "off-surface")),
         }

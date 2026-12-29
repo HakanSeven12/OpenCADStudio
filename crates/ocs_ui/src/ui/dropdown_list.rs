@@ -1156,6 +1156,7 @@ where
     menu_class: <Theme as menu::Catalog>::Class<'a>,
     last_status: Option<Status>,
     menu_height: Length,
+    arrow_only: Option<f32>,
 }
 
 impl<'a, T, L, V, Message, Theme, Renderer> PickList<'a, T, L, V, Message, Theme, Renderer>
@@ -1189,6 +1190,7 @@ where
             menu_class: <Theme as Catalog>::default_menu(),
             last_status: None,
             menu_height: Length::Shrink,
+            arrow_only: None,
         }
     }
 
@@ -1205,6 +1207,13 @@ where
 
     pub fn width(mut self, width: impl Into<Length>) -> Self {
         self.width = width.into();
+        self
+    }
+
+    /// Takes the pointer on its right-most `width` only, so it can lie over a
+    /// text field: the field stays usable and the list is as wide as the field.
+    pub fn arrow_only(mut self, width: f32) -> Self {
+        self.arrow_only = Some(width);
         self
     }
 
@@ -1368,6 +1377,16 @@ where
     Theme: Catalog + 'a,
     Renderer: text::Renderer + 'a,
 {
+    /// The part of the drop-down that takes the pointer.
+    fn button(&self, bounds: Rectangle) -> Rectangle {
+        let width = self.arrow_only.map_or(bounds.width, |w| w.min(bounds.width));
+        Rectangle {
+            x: bounds.x + bounds.width - width,
+            width,
+            ..bounds
+        }
+    }
+
     /// A left press: closes an open list, or opens it when on the drop-down.
     fn press(
         &self,
@@ -1385,7 +1404,7 @@ where
             }
 
             shell.capture_event();
-        } else if cursor.is_over(layout.bounds()) {
+        } else if cursor.is_over(self.button(layout.bounds())) {
             self.open(state, shell);
         }
     }
@@ -1590,7 +1609,7 @@ where
                 };
 
                 if state.keyboard_modifiers.command()
-                    && cursor.is_over(layout.bounds())
+                    && cursor.is_over(self.button(layout.bounds()))
                     && !state.is_open
                 {
                     fn find_next<'a, T: PartialEq>(
@@ -1634,7 +1653,7 @@ where
         }
 
         let status = {
-            let is_hovered = cursor.is_over(layout.bounds());
+            let is_hovered = cursor.is_over(self.button(layout.bounds()));
 
             if self.on_select.is_none() {
                 Status::Disabled
@@ -1665,8 +1684,7 @@ where
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        let bounds = layout.bounds();
-        if cursor.is_over(bounds) {
+        if cursor.is_over(self.button(layout.bounds())) {
             if self.on_select.is_some() {
                 mouse::Interaction::Pointer
             } else {
@@ -1820,7 +1838,7 @@ where
             );
         }
 
-        if let Some(ring) = focus_ring(state.is_focused, bounds, &style) {
+        if let Some(ring) = focus_ring(state.is_focused, self.button(bounds), &style) {
             renderer.fill_quad(ring, iced::Background::Color(iced::Color::TRANSPARENT));
         }
     }
@@ -1971,11 +1989,17 @@ pub mod combo_box {
             selection: Option<&T>,
             on_selected: impl Fn(T) -> Message + 'a,
         ) -> Self {
+            let selection_str = selection.map(T::to_string).unwrap_or_default();
+            // The field empties while the list is open, for typing. Until
+            // then it goes on naming the current value.
+            let placeholder = if selection_str.is_empty() {
+                placeholder
+            } else {
+                &selection_str
+            };
             let text_input = TextInput::new(placeholder, &state.value())
                 .on_input(TextInputEvent::TextChanged)
                 .class(Theme::default_input());
-
-            let selection_str = selection.map(T::to_string).unwrap_or_default();
 
             Self {
                 state,

@@ -1027,11 +1027,22 @@ impl OpenCADStudio {
         self.tabs[i].scene.populate_hatches_from_document();
         self.populate_shown_images(i);
         self.tabs[i].scene.populate_meshes_from_document();
-        // A reload re-links dimensions to the freshly merged xref copies;
-        // touching those copies re-measures the dimensions from them.
+        // A reload re-links dimensions and following lines to the freshly
+        // merged xref copies; touching those copies re-measures the
+        // dimensions and moves the lines.
         let xref_targets = xref_dimension_targets(&self.tabs[i].scene.session.document);
         if !xref_targets.is_empty() {
             self.tabs[i].scene.bump_entities(&xref_targets);
+        }
+        let doc = &self.tabs[i].scene.session.document;
+        let lost = crate::entities::follow_line::followers(doc)
+            .into_iter()
+            .filter_map(|line| crate::entities::follow_line::of(doc, line))
+            .filter(|follow| crate::scene::follow_line::source_ends(doc, follow).is_none())
+            .count();
+        if lost > 0 {
+            self.command_line
+                .push_info(&crate::tr!("follow-line", "missing", count = lost));
         }
         self.refresh_layer_panel();
         self.tabs[i].dirty = true;
@@ -1128,6 +1139,38 @@ impl OpenCADStudio {
     /// report lines in the CLI wording; finishes with [`post_ref_op`] plus
     /// a palette rescan (mirror of the CLI post-op sequence).
     pub(crate) fn xref_manager_op(&mut self, op: crate::ui::window::xref_manager::XrefPaletteOp) {
+        self.xref_rows_op(op, self.xref_reload_selection());
+    }
+
+    /// XLA targets a single occurrence, independent of the palette selection.
+    /// Resolve it by key only after confirmation, keeping inspection disk-free.
+    pub(in crate::app) fn unload_picked_reference(&mut self, key: crate::io::xref_model::UnloadKey) {
+        use crate::io::xref_model::UnloadKey;
+        use crate::ui::window::xref_manager::XrefPaletteOp;
+
+        let tab = &self.tabs[self.active_tab];
+        let manager = &self.xref_ui.xref_manager;
+        if manager.source_tab_id != Some(tab.id) || manager.source_edit_revision != tab.edit_revision {
+            self.refresh_xref_manager();
+        }
+        let (id, nested) = match key {
+            UnloadKey::Direct(id) => (id, false),
+            UnloadKey::Nested(id) => (id, true),
+        };
+        let Some(entry) = self.xref_ui.xref_manager.entries.iter()
+            .find(|e| e.key == id && e.parent_key.is_some() == nested)
+        else {
+            self.command_line.push_error(crate::t!("XREF: no loaded reference with that key.").as_ref());
+            return;
+        };
+        self.xref_rows_op(XrefPaletteOp::Unload, vec![(id, entry.name.clone(), entry.kind, nested)]);
+    }
+
+    fn xref_rows_op(
+        &mut self,
+        op: crate::ui::window::xref_manager::XrefPaletteOp,
+        picked: Vec<(u64, String, crate::io::xref_model::RefKind, bool)>,
+    ) {
         if cfg!(target_arch = "wasm32") {
             self.command_line.push_error(
                 crate::t!(
@@ -1145,10 +1188,6 @@ impl OpenCADStudio {
             _ => self.prefs.bind_type == 1,
         };
         let i = self.active_tab;
-        // Full selection (nested rows included) with per-entry metadata, so
-        // nested rows report per-entry errors instead of being silently
-        // dropped by `actionable_selection` (mirrors the CLI arms).
-        let picked = self.xref_reload_selection();
         if picked.is_empty() {
             self.command_line
                 .push_info(crate::t!("Select a reference first.").as_ref());
@@ -1457,7 +1496,7 @@ impl OpenCADStudio {
                 return;
             };
             let state = UnloadKey::Nested(*key);
-            if *kind != RefKind::DwgXref
+            if !matches!(kind, RefKind::DwgXref | RefKind::Image)
                 || (hide && !matches!(entry.status, RefStatus::Loaded | RefStatus::Stale))
                 || (!hide && !next.is_unloaded_key(state))
             {
@@ -1785,7 +1824,7 @@ mod tests {
         doc.block_records.add(fixture_br).unwrap();
         let mut nested = Insert::new("Door", Vector3::new(2.0, 0.0, 0.0));
         nested.common.owner_handle = fixture_h;
-        doc.add_entity(EntityType::Insert(nested)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
         // Model space references the fixture so the import captures it.
         let model_br = doc
@@ -1802,7 +1841,7 @@ mod tests {
             .expect("fresh document has a model-space block record");
         let mut top = Insert::new("Fixture", Vector3::new(0.0, 0.0, 0.0));
         top.common.owner_handle = model_br;
-        doc.add_entity(EntityType::Insert(top)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(top))).unwrap();
 
         doc
     }
@@ -1843,7 +1882,7 @@ mod tests {
         doc.block_records.add(door2_br).unwrap();
         let mut mid = Insert::new("Door", Vector3::ZERO);
         mid.common.owner_handle = door2_h;
-        doc.add_entity(EntityType::Insert(mid)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(mid))).unwrap();
 
         let fixture_h = Handle::new(doc.next_handle());
         let mut fixture_br = BlockRecord::new("Fixture");
@@ -1851,7 +1890,7 @@ mod tests {
         doc.block_records.add(fixture_br).unwrap();
         let mut nested = Insert::new("Door (2)", Vector3::new(2.0, 0.0, 0.0));
         nested.common.owner_handle = fixture_h;
-        doc.add_entity(EntityType::Insert(nested)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
 
         let model_br = doc
             .objects
@@ -1867,7 +1906,7 @@ mod tests {
             .expect("fresh document has a model-space block record");
         let mut top = Insert::new("Fixture", Vector3::new(0.0, 0.0, 0.0));
         top.common.owner_handle = model_br;
-        doc.add_entity(EntityType::Insert(top)).unwrap();
+        doc.add_entity(EntityType::Insert(Box::new(top))).unwrap();
 
         doc
     }
@@ -2145,7 +2184,7 @@ mod tests {
         ortho.xref_path = "maps/ortho.dwg".into();
         ortho.handle = scene.session.document.allocate_handle();
         scene.session.document.block_records.add(ortho).unwrap();
-        let placement = || EntityType::Insert(Insert::new("ORTHO", Vector3::ZERO));
+        let placement = || EntityType::Insert(Box::new(Insert::new("ORTHO", Vector3::ZERO)));
         let first = scene.add_entity_clone(placement());
         let line = scene.add_entity_clone(EntityType::Line(Line::new()));
         let second = scene.add_entity_clone(placement());
@@ -2296,7 +2335,7 @@ mod tests {
         let id = XrefRowId::of(record.handle.value(), &record.xref_path);
         doc.block_records.add(record).unwrap();
         let insert = doc
-            .add_entity(EntityType::Insert(document::entities::Insert::new("PLAN", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new("PLAN", Vector3::ZERO))))
             .unwrap();
         app.refresh_xref_manager();
         let send = |app: &mut OpenCADStudio, msg| {
@@ -2662,7 +2701,7 @@ mod tests {
         app.tabs[i]
             .scene
             .session.document
-            .add_entity(document::EntityType::RasterImage(img))
+            .add_entity(document::EntityType::RasterImage(Box::new(img)))
             .unwrap();
         app.tabs[i].current_path = Some(dir.join("host.dwg"));
         app.refresh_xref_manager();
@@ -3553,7 +3592,8 @@ mod tests {
     }
 }
 
-/// Xref copies a dimension association points at, as modified changes.
+/// Xref copies a dimension association or a following line points at, as
+/// modified changes.
 fn xref_dimension_targets(
     doc: &document::Document,
 ) -> Vec<(document::types::Handle, crate::scene::ChangeKind)> {
@@ -3590,6 +3630,14 @@ fn xref_dimension_targets(
         })
         .map(|handle| (*handle, crate::scene::ChangeKind::Modified))
         .collect();
+    targets.extend(
+        crate::entities::follow_line::followers(doc)
+            .into_iter()
+            .filter_map(|line| crate::entities::follow_line::of(doc, line))
+            .filter_map(|follow| follow.chain().last().copied())
+            .filter(|handle| doc.get_entity(*handle).is_some())
+            .map(|handle| (handle, crate::scene::ChangeKind::Modified)),
+    );
     targets.sort_by_key(|(handle, _)| handle.value());
     targets.dedup();
     targets

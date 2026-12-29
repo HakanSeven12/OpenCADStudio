@@ -114,9 +114,9 @@ fn on_the_faces() -> Vec<EntityType> {
         entities.extend(
             [
                 EntityType::Circle(circle),
-                EntityType::Text(line),
+                EntityType::Text(Box::new(line)),
                 EntityType::MText(Box::new(lines)),
-                EntityType::Solid(solid),
+                EntityType::Solid(Box::new(solid)),
             ]
             .map(|entity| face.place_entity(entity)),
         );
@@ -204,7 +204,7 @@ fn a_solid_plots_filled_only_where_it_faces_the_viewer() {
     let solid = Solid::new(corner(0.0, 0.0), corner(10.0, 0.0), corner(0.0, 9.0), corner(10.0, 9.0));
     let solids = || {
         let planes = faces().into_iter().chain([facing]);
-        planes.map(|plane| plane.place_entity(EntityType::Solid(solid.clone()))).collect::<Vec<_>>()
+        planes.map(|plane| plane.place_entity(EntityType::Solid(Box::new(solid.clone())))).collect::<Vec<_>>()
     };
     let (sheet, viewport) = sheet(solids());
     let camera = sheet.camera_for_viewport(viewport).expect("a camera");
@@ -239,7 +239,7 @@ fn the_faces_of_a_shaded_box_are_told_apart() {
         solid.common.color = Color::from_index(color);
         solid.acis_data = AcisData::from_sat(&sat.expect("sat").to_sat_string());
         let mut scene = Scene::new();
-        scene.add_entity(EntityType::Solid3D(solid));
+        scene.add_entity(EntityType::Solid3D(Box::new(solid)));
         scene.populate_meshes_from_document();
         let mode = Some(ViewportRenderMode::GouraudShaded);
         let faces = scene.mesh_plot_wires(&scene.meshes_arc(), [-1.0, -1.0, 1.0], None, mode);
@@ -261,7 +261,7 @@ fn what_passes_the_eye_plots_as_far_as_it_is_seen() {
     let ends = [Vector3::new(0.0, 60.0, 0.0), Vector3::new(0.0, -60.0, 0.0)];
     let line = scene.add_entity(EntityType::Line(Line::from_points(ends[0], ends[1])));
     let solid = Solid::new(corner(2.0, -60.0), corner(4.0, -60.0), corner(2.0, 60.0), corner(4.0, 60.0));
-    let solid = scene.add_entity(EntityType::Solid(solid));
+    let solid = scene.add_entity(EntityType::Solid(Box::new(solid)));
     let floor = |filled| {
         let from = DVec3::new(-20.0, -10.0, 0.0);
         square(WorkingPlane::new(from, DVec3::Y, DVec3::NEG_X), filled)

@@ -3,7 +3,7 @@
 
 use std::f64::consts::{PI, TAU};
 
-use document::entities::MText;
+use document::entities::{AttachmentPoint, MText};
 use document::types::Vector3;
 use document::{Document, EntityType};
 
@@ -138,30 +138,26 @@ fn readable_line(
 /// Make a mirrored paragraph that ran at `was` readable in the box the mirror
 /// left it: it turns like a line of text and hangs from the other side.
 fn readable_paragraph(m: &mut MText, was: f64) {
-    use document::entities::AttachmentPoint as AP;
+    let turns = turns_back(m.rotation, was);
+    turn_level_paragraph(m, turns, !turns);
+}
+
+/// Read a paragraph from the other end of its lines (`along`), from their other side
+/// (`over`) or both, in the box it is in: it hangs from the other side of its point.
+pub fn turn_paragraph(m: &mut MText, along: bool, over: bool) {
+    on_the_level(m, |m| turn_level_paragraph(m, along, over));
+}
+
+fn turn_level_paragraph(m: &mut MText, along: bool, over: bool) {
     m.dwg_x_direction = None;
-    if turns_back(m.rotation, was) {
+    if along {
         m.rotation = (m.rotation + PI).rem_euclid(TAU);
-        m.attachment_point = match m.attachment_point {
-            AP::TopLeft => AP::TopRight,
-            AP::TopRight => AP::TopLeft,
-            AP::MiddleLeft => AP::MiddleRight,
-            AP::MiddleRight => AP::MiddleLeft,
-            AP::BottomLeft => AP::BottomRight,
-            AP::BottomRight => AP::BottomLeft,
-            other => other,
-        };
-    } else {
-        m.attachment_point = match m.attachment_point {
-            AP::TopLeft => AP::BottomLeft,
-            AP::TopCenter => AP::BottomCenter,
-            AP::TopRight => AP::BottomRight,
-            AP::BottomLeft => AP::TopLeft,
-            AP::BottomCenter => AP::TopCenter,
-            AP::BottomRight => AP::TopRight,
-            other => other,
-        };
     }
+    // The nine points go row by row, from the left and from the top.
+    let point = m.attachment_point as i16 - 1;
+    let other = |place: i16, turns: bool| if turns { 2 - place } else { place };
+    let (row, column) = (other(point / 3, over), other(point % 3, along));
+    m.attachment_point = AttachmentPoint::from(3 * row + column + 1);
 }
 
 /// Restores readable text orientation after a mirror (MIRRTEXT off).

@@ -2266,7 +2266,7 @@ mod tests {
     fn a_block_reference_offers_its_own_and_the_general_properties() {
         use document::entities::Insert;
         use document::types::Vector3;
-        let door = document::EntityType::Insert(Insert::new("DOOR", Vector3::ZERO));
+        let door = document::EntityType::Insert(Box::new(Insert::new("DOOR", Vector3::ZERO)));
         assert_eq!(
             super::object_properties(&door),
             [

@@ -10,7 +10,8 @@ related: VIEWTEMPLATE, MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 4. Choose a scale of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).
 5. Set the margins and the overlap. A margin is the space between an edge of the paper and the viewport. Each side has its own, so you can leave room for a title block along one edge. The overlap is how much of the plan two neighbouring sheets both show, measured on the paper.
 6. If the drawing has view templates, you can choose one for the viewports.
-7. The window shows the number of sheets, or what is missing. Click **Create**.
+7. If a plugin offers title blocks, you can choose one for the sheets.
+8. The window shows the number of sheets, or what is missing. Click **Create**.
 
 The number of sheets follows from the paper and the scale. The layouts are named after the set: `Plan 01`, `Plan 02` and so on, along the top row from the left, then the next row. The sheets are centred on the plan area.
 
@@ -22,8 +23,18 @@ The viewports follow the template you choose, as with [`VIEWTEMPLATE`](VIEWTEMPL
 - When you choose a template with a scale, the window takes that scale. You can type another one. The scale of the set goes before the scale of the template, because the sheets fit together at that scale only.
 - If you give one viewport another template, **Change** keeps it until you choose another template for the set.
 
+## Title block
+Open CAD Studio draws no title block itself. A plugin that has title blocks can offer them here. The window then has a **Title block** list with the ones that fit the paper.
+
+- When you choose a title block, the window takes its margins, so the viewports stay clear of it. You can type other margins.
+- After you choose another paper, the plugin is asked again. A title block that does not fit the new paper is left out, and the margins stay. It comes back with a paper it fits.
+- The plugin adds the title block to each sheet after the sheets are made. **Change** calls the plugin again, so new sheets get the title block too.
+- When the plugin of a set is not loaded, the window says so. The set keeps its title block for the next time.
+- When the plugin cannot add the title blocks, the sheets stay and the command line gives the reason.
+- One UNDO takes back the sheets and their title blocks.
+
 ## With prompts
-`-PLANSHEETS` asks for the same values on the command line, for scripts. It has no prompt for the view template: a new set gets none, and a changed set keeps the one it has.
+`-PLANSHEETS` asks for the same values on the command line, for scripts. It has no prompt for the view template and the title block: a new set gets none, and a changed set keeps the ones it has.
 
 1. In model space, pick two corners around the plan.
 2. Enter the paper size. Type the width and the height (`420,297`, `24in,36in`), a paper name (`A1`, `ANSI D (22.00 x 34.00 Inches)`), or the name of a layout to use its page.

@@ -21,7 +21,7 @@ fn annotative_attribute_grip_moves_the_painted_text_during_drag() {
     scene.session.document.header.current_annotation_scale = "1:100".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     let preview_text_min_x = |scene: &crate::scene::Scene| {
         scene
@@ -59,7 +59,7 @@ fn insert_grip_moves_annotative_attribute_text_with_the_block() {
     scene.session.document.header.current_annotation_scale = "1:100".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     scene.apply_grip(
         handle,
@@ -81,7 +81,7 @@ fn block_move_records_attribute_contexts_for_delta_undo() {
     scene.session.current_layout = "Model".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
 
     scene.begin_undo_recording();
@@ -115,7 +115,7 @@ fn block_move_and_rotate_carry_each_attribute_scale_context() {
     scene.session.current_layout = "Model".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
 
     scene.transform_entities(
@@ -168,7 +168,7 @@ fn block_copy_carries_attribute_contexts_to_the_new_position() {
     scene.session.current_layout = "Model".into();
     let source = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     let copies = scene.copy_entities(
         &[source],
@@ -200,7 +200,7 @@ fn block_position_property_carries_attribute_contexts() {
     scene.session.current_layout = "Model".into();
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert.clone()))
+        .add_entity(EntityType::Insert(Box::new(insert.clone())))
         .unwrap();
     crate::entities::dispatch::apply_geom_prop(
         scene.session.document.get_entity_mut(handle).unwrap(),
@@ -228,10 +228,10 @@ fn a_nested_insert_places_its_annotative_attribute_for_the_current_scale() {
         document.block_records.add(record).unwrap();
     }
     nested.common.owner_handle = document.block_records.get("OUTER").unwrap().handle;
-    document.add_entity(EntityType::Insert(nested)).unwrap();
+    document.add_entity(EntityType::Insert(Box::new(nested))).unwrap();
     let outer = Insert::new("OUTER", Vector3::ZERO);
     document
-        .add_entity(EntityType::Insert(outer.clone()))
+        .add_entity(EntityType::Insert(Box::new(outer.clone())))
         .unwrap();
 
     let attribute_x = |scale: Handle| {
@@ -435,7 +435,7 @@ pub(super) fn annotative_attribute() -> (Document, Insert, Handle, Handle, Handl
     let mut source = attribute("CIRCUITO", 10.2, 10.0);
     source.height = 0.125;
     let handle = document
-        .add_entity(EntityType::AttributeEntity(source))
+        .add_entity(EntityType::AttributeEntity(Box::new(source)))
         .unwrap();
     assert!(create_annotation_context(&mut document, handle, at_50));
     assert!(create_annotation_context(&mut document, handle, at_100));
@@ -455,7 +455,7 @@ pub(super) fn annotative_attribute() -> (Document, Insert, Handle, Handle, Handl
     };
     // Its handle resolves to no document entity, as an INSERT's own ATTRIB.
     placed.common.handle = document.allocate_handle();
-    (document, block_with(vec![placed]), at_50, at_100, other)
+    (document, block_with(vec![*placed]), at_50, at_100, other)
 }
 
 fn document_with_layers(layers: Vec<Layer>) -> Document {

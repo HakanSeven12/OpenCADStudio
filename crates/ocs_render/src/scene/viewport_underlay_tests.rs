@@ -33,7 +33,7 @@ fn sheet_over_a_page(name: &str, viewports: &[([f64; 2], f64, [f64; 2], f64)]) -
     underlay.x_scale = 100.0;
     underlay.y_scale = 100.0;
     underlay.z_scale = 100.0;
-    let handle = scene.add_entity(EntityType::Underlay(underlay));
+    let handle = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     for &(centre, side, target, view_height) in viewports {

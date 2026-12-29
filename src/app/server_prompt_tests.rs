@@ -47,7 +47,7 @@ fn drawing_with_image(folder: &std::path::Path, reference: &str) -> PathBuf {
     let mut image =
         document::entities::RasterImage::new(reference, document::types::Vector3::ZERO, 4.0, 4.0);
     image.definition_handle = Some(definition);
-    doc.add_entity(document::EntityType::RasterImage(image))
+    doc.add_entity(document::EntityType::RasterImage(Box::new(image)))
         .unwrap();
     let path = folder.join("host.dxf");
     crate::io::save(&doc, &path).unwrap();

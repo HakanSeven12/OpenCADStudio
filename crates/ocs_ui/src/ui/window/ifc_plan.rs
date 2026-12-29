@@ -22,6 +22,8 @@ pub enum Output {
     Lines,
     Block,
     Xref,
+    /// A section or an elevation on a layout, drawn again by VIEWUPDATE.
+    View,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +44,8 @@ pub struct Options {
     pub rotation: String,
     pub show_layers: bool,
     pub hatch_cut: bool,
+    /// Of a drawing view, as typed; empty for one that fits the sheet.
+    pub scale: String,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -55,6 +59,7 @@ impl Default for Options {
             rotation: "0".into(),
             show_layers: false,
             hatch_cut: false,
+            scale: String::new(),
         }
     }
 }
@@ -78,6 +83,7 @@ pub enum Setting {
     Preset(u16),
     Details,
     HatchCut(bool),
+    Scale(String),
 }
 
 fn symbol(code: i16) -> &'static str {
@@ -120,6 +126,7 @@ impl IfcPlanDialog {
             Setting::Preset(v) => self.options.rotation = v.to_string(),
             Setting::Details => self.options.show_layers = !self.options.show_layers,
             Setting::HatchCut(v) => self.options.hatch_cut = v,
+            Setting::Scale(v) => self.options.scale = v,
         }
     }
     /// Both picked and typed positions are expressed in host drawing coordinates.
@@ -239,6 +246,8 @@ pub struct IfcPlanDialog {
     pub options: Options,
     pub target: Option<IfcXrefTarget>,
     pub drawing: String,
+    /// Whether the drawing shows a layout in paper space, where drawing views go.
+    pub on_layout: bool,
     pub current_layer: String,
     pub picked: Option<[f64; 2]>,
     pub awaiting_point: bool,
@@ -276,6 +285,7 @@ impl IfcPlanDialog {
             options: Options::default(),
             target: None,
             drawing: String::new(),
+            on_layout: false,
             current_layer: "0".into(),
             picked: None,
             awaiting_point: false,
@@ -552,7 +562,27 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         .into_iter()
         .find(|&v| rotation == Some(f64::from(v)))
         .unwrap_or(u16::MAX);
-    placement = placement
+    let as_view = o.output == Output::View;
+    if as_view {
+        placement = placement.push(
+            row![
+                container(caption(crate::t!("Scale").into_owned())).width(Fill),
+                container(
+                    text_input(&crate::t!("Automatic"), &o.scale)
+                        .size(12)
+                        .padding([4, 7])
+                        .style(field_style)
+                        .on_input_maybe(
+                            editable.then_some(|s| msg(IfcPlanMsg::Setting(Setting::Scale(s))))
+                        )
+                )
+                .width(120)
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    } else {
+        placement = placement
         .push(caption(crate::tr!("common", "rotation")))
         .push(
             row![
@@ -570,6 +600,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             .align_y(iced::Center),
         )
         .push(text(crate::tr!("ifc2plan", "rotation-hint")).size(11));
+    }
     let mut layers = column![
         segmented(
             vec![
@@ -644,12 +675,15 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     ];
     if state.vertical.is_none() {
         outputs.push((Output::Xref, "XREF".into()));
+    } else if state.on_layout && cfg!(not(target_arch = "wasm32")) {
+        outputs.push((Output::View, crate::tr!("ifc2plan", "view-label")));
     }
     let modes = segmented(outputs, o.output, Setting::Output, editable);
     let info = match o.output {
         Output::Lines => crate::tr!("ifc2plan", "lines-info"),
         Output::Block => crate::tr!("ifc2plan", "block-info"),
         Output::Xref => crate::tr!("ifc2plan", "xref-info"),
+        Output::View => crate::tr!("ifc2plan", "view-info"),
     };
     let mut modes = column![modes, text(info).size(11)].spacing(5);
     if o.output != Output::Xref {
@@ -682,8 +716,10 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                 &state.depth,
                 IfcPlanMsg::Depth,
             ))
-            .push(preview::slider(state, false))
-            .push(text(crate::tr!("ifc2plan", "vertical-origin")).size(11));
+            .push(preview::slider(state, false));
+        if !as_view {
+            settings = settings.push(text(crate::tr!("ifc2plan", "vertical-origin")).size(11));
+        }
         column![
             opt,
             preview::locator(state),
@@ -703,7 +739,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     .width(Length::FillPortion(36));
     let body = row![left, container(preview::plan(state)).width(Length::FillPortion(38)), right];
     let ready = editable && state.elevations().is_some() && state.position().is_some()
-        && rotation.is_some();
+        && (rotation.is_some() || as_view);
     let status = if state.pending {
         if state.model.is_none() {
             crate::tr!("ifc2plan", "reading")
@@ -716,7 +752,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         err.clone()
     } else if state.vertical.is_none() && state.selected.is_none() {
         crate::tr!("ifc2plan", "choose-storey")
-    } else if rotation.is_none() {
+    } else if rotation.is_none() && !as_view {
         crate::tr!("ifc2plan", "invalid-rotation")
     } else if !ready {
         crate::tr!("ifc2plan", "check-values")
@@ -858,6 +894,37 @@ mod tests {
                 message,
                 Message::ImportDialog(ImportDialogMsg::IfcPlan(IfcPlanMsg::Import))
             )));
+        }
+    }
+
+    #[test]
+    fn a_drawing_view_is_offered_for_upright_views_on_a_layout() {
+        let model =
+            Arc::new(crate::ifc_plan::load_model(crate::ifc_plan::TWO_WALLS_FIXTURE).unwrap());
+        let label = crate::tr!("ifc2plan", "view-label");
+        let elevation = crate::ifc_plan::preview::Vertical { angle: 0.0, reversed: false, elevation: true };
+        for (on_layout, vertical, offered) in [
+            (true, Some(elevation), true),
+            (false, Some(elevation), false),
+            (true, None, false),
+        ] {
+            let mut state = IfcPlanDialog::new("two-walls.ifc".into());
+            state.set_model(model.clone());
+            state.pending = false;
+            state.on_layout = on_layout;
+            state.direction(vertical);
+            if offered {
+                state.change(Setting::Output(Output::View));
+            }
+            let mut ui = Simulator::with_size(
+                iced::Settings::default(),
+                (1140.0, 630.0),
+                view(&state, ModalSizing::FILL),
+            );
+            assert_eq!(ui.find(label.as_str()).is_ok(), offered);
+            // The scale takes the place of the rotation, which a view does not have.
+            assert_eq!(ui.find("180°").is_err(), offered);
+            assert_eq!(ui.find(crate::t!("Scale").as_ref()).is_ok(), offered);
         }
     }
 }

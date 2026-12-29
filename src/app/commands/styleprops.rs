@@ -1620,7 +1620,7 @@ fn start_lweight_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     } else if let Some(lw) = parse_lineweight(value) {
         app.tabs[i].scene.session.document.header.current_line_weight = lw.value();
         app.tabs[i].dirty = true;
-        app.ribbon.active_lineweight = lw;
+        app.ribbon.active_lineweight = Some(lw);
         app.refresh_properties();
         app.command_line.push_output(
             crate::tf!("LWEIGHT = {}", lineweight_label(lw)).as_ref(),
@@ -2649,7 +2649,7 @@ fn start_color_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     match color {
         Some(c) => {
             app.tabs[i].scene.session.document.header.current_entity_color = c;
-            app.ribbon.active_color = c;
+            app.ribbon.active_color = Some(c);
             app.tabs[i].dirty = true;
             app.command_line.push_output(
                 crate::tf!("Object colour set to {}.", describe(&c)).as_ref(),

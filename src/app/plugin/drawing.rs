@@ -1456,7 +1456,7 @@ fn apply(
                     let EntityType::Insert(new) = entity else { continue };
                     let Some(EntityType::Insert(old)) = document.get_entity(handle) else { continue };
                     let changed = new.attributes.iter().filter(|a| !old.attributes.contains(a));
-                    attributes.extend(changed.cloned().map(EntityType::AttributeEntity));
+                    attributes.extend(changed.cloned().map(|v| EntityType::AttributeEntity(Box::new(v))));
                     new.attributes = old.attributes.clone();
                 }
                 let done = context.session.update_entities(entities);
@@ -1710,7 +1710,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::Arc(arc)
         }
         Shape::Ellipse { center, major, ratio, start_deg, end_deg, normal } => {
-            let mut ellipse = base!(Ellipse, Ellipse::new());
+            let mut ellipse = base!(Ellipse, Box::new(Ellipse::new()));
             ellipse.center = vector(center);
             ellipse.major_axis = vector(major);
             ellipse.minor_axis_ratio = ratio;
@@ -1730,7 +1730,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::LwPolyline(line)
         }
         Shape::Polyline3D { points, closed } => {
-            let mut line = base!(Polyline3D, Polyline3D::new());
+            let mut line = base!(Polyline3D, Box::new(Polyline3D::new()));
             let layer = line.common.layer.clone();
             // The vertices that stay keep their records.
             line.vertices.truncate(points.len());
@@ -1759,7 +1759,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
                 return Err(invalid("a spline's degree is 1 to 25"));
             }
             let mut spline =
-                base!(Spline, if control.is_empty() { Spline::from_fit_points(fit.clone()) } else { Spline::new() });
+                base!(Spline, Box::new(if control.is_empty() { Spline::from_fit_points(fit.clone()) } else { Spline::new() }));
             spline.degree = degree as i32;
             spline.control_points = control;
             spline.knots = knots;
@@ -1771,7 +1771,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
         }
         Shape::Text { at, value, height, rotation_deg, style, anchor, to, width_factor, normal } => {
             check_text(document, &value, height, &style)?;
-            let mut text = base!(Text, Text::new());
+            let mut text = base!(Text, Box::new(Text::new()));
             let (horizontal, vertical) =
                 anchor_in(&anchor).ok_or_else(|| invalid(format!("unknown anchor {anchor:?}")))?;
             let two_points = matches!(anchor.as_str(), "aligned" | "fit");
@@ -1848,7 +1848,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
         }
         Shape::Mesh { vertices, faces } => {
             check_mesh(&vertices, &faces, vertices.len())?;
-            let mut mesh = base!(Mesh, Mesh::new());
+            let mut mesh = base!(Mesh, Box::new(Mesh::new()));
             let faces = faces.iter().map(mesh_face).collect::<Vec<_>>();
             if faces != mesh.faces {
                 // The creases name edges of the faces that were.
@@ -1859,7 +1859,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::Mesh(mesh)
         }
         Shape::Face3d { corners, hidden_edges } => {
-            let mut face = base!(Face3D, Face3D::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO));
+            let mut face = base!(Face3D, Box::new(Face3D::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
             let [a, b, c, d] = four_corners(&corners)?;
             if !hidden_edges.is_empty() && hidden_edges.len() != corners.len() {
                 return Err(invalid("\"hidden_edges\" is empty or has one value per corner"));
@@ -1876,7 +1876,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             EntityType::Face3D(face)
         }
         Shape::Solid { corners, normal } => {
-            let mut solid = base!(Solid, Solid::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO));
+            let mut solid = base!(Solid, Box::new(Solid::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO)));
             solid.normal = vector(normal).normalize();
             let [a, b, c, d] = four_corners(&corners)?.map(|p| own(p, solid.normal));
             let near = 1e-6 * (1.0 + a.z.abs());
@@ -1898,7 +1898,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
                 }
                 _ => {
                     let (width, height) = crate::app::plugin_host::image_pixels(&file).map_err(|message| ("UnreadableImage", message))?;
-                    RasterImage::new(&file, Vector3::ZERO, f64::from(width), f64::from(height))
+                    Box::new(RasterImage::new(&file, Vector3::ZERO, f64::from(width), f64::from(height)))
                 }
             };
             if !(image.size.x > 0.0 && image.size.y > 0.0) {
@@ -2059,7 +2059,7 @@ fn block_ref(
                 .get(&block)
                 .filter(|record| !record.is_layout())
                 .ok_or_else(|| ("UnknownBlock", format!("the drawing has no block {block:?}")))?;
-            Insert::new(record.name.clone(), Vector3::new(0.0, 0.0, 0.0))
+            Box::new(Insert::new(record.name.clone(), Vector3::new(0.0, 0.0, 0.0)))
         }
     };
     let placed = insert.get_transform();

@@ -132,6 +132,8 @@ struct VertOut {
     @location(2) @interpolate(flat) pen: f32,
     // Clip z and w before the draw order moved them (draw_order.wgsl).
     @location(3) raw_depth: vec2<f32>,
+    // Not 0: the quad draws the halo of its glyph (text_halo.wgsl).
+    @location(4) @interpolate(flat) halo: f32,
 };
 
 @vertex
@@ -147,6 +149,11 @@ fn vs_main(in: VertIn) -> VertOut {
     }
     out.uv = in.uv;
     out.color = resolve_bg(in.color, in.bg_rule);
+    out.halo = 0.0;
+    if draws_halo(in.bg_rule) {
+        out.color = vec4<f32>(halo_tone(u.view_tone.z, out.color.rgb), out.color.a);
+        out.halo = 1.0;
+    }
     out.pen = in.pen;
     return out;
 }
@@ -171,6 +178,9 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
     let sd_center = textureSampleLevel(atlas_tex, atlas_samp, uv, 0.0).r;
     let aa = max(fwidth(sd_center), 1e-4);
     var alpha = smoothstep(0.5 - aa, 0.5 + aa, sd_center);
+
+    // How far the pixel lies outside the glyph, in pixels.
+    var outside = (0.5 - sd_center) * 2.0 * SPREAD_UNITS * PX_PER_UNIT / max(footprint, 1e-4);
 
     if footprint > 1.0 && in.pen <= 0.0 {
         // The part of the pixel the glyph covers, from samples across its
@@ -212,6 +222,10 @@ fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
             half_width = 0.5 * px;
         }
         alpha = clamp((half_width - abs(from_centre)) / px + 0.5, 0.0, 1.0);
+        outside = (abs(from_centre) - half_width) / px;
+    }
+    if in.halo > 0.5 {
+        alpha = halo_cover(outside, footprint, sd_center);
     }
     if alpha <= 0.0 {
         discard;

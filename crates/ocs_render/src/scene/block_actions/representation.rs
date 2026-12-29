@@ -244,7 +244,7 @@ pub(super) fn reconcile(
         };
         for attribute in attributes {
             if let Some(stored) = scene.session.document.get_entity_mut(attribute.common.handle) {
-                *stored = EntityType::AttributeEntity(attribute);
+                *stored = EntityType::AttributeEntity(Box::new(attribute));
             }
         }
         authoring::set_entity_tag(&mut scene.session.document, to, authoring::element_tag(id, to));

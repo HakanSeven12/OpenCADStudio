@@ -2,7 +2,10 @@ use super::continuity::storage;
 use super::*;
 use crate::io::xref as host;
 use document::{
-    objects::{AssocDimensionAssociation, AssocDimensionReference, AssociativeObject},
+    objects::{
+        AssocDimensionAssociation, AssocDimensionReference, AssociativeData, AssociativeObject,
+        ObjectType,
+    },
     Format,
 };
 
@@ -408,7 +411,7 @@ fn attached_read(
     host::ensure_block_entities(&mut doc, "IFC");
     let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
     view.set_on_insert(&mut insert);
-    let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut infos = vec![];
     host::merge_xref_reads(
         &mut doc,
@@ -872,10 +875,10 @@ fn parent_insert_move_invalidates_upgrade_preview() {
         .common_mut()
         .owner_handle = owner;
     let parent = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "PARENT",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let copy = *source_keys(&doc, block).unwrap().keys().next().unwrap();
     let EntityType::Line(line) = doc.get_entity(copy).unwrap() else {
@@ -979,10 +982,8 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
         .collect();
     assert!(host::matches_block(&dwg, block, &sentinel));
     let source = *sentinel.iter().find(|(_, h)| **h == copy).unwrap().0;
-    let old = host::merged_copies()
-        .lock()
-        .unwrap()
-        .insert(block, sentinel);
+    host::merged_copies().lock().unwrap().insert(block, sentinel);
+    let with_copies = dwg.clone();
     let mut control = dwg.clone();
     host::strip_resolved_xref_content(&mut control);
     assert_eq!(
@@ -1001,14 +1002,7 @@ fn legacy_ifc_reload_preserves_another_documents_dwg_copy_map() {
     let (fresh, loss) = document::Dwg.read(&saved).unwrap();
     assert!(loss.is_empty(), "{loss:?}");
     let reopened_paths = reference(&fresh, dim).xref_paths.clone();
-    {
-        let mut map = host::merged_copies().lock().unwrap();
-        if let Some(old) = old {
-            map.insert(block, old);
-        } else {
-            map.remove(&block);
-        }
-    }
+    host::merged_copies().lock().unwrap().take(&with_copies, block);
     assert_eq!(infos[0].status, XrefStatus::Loaded);
     assert_eq!(
         paths,
@@ -1974,7 +1968,7 @@ fn v4_first_attach_can_keep_honest_partial_quality_without_replacing_old_state()
     host::ensure_block_entities(&mut doc, "IFC");
     let mut insert = document::entities::Insert::new("IFC", Vector3::ZERO);
     view.set_on_insert(&mut insert);
-    doc.add_entity(EntityType::Insert(insert)).unwrap();
+    doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let mut infos = vec![];
     host::merge_xref_reads(
         &mut doc,

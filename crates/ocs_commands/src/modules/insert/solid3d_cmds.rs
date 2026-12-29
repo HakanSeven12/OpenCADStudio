@@ -3446,7 +3446,7 @@ impl crate::command::EntityPickOptions for LoftCommand {
 // ── Solid3D entity construction ────────────────────────────────────────────
 
 pub fn empty_solid3d() -> EntityType {
-    EntityType::Solid3D(Solid3D::new())
+    EntityType::Solid3D(Box::new(Solid3D::new()))
 }
 
 // ── Autocomplete registry ─────────────────────────────────

@@ -71,7 +71,7 @@ fn a_colour_7_hatch_in_a_block_plots_dark_from_model() {
     let hatch = vec![document::EntityType::Hatch(Box::new(hatch))];
     scene.define_block_raw("DOT", document::types::Vector3::ZERO, hatch);
     let insert = document::entities::Insert::new("DOT", document::types::Vector3::ZERO);
-    scene.add_entity(document::EntityType::Insert(insert));
+    scene.add_entity(document::EntityType::Insert(Box::new(insert)));
     let page = app.layout_plot_page();
     let colors: Vec<_> = page.content.hatches.iter().map(|h| h.color).collect();
     assert_eq!(colors.len(), 1, "{colors:?}");
@@ -93,7 +93,7 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&base).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let mut band = LwPolyline::new();
     band.vertices = vec![
         LwVertex::new(Vector2::new(-20.0, 0.0)),
@@ -188,7 +188,7 @@ fn hidden_line_plot_hides_the_edges_of_a_covered_solid() {
         let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
-        app.tabs[i].scene.add_entity(EntityType::Solid3D(solid))
+        app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)))
     };
     let near = add_box([0.0, 0.0, 10.0], 20.0, 4.0);
     let far = add_box([0.0, 0.0, 2.5], 10.0, 5.0);
@@ -1931,7 +1931,7 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
-    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    let solid = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut add_viewport = |center: [f64; 2], size: [f64; 2], id: i16, mode: ViewportRenderMode| {
@@ -2072,7 +2072,7 @@ fn shaded_box_sheet_of(
             document::objects::ObjectType::Material(Box::new(material)),
         );
     }
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(solid)));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
     let mut viewport = document::entities::Viewport::new();
@@ -2209,6 +2209,39 @@ fn a_shaded_box_plots_its_visible_edges_as_vectors_and_not_the_hidden_ones() {
     // With the option off the raster plots alone, as before.
     let alone = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
     assert!(alone[0].edges.is_empty());
+}
+
+/// A 3-D face between the viewer and the box hides the edges of the box in the
+/// plot, as it covers them in the image.
+#[test]
+fn a_face_in_front_of_a_shaded_box_hides_its_plotted_edges() {
+    use document::entities::ViewportRenderMode;
+    let (mut app, viewport) = shaded_box_sheet(ViewportRenderMode::GouraudShadedWithEdges);
+    let toward = glam::DVec3::new(1.0, -2.0, 1.5).normalize();
+    let across = toward.cross(glam::DVec3::Z).normalize();
+    let (middle, up) = (glam::DVec3::new(0.0, 0.0, 5.0) + toward * 40.0, across.cross(toward));
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(right, high)| {
+        let at = middle + (across * right + up * high) * 25.0;
+        document::types::Vector3::new(at.x, at.y, at.z)
+    });
+    let face = document::entities::Face3D::new(corners[0], corners[1], corners[2], corners[3]);
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let handle = scene
+        .session
+        .document
+        .add_entity_to_layout(document::EntityType::Face3D(Box::new(face)), "Model")
+        .expect("the face");
+    scene.bump_entities(&[(handle, crate::scene::ChangeKind::Added)]);
+    let scene = &app.tabs[app.active_tab].scene;
+    let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, true);
+    if rasters.is_empty() || !crate::app::control::gpu_reads_mesh_depth() {
+        eprintln!("no GPU that reads back depth: no vector edges to check");
+        return;
+    }
+    for (k, point) in box_edge_midpoints(&app, viewport).iter().enumerate() {
+        let distance = nearest_edge(&rasters[0].edges, *point);
+        assert!(distance > 1.0, "edge {k} plots through the face, {distance} mm away");
+    }
 }
 
 /// Where no depth can hide the edges, as in the X-Ray style with its
@@ -2482,4 +2515,44 @@ fn a_perspective_of_the_model_plots_as_it_is_seen() {
         assert!(drawn.iter().any(|at| at.distance(end) < 1e-2), "nothing drawn at {end}");
     }
     assert!(near[0].distance(near[1]) > 1.1 * far[0].distance(far[1]), "{near:?} {far:?}");
+}
+
+/// A plug-in that sets the page of its sheet again after a plot (it brings the
+/// sheet up to date) meets a device but still no medium. The next plot gave the
+/// sheet that device's margins and moved everything on it against the paper.
+#[test]
+fn a_sheet_a_plugin_sets_again_after_a_plot_keeps_its_place_on_the_paper() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let set_page = |app: &mut OpenCADStudio| {
+        crate::app::plugin_host::HostSession::new(app, i)
+            .layout_operation(Op::LayoutSetPage {
+                name: "Layout1".to_owned(),
+                paper_size: Some([297.0, 420.0]),
+                rotation: Some(0),
+                scale: Some([1.0, 1.0]),
+            })
+            .unwrap();
+    };
+    let plot = |app: &mut OpenCADStudio| {
+        let _ = app.on_plot_dialog_open();
+        app.plot_ui.plot_dialog.printer_media = None;
+        let _ = app.on_plot_dlg(PlotDlgMsg::Printer(crate::ui::window::plot::OUT_PDF.into()));
+        app.apply_dialog_to_layout();
+    };
+    let starts_at = |app: &OpenCADStudio| app.tabs[i].scene.paper_limits().unwrap().0;
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    for _ in 0..2 {
+        set_page(&mut app);
+        plot(&mut app);
+        assert_eq!(starts_at(&app), (0.0, 0.0));
+    }
+    // A sheet that an earlier version left with margins comes back too.
+    let mut moved = app.tabs[i].scene.session.plot_settings_for("Layout1").unwrap();
+    moved.margins = document::objects::PaperMargin::new(5.8, 17.8, 5.8, 17.8);
+    assert!(app.tabs[i].scene.set_layout_plot_settings("Layout1", &moved));
+    set_page(&mut app);
+    assert_eq!(starts_at(&app), (0.0, 0.0));
 }

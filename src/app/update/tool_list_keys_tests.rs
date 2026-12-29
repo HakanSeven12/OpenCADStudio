@@ -155,7 +155,7 @@ fn find_app(count: usize) -> OpenCADStudio {
         text.insertion_point = document::types::Vector3::new(100.0 * n as f64, 0.0, 0.0);
         app.tabs[app.active_tab]
             .scene
-            .add_entity(document::EntityType::Text(text));
+            .add_entity(document::EntityType::Text(Box::new(text)));
     }
     let _ = app.open_find_replace();
     app.dialogs.find_replace.scope = FindScope::Space;
@@ -169,6 +169,27 @@ fn find_app(count: usize) -> OpenCADStudio {
     }
     assert_eq!(app.dialogs.find_replace.results.len(), count);
     app
+}
+
+#[test]
+fn find_lists_every_match_and_steps_down_the_list() {
+    let mut app = find_app(3);
+    for msg in [
+        FindMsg::ListResults(false),
+        FindMsg::Search("note".into()),
+        FindMsg::Find,
+    ] {
+        let _ = app.update(Message::Find(msg));
+    }
+    assert_eq!(app.dialogs.find_replace.results.len(), 3);
+    assert_eq!(found(&app), ["note 1"]);
+    let _ = app.update(Message::Find(FindMsg::Find));
+    assert_eq!(found(&app), ["note 2"]);
+    // On from the row clicked; past the last one the search ends.
+    let _ = app.update(row(2, false, false));
+    let _ = app.update(Message::Find(FindMsg::Find));
+    assert!(app.dialogs.find_replace.notice.is_some());
+    assert!(found(&app).is_empty());
 }
 
 /// The text of each highlighted result.

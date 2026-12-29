@@ -146,7 +146,7 @@ fn ocs_synthesized_block_context_survives_dwg_roundtrip() {
 
     let mut ins = Insert::new("BLK", Vector3::new(10.0, 20.0, 0.0));
     ins.rotation = 0.5;
-    let ent = doc.add_entity(EntityType::Insert(ins)).expect("add insert");
+    let ent = doc.add_entity(EntityType::Insert(Box::new(ins))).expect("add insert");
 
     let sh = doc.allocate_handle();
     let mut scale = Scale::new("1:100", 1.0, 100.0);

@@ -19,10 +19,10 @@ fn far_anchored_reference(scene: &mut Scene) -> Handle {
     );
     line.common.owner_handle = owner;
     document.add_entity(EntityType::Line(line)).unwrap();
-    scene.add_entity(EntityType::Insert(Insert::new(
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "GEO",
         Vector3::new(-500_000.0, 0.0, 0.0),
-    )))
+    ))))
 }
 
 #[test]

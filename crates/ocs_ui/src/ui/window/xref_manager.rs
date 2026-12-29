@@ -1526,14 +1526,14 @@ fn type_text(entry: &ReferenceEntry) -> std::borrow::Cow<'static, str> {
                 _ => crate::t!("PDF"),
             }
         }
-        // The file's own kind: RCP (project), RCS (scan) or LAS.
+        // The file's own kind: RCP (project), RCS (scan), LAS or LAZ.
         RefKind::PointCloud => {
             let ext = std::path::Path::new(&entry.saved_path.replace('\\', "/"))
                 .extension()
                 .map(|e| e.to_string_lossy().to_ascii_uppercase())
                 .unwrap_or_default();
             match ext.as_str() {
-                "RCS" | "LAS" => ext.into(),
+                "RCS" | "LAS" | "LAZ" => ext.into(),
                 _ => "RCP".into(),
             }
         }
@@ -1647,8 +1647,8 @@ fn menu_item(label: String, msg: Option<Message>, gate: Option<String>) -> Item 
 /// Per-row right-click menu, the kit menu: universal tools, then, for an
 /// attached drawing (`dwg_type`, its reference type), Reference Type and
 /// Bind, then path tools. The submenus open beside the menu on hover.
-/// `nested` greys everything but Open: a nested reference is changed in its
-/// host drawing. `current` is the path type the reference already has, which
+/// Nested drawings and images can be unloaded and reloaded for this session.
+/// `current` is the path type the reference already has, which
 /// its flyout greys.
 fn row_menu_for(
     id: XrefRowId,
@@ -1661,7 +1661,8 @@ fn row_menu_for(
     let op = |label: &str, op: XrefPaletteOp| {
         let enabled = !nested
             || matches!(op, XrefPaletteOp::Open)
-            || (dwg_type.is_some() && matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload));
+            || (matches!(kind, RefKind::DwgXref | RefKind::Image)
+                && matches!(op, XrefPaletteOp::Unload | XrefPaletteOp::Reload));
         Item::new(label, Message::Xref(XrefMsg::RowOp(id.clone(), op))).enabled(enabled)
     };
     let pathtype = |label: &str, pt: Pathtype| {
@@ -2489,7 +2490,7 @@ mod tests {
     /// The type column names the kind of file of a point cloud.
     #[test]
     fn a_point_cloud_says_its_kind_of_file() {
-        for (saved, kind) in [("a.rcs", "RCS"), ("a.rcp", "RCP"), (r".\sites\a.LAS", "LAS")] {
+        for (saved, kind) in [("a.rcs", "RCS"), ("a.rcp", "RCP"), (r".\sites\a.LAS", "LAS"), ("a.laz", "LAZ")] {
             let mut cloud = entry(1, "A", saved);
             cloud.kind = RefKind::PointCloud;
             assert_eq!(type_text(&cloud), kind);
@@ -2706,7 +2707,7 @@ mod tests {
                 8.0,
             );
             ent.definition_handle = Some(h);
-            doc.add_entity(document::EntityType::RasterImage(ent))
+            doc.add_entity(document::EntityType::RasterImage(Box::new(ent)))
                 .unwrap();
         }
         doc
@@ -2730,7 +2731,7 @@ mod tests {
             8.0,
         );
         ent.definition_handle = Some(h);
-        doc.add_entity(document::EntityType::RasterImage(ent))
+        doc.add_entity(document::EntityType::RasterImage(Box::new(ent)))
             .unwrap();
         doc
     }

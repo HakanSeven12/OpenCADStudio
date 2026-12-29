@@ -285,7 +285,7 @@ pub(super) fn entity_with_boolean_body(mut source: EntityType, body: &Brep) -> O
     ) {
         let mut solid = Solid3D::new();
         solid.common = source.common().clone();
-        source = EntityType::Solid3D(solid);
+        source = EntityType::Solid3D(Box::new(solid));
     }
     match &mut source {
         EntityType::Solid3D(entity) => {
@@ -525,7 +525,7 @@ impl super::OpenCADStudio {
             return Handle::NULL;
         };
         region.set_sat_document(&document);
-        let entity = EntityType::Region(region);
+        let entity = EntityType::Region(Box::new(region));
         let handle = if preserve_style {
             self.commit_entity_handle_preserve_style(entity)
         } else {
@@ -1274,7 +1274,7 @@ impl super::OpenCADStudio {
         let mut s3d = Solid3D::new();
         s3d.wires = solid_model::edge_wires(&result);
         let history = solid_history::brep_op(&result);
-        let handle = self.add_solid_model(EntityType::Solid3D(s3d), result, history);
+        let handle = self.add_solid_model(EntityType::Solid3D(Box::new(s3d)), result, history);
         self.tabs[i].scene.session.deselect_all();
         if !handle.is_null() {
             self.tabs[i].scene.select_entity(handle, false);
@@ -1354,7 +1354,7 @@ impl super::OpenCADStudio {
                     let mut entity = Solid3D::new();
                     entity.common = group.common;
                     let handle = self.add_solid_model_preserving_style(
-                        EntityType::Solid3D(entity),
+                        EntityType::Solid3D(Box::new(entity)),
                         group.body,
                         history,
                     );
@@ -2017,11 +2017,11 @@ impl super::OpenCADStudio {
         retained.extend(created);
         for (handle, mut piece, other) in meshes.cut {
             piece.common.handle = handle;
-            self.tabs[i].scene.update_entity(EntityType::Mesh(piece));
+            self.tabs[i].scene.update_entity(EntityType::Mesh(Box::new(piece)));
             retained.push(handle);
             if let Some(mut other) = other {
                 other.common.handle = Handle::NULL;
-                retained.push(self.tabs[i].scene.add_entity(EntityType::Mesh(other)));
+                retained.push(self.tabs[i].scene.add_entity(EntityType::Mesh(Box::new(other))));
             }
         }
         self.tabs[i].scene.erase_entities(&erased);
@@ -2164,7 +2164,7 @@ impl super::OpenCADStudio {
             let mut s3d = Solid3D::new();
             s3d.wires = solid_model::edge_wires(&result);
             let history = solid_history::brep_op(&result);
-            self.add_solid_model(EntityType::Solid3D(s3d), result, history);
+            self.add_solid_model(EntityType::Solid3D(Box::new(s3d)), result, history);
         }
         self.tabs[i].dirty = true;
         self.refresh_properties();
@@ -2543,7 +2543,7 @@ impl super::OpenCADStudio {
         spl.fit_points = fit.iter().map(|q| Vector3::new(q[0], q[1], q[2])).collect();
         // flags.rational defaults to false (non-rational) — exactly what we want.
         self.push_undo_snapshot(i, "SPLINEFIT");
-        self.replace_command_entity(i, handle, vec![EntityType::Spline(spl)]);
+        self.replace_command_entity(i, handle, vec![EntityType::Spline(Box::new(spl))]);
         self.tabs[i].dirty = true;
         self.refresh_properties();
         self.command_line

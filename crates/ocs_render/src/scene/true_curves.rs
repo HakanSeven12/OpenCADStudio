@@ -345,7 +345,7 @@ mod tests {
     use document::entities::{Circle, Insert};
 
     fn reference(block: &str, x: f64) -> EntityType {
-        EntityType::Insert(Insert::new(block, Vector3::new(x, 0.0, 0.0)))
+        EntityType::Insert(Box::new(Insert::new(block, Vector3::new(x, 0.0, 0.0))))
     }
 
     fn circle() -> EntityType {

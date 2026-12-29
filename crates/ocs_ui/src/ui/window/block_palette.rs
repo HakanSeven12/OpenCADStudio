@@ -372,6 +372,13 @@ impl std::fmt::Debug for BlockPreview {
 }
 
 impl BlockPreview {
+    pub(super) fn canvas(&self, height: f32) -> Element<'_, Message> {
+        canvas(BlockPreviewCanvas::cached(self))
+            .width(Fill)
+            .height(Length::Fixed(height))
+            .into()
+    }
+
     /// A preview whose wires are not worked out yet.
     pub fn pending() -> Self {
         Self {
@@ -838,10 +845,7 @@ fn thumb<'a>(palette: &'a BlockPalette, item: &Item, size: f32) -> Element<'a, M
     let file_thumb = |path: &str| palette.file_thumbs.get(path).cloned().flatten();
     match item {
         Item::Current(name) => match preview(name) {
-            Some(p) => canvas(BlockPreviewCanvas::cached(p))
-                .width(Fill)
-                .height(Length::Fixed(size))
-                .into(),
+            Some(p) => p.canvas(size),
             None => blank(),
         },
         Item::Ref(r) => {

@@ -116,14 +116,14 @@ fn block(doc: &Document, key: Handle) -> Result<(), String> {
     Ok(())
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct StoredSnapshot {
-    pub(super) token: String,
+pub struct StoredSnapshot {
+    pub token: String,
     bytes: Vec<u8>,
-    pub(super) checksum: String,
+    pub checksum: String,
 }
 
 impl StoredSnapshot {
-    pub(super) fn decode(&self) -> Result<SavedIfcXrefSnapshotV1, String> {
+    pub fn decode(&self) -> Result<SavedIfcXrefSnapshotV1, String> {
         let packet = decode_packet(&self.bytes)?;
         if packet.token != self.token {
             return Err("IFC packet token does not match the drawing binding".into());
@@ -200,7 +200,7 @@ fn read_record(doc: &Document, entry: &Entry) -> Result<StoredSnapshot, String> 
     })
 }
 
-pub(super) fn read_stored_snapshot(
+pub fn read_stored_snapshot(
     doc: &Document,
     key: Handle,
 ) -> Result<Option<StoredSnapshot>, String> {
@@ -215,9 +215,9 @@ pub(super) fn read_stored_snapshot(
         .transpose()
 }
 pub struct InstalledSnapshot {
-    pub(in super::super) key: Handle,
-    pub(in super::super) packet: super::wire::SavedIfcXrefSnapshotV1,
-    pub(super) checksum: String,
+    pub key: Handle,
+    pub packet: super::wire::SavedIfcXrefSnapshotV1,
+    pub checksum: String,
 }
 
 /// Check the installed snapshot once. The proof stays local to the command
@@ -260,7 +260,7 @@ pub fn write_snapshot(
 /// The expected record was semantically decoded when its reload guard was
 /// captured. Compare the exact checked bytes before replacing it.
 /// Only call on a private candidate that will be discarded on any error.
-pub(super) fn write_candidate(
+pub fn write_candidate(
     candidate: &mut Document,
     key: Handle,
     packet: &SavedIfcXrefSnapshotV1,
@@ -359,7 +359,7 @@ pub struct AttachProof(std::sync::Arc<std::sync::OnceLock<(Handle,StoredSnapshot
 
 #[cfg(target_arch="wasm32")]
 impl AttachProof {
-    pub(super) fn record(&self, key:Handle, stored:StoredSnapshot)->Result<(),String>{
+    pub fn record(&self, key:Handle, stored:StoredSnapshot)->Result<(),String>{
         self.0.set((key,stored)).map_err(|_|"Duplicate IFC installation".into())
     }
     pub fn verify(&self,doc:&Document,key:Handle)->Result<(),String>{

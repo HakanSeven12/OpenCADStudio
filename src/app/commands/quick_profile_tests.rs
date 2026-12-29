@@ -22,7 +22,7 @@ fn app() -> (OpenCADStudio, usize, Handle) {
     kerb.add_vertex(Vector3::new(e + 20.0, n, 10.0));
     kerb.add_vertex(Vector3::new(e + 20.0, n + 100.0, 11.0));
     kerb.common.layer = "KERB".into();
-    let kerb = app.tabs[i].scene.add_entity(EntityType::Polyline3D(kerb));
+    let kerb = app.tabs[i].scene.add_entity(EntityType::Polyline3D(Box::new(kerb)));
     app.tabs[i].dirty = false;
     (app, i, kerb)
 }

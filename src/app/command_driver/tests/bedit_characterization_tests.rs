@@ -22,10 +22,10 @@ mod bedit_characterization_tests {
         let insert = app.tabs[tab]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "BLK",
                 Vector3::new(100.0, 0.0, 0.0),
-            )))
+            ))))
             .expect("insert");
         let members = block_members(app, "BLK");
         (insert, members)
@@ -394,10 +394,10 @@ mod bedit_characterization_tests {
         let other_insert = app.tabs[tab]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new(
+            .add_entity(EntityType::Insert(Box::new(Insert::new(
                 "OTHER",
                 Vector3::new(200.0, 0.0, 0.0),
-            )))
+            ))))
             .expect("insert");
         begin_bedit(&mut app, insert);
         begin_bedit(&mut app, other_insert);

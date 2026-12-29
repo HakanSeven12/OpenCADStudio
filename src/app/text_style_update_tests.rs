@@ -30,7 +30,7 @@ fn add_text(app: &mut OpenCADStudio, height: f64, width: f64, owner: Option<Hand
         text.common.owner_handle = owner;
     }
     let doc = &mut app.tabs[app.active_tab].scene.session.document;
-    doc.add_entity(EntityType::Text(text)).unwrap()
+    doc.add_entity(EntityType::Text(Box::new(text))).unwrap()
 }
 
 fn add_mtext(app: &mut OpenCADStudio, value: &str, height: f64) -> Handle {
@@ -84,7 +84,7 @@ fn a_new_height_leaves_the_texts_and_one_undo_takes_the_style_back() {
         ..Default::default()
     });
     let doc = &mut app.tabs[app.active_tab].scene.session.document;
-    let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let attribute_height =
         |app: &OpenCADStudio| match app.tabs[app.active_tab].scene.session.document.get_entity(insert) {
             Some(EntityType::Insert(insert)) => insert.attributes[0].height,

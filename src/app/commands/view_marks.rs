@@ -59,7 +59,7 @@ fn free_name(scene: &Scene) -> String {
 }
 
 /// The paper units in a millimetre of the current layout.
-fn paper_unit(scene: &Scene) -> f64 {
+pub(in crate::app) fn paper_unit(scene: &Scene) -> f64 {
     let current = &scene.session.current_layout;
     scene
         .session
@@ -278,17 +278,19 @@ fn place(
         }
     });
     app.push_undo_snapshot(i, command);
-    let scene = &mut app.tabs[i].scene;
     if !known {
-        scene.define_block_raw(block, Vector3::ZERO, members);
+        app.tabs[i]
+            .scene
+            .define_block_raw(block, Vector3::ZERO, members);
     }
+    let scene = &mut app.tabs[i].scene;
     if command == TITLE && !name.trim().is_empty() {
         view_mark::set_viewport_name(&mut scene.session.document, viewport, name);
         scene.bump_entities(&[(viewport, ChangeKind::Modified)]);
     }
     let insert = Insert::new(block, Vector3::new(x, y, 0.0)).with_scale(length, unit, unit);
     let insert = with_attributes(&scene.session.document, insert, unit);
-    let handle = app.commit_entity_handle_with_units(EntityType::Insert(insert), false)?;
+    let handle = app.commit_entity_handle_with_units(EntityType::Insert(Box::new(insert)), false)?;
     let scene = &mut app.tabs[i].scene;
     Mark { viewport, kind }.write(&mut scene.session.document, handle);
     // The link in place, the values come as they do after any later edit.
@@ -298,6 +300,106 @@ fn place(
     ]);
     app.refresh_properties();
     Some(handle)
+}
+
+/// Whether the block of a title or a detail circle can be used: it is not in the
+/// drawing yet, or has the attributes that the program fills in.
+pub(in crate::app) fn usable_block(scene: &Scene, block: &str, tags: &[&str]) -> bool {
+    let document = &scene.session.document;
+    document.block_records.get(block).is_none() || view_mark::has_tags(document, block, tags)
+}
+
+/// Gives the new detail `viewport` its name with a title under it, centred,
+/// and draws the circle round the part it shows, with its `letter`: on the
+/// sheet over the viewport `parent`, or in the model without one. Part of the
+/// caller's undo step.
+pub(in crate::app) fn mark_detail(
+    app: &mut OpenCADStudio,
+    i: usize,
+    viewport: Handle,
+    parent: Option<Handle>,
+    letter: &str,
+    name: &str,
+) {
+    let unit = paper_unit(&app.tabs[i].scene);
+    let scene = &mut app.tabs[i].scene;
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity(viewport) else {
+        return;
+    };
+    let below = Vector3::new(
+        vp.center.x - view_mark::TITLE_LENGTH_MM * unit / 2.0,
+        vp.center.y - vp.height / 2.0 - BELOW_MM * unit,
+        0.0,
+    );
+    for (block, members) in [
+        (view_mark::TITLE_BLOCK, view_mark::title_block()),
+        (view_mark::DETAIL_BLOCK, view_mark::detail_block()),
+    ] {
+        if scene.session.document.block_records.get(block).is_none() {
+            scene.define_block_raw(block, Vector3::ZERO, members);
+        }
+    }
+    view_mark::set_viewport_name(&mut scene.session.document, viewport, name);
+    let title = Insert::new(view_mark::TITLE_BLOCK, below).with_scale(unit, unit, unit);
+    let title = with_attributes(&scene.session.document, title, unit);
+    let mut changes = vec![(viewport, ChangeKind::Modified)];
+    if let Some(title) = app.commit_entity_handle_with_units(EntityType::Insert(Box::new(title)), false) {
+        let kind = Kind::Title;
+        let document = &mut app.tabs[i].scene.session.document;
+        Mark { viewport, kind }.write(document, title);
+        changes.push((title, ChangeKind::Modified));
+    }
+    let layer = app.tabs[i].active_layer.clone();
+    let scene = &mut app.tabs[i].scene;
+    if let Some((centre, radius)) = scene.detail_circle(viewport, parent) {
+        let at = Vector3::new(centre.x, centre.y, 0.0);
+        let circle =
+            Insert::new(view_mark::DETAIL_BLOCK, at).with_scale(radius, radius, radius);
+        // The model has no millimetres of paper: the letter goes by the circle.
+        let height_unit = match parent {
+            Some(_) => unit,
+            None => radius * 0.3 / view_mark::DETAIL_LETTER_MM,
+        };
+        let mut circle = with_attributes(&scene.session.document, circle, height_unit);
+        circle.common.layer = layer;
+        let height = view_mark::DETAIL_LETTER_MM * height_unit;
+        // Up and to the right, clear of the circle; text starts at its baseline.
+        let away = (radius + 0.8 * height) * std::f64::consts::FRAC_1_SQRT_2;
+        let beside = Vector3::new(centre.x + away, centre.y + away - height * 0.25, 0.0);
+        for attribute in &mut circle.attributes {
+            attribute.insertion_point = beside;
+            attribute.alignment_point = beside;
+        }
+        view_mark::set_attribute(&mut circle, view_mark::DETAIL_TAG, letter);
+        let circle = EntityType::Insert(Box::new(circle));
+        let handle = match parent {
+            Some(_) => scene.add_entity(circle),
+            None => scene.add_entity_to_model_space(circle),
+        };
+        if !handle.is_null() {
+            let kind = Kind::Detail { parent };
+            Mark { viewport, kind }.write(&mut scene.session.document, handle);
+            changes.push((handle, ChangeKind::Modified));
+        }
+    }
+    app.tabs[i].scene.bump_entities(&changes);
+    app.refresh_properties();
+}
+
+/// The letters beside the detail circles of the drawing.
+pub(in crate::app) fn detail_letters(scene: &Scene) -> Vec<String> {
+    let entities = scene.session.document.entities();
+    entities
+        .filter_map(|entity| match entity {
+            EntityType::Insert(insert) => match Mark::of(insert)?.kind {
+                Kind::Detail { .. } => {
+                    view_mark::attribute_value(insert, view_mark::DETAIL_TAG).map(str::to_string)
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// `insert` with an attribute for each definition of its block. The bar is

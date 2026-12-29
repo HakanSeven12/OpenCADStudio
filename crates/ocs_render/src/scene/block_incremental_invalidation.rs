@@ -21,7 +21,7 @@ fn bump_entities_with_block_deps_preserves_unrelated_caches() {
     );
     let mut ins_unrelated = Insert::new("Unrelated", Vector3::new(50.0, 0.0, 0.0));
     ins_unrelated.common.handle = Handle::NULL;
-    let unrelated_insert = scene.add_entity(EntityType::Insert(ins_unrelated));
+    let unrelated_insert = scene.add_entity(EntityType::Insert(Box::new(ins_unrelated)));
 
     scene.define_block_raw(
         "Child",
@@ -43,16 +43,16 @@ fn bump_entities_with_block_deps_preserves_unrelated_caches() {
     scene.define_block_raw(
         "Parent",
         Vector3::ZERO,
-        vec![EntityType::Insert(nested_child)],
+        vec![EntityType::Insert(Box::new(nested_child))],
     );
 
     let mut ins_child = Insert::new("Child", Vector3::new(10.0, 0.0, 0.0));
     ins_child.common.handle = Handle::NULL;
-    let child_insert = scene.add_entity(EntityType::Insert(ins_child));
+    let child_insert = scene.add_entity(EntityType::Insert(Box::new(ins_child)));
 
     let mut ins_parent = Insert::new("Parent", Vector3::new(20.0, 0.0, 0.0));
     ins_parent.common.handle = Handle::NULL;
-    let parent_insert = scene.add_entity(EntityType::Insert(ins_parent));
+    let parent_insert = scene.add_entity(EntityType::Insert(Box::new(ins_parent)));
 
     let _ = scene.entity_wires();
     assert!(scene.tessellation.resident_tess_memo.borrow().contains_key(&bg_line));
@@ -114,10 +114,10 @@ fn with_rebuilt_blocks_drops_deleted_block_definitions() {
     );
     let mut ins_keep = Insert::new("KeepBlock", Vector3::ZERO);
     ins_keep.common.handle = Handle::NULL;
-    scene.add_entity(EntityType::Insert(ins_keep));
+    scene.add_entity(EntityType::Insert(Box::new(ins_keep)));
     let mut ins_temp = Insert::new("TempBlock", Vector3::new(10.0, 0.0, 0.0));
     ins_temp.common.handle = Handle::NULL;
-    let temp_ins = scene.add_entity(EntityType::Insert(ins_temp));
+    let temp_ins = scene.add_entity(EntityType::Insert(Box::new(ins_temp)));
 
     let _ = scene.entity_wires();
     let before_cache = scene.active_block_cache_arc();
@@ -151,7 +151,7 @@ fn a_field_host_in_a_block_definition_rebuilds_its_definition() {
     let mut scene = Scene::new();
     let mut text = Text::new();
     text.value = "Model/08".into();
-    scene.define_block_raw("Stamp", Vector3::ZERO, vec![EntityType::Text(text)]);
+    scene.define_block_raw("Stamp", Vector3::ZERO, vec![EntityType::Text(Box::new(text))]);
     let host = scene
         .session.document
         .block_records
@@ -160,10 +160,10 @@ fn a_field_host_in_a_block_definition_rebuilds_its_definition() {
         .entity_handles[0];
     let mut nested = Insert::new("Stamp", Vector3::ZERO);
     nested.common.handle = Handle::NULL;
-    scene.define_block_raw("Frame", Vector3::ZERO, vec![EntityType::Insert(nested)]);
+    scene.define_block_raw("Frame", Vector3::ZERO, vec![EntityType::Insert(Box::new(nested))]);
     let mut frame = Insert::new("Frame", Vector3::ZERO);
     frame.common.handle = Handle::NULL;
-    scene.add_entity(EntityType::Insert(frame));
+    scene.add_entity(EntityType::Insert(Box::new(frame)));
 
     let _ = scene.entity_wires();
     let before = scene.active_block_cache_arc();

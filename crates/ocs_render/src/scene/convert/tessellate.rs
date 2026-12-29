@@ -25,7 +25,8 @@ use crate::display::wire_model::SnapHint;
 use crate::display::wire_model::TangentGeom;
 use crate::display::wire_model::WireModel;
 pub use crate::display::dim_geom::{
-    append_arrow, arrow_from_block_name, builtin_arrow_from_block_name, ArrowKind, DimGeom,
+    append_arrow, arrow_from_block_name, builtin_arrow_from_block_name, ArrowKind, ArrowPart,
+    DimGeom,
 };
 
 /// Split an f64 offset-relative coordinate into the double-single (high, low)
@@ -3040,53 +3041,61 @@ pub fn arrow_from_block_with_deferred_hatch(
         .unwrap_or_else(|| arrow_from_block_name(None, dimasz))
 }
 
-/// A custom arrow block split by colour: the arrow its ByLayer and ByBlock
-/// members make (drawn in the dimension line's colour, `None` when it has
-/// none), and one arrow per explicit colour its members carry, which keep that
-/// colour as they do on a plotted sheet. A built-in arrow has no parts.
-pub fn arrow_from_block_by_colour(
-    doc: &Document,
-    handle: document::types::Handle,
-    dimasz: f32,
-) -> (ArrowKind, Vec<(document::types::Color, ArrowKind)>) {
-    let explicit = |colour: &document::types::Color| {
-        matches!(
-            colour,
-            document::types::Color::Index(1..=255) | document::types::Color::Rgb { .. }
-        )
-    };
-    let custom = doc
-        .block_records
-        .iter()
-        .find(|b| b.handle == handle && !handle.is_null())
-        .filter(|record| builtin_arrow_from_block_name(&record.name, dimasz).is_none());
-    let Some(record) = custom else {
-        return (arrow_from_block(doc, handle, dimasz), Vec::new());
-    };
-    let mut colours: Vec<document::types::Color> = Vec::new();
-    for member in doc.entities_in_block(&record.name) {
-        let colour = member.common().color;
-        if explicit(&colour) && !colours.contains(&colour) {
-            colours.push(colour);
-        }
+/// One wire per arrowhead and colour for the arrow-block members that keep a
+/// colour of their own. What frames a fill has no weight, as on the arrowhead
+/// itself. `alpha` is the opacity of the object the arrow belongs to.
+pub fn own_colour_arrow_wires(
+    parts: &[ArrowPart],
+    name: &str,
+    selected: bool,
+    line_weight_px: f32,
+    alpha: f32,
+    lift: &dyn Fn(&[f32; 3]) -> [f64; 3],
+) -> Vec<WireModel> {
+    let mut wires = Vec::new();
+    for part in parts {
+        let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&part.color);
+        let (edges, strokes) =
+            crate::display::dim_geom::split_fill_edges(&part.lines, &part.fill);
+        let mut push = |points: &[[f32; 3]], fill: &[[f32; 3]], line_weight_px: f32| {
+            if points.is_empty() && fill.is_empty() {
+                return;
+            }
+            let (points, points_low) = points_to_ds(points.iter().map(lift).collect::<Vec<_>>());
+            let (fill_tris, fill_tris_low) = points_to_ds(fill.iter().map(lift).collect::<Vec<_>>());
+            wires.push(WireModel {
+                name: name.to_string().into(),
+                color: if selected { WireModel::SELECTED } else { [r, g, b, alpha] },
+                selected,
+                line_weight_px,
+                aci: own_colour_index(&part.color),
+                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                    points: points.into(),
+                    points_low: points_low.into(),
+                    extras: crate::display::wire_model::WireExtras {
+                        fill_tris,
+                        fill_tris_low,
+                        element_color: Some(part.color),
+                        ..Default::default()
+                    }
+                    .into_optional(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+        };
+        push(&strokes, &part.fill, line_weight_px);
+        push(&edges, &[], 0.0);
     }
-    if colours.is_empty() {
-        return (arrow_from_block(doc, handle, dimasz), Vec::new());
+    wires
+}
+
+/// The plot pen of an explicit colour; a true colour has none.
+pub fn own_colour_index(colour: &document::types::Color) -> u8 {
+    match colour {
+        document::types::Color::Index(index) => *index,
+        _ => 0,
     }
-    let base = custom_arrow_from_block_where(doc, record, dimasz, false, &|entity| {
-        !explicit(&entity.common().color)
-    })
-    .unwrap_or(ArrowKind::None);
-    let parts = colours
-        .into_iter()
-        .filter_map(|colour| {
-            custom_arrow_from_block_where(doc, record, dimasz, false, &|entity| {
-                entity.common().color == colour
-            })
-            .map(|arrow| (colour, arrow))
-        })
-        .collect();
-    (base, parts)
 }
 
 fn custom_arrow_from_block(
@@ -3094,16 +3103,6 @@ fn custom_arrow_from_block(
     record: &document::tables::BlockRecord,
     dimasz: f32,
     defer_hatch: bool,
-) -> Option<ArrowKind> {
-    custom_arrow_from_block_where(doc, record, dimasz, defer_hatch, &|_| true)
-}
-
-fn custom_arrow_from_block_where(
-    doc: &Document,
-    record: &document::tables::BlockRecord,
-    dimasz: f32,
-    defer_hatch: bool,
-    keep: &dyn Fn(&EntityType) -> bool,
 ) -> Option<ArrowKind> {
     if record.is_layout()
         || record.is_model_space()
@@ -3114,6 +3113,7 @@ fn custom_arrow_from_block_where(
         return None;
     }
 
+    use document::types::Color;
     let depths = crate::scene::slot_table::DrawDepthMap::default();
     let graph = crate::scene::render_graph::RenderSceneGraph::new(doc, None, None, true, &depths);
     let block_use = crate::scene::render_graph::block_use_from_handle(
@@ -3124,31 +3124,41 @@ fn custom_arrow_from_block_where(
     )?;
     let mut lines = Vec::new();
     let mut fill = Vec::new();
+    let mut parts: Vec<ArrowPart> = Vec::new();
     let mut deferred_hatch = false;
     graph.walk_block_use(
         &block_use,
         record.handle,
         |_, _| true,
         |entity, context| {
-            if !keep(entity) {
-                return;
-            }
             if defer_hatch && matches!(entity, EntityType::Hatch(_)) {
                 deferred_hatch = true;
                 return;
             }
             let mut placed = entity.clone();
             crate::entities::transform::place_entity(&mut placed, &context.transform);
-            append_custom_arrow_leaf(doc, &placed, &mut lines, &mut fill);
+            let color = entity.common().color;
+            if !matches!(color, Color::Index(1..=255) | Color::Rgb { .. }) {
+                append_custom_arrow_leaf(doc, &placed, &mut lines, &mut fill);
+                return;
+            }
+            let at = parts.iter().position(|part| part.color == color).unwrap_or_else(|| {
+                parts.push(ArrowPart { color, lines: Vec::new(), fill: Vec::new() });
+                parts.len() - 1
+            });
+            let part = &mut parts[at];
+            append_custom_arrow_leaf(doc, &placed, &mut part.lines, &mut part.fill);
         },
     );
-    if lines.is_empty() && fill.is_empty() && !deferred_hatch {
+    parts.retain(|part| !part.lines.is_empty() || !part.fill.is_empty());
+    if lines.is_empty() && fill.is_empty() && parts.is_empty() && !deferred_hatch {
         None
     } else {
         Some(ArrowKind::Custom {
             size: dimasz,
             lines,
             fill,
+            parts,
         })
     }
 }

@@ -475,7 +475,7 @@ pub fn insert_attribute_entities(
             ) {
                 scale_attribute_for_insert(insert, &mut attribute, block_scale);
             }
-            EntityType::AttributeEntity(attribute)
+            EntityType::AttributeEntity(Box::new(attribute))
         })
         .collect()
 }
@@ -708,7 +708,7 @@ mod tests {
         let mut source = attribute("CIRCUITO", 10.2, 10.0);
         source.height = 0.125;
         let handle = document
-            .add_entity(EntityType::AttributeEntity(source))
+            .add_entity(EntityType::AttributeEntity(Box::new(source)))
             .unwrap();
         assert!(create_annotation_context(&mut document, handle, at_50));
         assert!(create_annotation_context(&mut document, handle, at_100));
@@ -728,7 +728,7 @@ mod tests {
         };
         // Its handle resolves to no document entity, as an INSERT's own ATTRIB.
         placed.common.handle = document.allocate_handle();
-        (document, block_with(vec![placed]), at_50, at_100, other)
+        (document, block_with(vec![*placed]), at_50, at_100, other)
     }
 
     fn painted_attribute(document: &Document, insert: &Insert, scale: Handle) -> (f64, f64) {

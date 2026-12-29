@@ -21,7 +21,7 @@ use crate::ui::message::Message;
 use crate::modules::{IconKind, ModuleEvent, RibbonItem, StyleKey, ToolDef};
 use crate::t;
 use crate::ui::icons;
-use crate::ui::properties::{acad_color_display, linetype_display_name, LwItem};
+use crate::ui::properties::linetype_display_name;
 use crate::ui::style::{chrome, ribbon_metrics as metrics, text as ui_text};
 use crate::ui::wrap_bar::PosReport;
 
@@ -958,27 +958,17 @@ fn small_button<'a>(
                     .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
             let dd_open = open_dd.as_deref() == Some(*id);
             let last = last_cmd.get(id).copied().unwrap_or(*default);
-            let cur_icon = last_cmd
-                .get(id)
-                .copied()
-                .and_then(|cmd| {
-                    items
-                        .iter()
-                        .find(|(c, _, _)| *c == cmd)
-                        .map(|(_, _, ik)| *ik)
-                })
+            let cur_icon = items
+                .iter()
+                .find(|(c, _, _)| *c == last)
+                .map(|(_, _, ik)| *ik)
                 .or_else(|| items.first().map(|(_, _, ik)| *ik))
                 .map_or(*icon, |item| drawn_or(item, *icon));
 
-            let cur_label = last_cmd
-                .get(id)
-                .copied()
-                .and_then(|cmd| {
-                    items
-                        .iter()
-                        .find(|(c, _, _)| *c == cmd)
-                        .map(|(_, lbl, _)| *lbl)
-                })
+            let cur_label = items
+                .iter()
+                .find(|(c, _, _)| *c == last)
+                .map(|(_, lbl, _)| *lbl)
                 .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
                 .unwrap_or(*id);
             let tip_text = tool_tip_text(&t!(cur_label), last);
@@ -1049,16 +1039,10 @@ fn small_button<'a>(
             let last = last_cmd.get(id).copied().unwrap_or(*default);
             // No default: the face opens the list and keeps its own icon.
             let follows = !default.is_empty();
-            let cur_icon = last_cmd
-                .get(id)
-                .copied()
-                .filter(|_| follows)
-                .and_then(|cmd| {
-                    items
-                        .iter()
-                        .find(|(candidate, _, _)| *candidate == cmd)
-                        .map(|(_, _, item_icon)| *item_icon)
-                })
+            let cur_icon = items
+                .iter()
+                .find(|(c, _, _)| follows && *c == last)
+                .map(|(_, _, item_icon)| *item_icon)
                 .or_else(|| items.first().filter(|_| follows).map(|(_, _, item_icon)| *item_icon))
                 .map_or(*icon, |item| drawn_or(item, *icon));
             let localized_label = if label.is_empty() {
@@ -1152,9 +1136,9 @@ pub(super) struct RenderCtx<'a> {
     pub state: ToggleState,
     pub layer_infos: &'a [LayerInfo],
     pub active_layer: &'a str,
-    pub active_color: AcadColor,
+    pub active_color: Option<AcadColor>,
     pub active_linetype: &'a str,
-    pub active_lineweight: LineWeight,
+    pub active_lineweight: Option<LineWeight>,
     pub style_ctx: &'a StyleContext<'a>,
     /// When compact, the Properties panel's Match button shrinks to a small icon.
     pub compact: bool,
@@ -1181,26 +1165,16 @@ pub(super) fn render_large_dropdown<'a>(
             .any(|(cmd, _, _)| active_tool.as_deref() == Some(*cmd));
     let dd_open = open_dd.as_deref() == Some(id);
     let last = last_cmd.get(id).copied().unwrap_or(default);
-    let cur_icon = last_cmd
-        .get(id)
-        .copied()
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, _, ik)| *ik)
-        })
+    let cur_icon = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, _, ik)| *ik)
         .or_else(|| items.first().map(|(_, _, ik)| *ik))
         .map_or(icon, |item| drawn_or(item, icon));
-    let cur_label = last_cmd
-        .get(id)
-        .copied()
-        .and_then(|cmd| {
-            items
-                .iter()
-                .find(|(c, _, _)| *c == cmd)
-                .map(|(_, lbl, _)| *lbl)
-        })
+    let cur_label = items
+        .iter()
+        .find(|(c, _, _)| *c == last)
+        .map(|(_, lbl, _)| *lbl)
         .or_else(|| items.first().map(|(_, lbl, _)| *lbl))
         .unwrap_or(id);
     // FOLLOW_CHOSEN: the chosen item's icon and name.
@@ -1591,8 +1565,14 @@ fn large_item<'a>(
             };
 
             const PROP_W: f32 = 130.0;
+            /// Characters of a name that fit it.
+            const PROP_CHARS: usize = 14;
 
-            let prop_row = |label: String, dd_id: &'static str, swatch: Option<Color>, enabled: bool| {
+            let prop_row = |label: String,
+                            dd_id: &'static str,
+                            swatch: Option<Color>,
+                            enabled: bool|
+             -> Element<'a, Message> {
                 let is_open = open_dd.as_deref() == Some(dd_id);
                 let swatch_el: Element<'a, Message> = if let Some(c) = swatch {
                     container(text(""))
@@ -1611,12 +1591,15 @@ fn large_item<'a>(
                 } else {
                     iced::widget::Space::new().width(0).into()
                 };
-                button(
+                // A name too long for the list is cut in the middle, and its
+                // tooltip has all of it.
+                let tip = (label.chars().count() > PROP_CHARS).then(|| label.clone());
+                let combo = button(
                     row![
                         swatch_el,
                         container(super::keytips::label_anchor(
                             || super::keytips::label_id(dd_id),
-                            text(label).size(ui_text::UI),
+                            crate::ui::kit::one_line_middle(text(label)).size(ui_text::UI),
                         ))
                         .width(Fill)
                         .clip(true),
@@ -1631,26 +1614,29 @@ fn large_item<'a>(
                 .style(move |theme: &Theme, status| combo_btn_style(theme, is_open, status, 2.0))
                 .padding([0, 8])
                 .height(metrics::COMBO_H)
-                .width(Length::Fixed(PROP_W))
+                .width(Length::Fixed(PROP_W));
+                match tip {
+                    Some(tip) => crate::ui::kit::tooltip(combo, tip, TipPos::Bottom),
+                    None => combo.into(),
+                }
             };
 
             // ByLayer shows the current layer's colour.
-            let color_swatch = super::layer_color(layer_infos, active_layer)
-                .filter(|_| active_color == AcadColor::ByLayer)
-                .unwrap_or_else(|| acad_color_display(active_color).0);
-            let color_row = prop_row(
-                crate::ui::color_select::color_display_name(active_color),
-                PROP_COLOR_ID,
-                Some(color_swatch),
-                true,
-            );
+            let (color_name, color_swatch) =
+                super::Ribbon::color_label(active_color, layer_infos, active_layer);
+            let color_row = prop_row(color_name, PROP_COLOR_ID, color_swatch, true);
             let lt_row = prop_row(
                 linetype_display_name(active_linetype),
                 PROP_LINETYPE_ID,
                 None,
                 true,
             );
-            let lw_row = prop_row(LwItem(active_lineweight).to_string(), PROP_LW_ID, None, true);
+            let lw_row = prop_row(
+                super::Ribbon::lineweight_label(active_lineweight),
+                PROP_LW_ID,
+                None,
+                true,
+            );
 
             // Each combo is led by the icon of the property it sets.
             let labelled =
@@ -1716,7 +1702,7 @@ fn large_item<'a>(
                 row![
                     container(super::keytips::label_anchor(
                         || super::keytips::label_id(combo_id),
-                        text(active.clone()).size(ui_text::UI),
+                        crate::ui::kit::one_line_middle(text(active.clone())).size(ui_text::UI),
                     ))
                     .width(Fill)
                     .clip(true),

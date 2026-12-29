@@ -40,7 +40,7 @@ fn app() -> (OpenCADStudio, usize) {
     doc.add_entity(EntityType::Line(a)).unwrap();
     let mut b = document::entities::Polyline3D::from_points(vec![Vector3::new(E + 20.0, N, 9.78), Vector3::new(E + 20.0, N + 10.0, 9.68)]);
     b.common.layer = "STW".into();
-    doc.add_entity(EntityType::Polyline3D(b)).unwrap();
+    doc.add_entity(EntityType::Polyline3D(Box::new(b))).unwrap();
     let other = document::entities::Line::from_points(Vector3::new(E, N + 0.5, 0.0), Vector3::new(E + 20.0, N + 0.5, 0.0));
     doc.add_entity(EntityType::Line(other)).unwrap();
     let points = [
@@ -161,7 +161,7 @@ fn pits_by_layer() {
     c3d::add_cogo_point(doc, Some(301), Vector3::new(E + 0.03, N - 0.04, 11.008), None, None, Some("PIT ASBUILT")).unwrap();
     let mut b = document::entities::Insert::new("PIT", Vector3::new(E + 20.1, N, 10.8));
     b.common.layer = "PIT ASBUILT".into();
-    let built = ["301".to_string(), format!("PIT {:X}", doc.add_entity(EntityType::Insert(b)).unwrap().value())];
+    let built = ["301".to_string(), format!("PIT {:X}", doc.add_entity(EntityType::Insert(Box::new(b))).unwrap().value())];
     let file = folder("pitlayers").join("drain.txt");
     let line = format!(
         r#"CONFORMDRAINAGE LAYER STW GROUP "Pipe shots" PITSLAYER "pit design" PITSHOTSLAYER "PIT ASBUILT" FILE "{}""#,

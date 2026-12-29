@@ -1,6 +1,6 @@
 //! Per-tab proof for retaining a fully materialized current IFC reference.
 // SPDX-License-Identifier: GPL-3.0-or-later
-use super::{runtime, storage, storage::InstalledSnapshot};
+use super::{runtime, staging, storage, storage::InstalledSnapshot};
 use crate::io::xref::{resolve_path, XrefInfo, XrefStatus};
 use bim_drawing::input::ProjectionProfile;
 use document::{Document, EntityType, Handle};
@@ -115,7 +115,7 @@ impl ReloadCache {
         if Some(packet.token.as_str()) != view.token.as_deref()
             || packet.view.context.generation.semantics.revision != "4"
             || packet.view.context.view.depth_metres != view.depth
-            || runtime::validate_loaded_copies(doc, key, &packet).is_err()
+            || staging::validate_loaded_copies(doc, key, &packet).is_err()
         {
             return;
         }
@@ -219,7 +219,7 @@ pub(in crate::io::xref) fn receipt(
     {
         return None;
     }
-    runtime::validate_loaded_copies(doc, key, packet).ok()?;
+    staging::validate_loaded_copies(doc, key, packet).ok()?;
     let record = storage::read_stored_snapshot(doc, key).ok()??;
     if record.token != packet.token {
         return None;

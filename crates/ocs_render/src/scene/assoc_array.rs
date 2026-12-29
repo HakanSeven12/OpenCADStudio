@@ -668,7 +668,7 @@ pub fn update(
         let insert = placed_item(&template, array.array_block, shown);
         let position = placement.w_axis.truncate();
         let handle = document
-            .add_entity(EntityType::Insert(insert))
+            .add_entity(EntityType::Insert(Box::new(insert)))
             .map_err(|error| error.to_string())?;
         let turned = (placement.x_axis.truncate() - DVec3::X).length() > 1e-12
             || (placement.y_axis.truncate() - DVec3::Y).length() > 1e-12;
@@ -864,7 +864,7 @@ fn item_template(
         .iter()
         .filter_map(|item| item.first_handle)
         .find_map(|handle| match document.get_entity(handle) {
-            Some(EntityType::Insert(insert)) => Some(insert.clone()),
+            Some(EntityType::Insert(insert)) => Some(insert.as_ref().clone()),
             _ => None,
         })
         .ok_or_else(|| "array has no item reference".into())
@@ -926,7 +926,7 @@ pub fn preview_items(
             item.set_y_scale(item.y_scale() * reference.y_scale());
             item.set_z_scale(item.z_scale() * reference.z_scale());
             item.common.layer = reference.common.layer.clone();
-            EntityType::Insert(item)
+            EntityType::Insert(Box::new(item))
         })
         .collect()
 }
@@ -1509,7 +1509,7 @@ pub fn create(
         insert.common.linetype = "ByBlock".to_string();
         insert.common.line_weight = document::types::LineWeight::ByBlock;
         insert.common.transparency = document::types::Transparency::ByBlock;
-        EntityType::Insert(insert)
+        EntityType::Insert(Box::new(insert))
     };
     let array_name = next_anonymous_name(&scene.session.document);
     scene.define_block_raw(
@@ -1544,7 +1544,7 @@ pub fn create(
         document::types::Vector3::new(base.x, base.y, base.z),
     );
     array_insert.common.layer = layer;
-    let insert = scene.add_entity(EntityType::Insert(array_insert));
+    let insert = scene.add_entity(EntityType::Insert(Box::new(array_insert)));
     scene.erase_entities(sources);
 
     let document = &mut scene.session.document;
@@ -2481,7 +2481,7 @@ mod xdict_tests {
     fn associative_array_deep_clones_inline_attribute_xdict() {
         let mut scene = Scene::new();
         scene.define_block_raw("B", Vector3::ZERO, vec![]);
-        let source = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
+        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))));
         let attribute = scene.session.document.allocate_handle();
         let (root, record) = attach_test_record(&mut scene, attribute, source);
         let mut att = AttributeEntity::new("TAG".into(), "value".into());
@@ -2542,7 +2542,7 @@ mod xdict_tests {
     fn an_array_leaves_one_reference_claiming_the_attribute_child() {
         let mut scene = Scene::new();
         scene.define_block_raw("B", Vector3::ZERO, vec![]);
-        let source = scene.add_entity(EntityType::Insert(Insert::new("B", Vector3::ZERO)));
+        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))));
         let attribute = scene.session.document.allocate_handle();
         let end = scene.session.document.allocate_handle();
         let mut att = AttributeEntity::new("TAG".into(), "value".into());
@@ -2748,7 +2748,7 @@ mod copy_tests {
             Vector3::ZERO,
             vec![EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 2.0))],
         );
-        let source = scene.add_entity(EntityType::Insert(Insert::new("PART", Vector3::ZERO)));
+        let source = scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", Vector3::ZERO))));
         for (tag, value) in [("NO", "1"), ("TYPE", "A")] {
             let mut att = AttributeEntity::new(tag.into(), value.into());
             att.common.handle = scene.session.document.allocate_handle();

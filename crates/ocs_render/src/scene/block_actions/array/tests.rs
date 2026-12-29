@@ -147,13 +147,13 @@ fn block_array_over_budget_evaluation_is_atomic_across_actions_and_reference_con
         for actions in [1, 2] {
             let (mut doc, definition, p, _) = setup(kind, 2, actions);
             let first = doc
-                .add_entity(EntityType::Insert(Insert::new("ACTIONS", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("ACTIONS", Vector3::ZERO))))
                 .unwrap();
             let second = doc
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "ACTIONS",
                     Vector3::new(50., 0., 0.),
-                )))
+                ))))
                 .unwrap();
             let baseline = doc.clone();
             // Each of two actions fits separately (60000 copies), but not together.

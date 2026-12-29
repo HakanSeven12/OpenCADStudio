@@ -86,7 +86,7 @@ fn a_round_viewport_cuts_its_fills_and_masks() {
     assert_eq!(fills.len(), 1);
     assert_round(&fills[0]);
 
-    let mask = EntityType::Wipeout(Wipeout::polygonal(&corners(), 0.0));
+    let mask = EntityType::Wipeout(Box::new(Wipeout::polygonal(&corners(), 0.0)));
     let (_, _, masks, _) = sheet(mask, 50.0, round).viewport_plot_fills();
     assert_eq!(masks.len(), 1);
     assert_round(&masks[0]);

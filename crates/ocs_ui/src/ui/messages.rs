@@ -1013,6 +1013,14 @@ pub enum ToolScope {
     Document,
 }
 
+/// The two places that show the text editor's colour list. Both can be on
+/// screen, and a click in one of them is a click outside the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MTextColorList {
+    Ribbon,
+    Toolbar,
+}
+
 /// The in-place MText editor: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum MTextMsg {
@@ -1130,8 +1138,8 @@ pub enum MTextMsg {
     /// Toolbar colour picker (same widget as Properties) — applies to the
     /// selection, or the whole text when nothing is selected.
     ColorChanged(document::types::Color),
-    /// Open / close the MText colour picker popup.
-    ColorPickerToggle,
+    /// Open / close one of the MText colour lists.
+    ColorPickerToggle(MTextColorList),
     /// Toolbar justification / attachment-point change.
     Justify(document::entities::mtext::AttachmentPoint),
     /// Toolbar paragraph-alignment change.
@@ -1506,6 +1514,11 @@ pub enum PluginMsg {
     RunWake,
     /// Ask the plugin command running beside the window to stop.
     RunCancel,
+    /// A plugin that was asked for its title blocks sent something, or the
+    /// check interval passed: serve it.
+    SheetSetupsWake,
+    /// The question with this number has waited long enough for its answers.
+    SheetSetupsLate(u64),
     // ── Plugin Manager window ───────────────────────────────────────────
     ManagerOpen,
     #[allow(dead_code)]

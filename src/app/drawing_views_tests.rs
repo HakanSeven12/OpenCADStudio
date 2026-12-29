@@ -465,7 +465,7 @@ fn app_with_block() -> (OpenCADStudio, Handle) {
     let i = app.active_tab;
     let body = block_with_hole();
     let entity = crate::app::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         &body,
     )
     .unwrap();
@@ -627,7 +627,7 @@ fn add_solid(app: &mut OpenCADStudio, body: Brep) -> Handle {
     let i = app.active_tab;
     app.push_undo_snapshot(i, "EDIT");
     let entity = crate::app::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         &body,
     )
     .unwrap();
@@ -798,7 +798,7 @@ fn solids_inside_blocks_are_drawn_where_the_reference_puts_them() {
     let i = app.active_tab;
     let cube = ocs_solid::model::make_box([0.0; 3], [100.0, 100.0, 100.0]).unwrap();
     let entity = crate::app::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         &cube,
     )
     .unwrap();
@@ -806,7 +806,7 @@ fn solids_inside_blocks_are_drawn_where_the_reference_puts_them() {
     scene.define_block_raw("CUBE", Vector3::ZERO, vec![entity]);
     let insert = document::entities::Insert::new("CUBE", Vector3::new(500.0, 0.0, 0.0))
         .with_scale(2.0, 2.0, 2.0);
-    let handle = scene.add_entity(EntityType::Insert(insert));
+    let handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
     let solids = app.model_solids(i, &[]);
     assert_eq!(solids.len(), 1);
     assert_eq!(solids[0].0, handle);
@@ -1655,7 +1655,7 @@ fn a_line_that_answers_its_own_prompts_gets_its_view_at_once() {
 fn change_the_model(app: &mut OpenCADStudio, i: usize, solid: Handle, height: f64) {
     let body = ocs_solid::model::make_box([0.0; 3], [600.0, 400.0, height]).unwrap();
     let mut entity = crate::app::model_ops::entity_with_boolean_body(
-        EntityType::Solid3D(document::entities::Solid3D::new()),
+        EntityType::Solid3D(Box::new(document::entities::Solid3D::new())),
         &body,
     )
     .unwrap();

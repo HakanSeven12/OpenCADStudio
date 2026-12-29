@@ -295,7 +295,7 @@ impl OpenCADStudio {
     /// Plot sheets `start..end` of the job from the active drawing and add
     /// them to the output.
     fn publish_drawing_sheets(&mut self, job: &mut SheetPublish, start: usize, end: usize) {
-        self.stamp_plot_fields();
+        self.before_plot();
         // Print All's "same settings for every layout" is not the sheet
         // list's: each sheet plots with its own page setup.
         let settings_override = std::mem::replace(&mut self.print_all.print_all_settings_override, false);
@@ -869,7 +869,7 @@ mod tests {
         row.height = 10.0;
         row.horizontal_alignment = document::entities::TextHorizontalAlignment::Fit;
         row.alignment_point = Some(Vector3::new(180.0, 50.0, 0.0));
-        let row = doc.add_entity(document::EntityType::Text(row)).unwrap();
+        let row = doc.add_entity(document::EntityType::Text(Box::new(row))).unwrap();
         crate::scene::hyperlink::set(
             &mut doc,
             row,

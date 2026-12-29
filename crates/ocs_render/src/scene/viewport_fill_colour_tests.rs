@@ -44,7 +44,7 @@ fn sheet(red: bool) -> Scene {
     scene.define_block_raw("TREE", Vector3::ZERO, vec![square(0.0, false)]);
     scene.add_entity(square(0.0, false));
     scene.add_entity(square(10.0, true));
-    scene.add_entity(EntityType::Insert(Insert::new("TREE", Vector3::new(20.0, 0.0, 0.0))));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new("TREE", Vector3::new(20.0, 0.0, 0.0)))));
     scene.session.document.add_layout("Sheet").expect("unique layout");
     scene.set_current_layout("Sheet".to_string());
     let mut viewport = Viewport::new();

@@ -81,7 +81,7 @@ pub fn text_outlines(entity: &EntityType, document: &Document) -> Vec<EntityType
                     .iter()
                     .map(|point| Vertex3DPolyline::from_xyz(point[0], point[1], point[2]))
                     .collect();
-                outlines.push(EntityType::Polyline3D(polyline));
+                outlines.push(EntityType::Polyline3D(Box::new(polyline)));
             }
         }
     }

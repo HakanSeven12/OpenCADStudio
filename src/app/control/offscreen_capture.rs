@@ -797,6 +797,7 @@ impl OpenCADStudio {
                 .then(|| highlight_handles_vec.iter().copied().collect());
         let explicit_bounds = parse_explicit_bounds(req)?;
 
+        self.finish_cloud_reads();
         let (backend, gpu_fallback) = resolve_backend(requested_renderer)?;
 
         let tab = &self.tabs[self.active_tab];
@@ -1143,10 +1144,10 @@ impl OpenCADStudio {
 
 /// Largest side of one GPU render while a plot rasterizes a viewport; bigger
 /// viewports are rendered in tiles and stitched.
-const SHADED_PLOT_TILE: u32 = 4096;
+pub(super) const SHADED_PLOT_TILE: u32 = 4096;
 /// Largest side of a whole rasterized viewport, so a huge sheet at a high
 /// resolution cannot ask for gigabytes.
-const SHADED_PLOT_MAX_SIDE: f64 = 16384.0;
+pub(super) const SHADED_PLOT_MAX_SIDE: f64 = 16384.0;
 /// Raster pixels on each side of a rasterized viewport painted with the
 /// background, where the GPU draws the viewport's screen border (antialiased
 /// over three to four pixels).
@@ -1550,7 +1551,7 @@ mod tests {
         let (hidden_hex, frozen_hex, defpoints_hex, model_vp_center) = {
             let scene = &mut app.tabs[app.active_tab].scene;
             let wipeout_h = scene.add_entity(document::EntityType::Wipeout(
-                document::entities::Wipeout::polygonal(
+                Box::new(document::entities::Wipeout::polygonal(
                     &[
                         document::types::Vector2::new(60.0, 50.0),
                         document::types::Vector2::new(80.0, 50.0),
@@ -1558,7 +1559,7 @@ mod tests {
                         document::types::Vector2::new(60.0, 70.0),
                     ],
                     0.0,
-                ),
+                )),
             ));
             let _ = wipeout_h;
 

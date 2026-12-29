@@ -55,11 +55,22 @@ impl Poly3dCommand {
             .collect();
         let mut pl = Polyline3D::from_points(pts);
         pl.flags.closed = closed;
-        Some(EntityType::Polyline3D(pl))
+        Some(EntityType::Polyline3D(Box::new(pl)))
+    }
+}
+
+impl crate::command::PointStepDetails for Poly3dCommand {
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        let [.., from, to] = self.points[..] else { return None };
+        (to - from).try_normalize()
     }
 }
 
 impl CadCommand for Poly3dCommand {
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
     fn name(&self) -> &'static str {
         "3DPOLY"
     }

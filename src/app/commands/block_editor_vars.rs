@@ -167,7 +167,7 @@ mod tests {
         let insert = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("STATE", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("STATE", Vector3::ZERO))))
             .unwrap();
         (app, definition, insert)
     }

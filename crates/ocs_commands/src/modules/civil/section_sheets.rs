@@ -499,7 +499,7 @@ pub fn entities(sheet: &Sheet) -> Vec<EntityType> {
                 t.alignment_point = Some(at);
             }
         }
-        out.push(EntityType::Text(t));
+        out.push(EntityType::Text(Box::new(t)));
     }
     out
 }

@@ -5,6 +5,7 @@
 
 use crate::app::{Message, OpenCADStudio};
 use crate::scene::annotative::INSERT_FLAG_LOOKUPS;
+use crate::scene::Scene;
 use crate::scene::view::camera::Camera;
 use document::entities::{Insert, Line};
 use document::types::Vector3;
@@ -88,6 +89,11 @@ const LIMITS: &[(&str, Work)] = &[
         "change the colour of the layer of all lines",
         limit(0, 1, 0, 0),
     ),
+    ("a plugin makes a block of one line", limit(0, 1, 0, 0)),
+    ("a plugin changes the settings of a block", limit(0, 0, 0, 0)),
+    ("a plugin places the block", limit(0, 1, 1, 0)),
+    ("a plugin locks the layer of one line", limit(0, 1, 0, 0)),
+    ("a plugin locks a locked layer", limit(0, 0, 0, 0)),
     ("switch to a paper layout", limit(1, 1, 0, 0)),
     ("switch back to model space", limit(0, 1, 0, 0)),
 ];
@@ -337,7 +343,7 @@ fn the_end_of_a_selection_does_not_search_for_the_definition_of_each_reference()
             -10.0 - (i / 100) as f64 * 10.0,
             0.0,
         );
-        scene.add_entity(EntityType::Insert(Insert::new("PART", at)));
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new("PART", at))));
     }
     draw(&app);
 
@@ -540,6 +546,12 @@ fn shown(app: &OpenCADStudio) -> (usize, usize) {
     (shown.count(), red)
 }
 
+/// Whether the display holds anything of `handle`.
+fn draws(app: &OpenCADStudio, handle: Handle) -> bool {
+    let wires = app.tabs[app.active_tab].scene.model_tile_wires_arc(0, &Camera::default(), 1.0, 1.0);
+    wires.wires.iter().any(|wire| Scene::handle_from_wire_name(&wire.name) == Some(handle))
+}
+
 /// Where the view looks, and from how far.
 fn view(app: &OpenCADStudio) -> (glam::DVec3, f32) {
     let camera = app.tabs[app.active_tab].scene.view_state.camera.borrow();
@@ -679,4 +691,76 @@ fn a_layout_switch_assembles_the_display_one_time() {
     });
     assert_eq!(app.tabs[app.active_tab].scene.session.current_layout, "Model");
     assert_eq!(shown(&app).0, LINES);
+}
+
+#[test]
+fn a_plugin_that_makes_and_places_a_block_leaves_the_display_of_the_rest() {
+    use crate::app::plugin_host::HostSession;
+    use ocs_plugin_api::host::TableOperation;
+
+    let mut app = large_drawing();
+    let tab = app.active_tab;
+    let line = HostSession::new(&mut app, tab).add_entity(EntityType::Line(Line::from_points(
+        Vector3::ZERO,
+        Vector3::new(0.0, 3.0, 0.0),
+    )));
+    draw(&app);
+    within_limit(&mut app, "a plugin makes a block of one line", |app| {
+        HostSession::new(app, tab)
+            .table_operation(TableOperation::BlockCreate {
+                name: "SYMBOL".into(),
+                entities: vec![line],
+                base_point: [0.0; 3],
+                erase_originals: true,
+                description: Some("A symbol".into()),
+            })
+            .expect("the block is made");
+    });
+    assert!(!draws(&app, line), "the line went into the block");
+
+    within_limit(&mut app, "a plugin changes the settings of a block", |app| {
+        HostSession::new(app, tab)
+            .table_operation(TableOperation::BlockModify {
+                name: "SYMBOL".into(),
+                description: None,
+                explodable: None,
+                scale_uniformly: Some(true),
+            })
+            .expect("the block is changed");
+    });
+
+    let mut placed = Handle::NULL;
+    within_limit(&mut app, "a plugin places the block", |app| {
+        let insert = Insert::new("SYMBOL", Vector3::new(50.0, 60.0, 0.0));
+        placed = HostSession::new(app, tab).add_entity(EntityType::Insert(Box::new(insert)));
+    });
+    assert!(draws(&app, placed), "the display shows the block");
+}
+
+#[test]
+fn a_plugin_that_locks_a_layer_restyles_its_objects_only() {
+    use crate::app::plugin_host::HostSession;
+    use ocs_plugin_api::host::LayerConfig;
+
+    let mut app = large_drawing();
+    let tab = app.active_tab;
+    script(&mut app, "-LAYER N HELD,WORK  ");
+    let mut line = Line::from_points(Vector3::ZERO, Vector3::new(0.0, 3.0, 0.0));
+    line.common.layer = "WORK".to_string();
+    HostSession::new(&mut app, tab).add_entity(EntityType::Line(line));
+    let lock = |app: &mut OpenCADStudio, name: &str| {
+        assert!(HostSession::new(app, tab).modify_layer(LayerConfig {
+            name: name.into(),
+            locked: Some(true),
+            ..Default::default()
+        }));
+    };
+    // The first locked layer of a drawing builds a set of its own, as it
+    // fades toward the background. Every next one is in that set.
+    lock(&mut app, "HELD");
+    draw(&app);
+    within_limit(&mut app, "a plugin locks the layer of one line", |app| lock(app, "WORK"));
+    let layers = &app.tabs[tab].scene.session.document.layers;
+    assert!(layers.get("WORK").is_some_and(|layer| layer.is_locked()));
+    within_limit(&mut app, "a plugin locks a locked layer", |app| lock(app, "WORK"));
 }

@@ -513,6 +513,42 @@ fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     assert!(app.autosave_target(i).is_file());
 }
 
+/// The recovery copy lies in its own folder, and a picture beside the
+/// drawing is still found from there.
+#[test]
+fn a_recovery_copy_finds_the_picture_beside_the_drawing() {
+    use document::objects::{ImageDefinition, ObjectType};
+    let scratch = Scratch::new("autosave-picture");
+    let (mut app, drawing) = app_with_drawing_saved_as(&scratch, "dwg");
+    let picture = drawing.with_file_name("pictures").join("tile.png");
+    std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+    std::fs::write(&picture, b"a picture").unwrap();
+    let i = app.active_tab;
+    let document = &mut app.tabs[i].scene.session.document;
+    let handle = document.allocate_handle();
+    let mut definition = ImageDefinition::with_dimensions("pictures/tile.png", 8, 8);
+    definition.handle = handle;
+    document.objects.insert(handle, ObjectType::ImageDefinition(definition));
+
+    let autosaved = autosave(&mut app);
+    let _ = app.on_save_finished(autosaved);
+
+    let copy = app.autosave_target(i);
+    let stored = |document: &document::Document| {
+        document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::ImageDefinition(definition) => Some(definition.file_name.replace('\\', "/")),
+                _ => None,
+            })
+            .expect("the picture is in the drawing")
+    };
+    let recovered = stored(&crate::io::load_file(&copy).unwrap());
+    assert!(copy.with_file_name(&recovered).is_file(), "{recovered}");
+    assert_eq!(stored(&app.tabs[i].scene.session.document), "pictures/tile.png");
+}
+
 #[test]
 fn the_copy_of_an_ended_session_is_moved_aside_and_reported() {
     let scratch = Scratch::new("ended-session");
@@ -1092,7 +1128,7 @@ fn add_picture_in_own_folder(app: &mut OpenCADStudio, scratch: &Scratch) {
         40.0,
         20.0,
     );
-    app.tabs[i].scene.add_entity(document::EntityType::RasterImage(image));
+    app.tabs[i].scene.add_entity(document::EntityType::RasterImage(Box::new(image)));
     let folder = XRecordEntry { code: 1, value: XRecordValue::String("plan_GIS".into()) };
     crate::app::plugin_host::HostSession::new(app, i)
         .create_xrecord(&["OCS_OWN_FOLDERS"], "GIS", vec![folder])
@@ -1154,5 +1190,31 @@ fn an_own_folder_that_cannot_go_along_is_said_in_the_window_and_stays_in_use() {
     assert_eq!(app.active_modal, Some(ModalKind::TraverseNotice));
     for app in [&app, &open(&there.join("plan.dwg"))] {
         assert!(picture_of(app).is_file(), "{:?}", picture_of(app));
+    }
+}
+
+/// A program that does not search for moved files finds a picture only by the
+/// path in the file.
+#[test]
+fn a_plain_save_names_a_picture_in_an_own_folder_by_its_place_beside_the_drawing() {
+    for in_the_background in [true, false] {
+        let scratch = Scratch::new("own-folder-plain");
+        let (mut app, drawing) = app_with_drawing_saved_as(&scratch, "dwg");
+        add_picture_in_own_folder(&mut app, &scratch);
+        if in_the_background {
+            let saved = save(&mut app, &drawing, SavePurpose::Manual);
+            assert!(saved.result.is_ok(), "{:?}", saved.result);
+            let _ = app.on_save_finished(saved);
+        } else {
+            app.automation_op(&serde_json::json!({"op": "save", "path": drawing}).to_string());
+        }
+
+        let written = crate::io::load_file(&drawing).unwrap();
+        let named = written.objects.values().find_map(|object| match object {
+            document::objects::ObjectType::ImageDefinition(picture) => Some(picture.file_name.clone()),
+            _ => None,
+        });
+        assert_eq!(named.as_deref(), Some("plan_GIS/photo.png"), "{in_the_background}");
+        assert!(picture_of(&app).is_file(), "the open drawing still shows it");
     }
 }

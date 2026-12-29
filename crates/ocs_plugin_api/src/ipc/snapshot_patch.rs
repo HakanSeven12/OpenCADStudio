@@ -444,10 +444,10 @@ mod tests {
     #[test]
     fn a_reference_to_a_block_the_cache_does_not_know_is_not_patched() {
         let (mut doc, handle) = doc_with_point();
-        let mut insert = EntityType::Insert(document::entities::Insert::new(
+        let mut insert = EntityType::Insert(Box::new(document::entities::Insert::new(
             "CREATED_BY_THE_HOST",
             document::types::Vector3::ZERO,
-        ));
+        )));
         insert.common_mut().handle = handle;
         assert!(!apply_refreshed(
             &mut doc,

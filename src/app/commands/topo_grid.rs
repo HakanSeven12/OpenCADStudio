@@ -72,7 +72,7 @@ pub(crate) fn topo_grid(lo: [f64; 2], hi: [f64; 2], spacing: f64, size: f64, dec
         t.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
         t.vertical_alignment = document::entities::TextVerticalAlignment::Middle;
         t.alignment_point = Some(t.insertion_point);
-        EntityType::Text(t)
+        EntityType::Text(Box::new(t))
     };
     let gap = size * 3.0;
     out.push(frame(lo, hi));

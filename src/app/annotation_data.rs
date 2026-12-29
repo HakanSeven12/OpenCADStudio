@@ -3529,7 +3529,7 @@ mod tests {
         definition.flags.constant = false;
         definition.common.owner_handle = owner;
         let definition_handle = doc
-            .add_entity(EntityType::AttributeDefinition(definition.clone()))
+            .add_entity(EntityType::AttributeDefinition(Box::new(definition.clone())))
             .unwrap();
         // A constant tag that no instance sets: one placed instance still
         // resolves the default.
@@ -3540,7 +3540,7 @@ mod tests {
         constant.flags.constant = true;
         constant.common.owner_handle = owner;
         let constant_handle = doc
-            .add_entity(EntityType::AttributeDefinition(constant.clone()))
+            .add_entity(EntityType::AttributeDefinition(Box::new(constant.clone())))
             .unwrap();
         doc.block_records
             .get_mut("VALVE")
@@ -3551,7 +3551,7 @@ mod tests {
         insert
             .attributes
             .push(AttributeEntity::from_definition(&definition, Some("A-101".into())));
-        let insert_handle = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert_handle = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
 
         let mut records = Vec::new();
         collect_records(
@@ -3617,7 +3617,7 @@ mod tests {
             doc.block_records.get_mut("FLAG").unwrap().entity_handles = vec![line_handle];
 
             let insert = Insert::new("FLAG", Vector3::new(100.0, 50.0, 0.0));
-            reference = doc.add_entity(EntityType::Insert(insert)).unwrap();
+            reference = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         }
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
 

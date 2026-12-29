@@ -83,7 +83,7 @@ fn build_scene() -> (Scene, document::Handle) {
             let block_idx = (r * INSERT_COLS + c) % BLOCK_DEFS;
             let name = format!("Fixture{block_idx}");
             let pos = Vector3::new(c as f64 * INSERT_SPACING, r as f64 * INSERT_SPACING, 0.0);
-            scene.add_entity(EntityType::Insert(Insert::new(&name, pos)));
+            scene.add_entity(EntityType::Insert(Box::new(Insert::new(&name, pos))));
         }
     }
 

@@ -472,7 +472,7 @@ fn gpu_client() -> Result<&'static OffscreenGpuClient, String> {
     res.as_ref().map_err(|e| e.clone())
 }
 
-pub(super) fn gpu_available() -> bool {
+pub(in crate::app) fn gpu_available() -> bool {
     gpu_client().is_ok()
 }
 

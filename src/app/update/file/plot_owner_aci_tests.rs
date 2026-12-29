@@ -19,7 +19,7 @@ fn expanded_block_wire_keeps_its_resolved_effective_aci() {
 
     let insert_handle = scene
         .session.document
-        .add_entity(document::EntityType::Insert(insert))
+        .add_entity(document::EntityType::Insert(Box::new(insert)))
         .expect("insert must be added");
 
     let mut wire = crate::scene::WireModel::default();

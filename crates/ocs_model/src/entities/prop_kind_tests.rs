@@ -113,11 +113,11 @@ fn an_angle_row_is_in_the_drawing_angle_unit() {
 #[test]
 fn a_factor_row_refuses_a_unit_name() {
     let _units = units(4, 0);
-    let text = EntityType::Text(Text {
+    let text = EntityType::Text(Box::new(Text {
         width_factor: 1.0,
         height: 2.5,
         ..Default::default()
-    });
+    }));
     let EntityType::Text(t) = set(text.clone(), "width_factor", "=3/2") else {
         unreachable!()
     };
@@ -146,7 +146,7 @@ fn the_iso_pen_width_is_a_pen_size_in_any_drawing() {
 fn an_insert_reads_scales_as_factors_and_its_rotation_as_an_angle() {
     use document::entities::Insert;
     let _units = units(4, 0);
-    let insert = EntityType::Insert(Insert::new("B".to_string(), Vector3::ZERO));
+    let insert = EntityType::Insert(Box::new(Insert::new("B".to_string(), Vector3::ZERO)));
     let EntityType::Insert(i) = set(insert.clone(), "x_scale", "=3/2") else {
         unreachable!()
     };
@@ -191,11 +191,11 @@ fn a_viewport_twist_is_an_angle_and_a_ucs_axis_has_no_unit() {
 fn an_attribute_definition_reads_its_width_factor_and_height() {
     use document::entities::AttributeDefinition;
     let _units = units(4, 0);
-    let definition = EntityType::AttributeDefinition(AttributeDefinition {
+    let definition = EntityType::AttributeDefinition(Box::new(AttributeDefinition {
         height: 2.5,
         width_factor: 1.0,
         ..Default::default()
-    });
+    }));
     let EntityType::AttributeDefinition(d) = set(definition.clone(), "att_wf", "2m") else {
         unreachable!()
     };
@@ -244,16 +244,16 @@ fn a_multileader_reads_its_arrowhead_as_a_length_and_its_scale_as_a_factor() {
 
 #[test]
 fn an_ellipse_takes_back_the_angles_its_rows_show() {
-    let shown_from = EntityType::Ellipse(Ellipse {
+    let shown_from = EntityType::Ellipse(Box::new(Ellipse {
         start_parameter: 45f64.to_radians(),
         end_parameter: 180f64.to_radians(),
         ..Default::default()
-    });
+    }));
     let mut misread = Vec::new();
     for (lunits, aunits, auprec) in FORMATS {
         let _formats = formats(lunits, aunits, auprec);
         // Typed into another ellipse, so a value refused shows as well.
-        let mut ellipse = EntityType::Ellipse(Ellipse::default());
+        let mut ellipse = EntityType::Ellipse(Box::new(Ellipse::default()));
         let start = shown(&shown_from, "start_angle");
         let end = shown(&shown_from, "end_angle");
         apply_geom_prop(&mut ellipse, "start_angle", &start);
@@ -278,15 +278,15 @@ fn an_ellipse_takes_back_the_angles_its_rows_show() {
 
 #[test]
 fn an_ellipse_takes_back_the_ratio_its_row_shows() {
-    let shown_from = EntityType::Ellipse(Ellipse {
+    let shown_from = EntityType::Ellipse(Box::new(Ellipse {
         minor_axis_ratio: 0.25,
         ..Default::default()
-    });
+    }));
     let mut misread = Vec::new();
     for (lunits, aunits, auprec) in FORMATS {
         let _formats = formats(lunits, aunits, auprec);
         let ratio = shown(&shown_from, "ratio");
-        let EntityType::Ellipse(e) = set(EntityType::Ellipse(Ellipse::default()), "ratio", &ratio)
+        let EntityType::Ellipse(e) = set(EntityType::Ellipse(Box::new(Ellipse::default())), "ratio", &ratio)
         else {
             unreachable!()
         };
@@ -367,14 +367,14 @@ fn a_point_cloud_takes_back_the_rotation_its_row_shows() {
 #[test]
 fn factor_rows_take_back_the_values_they_show() {
     use document::entities::{AttributeDefinition, Helix, Insert};
-    let insert = || EntityType::Insert(Insert::new("B".to_string(), Vector3::ZERO));
+    let insert = || EntityType::Insert(Box::new(Insert::new("B".to_string(), Vector3::ZERO)));
     let rows: [(EntityType, EntityType, &str, f64); 6] = [
         (
-            EntityType::Text(Text {
+            EntityType::Text(Box::new(Text {
                 width_factor: 0.25,
                 ..Default::default()
-            }),
-            EntityType::Text(Text::default()),
+            })),
+            EntityType::Text(Box::new(Text::default())),
             "width_factor",
             0.25,
         ),
@@ -391,16 +391,16 @@ fn factor_rows_take_back_the_values_they_show() {
             2.5,
         ),
         (
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 width_factor: 0.25,
                 height: 2.5,
                 ..Default::default()
-            }),
-            EntityType::AttributeDefinition(AttributeDefinition {
+            })),
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 width_factor: 1.0,
                 height: 2.5,
                 ..Default::default()
-            }),
+            })),
             "att_wf",
             0.25,
         ),
@@ -466,14 +466,14 @@ fn more_factor_rows_take_back_the_values_they_show() {
             0.25,
         ),
         (
-            EntityType::MLine(MLine {
+            EntityType::MLine(Box::new(MLine {
                 scale_factor: 0.25,
                 ..Default::default()
-            }),
-            EntityType::MLine(MLine {
+            })),
+            EntityType::MLine(Box::new(MLine {
                 scale_factor: 1.0,
                 ..Default::default()
-            }),
+            })),
             "ml_scale",
             0.25,
         ),
@@ -546,41 +546,41 @@ fn objects_with_number_rows() -> Vec<EntityType> {
         EntityType::Line(line),
         EntityType::Circle(circle),
         EntityType::Arc(arc),
-        EntityType::Ellipse(ellipse),
-        EntityType::Text(text),
+        EntityType::Ellipse(Box::new(ellipse)),
+        EntityType::Text(Box::new(text)),
         EntityType::LwPolyline(lwpolyline),
         EntityType::Hatch(Box::new(hatch)),
-        EntityType::Insert(Insert::new("B", Vector3::ZERO)),
+        EntityType::Insert(Box::new(Insert::new("B", Vector3::ZERO))),
         EntityType::Ray(Ray::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0))),
         EntityType::Point(Point::new()),
         EntityType::MText(Box::new(MText::new())),
-        EntityType::Spline(Spline::new()),
+        EntityType::Spline(Box::new(Spline::new())),
         EntityType::XLine(XLine::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0))),
-        EntityType::Solid(Solid::new(
+        EntityType::Solid(Box::new(Solid::new(
             Vector3::ZERO,
             Vector3::new(1.0, 0.0, 0.0),
             Vector3::new(0.0, 1.0, 0.0),
             Vector3::new(1.0, 1.0, 0.0),
-        )),
-        EntityType::Face3D(Face3D::new(
+        ))),
+        EntityType::Face3D(Box::new(Face3D::new(
             Vector3::ZERO,
             Vector3::new(1.0, 0.0, 0.0),
             Vector3::new(1.0, 1.0, 0.0),
             Vector3::new(0.0, 1.0, 0.0),
-        )),
-        EntityType::Leader(Leader::new()),
+        ))),
+        EntityType::Leader(Box::new(Leader::new())),
         EntityType::MultiLeader(Box::new(MultiLeader::new())),
-        EntityType::Tolerance(Tolerance::new()),
+        EntityType::Tolerance(Box::new(Tolerance::new())),
         EntityType::Viewport(Box::new(Viewport::new())),
-        EntityType::AttributeDefinition(AttributeDefinition::new(
+        EntityType::AttributeDefinition(Box::new(AttributeDefinition::new(
             "TAG".into(),
             "Prompt".into(),
             String::new(),
-        )),
+        ))),
         EntityType::Helix(Box::new(Helix::new())),
-        EntityType::MLine(MLine::new()),
-        EntityType::Shape(Shape::new()),
-        EntityType::Polyline2D(Polyline2D::new()),
+        EntityType::MLine(Box::new(MLine::new())),
+        EntityType::Shape(Box::new(Shape::new())),
+        EntityType::Polyline2D(Box::new(Polyline2D::new())),
     ]
 }
 

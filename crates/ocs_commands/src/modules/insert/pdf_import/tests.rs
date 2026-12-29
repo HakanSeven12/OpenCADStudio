@@ -1298,7 +1298,7 @@ fn the_file_option_refuses_what_it_cannot_use() {
 
 /// A PDF underlay, as the command is handed it when one is picked.
 fn pdf_underlay() -> EntityType {
-    EntityType::Underlay(Underlay::pdf())
+    EntityType::Underlay(Box::new(Underlay::pdf()))
 }
 
 #[test]

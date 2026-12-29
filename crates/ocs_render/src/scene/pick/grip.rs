@@ -4,7 +4,7 @@ use document::Handle;
 use glam::{DVec3, Mat4, Vec2};
 use iced::{Point, Rectangle};
 
-use crate::scene::model::object::{GripDef, GripShape};
+use crate::scene::model::object::{GripDef, GripMenuAction, GripShape};
 pub use crate::entities::extended::gizmo_axis;
 
 /// Pixel radius for grip hit-detection.
@@ -139,20 +139,46 @@ pub enum GripEditMode {
     RectangleHeight,
     RectangleResize,
     MoveParallel,
+    HatchAngle,
+    HatchScale,
 }
 
 impl GripEditMode {
+    /// The menu action whose value the cursor sets in this mode.
+    pub fn menu_action(self) -> Option<GripMenuAction> {
+        Some(match self {
+            Self::Lengthen => GripMenuAction::Lengthen,
+            Self::Radius => GripMenuAction::Radius,
+            Self::ArcLength => GripMenuAction::ArcLength,
+            Self::RectangleWidth => GripMenuAction::RectangleWidth,
+            Self::RectangleHeight => GripMenuAction::RectangleHeight,
+            Self::MoveParallel => GripMenuAction::MoveParallel,
+            Self::HatchAngle => GripMenuAction::HatchAngle,
+            Self::HatchScale => GripMenuAction::HatchScale,
+            Self::Stretch | Self::RectangleResize => return None,
+        })
+    }
+
+    /// The mode in which the cursor sets the value of `action`; `None` for an
+    /// action whose value is only typed.
+    pub fn of_action(action: GripMenuAction) -> Option<Self> {
+        [
+            Self::Lengthen,
+            Self::Radius,
+            Self::ArcLength,
+            Self::RectangleWidth,
+            Self::RectangleHeight,
+            Self::MoveParallel,
+            Self::HatchAngle,
+            Self::HatchScale,
+        ]
+        .into_iter()
+        .find(|mode| mode.menu_action() == Some(action))
+    }
+
     /// Whether typed text belongs in the grip's single dynamic-input field.
     pub fn uses_scalar_dynamic_input(self) -> bool {
-        matches!(
-            self,
-            Self::Lengthen
-                | Self::Radius
-                | Self::ArcLength
-                | Self::RectangleWidth
-                | Self::RectangleHeight
-                | Self::MoveParallel
-        )
+        self.menu_action().is_some()
     }
 }
 
@@ -186,40 +212,15 @@ impl GripEdit {
         }
     }
 
-    pub fn lengthen(handle: Handle, grip_id: usize, world: DVec3) -> Self {
+    /// A drag in which the cursor sets a menu action's value.
+    pub fn valued(mode: GripEditMode, handle: Handle, grip_id: usize, world: DVec3) -> Self {
         let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::Lengthen;
+        edit.mode = mode;
         edit
     }
 
     pub fn radius(handle: Handle, grip_id: usize, world: DVec3) -> Self {
-        let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::Radius;
-        edit
-    }
-
-    pub fn arc_length(handle: Handle, grip_id: usize, world: DVec3) -> Self {
-        let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::ArcLength;
-        edit
-    }
-
-    pub fn rectangle_width(handle: Handle, grip_id: usize, world: DVec3) -> Self {
-        let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::RectangleWidth;
-        edit
-    }
-
-    pub fn rectangle_height(handle: Handle, grip_id: usize, world: DVec3) -> Self {
-        let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::RectangleHeight;
-        edit
-    }
-
-    pub fn move_parallel(handle: Handle, grip_id: usize, world: DVec3) -> Self {
-        let mut edit = Self::single(handle, grip_id, false, world);
-        edit.mode = GripEditMode::MoveParallel;
-        edit
+        Self::valued(GripEditMode::Radius, handle, grip_id, world)
     }
 
     pub fn rectangle_resize(

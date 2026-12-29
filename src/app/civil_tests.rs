@@ -545,7 +545,7 @@ fn intersections(app: &OpenCADStudio) -> Vec<(Handle, Vec<document::entities::Po
                 .entity_handles
                 .iter()
                 .filter_map(|h| match doc.get_entity(*h) {
-                    Some(EntityType::Polyline3D(p)) => Some(p.clone()),
+                    Some(EntityType::Polyline3D(p)) => Some(p.as_ref().clone()),
                     _ => None,
                 })
                 .collect();
@@ -653,7 +653,7 @@ fn strings(app: &mut OpenCADStudio) -> [Handle; 2] {
     let i = app.active_tab;
     let mut add = |x: f64, z: f64| {
         let line = document::entities::Polyline3D::from_points(vec![Vector3::new(x, 0.0, z), Vector3::new(x, 20.0, z + 0.2), Vector3::new(x, 40.0, z + 0.4)]);
-        app.tabs[i].scene.add_entity(EntityType::Polyline3D(line))
+        app.tabs[i].scene.add_entity(EntityType::Polyline3D(Box::new(line)))
     };
     [add(0.0, 100.0), add(8.0, 100.16)]
 }

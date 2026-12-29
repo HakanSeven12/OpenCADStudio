@@ -370,7 +370,7 @@ impl InsertBlockCommand {
         }
         if self.explode {
             return CmdResult::Edit(DocumentEdit::CommitExplodedInsert {
-                insert: EntityType::Insert(ins),
+                insert: EntityType::Insert(Box::new(ins)),
                 keep_going: self.repeat,
             });
         }
@@ -1088,7 +1088,7 @@ impl crate::command::AttributeRequest for InsertBlockCommand {
         }
     }
     fn attreq_take_insert(&mut self) -> Option<document::EntityType> {
-        self.pending_insert.take().map(EntityType::Insert)
+        self.pending_insert.take().map(|v| EntityType::Insert(Box::new(v)))
     }
     fn attreq_set_block_base(&mut self, base: Vector3) {
         self.set_block_base(base);
@@ -1323,7 +1323,7 @@ impl InsertBlockCommand {
         if self.repeat {
             self.step = Step::Point;
         }
-        Some(EntityType::Insert(insert))
+        Some(EntityType::Insert(Box::new(insert)))
     }
 }
 

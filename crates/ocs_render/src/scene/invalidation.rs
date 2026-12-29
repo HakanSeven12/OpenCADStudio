@@ -314,14 +314,22 @@ impl Scene {
         &self,
         cached_epoch: u64,
         category: u16,
+        in_category: impl FnMut(Handle, ChangeKind) -> bool,
+    ) -> bool {
+        cached_epoch == self.epochs.geometry_epoch
+            || (self.category_unchanged_since(cached_epoch, category, in_category)
+                && self.draw_depths_kept_since(cached_epoch))
+    }
+
+    /// Whether no object of the category came, went or changed. For what holds
+    /// no draw depths: those can move without any object changing.
+    pub(super) fn category_unchanged_since(
+        &self,
+        cached_epoch: u64,
+        category: u16,
         mut in_category: impl FnMut(Handle, ChangeKind) -> bool,
     ) -> bool {
-        if cached_epoch == self.epochs.geometry_epoch {
-            return true;
-        }
-        if cached_epoch < self.tessellation.geometry_journal_floor.get()
-            || !self.draw_depths_kept_since(cached_epoch)
-        {
+        if cached_epoch < self.tessellation.geometry_journal_floor.get() {
             return false;
         }
         let ring = self.tessellation.geometry_deltas.borrow();
@@ -612,7 +620,7 @@ impl Scene {
     /// Fast check for whether any Underlay entities exist in the document.
     /// `point_cloud::any_definition`, remembered until the geometry epoch
     /// or the object count changes.
-    pub(crate) fn has_point_cloud_definition(&self) -> bool {
+    pub fn has_point_cloud_definition(&self) -> bool {
         let key = (self.epochs.geometry_epoch, self.session.document.objects.len());
         if let Some((epoch, len, any)) = self.content_hints.point_cloud_definition.get() {
             if (epoch, len) == key {
@@ -1540,6 +1548,8 @@ impl Scene {
                 .map(|handle| (handle, ChangeKind::Modified))
                 .collect();
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            let refreshed = self.refresh_following_lines(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("before-dimensions");
             let refreshed = self.refresh_associative_dimensions(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
@@ -1610,6 +1620,8 @@ impl Scene {
                         let followed = self.refresh_associative_center_marks(&solved);
                         Self::absorb_refreshed(&mut solved, &mut members, followed);
                     }
+                    let followed = self.refresh_following_lines(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_dimensions(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_hatches(&solved);
@@ -1957,7 +1969,16 @@ impl Scene {
             return Vec::new();
         }
         let mut out = Vec::new();
-        if self.caches.dependency_index_cache.borrow().is_none() {
+        // A block just made is placed nowhere yet: the index has nothing to add.
+        let document = &self.session.document;
+        let placed = || {
+            document.entities().any(|entity| {
+                render_graph::entity_block_uses(document, entity, 1.0)
+                    .iter()
+                    .any(|block_use| touched_norm.contains(&normalize_name(&block_use.insert.block_name)))
+            })
+        };
+        if self.caches.dependency_index_cache.borrow().is_none() && placed() {
             *self.caches.dependency_index_cache.borrow_mut() =
                 Some(Arc::new(self.rebuild_dependency_index()));
         }
@@ -2346,6 +2367,9 @@ impl Scene {
     /// back to false on settle, the frame renders hatches once and the
     /// scene-render cache holds that image, so a still view is full quality.
     pub fn navigating_lod(&self) -> bool {
+        if self.view_state.picture.get() {
+            return false;
+        }
         let gen = self.epochs.camera_generation;
         if gen != self.view_state.nav_last_gen.get() {
             self.view_state.nav_last_gen.set(gen);

@@ -21,7 +21,7 @@ fn text_and_dim_reach_pdf_export() {
     let mut scene = Scene::new();
 
     let t = Text::with_value("HELLO", Vector3::new(10.0, 10.0, 0.0)).with_height(5.0);
-    let text_h = scene.add_entity(EntityType::Text(t));
+    let text_h = scene.add_entity(EntityType::Text(Box::new(t)));
 
     // A linear dimension — its measurement value is synthesized as SDF text too,
     // and dimension text is what #385 was actually filed about.

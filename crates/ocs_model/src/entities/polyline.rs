@@ -587,7 +587,7 @@ impl RenderConvertible for Polyline2D {
         let mut render = tessellate_polyline2d(self, document.header.fill_mode);
         // Arc segments offer their centres and quadrants.
         if self.vertices.iter().any(|v| v.bulge != 0.0) {
-            let entity = document::EntityType::Polyline2D(self.clone());
+            let entity = document::EntityType::Polyline2D(Box::new(self.clone()));
             render
                 .snap_pts
                 .extend(crate::entities::curve::arc_segment_snaps(&entity));
@@ -896,11 +896,11 @@ impl PropertyEditable for Polyline2D {
                     "None" => unfit_polyline2d(self),
                     "Curve fit" => {
                         if let Some(document::EntityType::Polyline2D(mut fitted)) =
-                            fit_entity(&document::EntityType::Polyline2D(self.clone()), &[])
+                            fit_entity(&document::EntityType::Polyline2D(Box::new(self.clone())), &[])
                         {
                             fitted.smooth_surface =
                                 document::entities::polyline::SmoothSurfaceType::None;
-                            *self = fitted;
+                            *self = *fitted;
                         }
                     }
                     "Quadratic" | "Cubic" => {
@@ -1613,7 +1613,7 @@ pub fn wide_fills(pl: &document::entities::Polyline2D) -> ([f64; 2], Vec<Vec<[f3
 fn as_polyline2d(entity: &EntityType) -> Option<document::entities::Polyline2D> {
     use document::entities::{Polyline2D, PolylineFlags, Vertex2D};
     Some(match entity {
-        EntityType::Polyline2D(p) => p.clone(),
+        EntityType::Polyline2D(p) => p.as_ref().clone(),
         EntityType::LwPolyline(p) => {
             let mut result = Polyline2D::new();
             result.common = p.common.clone();
@@ -1714,7 +1714,7 @@ pub fn fit_entity(entity: &EntityType, overrides: &[(usize, f64)]) -> Option<Ent
     polyline.end_width = originals.first()?.end_width;
     polyline.vertices = vertices;
     polyline.flags = PolylineFlags::from_bits((polyline.flags.bits() & !4) | 2);
-    Some(EntityType::Polyline2D(polyline))
+    Some(EntityType::Polyline2D(Box::new(polyline)))
 }
 
 /// Fit/Smooth "None": back to the defining vertices, keeping the bulges they
@@ -1793,7 +1793,7 @@ pub fn spline_entity(entity: &EntityType) -> Option<EntityType> {
     let degree = if SPLINE_TYPE.with(|c| c.get()) == 5 { 2 } else { 3 };
     let segments = SPLINE_SEGMENTS.with(|c| c.get()).unsigned_abs().max(1);
     spline_fit_polyline2d(&mut polyline, degree, segments as usize)
-        .then_some(EntityType::Polyline2D(polyline))
+        .then_some(EntityType::Polyline2D(Box::new(polyline)))
 }
 
 /// The vertices the user placed: curve-fit knees (flag 1) and spline samples

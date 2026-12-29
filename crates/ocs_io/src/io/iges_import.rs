@@ -543,7 +543,7 @@ impl Doc {
                     ellipse.start_parameter = start;
                     ellipse.end_parameter = start + (to - from);
                 }
-                EntityType::Ellipse(ellipse)
+                EntityType::Ellipse(Box::new(ellipse))
             }
             106 => {
                 let Some(mut points) = self.path_points(entity) else {
@@ -561,7 +561,7 @@ impl Doc {
                     line.flags.closed = true;
                 }
                 line.vertices = points.into_iter().map(|p| Vertex3DPolyline::new(point(p))).collect();
-                EntityType::Polyline3D(line)
+                EntityType::Polyline3D(Box::new(line))
             }
             116 => EntityType::Point(Point::at(point(place([v(1), v(2), v(3)])))),
             100 => {
@@ -663,7 +663,7 @@ impl Doc {
         };
         let mut spline = Spline::new();
         crate::entities::spline::replace_with_nurbs(&mut spline, &curve);
-        vec![EntityType::Spline(spline)]
+        vec![EntityType::Spline(Box::new(spline))]
     }
 
     /// The sphere or torus a circular arc (100) sweeps round an axis lying

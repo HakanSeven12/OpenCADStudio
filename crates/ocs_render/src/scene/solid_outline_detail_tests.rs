@@ -16,7 +16,7 @@ fn solid(body: ocs_solid::model::Brep) -> EntityType {
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-    EntityType::Solid3D(solid)
+    EntityType::Solid3D(Box::new(solid))
 }
 
 fn cylinder() -> EntityType {
@@ -41,7 +41,7 @@ fn selected_references(body: EntityType) -> (Scene, Vec<Handle>) {
                 5 => insert.set_scale_unchecked(-1.0, 1.0, 1.0),
                 _ => {}
             }
-            scene.add_entity(EntityType::Insert(insert))
+            scene.add_entity(EntityType::Insert(Box::new(insert)))
         })
         .collect();
     scene.populate_meshes_from_document();

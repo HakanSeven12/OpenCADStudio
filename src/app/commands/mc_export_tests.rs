@@ -24,7 +24,7 @@ fn app() -> (OpenCADStudio, usize) {
     doc.header.insertion_units = 6;
     let mut kerb = document::entities::Polyline3D::from_points(vec![Vector3::new(E + 10.0, N, 100.0), Vector3::new(E + 10.0, N + 50.0, 100.5)]);
     kerb.common.layer = "KERB".into();
-    doc.add_entity(EntityType::Polyline3D(kerb)).unwrap();
+    doc.add_entity(EntityType::Polyline3D(Box::new(kerb))).unwrap();
     let site = c3d::add_site(doc, "Site 1", "").unwrap();
     let fl = |x: f64, y: f64, z: f64, bulge: f64| c3d::FeatureLineVertex { point: Vector3::new(E + x, N + y, z), bulge, elevation_point: false };
     let bulge = (std::f64::consts::PI / 8.0).tan();
@@ -149,7 +149,7 @@ fn lines_only_by_layer_keep_their_layer_names() {
     let (mut app, i) = app();
     let mut pit = document::entities::Polyline3D::from_points(vec![Vector3::new(E + 5.0, N + 5.0, 99.0), Vector3::new(E + 6.0, N + 5.0, 99.0)]);
     pit.common.layer = "DRAIN PIT".into();
-    app.tabs[i].scene.session.document.add_entity(EntityType::Polyline3D(pit)).unwrap();
+    app.tabs[i].scene.session.document.add_entity(EntityType::Polyline3D(Box::new(pit))).unwrap();
     let file = folder("lines").join("kerb.xml");
     run(&mut app, i, &format!(r#"MCEXPORT SURFACE NONE LAYERS "kerb,DRAIN PIT" NAMES OFF FILE "{}""#, file.display()));
     assert!(app.command_line.last_error.is_none(), "{}", log(&app));
@@ -194,10 +194,10 @@ fn renamed_and_dropped_items_are_reported() {
     let doc = &mut app.tabs[i].scene.session.document;
     let mut twin = document::entities::Polyline3D::from_points(vec![Vector3::new(E + 20.0, N, 100.0), Vector3::new(E + 20.0, N + 50.0, 100.5)]);
     twin.common.layer = "KERB".into();
-    doc.add_entity(EntityType::Polyline3D(twin)).unwrap();
+    doc.add_entity(EntityType::Polyline3D(Box::new(twin))).unwrap();
     let mut dot = document::entities::Polyline3D::from_points(vec![Vector3::new(E, N, 1.0), Vector3::new(E, N, 1.0)]);
     dot.common.layer = "DOT".into();
-    doc.add_entity(EntityType::Polyline3D(dot)).unwrap();
+    doc.add_entity(EntityType::Polyline3D(Box::new(dot))).unwrap();
     let file = folder("report").join("r.xml");
     run(&mut app, i, &format!(r#"MCEXPORT SURFACE NONE NAMES OFF FILE "{}""#, file.display()));
     let out = log(&app);

@@ -29,7 +29,7 @@ fn main() -> iced::Result {
     OpenCADStudio::sys::startup_times::mark("main entry");
     // Before any picker, drop or drawing load asks `image` about a .jp2.
     OpenCADStudio::media::image_source::register_jpeg2000();
-    // Gradings of the Grading Creation Tools the drawing's own grading
+    // Gradings of the Create Gradings pallet the drawing's own grading
     // records can hold are written as such, and made gradings of the tools
     // again when the drawing is read.
     #[cfg(not(target_arch = "wasm32"))]

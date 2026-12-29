@@ -4420,7 +4420,7 @@ mod tests {
                 .map(|&(x, y)| Vertex2D::new(Vector3::new(x, y, 0.0)))
                 .collect();
             heavy.flags.set_closed(closed);
-            for entity in [EntityType::LwPolyline(light), EntityType::Polyline2D(heavy)] {
+            for entity in [EntityType::LwPolyline(light), EntityType::Polyline2D(Box::new(heavy))] {
                 let handle = scene.add_entity(entity);
                 let mut refs = vec![
                     ParametricRef::point(handle, 0),
@@ -5121,7 +5121,7 @@ mod tests {
     fn spline_endpoint_participates_in_the_kernel_constraint_system() {
         let mut scene = Scene::new();
         let spline = scene.add_entity(EntityType::Spline(
-            document::entities::Spline::from_control_points(
+            Box::new(document::entities::Spline::from_control_points(
                 3,
                 vec![
                     Vector3::new(0.0, 0.0, 0.0),
@@ -5129,7 +5129,7 @@ mod tests {
                     Vector3::new(4.0, 1.0, 0.0),
                     Vector3::new(6.0, 0.0, 0.0),
                 ],
-            ),
+            )),
         ));
         let anchor = scene.add_entity(EntityType::Line(document::entities::Line::from_points(
             Vector3::new(9.0, 4.0, 0.0),
@@ -5175,7 +5175,7 @@ mod tests {
             Vector3::new(5.0, 3.0, 0.0),
         ];
         spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
-        let spline = scene.add_entity(EntityType::Spline(spline));
+        let spline = scene.add_entity(EntityType::Spline(Box::new(spline)));
         scene
             .parametric_constraint_set_mut(ParametricScope::ModelSpace)
             .add(
@@ -5223,7 +5223,7 @@ mod tests {
             Vector3::new(5.0, 3.0, 0.0),
         ];
         spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
-        let spline = scene.add_entity(EntityType::Spline(spline));
+        let spline = scene.add_entity(EntityType::Spline(Box::new(spline)));
         scene
             .parametric_constraint_set_mut(ParametricScope::ModelSpace)
             .add(
@@ -5269,7 +5269,7 @@ mod tests {
             Vector3::new(5.0, 0.0, 3.0),
         ];
         source.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
-        let source = scene.add_entity(EntityType::Spline(source));
+        let source = scene.add_entity(EntityType::Spline(Box::new(source)));
         let refs = vec![
             ParametricRef::point(source, 0),
             ParametricRef::point(target, 0),

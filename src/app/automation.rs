@@ -3683,24 +3683,22 @@ mod tests {
                 // it is done.
                 ocs_plugin_api::drawing::OP_DRAWING_EDITS,
                 ocs_plugin_api::drawing::OP_DRAWING_DRAWN,
+                // v112: what a plugin says of objects while the drawing is open.
+                ocs_plugin_api::drawing::OP_DRAWING_MARKS,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 13];
-        assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
+        let listed_op = |id: &str| ops.iter().find(|op| op["op_id"] == id).expect("listed above");
+        let delete = listed_op(ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 12];
-        assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
+        let commands = listed_op(ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 11];
-        assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
+        let grant = listed_op(ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 9];
-        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
+        let stage = listed_op(ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 10];
-        assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
+        let stage = listed_op(ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);
         assert_eq!(ops[0]["max_items"], ocs_plugin_api::MAX_OP_ITEMS as u64);
@@ -3972,6 +3970,26 @@ mod tests {
             .filter(|entry| **entry == format!("TabActivated({tab})"))
             .collect();
         assert_eq!(announced.len(), 1, "the tab in front is announced again: {log:?}");
+    }
+
+    /// API v111: turning a layer off changes no object, so the plugins hear of
+    /// it by itself, once.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_layer_turned_off_is_told_once() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.notify_plugins_document_changed();
+        let told = |app: &mut super::OpenCADStudio| {
+            app.notify_plugins_document_changed();
+            plugin_dispatch_log().iter().filter(|entry| entry.starts_with("LayersChanged")).count()
+        };
+        assert_eq!(told(&mut app), 0);
+        for command in ["-LAYER N WALLS ", "-LAYER OFF WALLS ", "-LAYER F WALLS ", "-LAYER LO WALLS ", "UNDO 1", "LAYOUT S Layout1", "LAYOUT S Model"] {
+            let task = app.run_command_line(command);
+            app.drive_headless_task(task).unwrap();
+            assert_eq!((told(&mut app), told(&mut app)), (1, 0), "{command}");
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -4846,10 +4864,10 @@ DEAD
                 Vector3::new(20.0, 10.0, 0.0),
             ))],
         );
-        app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "SELECT_REF".to_string(),
             Vector3::new(-40.0, 0.0, 0.0),
-        )));
+        ))));
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         app.tabs[i].scene.fit_all();
 
@@ -4894,7 +4912,7 @@ DEAD
         let mut insert = Insert::new("READ_REF".to_string(), Vector3::new(100.0, 100.0, 0.0))
             .with_uniform_scale(2.0);
         insert.rotation = 30.0_f64.to_radians();
-        app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
 
         let r = app
             .automation_op(r#"{"op":"query","type":"INSERT","detail":"full","fields":["bounds"]}"#);
@@ -4928,7 +4946,7 @@ DEAD
         insert
             .attributes
             .push(AttributeEntity::simple("STATUS", "ACTIVE"));
-        app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
 
         let result = app
             .automation_op(r#"{"op":"query","type":"Insert","layer":"Equipment","detail":"full"}"#);
@@ -4979,7 +4997,7 @@ DEAD
                     Vector3::ZERO,
                     Vector3::new(10.0, 0.0, 0.0),
                 )),
-                EntityType::AttributeDefinition(attdef),
+                EntityType::AttributeDefinition(Box::new(attdef)),
             ],
         );
 
@@ -7941,12 +7959,12 @@ DEAD
         src.value = "SRC".into();
         src.height = 5.0;
         src.style = "BIG".into();
-        let src_h = app.tabs[i].scene.add_entity(EntityType::Text(src));
+        let src_h = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(src)));
 
         let mut dst_text = Text::new();
         dst_text.value = "DST".into();
         dst_text.height = 1.0;
-        let dst_text_h = app.tabs[i].scene.add_entity(EntityType::Text(dst_text));
+        let dst_text_h = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(dst_text)));
 
         let mut dst_mtext = MText::new();
         dst_mtext.value = "DSTM".into();
@@ -8009,12 +8027,12 @@ DEAD
         src_text.horizontal_alignment = HA::Center;
         src_text.vertical_alignment = VA::Middle;
         src_text.alignment_point = Some(Vector3::new(0.0, 0.0, 0.0));
-        let src_text_h = app.tabs[i].scene.add_entity(EntityType::Text(src_text));
+        let src_text_h = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(src_text)));
         let mut dst_text = Text::new();
         dst_text.value = "Target".into();
         dst_text.height = 2.5;
         dst_text.insertion_point = Vector3::new(10.0, 20.0, 0.0);
-        let dst_text_h = app.tabs[i].scene.add_entity(EntityType::Text(dst_text));
+        let dst_text_h = app.tabs[i].scene.add_entity(EntityType::Text(Box::new(dst_text)));
 
         let mut src_mtext = MText::new();
         src_mtext.value = "SRC".into();
@@ -9305,7 +9323,7 @@ mod mtext_loss_tests {
             4.0,
             4.0,
         );
-        doc.add_entity(document::EntityType::RasterImage(picture)).unwrap();
+        doc.add_entity(document::EntityType::RasterImage(Box::new(picture))).unwrap();
         crate::io::save_as_version(&doc, &input, DxfVersion::AC1032).unwrap();
 
         let output = dir.join("drawing.ifcx");

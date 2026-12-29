@@ -19,6 +19,7 @@ use glam::{DVec2, DVec3, Vec2Swizzles};
 use super::mview::read_scale;
 pub use crate::command::requests::{
     PlanSheetsRequest as Request, PlanSheetsSettings as Settings, SheetMargins as Margins,
+    SheetTitleBlock as TitleBlock,
 };
 use crate::command::result::HostRequest;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
@@ -466,6 +467,7 @@ impl Drawing {
             scale: String::new(),
             factor: 0.0,
             view_template: None,
+            title_block: None,
         }
     }
 

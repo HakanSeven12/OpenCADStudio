@@ -292,7 +292,7 @@ pub(super) fn copy_definition(
             marker.common.handle = copied.block_entity_handle;
             marker.common.owner_handle = copied.handle;
             target
-                .add_entity(EntityType::Block(marker))
+                .add_entity(EntityType::Block(Box::new(marker)))
                 .map_err(|e| e.to_string())?;
         }
         if source.get_entity(record.block_end_handle).is_none() {

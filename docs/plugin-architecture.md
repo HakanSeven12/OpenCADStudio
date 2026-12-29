@@ -349,6 +349,45 @@ state, as when PLINE pops its last vertex. Returning `None` (the default)
 leaves Ctrl+Z to the document undo. Plugins whose manifest declares an older
 API are never asked.
 
+### Clicks and drags in a preview (API v114)
+
+A `Sketch` or an `Svg` in a dialog or a panel is a picture only, until you ask for
+the pointer:
+
+```rust
+DialogDef::new("Title block")
+    .with_control(sketch)               // its id is "picture"
+    .pointer("picture", PointerUse::Drag) // with_pointer on a PanelDef
+```
+
+Your plugin then gets these actions of the left button, in `on_dialog_action` for a
+dialog and in `HostNotification::PanelAction` for a panel. The value is a
+`DialogValue::PreviewPoints`:
+
+| Action | Points | `Click` | `Drag` | `Live` |
+| --- | --- | --- | --- | --- |
+| `click` | the place, if the button comes up within 4 pixels of it | yes | yes | yes |
+| `drag` | the start, the place now | | | as it starts, then at most every 60 ms |
+| `drop` | the start, the end | | yes | yes |
+| `drag_cancel` | the start | | | yes |
+
+- **What is at a place, only your plugin knows.** The points of a `Sketch` are in the
+  units of its marks, also when it draws smaller in a narrow panel. An `Svg` is scaled by the host, so its points are parts of the
+  picture: `[0, 0]` is the top left corner and `[1, 1]` the bottom right one.
+- A drag can end outside of the picture. Its points are then outside of it too.
+- The right button, Escape or another window in front breaks a drag off. There is no
+  `drop` then.
+- Take `Drag` when nothing has to change while the pointer moves. A dialog waits for each
+  answer. A panel does not, so a slow plugin still gets old places after the drag.
+- A drag ends without an event when your answer hides, disables or replaces the preview, or
+  adds or removes a row above it. Do not change the rows in answer to a `drag`.
+- Use a `Sketch` for a picture that changes during a drag: a `DialogValue::Sketch`
+  update replaces its marks. An `Svg` changes only with the whole dialog.
+- Offer another way too, such as a list and buttons, for people who do not use a mouse.
+
+A client of the automation API does the same with the action `plugin_dialog`:
+`picture=10,20` is a click and `picture=10,20>30,40` a drag.
+
 ### AI tools (API v25)
 
 A plugin can offer typed operations to AI clients that drive OCS over its
@@ -451,6 +490,12 @@ The host goes on answering your requests meanwhile. It waits for five seconds at
 most, and no longer when your process ends; then it saves the drawing as it is and
 names your plugin in the command line. `"before_save": false` ends the waiting. An
 automatic save does not wait. An older host answers `InvalidRequest`.
+
+`"before_plot": true` (API v110) does the same for a plot, an export or a preview of
+the drawing. Ask for it when you keep something on a sheet that follows the drawing,
+such as a legend or a table: a plot right behind a change then shows the new one. When
+you are not done with the last change, `PlotWaits` tells you that a plot waits for you, so
+work that only paper needs, such as counting a whole drawing, can wait for that moment.
 
 ### Title blocks for new sheets (API v108)
 
@@ -584,6 +629,53 @@ that is not selected, an empty or repeated section or row id, more than 200
 rows or a text over 4096 bytes. The read-only rows of v86 stay as they are;
 both kinds go away when the selection changes or the plugin is unloaded, and
 none of it is saved with the drawing.
+
+### Raised only to be seen in 3D (API v112)
+
+A plugin that lifts flat linework to its true height, a map outline onto its
+terrain, takes it off the plane the user draws on: HATCH finds no boundary
+there any more. Say which objects were raised and how far along Z with
+`drawing.marks@1`, once they are there:
+
+```json
+{"raised": [["1A3", 2.5], ["1A4", 2.5]]}
+```
+
+HATCH, GRADIENT and BOUNDARY then take them as if they still lay where they
+were drawn. This counts while an object keeps the height it had when you said
+it: after an undo of the raising, or a move along Z, it does not, and after a
+redo it does again. The distance 0 takes it back for an object, and
+`"clear": true` for all of the drawing. A copy of a raised object is not raised
+until you say so. TRIM of a hatch does not look at it.
+
+Nothing of it is saved with the drawing: say it again after `DocumentOpened`.
+It goes away when the plugin is disabled.
+
+### Texts that read over a photo (API v113)
+
+A plugin that lays texts over an aerial photo, plot numbers or street names,
+names their layers with the same `drawing.marks@1`:
+
+```json
+{"halo_layers": ["PARCEL-NUMBERS", "STREET-NAMES"]}
+```
+
+Every text on those layers then has a halo, about half a millimetre on paper:
+the colour of the background, or of the paper on a sheet, and the opposite tone
+around a text that has that colour itself. The list takes the place of the one
+the plugin gave before, so an empty list ends it, as `"clear": true` does. It
+is the layer a text shows on that counts: a text on layer 0 of a block has the
+halo of the block reference's layer. The texts of dimensions, leaders, tables
+and attributes count too, and so do those of an external reference, whose layers
+go by their name in the drawing (`REFERENCE|LAYER`). A layer that comes later
+gets it as well; one that is renamed no longer does.
+
+The halo shows in the drawing and the viewports of a sheet, and goes out in PDF,
+SVG and picture files and to a printer. On screen a text too small to read has
+none. Left out are DWF files, the line under or through a text, and the
+preview of a text while it is being moved.
+
+Nothing of it is saved, exactly as above.
 
 ### Entity class display labels (API v10)
 

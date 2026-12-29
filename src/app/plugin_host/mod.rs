@@ -82,6 +82,7 @@ mod interactive;
 mod parametric_grips;
 mod quad;
 mod session;
+pub(in crate::app) mod sheet_setup;
 mod solids;
 mod tables;
 pub(in crate::app) mod validation;
@@ -100,7 +101,7 @@ pub use self::quad::plugin_quad_panels;
 use self::validation::resolve_toggle_panel_id;
 
 #[cfg(test)]
-mod plugin_host_tests;
+pub(in crate::app) mod plugin_host_tests;
 
 impl<'a> HostSession<'a> {
     pub(crate) fn new(app: &'a mut OpenCADStudio, tab: usize) -> Self {
@@ -201,7 +202,7 @@ impl<'a> HostSession<'a> {
                 .iter()
                 .find(|attribute| attribute.common.handle == handle)
                 .cloned()
-                .map(EntityType::AttributeEntity)
+                .map(|v| EntityType::AttributeEntity(Box::new(v)))
         })
     }
 

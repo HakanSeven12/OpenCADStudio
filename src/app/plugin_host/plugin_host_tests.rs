@@ -59,7 +59,7 @@ fn linetype_operations_follow_the_shared_rules() {
     insert.attributes.push(attribute);
     let insert = host
         .document_mut()
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     let delete = |name: &str| Op::LinetypeDelete {
         name: name.to_owned(),
@@ -414,7 +414,7 @@ fn plugin_sets_a_visibility_state_on_one_reference() {
     let mut insert = |name: &str, layer: &str| {
         let mut insert = Insert::new(name, Vector3::new(20.0, 0.0, 0.0));
         insert.common.layer = layer.into();
-        doc.add_entity(EntityType::Insert(insert)).unwrap()
+        doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap()
     };
     let (first, second) = (insert("GATE", "0"), insert("GATE", "0"));
     let (plain, locked) = (insert("PLAIN", "0"), insert("GATE", "Locked"));
@@ -676,7 +676,7 @@ fn nested_insert_attribute_crud_uses_parent_storage_and_undo() {
         block.common.handle = block_handle;
         block.common.owner_handle = record_handle;
         host.document_mut()
-            .add_entity(EntityType::Block(block))
+            .add_entity(EntityType::Block(Box::new(block)))
             .unwrap();
         let mut end = document::entities::BlockEnd::new();
         end.common.handle = block_end_handle;
@@ -692,14 +692,14 @@ fn nested_insert_attribute_crud_uses_parent_storage_and_undo() {
         definition.common.owner_handle = record_handle;
         let definition_handle = host
             .document_mut()
-            .add_entity(EntityType::AttributeDefinition(definition))
+            .add_entity(EntityType::AttributeDefinition(Box::new(definition)))
             .unwrap();
         insert_handle = host
             .document_mut()
-            .add_entity(EntityType::Insert(document::entities::Insert::new(
+            .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
                 "TAGBLOCK",
                 document::types::Vector3::new(10.0, 0.0, 0.0),
-            )))
+            ))))
             .unwrap();
 
         let mut attribute =
@@ -708,7 +708,7 @@ fn nested_insert_attribute_crud_uses_parent_storage_and_undo() {
         attribute.attdef_handle = definition_handle;
         attribute.insertion_point = document::types::Vector3::new(10.0, 2.0, 0.0);
         host.push_undo("Create attribute");
-        attribute_handle = host.add_entity(EntityType::AttributeEntity(attribute));
+        attribute_handle = host.add_entity(EntityType::AttributeEntity(Box::new(attribute)));
         assert!(!attribute_handle.is_null());
         assert!(
             host.document().get_entity(attribute_handle).is_none(),
@@ -769,10 +769,10 @@ fn scripted_selection_does_not_expand_linked_leader_annotation() {
     let mut app = OpenCADStudio::new_for_test();
     app.tabs[0].is_start = false;
     let mut host = HostSession::new(&mut app, 0);
-    let annotation = host.add_entity(EntityType::Text(document::entities::Text::default()));
+    let annotation = host.add_entity(EntityType::Text(Box::new(document::entities::Text::default())));
     let mut leader = document::entities::Leader::default();
     leader.annotation_handle = annotation;
-    let leader_handle = host.add_entity(EntityType::Leader(leader));
+    let leader_handle = host.add_entity(EntityType::Leader(Box::new(leader)));
     host.set_selection(&[leader_handle]).unwrap();
     assert_eq!(host.selection(), vec![leader_handle]);
 }
@@ -977,7 +977,7 @@ fn run_mesh_lifecycle(case: &MeshCase) {
         block.common.handle = block_handle;
         block.common.owner_handle = record_handle;
         host.document_mut()
-            .add_entity(EntityType::Block(block))
+            .add_entity(EntityType::Block(Box::new(block)))
             .unwrap();
         let mut end = document::entities::BlockEnd::new();
         end.common.handle = end_handle;
@@ -990,7 +990,7 @@ fn run_mesh_lifecycle(case: &MeshCase) {
                 "AUDITBLK",
                 document::types::Vector3::new(1.0, 2.0, 0.0),
             );
-            host.add_entity(EntityType::Insert(insert));
+            host.add_entity(EntityType::Insert(Box::new(insert)));
         }
         create_script = create_script.replace("BLOCKRECORD", &record_handle.value().to_string());
     }
@@ -2174,7 +2174,7 @@ fn spike_raster_image_definition_persistence() {
                 .insert(h, document::objects::ObjectType::ImageDefinition(def));
             img.definition_handle = Some(h);
         }
-        let handle = doc.add_entity(EntityType::RasterImage(img)).unwrap();
+        let handle = doc.add_entity(EntityType::RasterImage(Box::new(img))).unwrap();
         for (label, document) in [
             (
                 "DWG",
@@ -3588,7 +3588,7 @@ fn unmapped_canvas_kind_layer_change_undoes() {
     let handle;
     {
         let mut host = HostSession::new(&mut app, 0);
-        handle = host.add_entity(EntityType::MLine(document::entities::MLine::default()));
+        handle = host.add_entity(EntityType::MLine(Box::new(document::entities::MLine::default())));
         let original = host.document().get_entity(handle).unwrap();
         let changed =
             ocs_plugin_api::entity_coverage::patch_canvas_layer(original, "HATCHES").unwrap();
@@ -3623,7 +3623,7 @@ fn insert_transform_transaction_undoes_without_changing_block_identity() {
         let mut host = HostSession::new(&mut app, 0);
         let insert =
             document::entities::Insert::new("DOOR", document::types::Vector3::new(1.0, 2.0, 0.0));
-        handle = host.add_entity(EntityType::Insert(insert));
+        handle = host.add_entity(EntityType::Insert(Box::new(insert)));
         let mut changed = host.document().get_entity(handle).unwrap().clone();
         if let EntityType::Insert(insert) = &mut changed {
             insert.insert_point.x = 4.0;
@@ -4643,6 +4643,7 @@ mod quad_panels;
 
 pub(super) mod context_menu;
 pub(super) mod double_click;
+pub(in crate::app) mod sheet_setup;
 
 // ── API v14: plugin class objects ──────────────────────────────────────
 
@@ -13171,6 +13172,7 @@ fn a_plugin_reads_the_settings_setvar_keeps() {
         ("SNAPTYPE", 1.0, "1"),
         ("SNAPISOPAIR", 2.0, "2"),
         ("POLARANG", 30.0, "30"),
+        ("POLARMODE", 1.0, "1"),
         ("FACETRES", 2.5, "2.5"),
         ("SAVETIME", 7.0, "7"),
         ("DIMCLRD", 3.0, "3"),

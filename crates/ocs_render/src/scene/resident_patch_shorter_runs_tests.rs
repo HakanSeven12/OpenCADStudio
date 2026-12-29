@@ -26,7 +26,7 @@ fn text(value: &str, y: f64) -> EntityType {
     text.value = value.to_string();
     text.height = 0.3;
     text.insertion_point = Vector3::new(0.0, y, 0.0);
-    EntityType::Text(text)
+    EntityType::Text(Box::new(text))
 }
 
 /// Block `AB` holds a circle and a text on layer A and the same on layer B.
@@ -49,14 +49,14 @@ fn two_references() -> (Scene, Handle) {
             glam::DVec3::ZERO,
         )
         .expect("the definition is created");
-    let first = scene.add_entity(EntityType::Insert(Insert::new(
+    let first = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "AB",
         Vector3::new(50.0, 50.0, 0.0),
-    )));
-    scene.add_entity(EntityType::Insert(Insert::new(
+    ))));
+    scene.add_entity(EntityType::Insert(Box::new(Insert::new(
         "AB",
         Vector3::new(150.0, 50.0, 0.0),
-    )));
+    ))));
     scene.add_entity(EntityType::Line(Line::from_points(
         Vector3::new(300.0, 50.0, 0.0),
         Vector3::new(310.0, 50.0, 0.0),
@@ -179,10 +179,10 @@ fn stub_references(blocks: &[&str], each: usize) -> Scene {
             .expect("the definition is created");
     }
     for k in 0..each * blocks.len() {
-        scene.add_entity(EntityType::Insert(Insert::new(
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             blocks[k % blocks.len()],
             Vector3::new(50.0 + 100.0 * k as f64, 50.0, 0.0),
-        )));
+        ))));
     }
     scene.add_entity(EntityType::Line(Line::from_points(
         Vector3::new(-100.0, 50.0, 0.0),

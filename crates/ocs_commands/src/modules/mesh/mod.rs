@@ -469,7 +469,7 @@ pub fn mesh_instead(result: CmdResult) -> CmdResult {
         CmdResult::Edit(DocumentEdit::CommitSolid { history, .. }) => match crate::entities::mesh_edit::primitive(&history, &divisions()) {
             Some(mut mesh) => {
                 mesh.subdivision_level = primitive_level();
-                CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Mesh(mesh)))
+                CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Mesh(Box::new(mesh))))
             }
             None => CmdResult::Cancel,
         },

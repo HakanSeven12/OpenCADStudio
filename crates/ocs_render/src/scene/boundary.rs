@@ -1,4 +1,5 @@
 use super::open_space::{OpenSpace, Reach};
+use super::raised::plane_under;
 use super::*;
 
 use ocs_geom::geom2d::{
@@ -1434,6 +1435,65 @@ impl Scene {
         self.bump_entities(&[(handle, ChangeKind::Modified)]);
     }
 
+    /// Keep the source handle on the first region, and add the other regions
+    /// to its space. Each region carries its own boundary paths and holes.
+    pub fn separate_hatch(&mut self, handle: Handle) -> Vec<Handle> {
+        let Some(document::EntityType::Hatch(hatch)) =
+            self.session.document.get_entity(handle).cloned()
+        else {
+            return Vec::new();
+        };
+        let groups = crate::scene::separated_hatch_path_groups(&hatch);
+        if groups.len() < 2 {
+            return vec![handle];
+        }
+        let mut pieces = groups.into_iter().map(|paths| {
+            let mut piece = hatch.clone();
+            piece.paths = paths;
+            piece.is_associative &= piece.paths.iter().any(|path| !path.boundary_handles.is_empty());
+            piece
+        });
+        let first = pieces.next().expect("at least two hatch regions");
+        if !self.update_entity(document::EntityType::Hatch(first)) {
+            return vec![handle];
+        }
+        let additions = pieces.map(|mut piece| {
+            piece.common.handle = Handle::NULL;
+            // The extension dictionary belongs to one hatch: each piece gets a copy below.
+            piece.common.xdictionary_handle = None;
+            piece.common.reactors.clear();
+            document::EntityType::Hatch(piece)
+        });
+        let mut handles = vec![handle];
+        handles.extend(self.add_entities_where_owned(additions.collect()).into_iter().filter(|handle| !handle.is_null()));
+        if let Some(root) = hatch.common.xdictionary_handle {
+            let none = rustc_hash::FxHashMap::default();
+            for &piece in &handles[1..] {
+                let copy = ocs_session::Session::clone_xdict_tree(
+                    &mut self.session.document,
+                    handle,
+                    root,
+                    piece,
+                    &none,
+                    &none,
+                    &mut Vec::new(),
+                );
+                if let Some(entity) = self.session.document.get_entity_mut(piece) {
+                    entity.common_mut().xdictionary_handle = copy;
+                }
+            }
+            for &piece in &handles {
+                crate::scene::annotative::sync_hatch_boundary_to_contexts(&mut self.session.document, piece);
+            }
+            // The dictionaries are objects: an undo of the entities alone would leave them.
+            self.session.poison_undo_recording();
+            let changes: Vec<_> = handles.iter().map(|h| (*h, ChangeKind::Modified)).collect();
+            self.bump_entities(&changes);
+        }
+        self.caches.associative_hatch_source_cache.borrow_mut().take();
+        handles
+    }
+
     /// COPY's half of [`remap_hatch_associations`], plus the cache it feeds.
     pub fn copy_hatch_associations(
         &mut self,
@@ -1640,7 +1700,7 @@ impl Scene {
                         EntityType::Insert(_) | EntityType::Dimension(_) => live_boundary_source(
                             entity,
                             &self.session.document,
-                            plane,
+                            plane_under(&self.session.visibility.raised, entity, plane),
                             WELD_TOLERANCE,
                             None,
                         )
@@ -1650,7 +1710,11 @@ impl Scene {
                                 .iter()
                                 .any(|curve| matches!(curve, Curve::Ray(_) | Curve::XLine(_)))
                         }),
-                        _ => needs_scene_boundary_sources(entity, plane, WELD_TOLERANCE),
+                        _ => needs_scene_boundary_sources(
+                            entity,
+                            plane_under(&self.session.visibility.raised, entity, plane),
+                            WELD_TOLERANCE,
+                        ),
                     })
             });
             let all_sources = needs_scene_sources.then(|| {
@@ -1700,7 +1764,7 @@ impl Scene {
                                     live_boundary_source(
                                         entity,
                                         &self.session.document,
-                                        plane,
+                                        plane_under(&self.session.visibility.raised, entity, plane),
                                         WELD_TOLERANCE,
                                         clip_bounds,
                                     )
@@ -1998,6 +2062,7 @@ impl Scene {
                     .collect()
             }
         };
+        let raised = &self.session.visibility.raised;
         let wire_started = crate::perf::enabled().then(iced::time::Instant::now);
         // Clip in parallel, merge per handle in order. `filter_map` + `collect`
         // also exist on the sequential wasm32 shim; `fold`/`reduce` do not.
@@ -2005,6 +2070,10 @@ impl Scene {
             .par_iter()
             .filter_map(|wire| {
                 let handle = Self::handle_from_wire_name(&wire.name)?;
+                let plane = self
+                    .session.document
+                    .get_entity(handle)
+                    .map_or(plane, |entity| plane_under(raised, entity, plane));
                 let segments = wire_segments_on_plane(wire, plane, tolerance);
                 (!segments.is_empty()).then_some((handle, segments))
             })
@@ -2046,6 +2115,7 @@ impl Scene {
             if !hidden {
                 continue;
             }
+            let plane = plane_under(raised, entity, plane);
             if let Some(source) = entity_boundary_source_on_plane(entity, plane, tolerance, None) {
                 sources.insert(common.handle, source);
             }
@@ -2063,7 +2133,7 @@ impl Scene {
             let curves = self
                 .session.document
                 .get_entity(handle)
-                .map(|entity| entity_curves_on_plane(entity, plane, tolerance))
+                .map(|entity| entity_curves_on_plane(entity, plane_under(raised, entity, plane), tolerance))
                 .unwrap_or_default();
             curve_count += curves.len();
 
@@ -2172,11 +2242,14 @@ pub fn hatch_boundary_rings(hatch: &document::entities::Hatch) -> Vec<Vec<[f64; 
 pub fn separated_hatch_path_groups(
     hatch: &document::entities::Hatch,
 ) -> Vec<Vec<document::entities::BoundaryPath>> {
-    let items: Vec<_> = hatch
+    let Some(items): Option<Vec<_>> = hatch
         .paths
         .iter()
-        .filter_map(|path| hatch_path_ring(path).map(|ring| (path.clone(), ring)))
-        .collect();
+        .map(|path| hatch_path_ring(path).map(|ring| (path, ring)))
+        .collect()
+    else {
+        return Vec::new();
+    };
     let rings: Vec<_> = items.iter().map(|(_, ring)| ring.clone()).collect();
     let depths = ring_nesting_depths(&rings);
     let outer_indices: Vec<_> = depths
@@ -2212,9 +2285,9 @@ pub fn separated_hatch_path_groups(
             })
             .map(|(group, _)| group);
         if let Some(owner) = owner {
-            groups[owner].push(path.clone());
+            groups[owner].push((*path).clone());
         } else {
-            groups.push(vec![path.clone()]);
+            groups.push(vec![(*path).clone()]);
         }
     }
     groups
@@ -2429,6 +2502,40 @@ mod boundary_xline_tests {
             2,
             "upward ray must split the 10x10 rectangle into two faces"
         );
+    }
+
+    /// A line on the drawing plane cuts the raised outline in two; an object
+    /// drawn at that height, or moved since it was raised, bounds nothing.
+    #[test]
+    fn an_object_raised_to_show_it_in_3d_still_bounds_on_the_drawing_plane() {
+        let faces = |said: Option<f64>, moved: f64| {
+            let mut scene = Scene::new();
+            let mut outline = document::entities::LwPolyline::new();
+            for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)] {
+                outline.add_point(document::types::Vector2::new(x, y));
+            }
+            outline.is_closed = true;
+            outline.elevation = 2.5;
+            let outline = scene.add_entity(EntityType::LwPolyline(outline));
+            rect_edge(&mut scene, [5.0, -1.0, 0.0], [5.0, 11.0, 0.0]);
+            if let Some(by) = said {
+                let entity = scene.session.document.get_entity(outline).expect("outline");
+                scene.session.visibility.raised.set("map", entity, by);
+            }
+            if let Some(EntityType::LwPolyline(line)) = scene.session.document.get_entity_mut(outline) {
+                line.elevation += moved;
+            }
+            scene.bump_geometry();
+            let plane = crate::entities::transform::WorkingPlane::default();
+            let drawn = scene.boundary_sources_on_plane(plane, 1.0e-6);
+            let picked = scene.boundary_sources_for_selection(plane, 1.0e-6, &[outline]);
+            (boundary_faces(&drawn, 1.0e-6).len(), boundary_faces(&picked, 1.0e-6).len())
+        };
+        assert_eq!(faces(Some(2.5), 0.0), (2, 1));
+        assert_eq!(faces(Some(2.5), 1.0), (0, 0), "moved up since it was raised");
+        assert_eq!(faces(Some(1.0), 0.0), (0, 0), "drawn above the plane and raised from there");
+        assert_eq!(faces(None, 0.0), (0, 0), "drawn at that height");
+        assert_eq!(faces(Some(2.5), -2.5), (2, 1), "back where it was drawn");
     }
 
     #[test]

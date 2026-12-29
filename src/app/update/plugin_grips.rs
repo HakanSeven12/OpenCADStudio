@@ -739,6 +739,7 @@ impl OpenCADStudio {
     /// apply (loaded, alive, not disabled).
     pub(in crate::app) fn reap_plugin_grips(&mut self) {
         let mut bared = Vec::new();
+        let mut without_halo = Vec::new();
         let (dying_drag, dead_hover) = {
             let visible = grip_points::visibility(&self.plugin_ui.disabled_plugins);
             // API v15: the quad panel store reaps with the same liveness — a
@@ -785,6 +786,14 @@ impl OpenCADStudio {
                     .attached_graphics
                     .retain_alive(|plugin| visible(plugin));
                 bared.push((i, bare));
+                self.tabs[i]
+                    .scene
+                    .session
+                    .visibility
+                    .raised
+                    .retain_alive(|plugin| visible(plugin));
+                let halos = &mut self.tabs[i].scene.session.visibility.text_halos;
+                without_halo.push((i, halos.retain_alive(|plugin| visible(plugin))));
                 if overlays_changed {
                     let wires = self.tabs[i].plugin_overlays.wires();
                     self.tabs[i].scene.set_plugin_overlay_wires(wires);
@@ -822,6 +831,9 @@ impl OpenCADStudio {
         for (tab, owners) in bared {
             self.redraw_attached_graphics(tab, &owners);
         }
+        for (tab, layers) in without_halo {
+            self.redraw_text_halos(tab, &layers);
+        }
         if dying_drag {
             let _ = self.cancel_plugin_grip_drag();
         }
@@ -857,9 +869,22 @@ impl OpenCADStudio {
         if changes.is_empty() {
             return;
         }
+        self.redraw_unchanged(tab, |scene| scene.bump_entities_after_parametric_solve(&changes));
+    }
+
+    /// Draws the texts on `layers` again, whose halo came or went.
+    pub(in crate::app) fn redraw_text_halos(&mut self, tab: usize, layers: &[String]) {
+        if !layers.is_empty() {
+            self.redraw_unchanged(tab, |scene| scene.invalidate_layer_dependencies(layers));
+        }
+    }
+
+    /// `redraw` has objects drawn again of a drawing that did not change: the
+    /// plugins, already told of its present state, are not told of a change.
+    fn redraw_unchanged(&mut self, tab: usize, redraw: impl FnOnce(&mut crate::scene::Scene)) {
         let state = |app: &Self| (app.tabs[tab].id, app.tabs[tab].scene.epochs.document_epoch());
         let told = self.plugin_ui.last_plugin_document == Some(state(self));
-        self.tabs[tab].scene.bump_entities_after_parametric_solve(&changes);
+        redraw(&mut self.tabs[tab].scene);
         if told {
             self.plugin_ui.last_plugin_document = Some(state(self));
         }

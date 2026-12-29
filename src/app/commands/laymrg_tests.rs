@@ -124,7 +124,7 @@ fn laymrg_accumulated_picks_merge_all_spaces_and_undo_once() {
     let mut attribute = AttributeEntity::new("TAG".into(), "value".into());
     attribute.common.layer = "B".into();
     insert.attributes.push(attribute);
-    let insert = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+    let insert = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
     let before = app.tabs[i].history.undo_stack.len();
     start(&mut app);
     pick(&mut app, a);

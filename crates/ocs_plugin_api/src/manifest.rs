@@ -646,8 +646,30 @@
 /// that scrolls past a height of its own (#6132). A v108 host cannot decode
 /// it, so a plugin that sends it declares v109.
 ///
+/// v110 lets `drawing.drawn@1` take a `"before_plot"` that makes plots wait
+/// for the plugin, as `"before_save"` does saves; an older host answers
+/// `InvalidRequest`. It appends `HostNotification::PlotWaits` (wire tag 21),
+/// which tells such a plugin that a plot waits for it.
+///
+/// v111 appends `HostNotification::LayersChanged` (wire tag 22): a layer was
+/// turned off, frozen, locked, renamed, added or removed, or the other way
+/// round, or another layout came in front.
+///
+/// v112 adds the operation `drawing.marks@1`: a plugin says which objects it
+/// raised only to show them in 3D, and HATCH takes them as if they still lay
+/// where they were drawn. Nothing is appended to the wire; an older host
+/// answers `UnknownOp`.
+///
+/// v113 lets `drawing.marks@1` take `"halo_layers"`: the layers whose texts get
+/// a halo in the background's colour, so that they read over a photo. Nothing is
+/// appended to the wire; an older host answers `InvalidRequest`.
+///
+/// v114 appends `DialogDef::pointer`, `PanelDef::pointer` and
+/// `DialogValue::PreviewPoints` (wire tag 21, #6013): a `Sketch` or an `Svg`
+/// reports clicks and drags.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 109;
+pub const API_VERSION: u32 = 114;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

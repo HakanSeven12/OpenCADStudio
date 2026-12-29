@@ -369,7 +369,7 @@ mod layer_and_style_commands {
                 "VALVE",
                 document::types::Vector3::new(5.0, 5.0, 0.0),
             );
-            let _ = doc.add_entity(document::EntityType::Insert(insert)).unwrap();
+            let _ = doc.add_entity(document::EntityType::Insert(Box::new(insert))).unwrap();
         }
 
         // Right-click the current-drawing entry and choose Rename Block.

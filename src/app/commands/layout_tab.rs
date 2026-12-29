@@ -168,7 +168,7 @@ mod tests {
             .scene
             .session
             .document
-            .add_entity(document::EntityType::RasterImage(image))
+            .add_entity(document::EntityType::RasterImage(Box::new(image)))
             .expect("entity added");
         app.tabs[i].scene.bump_geometry();
         handle
@@ -325,7 +325,7 @@ mod tests {
         }
         let entity = |app: &OpenCADStudio, handle| {
             let scene = &app.tabs[app.active_tab].scene;
-            format!("{:?}", scene.session.document.get_entity(handle))
+            scene.session.document.get_entity(handle).cloned()
         };
         for picked in viewports(&app) {
             let before = entity(&app, picked);
@@ -336,7 +336,7 @@ mod tests {
             assert_eq!(saved.handle, picked);
             click(&mut app, "_LAYOUTTAB MAXIMIZE");
             assert!(app.tabs[i].vpmax_state.is_none());
-            assert_eq!(entity(&app, picked), before, "put back as it was");
+            assert!(entity(&app, picked) == before, "put back as it was");
         }
     }
 

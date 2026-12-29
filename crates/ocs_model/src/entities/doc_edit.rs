@@ -30,7 +30,7 @@ pub fn define_block_raw_doc(
     let mut block = document::entities::Block::new(name, base_point);
     block.common.handle = block_handle;
     block.common.owner_handle = br_handle;
-    let _ = doc.add_entity(document::EntityType::Block(block));
+    let _ = doc.add_entity(document::EntityType::Block(Box::new(block)));
     for mut entity in entities.iter().cloned() {
         add_entity_clone_doc_inner(doc, &mut entity, br_handle);
         let _ = doc.add_entity(entity);

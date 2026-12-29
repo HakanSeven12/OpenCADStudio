@@ -59,8 +59,25 @@ pub const OP_DRAWING_EDITS: &str = "drawing.edits@1";
 /// An automation client waits for it with `plugin_wait`. With
 /// `"before_save": true` in the item (API v107, #6026) a save of this drawing
 /// waits for the plugin from then on, until it has said this for the last
-/// change; `false` ends that.
+/// change; `false` ends that. `"before_plot"` (API v110) does the same for a
+/// plot, an export or a preview of the drawing.
 pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
+
+/// Says something of objects for as long as the drawing is open (API v112).
+/// Nothing of it is saved, so a plugin says it again after `DocumentOpened`.
+///
+/// Each item is `{"clear"?: bool, "raised"?: [[handle, distance], ...],
+/// "halo_layers"?: [name, ...]}`.
+/// `raised` names objects the plugin raised only to show them at their true
+/// height in 3D, and how far along Z: HATCH, GRADIENT and BOUNDARY take them as
+/// if they still lay where they were drawn. It is said once they are there, and
+/// counts for as long as they keep that height; the distance 0 takes it back.
+/// `halo_layers` (API v113) names the layers whose texts get a halo in the
+/// background's colour, on screen and on paper, so that they read over a photo;
+/// each list takes the place of the plugin's list before it.
+/// `clear` first forgets all the plugin said of this drawing. An applied item
+/// answers `{"unknown": [handles the drawing has no object for]}`.
+pub const OP_DRAWING_MARKS: &str = "drawing.marks@1";
 
 /// Changes the drawing. Each item is a [`DrawingChange`]; the request is
 /// applied whole or not at all, in order, as one undo step. The plugin's

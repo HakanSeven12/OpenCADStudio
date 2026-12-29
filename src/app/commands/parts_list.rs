@@ -126,6 +126,7 @@ fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
                     shown: *shown != 0,
                     assembly: false,
                     inside: None,
+                    same: Vec::new(),
                 })
             }
             _ => None,
@@ -213,6 +214,7 @@ fn plain_rows(parts: &[Part]) -> Vec<Row> {
             shown: true,
             assembly: part.assembly,
             inside: part.inside,
+            same: part.same.iter().map(|(block, _)| *block).collect(),
         })
         .collect()
 }
@@ -407,7 +409,7 @@ fn update_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &
             continue;
         };
         let part = balloon_part(&entity);
-        match (entity, rows.iter().find(|row| Some(row.block) == part && has_balloon(row))) {
+        match (entity, rows.iter().find(|row| part.is_some_and(|part| is_of(row, part)) && has_balloon(row))) {
             (EntityType::MultiLeader(mut balloon), Some(row)) => {
                 if let Some(tag) = balloon.block_attributes.first_mut().filter(|tag| tag.text != row.item.trim()) {
                     tag.text = row.item.trim().to_string();
@@ -421,13 +423,19 @@ fn update_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &
     add_balloons(app, i, viewport, found, rows);
 }
 
+/// Whether `block` is the part of `row`, or one of those the same as it.
+fn is_of(row: &Row, block: Handle) -> bool {
+    row.block == block || row.same.contains(&block)
+}
+
 /// A part with its number deleted is listed without a balloon.
 fn has_balloon(row: &Row) -> bool {
     row.shown && !row.item.trim().is_empty()
 }
 
 /// Gives each part of `rows` seen in the viewport and without a balloon one,
-/// clear of what is on the sheet. Returns how many it made.
+/// clear of what is on the sheet. Of an item that several blocks are, each
+/// gets one, with the same number. Returns how many items got theirs.
 fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &ViewportParts, rows: &[Row]) -> usize {
     let doc = &app.tabs[i].scene.session.document;
     let mut with_one = Vec::new();
@@ -443,14 +451,19 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
             fixed.push((DVec2::new(tip.x, tip.y), DVec2::new(middle.x, middle.y)));
         }
     }
-    let seen: Vec<(&Row, (&[DVec2], u32))> = rows
+    let seen: Vec<((&Row, Handle), (&[DVec2], u32))> = rows
         .iter()
-        .filter(|row| has_balloon(row) && !with_one.contains(&row.block))
+        .filter(|row| has_balloon(row))
         .filter_map(|row| {
             let number = found.parts.iter().position(|part| part.block == row.block)?;
-            let points = &found.parts[number].points;
-            (!points.is_empty()).then_some((row, (points.as_slice(), number as u32)))
+            Some((row, number))
         })
+        .flat_map(|(row, number)| {
+            let part = &found.parts[number];
+            let blocks = std::iter::once((part.block, &part.points)).chain(part.same.iter().map(|(block, points)| (*block, points)));
+            blocks.map(move |(block, points)| ((row, block), (points.as_slice(), number as u32)))
+        })
+        .filter(|((_, block), (points, _))| !points.is_empty() && !with_one.contains(block))
         .collect();
     let Some(drawn) = found.drawn.filter(|_| !seen.is_empty()) else {
         return 0;
@@ -515,7 +528,7 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
         }
         _ => None,
     });
-    for ((row, _), (at, place)) in seen.iter().zip(places) {
+    for (((row, block_of_part), _), (at, place)) in seen.iter().zip(places) {
         let mut balloon = crate::modules::annotate::mleader_cmd::build_balloon(
             row.item.trim(),
             at.extend(0.0),
@@ -528,11 +541,11 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
             balloon.common.layer = layer.clone();
         }
         let mut record = mark(BALLOON, viewport);
-        record.add_value(XDataValue::Handle(row.block));
+        record.add_value(XDataValue::Handle(*block_of_part));
         balloon.common.extended_data.add_record(record);
         app.commit_entity_handle(EntityType::MultiLeader(Box::new(balloon)));
     }
-    seen.len()
+    seen.iter().map(|((row, _), _)| row.block).collect::<std::collections::HashSet<_>>().len()
 }
 
 /// PARTSLIST with its viewport known: brings its table up to date, or asks
@@ -645,6 +658,9 @@ impl OpenCADStudio {
             (PartsListMsg::OpenAssembly, Some((block, true, _))) => {
                 let mut detail = dialog.detail.clone();
                 detail.set(block, true);
+                for same in dialog.state.selected().map(|row| row.same.clone()).unwrap_or_default() {
+                    detail.set(same, true);
+                }
                 relist(scene, dialog, detail, None);
             }
             (PartsListMsg::CloseAssembly, Some((_, _, Some(assembly)))) => {

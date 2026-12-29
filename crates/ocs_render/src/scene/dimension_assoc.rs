@@ -2864,7 +2864,7 @@ mod tests {
         arc.minor_axis_ratio = 0.5;
         arc.start_parameter = 0.;
         arc.end_parameter = std::f64::consts::FRAC_PI_2;
-        let axis = scene.add_entity(EntityType::Ellipse(arc));
+        let axis = scene.add_entity(EntityType::Ellipse(Box::new(arc)));
         let segment = scene.add_entity(line());
         let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
             DimensionLinear::new(a, b),
@@ -2939,10 +2939,10 @@ mod tests {
         walls.flags.is_xref = true;
         walls.handle = scene.session.document.allocate_handle();
         scene.session.document.block_records.add(walls).unwrap();
-        let insert = scene.add_entity(EntityType::Insert(document::entities::Insert::new(
+        let insert = scene.add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "WALLS",
             Vector3::new(40.0, 10.0, 0.0),
-        )));
+        ))));
         let on_the_insert = AssocDimensionReference {
             osnap_type: chain::osnap::INS,
             xrefs: vec![insert],

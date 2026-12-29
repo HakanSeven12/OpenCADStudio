@@ -74,7 +74,7 @@ fn define_raw_block(app: &mut OpenCADStudio, name: &str, mut record: BlockRecord
     let mut marker = BlockEntity::new(name, Vector3::ZERO);
     marker.common.handle = block;
     marker.common.owner_handle = br;
-    doc.add_entity(EntityType::Block(marker)).unwrap();
+    doc.add_entity(EntityType::Block(Box::new(marker))).unwrap();
     let mut block_end = BlockEnd::new();
     block_end.common.handle = end;
     block_end.common.owner_handle = br;
@@ -107,7 +107,7 @@ fn record_exists(app: &OpenCADStudio, name: &str) -> bool {
 fn add_insert(app: &mut OpenCADStudio, block: &str) -> Handle {
     let i = tab(app);
     let insert = Insert::new(block.to_string(), Vector3::new(5.0, 5.0, 0.0));
-    app.tabs[i].scene.add_entity(EntityType::Insert(insert))
+    app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)))
 }
 
 /// INSERTs of any kind referencing `name`, in model space and inside block
@@ -206,7 +206,7 @@ fn fixture_nested_reference(app: &mut OpenCADStudio) -> String {
     app.tabs[i].scene.define_block_raw(
         outer,
         Vector3::ZERO,
-        vec![EntityType::Insert(inner_insert)],
+        vec![EntityType::Insert(Box::new(inner_insert))],
     );
     name.to_string()
 }
@@ -908,7 +908,7 @@ fn locked_palette_remove_refuses_the_open_block_after_switching() {
     app.tabs[i].scene.define_block_raw(
         outer,
         Vector3::ZERO,
-        vec![EntityType::Insert(nested_insert)],
+        vec![EntityType::Insert(Box::new(nested_insert))],
     );
     let outer_reference = add_insert(&mut app, outer);
     let inner_reference = app.tabs[i]
@@ -1348,10 +1348,10 @@ fn definition_children_are_selectable_while_their_editor_is_open() {
             Vector3::ZERO,
             vec![
                 line([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
-                EntityType::Insert(Insert::new(
+                EntityType::Insert(Box::new(Insert::new(
                     "BO_CLOSED".to_string(),
                     Vector3::new(2.0, 0.0, 0.0),
-                )),
+                ))),
             ],
         );
     }
@@ -1479,7 +1479,7 @@ fn purge_keeps_symbols_used_only_by_an_inserted_attribute() {
     attribute.text_style = "TITLE_TEXT".to_string();
     let mut insert = Insert::new("BO_TITLE".to_string(), Vector3::ZERO);
     insert.attributes.push(attribute);
-    app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+    app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
     let _ = app.dispatch_command("PURGE ALL");
     let doc = &app.tabs[i].scene.session.document;
     assert!(
@@ -1790,13 +1790,13 @@ fn locked_attedit_attribute_flags_cases() {
     br.entity_handles = vec![h1, h2, h3, h4];
 
     doc.block_records.add(br).unwrap();
-    doc.add_entity(EntityType::AttributeDefinition(ad_norm))
+    doc.add_entity(EntityType::AttributeDefinition(Box::new(ad_norm)))
         .unwrap();
-    doc.add_entity(EntityType::AttributeDefinition(ad_const))
+    doc.add_entity(EntityType::AttributeDefinition(Box::new(ad_const)))
         .unwrap();
-    doc.add_entity(EntityType::AttributeDefinition(ad_invis))
+    doc.add_entity(EntityType::AttributeDefinition(Box::new(ad_invis)))
         .unwrap();
-    doc.add_entity(EntityType::AttributeDefinition(ad_preset))
+    doc.add_entity(EntityType::AttributeDefinition(Box::new(ad_preset)))
         .unwrap();
 
     let meta = crate::app::update::command::block_attr_meta(&doc, "FLAG_BLOCK");
@@ -1873,7 +1873,7 @@ fn locked_bedit_insert_refuses_cycle() {
     let i = tab(&app);
     app.tabs[i]
         .scene
-        .define_block_raw(name_b, Vector3::ZERO, vec![EntityType::Insert(ins_a)]);
+        .define_block_raw(name_b, Vector3::ZERO, vec![EntityType::Insert(Box::new(ins_a))]);
 
     // Now open BEDIT for block A
     let insert_a = add_insert(&mut app, name_a);

@@ -1048,10 +1048,9 @@ impl OpenCADStudio {
 
     /// Pallets whose open state only `DockState::reopen` keeps (#4738).
     /// The others have a setting of their own, need a drawing state to
-    /// open (Block Editor, a walk, a section, the grading editors' picked
-    /// grading or feature line, Volume Tools' group with its surfaces), or
-    /// start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 14] = {
+    /// open (Block Editor, a walk, point clouds), or start a process. One
+    /// that shows an object of the drawing comes back empty (#6152).
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 21] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1068,6 +1067,13 @@ impl OpenCADStudio {
             PanelId::TraverseEditor,
             PanelId::DesignCenter,
             PanelId::GradingTools,
+            PanelId::QuickProfile,
+            PanelId::SurfaceExplorer,
+            PanelId::ParcelLayoutTools,
+            PanelId::ParcelLayoutParameters,
+            PanelId::GradingVolumeTools,
+            PanelId::GradingEditor,
+            PanelId::GradingElevationEditor,
         ]
     };
 
@@ -1111,6 +1117,13 @@ impl OpenCADStudio {
                 PanelId::TraverseEditor => self.palettes.traverse.open = true,
                 PanelId::DesignCenter => self.open_design_center(),
                 PanelId::GradingTools => self.dialogs.grading_dialogs.tools.open = true,
+                PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
+                PanelId::ParcelLayoutTools => self.palettes.parcel_layout.open = true,
+                PanelId::ParcelLayoutParameters => self.palettes.parcel_layout.parameters_open = true,
+                PanelId::GradingVolumeTools => self.dialogs.grading_dialogs.volume.open = true,
+                PanelId::GradingEditor => self.dialogs.grading_dialogs.editor.open = true,
+                PanelId::GradingElevationEditor => self.dialogs.grading_dialogs.elevations.open = true,
                 _ => {}
             }
         }

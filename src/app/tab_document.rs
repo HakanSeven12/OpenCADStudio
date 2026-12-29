@@ -302,6 +302,9 @@ pub(super) struct DocumentTab {
     /// its last change (`drawing.drawn@1` with `before_save`, #6026).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) saves_wait_for: std::collections::BTreeSet<String>,
+    /// The same for a plot or an export of it (`before_plot`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) plots_wait_for: std::collections::BTreeSet<String>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -409,6 +412,8 @@ pub(super) struct DocumentTab {
     pub(super) paper_bg_color: Option<[f32; 4]>,
     /// Active REFEDIT session, if any.
     pub(super) refedit_session: Option<Box<RefEditSession>>,
+    /// Toolbar count for the last geometry epoch and editing space.
+    pub(super) refedit_count: std::cell::Cell<Option<(u64, Handle, usize)>>,
     /// Sessions closed by REFCLOSE, reopened by undoing it.
     pub(super) refedit_closed: Vec<RefEditSession>,
     /// Sessions ended by undoing REFEDIT, reopened by redoing it.
@@ -1211,6 +1216,8 @@ impl DocumentTab {
             #[cfg(not(target_arch = "wasm32"))]
             saves_wait_for: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
+            plots_wait_for: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),
             plugin_dirty_records: Default::default(),
@@ -1256,6 +1263,7 @@ impl DocumentTab {
             bg_color: None,
             paper_bg_color: None,
             refedit_session: None,
+            refedit_count: Default::default(),
             refedit_closed: Vec::new(),
             refedit_reopen: Vec::new(),
             count: None,
@@ -1929,6 +1937,10 @@ pub(super) struct PendingHistorySnapshot {
     /// A plugin's undo group: message boundaries leave it open until the
     /// plugin ends it or the user runs a command.
     pub(super) held: bool,
+    /// The host lends this step of its own to a plugin while the plugin adds
+    /// to it: only the host ends it, and nothing is undone meanwhile. What
+    /// `held` and `plugin_owned` were before.
+    pub(super) lent: Option<(bool, bool)>,
     /// The node graph when a graph evaluation opened this step.
     pub(super) graph_before: Option<crate::ui::node_graph::GraphUndo>,
     /// Entities that came in with a document put in place inside this step

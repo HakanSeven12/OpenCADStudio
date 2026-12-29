@@ -131,6 +131,15 @@ impl OpenCADStudio {
             }
             PluginMsg::FrameResume => self.resume_plugin_frame(),
             PluginMsg::RunWake => self.on_plugin_run_wake(),
+            #[cfg(not(target_arch = "wasm32"))]
+            PluginMsg::SheetSetupsWake => self.on_sheet_setups_wake(),
+            #[cfg(not(target_arch = "wasm32"))]
+            PluginMsg::SheetSetupsLate(asked) => {
+                self.on_sheet_setups_late(asked);
+                Task::none()
+            }
+            #[cfg(target_arch = "wasm32")]
+            PluginMsg::SheetSetupsWake | PluginMsg::SheetSetupsLate(_) => Task::none(),
             PluginMsg::RunCancel => {
                 self.cancel_plugin_run();
                 Task::none()
@@ -938,6 +947,13 @@ impl OpenCADStudio {
                 Task::none()
             }
             PluginDialogMsg::ControlEvent(id, action, val) => {
+                // The answer to an earlier event can have changed the window.
+                use ocs_plugin_api::dialog::DialogValue;
+                let dialog = self.plugins.plugin_dialog_state.as_ref();
+                let is_on = dialog.is_some_and(|dialog| dialog.pointer_use(&id).is_some());
+                if !is_on && matches!(val, Some(DialogValue::PreviewPoints(_))) {
+                    return Task::none();
+                }
                 self.dispatch_plugin_dialog_action(id, action, val)
             }
             PluginDialogMsg::Submit => {

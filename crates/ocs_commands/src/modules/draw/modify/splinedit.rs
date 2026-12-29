@@ -118,7 +118,7 @@ impl SplineditCommand {
                 return None;
             }
             let entity = if let Some(planar) =
-                crate::entities::curve::entity_curve(&EntityType::Spline(source.clone()))
+                crate::entities::curve::entity_curve(&EntityType::Spline(Box::new(source.clone())))
             {
                 let normal = planar.plane.normal()?;
                 let elevation =
@@ -149,7 +149,7 @@ impl SplineditCommand {
                 );
                 polyline.common = source.common.clone();
                 polyline.flags.closed = self.closed();
-                EntityType::Polyline3D(polyline)
+                EntityType::Polyline3D(Box::new(polyline))
             };
             Some(entity)
         });
@@ -320,7 +320,7 @@ impl SplineditCommand {
 
     fn replace(&mut self, spline: document::entities::Spline) -> CmdResult {
         self.pending = Some(spline.clone());
-        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(self.handle, vec![EntityType::Spline(spline)])]))
+        CmdResult::Edit(DocumentEdit::ReplaceManyContinue(vec![(self.handle, vec![EntityType::Spline(Box::new(spline))])]))
     }
 
     fn finish_join(&mut self) -> CmdResult {
@@ -335,13 +335,13 @@ impl SplineditCommand {
             .map(|item| (item.handle, &item.entity))
             .collect();
         let Some((EntityType::Spline(mut spline), consumed)) =
-            super::join::join_to_source(&EntityType::Spline(source.clone()), &selected)
+            super::join::join_to_source(&EntityType::Spline(Box::new(source.clone())), &selected)
         else {
             return CmdResult::NeedPoint;
         };
         spline.dwg_flags1 &= !1;
         spline.dxf_flags &= !(32 | 1024);
-        self.pending = Some(spline.clone());
+        self.pending = Some(spline.as_ref().clone());
         let mut replacements = vec![(self.handle, vec![EntityType::Spline(spline)])];
         replacements.extend(consumed.into_iter().map(|handle| (handle, Vec::new())));
         // The host stores one document snapshot, including every consumed curve.
@@ -382,7 +382,7 @@ impl SplineditCommand {
             result.flags.planar = crate::entities::curve::spline_is_planar(&result);
             return Some(result);
         }
-        let planar = crate::entities::curve::entity_curve(&EntityType::Spline(source.clone()))?;
+        let planar = crate::entities::curve::entity_curve(&EntityType::Spline(Box::new(source.clone())))?;
         let ocs_geom::geom2d::Curve::Nurbs(mut curve) = planar.curve else {
             return None;
         };
@@ -1047,7 +1047,7 @@ impl crate::command::PickInjection for SplineditCommand {
     }
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.spline = match entity {
-            EntityType::Spline(spline) => Some(spline),
+            EntityType::Spline(spline) => Some(*spline),
             _ => None,
         };
     }
@@ -1245,7 +1245,7 @@ mod tests {
 
     fn selected_command(spline: Spline) -> SplineditCommand {
         let mut command = SplineditCommand::new();
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(spline)));
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(Box::new(spline))));
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
         command
     }
@@ -1257,7 +1257,7 @@ mod tests {
         let Some(EntityType::Spline(spline)) = replacements[0].1.pop() else {
             panic!("expected a spline replacement");
         };
-        spline
+        *spline
     }
 
     #[test]
@@ -1417,7 +1417,7 @@ mod tests {
         spline.common.handle = handle;
         spline.flags.planar = true;
         let mut command = SplineditCommand::new().with_delete_source(false);
-        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(spline)));
+        command.pick_injection_mut().map(|c| c.inject_picked_entity(EntityType::Spline(Box::new(spline))));
         command.on_entity_pick(handle, DVec3::ZERO);
         let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, additions)) = command.convert_polyline(10) else {
             panic!("expected a polyline conversion");
@@ -1584,7 +1584,7 @@ mod typed_unit_tests {
         spline.knots = ocs_geom::space::clamped_uniform_knots(3, 4);
         let mut command = SplineditCommand::new();
         if let Some(pick) = command.pick_injection_mut() {
-            pick.inject_picked_entity(EntityType::Spline(spline));
+            pick.inject_picked_entity(EntityType::Spline(Box::new(spline)));
         }
         command.on_entity_pick(Handle::new(7), DVec3::ZERO);
 

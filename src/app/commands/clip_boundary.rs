@@ -395,7 +395,7 @@ fn clip_spline(boundary: &ClipBoundary, keep: ClipKeep, spline: &document::entit
                 ClipKeep::Both => true,
             }
         })
-        .map(|(_, piece)| EntityType::Spline(piece))
+        .map(|(_, piece)| EntityType::Spline(Box::new(piece)))
         .collect();
     Some(if kept.is_empty() { ClipOutcome::Erase } else { ClipOutcome::Cut(kept) })
 }

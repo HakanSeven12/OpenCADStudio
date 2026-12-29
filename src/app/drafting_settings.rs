@@ -22,6 +22,7 @@ pub(crate) fn drafting_settings_from_app(app: &OpenCADStudio) -> DraftingSetting
         polar_on: app.prefs.polar,
         ortho_on: app.drafting_settings.ortho_mode,
         polar_increment_deg: app.prefs.polar_increment_deg,
+        polar_relative: app.prefs.polar_relative,
         osnap_on: app.snapper.snap_enabled,
         osnap_aperture_input: format!("{}", app.snapper.osnap_radius_px),
         otrack_on: app.snapper.otrack_enabled,
@@ -148,6 +149,7 @@ impl OpenCADStudio {
         self.prefs.polar = state.polar_on;
         self.drafting_settings.ortho_mode = state.ortho_on;
         self.prefs.polar_increment_deg = state.polar_increment_deg;
+        self.prefs.polar_relative = state.polar_relative;
         let aperture =
             crate::ui::window::drafting_settings::parse_osnap_aperture(&state.osnap_aperture_input)
                 .filter(|v| {
@@ -229,6 +231,7 @@ mod tests {
             polar_on: false,
             ortho_on: false,
             polar_increment_deg: 15.0,
+            polar_relative: false,
             osnap_on: true,
             osnap_aperture_input: "15".to_string(),
             otrack_on: false,
@@ -284,6 +287,7 @@ mod tests {
             polar_on: false,
             ortho_on: false,
             polar_increment_deg: 15.0,
+            polar_relative: false,
             osnap_on: true,
             osnap_aperture_input: "15".to_string(),
             otrack_on: false,
@@ -398,6 +402,40 @@ mod tests {
         let mut modded = base.clone();
         modded.grid_beyond_limits = false;
         assert!(modded.is_dirty(&base));
+    }
+
+    /// POLARMODE 1: the steps count from the segment just drawn (#6150).
+    #[test]
+    fn polar_angles_can_count_from_the_last_segment() {
+        use crate::app::helpers::{polar_constrain, polar_guide};
+        use glam::DVec3;
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let turn = 30f64.to_radians();
+        let corner = DVec3::new(10.0 * turn.cos(), 10.0 * turn.sin(), 0.0);
+        for name in ["LINE", "PLINE", "3DPOLY"] {
+            let _ = app.dispatch_command("SETVAR POLARMODE 1");
+            let _ = app.dispatch_command(name);
+            let command = app.tabs[i].active_cmd.as_mut().unwrap();
+            command.on_point(DVec3::ZERO);
+            assert_eq!(app.polar_start(i), None, "{name}: no segment yet");
+            app.tabs[i].active_cmd.as_mut().unwrap().on_point(corner);
+            let start = app.polar_start(i).unwrap();
+            assert!((start - turn).abs() < 1e-6, "{name}: {start}");
+
+            // A cursor near the square turn lands on it, and the guide shows.
+            let xf = app.tabs[i].ucs_xform();
+            let square = corner + DVec3::new(-turn.sin(), turn.cos(), 0.0) * 5.0;
+            let near = square + DVec3::new(0.05, 0.05, 0.0);
+            let on = polar_constrain(near, corner, 90.0, start, &xf) - corner;
+            assert!(on.truncate().dot(corner.truncate()).abs() < 1e-5, "{name}: {on:?}");
+            assert!(polar_guide(corner, corner + on, 90.0, start, &xf).is_some());
+
+            let _ = app.dispatch_command("SETVAR POLARMODE 0");
+            let _ = app.tabs[i].active_cmd.take();
+            assert_eq!(app.polar_start(i), None);
+        }
     }
 
     #[test]

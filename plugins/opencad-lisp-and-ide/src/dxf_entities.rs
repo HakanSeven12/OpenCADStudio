@@ -669,12 +669,12 @@ impl PendingPolyline {
             pl.default_start_width = sw;
             pl.default_end_width = ew;
             pl.normal = normal;
-            let mut ent = EntityType::Polyline3D(pl);
+            let mut ent = EntityType::Polyline3D(Box::new(pl));
             super::apply_header_groups(&mut ent, elist);
             let EntityType::Polyline3D(pl) = ent else {
                 unreachable!()
             };
-            Ok(Self::Poly3D(pl))
+            Ok(Self::Poly3D(*pl))
         } else {
             let mut pl = Polyline2D::new();
             pl.common.layer = layer;
@@ -692,12 +692,12 @@ impl PendingPolyline {
                 pl.thickness = t;
             }
             pl.normal = normal;
-            let mut ent = EntityType::Polyline2D(pl);
+            let mut ent = EntityType::Polyline2D(Box::new(pl));
             super::apply_header_groups(&mut ent, elist);
             let EntityType::Polyline2D(pl) = ent else {
                 unreachable!()
             };
-            Ok(Self::Poly2D(pl))
+            Ok(Self::Poly2D(*pl))
         }
     }
 
@@ -750,13 +750,13 @@ impl PendingPolyline {
                 if pl.vertices.len() < 2 {
                     return Err("POLYLINE needs at least 2 VERTEX entities before SEQEND".into());
                 }
-                Ok(EntityType::Polyline2D(pl))
+                Ok(EntityType::Polyline2D(Box::new(pl)))
             }
             Self::Poly3D(pl) => {
                 if pl.vertices.len() < 2 {
                     return Err("3D POLYLINE needs at least 2 VERTEX entities before SEQEND".into());
                 }
-                Ok(EntityType::Polyline3D(pl))
+                Ok(EntityType::Polyline3D(Box::new(pl)))
             }
         }
     }

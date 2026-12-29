@@ -173,11 +173,11 @@ fn block_constraint_status_leaves_unsupported_references_unavailable() {
 fn block_constraint_status_fixed_ellipse_holds_its_focus_and_minor_axis() {
     let (mut doc, _, mut set) = fixture();
     let ellipse = doc
-        .add_entity(EntityType::Ellipse(Ellipse::from_center_axes(
+        .add_entity(EntityType::Ellipse(Box::new(Ellipse::from_center_axes(
             Vector3::ZERO,
             Vector3::new(4., 1., 0.),
             0.5,
-        )))
+        ))))
         .unwrap();
     set.add(
         ConstraintKind::Fixed,
@@ -300,10 +300,10 @@ fn block_constraint_shading_never_changes_reference_or_plot_colors() {
     let (mut scene, definition, handles) = display_fixture();
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "STATUS_DISPLAY",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     let baseline = scene.entity_wires();
     let reference = scene.wire_models_for(&[insert]);

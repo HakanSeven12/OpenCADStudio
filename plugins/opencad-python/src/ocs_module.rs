@@ -4287,7 +4287,7 @@ mod ocs {
         text.alignment_point = None;
         host_ctx::with_host(|host| {
             host_ctx::ensure_undo_started(host);
-            host.add_entity(EntityType::Text(text)).value()
+            host.add_entity(EntityType::Text(Box::new(text))).value()
         })
         .ok_or_else(|| vm.new_runtime_error("ocs: not running inside a PY_ command".to_owned()))
     }
@@ -4326,7 +4326,7 @@ mod ocs {
         text.vertical_alignment = TextVerticalAlignment::Middle;
         host_ctx::with_host(|host| {
             host_ctx::ensure_undo_started(host);
-            host.add_entity(EntityType::Text(text)).value()
+            host.add_entity(EntityType::Text(Box::new(text))).value()
         })
         .ok_or_else(|| vm.new_runtime_error("ocs: not running inside a PY_ command".to_owned()))
     }
@@ -5445,7 +5445,7 @@ mod ocs {
         #[test]
         fn unmapped_canvas_kind_accepts_only_layer_patch() {
             with_vm(|vm| {
-                let entity = EntityType::MLine(document::entities::MLine::default());
+                let entity = EntityType::MLine(Box::new(document::entities::MLine::default()));
                 let patch = vm.ctx.new_dict();
                 patch.set_item("handle", vm.new_pyobj(1_u64), vm).unwrap();
                 patch
@@ -5633,7 +5633,7 @@ mod ocs {
                 let mut insert =
                     document::entities::Insert::new("DOOR", Vector3::new(1.0, 2.0, 0.0));
                 insert.set_x_scale(2.0);
-                let original = EntityType::Insert(insert);
+                let original = EntityType::Insert(Box::new(insert));
                 let rendered = entity_to_dict(vm, &original)
                     .unwrap()
                     .try_into_value::<rustpython_vm::builtins::PyDictRef>(vm)
@@ -6092,7 +6092,7 @@ mod ocs {
                 text.value = "Before".into();
                 text.height = 3.5;
                 text.insertion_point = Vector3::new(1.0, 2.0, 0.0);
-                let entity = EntityType::Text(text);
+                let entity = EntityType::Text(Box::new(text));
                 let data = entity_to_dict(vm, &entity).unwrap();
                 let data = data
                     .try_into_value::<rustpython_vm::builtins::PyDictRef>(vm)
@@ -6302,7 +6302,7 @@ mod ocs {
                     8.0,
                 );
                 image.stored_class = Some(Box::new(stored.clone()));
-                let existing = document::EntityType::RasterImage(image);
+                let existing = document::EntityType::RasterImage(Box::new(image));
 
                 let update_dict = vm.ctx.new_dict();
                 set_vector3(vm, &update_dict, "insertion_point", 20.0, 5.0, 0.0);

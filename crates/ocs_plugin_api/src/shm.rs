@@ -709,7 +709,7 @@ impl From<&Document> for DocumentViewDataV4 {
                 _ => None,
             })
             .flatten()
-            .map(|attribute| EntityType::AttributeEntity(attribute.clone()))
+            .map(|attribute| EntityType::AttributeEntity(Box::new(attribute.clone())))
             .collect();
         let all: Vec<&EntityType> = doc.entities().chain(&attributes).collect();
         let entities = encode_entities(&all);
@@ -954,13 +954,13 @@ mod tests {
                 attribute.common.handle = doc.allocate_handle();
                 insert.attributes.push(attribute);
             }
-            doc.add_entity(EntityType::Insert(insert)).unwrap();
+            doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         }
         let mut entities: Vec<EntityType> = doc.entities().cloned().collect();
         for entity in doc.entities() {
             if let EntityType::Insert(insert) = entity {
                 let attributes = insert.attributes.iter().cloned();
-                entities.extend(attributes.map(EntityType::AttributeEntity));
+                entities.extend(attributes.map(|v| EntityType::AttributeEntity(Box::new(v))));
             }
         }
         let expected = ViewWrittenPerByte {

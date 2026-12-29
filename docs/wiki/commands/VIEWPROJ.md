@@ -12,5 +12,6 @@ ribbon: Model tab › Drawing Views panel
 3. Click for more views, or press Enter / **eXit** to finish.
 
 ## Notes
+- A view of an IFC file can be projected to its sides and to the view from above, not to an isometric view or to one from below.
 - The projection type (first or third angle) is the one the base view was made with. In first-angle projection the view above the front view is the bottom view and the one to its right the left view; in third-angle projection they are the top and right views.
 - Orthographic projections keep the parent's hidden-line setting; isometric ones show visible lines only.

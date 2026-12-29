@@ -164,6 +164,7 @@ impl OpenCADStudio {
                 cursor,
                 base,
                 self.prefs.polar_increment_deg,
+                self.polar_start(tab).unwrap_or(0.0),
                 view_rot,
                 eye,
                 bounds,
@@ -218,6 +219,20 @@ impl OpenCADStudio {
         }
     }
 
+    /// The angle in the UCS plane, in radians, that polar angles count from:
+    /// the direction of the segment just drawn, when they are measured from
+    /// it (POLARMODE 1) and there is one. `None` is the UCS X axis.
+    pub(in crate::app) fn polar_start(&self, tab: usize) -> Option<f64> {
+        if !self.prefs.polar_relative {
+            return None;
+        }
+        let command = self.tabs[tab].active_cmd.as_ref()?;
+        let direction = command.point_step_details()?.last_segment_direction()?;
+        let xf = self.tabs[tab].ucs_xform();
+        let flat = (xf.to_ucs(direction) - xf.to_ucs(glam::DVec3::ZERO)).truncate();
+        (flat.length() > 1e-9).then(|| flat.y.atan2(flat.x))
+    }
+
     pub(in crate::app) fn active_axis_lock(
         &mut self,
         tab: usize,
@@ -248,11 +263,13 @@ impl OpenCADStudio {
                     return None;
                 }
                 let ucs = self.tabs[tab].ucs_xform();
+                let start = self.polar_start(tab);
                 self.keys.axis_lock_dir = axis_lock_capture(
                     cursor,
                     base,
                     self.prefs.polar,
                     self.prefs.polar_increment_deg,
+                    start,
                     &ucs,
                     self.prefs.isometric_drafting,
                     self.prefs.iso_plane,

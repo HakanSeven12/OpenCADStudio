@@ -11,7 +11,7 @@ use crate::modules::draw::modify::refedit::{
 use crate::ui::window::refedit_dialog::{RefEditDialogMsg, RefEditDialogState, RefEditLevel};
 use document::{EntityType, Handle};
 use iced::Task;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// `** Command not allowed, NAME already checked out for editing **`
 fn already_checked_out(name: &str) -> String {
@@ -42,23 +42,16 @@ impl OpenCADStudio {
             self.command_line.push_error(&message);
             return Task::none();
         }
-        let references = self.refedit_references(i);
-        // A single preselected reference is taken as the pick.
-        let selected: Vec<Handle> = self.tabs[i]
-            .scene
-            .selected_entities()
-            .into_iter()
-            .map(|(h, _)| h)
-            .collect();
-        if let [handle] = selected[..] {
-            if references.contains(&handle) {
-                self.tabs[i].scene.session.deselect_all();
+        // A preselected reference needs no scan of the other definitions.
+        let scene = &self.tabs[i].scene;
+        if let [(handle, EntityType::Insert(insert))] = scene.selected_entities().as_slice() {
+            if insert.common.owner_handle == scene.current_layout_block_handle_pub() {
                 self.refedit_picked(i, &format!("{}:{}", command_line as u8, handle.value()));
                 return Task::none();
             }
         }
         use crate::command::CadCommand;
-        let command = RefEditPickCommand::new(command_line, references);
+        let command = RefEditPickCommand::new(command_line, self.refedit_references(i));
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(Box::new(command));
         Task::none()
@@ -123,7 +116,7 @@ impl OpenCADStudio {
                 RefEditLevel {
                     insert: level.insert,
                     name: level.block_name.clone(),
-                    wires: scene.block_preview_wires(&level.block_name),
+                    preview: Default::default(),
                     has_attdefs: record.is_some_and(|br| {
                         br.entity_handles.iter().any(|h| {
                             matches!(
@@ -139,6 +132,9 @@ impl OpenCADStudio {
                 }
             })
             .collect::<Vec<_>>();
+        if let Some(level) = levels.last() {
+            level.preview.fill_with(|| scene.block_preview_wires(&level.name));
+        }
         let options = &self.prefs.refedit;
         self.dialogs.refedit_dialog = Some(RefEditDialogState {
             top,
@@ -162,7 +158,11 @@ impl OpenCADStudio {
         };
         match message {
             RefEditDialogMsg::Level(level) => {
-                state.level = level.min(state.levels.len().saturating_sub(1))
+                state.level = level.min(state.levels.len().saturating_sub(1));
+                if let Some(level) = state.levels.get(state.level) {
+                    let scene = &self.tabs[self.active_tab].scene;
+                    level.preview.fill_with(|| scene.block_preview_wires(&level.name));
+                }
             }
             RefEditDialogMsg::Nested(on) => state.nested = on,
             RefEditDialogMsg::Attributes(on) => state.attributes = on,
@@ -305,11 +305,15 @@ impl OpenCADStudio {
         else {
             return;
         };
-        let session = RefEditSession {
+        let copies: Vec<EntityType> = extracted
+            .iter()
+            .filter_map(|h| document.get_entity(*h).cloned())
+            .collect();
+        let mut session = RefEditSession {
             block_name: level.block_name.clone(),
             br_handle,
             temp_handles: Vec::new(),
-            extracted: extracted.clone(),
+            extracted,
             added: HashSet::new(),
             removed: HashSet::new(),
             forward: level.forward,
@@ -321,14 +325,8 @@ impl OpenCADStudio {
             hidden_insert: (chain.len() == 1).then(|| chain[0].insert),
             names: RefEditNames::default(),
         };
-        let copies: Vec<EntityType> = extracted
-            .iter()
-            .filter_map(|h| document.get_entity(*h).cloned())
-            .collect();
-
         self.push_undo_snapshot(i, "REFEDIT");
-        let mut session = session;
-        let copies = match xref_prefix {
+        let mut copies = match xref_prefix {
             Some(prefix) => {
                 let (copies, names) = self.refedit_host_names(i, copies, &prefix, unique);
                 session.names = names;
@@ -336,24 +334,26 @@ impl OpenCADStudio {
             }
             None => copies,
         };
-        let mut temp_handles = Vec::new();
-        for mut entity in copies {
-            apply_insert_transform(&mut entity, &session);
+        for entity in &mut copies {
+            apply_insert_transform(entity, &session);
             entity.common_mut().handle = Handle::NULL;
             entity.common_mut().owner_handle = Handle::NULL;
-            temp_handles.push(self.tabs[i].scene.add_entity(entity));
         }
-        session.temp_handles = temp_handles.clone();
+        // Publish one geometry change for the working set. add_entities keeps
+        // the handles in input order, paired with the original definition.
+        session.temp_handles = self.tabs[i].scene.add_entities(copies);
+        let keep = session.temp_handles.iter().copied().collect();
+        let blocks = session
+            .names
+            .created
+            .iter()
+            .filter(|(kind, _)| *kind == SymbolKind::Block)
+            .map(|(_, name)| name.clone())
+            .collect();
         self.tabs[i].scene.set_refedit_hidden(session.hidden_insert);
+        self.tabs[i].scene.begin_refedit_display(keep, blocks);
         self.tabs[i].refedit_session = Some(Box::new(session));
         self.tabs[i].refedit_closed.clear();
-        // Fade everything outside the working set by XFADECTL. (#136)
-        self.tabs[i].scene.set_refedit_keep(Some(
-            temp_handles
-                .iter()
-                .copied()
-                .collect::<rustc_hash::FxHashSet<_>>(),
-        ));
         self.tabs[i].scene.session.visibility.refedit_lock = lock;
         self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
@@ -442,7 +442,7 @@ impl OpenCADStudio {
         // The working set: the copies still in it, everything created in this
         // space during the session (#423) and the host objects added with
         // REFSET — less what REFSET removed.
-        let created: Vec<Handle> = self.tabs[i]
+        let created = self.tabs[i]
             .scene
             .session.document
             .entities()
@@ -450,32 +450,37 @@ impl OpenCADStudio {
                 let c = e.common();
                 c.owner_handle == space && c.handle.value() >= session.handle_watermark
             })
-            .map(|e| e.common().handle)
-            .collect();
-        let working: Vec<Handle> = created
-            .iter()
-            .chain(session.added.iter())
-            .copied()
-            .filter(|h| session.in_working_set(*h))
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect();
+            .map(|e| e.common().handle);
         if !save {
             // The copies and new objects go; host objects added with REFSET
             // stay where they are, and copies moved out with REFSET Remove
             // stay in the host.
-            let drop: Vec<Handle> = working
-                .iter()
-                .copied()
-                .filter(|h| !session.added.contains(h))
+            let drop: Vec<Handle> = created
+                .filter(|h| !session.removed.contains(h) && !session.added.contains(h))
                 .collect();
             self.tabs[i].scene.erase_entities(&drop);
-            self.finish_refedit_close(i, *session);
+            let _ = self.finish_refedit_close(i, *session, false);
+            self.tabs[i].scene.discard_refedit_display();
             return;
         }
 
+        // Keep document order when sending the members back to the file.
+        // REFSET may have included a handle already present in the drawing.
+        let mut seen = HashSet::new();
+        let working: Vec<Handle> = created
+            .chain(session.added.iter().copied())
+            .filter(|h| session.in_working_set(*h) && seen.insert(*h))
+            .collect();
         use crate::modules::draw::modify::explode::normalize_entity_for_block;
         let originals: HashSet<Handle> = session.temp_handles.iter().copied().collect();
+        // A FOLLOWLINE path names the original definition member. Keep its
+        // identity through checkout, replacement, and the paste into the DWG.
+        let track_sources = session.xref_path.is_some()
+            && self.tabs[i].scene.session.document.app_ids.contains(crate::entities::follow_line::APP);
+        let mut origins = HashMap::new();
+        if track_sources {
+            origins.extend(session.temp_handles.iter().copied().zip(session.extracted.iter().copied()));
+        }
         let added_count = working.iter().filter(|h| !originals.contains(h)).count();
         let removed_count =
             session.extracted.len() - working.iter().filter(|h| originals.contains(h)).count();
@@ -500,29 +505,27 @@ impl OpenCADStudio {
                 });
                 apply_insert_inverse_transform(&mut entity, &session);
                 let mut entity = normalize_entity_for_block(entity);
-                entity.common_mut().handle = Handle::NULL;
                 entity.common_mut().owner_handle = session.br_handle;
                 (entity, world_contexts)
             })
             .collect();
         self.tabs[i].scene.erase_entities(&working);
         // The extracted definition objects are replaced; the rest stay.
-        for h in &session.extracted {
-            self.tabs[i].scene.session.document.remove_entity(*h);
-        }
-        if let Some(br) = self.tabs[i]
+        // Remove the old body in one pass over owned objects. The document
+        // also unlists the removed handles from their block records.
+        self.tabs[i]
             .scene
-            .session.document
-            .block_records
-            .get_mut(&session.block_name)
-        {
-            let extracted: HashSet<Handle> = session.extracted.iter().copied().collect();
-            br.entity_handles.retain(|h| !extracted.contains(h));
-        }
+            .session
+            .document
+            .remove_entities(session.extracted.iter().copied());
         let to_local = crate::command::EntityTransform::Affine(session.inverse.clone());
-        for (entity, world_contexts) in edited {
+        for (mut entity, world_contexts) in edited {
+            let copy = std::mem::replace(&mut entity.common_mut().handle, Handle::NULL);
             let document = &mut self.tabs[i].scene.session.document;
             if let Ok(handle) = document.add_entity(entity) {
+                if let Some(origin) = origins.remove(&copy) {
+                    origins.insert(handle, origin);
+                }
                 if world_contexts {
                     crate::scene::annotative::transform_annotation_contexts(
                         document, handle, &to_local,
@@ -565,7 +568,7 @@ impl OpenCADStudio {
         let reloaded = match &session.xref_path {
             // The file gets the whole new definition: the objects that were
             // not checked out stay in it as well as the edited ones.
-            Some(raw) => match self.write_back_xref(i, &session, raw) {
+            Some(raw) => match self.write_back_xref(i, &session, raw, &origins) {
                 Ok(()) => true,
                 Err(error) => {
                     self.command_line.push_error(&error);
@@ -594,19 +597,25 @@ impl OpenCADStudio {
         } else {
             crate::tf!("{} redefined.", name).into_owned()
         });
-        self.finish_refedit_close(i, *session);
-        // Rebuild hatch/image/mesh caches since block content changed.
-        self.tabs[i].scene.rebuild_derived_caches();
+        let redraw = self.finish_refedit_close(i, *session, reloaded);
+        self.tabs[i].scene.set_refedit_keep(None);
+        self.tabs[i].scene.rebuild_after_refedit(redraw);
     }
 
-    fn finish_refedit_close(&mut self, i: usize, session: RefEditSession) {
-        self.drop_refedit_names(i, &session.names);
+    fn finish_refedit_close(
+        &mut self,
+        i: usize,
+        session: RefEditSession,
+        reloaded: bool,
+    ) -> Option<crate::scene::block_service::RefeditRedraw> {
+        let xref = reloaded.then_some(session.block_name.as_str());
+        let redraw = self.drop_refedit_names(i, &session.names, xref);
         self.tabs[i].refedit_closed.push(session);
         self.tabs[i].scene.session.visibility.refedit_lock = false;
-        self.tabs[i].scene.set_refedit_keep(None);
         self.tabs[i].scene.set_refedit_hidden(None);
         self.tabs[i].scene.session.deselect_all();
         self.tabs[i].dirty = true;
+        redraw
     }
 
     /// Write the edited definition into the referenced drawing and reload it.
@@ -615,14 +624,22 @@ impl OpenCADStudio {
         i: usize,
         session: &RefEditSession,
         raw: &str,
+        origins: &HashMap<Handle, Handle>,
     ) -> Result<(), String> {
-        let edited: Vec<EntityType> = self.tabs[i]
+        use crate::entities::follow_line;
+        let followers = follow_line::followers(&self.tabs[i].scene.session.document);
+        let mut members = Vec::new();
+        let mut edited: Vec<EntityType> = self.tabs[i]
             .scene
             .session.document
             .entities()
             .filter(|entity| entity.common().owner_handle == session.br_handle)
             .cloned()
             .map(|mut entity| {
+                if !followers.is_empty() {
+                    let handle = entity.common().handle;
+                    members.push(origins.get(&handle).copied().unwrap_or(handle));
+                }
                 entity.common_mut().handle = Handle::NULL;
                 entity
             })
@@ -636,65 +653,22 @@ impl OpenCADStudio {
             .ok_or_else(|| format!("\"{raw}\" cannot be found."))?;
         let mut source = crate::io::load_file(&path)?;
         let prefix = format!("{}|", session.block_name);
-        let strip = |name: &str| -> String {
-            if name.len() > prefix.len()
-                && name.is_char_boundary(prefix.len())
-                && name[..prefix.len()].eq_ignore_ascii_case(&prefix)
-            {
-                name[prefix.len()..].to_string()
-            } else {
-                name.to_string()
-            }
-        };
         // Dependencies come from the host (where they carry the xref prefix)
         // and go back under their own names.
-        let mut deps = crate::app::ClipboardDeps::capture(&self.tabs[i].scene.session.document, &edited);
-        {
-            use document::TableEntry;
-            for layer in &mut deps.layers {
-                let name = strip(layer.name());
-                layer.name = name;
-            }
-            for linetype in &mut deps.linetypes {
-                let name = strip(linetype.name());
-                linetype.name = name;
-            }
-            for style in &mut deps.text_styles {
-                let name = strip(style.name());
-                style.name = name;
-            }
+        let mut deps =
+            crate::app::ClipboardDeps::capture(&self.tabs[i].scene.session.document, &edited);
+        restore_xref_names(&prefix, &mut edited, &mut deps);
+        for entity in &mut edited {
+            entity.common_mut().owner_handle = Handle::NULL;
         }
-        for block in &mut deps.blocks {
-            block.name = strip(&block.name);
-        }
-        let entities: Vec<EntityType> = edited
-            .into_iter()
-            .map(|mut entity| {
-                let common = entity.common_mut();
-                common.layer = strip(&common.layer);
-                common.linetype = strip(&common.linetype);
-                common.layer_handle = None;
-                common.linetype_handle = None;
-                common.owner_handle = Handle::NULL;
-                match &mut entity {
-                    EntityType::Insert(insert) => insert.block_name = strip(&insert.block_name),
-                    EntityType::Text(text) => text.style = strip(&text.style),
-                    EntityType::MText(text) => text.style = strip(&text.style),
-                    _ => {}
-                }
-                entity
-            })
-            .collect();
         let model: Vec<Handle> = source
             .model_space_entities()
             .map(|e| e.common().handle)
             .collect();
-        for h in model {
-            source.remove_entity(h);
-        }
-        crate::app::command_driver::clipboard::paste_entities_kernel(
+        source.remove_entities(model);
+        let (pasted, _) = crate::app::command_driver::clipboard::paste_entities_kernel(
             &mut source,
-            &entities,
+            &edited,
             &deps,
             None,
             crate::app::command_driver::clipboard::PasteSpace::Model,
@@ -703,19 +677,52 @@ impl OpenCADStudio {
             crate::io::write_backup(&path);
         }
         crate::io::save(&source, &path)?;
+        // The pasted objects may have new handles in the source DWG. Update
+        // this host's paths before the reload looks them up. Removed members
+        // have no mapping and must never be rebound by position or geometry.
+        let mut changed = Vec::new();
+        if !followers.is_empty() {
+            let saved: HashMap<_, _> = members.into_iter().zip(pasted).collect();
+            let doc = &mut self.tabs[i].scene.session.document;
+            for h in followers {
+                let Some(mut follow) = follow_line::of(doc, h) else { continue };
+                let mut affected = false;
+                for step in &mut follow.path {
+                    if let (Some(_), Some(&next)) = (step.in_reference, saved.get(&step.object)) {
+                        step.in_reference = Some(next);
+                        affected = true;
+                    }
+                }
+                if affected {
+                    follow_line::set(doc, h, Some(&follow));
+                    changed.push((follow.root, crate::scene::ChangeKind::Modified));
+                }
+            }
+        }
         let keys: rustc_hash::FxHashSet<Handle> = [session.br_handle].into_iter().collect();
         self.tabs[i]
             .xref_stat_cache
             .0
             .remove(&session.br_handle.value());
         let xref_session = self.tabs[i].ifccad_session.clone();
-        let _ = crate::io::xref::resolve_xrefs_for_keys_in_session(
+        let results = crate::io::xref::resolve_xrefs_for_keys_in_session(
             &mut self.tabs[i].scene.session.document,
             &base_dir,
             &keys,
             xref_session.as_ref(),
         );
-        Ok(())
+        use crate::io::xref::XrefStatus;
+        if results.iter().any(|info| {
+            info.name.eq_ignore_ascii_case(&session.block_name)
+                && matches!(info.status, XrefStatus::Loaded | XrefStatus::Recovered)
+        }) {
+            if !changed.is_empty() {
+                self.tabs[i].scene.bump_entities(&changed);
+            }
+            Ok(())
+        } else {
+            Err(format!("Saved \"{raw}\", but could not reload it."))
+        }
     }
 
     /// Undo of REFCLOSE checks the reference out again; undo of REFEDIT ends
@@ -919,54 +926,69 @@ impl OpenCADStudio {
     }
 
     /// Removes the host records made for a session that nothing uses any more.
-    fn drop_refedit_names(&mut self, i: usize, names: &RefEditNames) {
-        for (kind, name) in names.created.iter().rev() {
-            let scene = &mut self.tabs[i].scene;
-            let in_use = scene.session.document.entities().any(|entity| {
-                let common = entity.common();
-                match kind {
-                    SymbolKind::Layer => common.layer.eq_ignore_ascii_case(name),
-                    SymbolKind::Linetype => common.linetype.eq_ignore_ascii_case(name),
-                    SymbolKind::TextStyle => match entity {
-                        EntityType::Text(t) => t.style.eq_ignore_ascii_case(name),
-                        EntityType::MText(t) => t.style.eq_ignore_ascii_case(name),
-                        EntityType::AttributeDefinition(a) => {
-                            a.text_style.eq_ignore_ascii_case(name)
-                        }
-                        _ => false,
-                    },
-                    SymbolKind::Block => matches!(
-                        entity,
-                        EntityType::Insert(insert) if insert.block_name.eq_ignore_ascii_case(name)
-                    ),
-                }
-            });
-            // A linetype made for the session may also be a kept layer's.
-            let in_use = in_use
-                || (*kind == SymbolKind::Linetype
-                    && scene
-                        .session.document
-                        .layers
-                        .iter()
-                        .any(|layer| layer.line_type.eq_ignore_ascii_case(name)));
-            if in_use {
-                continue;
+    fn drop_refedit_names(
+        &mut self,
+        i: usize,
+        names: &RefEditNames,
+        reloaded: Option<&str>,
+    ) -> Option<crate::scene::block_service::RefeditRedraw> {
+        let scene = &mut self.tabs[i].scene;
+        let created: HashSet<_> = names
+            .created
+            .iter()
+            .filter(|(kind, _)| *kind == SymbolKind::Block)
+            .map(|(_, name)| name.as_str())
+            .collect();
+        let redraw = crate::scene::block_service::purge_refedit_blocks(scene, &created, reloaded);
+        if names.created.iter().all(|(kind, _)| *kind == SymbolKind::Block) {
+            return redraw;
+        }
+        // Only the surviving entities can still need the other host names.
+        // Unique checkout names all start with '$'. Reject unrelated names
+        // before allocating case-folded strings for a large host drawing.
+        let unique = names.created.iter().all(|(_, name)| name.starts_with('$'));
+        let candidate = |name: &str| !unique || name.starts_with('$');
+        let document = &mut scene.session.document;
+        let mut layers = rustc_hash::FxHashSet::default();
+        let mut linetypes = rustc_hash::FxHashSet::default();
+        let mut styles = rustc_hash::FxHashSet::default();
+        for entity in document.entities() {
+            let common = entity.common();
+            if candidate(&common.layer) {
+                layers.insert(common.layer.to_ascii_uppercase());
             }
-            match kind {
-                SymbolKind::Layer => {
-                    scene.session.document.layers.remove(name);
-                }
-                SymbolKind::Linetype => {
-                    scene.session.document.line_types.remove(name);
-                }
-                SymbolKind::TextStyle => {
-                    scene.session.document.text_styles.remove(name);
-                }
-                SymbolKind::Block => {
-                    let _ = crate::scene::block_service::erase(scene, name);
-                }
+            if candidate(&common.linetype) {
+                linetypes.insert(common.linetype.to_ascii_uppercase());
+            }
+            let style = match entity {
+                EntityType::Text(t) => &t.style,
+                EntityType::MText(t) => &t.style,
+                EntityType::AttributeDefinition(a) => &a.text_style,
+                _ => continue,
+            };
+            if candidate(style) {
+                styles.insert(style.to_ascii_uppercase());
             }
         }
+        for (kind, name) in names.created.iter().rev() {
+            let key = name.to_ascii_uppercase();
+            match kind {
+                SymbolKind::Layer if !layers.contains(&key) => {
+                    document.layers.remove(name);
+                }
+                // A linetype may also be used by a layer.
+                SymbolKind::Linetype if !linetypes.contains(&key)
+                    && !document.layers.iter().any(|l| l.line_type.eq_ignore_ascii_case(name)) =>
+                {
+                    document.line_types.remove(name);
+                }
+                SymbolKind::TextStyle if !styles.contains(&key) => {
+                    document.text_styles.remove(name);
+                }
+                _ => {}
+            }
+        }
+        redraw
     }
 }
 
@@ -1084,3 +1106,228 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["REFEDIT", "-REFEDIT"],
     start_refedit_2
 ));
+
+/// Undo exactly one level of xref import. A style in the source drawing
+/// may already carry the same prefix (including a nested reference).
+fn restore_xref_names(
+    prefix: &str,
+    edited: &mut [EntityType],
+    deps: &mut crate::app::ClipboardDeps,
+) {
+    let strip = |name: &mut String| {
+        if name.len() > prefix.len()
+            && name
+                .get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+        {
+            name.drain(..prefix.len());
+        }
+    };
+    for layer in &mut deps.layers {
+        strip(&mut layer.name);
+    }
+    for linetype in &mut deps.linetypes {
+        strip(&mut linetype.name);
+    }
+    for style in &mut deps.text_styles {
+        strip(&mut style.name);
+    }
+    for style in &mut deps.dim_styles {
+        strip(&mut style.name);
+    }
+    for name in deps.dim_style_refs.values_mut() {
+        strip(name);
+    }
+    let blocks = deps.blocks.iter_mut().chain(&mut deps.dim_blocks);
+    let members = blocks.flat_map(|block| {
+        strip(&mut block.name);
+        block.entities.iter_mut()
+    });
+    for entity in edited.iter_mut().chain(members) {
+        let common = entity.common_mut();
+        strip(&mut common.layer);
+        strip(&mut common.linetype);
+        common.layer_handle = None;
+        common.linetype_handle = None;
+        match entity {
+            EntityType::Insert(insert) => strip(&mut insert.block_name),
+            EntityType::Text(text) => strip(&mut text.style),
+            EntityType::MText(text) => strip(&mut text.style),
+            EntityType::AttributeDefinition(a) => {
+                strip(&mut a.text_style);
+                if let Some(m) = &mut a.embedded_mtext {
+                    strip(&mut m.style);
+                }
+            }
+            EntityType::AttributeEntity(a) => {
+                strip(&mut a.text_style);
+                if let Some(m) = &mut a.embedded_mtext {
+                    strip(&mut m.style);
+                }
+            }
+            EntityType::Dimension(dim) => {
+                strip(&mut dim.base_mut().style_name);
+                strip(&mut dim.base_mut().block_name);
+            }
+            EntityType::Leader(l) => strip(&mut l.dimension_style),
+            EntityType::Tolerance(t) => strip(&mut t.dimension_style_name),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::entities::{Insert, Line};
+    use document::types::Vector3;
+
+    #[test]
+    fn refclose_restores_dimension_names_without_stripping_a_source_prefix() {
+        use document::entities::{Dimension, DimensionAligned};
+        let mut dim = DimensionAligned::new(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+        dim.base.style_name = "Site|Site|Measure".into();
+        dim.base.block_name = "SITE|*D3".into();
+        let mut entities = [EntityType::Dimension(Box::new(Dimension::Aligned(dim)))];
+        let mut deps = crate::app::ClipboardDeps::default();
+        deps.dim_styles
+            .push(document::tables::DimStyle::new("Site|Site|Measure"));
+        deps.dim_style_refs
+            .insert(Handle::NULL, "Other|Label".into());
+        restore_xref_names("Site|", &mut entities, &mut deps);
+        let EntityType::Dimension(dim) = &entities[0] else {
+            unreachable!()
+        };
+        assert_eq!(dim.base().style_name, "Site|Measure");
+        assert_eq!(dim.base().block_name, "*D3");
+        assert_eq!(deps.dim_styles[0].name, "Site|Measure");
+        assert_eq!(deps.dim_style_refs[&Handle::NULL], "Other|Label");
+    }
+
+    #[test]
+    fn refclose_removes_unused_parents_and_preserves_a_retained_child_and_layer() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let mut names = RefEditNames::default();
+        for layer in ["Host", "Temp"] {
+            scene.session.document.layers.add(document::tables::Layer::new(layer)).unwrap();
+            names.created.push((SymbolKind::Layer, layer.into()));
+        }
+        let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
+        for (name, layer) in [("Kept", "Host"), ("Unused", "Temp")] {
+            let mut line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+            line.common.layer = layer.into();
+            scene.define_block_raw(name, Vector3::ZERO, vec![EntityType::Line(line)]);
+            names.created.push((SymbolKind::Block, name.into()));
+        }
+        scene.define_block_raw("Parent", Vector3::ZERO, vec![insert("Kept"), insert("Unused")]);
+        // Put the parent first to exercise cleanup independent of import order.
+        names.created.insert(0, (SymbolKind::Block, "Parent".into()));
+        scene.define_block_raw("Existing", Vector3::ZERO, vec![insert("Kept")]);
+        let retained = scene.add_entity(insert("Kept"));
+
+        let _ = app.drop_refedit_names(i, &names, None);
+        let doc = &app.tabs[i].scene.session.document;
+        assert!(doc.get_entity(retained).is_some());
+        assert!(doc.block_records.get("Existing").is_some());
+        assert!(doc.block_records.get("Kept").is_some());
+        assert!(doc.layers.contains("Host"));
+        assert!(doc.block_records.get("Parent").is_none());
+        assert!(doc.block_records.get("Unused").is_none());
+        assert!(!doc.layers.contains("Temp"));
+    }
+
+    #[test]
+    fn refclose_discard_keeps_copies_removed_by_refset_and_their_blocks() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+        let insert = |name| EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO)));
+        scene.define_block_raw("Site|Post", Vector3::ZERO, vec![line()]);
+        scene.define_block_raw("Site", Vector3::ZERO, vec![line(), insert("Site|Post")]);
+        let record = scene.session.document.block_records.get_mut("Site").unwrap();
+        record.flags.is_xref = true;
+        record.xref_path = "Site.dwg".into();
+        let top = scene.add_entity(insert("Site"));
+        let _ = scene.entity_wires_arc();
+        scene.select_entity(top, true);
+        let _ = app.run_command_line("REFEDIT");
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Nested(false));
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Ok);
+        app.finish_pending_history(i);
+
+        let copies = app.tabs[i].refedit_session.as_ref().unwrap().temp_handles.clone();
+        app.tabs[i].scene.select_entity(copies[1], true);
+        app.apply_refset(i, false);
+        let extra = app.tabs[i].scene.add_entity(line());
+        let _ = app.tabs[i].scene.entity_wires_arc();
+        app.close_refedit(i, false);
+
+        let scene = &app.tabs[i].scene;
+        let doc = &scene.session.document;
+        assert!(doc.get_entity(top).is_some());
+        assert!(doc.get_entity(copies[0]).is_none());
+        assert!(doc.get_entity(extra).is_none());
+        assert!(matches!(doc.get_entity(copies[1]), Some(EntityType::Insert(ins))
+            if ins.block_name == "$0$Post"));
+        assert!(doc.block_records.get("$0$Post").is_some());
+        assert!(scene.session.visibility.refedit_hidden.is_none());
+        assert!(scene.session.visibility.refedit_keep.is_none());
+    }
+
+    #[test]
+    fn whole_xref_checkout_keeps_member_order_and_undo_restores_the_reference() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+        scene.define_block_raw("Site|Post", Vector3::ZERO, vec![line()]);
+        scene.define_block_raw(
+            "Site",
+            Vector3::ZERO,
+            vec![line(), EntityType::Insert(Box::new(Insert::new("Site|Post", Vector3::ZERO)))],
+        );
+        let record = scene.session.document.block_records.get_mut("Site").unwrap();
+        record.flags.is_xref = true;
+        record.xref_path = "Site.dwg".into();
+        let pos = Vector3::new(8.0, 3.0, 0.0);
+        let top = scene.add_entity(EntityType::Insert(Box::new(Insert::new("Site", pos))));
+        let _ = scene.entity_wires_arc();
+        scene.select_entity(top, true);
+
+        let _ = app.run_command_line("REFEDIT");
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Nested(false));
+        let _ = app.update_refedit_dialog(RefEditDialogMsg::Ok);
+        app.finish_pending_history(i);
+
+        let session = app.tabs[i].refedit_session.as_ref().unwrap();
+        assert_eq!(session.block_name, "Site");
+        assert_eq!(session.extracted.len(), 2);
+        let copies = session.temp_handles.clone();
+        assert_eq!(copies.len(), 2);
+        let scene = &app.tabs[i].scene;
+        let visibility = &scene.session.visibility;
+        assert_eq!(visibility.refedit_hidden, Some(top));
+        assert_eq!(visibility.refedit_keep, Some(copies.iter().copied().collect()));
+        assert!(visibility.refedit_lock);
+        let doc = &scene.session.document;
+        assert!(matches!(doc.get_entity(copies[0]), Some(EntityType::Line(l)) if l.start == pos));
+        assert!(matches!(doc.get_entity(copies[1]), Some(EntityType::Insert(ins))
+            if ins.block_name == "$0$Post" && ins.insert_point == pos));
+        assert!(doc.block_records.get("$0$Post").is_some());
+
+        app.undo_active_tab();
+        let scene = &app.tabs[i].scene;
+        assert!(app.tabs[i].refedit_session.is_none());
+        assert!(scene.session.visibility.refedit_hidden.is_none());
+        assert!(scene.session.visibility.refedit_keep.is_none());
+        assert!(scene.session.document.get_entity(top).is_some());
+        assert!(copies.iter().all(|h| scene.session.document.get_entity(*h).is_none()));
+        assert!(scene.session.document.block_records.get("$0$Post").is_none());
+    }
+}

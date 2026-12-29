@@ -1867,6 +1867,81 @@ impl Pipeline {
         let block_face3d_pipeline = make_block_face3d_pipeline("block_face3d.pipeline", false);
         let block_face3d_depth_pipeline =
             make_block_face3d_pipeline("block_face3d.depth.pipeline", true);
+        // The other two ways the 3-D faces are drawn. See-through ones paint and
+        // leave no depth, as see-through meshes do, so what is drawn after them
+        // shows behind them too. The opaque ones go with the filled meshes into
+        // the depth that hides 2D (`make_mesh_occluder_pipeline`).
+        let make_face3d_variant = |label: &'static str, in_blocks: bool, occluder: bool| {
+            let shader = if in_blocks {
+                &block_face3d_shader
+            } else {
+                &face3d_shader
+            };
+            let buffers = [
+                face3d_gpu::Face3DVertex::layout(),
+                face3d_gpu::Face3DInstance::layout(),
+            ];
+            let color = [Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })];
+            crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&face3d_layout),
+                vertex: wgpu::VertexState {
+                    module: shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &buffers[..if in_blocks { 2 } else { 1 }],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: if occluder {
+                        MESH_DEPTH_FORMAT
+                    } else {
+                        wgpu::TextureFormat::Depth24PlusStencil8
+                    },
+                    depth_write_enabled: Some(occluder),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: if occluder {
+                        wgpu::StencilState::default()
+                    } else {
+                        content_stencil.clone()
+                    },
+                    bias: wgpu::DepthBiasState {
+                        constant: if occluder { 2 } else { 1 },
+                        slope_scale: if occluder { 4.0 } else { 1.0 },
+                        clamp: 0.0,
+                    },
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: if occluder { 1 } else { msaa_samples() },
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                fragment: (!occluder).then(|| wgpu::FragmentState {
+                    module: shader,
+                    entry_point: Some("fs_main"),
+                    targets: &color,
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let face3d_see_through_pipeline =
+            make_face3d_variant("face3d.see_through.pipeline", false, false);
+        let block_face3d_see_through_pipeline =
+            make_face3d_variant("block_face3d.see_through.pipeline", true, false);
+        let face3d_occluder_pipeline =
+            make_face3d_variant("face3d.occluder.pipeline", false, true);
+        let block_face3d_occluder_pipeline =
+            make_face3d_variant("block_face3d.occluder.pipeline", true, true);
 
         // ── Image pipeline ─────────────────────────────────────────────────
         let image_bgl1 = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
@@ -2394,6 +2469,10 @@ impl Pipeline {
             block_face3d_pipeline,
             face3d_depth_pipeline,
             block_face3d_depth_pipeline,
+            face3d_see_through_pipeline,
+            block_face3d_see_through_pipeline,
+            face3d_occluder_pipeline,
+            block_face3d_occluder_pipeline,
             uniform_buffer,
             frame_bgl,
             uniform_bind_group,
@@ -2405,6 +2484,7 @@ impl Pipeline {
             mesh_depth_texture,
             mesh_depth_view,
             meshes_hide_2d: true,
+            transparency_shown: false,
             mesh_depth_copy: false,
             mesh_occluder_pipeline,
             mesh_plain_occluder_pipeline,
@@ -2548,6 +2628,7 @@ impl Pipeline {
             cached_hover_generation: None,
             hover_text_gpu_cache: None,
             cached_face3d_key: (u64::MAX, false, false, u64::MAX),
+            faces_among_wires: (u64::MAX, false),
             cached_solid_visibility: (u64::MAX, [u32::MAX; 3], u64::MAX),
             wire_handle_index: std::sync::Arc::new(rustc_hash::FxHashMap::default()),
             render_sig: u64::MAX,
@@ -2555,6 +2636,7 @@ impl Pipeline {
             skip_geometry: false,
             skip_hatch_frame: false,
             skip_background: false,
+            points_alone: false,
             occluded_edges: false,
             slot_id: u64::MAX,
             slot_owner: std::sync::Weak::new(),

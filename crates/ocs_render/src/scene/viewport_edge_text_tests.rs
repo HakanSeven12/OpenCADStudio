@@ -28,7 +28,7 @@ fn text() -> EntityType {
     let mut text = Text::new();
     text.value = "MMMM".into();
     text.height = 10.0;
-    EntityType::Text(text)
+    EntityType::Text(Box::new(text))
 }
 
 fn letters(wires: &[WireModel]) -> usize {

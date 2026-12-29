@@ -9381,7 +9381,7 @@ mod cell_block_size_tests {
         block.common.owner_handle = owner;
         let mut end = BlockEnd::new();
         end.common.owner_handle = owner;
-        let mut all = vec![EntityType::Block(block)];
+        let mut all = vec![EntityType::Block(Box::new(block))];
         all.extend(members);
         all.push(EntityType::BlockEnd(end));
         for mut entity in all {
@@ -9428,7 +9428,7 @@ mod cell_block_size_tests {
         line.end = Vector3::new(3.0, 3.0, 0.0);
         define(&mut doc, "INNER", vec![EntityType::Line(line)]);
         let inner = Insert::new("INNER", Vector3::new(7.0, 7.0, 0.0));
-        let outer = define(&mut doc, "OUTER", vec![EntityType::Insert(inner)]);
+        let outer = define(&mut doc, "OUTER", vec![EntityType::Insert(Box::new(inner))]);
         assert_fits("nested", drawn(&doc, outer));
     }
 }

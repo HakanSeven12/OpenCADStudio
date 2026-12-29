@@ -2065,6 +2065,7 @@ mod tests {
                 ],
                 pixelated: true,
                 use_alpha: true,
+                cuts: Vec::new(),
                 atlas: None,
             },
             clips: Vec::new(),

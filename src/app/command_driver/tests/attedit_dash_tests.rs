@@ -16,7 +16,7 @@ mod attedit_dash_tests {
                     .push(AttributeEntity::new("TITLE".into(), "old".into()));
                 app.tabs[i]
                     .scene
-                    .add_entity(document::EntityType::Insert(insert))
+                    .add_entity(document::EntityType::Insert(Box::new(insert)))
             })
             .collect();
         (app, handles)
@@ -116,11 +116,11 @@ mod attedit_dash_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let tag_one = || {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new("TAG1".into(), "Tag one".into(), String::new())
-            })
+            }))
         };
         app.tabs[i]
             .scene
@@ -129,7 +129,7 @@ mod attedit_dash_tests {
         insert
             .attributes
             .push(AttributeEntity::new("TAG1".into(), "kept".into()));
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         assert!(!reference.is_null(), "the reference is placed");
         app.tabs[i]
             .scene
@@ -138,11 +138,11 @@ mod attedit_dash_tests {
                 Vector3::new(0.0, 0.0, 0.0),
                 vec![
                     tag_one(),
-                    EntityType::AttributeDefinition(AttributeDefinition {
+                    EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                         insertion_point: Vector3::new(2.0, 5.0, 0.0),
                         height: 1.0,
                         ..AttributeDefinition::new("TAG2".into(), "Tag two".into(), "two".into())
-                    }),
+                    })),
                 ],
             )
             .expect("the definition takes the new tag");
@@ -196,11 +196,11 @@ mod attedit_dash_tests {
         use document::EntityType;
 
         let definition = |tag: &str, default: &str| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(tag.into(), format!("{tag} prompt"), default.into())
-            })
+            }))
         };
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
@@ -214,7 +214,7 @@ mod attedit_dash_tests {
         insert
             .attributes
             .push(AttributeEntity::new("TITLE".into(), "kept".into()));
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         assert!(!reference.is_null(), "the reference is placed");
         app.tabs[i]
             .scene
@@ -254,21 +254,21 @@ mod attedit_dash_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let definition = |tag: &str, y: f64| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, y, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(tag.into(), format!("{tag} prompt"), String::new())
-            })
+            }))
         };
         app.tabs[i].scene.define_block_raw(
             "SYNCED",
             Vector3::new(0.0, 0.0, 0.0),
             vec![definition("TAG1", 2.0), definition("TAG2", 5.0)],
         );
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "SYNCED",
             Vector3::new(100.0, 100.0, 0.0),
-        )));
+        ))));
         assert!(!reference.is_null(), "the reference is placed");
 
         let _ = app.dispatch_command("BATTMAN");
@@ -306,16 +306,16 @@ mod attedit_dash_tests {
         app.tabs[i].scene.define_block_raw(
             "SYNCED",
             Vector3::new(0.0, 0.0, 0.0),
-            vec![EntityType::AttributeDefinition(AttributeDefinition {
+            vec![EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, 2.0, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new("TAG1".into(), "Tag one".into(), String::new())
-            })],
+            }))],
         );
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "SYNCED",
             Vector3::new(100.0, 100.0, 0.0),
-        )));
+        ))));
         let _ = app.dispatch_command("BATTMAN");
 
         let _ = app.on_attman(AttManMsg::Tag("SHEET".into()));
@@ -358,21 +358,21 @@ mod attedit_dash_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let definition = |tag: &str, y: f64| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, y, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(tag.into(), format!("{tag} prompt"), String::new())
-            })
+            }))
         };
         app.tabs[i].scene.define_block_raw(
             "SYNCED",
             Vector3::new(0.0, 0.0, 0.0),
             vec![definition("TAG1", 2.0), definition("TAG2", 5.0)],
         );
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "SYNCED",
             Vector3::new(100.0, 100.0, 0.0),
-        )));
+        ))));
         let _ = app.dispatch_command("BATTMAN");
 
         let _ = app.on_attman(AttManMsg::Select(1));
@@ -418,11 +418,11 @@ mod attedit_dash_tests {
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let i = app.active_tab;
         let definition = |tag: &str, y: f64| {
-            EntityType::AttributeDefinition(AttributeDefinition {
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition {
                 insertion_point: Vector3::new(2.0, y, 0.0),
                 height: 1.0,
                 ..AttributeDefinition::new(tag.into(), format!("{tag} prompt"), String::new())
-            })
+            }))
         };
         app.tabs[i].scene.define_block_raw(
             "SYNCED",
@@ -436,7 +436,7 @@ mod attedit_dash_tests {
         insert
             .attributes
             .push(AttributeEntity::new("TAG2".into(), "old".into()));
-        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+        let reference = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
         app.tabs[i]
             .scene
             .redefine_block_raw(

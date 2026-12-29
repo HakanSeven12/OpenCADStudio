@@ -75,10 +75,10 @@ fn bar() -> (Document, Handle, Handle, Handle) {
     action.action.action.dependencies.push(linear);
     action.action.action.dependencies.extend(grips);
     let insert = doc
-        .add_entity(EntityType::Insert(document::entities::Insert::new(
+        .add_entity(EntityType::Insert(Box::new(document::entities::Insert::new(
             "BAR",
             Vector3::ZERO,
-        )))
+        ))))
         .unwrap();
     (doc, insert, linear, rotation)
 }

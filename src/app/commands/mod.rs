@@ -7,6 +7,9 @@ use std::path::PathBuf;
 
 mod anno_scaling;
 mod clip_boundary;
+mod follow_line;
+#[cfg(test)]
+mod follow_line_tests;
 mod survey_label;
 mod topo_grid;
 mod legend;
@@ -223,8 +226,8 @@ mod refedit;
 pub(crate) mod sheet_set;
 mod spell;
 pub(crate) use spell::{
-    custom_words, dictionary_languages, misspelled, read_word_file, spelling_suggestions,
-    write_word_file,
+    custom_words, dictionary_languages, misspelled, read_word_file, release_speller,
+    spelling_suggestions, write_word_file,
 };
 mod styleprops;
 pub(in crate::app) mod table_cells;
@@ -237,8 +240,8 @@ mod cui_transfer;
 mod user_command_edit;
 mod user_commands;
 pub(in crate::app) use user_commands::UserRun;
-mod view;
-mod view_marks;
+pub(in crate::app) mod view;
+pub(in crate::app) mod view_marks;
 pub(in crate::app) use view_marks::VIEWPORT_NAME_FIELD;
 mod view_presets;
 mod view_template_rows;
@@ -1713,6 +1716,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SNAPTYPE",
         "SNAPISOPAIR",
         "POLARANG",
+        "POLARMODE",
         "FACETRES",
         "QPMODE",
         "QPLOCATION",
@@ -2682,11 +2686,11 @@ mod stretch_preselection_tests {
     fn a_crossing_window_stretches_a_wipeout_frame() {
         let mut app = fresh();
         let i = app.active_tab;
-        let wipeout = document::EntityType::Wipeout(document::entities::Wipeout::rectangular(
+        let wipeout = document::EntityType::Wipeout(Box::new(document::entities::Wipeout::rectangular(
             Vector3::new(0.0, 0.0, 0.0),
             4.0,
             2.0,
-        ));
+        )));
         let handle = app.tabs[i].scene.session.document.add_entity(wipeout).unwrap();
         app.tabs[i].scene.select_entities(&[handle]);
         app.tabs[i].last_crossing_window = Some(([3.0, -1.0], [5.0, 3.0]));

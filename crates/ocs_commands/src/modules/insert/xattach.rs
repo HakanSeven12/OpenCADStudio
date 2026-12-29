@@ -148,7 +148,7 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
 ];
 
 /// Point cloud files: a project of scans, a scan, a survey.
-pub const POINT_CLOUD_EXTENSIONS: &[&str] = &["rcp", "rcs", "las"];
+pub const POINT_CLOUD_EXTENSIONS: &[&str] = &["rcp", "rcs", "las", "laz"];
 
 /// Whether `path`, the file of a reference, may go to the program that the
 /// system has for it. A drawing can name any file as its image, also a program,
@@ -303,7 +303,7 @@ impl XAttachCommand {
         ins.set_y_scale(self.scale[1]);
         ins.set_z_scale(self.scale[2]);
         ins.rotation = self.rotation.to_radians();
-        self.plane.place_entity(EntityType::Insert(ins))
+        self.plane.place_entity(EntityType::Insert(Box::new(ins)))
     }
 
     /// Corner pick at the X scale prompt: X and Y from the rectangle,
@@ -904,7 +904,7 @@ mod tests {
 
     fn committed(result: Option<CmdResult>) -> document::entities::Insert {
         match result {
-            Some(CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Insert(ins)))) => ins,
+            Some(CmdResult::Edit(crate::command::result::DocumentEdit::CommitAndExit(EntityType::Insert(ins)))) => *ins,
             _ => panic!("expected CommitAndExit(Insert)"),
         }
     }

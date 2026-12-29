@@ -246,7 +246,7 @@ fn the_grips_of_an_object_on_the_sheet_sit_where_the_sheet_draws_it() {
     note.value = "NOTE".to_string();
     note.height = 2.5;
     let note = document
-        .add_entity_to_layout(EntityType::Text(note), "Layout1")
+        .add_entity_to_layout(EntityType::Text(Box::new(note)), "Layout1")
         .unwrap();
     let place = |document: &mut document::Document, x: f64| {
         if let Some(EntityType::Text(text)) = document.get_entity_mut(note) {
@@ -1429,10 +1429,10 @@ fn a_dangling_reference_survives_a_dxf_round_trip() {
     use document::types::Vector3;
 
     let mut doc = document::Document::new();
-    doc.add_entity(document::EntityType::Insert(Insert::new(
+    doc.add_entity(document::EntityType::Insert(Box::new(Insert::new(
         "MISSING",
         Vector3::ZERO,
-    )))
+    ))))
     .expect("the seeded reference");
     let bytes = document::DxfWriter::new(&doc)
         .write_to_vec()
@@ -1484,7 +1484,7 @@ fn a_copied_attribute_reference_points_at_the_targets_definition() {
                 Vector3::ZERO,
                 Vector3::new(10.0, 0.0, 0.0),
             )),
-            EntityType::AttributeDefinition(definition),
+            EntityType::AttributeDefinition(Box::new(definition)),
         ],
     );
     let source_definition = app.tabs[0]
@@ -1511,7 +1511,7 @@ fn a_copied_attribute_reference_points_at_the_targets_definition() {
     let source = app.tabs[0]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .expect("the seeded reference");
 
     app.tabs
@@ -1585,7 +1585,7 @@ fn a_copied_dynamic_reference_stays_dynamic_in_the_target() {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new("DYN", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("DYN", Vector3::ZERO))))
         .expect("the seeded reference");
     let definition = app.tabs[i]
         .scene
@@ -1688,11 +1688,11 @@ fn a_copied_definition_points_its_nested_attribute_at_its_definition() {
         Vector3::ZERO,
         vec![
             EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::UNIT_X)),
-            EntityType::AttributeDefinition(AttributeDefinition::new(
+            EntityType::AttributeDefinition(Box::new(AttributeDefinition::new(
                 "PART".into(),
                 "Part".into(),
                 "A1".into(),
-            )),
+            ))),
         ],
     );
     let child_definition = app.tabs[0]
@@ -1718,7 +1718,7 @@ fn a_copied_definition_points_its_nested_attribute_at_its_definition() {
     let member = app.tabs[0]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(child))
+        .add_entity(EntityType::Insert(Box::new(child)))
         .expect("the seeded child reference");
     let doc = app.automation_op(r#"{"protocol":1,"op":"state"}"#)["document_id"]
         .as_u64()
@@ -1812,7 +1812,7 @@ fn a_copied_image_arrives_registered_in_the_target() {
     let source = app.tabs[0]
         .scene
         .session.document
-        .add_entity(document::EntityType::RasterImage(image))
+        .add_entity(document::EntityType::RasterImage(Box::new(image)))
         .expect("the seeded image");
 
     app.tabs
@@ -2830,7 +2830,7 @@ fn a_fixed_curve_resists_a_boolean_and_a_choice() {
         .vertices
         .push(Vertex2D::new(Vector3::new(10.0, 0.0, 0.0)));
     let polyline_handle = app
-        .commit_entity_handle(document::EntityType::Polyline2D(polyline))
+        .commit_entity_handle(document::EntityType::Polyline2D(Box::new(polyline)))
         .expect("the polyline commits");
     let mut spline = Spline::new();
     spline.control_points = vec![
@@ -2842,7 +2842,7 @@ fn a_fixed_curve_resists_a_boolean_and_a_choice() {
     spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
     spline.weights = vec![1.0; 4];
     let spline_handle = app
-        .commit_entity_handle(document::EntityType::Spline(spline.clone()))
+        .commit_entity_handle(document::EntityType::Spline(Box::new(spline.clone())))
         .expect("the spline commits");
     for handle in [polyline_handle, spline_handle] {
         app.automation_op(&format!(
@@ -4630,12 +4630,12 @@ fn define_attributed_block(app: &mut OpenCADStudio) {
         "TAGGED",
         Vector3::ZERO,
         vec![
-            document::EntityType::AttributeDefinition(definition(
+            document::EntityType::AttributeDefinition(Box::new(definition(
                 "WIDTH",
                 "100",
                 Vector3::new(2.0, 3.0, 0.0),
-            )),
-            document::EntityType::AttributeDefinition(constant),
+            ))),
+            document::EntityType::AttributeDefinition(Box::new(constant)),
         ],
     );
 }
@@ -4978,8 +4978,8 @@ fn ifccad_blocked_mline_survives_studio_edit_save_and_reopen() {
         .insert(style.handle, ObjectType::MLineStyle(style));
     let mut b_root = a.clone();
     b_root.translate(Vector3::new(10.0, 0.0, 0.0));
-    source.add_entity(EntityType::MLine(a)).unwrap();
-    source.add_entity(EntityType::MLine(b_root)).unwrap();
+    source.add_entity(EntityType::MLine(Box::new(a))).unwrap();
+    source.add_entity(EntityType::MLine(Box::new(b_root))).unwrap();
     source
         .add_entity(EntityType::Line(Line::from_points(
             Vector3::ZERO,
@@ -6108,7 +6108,7 @@ fn page_setup_set_roll_width_measures_the_sheet_as_its_layout_shows_it() {
         text.insertion_point = Vector3::new(3000.0, 0.0, 0.0);
         text.height = 10.0;
         let text = document
-            .add_entity_to_layout(EntityType::Text(text), "Layout1")
+            .add_entity_to_layout(EntityType::Text(Box::new(text)), "Layout1")
             .unwrap();
         assert!(create_annotation_context(document, text, at_50));
         // Layout1 shows every scale, set as on that layout.
@@ -6170,7 +6170,7 @@ fn roll_drawing_with_note(contexts: &[(&str, f64)]) -> OpenCADStudio {
     text.value = "X".to_string();
     text.height = 10.0;
     let text = document
-        .add_entity_to_layout(EntityType::Text(text), "Layout1")
+        .add_entity_to_layout(EntityType::Text(Box::new(text)), "Layout1")
         .unwrap();
     // The first context created is the text's own representation.
     for (name, x) in contexts {

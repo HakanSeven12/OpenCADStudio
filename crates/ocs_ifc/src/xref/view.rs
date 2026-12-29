@@ -3,19 +3,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use bim_drawing::input::ProjectionProfile;
 use document::xdata::{ExtendedDataRecord, XDataValue};
-use ocs_ifc::PlanModel;
-const VIEW_APP: &str = "OPENAEC_IFC_XREF";
+use super::VIEW_APP;
+use crate::PlanModel;
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
-    pub layers: ocs_ifc::layers::LayerMode,
-    pub(super) project: String,
-    pub(super) storey: String,
-    pub(super) cut: f64,
-    pub(super) depth: f64,
-    pub(super) profile: ProjectionProfile,
-    pub(super) token: Option<String>,
+    pub layers: crate::layers::LayerMode,
+    pub project: String,
+    pub storey: String,
+    pub cut: f64,
+    pub depth: f64,
+    pub profile: ProjectionProfile,
+    pub token: Option<String>,
     /// Generation of the saved baseline, independent of the current engine.
-    pub(super) accepted_generation: Option<u32>,
+    pub accepted_generation: Option<u32>,
 }
 
 impl View {
@@ -58,7 +58,7 @@ impl View {
                 .ok_or("IFC storey GlobalId is missing.")?
         };
         Ok(Self {
-            layers: ocs_ifc::layers::LayerMode::LegacyStandard,
+            layers: crate::layers::LayerMode::LegacyStandard,
             project,
             storey,
             cut,
@@ -104,30 +104,30 @@ impl View {
         if let Some(token) = &self.token {
             record.add_value(XDataValue::String(token.clone()));
             match self.layers {
-                ocs_ifc::layers::LayerMode::LegacyStandard => (),
-                ocs_ifc::layers::LayerMode::Standard => record.add_value(XDataValue::String("layers/roles-1".into())),
-                ocs_ifc::layers::LayerMode::LegacyObject => record.add_value(XDataValue::String("layers/object-1".into())),
-                ocs_ifc::layers::LayerMode::Object => record.add_value(XDataValue::String("layers/object-2".into())),
-                ocs_ifc::layers::LayerMode::Current => record.add_value(XDataValue::String("layers/inherit-1".into())),
+                crate::layers::LayerMode::LegacyStandard => (),
+                crate::layers::LayerMode::Standard => record.add_value(XDataValue::String("layers/roles-1".into())),
+                crate::layers::LayerMode::LegacyObject => record.add_value(XDataValue::String("layers/object-1".into())),
+                crate::layers::LayerMode::Object => record.add_value(XDataValue::String("layers/object-2".into())),
+                crate::layers::LayerMode::Current => record.add_value(XDataValue::String("layers/inherit-1".into())),
             }
         }
         insert.common.extended_data.upsert_record(record);
     }
 
-    pub(super) fn from_insert(insert: &document::entities::Insert) -> Option<Self> {
+    pub fn from_insert(insert: &document::entities::Insert) -> Option<Self> {
         let record = insert.common.extended_data.get_record(VIEW_APP)?;
         let (fields, layers) = match record.values.as_slice() {
             [XDataValue::String(v), _, _, _, _, _, _, XDataValue::String(mode)] if v == "tracked-v1" => {
                 let mode = match mode.as_str() {
-                    "layers/roles-1" => ocs_ifc::layers::LayerMode::Standard,
-                    "layers/object-1" => ocs_ifc::layers::LayerMode::LegacyObject,
-                    "layers/object-2" => ocs_ifc::layers::LayerMode::Object,
-                    "layers/inherit-1" => ocs_ifc::layers::LayerMode::Current,
+                    "layers/roles-1" => crate::layers::LayerMode::Standard,
+                    "layers/object-1" => crate::layers::LayerMode::LegacyObject,
+                    "layers/object-2" => crate::layers::LayerMode::Object,
+                    "layers/inherit-1" => crate::layers::LayerMode::Current,
                     _ => return None,
                 };
                 (&record.values[..7],mode)
             }
-            values => (values, ocs_ifc::layers::LayerMode::LegacyStandard),
+            values => (values, crate::layers::LayerMode::LegacyStandard),
         };
         let (values, profile, token, accepted_generation) = match fields {
             [XDataValue::String(version), ..] if version == "v1" && record.values.len() == 5 => (
@@ -176,7 +176,7 @@ impl View {
         })
     }
 
-    pub(super) fn elevation(&self, model: &PlanModel) -> Result<f64, String> {
+    pub fn elevation(&self, model: &PlanModel) -> Result<f64, String> {
         if model.project_global_id.as_deref() != Some(self.project.as_str()) {
             return Err(
                 "The IFC file is from a different project. Attach it as a new reference.".into(),

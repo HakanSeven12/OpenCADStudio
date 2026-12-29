@@ -53,7 +53,7 @@ fn sheet(show_plot_styles: bool) -> Sheet {
     }
     let mut insert = Insert::new("MARK", Vector3::new(0.0, 10.0, 0.0));
     insert.common.layer = "LOCKED".to_string();
-    let reference = scene.add_entity(EntityType::Insert(insert));
+    let reference = scene.add_entity(EntityType::Insert(Box::new(insert)));
     let mut text = MText::with_value(r"{\C3;GREEN} RED", Vector3::new(0.0, 20.0, 0.0));
     text.height = 2.5;
     text.common.layer = "LOCKED".to_string();

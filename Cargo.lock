@@ -136,7 +136,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.7.0"
-source = "git+https://github.com/ramox81/cadcodec.git?rev=3146630edbe8f5f666c030c1de2d1cd3160e8919#3146630edbe8f5f666c030c1de2d1cd3160e8919"
+source = "git+https://github.com/ramox81/cadcodec.git?rev=fa568ce7fdad5715c30d7495ddf0eef8042fcb08#fa568ce7fdad5715c30d7495ddf0eef8042fcb08"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -3804,6 +3804,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "laz"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dccd63a9175618371557b3e92b61ab4e7cffb459d8d2d32ec4e39feaddc61b2"
+dependencies = [
+ "byteorder",
+ "num-traits",
+ "rayon",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5029,6 +5040,7 @@ dependencies = [
  "getrandom 0.4.3",
  "log",
  "opencaddocument",
+ "rustc-hash 2.1.3",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -5216,6 +5228,7 @@ dependencies = [
  "image",
  "inventory",
  "kurbo 0.13.1",
+ "laz",
  "log",
  "lru 0.19.2",
  "lyon_tessellation",
@@ -5426,7 +5439,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=865fd0e86549418cf248197f7002e0709dda2a7b#865fd0e86549418cf248197f7002e0709dda2a7b"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=4361123a3b0b69e82eb53144b0932ff59a7be15c#4361123a3b0b69e82eb53144b0932ff59a7be15c"
 dependencies = [
  "acadrust",
  "ifccad",

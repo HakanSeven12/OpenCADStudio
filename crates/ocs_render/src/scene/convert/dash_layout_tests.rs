@@ -151,13 +151,13 @@ fn only_a_full_ellipse_fits_its_pattern() {
     partial.start_parameter = 0.5;
     partial.end_parameter = 4.0;
 
-    let full = dashed_wire(EntityType::Ellipse(full));
+    let full = dashed_wire(EntityType::Ellipse(Box::new(full)));
     assert_eq!(full.dash_closure, DashClosure::Curve);
     assert!(
         !crate::scene::pipeline::ellipse_gpu::can_extract_ellipse_instances(&full),
         "the analytic ellipse does not lay dashes out"
     );
-    let partial = dashed_wire(EntityType::Ellipse(partial));
+    let partial = dashed_wire(EntityType::Ellipse(Box::new(partial)));
     assert_eq!(partial.dash_closure, DashClosure::Open);
     assert!(!crate::scene::pipeline::ellipse_gpu::can_extract_ellipse_instances(&partial));
     assert!(wire_distances(&partial).run_totals[0] > 0.0);
@@ -234,18 +234,18 @@ fn a_dashed_polyline_with_arcs_is_one_wire_and_a_solid_one_stays_split() {
 fn a_heavy_polyline_lays_its_dashes_out_like_a_light_one() {
     let points = [(0.0, 0.0), (110.0, 0.0), (110.0, 110.0), (0.0, 110.0)];
 
-    let closed_off = dashed_wire(EntityType::Polyline2D(heavy(&points, true, false)));
+    let closed_off = dashed_wire(EntityType::Polyline2D(Box::new(heavy(&points, true, false))));
     assert_eq!(closed_off.dash_closure, DashClosure::Open);
     assert_eq!(wire_distances(&closed_off).run_totals[0], 110.0);
 
-    let open_off = dashed_wire(EntityType::Polyline2D(heavy(&points, false, false)));
+    let open_off = dashed_wire(EntityType::Polyline2D(Box::new(heavy(&points, false, false))));
     assert_eq!(wire_distances(&open_off).run_totals[0], 110.0);
 
-    let closed_gen = dashed_wire(EntityType::Polyline2D(heavy(&points, true, true)));
+    let closed_gen = dashed_wire(EntityType::Polyline2D(Box::new(heavy(&points, true, true))));
     assert_eq!(closed_gen.dash_closure, DashClosure::Polyline { start: 1 });
     assert_eq!(wire_distances(&closed_gen).run_totals[0], -440.0);
 
-    let open_gen = dashed_wire(EntityType::Polyline2D(heavy(&points, false, true)));
+    let open_gen = dashed_wire(EntityType::Polyline2D(Box::new(heavy(&points, false, true))));
     assert_eq!(wire_distances(&open_gen).run_totals[0], 330.0);
 }
 
@@ -258,7 +258,7 @@ fn a_heavy_polyline_without_plinegen_is_solid_when_its_vertices_crowd_the_patter
             (x, (x * 0.05).sin() * 30.0)
         })
         .collect();
-    let wire = dashed_wire(EntityType::Polyline2D(heavy(&samples, false, false)));
+    let wire = dashed_wire(EntityType::Polyline2D(Box::new(heavy(&samples, false, false))));
     let dashes = wire_distances(&wire);
     for index in 0..wire.points.len() - 1 {
         if wire.points[index][0].is_finite() && wire.points[index + 1][0].is_finite() {
@@ -280,7 +280,7 @@ fn three_d_polyline_wires(mode: u8, continuous: bool) -> Vec<WireModel> {
     ]);
     polyline.common.linetype = "D".to_string();
     polyline.flags.linetype_continuous = continuous;
-    let entity = EntityType::Polyline3D(polyline);
+    let entity = EntityType::Polyline3D(Box::new(polyline));
     let handle: Handle = document.add_entity(entity.clone()).unwrap();
     let entity = document.get_entity(handle).unwrap().clone();
     let options = crate::scene::cache::block_cache::DisplayOptions {
@@ -412,7 +412,7 @@ fn block_with(document: &mut Document, name: &str, children: Vec<EntityType>) {
 }
 
 fn dashed_block_wires(document: &Document, insert: Insert) -> Vec<WireModel> {
-    tessellated(document, EntityType::Insert(insert))
+    tessellated(document, EntityType::Insert(Box::new(insert)))
         .into_iter()
         .filter(|wire| !wire.snap_only && wire.pattern_length() > 0.0)
         .collect()
@@ -541,7 +541,7 @@ fn each_mline_element_aligns_on_its_own_length() {
     let mut document = dashed_document();
     add_mline_style(&mut document, "ML", &[(0.0, "D"), (-10.0, "D")]);
     let bent = mline("ML", &[(0.0, 0.0), (500.0, 0.0), (500.0, 700.0)]);
-    let elements = dashed_elements(&document, EntityType::MLine(bent));
+    let elements = dashed_elements(&document, EntityType::MLine(Box::new(bent)));
     assert_eq!(elements.len(), 2);
     let mut totals: Vec<f32> = elements
         .iter()
@@ -562,7 +562,7 @@ fn a_closed_mline_aligns_rather_than_fits() {
     let mut closed = MLine::closed_from_points(&points);
     closed.style_name = "ML".to_string();
     closed.scale_factor = 1.0;
-    let elements = dashed_elements(&document, EntityType::MLine(closed));
+    let elements = dashed_elements(&document, EntityType::MLine(Box::new(closed)));
     assert_eq!(elements[0].dash_closure, DashClosure::Open);
     assert!(wire_distances(&elements[0]).run_totals[0] > 0.0);
 }
@@ -577,7 +577,7 @@ fn a_bylayer_mline_element_follows_the_layer_and_ignores_the_entity() {
     let mut entity = mline("ML", &[(0.0, 0.0), (1000.0, 0.0)]);
     entity.common.layer = "L".to_string();
     entity.common.linetype = "Continuous".to_string();
-    let elements = dashed_elements(&document, EntityType::MLine(entity));
+    let elements = dashed_elements(&document, EntityType::MLine(Box::new(entity)));
     assert_eq!(elements[0].pattern_length(), 40.0);
 }
 
@@ -587,7 +587,7 @@ fn a_byblock_mline_element_is_solid_outside_a_block() {
     add_mline_style(&mut document, "ML", &[(0.0, "ByBlock")]);
     let mut entity = mline("ML", &[(0.0, 0.0), (1000.0, 0.0)]);
     entity.common.linetype = "D".to_string();
-    let elements = dashed_elements(&document, EntityType::MLine(entity));
+    let elements = dashed_elements(&document, EntityType::MLine(Box::new(entity)));
     assert_eq!(elements[0].pattern_length(), 0.0);
 }
 
@@ -606,10 +606,10 @@ fn block_mline_elements_keep_or_inherit_their_linetypes() {
         block_with(
             &mut document,
             block,
-            vec![EntityType::MLine(mline(
+            vec![EntityType::MLine(Box::new(mline(
                 style,
                 &[(0.0, 0.0), (1000.0, 0.0)],
-            ))],
+            )))],
         );
     }
     for (block, expected) in [("B_OWN", 40.0), ("B_BB", 100.0)] {

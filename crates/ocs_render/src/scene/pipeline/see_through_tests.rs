@@ -18,7 +18,7 @@ fn plain() -> Vec<EntityType> {
     text.height = 5.0;
     text.insertion_point = Vector3::new(1.0, 2.0, 0.0);
     let mut plain = vec![
-        EntityType::Text(text),
+        EntityType::Text(Box::new(text)),
         EntityType::Circle(Circle::from_center_radius(Vector3::new(14.0, 14.0, 0.0), 4.0)),
         EntityType::Line(Line::from_points(
             Vector3::new(1.0, 9.0, 0.0),
@@ -46,7 +46,7 @@ fn see_through(kind: Red) -> Vec<EntityType> {
     if let Red::Block = kind {
         // The second copy, out of view, makes them share their lines.
         return [0.0, 500.0]
-            .map(|x| EntityType::Insert(Insert::new(BLOCK, Vector3::new(x, 0.0, 0.0))))
+            .map(|x| EntityType::Insert(Box::new(Insert::new(BLOCK, Vector3::new(x, 0.0, 0.0)))))
             .to_vec();
     }
     let mut red = if let Red::Fill = kind {

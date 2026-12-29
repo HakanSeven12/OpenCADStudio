@@ -148,10 +148,26 @@ guard remains, including its limit for very thin depths at large elevations.
 
 The IFC **Preview** thumbnail is not implemented here.
 
+## Sections and elevations as drawing views
+
+On a layout, an upright section or elevation can be inserted as a **drawing view**
+(`src/app/drawing_view_ifc.rs`). It has the definition of a VIEWBASE view (`OCS_DRAWVIEW`
+XDATA on its block reference), with the IFC file, view depth, layer mode and fill setting in
+place of solid handles. Its kind is stored as `IFC-BASE`, `IFC-SECTION` and so on: a version
+that does not know these views sees a plain block.
+
+VIEWPROJ, VIEWSECTION, VIEWDETAIL, VIEWUPDATE and VIEWUPDATEAUTO work on both sources. Only
+the drawing of the lines differs: `ocs_ifc::drawing_view` projects an IFC model upright or
+from above; views from below and isometric views are refused. VIEWUPDATE compares the hash of
+the file, and lines that correspond keep their handles, so that dimensions on the view follow.
+Lines correspond by layer, elements and direction, in order where their number is the same,
+and otherwise only where they did not move. The web build does not place or redraw these
+views yet.
+
 ## Focused qualification
 
 See [executed qualification and remaining gates](verification/ifc-xref-continuity.md).
-Useful focused commands are:
+Useful focused commands, from the smallest build to the largest:
 
 ```text
 cargo test -p ocs_ifc --locked
@@ -160,6 +176,19 @@ cargo test -p ocs_io --locked compatibility_tests
 cargo test -p OpenCADStudio --lib ifc_ --locked --timings
 cargo test -p ocs_ui --lib ifc_xref_ --locked --timings
 ```
+
+- **`ocs_ifc` is an isolated build.** `ocs_ifc::xref` holds the document side of
+  a reference: the saved view, the line recipes, the snapshots kept in the
+  drawing, the staging of a reload and its commit. Its tests save, reopen and
+  stage reloads through the real code and build no renderer, solid modeller or
+  window toolkit.
+- **`ocs_io` adds the XREF engine**: finding files, merging a read into the
+  drawing, relinking dimensions and the reload cache
+  (`io::xref::ifc_slice`, which re-exports the document side).
+- **The `OpenCADStudio` and `ocs_ui` commands are filters**, not isolated
+  builds: they compile the whole application or UI and run only the matching
+  tests. Undo and redo live in the application (`src/app/history.rs`), so the
+  first of the two is the place that tests a reload together with them.
 
 The compatibility tests use a frozen export of unchanged OCS main `e766db75`
 (section blob `52de5264d356fe263ee2567141f8163c55999675`), including moved/opening

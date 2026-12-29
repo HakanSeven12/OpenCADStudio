@@ -504,6 +504,10 @@ impl OpenCADStudio {
         } else {
             header.current_layer_name.clone()
         };
+        state.on_layout = self.in_paper_space(self.active_tab);
+        if !state.on_layout && state.options.output == Output::View {
+            state.options.output = Output::Block;
+        }
         state.drawing = tab
             .current_path
             .as_deref()
@@ -594,7 +598,7 @@ impl OpenCADStudio {
                 let mut insert = document::entities::Insert::new(name, at);
                 insert.rotation = degrees.to_radians();
                 insert.common.layer = current.to_owned();
-                scene.add_entity(EntityType::Insert(insert));
+                scene.add_entity(EntityType::Insert(Box::new(insert)));
             } else {
                 scene.add_entities(plan.entities);
             }

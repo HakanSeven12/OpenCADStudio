@@ -207,7 +207,18 @@ impl MlineCommand {
     }
 }
 
+impl crate::command::PointStepDetails for MlineCommand {
+    fn last_segment_direction(&self) -> Option<DVec3> {
+        let [.., from, to] = self.points[..] else { return None };
+        (to - from).try_normalize()
+    }
+}
+
 impl CadCommand for MlineCommand {
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         self.plane = plane;
     }
@@ -440,7 +451,7 @@ pub fn build_mline(
     mline.flags.set(MLineFlags::CLOSED, closed);
     crate::entities::mline::rebuild_mline_geometry(&mut mline);
     sync_mline_element_parameters(&mut mline, style);
-    EntityType::MLine(mline)
+    EntityType::MLine(Box::new(mline))
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["MLINE"] });

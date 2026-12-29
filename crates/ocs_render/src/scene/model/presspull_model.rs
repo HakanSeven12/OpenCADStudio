@@ -242,7 +242,7 @@ pub fn region_from_loops(loops: &[Vec<Curve>], plane: WorkingPlane) -> Option<En
             Wire::from_points(points)
         })
         .collect();
-    Some(EntityType::Region(region))
+    Some(EntityType::Region(Box::new(region)))
 }
 
 fn face_at_point(

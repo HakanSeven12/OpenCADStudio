@@ -19,6 +19,8 @@ pub enum Layout {
     Grid,
     /// The icon buttons, then the xref fading switch and amount.
     Reference,
+    /// The icon buttons, then the transparency and the plot style.
+    Properties,
     /// The icon buttons, then the list of layers new text goes on.
     TextLayer,
     /// No buttons: the Text Editor's oblique angle, tracking and width
@@ -108,6 +110,7 @@ pub const LEADER_LAUNCHER: &str = "LEADER_LAUNCHER";
 /// Annotate > Tables: the corner arrow to the table styles.
 pub const TABLE_LAUNCHER: &str = "TABLE_LAUNCHER";
 
+pub const PROPERTIES_ID: &str = "properties_extension";
 pub const DRAW_ID: &str = "draw_extension";
 pub const MODIFY_ID: &str = "modify_extension";
 pub const REFERENCE_ID: &str = "reference_extension";
@@ -388,6 +391,18 @@ fn build() -> Vec<(&'static str, PanelExtras)> {
                 Layout::Grid,
                 None,
                 vec![wblock(), attdef(), attman(), attsync(), base()],
+            ),
+        ),
+        // List, then the transparency and the plot style of the selected
+        // objects, or of new ones.
+        (
+            "draw/Properties",
+            extras(
+                "Properties",
+                PROPERTIES_ID,
+                Layout::Properties,
+                None,
+                vec![tool("LIST", "List", crate::icon_assets::LIST)],
             ),
         ),
         (

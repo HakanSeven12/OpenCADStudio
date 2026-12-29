@@ -5,7 +5,8 @@
 //   binding 1 — sampler           (bilinear; nearest magnification for raster images)
 //   binding 2 — ImageParams       (opacity uniform, 16 bytes)
 
-use crate::scene::model::image_model::ImageModel;
+use crate::scene::model::image_cut::{keep_side, push_fan};
+use crate::scene::model::image_model::{ImageModel, ImageQuadVertex};
 use iced::wgpu;
 use std::sync::Arc;
 
@@ -261,8 +262,11 @@ impl ImageGpu {
             let Some(level) = level_for(index) else {
                 continue;
             };
+            // A copy that a clipped block cuts is drawn alone: each has a cut of
+            // its own.
             let key = model
                 .render_instance
+                .filter(|_| model.cuts.is_empty())
                 .map(|instance| (true, instance.source_id))
                 .unwrap_or((false, index as u64));
             let slot = *slots.entry(key).or_insert_with(|| {
@@ -372,10 +376,11 @@ impl ImageGpu {
             wgpu::BufferUsages::UNIFORM,
         ));
 
+        let shown = model.shown_triangles();
         let mut output = Vec::with_capacity(x_tiles.len() * y_tiles.len());
         for y in &y_tiles {
             for x in &x_tiles {
-                let verts = tile_vertices(model, *x, *y);
+                let verts = tile_vertices(model, &shown, *x, *y);
                 if verts.is_empty() {
                     continue;
                 }
@@ -713,45 +718,47 @@ fn tile_ranges(size: u32, limit: u32) -> Vec<TileRange> {
     ranges
 }
 
-fn tile_vertices(model: &ImageModel, x: TileRange, y: TileRange) -> Vec<ImageVertex> {
-    let source: Vec<ImageVertex> = model
-        .verts
-        .iter()
-        .map(|vertex| ImageVertex {
-            pos: vertex.pos,
-            uv: vertex.uv,
-            pos_low: vertex.pos_low,
-        })
-        .collect();
-    if x.content_start == 0
+/// The part of `shown`, triangles of `model`, that a tile of its texture draws.
+fn tile_vertices(
+    model: &ImageModel,
+    shown: &[ImageQuadVertex],
+    x: TileRange,
+    y: TileRange,
+) -> Vec<ImageVertex> {
+    let whole = x.content_start == 0
         && x.content_end == model.width
         && y.content_start == 0
-        && y.content_end == model.height
-    {
-        return source;
+        && y.content_end == model.height;
+    let vertex = |vertex: &ImageQuadVertex| ImageVertex {
+        pos: vertex.pos,
+        uv: vertex.uv,
+        pos_low: vertex.pos_low,
+    };
+    if whole {
+        return shown.iter().map(vertex).collect();
     }
 
+    // Which way along an axis of the picture the tile lies from each border.
     let bounds = [
-        (0, x.content_start as f32 / model.width as f32, true),
-        (0, x.content_end as f32 / model.width as f32, false),
-        (1, y.content_start as f32 / model.height as f32, true),
-        (1, y.content_end as f32 / model.height as f32, false),
+        (0, x.content_start as f32 / model.width as f32, 1.0),
+        (0, x.content_end as f32 / model.width as f32, -1.0),
+        (1, y.content_start as f32 / model.height as f32, 1.0),
+        (1, y.content_end as f32 / model.height as f32, -1.0),
     ];
-    let mut output = Vec::new();
-    for triangle in source.chunks_exact(3) {
+    let mut inside = Vec::new();
+    for triangle in shown.chunks_exact(3) {
         let mut polygon = triangle.to_vec();
-        for (axis, boundary, keep_greater) in bounds {
-            polygon = clip_vertices(&polygon, axis, boundary, keep_greater);
+        for (axis, boundary, inward) in bounds {
+            polygon = keep_side(&polygon, |vertex| {
+                f64::from((vertex.uv[axis] - boundary) * inward)
+            });
         }
-        for index in 1..polygon.len().saturating_sub(1) {
-            output.push(polygon[0]);
-            output.push(polygon[index]);
-            output.push(polygon[index + 1]);
-        }
+        push_fan(&polygon, &mut inside);
     }
 
     let data_width = (x.data_end - x.data_start) as f32;
     let data_height = (y.data_end - y.data_start) as f32;
+    let mut output: Vec<ImageVertex> = inside.iter().map(vertex).collect();
     for vertex in &mut output {
         vertex.uv = [
             ((vertex.uv[0] * model.width as f32 - x.data_start as f32) / data_width)
@@ -761,69 +768,6 @@ fn tile_vertices(model: &ImageModel, x: TileRange, y: TileRange) -> Vec<ImageVer
         ];
     }
     output
-}
-
-fn clip_vertices(
-    input: &[ImageVertex],
-    axis: usize,
-    boundary: f32,
-    keep_greater: bool,
-) -> Vec<ImageVertex> {
-    if input.is_empty() {
-        return Vec::new();
-    }
-    let inside = |vertex: &ImageVertex| {
-        if keep_greater {
-            vertex.uv[axis] >= boundary
-        } else {
-            vertex.uv[axis] <= boundary
-        }
-    };
-    let mut output = Vec::new();
-    let mut previous = *input.last().unwrap();
-    let mut previous_inside = inside(&previous);
-    for &current in input {
-        let current_inside = inside(&current);
-        if current_inside != previous_inside {
-            output.push(intersect_vertex(previous, current, axis, boundary));
-        }
-        if current_inside {
-            output.push(current);
-        }
-        previous = current;
-        previous_inside = current_inside;
-    }
-    output
-}
-
-fn intersect_vertex(
-    start: ImageVertex,
-    end: ImageVertex,
-    axis: usize,
-    boundary: f32,
-) -> ImageVertex {
-    let distance = end.uv[axis] - start.uv[axis];
-    let t = if distance.abs() > f32::EPSILON {
-        ((boundary - start.uv[axis]) / distance).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    ImageVertex {
-        pos: interpolate3(start.pos, end.pos, t),
-        uv: [
-            start.uv[0] + (end.uv[0] - start.uv[0]) * t,
-            start.uv[1] + (end.uv[1] - start.uv[1]) * t,
-        ],
-        pos_low: interpolate3(start.pos_low, end.pos_low, t),
-    }
-}
-
-fn interpolate3(start: [f32; 3], end: [f32; 3], t: f32) -> [f32; 3] {
-    [
-        start[0] + (end[0] - start[0]) * t,
-        start[1] + (end[1] - start[1]) * t,
-        start[2] + (end[2] - start[2]) * t,
-    ]
 }
 
 #[cfg(test)]
@@ -838,6 +782,37 @@ mod tests {
         model.width = 4096;
         model.height = 4096;
         model
+    }
+
+    /// Where a survey puts the corner of a picture.
+    const E: f64 = 500_000.0;
+    const N: f64 = 6_900_000.0;
+
+    fn place(vertex: &ImageVertex) -> [f64; 2] {
+        let [x, y, _] = super::super::super::split_sum(vertex.pos, vertex.pos_low);
+        [x - E, y - N]
+    }
+
+    /// The tiles of a large picture meet where their pixels do. A coordinate of
+    /// a survey in single precision is up to half a metre off.
+    #[test]
+    fn tiles_meet_at_the_coordinates_of_a_survey() {
+        let model = photo([E, N, E + 200.0, N + 200.0]);
+        for tile in tile_ranges(4096, 1500) {
+            let drawn = tile_vertices(&model, &model.verts, tile, tile);
+            let reach = |axis: usize| {
+                let along = drawn.iter().map(|vertex| place(vertex)[axis]);
+                along.fold([f64::MAX, f64::MIN], |[low, high], v| [low.min(v), high.max(v)])
+            };
+            let [from, to] = [tile.content_start, tile.content_end]
+                .map(|pixel| f64::from(pixel) / 4096.0 * 200.0);
+            for (found, expected) in [(reach(0), [from, to]), (reach(1), [200.0 - to, 200.0 - from])]
+            {
+                for k in 0..2 {
+                    assert!((found[k] - expected[k]).abs() < 1e-3, "{found:?} {expected:?}");
+                }
+            }
+        }
     }
 
     #[test]

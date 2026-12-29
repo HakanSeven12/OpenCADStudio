@@ -81,10 +81,10 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
         let mut ents = Vec::with_capacity(3 + NESTED_LOCAL_LINES);
         for c in 0..3 {
             let leaf_name = format!("Leaf{}", (n * 3 + c) % LEAF_BLOCKS);
-            ents.push(EntityType::Insert(Insert::new(
+            ents.push(EntityType::Insert(Box::new(Insert::new(
                 &leaf_name,
                 Vector3::new(c as f64 * 8.0, 0.0, 0.0),
-            )));
+            ))));
         }
         for i in 0..NESTED_LOCAL_LINES {
             ents.push(EntityType::Line(Line::from_points(
@@ -117,7 +117,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
         let name = format!("Leaf{}", i % LEAF_BLOCKS);
         let pos = Vector3::new((i % 200) as f64 * 10.0, (i / 200) as f64 * 10.0, 0.0);
         let ins = Insert::new(&name, pos);
-        let handle = scene.add_entity(EntityType::Insert(ins.clone()));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(ins.clone())));
         inserts.push((handle, ins));
     }
 
@@ -129,7 +129,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
             0.0,
         );
         let ins = Insert::new(&name, pos);
-        let handle = scene.add_entity(EntityType::Insert(ins.clone()));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(ins.clone())));
         inserts.push((handle, ins));
     }
 
@@ -141,7 +141,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
             0.0,
         );
         let ins = Insert::new(&name, pos);
-        let handle = scene.add_entity(EntityType::Insert(ins.clone()));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(ins.clone())));
         inserts.push((handle, ins));
     }
 
@@ -153,7 +153,7 @@ fn build_scene() -> (Scene, Vec<(Handle, Insert)>) {
             0.0,
         );
         let ins = Insert::new(&name, pos);
-        let handle = scene.add_entity(EntityType::Insert(ins.clone()));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(ins.clone())));
         inserts.push((handle, ins));
     }
 

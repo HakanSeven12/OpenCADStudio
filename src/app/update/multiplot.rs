@@ -16,7 +16,7 @@ use ocs_commands::output::multiplot::{
     MultiPlotWindowPickCommand, SamplePickResult, ScanOptions, PREVIEW_WIRE_NAME,
 };
 
-use super::file::plot::{plot_render_mode_override, plot_scene_content};
+use super::file::plot::{plot_render_mode_override, plot_scene_content, PlotView};
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::entities::layout_sheet::{window_to_sheet, PlotScale};
 use crate::io::paper_catalog::{self, Orientation, PaperSize, PaperUnits};
@@ -628,7 +628,7 @@ impl OpenCADStudio {
             .unwrap_or_else(|| PaperSize::custom(297.0, 420.0, PaperUnits::Millimeters))
     }
 
-    fn build_multiplot_pages(&mut self) -> Result<PreparedMultiPlotPages, String> {
+    pub(in crate::app) fn build_multiplot_pages(&mut self) -> Result<PreparedMultiPlotPages, String> {
         let selected: Vec<DetectedFrame> = self
             .multiplot
             .frames
@@ -651,7 +651,7 @@ impl OpenCADStudio {
         let paper = self.resolve_multiplot_paper();
         let options = Self::pdf_plot_options(&self.plot_ui.plot_dialog);
 
-        self.stamp_plot_fields();
+        self.before_plot();
         let i = self.active_tab;
         let original_layout = self.tabs[i].scene.session.current_layout.clone();
         let original_viewport = self.tabs[i].scene.session.active_viewport;
@@ -677,16 +677,6 @@ impl OpenCADStudio {
             self.plot_ui.plot_dialog.paperspace_last,
             plot_render_mode_override(&self.plot_ui.plot_dialog),
         );
-
-        if original_layout != "Model" {
-            let scene = &mut self.tabs[i].scene;
-            scene.session.current_layout = original_layout;
-            scene.session.active_viewport = original_viewport;
-            scene.session.document.header.paper_space_linetype_scaling = original_psltscale;
-            scene.session.document.header.paper_space_limit_check = original_plimcheck;
-            *scene.view_state.camera.borrow_mut() = original_camera;
-            scene.epochs.camera_generation = original_camera_generation;
-        }
 
         let mut pages = Vec::with_capacity(selected.len());
         let mut titles = Vec::with_capacity(selected.len());
@@ -722,7 +712,9 @@ impl OpenCADStudio {
                 frame.width as f32,
                 frame.height as f32,
             ));
-            let content = slice_plot_content(&base_content, frame.wcs_aabb());
+            let mut content = slice_plot_content(&base_content, frame.wcs_aabb());
+            let (_, _, x1, y1) = frame.turned_window();
+            self.lay_points_in_window(&mut content, &PlotView::plan(twist), [x0, y0, x1, y1], scale);
             pages.push(PdfPageInput {
                 content,
                 paper_w: sheet_w,
@@ -738,6 +730,16 @@ impl OpenCADStudio {
                 geopdf: None,
             });
             titles.push(frame.label.clone());
+        }
+
+        if original_layout != "Model" {
+            let scene = &mut self.tabs[i].scene;
+            scene.session.current_layout = original_layout;
+            scene.session.active_viewport = original_viewport;
+            scene.session.document.header.paper_space_linetype_scaling = original_psltscale;
+            scene.session.document.header.paper_space_limit_check = original_plimcheck;
+            *scene.view_state.camera.borrow_mut() = original_camera;
+            scene.epochs.camera_generation = original_camera_generation;
         }
         Ok((pages, titles, style))
     }
@@ -1026,7 +1028,7 @@ mod tests {
     fn add_frame_block(doc: &mut document::Document, name: &str, w: f64, h: f64) {
         let mut record = BlockRecord::new(name);
         let bh = doc
-            .add_entity(EntityType::Block(Block::new(name, Vector3::ZERO)))
+            .add_entity(EntityType::Block(Box::new(Block::new(name, Vector3::ZERO))))
             .unwrap();
         record.block_entity_handle = bh;
         let mut rect = LwPolyline::from_points(vec![
@@ -1070,12 +1072,12 @@ mod tests {
                 attr.tag = "SHEET".to_string();
                 attr.value = sheet.to_string();
                 ins.attributes.push(attr);
-                doc.add_entity(EntityType::Insert(ins)).unwrap();
+                doc.add_entity(EntityType::Insert(Box::new(ins))).unwrap();
 
                 // Duplicate overlapping insert on first frame to verify dedup.
                 if idx == 0 {
                     let dup = Insert::new("TITLE_BLOCK", Vector3::new(x + 0.1, y + 0.1, 0.0));
-                    doc.add_entity(EntityType::Insert(dup)).unwrap();
+                    doc.add_entity(EntityType::Insert(Box::new(dup))).unwrap();
                 }
 
                 // Geometry inside each frame.
@@ -1164,15 +1166,15 @@ mod tests {
             doc.layers.add(Layer::new("BORDERS")).unwrap();
 
             let h1 = doc
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "TB_A3",
                     Vector3::new(0.0, 0.0, 0.0),
-                )))
+                ))))
                 .unwrap();
-            doc.add_entity(EntityType::Insert(Insert::new(
+            doc.add_entity(EntityType::Insert(Box::new(Insert::new(
                 "TB_A3",
                 Vector3::new(500.0, 0.0, 0.0),
-            )))
+            ))))
             .unwrap();
 
             // 4-LINE A4 border + small 4-LINE sub-box on BORDERS layer.

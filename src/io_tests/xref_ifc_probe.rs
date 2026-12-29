@@ -68,7 +68,7 @@ fn add_reference(scene: &mut Scene, source_name: &str, view: &View) -> (Handle, 
     doc.block_records.add(block).unwrap();
     let mut insert = Insert::new(BLOCK, Vector3::new(2000.0, 3000.0, 0.0));
     view.set_on_insert(&mut insert);
-    let insert_handle = doc.add_entity(EntityType::Insert(insert)).unwrap();
+    let insert_handle = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     (block_handle, insert_handle)
 }
 
@@ -230,7 +230,7 @@ fn legacy_v1_view(model: &ifc_plan::PlanModel) -> View {
         record.add_value(XDataValue::String(value));
     }
     insert.common.extended_data.upsert_record(record);
-    doc.add_entity(EntityType::Insert(insert)).unwrap();
+    doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
     let view = ifc_slice::views(&doc).remove(&handle).unwrap();
     assert_ne!(view, View::new(model, 0, 1.2, 1.5).unwrap());
     view
@@ -326,7 +326,7 @@ fn probe_case(name: &str, modified: &[u8], y: f64, legacy: bool) {
         for format in ["dwg", "dxf"] {
             let host = dir.join(format!("host.{format}"));
             let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
-            merged_copies().lock().unwrap().remove(&block);
+            merged_copies().lock().unwrap().take(&scene.session.document, block);
             let mut reopened = Scene::new();
             reopened.session.document = crate::io::load_bytes_finalized(&host, bytes).unwrap();
             let block = reopened.session.document.block_records.get(BLOCK).unwrap();
@@ -478,7 +478,7 @@ fn browser_ifc_xref_reloads_registered_source_and_preserves_dimensions() {
     strip_resolved_xref_content(&mut saved);
     for format in ["dwg", "dxf"] {
         let bytes = crate::io::save_to_bytes(&saved, format, saved.version).unwrap();
-        merged_copies().lock().unwrap().remove(&block);
+        merged_copies().lock().unwrap().take(&scene.session.document, block);
         let mut reopened = Scene::new();
         reopened.session.document =
             crate::io::load_bytes_finalized(Path::new(&format!("browser.{format}")), bytes)

@@ -93,7 +93,7 @@ struct ViewScale {
 /// The scale `text` asks for, as (name, paper per drawing unit, whether it is
 /// one of `scales`): a name of the list, with or without its spaces (a space
 /// ends the typed word), or a ratio such as `1:75`.
-pub(super) fn read_scale(
+pub fn read_scale(
     text: &str,
     scales: &[(String, f64)],
     sheet_unit: f64,

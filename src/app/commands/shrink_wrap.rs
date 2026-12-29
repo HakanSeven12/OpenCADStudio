@@ -169,7 +169,7 @@ impl OpenCADStudio {
             let mut entity = if request.heights {
                 let mut line = Polyline3D::from_points(outline_points(outline).into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect());
                 line.close();
-                EntityType::Polyline3D(line)
+                EntityType::Polyline3D(Box::new(line))
             } else {
                 let mut line = LwPolyline::new();
                 line.is_closed = true;

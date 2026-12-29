@@ -161,7 +161,7 @@ fn an_underlay_adjusted_for_a_dark_screen_plots_its_own_colours() {
         def.handle,
         document::objects::ObjectType::UnderlayDefinition(def),
     );
-    let handle = scene.add_entity(EntityType::Underlay(underlay));
+    let handle = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
 
     let middle = |image: &crate::scene::model::image_model::ImageModel| {
         let at = (image.height / 2 * image.width + image.width / 2) as usize * 4;
@@ -278,7 +278,7 @@ fn model_with_underlays() -> (Scene, Vec<Handle>) {
             let mut underlay = document::entities::Underlay::pdf();
             underlay.definition_handle = definition;
             underlay.insertion_point = Vector3::new(f64::from(k) * 2.0, 0.0, 0.0);
-            scene.add_entity(EntityType::Underlay(underlay))
+            scene.add_entity(EntityType::Underlay(Box::new(underlay)))
         })
         .collect();
     (scene, handles)

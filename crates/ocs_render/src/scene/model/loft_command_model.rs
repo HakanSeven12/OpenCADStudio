@@ -12,7 +12,7 @@ pub fn embedded_section(entity: &EntityType) -> Option<EmbeddedEntity> {
         // A region as the curve round it, as the reference records it.
         EntityType::Region(region) => Some(
             super::sweep_model::region_boundary_entity(entity).map_or_else(
-                || EmbeddedEntity::Region(region.clone()),
+                || EmbeddedEntity::Region(region.as_ref().clone()),
                 |(curve, _)| curve,
             ),
         ),

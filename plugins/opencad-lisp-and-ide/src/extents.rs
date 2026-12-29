@@ -508,14 +508,14 @@ mod tests {
     fn ellipses_are_measured_tightly() {
         let host = DebugHost::new(None);
         let ellipse = |major: Vector3, end: f64| {
-            EntityType::Ellipse(Ellipse {
+            EntityType::Ellipse(Box::new(Ellipse {
                 center: Vector3::new(10.0, 10.0, 0.0),
                 major_axis: major,
                 minor_axis_ratio: 0.5,
                 start_parameter: 0.0,
                 end_parameter: end,
                 ..Default::default()
-            })
+            }))
         };
         near(
             ellipse(Vector3::new(2.0, 2.0, 0.0), TAU),
@@ -538,7 +538,7 @@ mod tests {
         let mut insert = Insert::new("BBA", Vector3::new(10.0, 20.0, 0.0));
         insert.normal = down;
         near(
-            EntityType::Insert(insert),
+            EntityType::Insert(Box::new(insert)),
             &host,
             [-14.0, 20.0, 0.0],
             [-10.0, 22.0, 0.0],
@@ -547,7 +547,7 @@ mod tests {
         (text.value, text.height, text.normal) = ("XX".into(), 2.0, down);
         text.insertion_point = Vector3::new(5.0, 5.0, 0.0);
         near(
-            EntityType::Text(text),
+            EntityType::Text(Box::new(text)),
             &host,
             [-7.6, 5.0, 0.0],
             [-5.0, 7.0, 0.0],

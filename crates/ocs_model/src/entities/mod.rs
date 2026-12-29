@@ -43,6 +43,7 @@ pub mod expr_eval;
 pub mod extended;
 pub mod filer_fields;
 pub mod field;
+pub mod follow_line;
 pub mod hatch;
 pub mod header_vars;
 pub mod helix;
@@ -72,6 +73,9 @@ pub mod multileader_block;
 mod multileader_block_tests;
 pub mod multileader_plane;
 pub mod multileader_text;
+pub mod multileader_values;
+#[cfg(test)]
+mod multileader_values_tests;
 pub mod names;
 pub mod object;
 pub mod object_data;

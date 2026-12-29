@@ -68,7 +68,7 @@ fn continuity_packet_xrecord_chunks_and_real_block_binding_survive_dwg_dxf() {
         for _ in 0..2 {
             let mut insert = document::entities::Insert::new(name, document::types::Vector3::ZERO);
             insert.common.handle = doc.allocate_handle();
-            doc.add_entity(document::EntityType::Insert(insert))
+            doc.add_entity(document::EntityType::Insert(Box::new(insert)))
                 .unwrap();
         }
     }

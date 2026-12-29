@@ -137,7 +137,7 @@ fn place_images(
         raster.common.layer = image.layer.clone();
         result
             .entities
-            .push(document::EntityType::RasterImage(raster));
+            .push(document::EntityType::RasterImage(Box::new(raster)));
     }
 }
 
@@ -178,7 +178,7 @@ impl OpenCADStudio {
                 let path = def.file_path.clone();
                 let page = crate::entities::underlay::page_of(def).to_string();
                 let underlay = Box::new(underlay.clone());
-                (JobKind::Underlay { request, underlay }, path, page)
+                (JobKind::Underlay { request, underlay: *underlay }, path, page)
             }
             PdfImportSource::File(import) => {
                 let (path, page) = (import.path.clone(), import.page.clone());
@@ -350,7 +350,7 @@ impl OpenCADStudio {
                     );
                 }
                 insert.common.layer = current_layer;
-                scene.add_entity(document::EntityType::Insert(insert));
+                scene.add_entity(document::EntityType::Insert(Box::new(insert)));
             }
         } else {
             // One batch: the same per-object work as `add_entity` (layer,
@@ -738,7 +738,7 @@ fn embedded_raster(
             solid.common.layer = image.layer.clone();
             solid.common.color = Color::Rgb { r, g, b };
             solid.common.transparency = Transparency::Explicit(255 - alpha);
-            solids.push(document::EntityType::Solid(solid));
+            solids.push(document::EntityType::Solid(Box::new(solid)));
         }
         active = next;
     }
@@ -830,7 +830,7 @@ mod geo_attach_tests {
                 };
                 let page = crate::entities::underlay::definition(underlay, document)
                     .map(|definition| definition.page_name.clone())?;
-                Some((page, underlay.clone()))
+                Some((page, underlay.as_ref().clone()))
             })
             .collect()
     }
@@ -1517,7 +1517,7 @@ mod pdfimport_tests {
             .session.document
             .entities()
             .filter_map(|e| match e {
-                EntityType::Underlay(u) => Some((u.common.handle, u.clone())),
+                EntityType::Underlay(u) => Some((u.common.handle, u.as_ref().clone())),
                 _ => None,
             })
             .collect()

@@ -528,7 +528,7 @@ impl<'a> Definitions<'a> {
     ) -> Option<Line<'a>> {
         let definitions = self.0.entry(block).or_insert_with(|| {
             let definition = |entity: &'a EntityType| match entity {
-                EntityType::AttributeDefinition(definition) => Some(definition),
+                EntityType::AttributeDefinition(definition) => Some(definition.as_ref()),
                 _ => None,
             };
             document
@@ -776,7 +776,7 @@ mod tests {
             record.handle = document.allocate_handle();
             definition.common.owner_handle = record.handle;
             document.block_records.add(record).unwrap();
-            document.add_entity(EntityType::AttributeDefinition(definition.clone())).unwrap();
+            document.add_entity(EntityType::AttributeDefinition(Box::new(definition.clone()))).unwrap();
 
             let mut attribute = AttributeEntity::new("NOTE".into(), String::new());
             attribute.height = 2.5;
@@ -787,7 +787,7 @@ mod tests {
             attribute.insertion_point = point + below;
             let mut insert = Insert::new("TITLE", Vector3::ZERO);
             insert.attributes.push(attribute.clone());
-            let mut entity = EntityType::Insert(insert);
+            let mut entity = EntityType::Insert(Box::new(insert));
             follow_edit(&document, None, &mut entity);
             let EntityType::Insert(insert) = &entity else { unreachable!() };
             assert!(near(insert.attributes[0].insertion_point, point + below), "turn {turn}");
@@ -795,8 +795,8 @@ mod tests {
             // Given again to one that had lost it.
             let mut lost = attribute.clone();
             lost.insertion_point = point;
-            let mut again = EntityType::AttributeEntity(attribute);
-            follow_edit(&document, Some(&EntityType::AttributeEntity(lost)), &mut again);
+            let mut again = EntityType::AttributeEntity(Box::new(attribute));
+            follow_edit(&document, Some(&EntityType::AttributeEntity(Box::new(lost))), &mut again);
             let EntityType::AttributeEntity(again) = again else { unreachable!() };
             assert!(near(again.insertion_point, point + below), "turn {turn}");
         }
@@ -834,7 +834,7 @@ mod tests {
         ] {
             for (what, change) in changes {
                 let made = justified(&document, "AB", "Standard", h, v);
-                let handle = document.add_entity(EntityType::Text(made)).unwrap();
+                let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
                 edit(&mut document, handle, change);
                 let after = text(&document, handle);
                 let expected = drawn_from(&document, after);
@@ -855,7 +855,7 @@ mod tests {
         let mut made = justified(&document, "ABCD", "Standard", H::Center, V::Baseline);
         made.insertion_point.x -= 0.7;
         let stored = made.insertion_point;
-        let handle = document.add_entity(EntityType::Text(made)).unwrap();
+        let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
         edit(&mut document, handle, |t| {
             t.common.color = document::types::Color::Index(1);
             t.oblique_angle = 0.3;
@@ -877,7 +877,7 @@ mod tests {
             let mut made = Text::with_value("AB", Vector3::ZERO).with_height(10.0);
             made.horizontal_alignment = h;
             made.alignment_point = Some(AT);
-            let handle = document.add_entity(EntityType::Text(made)).unwrap();
+            let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
             edit(&mut document, handle, |t| t.value = "ABCDEFGHIJKL".into());
             assert_eq!(
                 text(&document, handle).insertion_point,
@@ -904,7 +904,7 @@ mod tests {
             let mut made = justified(&document, "REV 11", style, H::Center, V::Baseline);
             let half = AT.x - made.insertion_point.x;
             made.insertion_point.x = AT.x - half * stored_as;
-            let handle = document.add_entity(EntityType::Text(made)).unwrap();
+            let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
             edit(&mut document, handle, |t| t.value = "REV 11.".into());
             let after = text(&document, handle);
             let dot = AT.x - drawn_from(&document, after).x - half;
@@ -926,7 +926,7 @@ mod tests {
         let value = "PLAN AND PROFILE, SHEET 1";
         let mut made = justified(&document, value, "Missing", H::Right, V::Baseline);
         made.insertion_point.x = AT.x - 0.85 * (AT.x - made.insertion_point.x);
-        let handle = document.add_entity(EntityType::Text(made)).unwrap();
+        let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
         edit(&mut document, handle, |t| t.value = "NO".into());
         let after = text(&document, handle);
         let drawn = AT.x - drawn_from(&document, after).x;
@@ -942,7 +942,7 @@ mod tests {
         let mut made = justified(&document, "ABCD", "Notes", H::Center, V::Baseline);
         made.insertion_point.x -= 0.7;
         let stored = made.insertion_point;
-        let handle = document.add_entity(EntityType::Text(made)).unwrap();
+        let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
         document.text_styles.rename("Notes", "Labels").unwrap();
         edit(&mut document, handle, |t| t.style = "Labels".into());
         assert_eq!(text(&document, handle).insertion_point, stored);
@@ -958,7 +958,7 @@ mod tests {
         let mut made = justified(&document, "ABCDEF", "Down", H::Center, V::Baseline);
         let column = Vector3::new(-4.0, 55.0, 0.0);
         made.insertion_point = AT + column;
-        let handle = document.add_entity(EntityType::Text(made)).unwrap();
+        let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
         edit(&mut document, handle, |t| {
             t.common.color = document::types::Color::Index(1)
         });
@@ -986,7 +986,7 @@ mod tests {
             let mut made = justified(&document, "AB", "Standard", H::Center, V::Baseline);
             made.insertion_point.z = from.0;
             made.alignment_point = Some(Vector3::new(AT.x, AT.y, from.1));
-            let handle = document.add_entity(EntityType::Text(made)).unwrap();
+            let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
             edit(&mut document, handle, |t| {
                 t.insertion_point.z = to.0;
                 t.alignment_point = Some(Vector3::new(AT.x, AT.y, to.1));
@@ -1007,7 +1007,7 @@ mod tests {
         attribute.common.handle = document.allocate_handle();
         let mut insert = Insert::new("BUBBLE", AT);
         insert.attributes.push(attribute);
-        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let handle = document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         let before = document.get_entity_arc(handle);
         if let Some(EntityType::Insert(insert)) = document.get_entity_mut(handle) {
             insert.attributes[0].horizontal_alignment = HorizontalAlignment::Center;
@@ -1031,7 +1031,7 @@ mod tests {
         upright.value = "ABCDEF".into();
         let start = drawn_from(&document, &upright) - AT;
         for (flags, x, y) in [(2, -1.0, 1.0), (4, 1.0, -1.0), (6, -1.0, -1.0)] {
-            let handle = document.add_entity(EntityType::Text(made.clone())).unwrap();
+            let handle = document.add_entity(EntityType::Text(Box::new(made.clone()))).unwrap();
             edit(&mut document, handle, |t| t.generation_flags = flags);
             edit(&mut document, handle, |t| t.value = "ABCDEF".into());
             let expected = AT + Vector3::new(start.x * x, start.y * y, 0.0);
@@ -1055,8 +1055,8 @@ mod tests {
         let kept = copy.insertion_point;
         let mut lost = made;
         lost.insertion_point = Vector3::ZERO;
-        let lost = document.add_entity(EntityType::Text(lost)).unwrap();
-        let copy = document.add_entity(EntityType::Text(copy)).unwrap();
+        let lost = document.add_entity(EntityType::Text(Box::new(lost))).unwrap();
+        let copy = document.add_entity(EntityType::Text(Box::new(copy))).unwrap();
         follow_edits(&mut document, [(lost, None), (copy, None)]);
         assert!(near(text(&document, lost).insertion_point, expected));
         assert_eq!(text(&document, copy).insertion_point, kept);
@@ -1100,7 +1100,7 @@ mod tests {
             &mut document,
             "BUBBLE",
             Vector3::ZERO,
-            &[EntityType::AttributeDefinition(tag.clone())],
+            &[EntityType::AttributeDefinition(Box::new(tag.clone()))],
         );
         let mut insert = Insert::new("BUBBLE", Vector3::new(30.0, 40.0, 0.0));
         insert.set_x_scale(2.0);
@@ -1112,7 +1112,7 @@ mod tests {
         document::Entity::apply_transform(&mut a, &place);
         a.common.handle = document.allocate_handle();
         insert.attributes.push(a);
-        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let handle = document.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         follow_edits(&mut document, [(handle, None)]);
         assert_attribute_starts_with_its_letters(&document, handle, "1");
 
@@ -1125,7 +1125,7 @@ mod tests {
 
         // The definition itself shows its tag.
         let handle = document
-            .add_entity(EntityType::AttributeDefinition(tag))
+            .add_entity(EntityType::AttributeDefinition(Box::new(tag)))
             .unwrap();
         let before = document.get_entity_arc(handle);
         if let Some(EntityType::AttributeDefinition(d)) = document.get_entity_mut(handle) {
@@ -1149,7 +1149,7 @@ mod tests {
             ensure_scale_object(document, &Scale::new(&format!("1:{scale}"), 1.0, scale))
         });
         let made = justified(document, "AB", "Standard", H::Center, V::Baseline);
-        let handle = document.add_entity(EntityType::Text(made)).unwrap();
+        let handle = document.add_entity(EntityType::Text(Box::new(made))).unwrap();
         for scale in scales {
             assert!(create_annotation_context(document, handle, scale));
         }

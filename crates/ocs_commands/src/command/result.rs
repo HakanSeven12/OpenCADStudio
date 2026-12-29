@@ -245,6 +245,21 @@ pub enum HostRequest {
     SetTexteditMode(bool),
 }
 
+/// What FOLLOWLINE asks for. A source is the object picked and where: a line,
+/// or the block reference that shows it.
+pub enum FollowLineEdit {
+    Create {
+        distance: f64,
+        source: (document::Handle, glam::DVec3),
+        side: glam::DVec3,
+    },
+    Rebind {
+        line: document::Handle,
+        source: (document::Handle, glam::DVec3),
+    },
+    Detach(document::Handle),
+}
+
 /// An edit a step makes to the drawing: committing, replacing or
 /// transforming objects, constraints, block authoring, solids.
 #[allow(dead_code)]
@@ -384,6 +399,9 @@ pub enum DocumentEdit {
         definition: document::Handle,
         location: glam::DVec3,
     },
+    /// Finish XLA with the layer or reference resolved at the pick.
+    HideXrefLayer(String),
+    UnloadReference(crate::io::xref_model::UnloadKey),
     /// Turn a layer off (or back on) and keep the command for its next pick.
     SetLayerOn {
         layer: String,
@@ -780,6 +798,8 @@ pub enum DocumentEdit {
         first: (document::Handle, glam::DVec3),
         second: (document::Handle, glam::DVec3),
     },
+    /// A line that follows another one at a fixed distance.
+    FollowLine(FollowLineEdit),
     EditDimensionBreak {
         dimensions: Vec<document::Handle>,
         operation: DimensionBreakOperation,

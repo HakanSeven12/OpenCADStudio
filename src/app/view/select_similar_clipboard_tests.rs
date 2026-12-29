@@ -246,10 +246,10 @@ fn copied_blocks_follow_cursor_when_pasted_via_iced_keyboard() {
     let handles: Vec<_> = [20.0, 70.0]
         .into_iter()
         .map(|x| {
-            app.tabs[i].scene.add_entity(EntityType::Insert(Insert::new(
+            app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(Insert::new(
                 "ClipboardPreview",
                 Vector3::new(x, 10.0, 0.0),
-            )))
+            ))))
         })
         .collect();
     app.tabs[i].scene.select_entities(&handles);

@@ -49,7 +49,7 @@ fn notes_in(app: &OpenCADStudio) -> Vec<Insert> {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     doc.entities()
         .filter_map(|e| match e {
-            EntityType::Insert(insert) if notes::is_note(doc, insert) => Some(insert.clone()),
+            EntityType::Insert(insert) if notes::is_note(doc, insert) => Some(insert.as_ref().clone()),
             _ => None,
         })
         .collect()
@@ -427,7 +427,7 @@ fn sample_fixture_reads_as_documented() {
     let mut found: Vec<&Insert> = doc
         .entities()
         .filter_map(|e| match e {
-            EntityType::Insert(insert) if notes::is_note(&doc, insert) => Some(insert),
+            EntityType::Insert(insert) if notes::is_note(&doc, insert) => Some(insert.as_ref()),
             _ => None,
         })
         .collect();
@@ -498,7 +498,7 @@ fn note_at(app: &OpenCADStudio, handle: document::Handle) -> Insert {
         .document
         .get_entity(handle)
     {
-        Some(EntityType::Insert(insert)) => insert.clone(),
+        Some(EntityType::Insert(insert)) => insert.as_ref().clone(),
         _ => panic!("no note"),
     }
 }

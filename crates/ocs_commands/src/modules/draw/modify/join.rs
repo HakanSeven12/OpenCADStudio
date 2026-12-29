@@ -820,7 +820,7 @@ fn join_chain(
     if closed {
         pl.close();
     }
-    Some((handles, vec![EntityType::Polyline3D(pl)]))
+    Some((handles, vec![EntityType::Polyline3D(Box::new(pl))]))
 }
 
 /// Stitch directed segments into a single chain by matching endpoints,
@@ -1033,9 +1033,9 @@ mod join_tests {
             Vector3::new(2.0, 1.0, 0.0),
         ];
         candidate.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
-        let candidate_entity = EntityType::Spline(candidate);
+        let candidate_entity = EntityType::Spline(Box::new(candidate));
         let (result, consumed) = join_to_source(
-            &EntityType::Spline(source),
+            &EntityType::Spline(Box::new(source)),
             &[(candidate_handle, &candidate_entity)],
         )
         .unwrap();

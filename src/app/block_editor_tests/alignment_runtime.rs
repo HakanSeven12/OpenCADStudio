@@ -51,10 +51,10 @@ fn block_alignment_runtime_grip_events_preview_history_and_native_roundtrips() {
             let other = app.tabs[i]
                 .scene
                 .session.document
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "EDIT_ME",
                     Vector3::new(-30., -30., 0.),
-                )))
+                ))))
                 .unwrap();
             app.tabs[i]
                 .scene

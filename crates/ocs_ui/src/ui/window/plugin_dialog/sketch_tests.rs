@@ -1,6 +1,6 @@
 //! API v64: a plugin's small drawing.
 
-use super::sketch::mark_path;
+use super::sketch::{mark_path, sketch_view};
 use super::*;
 use crate::ui::dock::Chrome;
 use crate::ui::window::plugin_panel::PluginPanelState;
@@ -36,6 +36,34 @@ fn riser() -> DialogControl {
                 color: None,
             },
         ],
+    }
+}
+
+/// The columns of a `room` wide panel in which a sketch 300 wide with a red
+/// line near its right side shows red.
+fn red_columns(room: f32) -> Vec<usize> {
+    use iced_test::core::renderer::{Headless, Settings, Style};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+
+    let _guard = crate::ui::headless_ui_lock();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(Settings::default(), Some("tiny-skia")))
+        .expect("headless renderer");
+    let items = [SketchItem::Line { from: [280.0, 0.0], to: [280.0, 80.0], color: Some([255, 0, 0]) }];
+    let size = iced::Size::new(room, 80.0);
+    let mut ui = UserInterface::build(sketch_view(&items, 300.0, 80.0), size, Cache::default(), &mut renderer);
+    let style = Style { text_color: iced::Color::BLACK };
+    ui.draw(&mut renderer, &iced::Theme::Light, &style, iced::mouse::Cursor::Unavailable);
+    let pixels = renderer.screenshot(iced::Size::new(room as u32, 80), 1.0, iced::Color::WHITE);
+    let row = &pixels[..room as usize * 4];
+    (0..room as usize).filter(|x| row[x * 4] > 200 && row[x * 4 + 1] < 180).collect()
+}
+
+#[test]
+fn a_sketch_draws_smaller_in_a_narrower_panel_and_never_larger() {
+    for (room, at) in [(150.0, 140), (300.0, 280), (600.0, 280)] {
+        let columns = red_columns(room);
+        assert!(!columns.is_empty(), "{room}: the right side is cut");
+        assert!(columns.iter().all(|x| x.abs_diff(at) <= 2), "{room}: {columns:?}");
     }
 }
 

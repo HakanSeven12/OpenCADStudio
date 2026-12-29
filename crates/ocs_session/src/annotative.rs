@@ -744,7 +744,7 @@ pub fn transform_insert_attribute_contexts(
             if !place_attribute_for_annotation_scale(doc, &mut placed, Some(scale)) {
                 continue;
             }
-            let mut entity = EntityType::AttributeEntity(placed);
+            let mut entity = EntityType::AttributeEntity(Box::new(placed));
             crate::entities::dispatch::apply_transform(&mut entity, transform);
             let EntityType::AttributeEntity(transformed) = entity else {
                 continue;
@@ -893,6 +893,28 @@ fn apply_hatch_context(hatch: &mut document::entities::Hatch, context: &HatchSca
             path
         })
         .collect();
+}
+
+/// Give every scale representation of a hatch the boundary the hatch has now:
+/// each stores a boundary of its own.
+pub fn sync_hatch_boundary_to_contexts(doc: &mut Document, handle: Handle) {
+    let Some(entity) = doc.get_entity(handle) else {
+        return;
+    };
+    let EntityType::Hatch(hatch) = entity else {
+        return;
+    };
+    let paths = hatch.paths.clone();
+    for (object, _) in annotation_context_objects_for_entity(doc, entity) {
+        let Some(ObjectType::ObjectContextData(data)) = doc.objects.get_mut(&object) else {
+            continue;
+        };
+        match &mut data.kind {
+            ObjectContextKind::HatchScale(value) => sync_hatch_loops(&mut value.loops, &paths),
+            ObjectContextKind::HatchView(value) => sync_hatch_loops(&mut value.hatch.loops, &paths),
+            _ => {}
+        }
+    }
 }
 
 fn sync_hatch_loops(loops: &mut Vec<HatchLoopContext>, paths: &[document::entities::BoundaryPath]) {
@@ -2023,7 +2045,7 @@ mod attribute_scale_tests {
         let mut record = document::tables::BlockRecord::new("TAG");
         record.handle = doc.allocate_handle();
         let block = document::entities::Block::new("TAG", Vector3::ZERO);
-        record.block_entity_handle = doc.add_entity(EntityType::Block(block)).unwrap();
+        record.block_entity_handle = doc.add_entity(EntityType::Block(Box::new(block))).unwrap();
         let begin = record.block_entity_handle;
         doc.block_records.add(record).unwrap();
         set_entity_xdata(&mut doc, begin, "AcadAnnotative", annotative_marker(true));
@@ -2038,7 +2060,7 @@ mod attribute_scale_tests {
         insert.set_y_scale(100.0);
         insert.set_z_scale(100.0);
         insert.attributes.push(attribute);
-        let insert = doc.add_entity(EntityType::Insert(insert)).unwrap();
+        let insert = doc.add_entity(EntityType::Insert(Box::new(insert))).unwrap();
         if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
             reference.attributes[0].common.owner_handle = insert;
         }

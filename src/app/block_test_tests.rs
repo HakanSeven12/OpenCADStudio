@@ -33,10 +33,10 @@ fn fixture() -> (OpenCADStudio, usize, Handle) {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "SAMPLE",
             Vector3::new(100.0, 200.0, 0.0),
-        )))
+        ))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     (app, i, reference)
@@ -910,13 +910,13 @@ fn block_test_attributes_use_defaults_and_the_stored_base_point() {
     attribute.insertion_point = Vector3::new(12.0, 23.0, 0.0);
     attribute.common.owner_handle = owner;
     let definition = doc
-        .add_entity(EntityType::AttributeDefinition(attribute))
+        .add_entity(EntityType::AttributeDefinition(Box::new(attribute)))
         .unwrap();
     let mut fixed = AttributeDefinition::new("FIXED".into(), "Fixed".into(), "always".into());
     fixed.insertion_point = Vector3::new(12.0, 24.0, 0.0);
     fixed.common.owner_handle = owner;
     fixed.flags.constant = true;
-    doc.add_entity(EntityType::AttributeDefinition(fixed))
+    doc.add_entity(EntityType::AttributeDefinition(Box::new(fixed)))
         .unwrap();
     let _ = app.open_block_test(source);
     let doc = &app.tabs[app.active_tab].scene.session.document;

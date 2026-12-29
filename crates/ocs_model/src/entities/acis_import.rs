@@ -53,12 +53,12 @@ fn entity_as(document: &SatDocument, class: Class) -> Option<EntityType> {
         Class::Solid => {
             let mut solid = Solid3D::new();
             solid.set_sat_document(document);
-            EntityType::Solid3D(solid)
+            EntityType::Solid3D(Box::new(solid))
         }
         Class::Region => {
             let mut region = Region::new();
             region.set_sat_document(document);
-            EntityType::Region(region)
+            EntityType::Region(Box::new(region))
         }
         Class::Surface => {
             let mut surface = Surface::new(SurfaceKind::Generic);
@@ -402,9 +402,9 @@ mod material_tests {
         assert_eq!(body_colors(&sat, &bodies[0]).0.len(), 2, "the colours stay");
         let mut solid = Solid3D::new();
         solid.set_sat_document(&sat);
-        let mut entity = EntityType::Solid3D(solid);
+        let mut entity = EntityType::Solid3D(Box::new(solid));
         let binary = document::entities::acis::SabWriter::write(&sat);
-        let binary = EntityType::Solid3D(Solid3D::from_sab(binary));
+        let binary = EntityType::Solid3D(Box::new(Solid3D::from_sab(binary)));
         assert_eq!(materials_named(&binary).len(), 2, "binary data too");
         let mut found = materials_named(&entity);
         found.sort_unstable();

@@ -259,7 +259,7 @@ fn lookup_reverse_selection_evaluates_saved_reference_geometry() {
     apply_table(&mut document, definition, lookup, lookup_table).unwrap();
     let original_line = document.get_entity(line).unwrap().clone();
     let insert = document
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
 
     let mut hidden = document.clone();
@@ -371,7 +371,7 @@ fn lookup_and_property_table_rows_preserve_changed_bases_in_drawing_and_test_con
                 .unwrap();
             }
             let insert = document
-                .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
                 .unwrap();
             let baseline = document.clone();
             let input = actions::Value::Frame {
@@ -482,7 +482,7 @@ fn lookup_updated_angle_rotates_polar_parameter_and_materializes_action_geometry
     ];
     apply_table(&mut document, definition, lookup, table).unwrap();
     let insert = document
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
 
     let evaluated = evaluate_reference_choice(&document, insert, "Large")
@@ -610,7 +610,7 @@ fn lookup_basepoint_existing_attributes_follow_anchor_and_editor_frame() {
     attdef.common.owner_handle = definition;
     scene
         .session.document
-        .add_entity(EntityType::AttributeDefinition(attdef))
+        .add_entity(EntityType::AttributeDefinition(Box::new(attdef)))
         .unwrap();
     let mut insert = Insert::new("LOOKUP", Vector3::new(10.0, 20.0, 0.0)).with_scale(2.0, 3.0, 1.0);
     insert.rotation = 0.5;
@@ -620,7 +620,7 @@ fn lookup_basepoint_existing_attributes_follow_anchor_and_editor_frame() {
     insert.attributes.push(attribute);
     let handle = scene
         .session.document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     block_basepoint::create(&mut scene.session.document, definition, Vector3::new(3.0, 4.0, 0.0)).unwrap();
     let Some(EntityType::Insert(i)) = scene.session.document.get_entity(handle) else {
@@ -676,7 +676,7 @@ fn a_lookup_output_that_matches_no_row_prints_nothing() {
     }
     apply_table(&mut document, definition, lookup, table).unwrap();
     let insert = document
-        .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
         .unwrap();
     let rows = reference_properties(&document, None, 0, insert);
     let value = rows
@@ -747,7 +747,7 @@ fn lookup_rows_publish_transported_linear_frames() {
                 .find(|p| p.handle == child)
                 .unwrap();
             let insert = document
-                .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
                 .unwrap();
             let baseline = document.clone();
             for (label, offset) in [("Large", DVec3::X * 2.), ("Small", DVec3::ZERO)] {
@@ -847,13 +847,13 @@ fn property_table_rows_preserve_independent_transported_linear_input() {
                 .find(|p| p.handle == child)
                 .unwrap();
             let first = document
-                .add_entity(EntityType::Insert(Insert::new("LOOKUP", Vector3::ZERO)))
+                .add_entity(EntityType::Insert(Box::new(Insert::new("LOOKUP", Vector3::ZERO))))
                 .unwrap();
             let second = document
-                .add_entity(EntityType::Insert(Insert::new(
+                .add_entity(EntityType::Insert(Box::new(Insert::new(
                     "LOOKUP",
                     Vector3::UNIT_X * 50.,
-                )))
+                ))))
                 .unwrap();
             let baseline = document.clone();
             let input = actions::Value::Point(target.end + DVec3::X * 3.);
@@ -917,7 +917,7 @@ fn imported_basepoint_parameter_does_not_shift_zero_origin_block_insert() {
         "OUTER",
         Vector3::ZERO,
         vec![EntityType::Insert(
-            Insert::new("INNER", Vector3::ZERO).with_scale(0.5, 0.5, 1.0),
+            Box::new(Insert::new("INNER", Vector3::ZERO).with_scale(0.5, 0.5, 1.0)),
         )],
     );
     scene.define_block_raw(
@@ -970,7 +970,7 @@ fn imported_basepoint_parameter_does_not_shift_zero_origin_block_insert() {
     let handle = scene
         .session
         .document
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     for ext in ["dwg", "dxf"] {
         let bytes = crate::io::save_to_bytes(

@@ -36,7 +36,7 @@ fn block_text_depth_composes_through_the_instance_path() {
     wipe.insertion_point = Vector3::new(-10.0, -10.0, 0.0);
     wipe.u_vector = Vector3::new(20.0, 0.0, 0.0);
     wipe.v_vector = Vector3::new(0.0, 20.0, 0.0);
-    let mut wipe_e = EntityType::Wipeout(wipe);
+    let mut wipe_e = EntityType::Wipeout(Box::new(wipe));
     wipe_e.common_mut().owner_handle = br_h;
     let wipe_handle = scene.session.document.add_entity(wipe_e).unwrap();
 
@@ -54,7 +54,7 @@ fn block_text_depth_composes_through_the_instance_path() {
     txt.value = "G-3".to_string();
     txt.height = 2.5;
     txt.insertion_point = Vector3::new(0.0, 0.0, 0.0);
-    let mut txt_e = EntityType::Text(txt);
+    let mut txt_e = EntityType::Text(Box::new(txt));
     txt_e.common_mut().owner_handle = br_h;
     let text_handle = scene.session.document.add_entity(txt_e).unwrap();
 
@@ -70,7 +70,7 @@ fn block_text_depth_composes_through_the_instance_path() {
     }
 
     let ins = Insert::new("MARK", Vector3::new(0.0, 0.0, 0.0));
-    let ins_handle = scene.add_entity(EntityType::Insert(ins));
+    let ins_handle = scene.add_entity(EntityType::Insert(Box::new(ins)));
 
     let depths = scene.draw_depth_map();
     let [ins_d, ins_half] = depths

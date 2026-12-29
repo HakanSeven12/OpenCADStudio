@@ -414,7 +414,7 @@ impl OpenCADStudio {
                         }
                     }
                 }
-                let entity = document::EntityType::RasterImage(entity);
+                let entity = document::EntityType::RasterImage(Box::new(entity));
                 let handle = if let Some((ref layout_name, _)) = target_layout {
                     self.tabs[i]
                         .scene
@@ -641,7 +641,7 @@ impl OpenCADStudio {
         if !is_svg && !lower.ends_with(".pdf") {
             return Err(failure("invalid_path", "plot writes .pdf or .svg files"));
         }
-        self.stamp_plot_fields();
+        self.before_plot();
         let i = self.active_tab;
         // The solids an interactive open left to the background job print
         // too, as they do for the PLOT command.
@@ -3345,7 +3345,7 @@ impl OpenCADStudio {
             // `state` read lists its rows and values under `plugin_dialog`.
             "plugin_dialog" => {
                 use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
-                use ocs_plugin_api::dialog::DialogControl as C;
+                use ocs_plugin_api::dialog::{DialogControl as C, DialogValue};
                 fn find<'a>(controls: &'a [C], id: &str) -> Option<&'a C> {
                     controls.iter().find_map(|control| match control {
                         C::Fields { controls, .. }
@@ -3436,6 +3436,20 @@ impl OpenCADStudio {
                             }
                             C::Text { .. } | C::Number { .. } | C::Password { .. } | C::Date { .. } => {
                                 D::TextChange(id, value.to_owned())
+                            }
+                            C::Sketch { .. } | C::Svg { .. } => {
+                                let events = state
+                                    .pointer_use(&id)
+                                    .and_then(|on| preview_events(on, value))
+                                    .ok_or_else(invalid)?;
+                                let send = |(action, points): (&str, _)| {
+                                    let points = Some(DialogValue::PreviewPoints(points));
+                                    let event =
+                                        D::ControlEvent(id.clone(), action.to_owned(), points);
+                                    self.update(Message::PluginDialog(event))
+                                };
+                                let tasks: Vec<_> = events.into_iter().map(send).collect();
+                                return Ok(Task::batch(tasks));
                             }
                             _ => return Err(invalid()),
                         }
@@ -3575,7 +3589,8 @@ impl OpenCADStudio {
                     }),
                     "select" => F::SelectObjects,
                     "list" => F::ListResults(on),
-                    "more" => F::MoreOptions(on),
+                    // The options always show; scripts may still ask for them.
+                    "more" => return Ok(iced::Task::none()),
                     "option" => {
                         let (name, state) = value.split_once(',').unwrap_or((value, "1"));
                         let opt = FindOpt::ALL
@@ -4007,9 +4022,19 @@ impl OpenCADStudio {
                 // "style_menu=on|off", "style_new|copy|edit|pick"),
                 // Grading Criteria ("name=", "description="),
                 // Auto-Balance Volumes ("required="); "ok", "cancel".
-                // The creation pallet's style lists (0: style, 1: cut, 2:
+                // The Create Gradings pallet: "tool=<CREATE|EDIT|...>" presses a
+                // button by its id ("EXPAND" folds the criteria), "tool_fold=<n>"
+                // folds group n of its commands; its style lists (0: style, 1: cut, 2:
                 // fill): "tool_style_menu=<k>" (empty closes), "tool_style=<k>=<name>",
                 // "tool_style_act=<k>=new|copy|edit|pick".
+                if let Some(id) = string(req, "value")?.strip_prefix("tool=") {
+                    let id = id.to_owned();
+                    return Ok(self.grading_button(&id));
+                }
+                if let Some(k) = string(req, "value")?.strip_prefix("tool_fold=") {
+                    let k = k.parse().map_err(|_| failure("invalid_value", k))?;
+                    return Ok(self.update(Message::GradingDialog(crate::ui::window::grading_dialogs::GradingDialogMsg::ToolFold(k))));
+                }
                 if let Some((k, act)) = string(req, "value")?.strip_prefix("tool_style_act=").and_then(|s| s.split_once('=')) {
                     use crate::ui::window::grading_dialogs::StyleAct as A;
                     let act = match act {
@@ -4176,10 +4201,10 @@ impl OpenCADStudio {
             // "line_label=", "curve_label=", "auto_labels=on|off",
             // "erase=on|off", "ok"), Create Right Of Way ("offset=",
             // "boundary_radius=", "boundary_method=", "alignment_radius=",
-            // "alignment_method=", "ok") and the Parcel Layout Tools
-            // ("tool=<FIXEDLINE|CURVE3|...>", "menu=<curve|slide|pi|union>",
-            // "pick=<menu>:<k>", "expand", "param=<k>:<value>", "undo",
-            // "redo", "pick_site", "pick_style", Site Properties: "site_tab=<k>",
+            // "alignment_method=", "ok") and the Create Parcels pallet
+            // ("tool=<FIXEDLINE|CURVE3|...>", "expand=<n>" folds bar n open
+            // or shut (the groups of tools, then those of parameters),
+            // "param=<k>:<value>", "undo", "redo", "pick_site", "pick_style", Site Properties: "site_tab=<k>",
             // "site_name=", "site_description=", "site_flatten=on|off",
             // "site_elevation=", "site_tessellation=", "site_line_layer=",
             // "site_arc_layer=", "site_spiral_layer=", "site_next_auto=",
@@ -4196,7 +4221,7 @@ impl OpenCADStudio {
             // "join=", "settings", "settings_ok", "extract", "ok", "cancel";
             // Site Properties over it takes the "site_*" keys.
             "parcel_dialog" => {
-                use crate::ui::window::parcel_dialogs::{LayoutMenu, ParcelDialogMsg as D};
+                use crate::ui::window::parcel_dialogs::ParcelDialogMsg as D;
                 let spec = string(req, "value")?;
                 let (key, value) = spec.split_once('=').unwrap_or((spec, ""));
                 let bad = || failure("invalid_value", spec);
@@ -4210,13 +4235,6 @@ impl OpenCADStudio {
                         "marker" => Some(L::Marker),
                         _ => None,
                     }
-                };
-                let menu = |m: &str| match m {
-                    "curve" => Some(LayoutMenu::Curve),
-                    "slide" => Some(LayoutMenu::Slide),
-                    "pi" => Some(LayoutMenu::Pi),
-                    "union" => Some(LayoutMenu::Union),
-                    _ => None,
                 };
                 // The Feature Line menu's windows take the same action.
                 let feature_line = [crate::app::ModalKind::FeatureLineCreate, crate::app::ModalKind::FeatureLineList, crate::app::ModalKind::FeatureLineCorridor]
@@ -4287,7 +4305,7 @@ impl OpenCADStudio {
                     };
                     return Ok(self.update(Message::FeatureLineDialog(m)));
                 }
-                let palette = matches!(key, "tool" | "menu" | "pick" | "expand" | "param" | "undo" | "redo");
+                let palette = matches!(key, "tool" | "expand" | "param" | "undo" | "redo");
                 let row = !palette && !self.focus_dialog(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelRow);
                 let misc = !palette && !row && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) && self.focus_dialog(crate::app::ModalKind::ParcelMisc);
                 if !palette && !row && !misc && !feature_line && self.active_modal != Some(crate::app::ModalKind::ParcelCreate) {
@@ -4457,12 +4475,7 @@ impl OpenCADStudio {
                             let known = ["CREATE", "FIXEDLINE", "CURVE3", "CURVE2R", "TANGENTS", "SLIDECREATE", "SLIDEEDIT", "SWINGCREATE", "SWINGEDIT", "FREEFORM", "INSERTPI", "DELETEPI", "BREAKPI", "DELETESUB", "UNION", "DISSOLVE", "PICKSUB", "SUBEDITOR"];
                             D::Tool(known.into_iter().find(|k| k.eq_ignore_ascii_case(value)).ok_or_else(bad)?)
                         }
-                        "menu" => D::Menu(menu(value).ok_or_else(bad)?),
-                        "pick" => {
-                            let (m, k) = value.split_once(':').ok_or_else(bad)?;
-                            D::MenuPick(menu(m).ok_or_else(bad)?, k.parse().map_err(|_| bad())?)
-                        }
-                        "expand" => D::Expand,
+                        "expand" => D::Fold(value.parse().map_err(|_| bad())?),
                         "param" => {
                             let (k, v) = value.split_once(':').ok_or_else(bad)?;
                             D::Parameter(k.parse().map_err(|_| bad())?, v.into())
@@ -6811,5 +6824,28 @@ impl OpenCADStudio {
         } else {
             m
         }
+    }
+}
+
+/// An action of a preview and its points.
+type PreviewEvent = (&'static str, Vec<[f32; 2]>);
+
+/// What a preview that reports `on` tells of the click `x,y` or the drag
+/// `x,y>x,y`.
+fn preview_events(on: ocs_plugin_api::dialog::PointerUse, text: &str) -> Option<Vec<PreviewEvent>> {
+    use ocs_plugin_api::dialog::PointerUse;
+    let point = |text: &str| {
+        let (x, y) = text.split_once(',')?;
+        let number = |text: &str| text.trim().parse().ok().filter(|v: &f32| v.is_finite());
+        Some([number(x)?, number(y)?])
+    };
+    let Some((from, to)) = text.split_once('>') else {
+        return Some(vec![("click", vec![point(text)?])]);
+    };
+    let points = vec![point(from)?, point(to)?];
+    match on {
+        PointerUse::Click => None,
+        PointerUse::Drag => Some(vec![("drop", points)]),
+        PointerUse::Live => Some(vec![("drag", points.clone()), ("drop", points)]),
     }
 }

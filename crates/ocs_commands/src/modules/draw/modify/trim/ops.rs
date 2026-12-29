@@ -41,7 +41,7 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
         e.common.handle = Handle::NULL;
         e.start_parameter = angle_at(to % 1.0);
         e.end_parameter = angle_at(from % 1.0);
-        return vec![EntityType::Ellipse(e)];
+        return vec![EntityType::Ellipse(Box::new(e))];
     }
 
     let major_radius = orig.major_axis.x.hypot(orig.major_axis.y);
@@ -71,7 +71,7 @@ pub fn trim_ellipse(orig: &EllipseEnt, ts: &[f64], t_click: f64) -> Vec<EntityTy
             e.common.handle = Handle::NULL;
             e.start_parameter = angle_at(ta);
             e.end_parameter = angle_at(tb);
-            Some(EntityType::Ellipse(e))
+            Some(EntityType::Ellipse(Box::new(e)))
         })
         .collect()
 }
@@ -115,7 +115,7 @@ pub fn extend_ellipse(orig: &EllipseEnt, t_click: f64, geos: &[Geo]) -> Option<E
     } else {
         e.start_parameter = new_param;
     }
-    Some(EntityType::Ellipse(e))
+    Some(EntityType::Ellipse(Box::new(e)))
 }
 
 // ── Spline trim / extend ──────────────────────────────────────────────────
@@ -150,7 +150,7 @@ pub fn trim_spline(spl: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType>
                 // The interval reaches the far end, so nothing is left to cut.
                 None => after_low,
             };
-            Some(EntityType::Spline(kept))
+            Some(EntityType::Spline(Box::new(kept)))
         })
         .collect()
 }
@@ -223,7 +223,7 @@ pub fn extend_spline(spl: &SplineEnt, t_click: f64, geos: &[Geo]) -> Option<Enti
     // Leave degree copies at the join and clamp the new end.
     let knot = if at_end { result.knots.len() - 1 } else { 0 };
     result.knots.splice(knot..=knot, vec![tip; degree + 1]);
-    Some(EntityType::Spline(result))
+    Some(EntityType::Spline(Box::new(result)))
 }
 
 // ── Trim helpers ──────────────────────────────────────────────────────────
@@ -1520,7 +1520,7 @@ pub fn pick_trim_at(
             super::super::mledit::trim_mline_at(m, DVec3::new(px, py, 0.0), |a, b| {
                 line_seg_ts(a.x, a.y, b.x, b.y, handle, geos)
             })
-            .map(|trimmed| vec![EntityType::MLine(trimmed)])
+            .map(|trimmed| vec![EntityType::MLine(Box::new(trimmed))])
         }
         Some(EntityType::Hatch(hatch)) => trim_hatch_at(hatch, geos, px, py)
             .map(|result| vec![EntityType::Hatch(Box::new(result))]),

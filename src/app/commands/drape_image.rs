@@ -250,8 +250,8 @@ mod tests {
         image.v_vector = Vector3::new(0.0, 10.0, 0.0);
         let i = app.active_tab;
         let scene = &mut app.tabs[i].scene;
-        let mesh = scene.add_entity(EntityType::Mesh(mesh));
-        let image = scene.add_entity(EntityType::RasterImage(image));
+        let mesh = scene.add_entity(EntityType::Mesh(Box::new(mesh)));
+        let image = scene.add_entity(EntityType::RasterImage(Box::new(image)));
         (app, mesh, image)
     }
 

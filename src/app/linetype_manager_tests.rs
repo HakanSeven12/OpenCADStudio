@@ -683,7 +683,7 @@ fn an_inline_rename_updates_references_and_undoes_in_one_step() {
     let mut insert = Insert::new("HOLDER", Vector3::ZERO);
     insert.attributes.push(attribute);
     let insert = doc_mut(&mut app)
-        .add_entity(EntityType::Insert(insert))
+        .add_entity(EntityType::Insert(Box::new(insert)))
         .unwrap();
     add_layer(&mut app, "WALLS", "FENCE");
     doc_mut(&mut app).capture_layer_state("SAVED", "");

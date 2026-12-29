@@ -51,6 +51,7 @@ impl OpenCADStudio {
             )),
             "PROJMODE" => Some(Number(self.prefs.proj_mode.into())),
             "POLARANG" => Some(Number(self.prefs.polar_increment_deg.into())),
+            "POLARMODE" => flag(self.prefs.polar_relative),
             "SNAPMODE" => flag(self.snapper.grid_snap()),
             "SNAPTYPE" => flag(self.prefs.isometric_drafting),
             "SNAPISOPAIR" => Some(Number(match self.prefs.iso_plane {

@@ -1,12 +1,12 @@
 ---
-summary: Attaches a point cloud scan (.rcs), scan project (.rcp) or LAS file (.las) to the drawing and places it with an insertion point, scale and rotation.
+summary: Attaches a point cloud scan (.rcs), scan project (.rcp) or LAS file (.las, .laz) to the drawing and places it with an insertion point, scale and rotation.
 related: POINTCLOUDMANAGER, GEOGRAPHICLOCATION, POINTCLOUDCROP, POINTCLOUDSTYLIZE, POINTCLOUDCOLORMAP, SURFACEFROMPOINTCLOUD, EXTERNALREFERENCES
 ribbon: Insert tab › Reference panel (Attach Underlay drop-down)
 web: Point cloud files cannot be attached in the web app.
 ---
 
 ## Usage
-1. Pick a point cloud file in the file browser. Scan files (.rcs), project files (.rcp) and LAS files (.las), as drones and laser scanners deliver them, are accepted.
+1. Pick a point cloud file in the file browser. Scan files (.rcs), project files (.rcp) and LAS files (.las, or .laz when they are compressed), as drones and laser scanners deliver them, are accepted.
 2. The Attach Point Cloud dialog opens. Check the file details and set the path type, placement and options.
 3. Click **Attach**.
 4. For each placement value left on **On screen**, answer the command-line prompt:
@@ -64,20 +64,21 @@ A cloud from a scanner that was set up on survey coordinates lies where the surv
 
 Properties has a **Plan scale** and a **Height scale** for a cloud. Typing one does not change the other.
 
-## LAS files
-Versions 1.0 to 1.4 with point formats 0 to 10 are read: the position of each point, its colour, its intensity and its class.
+## LAS and LAZ files
+Versions 1.0 to 1.4 with point formats 0 to 10 are read: the position of each point, its colour, its intensity and its class. A LAZ file is a compressed LAS file and gives the same cloud.
 
 - The points are at the coordinates of a survey, so the dialog proposes 0,0,0 as the insertion point, no rotation, and as the scale the factor that takes the unit of the file to the drawing's (1 if the file does not say its unit). Attached like that, the cloud falls where the survey is.
 - The command line says the coordinate system and the unit of the file, when it has them. It warns if the drawing is in another coordinate system ([`GEOGRAPHICLOCATION`](GEOGRAPHICLOCATION-Command)), and if the heights are in another unit than the plan. The points are not converted.
 - The classes of the file colour the cloud with [`POINTCLOUDSTYLIZE`](POINTCLOUDSTYLIZE-Command) › Classification, and give [`SURFACEFROMPOINTCLOUD`](SURFACEFROMPOINTCLOUD-Command) and [`STOCKPILEVOLUME`](STOCKPILEVOLUME-Command) their ground points, without running [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command) first.
 - Points that the file marks as withheld are left out.
-- At most 50 million points are read. From a larger file, one point of every two is read, or one of every three, and so on, and the command line says so.
-- Compressed files (.laz) are not read yet.
+- At most 50 million points are kept in memory. From a larger file, one point of every two is taken, or one of every three, and so on, and the command line says so. A view that comes close to the cloud reads the others from the file and shows them a moment later, as far as [`POINTCLOUDPOINTMAX`](POINTCLOUDPOINTMAX-System-Variable) and [`POINTCLOUDDENSITY`](POINTCLOUDDENSITY-System-Variable) let it, and [`QUICKPROFILE`](QUICKPROFILE-Command) reads those near its line. Surfaces, volumes and the other tools work with the points in memory.
+- The others are not read for a cloud coloured by classes, distances or normals that were found in the drawing, as only the points in memory have them, nor from a LAZ file compressed in one piece or in very large ones.
 
 ## Notes
 - In the dialog, the insertion point takes lengths with unit names and arithmetic, the scale a factor, and the rotation an angle. A box whose text does not read has a red edge; rest the pointer on it to see why.
 - The command-line form stores the path relative to the drawing. If the drawing has not been saved yet, the full path is stored and made relative on the first save.
 - From the command line, the cloud is locked when the `POINTCLOUDLOCK` variable is 1.
 - The points show in the 3D visual styles. In 2D Wireframe, which a new drawing starts with, only the box of the cloud shows ([`POINTCLOUD2DVSDISPLAY`](POINTCLOUD2DVSDISPLAY-System-Variable)); pick another one with [`VS`](VS-Command).
+- A plot has the points of every view that shows them, as a picture under the lines, texts and fills of the drawing.
 - If the file cannot be read, the command line reports `All scans are not found or invalid.` and nothing is attached.
 - Attaching is one undo step.

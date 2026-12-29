@@ -81,7 +81,7 @@ impl Face3dCommand {
         for edge in 0..4 {
             set_edge_invisible(&mut face.invisible_edges, edge, self.invisible[edge]);
         }
-        Some(EntityType::Face3D(face))
+        Some(EntityType::Face3D(Box::new(face)))
     }
 
     fn continue_from_last_edge(&mut self, fourth: DVec3) {
@@ -299,7 +299,7 @@ impl FaceEdgeCommand {
             }
             if changed {
                 self.pending_replacements.insert(*handle, updated.clone());
-                replacements.push((*handle, vec![EntityType::Face3D(updated)]));
+                replacements.push((*handle, vec![EntityType::Face3D(Box::new(updated))]));
             }
         }
         replacements

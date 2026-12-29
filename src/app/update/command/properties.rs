@@ -62,14 +62,14 @@ impl OpenCADStudio {
             // save (CECOLOR). #21.
             self.tabs[i].scene.session.document.header.current_entity_color = color;
             self.tabs[i].dirty = true;
-            self.ribbon.active_color = color;
+            self.ribbon.active_color = Some(color);
         } else {
             self.apply_appearance_property_op(i, &handles, |app, handle| {
                 if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {
                     crate::scene::view::dispatch::apply_color(entity, color);
                 }
             });
-            self.ribbon.active_color = color;
+            self.ribbon.active_color = Some(color);
         }
         Task::none()
     }
@@ -90,7 +90,7 @@ impl OpenCADStudio {
             // Persist into the tab's header (CELWEIGHT). #21.
             self.tabs[i].scene.session.document.header.current_line_weight = lw.value();
             self.tabs[i].dirty = true;
-            self.ribbon.active_lineweight = lw;
+            self.ribbon.active_lineweight = Some(lw);
         } else {
             // Lineweight is baked into the cached wire geometry —
             // re-tessellate so the change shows immediately (issue #231
@@ -100,7 +100,7 @@ impl OpenCADStudio {
                     crate::scene::view::dispatch::apply_line_weight(entity, lw);
                 }
             });
-            self.ribbon.active_lineweight = lw;
+            self.ribbon.active_lineweight = Some(lw);
         }
         Task::none()
     }

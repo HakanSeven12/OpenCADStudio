@@ -213,7 +213,7 @@ impl CylinderCommand {
         entity.set_sat_document(&document);
         entity.wires = solid_model::edge_wires(&solid);
         self.finish(CmdResult::Edit(DocumentEdit::CommitSolid {
-            entity: EntityType::Solid3D(entity),
+            entity: EntityType::Solid3D(Box::new(entity)),
             solid: Box::new(solid),
             history,
             erase_source: None,

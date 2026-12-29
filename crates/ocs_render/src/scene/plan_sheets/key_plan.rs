@@ -64,10 +64,10 @@ impl Scene {
             .iter()
             .fold(DVec2::ZERO, |low, [min, _]| low.min(*min));
         // The plan is under it.
-        let mut entities = vec![EntityType::Wipeout(Wipeout::from_corners(
+        let mut entities = vec![EntityType::Wipeout(Box::new(Wipeout::from_corners(
             Vector3::new(low.x, low.y, 0.0),
             Vector3::ZERO,
-        ))];
+        )))];
         entities.extend(
             key.cells
                 .iter()
@@ -106,7 +106,7 @@ impl Scene {
                 let mut frame = rectangle([*min + inset, *max - inset]);
                 frame.constant_width = width;
                 self.define_anonymous_block(vec![
-                    EntityType::Insert(Insert::new(&all, Vector3::ZERO)),
+                    EntityType::Insert(Box::new(Insert::new(&all, Vector3::ZERO))),
                     EntityType::LwPolyline(frame),
                 ])
             })
@@ -136,7 +136,7 @@ impl Scene {
                 let mut insert = Insert::new(block, Vector3::ZERO);
                 insert.common.layer = LAYER.to_string();
                 insert.common.owner_handle = owner;
-                self.add_entity(EntityType::Insert(insert))
+                self.add_entity(EntityType::Insert(Box::new(insert)))
             }
         };
         let EntityType::Insert(insert) = self.session.document.get_entity_mut(handle)? else {

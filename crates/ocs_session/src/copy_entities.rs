@@ -580,7 +580,7 @@ impl Session {
         let mut block = Block::new(&new_name, document::types::Vector3::ZERO);
         block.common.handle = block_handle;
         block.common.owner_handle = br_handle;
-        self.document.add_entity(EntityType::Block(block)).ok()?;
+        self.document.add_entity(EntityType::Block(Box::new(block))).ok()?;
         for sub in subs {
             let mut sub = sub.clone();
             let orient = dimension_part_orient(&sub, &self.document, t);

@@ -33,7 +33,7 @@ fn fixture_dynamic_block(app: &mut crate::app::OpenCADStudio) -> String {
     let reference = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(name, Vector3::ZERO)))
+        .add_entity(EntityType::Insert(Box::new(Insert::new(name, Vector3::ZERO))))
         .unwrap();
     let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", reference.value()));
     let _ = app.run_command_line("BPARAMETER LINEAR 0,0 6,2 3,2");
@@ -254,7 +254,7 @@ fn tool_creation_from_selected_insert_preserves_transform() {
     let ins_handle = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(ins))
+        .add_entity(EntityType::Insert(Box::new(ins)))
         .expect("add_entity");
     app.tabs[i].scene.select_entity(ins_handle, true);
 
@@ -548,7 +548,7 @@ fn selected_tool_preserves_mirrored_axis_scales_on_insertion() {
     let handle = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(source))
+        .add_entity(EntityType::Insert(Box::new(source)))
         .unwrap();
     app.tabs[i].scene.select_entity(handle, true);
     assert_eq!(app.add_selected_blocks_to_tool_palette(), 1);
@@ -597,7 +597,7 @@ fn recursive_tool_import_is_refused_before_creating_dependencies() {
     app.tabs[i].scene.define_block_raw(
         "OUTER_TOOL",
         Vector3::ZERO,
-        vec![EntityType::Insert(Insert::new("CONTAINER", Vector3::ZERO))],
+        vec![EntityType::Insert(Box::new(Insert::new("CONTAINER", Vector3::ZERO)))],
     );
     assert!(app.add_block_to_tool_palette("OUTER_TOOL"));
     let _ = app.update(Message::Tab(TabMsg::New));

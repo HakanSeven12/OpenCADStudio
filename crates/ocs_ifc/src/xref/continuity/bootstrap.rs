@@ -1,13 +1,14 @@
 //! One-time v2 key recovery from ONE current frozen input. This cannot recover
 //! a historical IFC revision; absent saved keys and uncertain anchors stay lost.
 // SPDX-License-Identifier: GPL-3.0-or-later
+use super::super::legacy;
 use super::{
-    legacy, reconcile,
+    reconcile,
     wire::{self, SavedIfcXrefSnapshotV1},
 };
 use bim_drawing::{compare::*, input::ProjectionProfile};
 use document::EntityType;
-use ocs_ifc::{
+use crate::{
     comparison::{capture_view, project_cad_slice},
     PlanModel,
 };
@@ -24,7 +25,7 @@ impl FrozenIfcReloadInput {
     /// warnings, full object identity scan). Future backends must supply an
     /// explicit old preparation route before changing this constructor.
     pub fn prepare(bytes: Arc<Vec<u8>>, label: &str) -> Result<Self, String> {
-        let model = ocs_ifc::load_model_for_xref(&bytes, label)?;
+        let model = crate::load_model_for_xref(&bytes, label)?;
         let digest = model.source_revision().to_owned();
         Ok(Self {
             bytes,
@@ -132,12 +133,12 @@ pub fn stage_v2_upgrade(
         let tagged = a
             .common
             .extended_data
-            .get_record(ocs_ifc::source::APPLICATION)
+            .get_record(crate::source::APPLICATION)
             .ok_or("Missing frozen v2 source")?;
         let captured = b
             .common
             .extended_data
-            .get_record(ocs_ifc::source::APPLICATION)
+            .get_record(crate::source::APPLICATION)
             .ok_or("Missing v2 capture source")?;
         if a.start != b.start
             || a.end != b.end

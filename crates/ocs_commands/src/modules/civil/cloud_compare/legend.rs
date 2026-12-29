@@ -112,7 +112,7 @@ pub fn draw(outcome: &Outcome, painted: &Painted, names: &BTreeMap<u8, String>, 
     let write = |value: String, x: f64, y: f64| {
         let mut text = Text::with_value(value, Vector3::new(x, y, 0.0));
         text.height = height;
-        EntityType::Text(text)
+        EntityType::Text(Box::new(text))
     };
     let mut lines = vec![format!("{cloud} - {}", distances.surface.1), format!("Distance in {}, {}", painted.unit(), way_text(distances.options.way))];
     if let Some(classes) = classes_text(outcome, names) {

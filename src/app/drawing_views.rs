@@ -1,7 +1,7 @@
 //! Drawing views of the 3D model on a layout, as drawing views are commonly made:
 //! VIEWBASE (a base view and its projected views), VIEWPROJ (more projected views of a view),
 //! VIEWSECTION (a full section through a view), VIEWDETAIL (an enlarged detail of a circled
-//! part of a view), VIEWUPDATE (regenerate the views after the model changed) and
+//! part of a view; `viewport_details` has the one of a viewport or the model), VIEWUPDATE (regenerate the views after the model changed) and
 //! VIEWUPDATEAUTO (regenerate them on their own when a layout opens).
 //!
 //! A view is an INSERT on the layout of a block that holds its 2D geometry: the visible edges
@@ -321,8 +321,10 @@ pub(crate) struct ViewSpec {
     pub label: String,
     /// The section a cut line belongs to, or the detail a mark belongs to.
     pub section: u32,
-    /// A fingerprint of the solids the view was last drawn from.
+    /// A fingerprint of the solids, or of the IFC file, the view was last drawn from.
     pub fingerprint: u64,
+    /// The IFC file shown instead of solids.
+    pub ifc: Option<IfcSource>,
 }
 
 impl ViewSpec {
@@ -342,7 +344,24 @@ impl ViewSpec {
             label: String::new(),
             section: 0,
             fingerprint: 0,
+            ifc: None,
         }
+    }
+
+    /// Drawn size against real size: the scale as it is written on the sheet. Solids are
+    /// drawn in the units of the paper; an IFC model has a size of its own.
+    pub fn ratio(&self) -> f64 {
+        self.scale / self.scale_of(1.0)
+    }
+
+    /// The [`Self::scale`] of a view like this one drawn at `ratio`.
+    pub fn scale_of(&self, ratio: f64) -> f64 {
+        ratio * self.ifc.as_ref().map_or(1.0, |ifc| ifc.paper / ifc.unit)
+    }
+
+    /// The corners of an IFC view's model.
+    fn corners(&self) -> Vec<DVec3> {
+        self.ifc.as_ref().map(IfcSource::corners).unwrap_or_default()
     }
 
     /// The definition as XDATA: `key=value` strings, each well under the 255 characters a
@@ -354,7 +373,8 @@ impl ViewSpec {
         };
         let v = |p: DVec3| format!("{:.17e},{:.17e},{:.17e}", p.x, p.y, p.z);
         push("V", "1".into());
-        push("KIND", self.kind.code().into());
+        let prefix = if self.ifc.is_some() { ifc::KIND_PREFIX } else { "" };
+        push("KIND", format!("{prefix}{}", self.kind.code()));
         push("ID", self.id.to_string());
         push("PARENT", self.parent.to_string());
         push("X", v(self.frame.x));
@@ -378,6 +398,9 @@ impl ViewSpec {
             let list: Vec<String> = chunk.iter().map(|h| format!("{:X}", h.value())).collect();
             push("SRC", list.join(","));
         }
+        if let Some(ifc) = &self.ifc {
+            ifc.write(&mut push);
+        }
         record
     }
 
@@ -399,7 +422,11 @@ impl ViewSpec {
             };
             match key {
                 "KIND" => {
-                    spec.kind = ViewKind::parse(value)?;
+                    let known = value.strip_prefix(ifc::KIND_PREFIX);
+                    if known.is_some() {
+                        spec.ifc = Some(IfcSource::new());
+                    }
+                    spec.kind = ViewKind::parse(known.unwrap_or(value))?;
                     seen_kind = true;
                 }
                 "ID" => spec.id = value.parse().ok()?,
@@ -438,8 +465,15 @@ impl ViewSpec {
                             .push(Handle::new(u64::from_str_radix(part, 16).ok()?));
                     }
                 }
-                _ => {}
+                _ => {
+                    if let Some(ifc) = &mut spec.ifc {
+                        ifc.read(key, value, &vec)?;
+                    }
+                }
             }
+        }
+        if spec.ifc.as_ref().is_some_and(|ifc| ifc.path.is_empty()) {
+            return None;
         }
         let complete = seen_kind && seen.0 && seen.1 && seen.2 && seen.3 && seen.4;
         (complete && spec.scale.is_finite() && spec.scale > 0.0 && spec.id > 0).then_some(spec)
@@ -1181,7 +1215,7 @@ fn text(value: &str, at: DVec2, height: f64) -> EntityType {
     text.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
     text.vertical_alignment = document::entities::TextVerticalAlignment::Top;
     text.style = "Standard".to_string();
-    with_layer(EntityType::Text(text), LAYER_ANNOTATION)
+    with_layer(EntityType::Text(Box::new(text)), LAYER_ANNOTATION)
 }
 
 /// The label under a section view: "SECTION A-A" and its scale.
@@ -1196,7 +1230,7 @@ fn section_label(spec: &ViewSpec, extents: Option<(DVec2, DVec2)>) -> Vec<Entity
             LABEL_HEIGHT,
         ),
         text(
-            &crate::tf!("SCALE {}", scale_text(spec.scale).replace(':', " : ")),
+            &crate::tf!("SCALE {}", scale_text(spec.ratio()).replace(':', " : ")),
             DVec2::new(x, top - LABEL_HEIGHT - 2.0),
             SCALE_HEIGHT,
         ),
@@ -1214,7 +1248,7 @@ fn detail_label(spec: &ViewSpec) -> Vec<EntityType> {
             LABEL_HEIGHT,
         ),
         text(
-            &crate::tf!("SCALE {}", scale_text(spec.scale).replace(':', " : ")),
+            &crate::tf!("SCALE {}", scale_text(spec.ratio()).replace(':', " : ")),
             DVec2::new(centre.x, top - LABEL_HEIGHT - 2.0),
             SCALE_HEIGHT,
         ),
@@ -1401,7 +1435,8 @@ pub(crate) enum ViewMeasure {
 /// Whether a view shows the model's lengths true to its scale: an orthographic view along
 /// one of the model's axes, or a section (its cut faces lie in the drawing plane).
 pub(crate) fn shows_true_lengths(spec: &ViewSpec) -> bool {
-    if spec.kind == ViewKind::Section {
+    // An IFC view is upright or from above: the drawing plane holds true lengths.
+    if spec.kind == ViewKind::Section || spec.ifc.is_some() {
         return true;
     }
     let d = spec.frame.d.abs();
@@ -1441,6 +1476,14 @@ impl ModelInfo {
                 )
             })
             .collect()
+    }
+
+    /// [`Self::corners`] of what `spec` shows.
+    fn corners_of(&self, spec: &ViewSpec) -> Vec<DVec3> {
+        match spec.ifc {
+            Some(_) => spec.corners(),
+            None => self.corners(&spec.sources),
+        }
     }
 
     /// The middle of that box: the model point at a base view's insertion point.
@@ -1484,36 +1527,71 @@ fn block_solids(
     }
 }
 
-/// What a view's block holds and the fingerprint of the solids it was drawn from.
+/// What a view's block holds and the fingerprint of the model it was drawn from.
 type Contents = Result<(Vec<EntityType>, u64), String>;
 
-/// The block contents of the view `spec` (not a marking) of `solids`. It reads nothing of the
+/// What a view is drawn from: copies, so that it can be drawn on any thread.
+enum ViewModel {
+    Solids(Vec<(Handle, Brep)>),
+    Ifc(IfcFile),
+}
+
+impl ViewModel {
+    /// Equal for the same model, different once it changes.
+    fn fingerprint(&self) -> Result<u64, String> {
+        match self {
+            ViewModel::Solids(solids) => Ok(fingerprint(solids)),
+            ViewModel::Ifc(file) => file.fingerprint(),
+        }
+    }
+
+    /// Whether this is what `spec` is drawn from; `sources` are the solids it was made for.
+    fn is_of(&self, sources: &[Handle], spec: &ViewSpec) -> bool {
+        match (self, &spec.ifc) {
+            (ViewModel::Solids(_), None) => sources == spec.sources,
+            (ViewModel::Ifc(file), Some(source)) => file.is(source),
+            _ => false,
+        }
+    }
+}
+
+/// The block contents of the view `spec` (not a marking) of `model`. It reads nothing of the
 /// application, so it can run on any thread; once `cancel` says so it stops, with an error.
 fn draw_view(
-    solids: &[(Handle, Brep)],
+    model: &ViewModel,
     spec: &ViewSpec,
     cancel: &(dyn Fn() -> bool + Sync),
 ) -> Contents {
-    let contents = draw_contents(solids, spec, cancel)?;
-    Ok((contents, fingerprint(solids)))
+    let contents = draw_contents(model, spec, cancel)?;
+    Ok((contents, model.fingerprint()?))
 }
 
 fn draw_contents(
-    solids: &[(Handle, Brep)],
+    model: &ViewModel,
     spec: &ViewSpec,
     cancel: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<EntityType>, String> {
-    if solids.is_empty() {
-        return Err(crate::t!("the model has no 3D solids to show").into_owned());
-    }
-    let breps: Vec<Brep> = solids.iter().map(|(_, b)| b.clone()).collect();
-    let geometry = view_geometry(&breps, spec, cancel)?;
-    let mut contents = Vec::new();
-    contents.extend(geometry.hatch);
-    contents.extend(geometry.hidden);
-    contents.extend(geometry.visible);
+    let (mut contents, extents) = match (model, &spec.ifc) {
+        (ViewModel::Ifc(file), Some(source)) => {
+            let (lines, extents) = file.draw(source, spec, cancel)?;
+            if lines.is_empty() {
+                return Err(crate::t!("nothing of the model is seen in this view").into_owned());
+            }
+            (lines, extents)
+        }
+        (ViewModel::Solids(solids), None) if !solids.is_empty() => {
+            let breps: Vec<Brep> = solids.iter().map(|(_, b)| b.clone()).collect();
+            let geometry = view_geometry(&breps, spec, cancel)?;
+            let mut contents = Vec::new();
+            contents.extend(geometry.hatch);
+            contents.extend(geometry.hidden);
+            contents.extend(geometry.visible);
+            (contents, geometry.extents)
+        }
+        _ => return Err(crate::t!("the model has no 3D solids to show").into_owned()),
+    };
     if spec.kind == ViewKind::Section {
-        contents.extend(section_label(spec, geometry.extents));
+        contents.extend(section_label(spec, extents));
     }
     if spec.kind == ViewKind::Detail {
         if contents.is_empty() {
@@ -1548,9 +1626,10 @@ struct UpdatedView {
 
 /// An update of the views of a drawing: copies of what they are drawn from.
 struct ViewsUpdate {
-    /// The solids of the views, once for all the views that show the same ones.
-    solids: Vec<(Vec<Handle>, Vec<(Handle, Brep)>)>,
-    /// The views that show the model, each with its place in `solids`.
+    /// The models of the views, once for all the views that show the same one, with the
+    /// solids each was limited to.
+    models: Vec<(Vec<Handle>, ViewModel)>,
+    /// The views that show a model, each with its place in `models`.
     views: Vec<(Handle, ViewSpec, usize)>,
     /// Draw every view, not only those whose model changed.
     all: bool,
@@ -1560,20 +1639,23 @@ impl ViewsUpdate {
     /// The views drawn again. Once `cancel` says so the rest is left out.
     fn run(self, cancel: &(dyn Fn() -> bool + Sync)) -> Vec<UpdatedView> {
         let mut out = Vec::new();
-        for (group, (_, solids)) in self.solids.iter().enumerate() {
+        for (group, (_, model)) in self.models.iter().enumerate() {
             if cancel() {
                 break;
             }
-            let print = fingerprint(solids);
+            let print = model.fingerprint();
             for (handle, spec, _) in self.views.iter().filter(|(.., of)| *of == group) {
                 if cancel() {
                     break;
                 }
-                if self.all || print != spec.fingerprint {
+                if self.all || print != Ok(spec.fingerprint) {
+                    let contents = print.clone().and_then(|print| {
+                        draw_contents(model, spec, cancel).map(|contents| (contents, print))
+                    });
                     out.push(UpdatedView {
                         handle: *handle,
                         spec: spec.clone(),
-                        contents: draw_contents(solids, spec, cancel).map(|c| (c, print)),
+                        contents,
                     });
                 }
             }
@@ -1758,13 +1840,14 @@ impl OpenCADStudio {
                 (lo.is_finite() && hi.is_finite()).then_some((*handle, lo, hi))
             })
             .collect();
-        if solids.is_empty() {
+        let views = self.placed_views(i);
+        if solids.is_empty() && !views.iter().any(|v| v.spec.ifc.is_some()) {
             return None;
         }
         let ((x0, y0), (x1, y1)) = self.tabs[i].scene.mview_paper_bounds();
         Some(ModelInfo {
             solids,
-            views: self.placed_views(i),
+            views,
             room: DVec2::new((x1 - x0).abs(), (y1 - y0).abs()),
         })
     }
@@ -1845,7 +1928,19 @@ impl OpenCADStudio {
             };
             return Ok((marking, 0));
         }
-        draw_view(&self.model_solids(i, &spec.sources), spec, &|| false)
+        draw_view(&self.view_model(i, spec), spec, &|| false)
+    }
+
+    /// What `spec` is drawn from. An IFC file is not read here.
+    fn view_model(&self, i: usize, spec: &ViewSpec) -> ViewModel {
+        match &spec.ifc {
+            Some(source) => {
+                let host = self.tabs[i].current_path.as_deref();
+                let base = host.and_then(std::path::Path::parent);
+                ViewModel::Ifc(IfcFile::new(&source.path, base.unwrap_or(std::path::Path::new("."))))
+            }
+            None => ViewModel::Solids(self.model_solids(i, &spec.sources)),
+        }
     }
 
     /// Put a new view, drawn as `contents`, on the current layout at paper point `at`; its
@@ -1857,8 +1952,17 @@ impl OpenCADStudio {
         at: DVec2,
         contents: Contents,
     ) -> Result<Handle, String> {
-        let (contents, print) = contents?;
+        let (mut contents, print) = contents?;
         spec.fingerprint = print;
+        let mut layer = "0".to_string();
+        if let Some(source) = &spec.ifc {
+            let doc = &mut self.tabs[i].scene.session.document;
+            if source.layers == crate::ifc_plan::layers::LayerMode::Current {
+                // Its lines take the layer of the reference.
+                layer.clone_from(&doc.header.current_layer_name);
+            }
+            contents = ifc::set_layers(doc, source, contents)?;
+        }
         let stem = match spec.kind {
             ViewKind::Cut => "_OCSCUT",
             ViewKind::Mark => "_OCSMARK",
@@ -1868,10 +1972,10 @@ impl OpenCADStudio {
         let scene = &mut self.tabs[i].scene;
         scene.redefine_block_raw(&name, Vector3::ZERO, contents)?;
         let mut insert = document::entities::Insert::new(name, Vector3::new(at.x, at.y, 0.0));
-        insert.common.layer = "0".to_string();
+        insert.common.layer = layer;
         insert.common.owner_handle = scene.current_layout_block_handle_pub();
         insert.common.extended_data.add_record(spec.to_xdata());
-        let handle = scene.add_entity(EntityType::Insert(insert));
+        let handle = scene.add_entity(EntityType::Insert(Box::new(insert)));
         if handle.is_null() {
             return Err(crate::t!("the view could not be added to the layout").into_owned());
         }
@@ -1892,13 +1996,18 @@ impl OpenCADStudio {
         all_views: &[PlacedView],
         contents: Contents,
     ) -> Result<(), String> {
-        let (contents, print) = contents?;
+        let (mut contents, print) = contents?;
+        if let Some(source) = view.spec.ifc.as_ref().filter(|_| !view.spec.kind.is_marking()) {
+            let doc = &mut self.tabs[i].scene.session.document;
+            contents = ifc::set_layers(doc, source, contents)?;
+            ifc::keep_handles(doc, &view.block, &mut contents);
+        }
         let parent_at = all_views
             .iter()
             .find(|v| v.spec.id == view.spec.parent && !v.spec.kind.is_marking())
             .map(|v| v.at);
         let scene = &mut self.tabs[i].scene;
-        scene.redefine_block_raw(&view.block, Vector3::ZERO, contents)?;
+        scene.redraw_block_raw(&view.block, contents)?;
         let Some(EntityType::Insert(mut insert)) =
             scene.session.document.get_entity(view.handle).cloned()
         else {
@@ -1918,7 +2027,7 @@ impl OpenCADStudio {
         Ok(())
     }
 
-    fn in_paper_space(&self, i: usize) -> bool {
+    pub(in crate::app) fn in_paper_space(&self, i: usize) -> bool {
         let session = &self.tabs[i].scene.session;
         !session.current_layout.eq_ignore_ascii_case("Model") && session.active_viewport.is_none()
     }
@@ -1947,7 +2056,7 @@ impl OpenCADStudio {
                 Task::none()
             }
             Request::Base { spec, at } => {
-                let label = "VIEWBASE";
+                let label = if spec.ifc.is_some() { "IFC2PLAN" } else { "VIEWBASE" };
                 let again = spec.clone();
                 let contents = match self
                     .drawn_or_waiting(i, label, &spec, drawn, || Request::Base { spec: again, at })
@@ -1968,10 +2077,19 @@ impl OpenCADStudio {
                 match self.place_view(i, spec.clone(), at, contents) {
                     Ok(handle) => {
                         self.finish_view_edit(i);
+                        if spec.kind == ViewKind::Section {
+                            self.command_line.push_output(&crate::tf!(
+                                "VIEWSECTION: section {}-{} placed (scale {}).",
+                                spec.label,
+                                spec.label,
+                                scale_text(spec.ratio())
+                            ));
+                            return Task::none();
+                        }
                         self.command_line.push_output(&crate::tf!(
                             "VIEWBASE: base view placed ({}, scale {}).",
                             spec.frame_name(),
-                            scale_text(spec.scale)
+                            scale_text(spec.ratio())
                         ));
                         self.start_viewproj(i, Some(handle))
                     }
@@ -2064,7 +2182,7 @@ impl OpenCADStudio {
                             "VIEWSECTION: section {}-{} placed (scale {}).",
                             spec.label,
                             spec.label,
-                            scale_text(spec.scale)
+                            scale_text(spec.ratio())
                         ));
                     }
                     Err(error) => self
@@ -2124,7 +2242,7 @@ impl OpenCADStudio {
                         self.command_line.push_output(&crate::tf!(
                             "VIEWDETAIL: detail {} placed (scale {}).",
                             spec.label,
-                            scale_text(spec.scale)
+                            scale_text(spec.ratio())
                         ));
                     }
                     Err(error) => self
@@ -2136,11 +2254,28 @@ impl OpenCADStudio {
         }
     }
 
+    /// The first identifier free for a detail in a viewport.
+    pub(in crate::app) fn next_detail_label(&self, i: usize) -> String {
+        self.next_label(i, &self.placed_views(i))
+    }
+
+    /// Whether the current layout has a drawing view made by VIEWBASE.
+    fn layout_has_views(&self, i: usize) -> bool {
+        let layout = self.tabs[i].scene.current_layout_block_handle_pub();
+        let views = self.placed_views(i);
+        views
+            .iter()
+            .any(|v| v.owner == layout && !v.spec.kind.is_marking())
+    }
+
     /// The first identifier no section or detail uses yet.
     fn next_label(&self, i: usize, views: &[PlacedView]) -> String {
+        let details = super::commands::view_marks::detail_letters(&self.tabs[i].scene);
         LABELS
             .iter()
-            .find(|l| !views.iter().any(|v| v.spec.label == **l))
+            .find(|l| {
+                !views.iter().any(|v| v.spec.label == **l) && !details.iter().any(|d| d == **l)
+            })
             .map(|l| l.to_string())
             .unwrap_or_else(|| format!("S{}", self.next_view_id(i)))
     }
@@ -2160,7 +2295,7 @@ impl OpenCADStudio {
     /// What an update of the views of drawing `i` is drawn from.
     fn views_update(&self, i: usize, all: bool) -> ViewsUpdate {
         let mut update = ViewsUpdate {
-            solids: Vec::new(),
+            models: Vec::new(),
             views: Vec::new(),
             all,
         };
@@ -2168,15 +2303,12 @@ impl OpenCADStudio {
             if view.spec.kind.is_marking() {
                 continue;
             }
-            let sources = &view.spec.sources;
-            let group = match update.solids.iter().position(|(of, _)| of == sources) {
-                Some(group) => group,
-                None => {
-                    let solids = self.model_solids(i, sources);
-                    update.solids.push((sources.clone(), solids));
-                    update.solids.len() - 1
-                }
-            };
+            let known = update.models.iter().position(|(of, model)| model.is_of(of, &view.spec));
+            let group = known.unwrap_or_else(|| {
+                let model = self.view_model(i, &view.spec);
+                update.models.push((view.spec.sources.clone(), model));
+                update.models.len() - 1
+            });
             update.views.push((view.handle, view.spec, group));
         }
         update
@@ -2203,6 +2335,11 @@ impl OpenCADStudio {
             .collect();
         if views.is_empty() || (contents.is_empty() && !all) {
             return Ok(0);
+        }
+        if !contents.is_empty() && contents.iter().all(|(_, drawn)| drawn.is_err()) {
+            // Nothing could be drawn, for example of a file that is not there: the drawing
+            // stays as it is, with no undo step.
+            return Err(contents.swap_remove(0).1.unwrap_err());
         }
         self.push_undo_snapshot(i, "VIEWUPDATE");
         self.ensure_view_styles(i);
@@ -2373,6 +2510,13 @@ impl OpenCADStudio {
         Task::batch([switched, self.finish_dispatch("VIEWBASE")])
     }
 
+    /// [`Self::model_info`] for command `name`: a base view needs solids, the others need
+    /// something a view can be made from.
+    fn view_info(&self, i: usize, name: &str) -> Option<ModelInfo> {
+        self.model_info(i)
+            .filter(|info| name != "VIEWBASE" || !info.solids.is_empty())
+    }
+
     fn start_viewproj(&mut self, i: usize, parent: Option<Handle>) -> Task<Message> {
         let Some(info) = self.model_info(i) else {
             return Task::none();
@@ -2404,7 +2548,7 @@ impl OpenCADStudio {
                 ));
                 return Err(Task::none());
             }
-            if self.model_info(i).is_none() {
+            if self.view_info(i, name).is_none() {
                 self.command_line.push_error(&crate::tf!(
                     "{}: there are no 3D solids in model space.",
                     name
@@ -2429,7 +2573,7 @@ impl OpenCADStudio {
                 return Err(task);
             }
         }
-        match self.model_info(i) {
+        match self.view_info(i, name) {
             Some(info) => Ok((info, task)),
             None => {
                 self.command_line.push_error(&crate::tf!(
@@ -2470,6 +2614,7 @@ fn projected_spec(parent: &ViewSpec, toward: (i32, i32)) -> Option<ViewSpec> {
     spec.parent = parent.id;
     spec.first_angle = parent.first_angle;
     spec.sources = parent.sources.clone();
+    spec.ifc = parent.ifc.as_ref().map(IfcSource::whole);
     // Isometric views show what is seen; orthographic ones keep the parent's choice.
     spec.hidden = parent.hidden && !isometric;
     Some(spec)
@@ -2516,6 +2661,7 @@ fn section_spec(
     spec.parent = parent.spec.id;
     spec.first_angle = parent.spec.first_angle;
     spec.sources = parent.spec.sources.clone();
+    spec.ifc = parent.spec.ifc.as_ref().map(IfcSource::whole);
     spec.hidden = false;
     spec.cut_origin = model(a);
     spec.cut_ends = [model(a), model(b)];
@@ -2544,6 +2690,7 @@ fn detail_spec(
     spec.parent = p.id;
     spec.first_angle = p.first_angle;
     spec.sources = p.sources.clone();
+    spec.ifc = p.ifc.clone();
     spec.hidden = p.hidden;
     spec.cut_origin = middle;
     spec.cut_ends = [middle, middle + p.frame.x * (radius / p.scale)];
@@ -2560,7 +2707,7 @@ pub(crate) fn default_detail_scale(parent: f64) -> f64 {
 // Interactive commands
 // ---------------------------------------------------------------------------------------------
 
-fn circle_wire(centre: DVec2, radius: f64) -> crate::scene::WireModel {
+pub(in crate::app) fn circle_wire(centre: DVec2, radius: f64) -> crate::scene::WireModel {
     let points = (0..=64)
         .map(|k| {
             let a = std::f64::consts::TAU * k as f64 / 64.0;
@@ -3016,7 +3163,7 @@ impl CadCommand for ProjectCommand {
             return Vec::new();
         };
         let (lo, hi) = paper_box(
-            &self.info.corners(&spec.sources),
+            &self.info.corners_of(&spec),
             &spec.frame,
             spec.anchor,
             spec.scale,
@@ -3150,7 +3297,7 @@ impl CadCommand for SectionCommand {
                     return Vec::new();
                 };
                 let (lo, hi) = paper_box(
-                    &self.info.corners(&spec.sources),
+                    &self.info.corners_of(&spec),
                     &spec.frame,
                     spec.anchor,
                     spec.scale,
@@ -3183,6 +3330,8 @@ enum DetailStep {
 pub(crate) struct DetailCommand {
     info: ModelInfo,
     parent: Option<usize>,
+    /// The viewports of the layout, which can be the parent too.
+    viewports: Vec<Handle>,
     /// The detail's scale once typed; twice the parent's until then.
     scale: Option<f64>,
     step: DetailStep,
@@ -3198,6 +3347,7 @@ impl DetailCommand {
         Self {
             info,
             parent,
+            viewports: Vec::new(),
             scale: None,
             step: if parent.is_some() {
                 DetailStep::Centre
@@ -3212,6 +3362,11 @@ impl DetailCommand {
             let parent = self.parent.map_or(1.0, |k| self.info.views[k].spec.scale);
             default_detail_scale(parent)
         })
+    }
+
+    /// `scale` as it is written on the sheet.
+    fn written(&self, scale: f64) -> f64 {
+        scale / self.parent.map_or(1.0, |k| self.info.views[k].spec.scale_of(1.0))
     }
 
     fn parent_scale(&self) -> f64 {
@@ -3251,12 +3406,12 @@ impl CadCommand for DetailCommand {
             }
             DetailStep::Place(..) => crate::tf!(
                 "VIEWDETAIL  Specify location of detail view or [Scale] <{}>:",
-                scale_text(self.scale())
+                scale_text(self.written(self.scale()))
             )
             .into_owned(),
             DetailStep::Scale(..) => crate::tf!(
                 "VIEWDETAIL  Enter scale (1:10, 2:1 or a factor) <{}>:",
-                scale_text(self.scale())
+                scale_text(self.written(self.scale()))
             )
             .into_owned(),
         }
@@ -3285,6 +3440,9 @@ impl CadCommand for DetailCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
+        if self.viewports.contains(&handle) {
+            return super::viewport_details::detail_of(handle);
+        }
         let Some(index) = self.info.views.iter().position(|v| v.handle == handle) else {
             return CmdResult::ReportError(
                 crate::t!("That is not a drawing view. Select a view made by VIEWBASE.")
@@ -3367,7 +3525,8 @@ impl CadCommand for DetailCommand {
             },
             DetailStep::Scale(centre, radius) => match parse_scale(&keyword) {
                 Some(scale) => {
-                    self.scale = Some(scale);
+                    // Typed as it is written on the sheet.
+                    self.scale = Some(scale / self.written(1.0));
                     self.step = DetailStep::Place(centre, radius);
                     CmdResult::NeedPoint
                 }
@@ -3518,6 +3677,11 @@ fn start_viewdetail(
     command_text: &str,
     i: usize,
 ) -> Option<Task<Message>> {
+    // Of the model, or of what a viewport shows. On a layout with drawing views
+    // the parent is asked for: it is one of them or a viewport.
+    if !app.tabs[i].is_start && !(app.in_paper_space(i) && app.layout_has_views(i)) {
+        return Some(super::viewport_details::start(app, i, None));
+    }
     let (info, switched) = match app.drawing_view_start(i, "VIEWDETAIL") {
         Ok(found) => found,
         Err(task) => return Some(task),
@@ -3530,7 +3694,8 @@ fn start_viewdetail(
     }
     let parent = preselected_view(app, i, &info);
     app.tabs[i].scene.session.deselect_all();
-    let command = DetailCommand::new(info, parent);
+    let mut command = DetailCommand::new(info, parent);
+    command.viewports = app.tabs[i].scene.layout_viewport_handles();
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(Task::batch([switched, app.finish_dispatch(command_text)]))
@@ -3615,6 +3780,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     &[RUN],
     start_run
 ));
+
+#[path = "drawing_view_ifc.rs"]
+mod ifc;
+pub(in crate::app) use ifc::IfcViewRequest;
+use ifc::{IfcFile, IfcSource};
 
 #[path = "drawing_view_jobs.rs"]
 mod jobs;

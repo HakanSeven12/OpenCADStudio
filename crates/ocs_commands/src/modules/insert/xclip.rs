@@ -516,11 +516,11 @@ impl CadCommand for ClipCommand {
                 CmdResult::NeedPoint
             }
             Some(EntityType::Underlay(u)) => {
-                self.inner = Some(Box::new(PdfClipCommand::for_underlay(handle, u)));
+                self.inner = Some(Box::new(PdfClipCommand::for_underlay(handle, *u)));
                 CmdResult::NeedPoint
             }
             Some(EntityType::RasterImage(image)) => {
-                self.inner = Some(Box::new(PdfClipCommand::for_image(handle, image)));
+                self.inner = Some(Box::new(PdfClipCommand::for_image(handle, *image)));
                 CmdResult::NeedPoint
             }
             // The layout's own paper-space viewport (id 1) is not clippable.

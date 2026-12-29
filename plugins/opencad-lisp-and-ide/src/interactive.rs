@@ -234,6 +234,93 @@ pub fn entity_preview_wires(
     }
 }
 
+/// Convert a WCS point into the OCS defined by extrusion vector `normal` (arbitrary axis algorithm).
+fn wcs_to_ocs_pt(pt: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+    let nlen = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    if nlen < 1e-12 {
+        return pt;
+    }
+    let az = [normal[0] / nlen, normal[1] / nlen, normal[2] / nlen];
+    if (az[0].abs() < 1e-12) && (az[1].abs() < 1e-12) && (az[2] - 1.0).abs() < 1e-12 {
+        return pt;
+    }
+    let ref_v = if az[0].abs() < (1.0 / 64.0) && az[1].abs() < (1.0 / 64.0) {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let ax_raw = [
+        ref_v[1] * az[2] - ref_v[2] * az[1],
+        ref_v[2] * az[0] - ref_v[0] * az[2],
+        ref_v[0] * az[1] - ref_v[1] * az[0],
+    ];
+    let ax_len = (ax_raw[0] * ax_raw[0] + ax_raw[1] * ax_raw[1] + ax_raw[2] * ax_raw[2]).sqrt();
+    let ax = [ax_raw[0] / ax_len, ax_raw[1] / ax_len, ax_raw[2] / ax_len];
+    let ay = [
+        az[1] * ax[2] - az[2] * ax[1],
+        az[2] * ax[0] - az[0] * ax[2],
+        az[0] * ax[1] - az[1] * ax[0],
+    ];
+    [
+        pt[0] * ax[0] + pt[1] * ax[1] + pt[2] * ax[2],
+        pt[0] * ay[0] + pt[1] * ay[1] + pt[2] * ay[2],
+        pt[0] * az[0] + pt[1] * az[1] + pt[2] * az[2],
+    ]
+}
+
+/// Exact 2D distance from `(px, py)` to a bulged polyline segment from `a` to `b`.
+fn dist_to_bulge_segment(px: f64, py: f64, a: [f64; 2], b: [f64; 2], bulge: f64) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let chord = dx.hypot(dy);
+    if bulge.abs() < 1e-9 || chord < 1e-12 {
+        return dist_to_segment(px, py, a[0], a[1], b[0], b[1]);
+    }
+    let k = (1.0 - bulge * bulge) / (4.0 * bulge);
+    let cx = (a[0] + b[0]) * 0.5 - dy * k;
+    let cy = (a[1] + b[1]) * 0.5 + dx * k;
+    let r = (a[0] - cx).hypot(a[1] - cy);
+    let start = (a[1] - cy).atan2(a[0] - cx);
+    let sweep = 4.0 * bulge.atan();
+    let ang = (py - cy).atan2(px - cx);
+    let tau = std::f64::consts::TAU;
+    let on_arc = if sweep >= 0.0 {
+        (ang - start).rem_euclid(tau) <= sweep + 1e-12
+    } else {
+        (start - ang).rem_euclid(tau) <= (-sweep) + 1e-12
+    };
+    if on_arc {
+        ((px - cx).hypot(py - cy) - r).abs()
+    } else {
+        (px - a[0]).hypot(py - a[1]).min((px - b[0]).hypot(py - b[1]))
+    }
+}
+
+fn is_z_axis_normal(normal: [f64; 3]) -> bool {
+    let nlen = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    nlen < 1e-12 || (normal[0].abs() < 1e-12 * nlen && normal[1].abs() < 1e-12 * nlen)
+}
+
+fn min_dist_to_bulge_polyline<F>(px: f64, py: f64, n: usize, closed: bool, at: F) -> f64
+where
+    F: Fn(usize) -> ([f64; 2], f64),
+{
+    if n == 0 {
+        return f64::MAX;
+    }
+    if n == 1 {
+        let (p0, _) = at(0);
+        return (px - p0[0]).hypot(py - p0[1]);
+    }
+    let segments = if closed { n } else { n - 1 };
+    let mut best = f64::MAX;
+    for i in 0..segments {
+        let (a2, bulge) = at(i);
+        let (b2, _) = at((i + 1) % n);
+        best = best.min(dist_to_bulge_segment(px, py, a2, b2, bulge));
+    }
+    best
+}
+
 pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
     let px = pt[0];
     let py = pt[1];
@@ -273,6 +360,90 @@ pub(crate) fn distance_to_entity(entity: &EntityType, pt: [f64; 3]) -> f64 {
             let dx = px - p.location.x;
             let dy = py - p.location.y;
             (dx * dx + dy * dy).sqrt()
+        }
+        EntityType::LwPolyline(p) => {
+            let norm = [p.normal.x, p.normal.y, p.normal.z];
+            let ocs = wcs_to_ocs_pt(pt, norm);
+            let d2d = min_dist_to_bulge_polyline(ocs[0], ocs[1], p.vertices.len(), p.is_closed, |i| {
+                let v = &p.vertices[i];
+                ([v.location.x, v.location.y], v.bulge)
+            });
+            if d2d == f64::MAX || is_z_axis_normal(norm) {
+                d2d
+            } else {
+                d2d.hypot(ocs[2] - p.elevation)
+            }
+        }
+        EntityType::Polyline2D(p) => {
+            let norm = [p.normal.x, p.normal.y, p.normal.z];
+            let ocs = wcs_to_ocs_pt(pt, norm);
+            let d2d = min_dist_to_bulge_polyline(ocs[0], ocs[1], p.vertices.len(), p.is_closed(), |i| {
+                let v = &p.vertices[i];
+                ([v.location.x, v.location.y], v.bulge)
+            });
+            if d2d == f64::MAX || is_z_axis_normal(norm) {
+                d2d
+            } else {
+                d2d.hypot(ocs[2] - p.elevation)
+            }
+        }
+        EntityType::Polyline3D(p) => {
+            let n = p.vertices.len();
+            if n == 0 {
+                return f64::MAX;
+            }
+            if n == 1 {
+                let v = p.vertices[0].position;
+                return (px - v.x).hypot(py - v.y);
+            }
+            let segments = if p.is_closed() { n } else { n - 1 };
+            let mut best = f64::MAX;
+            for i in 0..segments {
+                let a = p.vertices[i].position;
+                let b = p.vertices[(i + 1) % n].position;
+                best = best.min(dist_to_segment(px, py, a.x, a.y, b.x, b.y));
+            }
+            best
+        }
+        EntityType::Ellipse(e) => {
+            let maj = [e.major_axis.x, e.major_axis.y, e.major_axis.z];
+            let norm = [e.normal.x, e.normal.y, e.normal.z];
+            let nlen = (norm[0] * norm[0] + norm[1] * norm[1] + norm[2] * norm[2]).sqrt();
+            if nlen < 1e-12 {
+                return f64::MAX;
+            }
+            let nz = [norm[0] / nlen, norm[1] / nlen, norm[2] / nlen];
+            let min_axis = [
+                (nz[1] * maj[2] - nz[2] * maj[1]) * e.minor_axis_ratio,
+                (nz[2] * maj[0] - nz[0] * maj[2]) * e.minor_axis_ratio,
+                (nz[0] * maj[1] - nz[1] * maj[0]) * e.minor_axis_ratio,
+            ];
+            let c = [e.center.x, e.center.y, e.center.z];
+            let raw_sweep = (e.end_parameter - e.start_parameter).rem_euclid(std::f64::consts::TAU);
+            let sweep = if raw_sweep < 1e-12 {
+                std::f64::consts::TAU
+            } else {
+                raw_sweep
+            };
+            // The chords stay within 0.01 units of the curve, so a large ellipse is
+            // not missed between them.
+            let r = (maj[0] * maj[0] + maj[1] * maj[1] + maj[2] * maj[2]).sqrt();
+            let steps = ((sweep * (r / 0.08).sqrt()).ceil() as usize).clamp(64, 8192);
+            let eval_pt = |t: f64| {
+                let (s, co) = t.sin_cos();
+                [
+                    c[0] + co * maj[0] + s * min_axis[0],
+                    c[1] + co * maj[1] + s * min_axis[1],
+                ]
+            };
+            let mut prev = eval_pt(e.start_parameter);
+            let mut best = f64::MAX;
+            for i in 1..=steps {
+                let next = eval_pt(e.start_parameter + sweep * (i as f64 / steps as f64));
+                best = best.min(dist_to_segment(px, py, prev[0], prev[1], next[0], next[1]));
+                prev = next;
+            }
+            best
         }
         _ => f64::MAX,
     }
@@ -2120,7 +2291,7 @@ mod tests {
             let mut ins = Insert::new("B", ocs_plugin_api::host::codec::types::Vector3::new(0.0, 0.0, 0.0));
             ins.attributes.push(AttributeEntity::new("N".into(), "1".into()));
             ins.attributes.push(AttributeEntity::new("P".into(), "5 kW".into()));
-            let h = bridge.add_pending_entity(EntityType::Insert(ins));
+            let h = bridge.add_pending_entity(EntityType::Insert(Box::new(ins)));
             assert!(seen.insert(h), "INSERT handle {h:x} used twice");
         }
         let list = bridge.coordinator.pending_entities.lock().unwrap().clone();
@@ -2305,7 +2476,7 @@ mod tests {
         doc.add_entity(EntityType::Arc(arc)).unwrap();
         let mut ins = Insert::new("B", Vector3::new(100.0, 50.0, 0.0));
         ins.set_x_scale(-1.0);
-        let pts = points(&EntityType::Insert(ins), Some(&doc));
+        let pts = points(&EntityType::Insert(Box::new(ins)), Some(&doc));
         assert!(near(&pts[0], 95.0, 50.0) && near(pts.last().unwrap(), 100.0, 55.0), "{pts:?}");
     }
 

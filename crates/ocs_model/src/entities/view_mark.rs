@@ -1,17 +1,19 @@
-//! The title and the scale bar of a layout viewport (VIEWTITLE, SCALEBAR).
+//! The title and the scale bar of a layout viewport (VIEWTITLE, SCALEBAR), and
+//! the circle round what a detail viewport enlarges (VIEWDETAIL).
 //!
-//! Both are ordinary block references with attributes, so any program shows
+//! All are ordinary block references with attributes, so any program shows
 //! them. Extended data names the viewport each one follows. The bar's block is
 //! one unit long: the reference's X scale gives its length and the attributes
 //! carry its numbers, so a new viewport scale edits the reference alone and
 //! never a block definition.
 
 use document::entities::{
-    AttributeDefinition, HorizontalAlignment, Insert, Line, LwPolyline, Solid,
+    AttributeDefinition, Circle, HorizontalAlignment, Insert, Line, LwPolyline, Solid,
 };
 use document::types::{Vector2, Vector3};
 use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
+use glam::DVec2;
 
 /// The application the link to the viewport is kept under.
 pub const APP: &str = "OCS_VIEW_MARK";
@@ -20,9 +22,12 @@ pub const NAME_APP: &str = "OCS_VIEWPORT_NAME";
 
 pub const TITLE_BLOCK: &str = "OCS_VIEW_TITLE";
 pub const BAR_BLOCK: &str = "OCS_SCALE_BAR";
+pub const DETAIL_BLOCK: &str = "OCS_DETAIL_MARK";
 
 pub const TITLE_TAG: &str = "TITLE";
 pub const SCALE_TAG: &str = "SCALE";
+/// The letter beside the circle of a detail.
+pub const DETAIL_TAG: &str = "DETAIL";
 /// The numbers of the bar, from its start to its end.
 pub const BAR_TAGS: [&str; 3] = ["START", "MIDDLE", "END"];
 
@@ -36,6 +41,10 @@ const NAME_BYTES: usize = 255;
 
 const TITLE: &str = "TITLE";
 const BAR: &str = "BAR";
+const DETAIL: &str = "DETAIL";
+
+/// The height of the letter of a detail, in millimetres.
+pub const DETAIL_LETTER_MM: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Units {
@@ -70,6 +79,13 @@ pub enum Kind {
         /// user scaled the bar.
         length: f64,
     },
+    /// The circle round the part of the model that `Mark::viewport` shows
+    /// enlarged.
+    Detail {
+        /// The viewport on the same sheet that the circle lies on; `None` for
+        /// a circle drawn in the model.
+        parent: Option<Handle>,
+    },
 }
 
 /// What a title or a scale bar follows.
@@ -97,6 +113,10 @@ impl Mark {
                 target: *target,
                 length: *length,
             },
+            (DETAIL, []) => Kind::Detail { parent: None },
+            (DETAIL, [XDataValue::Handle(parent), ..]) => Kind::Detail {
+                parent: Some(*parent),
+            },
             _ => return None,
         };
         Some(Self {
@@ -120,7 +140,18 @@ impl Mark {
                 XDataValue::Real(target),
                 XDataValue::Real(length),
             ],
+            Kind::Detail { parent } => {
+                let mut values = vec![XDataValue::String(DETAIL.into()), viewport];
+                values.extend(parent.map(XDataValue::Handle));
+                values
+            }
         }
+    }
+
+    /// Whether a change of `viewport` can change what the mark shows.
+    pub fn follows(&self, viewport: impl Fn(&Handle) -> bool) -> bool {
+        viewport(&self.viewport)
+            || matches!(&self.kind, Kind::Detail { parent: Some(parent) } if viewport(parent))
     }
 
     /// Links the block reference `insert` to its viewport.
@@ -132,7 +163,8 @@ impl Mark {
 /// Points the copied titles and bars at the copies of their viewports. One
 /// copied without its viewport keeps following the source's; with
 /// `drop_unmapped` (a paste, whose source handles may name anything in this
-/// drawing) it becomes a plain block.
+/// drawing) it becomes a plain block. So does the circle of a detail that is
+/// copied without the detail or without the viewport it lies on.
 pub fn remap_copies(
     document: &mut Document,
     copies: &rustc_hash::FxHashMap<Handle, Handle>,
@@ -145,10 +177,23 @@ pub fn remap_copies(
         let Some(mut mark) = Mark::of(insert) else {
             continue;
         };
-        if let Some(&viewport) = copies.get(&mark.viewport) {
+        // The circle of a detail needs both its viewports. Without one, the
+        // link would pull the copy back onto the circle it was made from.
+        let mut known = true;
+        let circle = matches!(mark.kind, Kind::Detail { .. });
+        if let Kind::Detail {
+            parent: Some(parent),
+        } = &mut mark.kind
+        {
+            match copies.get(parent) {
+                Some(&copied) => *parent = copied,
+                None => known = false,
+            }
+        }
+        if let Some(&viewport) = copies.get(&mark.viewport).filter(|_| known) {
             mark.viewport = viewport;
             mark.write(document, copy);
-        } else if drop_unmapped {
+        } else if drop_unmapped || circle {
             super::dispatch::set_entity_xdata(document, copy, APP, None);
         }
     }
@@ -245,7 +290,7 @@ fn attribute(tag: &str, prompt: &str, x: f64, y: f64, height: f64, centred: bool
     if centred {
         definition.horizontal_alignment = HorizontalAlignment::Center;
     }
-    EntityType::AttributeDefinition(definition)
+    EntityType::AttributeDefinition(Box::new(definition))
 }
 
 /// The title: the name over a line, the scale under it. In millimetres.
@@ -274,12 +319,12 @@ pub fn bar_block() -> Vec<EntityType> {
     let filled = |from: f64| {
         let at = |x, y| Vector3::new(x, y, 0.0);
         // A SOLID's third and fourth corners cross over.
-        EntityType::Solid(Solid::new(
+        EntityType::Solid(Box::new(Solid::new(
             at(from, 0.0),
             at(from + 0.25, 0.0),
             at(from, BAR_HEIGHT),
             at(from + 0.25, BAR_HEIGHT),
-        ))
+        )))
     };
     let mut entities = vec![EntityType::LwPolyline(outline), filled(0.0), filled(0.5)];
     for (n, tag) in BAR_TAGS.iter().enumerate() {
@@ -293,6 +338,42 @@ pub fn bar_block() -> Vec<EntityType> {
         ));
     }
     entities
+}
+
+/// The mark of a detail: a circle of radius one, which the reference's scale
+/// makes as large as the detail's part of the model, and the detail's letter.
+pub fn detail_block() -> Vec<EntityType> {
+    let mut circle = Circle::new();
+    circle.radius = 1.0;
+    vec![
+        EntityType::Circle(circle),
+        attribute(DETAIL_TAG, "Detail", 0.0, 0.0, DETAIL_LETTER_MM, true),
+    ]
+}
+
+/// Puts the circle `insert` round `centre` with `radius`. The letter keeps its
+/// height and its place beside the circle, also where the user moved it.
+pub fn place_circle(insert: &mut Insert, centre: DVec2, radius: f64) {
+    let (old, base) = (insert.x_scale().abs(), insert.insert_point);
+    if old <= f64::EPSILON {
+        return;
+    }
+    let moved = |p: Vector3| {
+        let away = DVec2::new(p.x - base.x, p.y - base.y);
+        let at = centre + away + away.normalize_or_zero() * (radius - old);
+        Vector3::new(at.x, at.y, p.z)
+    };
+    for attribute in &mut insert.attributes {
+        let from = attribute.alignment_point;
+        let at = moved(from);
+        attribute.insertion_point.x += at.x - from.x;
+        attribute.insertion_point.y += at.y - from.y;
+        attribute.alignment_point = at;
+    }
+    insert.insert_point = Vector3::new(centre.x, centre.y, base.z);
+    insert.set_x_scale(radius);
+    insert.set_y_scale(radius);
+    insert.set_z_scale(radius);
 }
 
 /// Whether the block `name` has an attribute for each of `tags`. A block of

@@ -32,7 +32,7 @@ fn sheet_with_underlay(name: &str) -> (Scene, Handle) {
     underlay.x_scale = 100.0;
     underlay.y_scale = 100.0;
     underlay.z_scale = 100.0;
-    let handle = scene.add_entity(EntityType::Underlay(underlay));
+    let handle = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
     let owner = scene
         .session.document
         .get_entity(handle)
@@ -149,7 +149,7 @@ fn a_sheet_zoom_leaves_a_model_underlay_alone() {
     };
     let mut underlay = document::entities::Underlay::pdf();
     underlay.definition_handle = definition;
-    let in_model = scene.add_entity(EntityType::Underlay(underlay));
+    let in_model = scene.add_entity(EntityType::Underlay(Box::new(underlay)));
     scene.set_current_layout("Sheet".to_string());
     look_at(&mut scene, 0.0, 0.0, 100.0, 100.0);
     let before = std::sync::Arc::clone(&scene.models.images[&in_model].pixels);
@@ -170,7 +170,7 @@ fn drawn_for(
     scene: &Scene,
     underlay: document::entities::Underlay,
 ) -> ([f32; 4], Option<f64>, Option<[f64; 4]>) {
-    match scene.raster_input_for(&EntityType::Underlay(underlay)) {
+    match scene.raster_input_for(&EntityType::Underlay(Box::new(underlay))) {
         Some(crate::scene::raster_reseed::RasterInput::Underlay {
             background,
             world_per_pixel,
@@ -197,10 +197,10 @@ fn a_page_on_its_way_to_a_sheet_is_drawn_for_the_sheet() {
         scene.view_state.bg_color, scene.view_state.paper_bg_color,
         "a sheet is not the canvas"
     );
-    let on_sheet = drawn_for(&scene, stored);
+    let on_sheet = drawn_for(&scene, *stored);
     assert_eq!(on_sheet.0, scene.view_state.paper_bg_color, "adjusted to the sheet");
     assert!(on_sheet.1.is_some(), "at the scale of the sheet's view");
-    assert_eq!(drawn_for(&scene, coming), on_sheet);
+    assert_eq!(drawn_for(&scene, *coming), on_sheet);
 }
 
 /// A sheet is the block of a paper layout. An underlay in a block
@@ -217,14 +217,14 @@ fn an_underlay_in_a_block_follows_the_model_view() {
     let model = {
         let mut underlay = stored.clone();
         underlay.common.owner_handle = scene.model_space_block_handle();
-        drawn_for(&scene, underlay)
+        drawn_for(&scene, *underlay)
     };
     assert!(model.1.is_some(), "the model view has a scale");
     let mut in_block = stored.clone();
     in_block.common.owner_handle = scene.session.document.allocate_handle();
-    let block = drawn_for(&scene, in_block);
+    let block = drawn_for(&scene, *in_block);
     assert_eq!((block.1, block.2), (model.1, model.2));
     // The page on the sheet that is not in view follows no view.
-    let away = drawn_for(&scene, stored);
+    let away = drawn_for(&scene, *stored);
     assert_eq!((away.1, away.2), (None, None));
 }

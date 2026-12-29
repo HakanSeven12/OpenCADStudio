@@ -71,6 +71,9 @@ impl HostApi for HostSession<'_> {
     }
     fn end_undo_group(&mut self) {
         self.end_undo_group();
+        if self.step_lent() {
+            return;
+        }
         // The group closed (a step landed or the closing dropped an empty
         // one): its registry entry goes with it, so a new group on this tab
         // never inherits an old binding or identifier.
@@ -78,7 +81,9 @@ impl HostApi for HostSession<'_> {
     }
     fn begin_undo_group_for_plugin(&mut self, plugin_id: &str, label: &str) {
         self.begin_undo_group(label);
-        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        if !self.step_lent() {
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
     }
     fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
         self.begin_undo_group_joining(label, tab_id, version)
@@ -91,7 +96,9 @@ impl HostApi for HostSession<'_> {
         version: u64,
     ) {
         self.begin_undo_group_joining(label, tab_id, version);
-        crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        if !self.step_lent() {
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
     }
     fn close_plugin_undo_groups(&mut self, plugin_id: &str) {
         self.op_close_owned_group(plugin_id)
@@ -1046,6 +1053,31 @@ impl<'a> HostSession<'a> {
         &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
     }
 
+    /// `plugin` raised these objects by so much only to show them in 3D. The
+    /// handles the drawing has no object for.
+    pub(crate) fn note_raised(&mut self, plugin: &str, objects: &[(document::Handle, f64)]) -> Vec<document::Handle> {
+        let session = &mut self.app.tabs[self.tab].scene.session;
+        let mut unknown = Vec::new();
+        for (handle, by) in objects {
+            match session.document.get_entity(*handle) {
+                Some(entity) => session.visibility.raised.set(plugin, entity, *by),
+                None => unknown.push(*handle),
+            }
+        }
+        unknown
+    }
+
+    /// Forgets what `plugin` said with [`Self::note_raised`].
+    pub(crate) fn forget_raised(&mut self, plugin: &str) {
+        self.app.tabs[self.tab].scene.session.visibility.raised.clear(plugin);
+    }
+
+    /// `plugin` wants a halo on the texts of these layers and of no others.
+    pub(crate) fn set_halo_layers(&mut self, plugin: &str, layers: &[String]) {
+        let changed = self.app.tabs[self.tab].scene.session.visibility.text_halos.set(plugin, layers);
+        self.app.redraw_text_halos(self.tab, &changed);
+    }
+
     /// The drawing's version now, and the last edits of whole objects.
     pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
         let scene = &self.app.tabs[self.tab].scene;
@@ -1062,6 +1094,16 @@ impl<'a> HostSession<'a> {
     /// Whether a save of the drawing waits for `plugin` from now on.
     pub(crate) fn set_save_waits_for(&mut self, plugin: &str, wait: bool) {
         let waits = &mut self.app.tabs[self.tab].saves_wait_for;
+        if wait {
+            waits.insert(plugin.to_owned());
+        } else {
+            waits.remove(plugin);
+        }
+    }
+
+    /// The same for a plot of the drawing.
+    pub(crate) fn set_plot_waits_for(&mut self, plugin: &str, wait: bool) {
+        let waits = &mut self.app.tabs[self.tab].plots_wait_for;
         if wait {
             waits.insert(plugin.to_owned());
         } else {
@@ -1236,6 +1278,9 @@ impl<'a> HostSession<'a> {
     /// — exactly what `end_undo_group` does — and the group's registry
     /// entry goes with it.
     pub(crate) fn op_close_tab_group(&mut self) {
+        if self.step_lent() {
+            return;
+        }
         // Only a plugin's held group: the attribute editor holds its own
         // pending step while its window is open, and a command ending
         // beside it must not land that step.

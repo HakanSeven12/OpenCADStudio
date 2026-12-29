@@ -178,9 +178,9 @@ impl RefEditSession {
         if self.removed.contains(&handle) {
             return false;
         }
-        self.temp_handles.contains(&handle)
+        handle.value() >= self.handle_watermark
             || self.added.contains(&handle)
-            || handle.value() >= self.handle_watermark
+            || self.temp_handles.contains(&handle)
     }
 }
 

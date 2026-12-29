@@ -43,7 +43,7 @@ fn leader_scene(aci: i16) -> Scene {
     let mut scene = Scene::new();
     let mut ld = Leader::new();
     ld.vertices = vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 5.0, 0.0)];
-    let h = scene.add_entity(EntityType::Leader(ld));
+    let h = scene.add_entity(EntityType::Leader(Box::new(ld)));
     dov::set(
         &mut scene.session.document,
         h,

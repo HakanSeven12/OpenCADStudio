@@ -483,7 +483,7 @@ impl OpenCADStudio {
                 let doc = &self.tabs[i].scene.session.document;
                 insert.attributes = ocs_session::attributes::attributes_from_definitions(doc, &insert, |d| sheet.fields.iter().find(|(tag, _)| tag.eq_ignore_ascii_case(&d.tag)).map(|(_, v)| v.clone()));
                 note_tag |= insert.attributes.iter().any(|a| a.tag.eq_ignore_ascii_case("NOTE"));
-                made.push(EntityType::Insert(insert));
+                made.push(EntityType::Insert(Box::new(insert)));
             }
             for e in &mut made {
                 e.common_mut().owner_handle = owner;

@@ -405,7 +405,7 @@ impl OpenCADStudio {
             scale,
             comment,
         );
-        self.commit_entity_handle_preserve_layer(EntityType::Insert(note));
+        self.commit_entity_handle_preserve_layer(EntityType::Insert(Box::new(note)));
         self.sync_layer_panel(i);
         self.tabs[i].dirty = true;
     }

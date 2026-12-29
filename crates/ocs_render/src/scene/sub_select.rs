@@ -1141,7 +1141,7 @@ impl Scene {
             parts.contains_key(&(face as u32))
                 || around.iter().any(|part| part.iter().all(|vertex| vertices.contains(vertex)))
         });
-        Some(left.map(EntityType::Mesh).into_iter().collect())
+        Some(left.map(|v| EntityType::Mesh(Box::new(v))).into_iter().collect())
     }
 
     /// World points of the picked segments of `handle`, NaN-separated, for

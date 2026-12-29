@@ -82,19 +82,19 @@ fn pieces(name: &str) -> Vec<EntityType> {
             0.5,
             2.6,
         ))],
-        "NEST" => vec![EntityType::Insert(Insert::new("TRIANGLE", at(2.0, 1.0)))],
+        "NEST" => vec![EntityType::Insert(Box::new(Insert::new("TRIANGLE", at(2.0, 1.0))))],
         "TURNED NEST" => {
             let mut nested = Insert::new("TRIANGLE", at(2.0, 1.0));
             nested.set_x_scale(2.0);
             nested.set_y_scale(2.0);
             nested.rotation = 30_f64.to_radians();
-            vec![EntityType::Insert(nested)]
+            vec![EntityType::Insert(Box::new(nested))]
         }
         "FULL" => {
             let corners =
                 [[-3.0, -1.0], [3.0, -1.0], [-3.0, 5.0], [3.0, 5.0]].map(|[x, y]| at(x, y));
             let [first, second, third, fourth] = corners;
-            vec![EntityType::Solid(Solid::new(first, second, third, fourth))]
+            vec![EntityType::Solid(Box::new(Solid::new(first, second, third, fourth)))]
         }
         "HATCH" => {
             let corners = [[-3.0, 0.0], [3.0, 0.0], [0.0, 5.0]].map(|[x, y]| at(x, y));
@@ -113,21 +113,21 @@ fn pieces(name: &str) -> Vec<EntityType> {
                 AttributeDefinition::new("NUMBER".into(), "Number".into(), "WIDE TAG".into());
             tag.insertion_point = at(-9.0, 7.0);
             tag.height = 2.0;
-            vec![circle(0.0, 3.0), EntityType::AttributeDefinition(tag)]
+            vec![circle(0.0, 3.0), EntityType::AttributeDefinition(Box::new(tag))]
         }
         // Inked from 0 to 22, a stem eight high between two flat signs.
         "WORD" => {
             let mut word = Text::with_value("BIB", at(0.0, 0.0));
             word.style = "BEAR".into();
             word.height = 8.0;
-            vec![EntityType::Text(word)]
+            vec![EntityType::Text(Box::new(word))]
         }
         "CONSTANT" => {
             let mut word = AttributeDefinition::new("B".into(), String::new(), "BIB".into());
             word.text_style = "BEAR".into();
             word.height = 8.0;
             word.flags.constant = true;
-            vec![EntityType::AttributeDefinition(word)]
+            vec![EntityType::AttributeDefinition(Box::new(word))]
         }
         other => panic!("no block {other}"),
     }

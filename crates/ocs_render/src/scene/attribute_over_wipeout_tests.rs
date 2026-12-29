@@ -257,7 +257,7 @@ fn a_wipeout_frame_prints_in_its_own_lineweight() {
         let mut scene = Scene::new();
         let mut mask = Wipeout::rectangular(Vector3::ZERO, 8.0, 5.0);
         mask.common.line_weight = weight;
-        scene.add_entity(EntityType::Wipeout(mask));
+        scene.add_entity(EntityType::Wipeout(Box::new(mask)));
         let (wires, _) = scene.plot_wire_groups(None);
         let frame: Vec<_> = wires.iter().filter(|wire| wire.points.len() >= 4).collect();
         assert_eq!(frame.len(), 1);

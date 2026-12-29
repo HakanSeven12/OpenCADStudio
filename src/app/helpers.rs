@@ -114,11 +114,13 @@ pub(super) fn drafting_constrain(
 /// the active UCS plane (identity `xf` = world XY, Z-up). The point goes
 /// straight onto the ray, as ortho takes it onto its axis: a grid point one
 /// row off a horizontal ray keeps its X, where turning it about `base` would
-/// carry its distance from `base` onto the ray (#4938).
+/// carry its distance from `base` onto the ray (#4938). `start` is the
+/// angle in radians the steps are counted from.
 pub(super) fn polar_constrain(
     pt: glam::DVec3,
     base: glam::DVec3,
     step_deg: f32,
+    start: f64,
     xf: &UcsXform,
 ) -> glam::DVec3 {
     let p = xf.to_ucs(pt);
@@ -130,7 +132,7 @@ pub(super) fn polar_constrain(
     }
     let step = (step_deg as f64).to_radians();
     let angle = dy.atan2(dx);
-    let snapped = (angle / step).round() * step;
+    let snapped = ((angle - start) / step).round() * step + start;
     let (sin, cos) = snapped.sin_cos();
     let along = dx * cos + dy * sin;
     xf.to_wcs(glam::DVec3::new(b.x + along * cos, b.y + along * sin, p.z))
@@ -144,6 +146,7 @@ pub(super) fn polar_guide(
     base: glam::DVec3,
     point: glam::DVec3,
     step_deg: f32,
+    start: f64,
     xf: &UcsXform,
 ) -> Option<crate::scene::WireModel> {
     let delta = xf.to_ucs(point) - xf.to_ucs(base);
@@ -152,7 +155,7 @@ pub(super) fn polar_guide(
         return None;
     }
     let angle = delta.y.atan2(delta.x);
-    let snapped = (angle / step).round() * step;
+    let snapped = ((angle - start) / step).round() * step + start;
     if (snapped - angle).abs() >= 1e-6 {
         return None;
     }
@@ -175,13 +178,14 @@ pub(super) fn polar_constrain_if_near(
     pt: glam::DVec3,
     base: glam::DVec3,
     step_deg: f32,
+    start: f64,
     view_rot: glam::Mat4,
     eye: glam::DVec3,
     bounds: iced::Rectangle,
     tol_px: f32,
     xf: &UcsXform,
 ) -> Option<glam::DVec3> {
-    let snapped = polar_constrain(pt, base, step_deg, xf);
+    let snapped = polar_constrain(pt, base, step_deg, start, xf);
     let to_screen =
         |w: glam::DVec3| crate::scene::view::projection::project_screen(view_rot, eye, bounds, w);
     // Behind the eye, screen distance says nothing about how close the
@@ -201,6 +205,7 @@ pub(super) fn axis_lock_capture(
     base: glam::DVec3,
     polar: bool,
     step_deg: f32,
+    start: Option<f64>,
     xf: &UcsXform,
     isometric: bool,
     iso_plane: super::settings::IsoPlane,
@@ -214,7 +219,7 @@ pub(super) fn axis_lock_capture(
         return None;
     }
     let ang = if polar {
-        let base = (snap_angle_deg as f64).to_radians();
+        let base = start.unwrap_or_else(|| (snap_angle_deg as f64).to_radians());
         let step = (step_deg as f64).to_radians();
         ((dy.atan2(dx) - base) / step).round() * step + base
     } else {
@@ -502,7 +507,7 @@ mod clipboard_base_tests {
     #[test]
     fn empty_region_does_not_pull_the_base_to_the_origin() {
         let mut doc = doc("", &line((1000.0, 500.0), (1010.0, 500.0)));
-        doc.add_entity(document::EntityType::Region(document::entities::Region::new()))
+        doc.add_entity(document::EntityType::Region(Box::new(document::entities::Region::new())))
             .unwrap();
         let base = base_of_all(&doc);
         assert!(

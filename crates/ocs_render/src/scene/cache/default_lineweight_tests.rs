@@ -88,6 +88,6 @@ fn a_layer_zero_child_with_the_default_lineweight_leaves_the_insert_layer_alone(
         let mut insert = Insert::new("B", Vector3::ZERO);
         insert.common.layer = "WALLS".to_string();
         let what = format!("{weight:?} child");
-        assert_width(&what, width(&document, EntityType::Insert(insert)), expected);
+        assert_width(&what, width(&document, EntityType::Insert(Box::new(insert))), expected);
     }
 }

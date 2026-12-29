@@ -396,11 +396,11 @@ pub(super) fn entities() -> Vec<(&'static str, EntityType)> {
                 2.2,
             )),
         ),
-        ("ellipse", EntityType::Ellipse(ellipse)),
+        ("ellipse", EntityType::Ellipse(Box::new(ellipse))),
         ("lwpolyline", EntityType::LwPolyline(pline)),
-        ("text", EntityType::Text(text)),
+        ("text", EntityType::Text(Box::new(text))),
         ("mtext", EntityType::MText(Box::new(mtext))),
-        ("insert", EntityType::Insert(insert)),
+        ("insert", EntityType::Insert(Box::new(insert))),
         (
             "ray",
             EntityType::Ray(Ray::new(v3(1.0, 1.0, 0.0), v3(0.6, 0.8, 0.0))),
@@ -411,15 +411,15 @@ pub(super) fn entities() -> Vec<(&'static str, EntityType)> {
         ),
         (
             "solid",
-            EntityType::Solid(Solid::new(
+            EntityType::Solid(Box::new(Solid::new(
                 v3(0.0, 0.0, 0.0),
                 v3(4.0, 0.0, 0.0),
                 v3(0.0, 3.0, 0.0),
                 v3(4.0, 3.0, 0.0),
-            )),
+            ))),
         ),
-        ("spline", EntityType::Spline(spline)),
-        ("polyline2d", EntityType::Polyline2D(polyline)),
+        ("spline", EntityType::Spline(Box::new(spline))),
+        ("polyline2d", EntityType::Polyline2D(Box::new(polyline))),
         ("hatch", EntityType::Hatch(Box::new(hatch))),
         ("dim_linear", dimension(Dimension::Linear(linear))),
         ("dim_aligned", dimension(Dimension::Aligned(aligned))),
@@ -433,26 +433,26 @@ pub(super) fn entities() -> Vec<(&'static str, EntityType)> {
             "dim_jogged_radius",
             dimension(Dimension::LargeRadial(jogged)),
         ),
-        ("polyline3d", EntityType::Polyline3D(polyline3d)),
-        ("polyface_mesh", EntityType::PolyfaceMesh(polyface)),
+        ("polyline3d", EntityType::Polyline3D(Box::new(polyline3d))),
+        ("polyface_mesh", EntityType::PolyfaceMesh(Box::new(polyface))),
         ("polygon_mesh", EntityType::PolygonMesh(polygon_mesh)),
-        ("mesh", EntityType::Mesh(mesh)),
+        ("mesh", EntityType::Mesh(Box::new(mesh))),
         (
             "face3d",
-            EntityType::Face3D(Face3D::new(
+            EntityType::Face3D(Box::new(Face3D::new(
                 v3(0.0, 0.0, 0.0),
                 v3(4.0, 0.0, 1.0),
                 v3(4.0, 3.0, 2.0),
                 v3(0.0, 3.0, 1.0),
-            )),
+            ))),
         ),
         ("helix", EntityType::Helix(Box::new(helix))),
-        ("leader", EntityType::Leader(leader)),
-        ("tolerance", EntityType::Tolerance(tolerance)),
-        ("shape", EntityType::Shape(shape)),
+        ("leader", EntityType::Leader(Box::new(leader))),
+        ("tolerance", EntityType::Tolerance(Box::new(tolerance))),
+        ("shape", EntityType::Shape(Box::new(shape))),
         (
             "attribute_definition",
-            EntityType::AttributeDefinition(attdef),
+            EntityType::AttributeDefinition(Box::new(attdef)),
         ),
         ("light", EntityType::Light(Box::new(light))),
     ]
@@ -515,13 +515,13 @@ fn image_and_frame_entities() -> Vec<(&'static str, EntityType)> {
     ];
 
     vec![
-        ("raster_image", EntityType::RasterImage(image)),
-        ("wipeout", EntityType::Wipeout(wipeout)),
-        ("mline", EntityType::MLine(mline)),
-        ("underlay", EntityType::Underlay(underlay)),
+        ("raster_image", EntityType::RasterImage(Box::new(image))),
+        ("wipeout", EntityType::Wipeout(Box::new(wipeout))),
+        ("mline", EntityType::MLine(Box::new(mline))),
+        ("underlay", EntityType::Underlay(Box::new(underlay))),
         ("viewport", EntityType::Viewport(Box::new(viewport))),
         ("ole2frame", EntityType::Ole2Frame(Box::new(frame))),
-        ("attribute", EntityType::AttributeEntity(attribute)),
+        ("attribute", EntityType::AttributeEntity(Box::new(attribute))),
         ("polyline", EntityType::Polyline(polyline)),
     ]
 }

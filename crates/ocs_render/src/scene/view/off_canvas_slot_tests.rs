@@ -99,7 +99,7 @@ fn a_plain_and_a_freezing_viewport() -> (Scene, Handle) {
         .expect("the definition is created");
     let mut placed = Insert::new("INNER", Vector3::ZERO);
     placed.common.layer = "REF".into();
-    scene.add_entity(EntityType::Insert(placed));
+    scene.add_entity(EntityType::Insert(Box::new(placed)));
     scene
         .define_block_from_owned_entities(
             vec![line_on("0", 0.0), line_on("0", 0.25)],
@@ -108,10 +108,10 @@ fn a_plain_and_a_freezing_viewport() -> (Scene, Handle) {
         )
         .expect("the definition is created");
     for x in [0.0, 0.5, 1.0] {
-        scene.add_entity(EntityType::Insert(Insert::new(
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "PLAIN",
             Vector3::new(x, 1.5, 0.0),
-        )));
+        ))));
     }
     scene.add_entity(line_on("LOCKED", -1.0));
     scene
@@ -587,18 +587,18 @@ fn block_text_is_uploaded_again_when_the_draw_order_is_new() {
     let mut scene = Scene::new();
     scene
         .define_block_from_owned_entities(
-            vec![EntityType::Text(text("in a block"))],
+            vec![EntityType::Text(Box::new(text("in a block")))],
             "NOTE",
             glam::DVec3::ZERO,
         )
         .expect("the definition is created");
     for x in [0.0, 20.0] {
-        scene.add_entity(EntityType::Insert(Insert::new(
+        scene.add_entity(EntityType::Insert(Box::new(Insert::new(
             "NOTE",
             Vector3::new(x, 5.0, 0.0),
-        )));
+        ))));
     }
-    let plain = scene.add_entity(EntityType::Text(text("plain")));
+    let plain = scene.add_entity(EntityType::Text(Box::new(text("plain"))));
     let line = scene.add_entity(line_on("0", 0.0));
     let mut gpu = Gpu::new();
     let mut uploaded = |scene: &Scene| {
@@ -619,7 +619,7 @@ fn block_text_is_uploaded_again_when_the_draw_order_is_new() {
         .unwrap()
         .common()
         .clone();
-    scene.update_entity(EntityType::Text(edited));
+    scene.update_entity(EntityType::Text(Box::new(edited)));
     assert!(
         uploaded(&scene) == before,
         "a plain text places no block text"

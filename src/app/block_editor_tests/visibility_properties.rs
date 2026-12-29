@@ -19,10 +19,10 @@ fn batch_visibility_properties_isolate_copies_and_reject_stale_states() {
     let scene = &mut app.tabs[i].scene;
     let second = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::UNIT_X * 5.,
-        )))
+        ))))
         .unwrap();
     let shared = scene.visibility_representation(second).unwrap();
     let other = scene.copy_entities(
@@ -271,10 +271,10 @@ fn synthetic_dynamic_and_static_references_audit_properties_and_grips() {
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "STATIC_PART",
             Vector3::new(-50., 0., 0.),
-        )))
+        ))))
         .unwrap();
 
     begin(&mut app, plain_dynamic);
@@ -429,7 +429,7 @@ fn synthetic_dynamic_and_static_references_audit_properties_and_grips() {
     app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(scaled))
+        .add_entity(EntityType::Insert(Box::new(scaled)))
         .unwrap();
 
     let doc = app.tabs[i].scene.session.document.clone();

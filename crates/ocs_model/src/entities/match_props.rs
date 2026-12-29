@@ -926,10 +926,10 @@ mod match_properties_kernel_tests {
         src_text.value = "SRC".into();
         src_text.style = "BIG".into();
         src_text.height = 5.0;
-        let src = EntityType::Text(src_text);
+        let src = EntityType::Text(Box::new(src_text));
         let mut dst_text = document::entities::Text::new();
         dst_text.value = "DST".into();
-        let mut dst = EntityType::Text(dst_text);
+        let mut dst = EntityType::Text(Box::new(dst_text));
 
         match_properties_kernel(&src, &mut dst, &MatchOpts::all());
 
@@ -978,8 +978,8 @@ mod match_properties_kernel_tests {
             w
         };
 
-        let src = EntityType::Wipeout(src_w);
-        let mut dst = EntityType::Wipeout(dst_w.clone());
+        let src = EntityType::Wipeout(Box::new(src_w));
+        let mut dst = EntityType::Wipeout(Box::new(dst_w.clone()));
         match_properties_kernel(&src, &mut dst, &MatchOpts(0));
         let EntityType::Wipeout(dst) = &dst else {
             unreachable!()
@@ -988,7 +988,7 @@ mod match_properties_kernel_tests {
         assert_eq!(dst.clip_mode, WipeoutClipMode::Outside);
         assert_eq!(dst.flags, WipeoutDisplayFlags::USE_CLIPPING_BOUNDARY);
 
-        let mut dst = EntityType::Wipeout(dst_w);
+        let mut dst = EntityType::Wipeout(Box::new(dst_w));
         match_properties_kernel(&src, &mut dst, &MatchOpts::all());
         let EntityType::Wipeout(dst) = &dst else {
             unreachable!()
@@ -1183,7 +1183,7 @@ mod match_annotation_onto_mleader_tests {
         t.height = 7.0;
         let dst = leader();
         let out =
-            match_annotation_onto_mleader(&EntityType::Text(t), &dst, &doc, &MatchOpts::all())
+            match_annotation_onto_mleader(&EntityType::Text(Box::new(t)), &dst, &doc, &MatchOpts::all())
                 .expect("the multileader changes");
         let (EntityType::MultiLeader(ml), EntityType::MultiLeader(before)) = (&out, &dst) else {
             panic!("still a multileader")
@@ -1200,7 +1200,7 @@ mod match_annotation_onto_mleader_tests {
         let (doc, _, _) = drawing();
         let mut t = document::entities::Text::new();
         t.height = 7.0;
-        let text = EntityType::Text(t);
+        let text = EntityType::Text(Box::new(t));
         let line = EntityType::Line(document::entities::Line::new());
         assert!(match_annotation_onto_mleader(&text, &line, &doc, &MatchOpts::all()).is_none());
         let no_text = MatchOpts(MatchOpts::ALL_BITS & !MatchOpts::TEXT);

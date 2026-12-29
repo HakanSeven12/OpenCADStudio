@@ -45,7 +45,7 @@ mod tests {
     fn picture(file: &str) -> EntityType {
         let mut image = RasterImage::with_size(file, Vector3::ZERO, 8.0, 4.0, 8.0, 4.0);
         image.definition_handle = None;
-        EntityType::RasterImage(image)
+        EntityType::RasterImage(Box::new(image))
     }
 
     /// The scene draws the very pixels that were unpacked before the request

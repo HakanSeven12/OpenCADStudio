@@ -10,10 +10,10 @@ fn block_actions_topology_save_updates_values_members_properties_and_history() {
     let second = app.tabs[i]
         .scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "EDIT_ME",
             Vector3::new(40., 0., 0.),
-        )))
+        ))))
         .unwrap();
     begin(&mut app, reference);
     circle(&mut app, 3.);

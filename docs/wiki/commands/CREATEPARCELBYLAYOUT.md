@@ -1,13 +1,13 @@
 ---
-summary: Opens the Parcel Layout Tools toolbar to draw lot lines and to subdivide, join and edit parcels.
+summary: Opens the Create Parcels palette to draw lot lines and to subdivide, join and edit parcels.
 related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPARCELTABLE, CREATESITE
 ---
 
 ## Usage
-1. Run the command (Civil › Design › Parcel › Parcel Creation Tools). The **Parcel Layout Tools** toolbar opens and the command line asks `Select from the layout tools or [eXit]`.
-2. Pick a tool on the toolbar. The first drawing tool asks for **Create Parcels - Layout**: the site, parcel style, layers and label styles the new lot lines take (the same settings as [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command)). The **Create Parcel** button opens this window at any time.
+1. Run the command (Civil › Design › Parcel › Create Parcels). The **Create Parcels** palette opens at the right edge, docked like **Create Points**, and the command line asks `Select from the layout tools or [eXit]`.
+2. Pick a tool in the palette. The tools are in groups that fold open one at a time: **Lot Lines**, **Subdivide** and **Edit**. The row of the running tool is lit. The first drawing tool asks for **Create Parcels - Layout**: the site, parcel style, layers and label styles the new lot lines take (the same settings as [`CREATEPARCELFROMOBJECTS`](CREATEPARCELFROMOBJECTS-Command)). **Create Parcels - Layout** at the foot of the palette opens this window at any time.
 3. Follow the tool's prompts. A drawing tool starts again after each lot line, ready for the next.
-4. Type `X` (eXit) or press Esc to end; closing the toolbar ends the command too.
+4. Type `X` (eXit) or press Esc to end; closing the palette ends the command too.
 
 ## Tools
 | Tool | What it does |
@@ -22,7 +22,7 @@ related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPAR
 | **Delete Sub-entity** | Removes one segment of a lot line. |
 | **Parcel Union** / **Dissolve Parcel Union** | Joins parcels into a destination parcel, or undoes a union. |
 | **Pick Sub-entity** / **Sub-entity Editor** | Shows a lot line piece's geometry in **Parcel Layout Parameters**. |
-| **Undo** / **Redo** | Steps back and forward through the edits the toolbar made. |
+| **Undo** / **Redo** | Steps back and forward through the edits the palette made. |
 
 ## Slide and swing lines
 1. `Select parcel to be subdivided or [Pick]` (**Pick** to click inside the parcel instead).
@@ -32,7 +32,10 @@ related: CREATEPARCELFROMOBJECTS, CREATEPARCELROW, ADDPARCELSEGMENTLABEL, ADDPAR
 5. When no solution meets the parameters: "No solution found." and `Adjust parcel layout parameters or [Angle/eXit] <eXit>`.
 
 ## Layout parameters
-The arrow on the toolbar expands it to show the sizing parameters: Minimum Area, Minimum Frontage, Use Minimum Frontage At Offset, Frontage Offset, Minimum Width, Minimum Depth, Use Maximum Depth, Maximum Depth, Multiple Solution Preference, Automatic Mode and Remainder Distribution. The slide and swing tools size the new parcels by them.
+The slide and swing tools size the new parcels by the values under two bars of the palette. Click a bar to fold it open.
+
+- **Parcel Sizing:** Minimum Area, Minimum Frontage, Use Minimum Frontage At Offset, Frontage Offset, Minimum Width, Minimum Depth, Use Maximum Depth, Maximum Depth and Multiple Solution Preference.
+- **Automatic Layout:** Automatic Mode and Remainder Distribution.
 
 ## Notes
 - Each edit is one undo step of the drawing as well.

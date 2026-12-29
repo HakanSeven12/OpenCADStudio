@@ -360,7 +360,7 @@ mod tests {
         let insert = app.tabs[i]
             .scene
             .session.document
-            .add_entity(EntityType::Insert(Insert::new("FEEDBACK", Vector3::ZERO)))
+            .add_entity(EntityType::Insert(Box::new(Insert::new("FEEDBACK", Vector3::ZERO))))
             .unwrap();
         let _ = app.dispatch_command(&format!("BEDIT_BEGIN:{}", insert.value()));
         let _ = app.run_command_line("BPARAMETER LINEAR 0,0 10,0 5,2");

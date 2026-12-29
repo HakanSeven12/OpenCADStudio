@@ -49,7 +49,7 @@ fn expand_block_mtext(
     doc.add_entity(sub).unwrap();
 
     let ins = Insert::new("LABEL_BLOCK", insert_at);
-    doc.add_entity(EntityType::Insert(ins.clone())).unwrap();
+    doc.add_entity(EntityType::Insert(Box::new(ins.clone()))).unwrap();
     let cache = BlockCache::build(
         &doc,
         1.0,

@@ -84,7 +84,7 @@ fn ifccad_polyline_supplement_host_grip_history_and_preserving_save() {
                 v
             })
             .collect();
-        source.add_entity(EntityType::Polyline2D(p)).unwrap();
+        source.add_entity(EntityType::Polyline2D(Box::new(p))).unwrap();
     }
     let mut native = document::Ifccad.export_ifccad(&source).unwrap().drawing;
     let b_id = native.model.entities[1].id();

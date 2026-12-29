@@ -43,7 +43,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
     pipeline.upload_text(device, queue, &verts.into());
 
     let mut scene = crate::scene::Scene::new();
-    scene.add_entity(EntityType::Wipeout(Wipeout::polygonal(
+    scene.add_entity(EntityType::Wipeout(Box::new(Wipeout::polygonal(
         &[
             Vector2::new(0.0, -0.7),
             Vector2::new(0.7, -0.7),
@@ -51,7 +51,7 @@ fn render(device: &wgpu::Device, queue: &wgpu::Queue, hover: bool) -> Vec<u8> {
             Vector2::new(0.0, 0.7),
         ],
         0.5,
-    )));
+    ))));
     let mut masks = scene.wipeout_models_arc().as_ref().clone();
     assert_eq!(masks.len(), 1);
     masks[0].color = GREEN;

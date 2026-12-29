@@ -62,14 +62,14 @@ fn probe(doc: &document::Document, kind: &str, name: &str) -> Option<document::E
     use document::entities::{Insert, Leader, Line, MultiLeader, Text};
     use document::EntityType as E;
     let mut entity = match kind {
-        "BLOCK" => E::Insert(Insert::new(
+        "BLOCK" => E::Insert(Box::new(Insert::new(
             name.to_string(),
             document::types::Vector3::ZERO,
-        )),
+        ))),
         "DIMSTYLE" => {
             let mut leader = Leader::new();
             leader.dimension_style = name.to_string();
-            E::Leader(leader)
+            E::Leader(Box::new(leader))
         }
         "LAYER" => {
             let mut line = Line::new();
@@ -93,7 +93,7 @@ fn probe(doc: &document::Document, kind: &str, name: &str) -> Option<document::E
         _ => {
             let mut text = Text::new();
             text.style = name.to_string();
-            E::Text(text)
+            E::Text(Box::new(text))
         }
     };
     // Layer 0 is in every drawing, so the probe brings no other layer.

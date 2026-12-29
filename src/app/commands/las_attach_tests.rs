@@ -152,6 +152,45 @@ fn a_las_file_attaches_at_its_own_coordinates() {
     let _ = std::fs::remove_file(path);
 }
 
+/// A compressed file is the cloud of its LAS file: in its colours, by its
+/// classes, and again after the drawing is saved and opened.
+#[test]
+fn a_laz_file_attaches_like_its_las_file() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let files = [
+        flight().write("plain.las"),
+        flight().write_compressed("packed.laz"),
+    ];
+    let [plain, packed] = files.map(|path| {
+        let mut app = new_app();
+        run(&mut app, &format!("XATTACH \"{}\"", path.display()));
+        let state = app.point_ui.point_cloud_attach.as_ref();
+        let state = state.unwrap_or_else(|| panic!("no window: {}", history(&app)));
+        assert!(!state.insert_on_screen, "it goes where the survey is");
+        let window = [&state.summary, &state.data, &state.data_more, &state.size].map(Clone::clone);
+        let mut app = new_app();
+        let i = app.active_tab;
+        attach(&mut app, "-POINTCLOUDATTACH", &path);
+        let said = history(&app);
+        assert!(said.ends_with("1 point cloud attached"), "{said}");
+        assert!(said.contains("WGS 84 / UTM zone 19S (EPSG:32719), Meters."));
+        let coloured = drawn(&app);
+        app.stylize_point_clouds_for_test(i, &[cloud(&app).1], 6);
+        let classified = drawn(&app);
+        for op in ["save", "open"] {
+            let saved = folder.path().join("survey.dwg");
+            let request = serde_json::json!({ "op": op, "path": saved });
+            let reply = app.automation_op(&request.to_string());
+            assert_eq!(reply["ok"], true, "{op}: {reply}");
+        }
+        assert_eq!(drawn(&app), classified, "opened again");
+        let _ = std::fs::remove_file(path);
+        (window, coloured, classified)
+    });
+    assert_eq!(packed, plain);
+    assert_eq!(plain.2 .1, colours_of([2, 5]));
+}
+
 /// At the scale of 0.001 every point has its own millimetre: in what is drawn,
 /// in what the tools take, and again after the drawing is saved and opened.
 #[test]
@@ -474,22 +513,28 @@ fn a_thinned_cloud_says_so() {
     let points = point_cloud::test_surveyed(&path, 1000).expect("the points");
     app.say_survey(app.active_tab, &points);
     let (total, step) = (file.points.len(), file.points.len().div_ceil(1000));
-    let line = format!("The file holds {total} points; one of every {step} is read.");
-    assert!(history(&app).ends_with(&line), "{}", history(&app));
+    let said = history(&app);
+    let line = format!("The file holds {total} points; one of every {step} is read.\n");
+    assert!(said.contains(&line), "{said}");
+    assert!(said.ends_with("Close views read the others from the file."), "{said}");
     let _ = std::fs::remove_file(path);
 }
 
 #[test]
-fn a_las_file_cut_short_is_refused() {
-    let path = flight().write("cut.las");
-    let whole = std::fs::read(&path).expect("the file");
-    std::fs::write(&path, &whole[..whole.len() / 2]).expect("half of it");
-    let mut app = new_app();
-    attach(&mut app, "-POINTCLOUDATTACH", &path);
-    assert!(
-        history(&app).ends_with("All scans are not found or invalid.\nAttach point cloud failed"),
-        "{}",
-        history(&app)
-    );
-    let _ = std::fs::remove_file(path);
+fn a_file_cut_short_is_refused() {
+    for path in [
+        flight().write("cut.las"),
+        flight().write_compressed("cut.laz"),
+    ] {
+        let whole = std::fs::read(&path).expect("the file");
+        std::fs::write(&path, &whole[..whole.len() / 2]).expect("half of it");
+        let mut app = new_app();
+        attach(&mut app, "-POINTCLOUDATTACH", &path);
+        let said = history(&app);
+        assert!(
+            said.ends_with("All scans are not found or invalid.\nAttach point cloud failed"),
+            "{said}"
+        );
+        let _ = std::fs::remove_file(path);
+    }
 }

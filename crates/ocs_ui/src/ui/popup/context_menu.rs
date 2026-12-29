@@ -481,6 +481,8 @@ pub enum MenuContext {
         single_xref: bool,
         /// Exactly one OLE object carrying an extractable document or table is selected.
         single_ole: bool,
+        /// A keynote legend is the only object selected.
+        keynote_legend: bool,
         /// Exactly one composite surface is selected: its edit row is offered.
         single_composite: bool,
         /// Exactly one layout viewport is selected, or a table or balloon of
@@ -516,6 +518,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             single_block,
             single_xref,
             single_ole,
+            keynote_legend,
             single_composite,
             single_viewport,
             selected_constraint,
@@ -533,6 +536,7 @@ pub fn build_context_menu(ctx: &MenuContext, open_submenu: Option<SubmenuId>) ->
             *single_block,
             *single_xref,
             *single_ole,
+            *keynote_legend,
             *single_composite,
             *single_viewport,
             *selected_constraint,
@@ -754,6 +758,7 @@ fn idle_rows(
     single_block: Option<bool>,
     single_xref: bool,
     single_ole: bool,
+    keynote_legend: bool,
     single_composite: bool,
     single_viewport: bool,
     selected_constraint: Option<ConstraintId>,
@@ -898,6 +903,12 @@ fn idle_rows(
             rows.push(MenuRow::Item(cmd(
                 crate::tr!("ole-props", "ctx-to-table"),
                 "OLETOTABLE",
+            )));
+        }
+        if keynote_legend {
+            rows.push(MenuRow::Item(cmd(
+                t!("Update Legend").into_owned(),
+                "KEYNOTE UPDATE",
             )));
         }
         if single_composite {
@@ -1282,6 +1293,7 @@ mod tests {
             single_block: None,
             single_xref: false,
             single_ole: false,
+            keynote_legend: false,
             single_composite: false,
             single_viewport: false,
             selected_constraint: None,
@@ -1796,6 +1808,7 @@ mod customization_tests {
             single_block: None,
             single_xref: false,
             single_ole: false,
+            keynote_legend: false,
             single_composite: false,
             single_viewport: false,
             selected_constraint: None,

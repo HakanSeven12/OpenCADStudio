@@ -30,11 +30,11 @@ pub(super) fn define(
 ) {
     let mut members = vec![member_line()];
     for (index, attdef) in attdefs.into_iter().enumerate() {
-        members.push(EntityType::AttributeDefinition(AttributeDefinition {
+        members.push(EntityType::AttributeDefinition(Box::new(AttributeDefinition {
             insertion_point: Vector3::new(1.0 + index as f64, 2.0, 0.0),
             height: 1.0,
             ..attdef
-        }));
+        })));
     }
     app.tabs[tab]
         .scene
@@ -481,7 +481,7 @@ fn a_multi_line_value_opens_in_the_editor_at_the_height_of_its_attribute() {
         attribute.is_multiline = true;
         insert.attributes.push(attribute);
     }
-    let handle = app.tabs[i].scene.add_entity(EntityType::Insert(insert));
+    let handle = app.tabs[i].scene.add_entity(EntityType::Insert(Box::new(insert)));
 
     for (row, height) in [(0, 0.35), (1, 40.0)] {
         app.open_attribute_value_form(handle);

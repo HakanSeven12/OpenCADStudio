@@ -15,7 +15,7 @@ A reference shows another file inside your drawing without copying its content. 
 | PDF | `PDFATTACH` | One page of a PDF file. |
 | DWF | `DWFATTACH` | DWF and DWFx. |
 | DGN | `DGNATTACH` | DGN. |
-| Point cloud | `POINTCLOUDATTACH` | Point cloud projects and scans (`.rcp`, `.rcs`) and LAS files (`.las`). |
+| Point cloud | `POINTCLOUDATTACH` | Point cloud projects and scans (`.rcp`, `.rcs`) and LAS files (`.las`, `.laz`). |
 
 When attaching you set the insertion point, scale and rotation (or choose to give them on screen) and the **path type**: full, relative to the drawing, or no path.
 
@@ -49,6 +49,9 @@ A reference on a server that you have not allowed counts as missing. See [Files 
 | <img src="images/icons/underlay_frames.svg" width="24" alt=""> | `FRAME`, `IMAGEFRAME`, `PDFFRAME` | Shows or hides the frames around images and underlays, and whether they plot. |
 | <img src="images/icons/underlay_layers.svg" width="24" alt=""> | `UNDERLAY` › Layers | Turns the layers inside a PDF or DGN underlay on and off. |
 | <img src="images/icons/snap_underlays.svg" width="24" alt=""> | `PDFOSNAP`, `DWFOSNAP`, `DGNOSNAP` | Lets object snaps work on the geometry of underlays. |
+
+## Drawing lines that follow a reference
+[`FOLLOWLINE`](FOLLOWLINE-Command) draws a line at a fixed distance from a line of an external reference, such as the finish 15 mm from a wall. When the reference is reloaded or moved, the line goes along.
 
 ## Editing a reference in place
 

@@ -32,27 +32,37 @@ impl Sketches {
     }
 }
 
-/// The drawing `items`, `width` by `height` logical pixels.
+/// The drawing `items`, `width` by `height` logical pixels; in a panel with
+/// less room than that it draws smaller, so nothing falls off its edge.
 pub(crate) fn sketch_view<'a>(
     items: &'a [SketchItem],
     width: f32,
     height: f32,
 ) -> Element<'a, Message> {
-    let size = |v: f32| {
-        if v.is_finite() {
-            v.clamp(1.0, 2000.0)
-        } else {
-            1.0
-        }
-    };
-    canvas::Canvas::new(SketchProgram { items })
-        .width(size(width))
-        .height(size(height))
+    let (width, height) = (side(width), side(height));
+    canvas::Canvas::new(SketchProgram { items, width })
+        .width(width)
+        .height(height)
         .into()
+}
+
+/// The side of a sketch in logical pixels.
+fn side(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(1.0, 2000.0)
+    } else {
+        1.0
+    }
 }
 
 struct SketchProgram<'a> {
     items: &'a [SketchItem],
+    width: f32,
+}
+
+/// How much smaller a sketch `width` wide draws in `room`; never larger.
+pub(super) fn fit(width: f32, room: f32) -> f32 {
+    (room / side(width)).clamp(f32::EPSILON, 1.0)
 }
 
 fn point([x, y]: [f32; 2]) -> Option<Point> {
@@ -125,6 +135,7 @@ impl canvas::Program<Message> for SketchProgram<'_> {
         _cursor: iced::advanced::mouse::Cursor,
     ) -> Vec<Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
+        frame.scale(fit(self.width, bounds.width));
         let ink = theme.palette().background.base.text;
         for item in self.items {
             match item {

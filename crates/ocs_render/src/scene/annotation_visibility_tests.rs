@@ -28,14 +28,14 @@ fn the_solids_of_a_block_on_the_sheet_are_picked_where_the_sheet_draws_them() {
     ball.acis_data = AcisData::from_sat(&sat.to_sat_string());
     let mut scene = scene_on(None);
     let layout = scene.session.current_layout.clone();
-    scene.define_block_raw("BALL", Vector3::ZERO, vec![EntityType::Solid3D(ball)]);
+    scene.define_block_raw("BALL", Vector3::ZERO, vec![EntityType::Solid3D(Box::new(ball))]);
     let document = &mut scene.session.document;
     let sheet = sheet_viewport(document, &layout);
     let at_1 = ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
     let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
     document.set_viewport_annotation_scale(sheet, at_1);
     let insert = document
-        .add_entity_to_layout(EntityType::Insert(Insert::new("BALL", Vector3::ZERO)), &layout)
+        .add_entity_to_layout(EntityType::Insert(Box::new(Insert::new("BALL", Vector3::ZERO))), &layout)
         .unwrap();
     // At x = 0 at 1:1, its own representation; at x = 500 at 1:50.
     assert!(create_annotation_context(document, insert, at_1));
@@ -93,7 +93,7 @@ fn the_fills_of_a_block_on_the_sheet_follow_the_sheet_scale() {
     let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
     document.set_viewport_annotation_scale(sheet, at_1);
     let insert = document
-        .add_entity_to_layout(EntityType::Insert(Insert::new("FILLED", Vector3::ZERO)), &layout)
+        .add_entity_to_layout(EntityType::Insert(Box::new(Insert::new("FILLED", Vector3::ZERO))), &layout)
         .unwrap();
     // At x = 0 at 1:1, its own representation; at x = 500 at 1:50.
     assert!(create_annotation_context(document, insert, at_1));
@@ -239,7 +239,7 @@ fn a_block_on_the_sheet_lands_where_its_grip_is_dropped() {
     let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
     document.set_viewport_annotation_scale(sheet, at_1);
     let insert = document
-        .add_entity_to_layout(EntityType::Insert(Insert::new("MARK", Vector3::ZERO)), &layout)
+        .add_entity_to_layout(EntityType::Insert(Box::new(Insert::new("MARK", Vector3::ZERO))), &layout)
         .unwrap();
     // At x = 0 at 1:1, its own representation; at x = 500 at 1:50.
     assert!(create_annotation_context(document, insert, at_1));
@@ -677,7 +677,7 @@ fn annotative_text(document: &mut Document, layout: Option<&str>, scale: Handle)
     let mut text = Text::new();
     text.value = "SO 1:50".to_string();
     text.insertion_point = Vector3::new(0.0, 0.0, 0.0);
-    let entity = EntityType::Text(text);
+    let entity = EntityType::Text(Box::new(text));
     let handle = match layout {
         Some(layout) => document.add_entity_to_layout(entity, layout).unwrap(),
         None => document.add_entity(entity).unwrap(),
@@ -967,8 +967,8 @@ fn an_object_without_the_displayed_scale_keeps_its_size() {
     let dimension = DimensionLinear::new(Vector3::ZERO, Vector3::new(9.0, 0.0, 0.0));
     for entity in [
         EntityType::Dimension(Box::new(Dimension::Linear(dimension))),
-        EntityType::Leader(Leader::from_vertices(vec![Vector3::ZERO, Vector3::new(9.0, 9.0, 0.0)])),
-        EntityType::Tolerance(Tolerance::with_text(Vector3::ZERO, "A")),
+        EntityType::Leader(Box::new(Leader::from_vertices(vec![Vector3::ZERO, Vector3::new(9.0, 9.0, 0.0)]))),
+        EntityType::Tolerance(Box::new(Tolerance::with_text(Vector3::ZERO, "A"))),
         EntityType::MultiLeader(Box::new(label)),
     ] {
         let kind = entity.as_entity().entity_type();
@@ -1407,7 +1407,7 @@ fn the_sheet_fills_follow_its_annotative_blocks() {
     let mut place = |x: f64, scales: &[Handle]| {
         let insert = document
             .add_entity_to_layout(
-                EntityType::Insert(Insert::new("FILLED", Vector3::new(x, 10.0, 0.0))),
+                EntityType::Insert(Box::new(Insert::new("FILLED", Vector3::new(x, 10.0, 0.0)))),
                 &layout,
             )
             .unwrap();
@@ -1476,7 +1476,7 @@ fn a_reference_repointed_to_a_block_without_fills_takes_its_fill_off_the_sheet()
         .session
         .document
         .add_entity_to_layout(
-            EntityType::Insert(Insert::new("FILLED", Vector3::new(10.0, 10.0, 0.0))),
+            EntityType::Insert(Box::new(Insert::new("FILLED", Vector3::new(10.0, 10.0, 0.0)))),
             &layout,
         )
         .unwrap();
@@ -1540,10 +1540,10 @@ fn block_with_retained_context(annotative: Option<bool>) -> (Scene, Handle, Hand
     let displayed = ensure_scale_object(&mut scene.session.document, &Scale::new("1:25", 1., 25.));
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "*U1",
             Vector3::new(10., 10., 0.),
-        )))
+        ))))
         .unwrap();
     assert!(create_annotation_context(
         &mut scene.session.document,
@@ -1694,7 +1694,7 @@ fn attributes_of_a_non_annotative_dynamic_block_ignore_obsolete_placement() {
     attribute.alignment_point = attribute.insertion_point;
     let handle = scene
         .session.document
-        .add_entity(EntityType::AttributeEntity(attribute))
+        .add_entity(EntityType::AttributeEntity(Box::new(attribute)))
         .unwrap();
     assert!(create_annotation_context(
         &mut scene.session.document,
@@ -1752,10 +1752,10 @@ fn a_reference_with_no_scale_representation_does_not_ask_for_its_definitions_fla
     );
     let insert = scene
         .session.document
-        .add_entity(EntityType::Insert(Insert::new(
+        .add_entity(EntityType::Insert(Box::new(Insert::new(
             "PLAIN",
             Vector3::new(10., 10., 0.),
-        )))
+        ))))
         .unwrap();
     let entity = scene.session.document.get_entity(insert).unwrap();
 
@@ -1802,7 +1802,7 @@ fn a_centred_text_keeps_a_start_at_each_scale_it_is_reset_to() {
     text.horizontal_alignment = TextHorizontalAlignment::Center;
     text.alignment_point = Some(at);
     text.insertion_point.x -= 2.0;
-    let text = document.add_entity(EntityType::Text(text)).unwrap();
+    let text = document.add_entity(EntityType::Text(Box::new(text))).unwrap();
     for scale in [at_1, at_50] {
         assert!(create_annotation_context(document, text, scale));
     }

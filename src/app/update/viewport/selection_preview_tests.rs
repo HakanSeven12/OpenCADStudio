@@ -790,7 +790,7 @@ fn grip_osnap_does_not_jump_to_the_centre_from_the_original_rim() {
     for entity in [
         EntityType::Circle(circle),
         EntityType::Arc(arc),
-        EntityType::Ellipse(ellipse),
+        EntityType::Ellipse(Box::new(ellipse)),
     ] {
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
@@ -897,7 +897,7 @@ fn ellipse_minor_grip_keeps_the_original_axes_after_a_tracking_detour() {
         ellipse.major_axis = Vector3::new(0.8, 0., 0.);
         ellipse.minor_axis_ratio = 0.625;
         ellipse.end_parameter = std::f64::consts::TAU;
-        let handle = app.tabs[i].scene.add_entity(EntityType::Ellipse(ellipse));
+        let handle = app.tabs[i].scene.add_entity(EntityType::Ellipse(Box::new(ellipse)));
         app.tabs[i].scene.select_entities(&[handle]);
         app.refresh_selected_grips();
         let start = app.tabs[i]
@@ -1420,7 +1420,7 @@ fn line_snaps_to_box_corner() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
 
     // A real corner straight from the solid's edge data: the topmost
     // one, since coincident corners resolve to the nearer eye.
@@ -1513,7 +1513,7 @@ fn box_corner_answers_2d_endpoint_with_3d_master_off() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
 
     let target = {
         let set = app.tabs[i].scene.models.meshes.get(&h).expect("box mesh");
@@ -1580,7 +1580,7 @@ fn line_snaps_to_box_face_center() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
 
     // Top-face centre of the 10×10×5 box.
     let target = glam::DVec3::new(0.0, 0.0, 5.0);
@@ -1646,7 +1646,7 @@ fn line_snaps_to_box_face_nearest() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
 
     // Interior point of the top face (off the diagonal so exactly one
     // mesh triangle owns it).
@@ -1706,7 +1706,7 @@ fn face_perpendicular_needs_base_and_interior_foot() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
     let _ = app.run_command_line("ZOOM EXTENTS");
 
     let scene = &app.tabs[i].scene;
@@ -1790,7 +1790,7 @@ fn line_snaps_to_box_edge_midpoint() {
     let mut entity = Solid3D::new();
     entity.set_sat_document(&sat);
     entity.wires = crate::scene::model::solid_model::edge_wires(&placed);
-    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(entity));
+    let h = app.tabs[i].scene.add_entity(EntityType::Solid3D(Box::new(entity)));
 
     // Midpoint of a top edge (both ends at max z): bottom edges project
     // onto the same pixels, and coincident points resolve to the eye.
@@ -1863,7 +1863,7 @@ fn ctrl_rollover_over_a_solid_rings_one_face() {
         let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
         let mut solid = Solid3D::new();
         solid.acis_data = AcisData::from_sat(&sat.to_sat_string());
-        let handle = app.tabs[i].scene.add_entity(document::EntityType::Solid3D(solid));
+        let handle = app.tabs[i].scene.add_entity(document::EntityType::Solid3D(Box::new(solid)));
         app.tabs[i].scene.populate_meshes_from_document();
         app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
         let _ = app.run_command_line("ZOOM EXTENTS");

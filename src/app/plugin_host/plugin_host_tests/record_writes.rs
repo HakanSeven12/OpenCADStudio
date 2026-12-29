@@ -160,6 +160,29 @@ fn an_edit_after_a_record_write_names_the_edited_object_alone() {
     }
 }
 
+/// A plugin may open its group again before each write, in case a command of the
+/// user closed it. The group's own writes push the joined version out of what is
+/// remembered.
+#[test]
+fn a_joined_group_opened_again_after_many_writes_stays_joined() {
+    let (mut app, handle) = drawing();
+    app.finish_pending_history(0);
+    let steps = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.step_labels(None).len();
+    let before = steps(&app);
+    write_undoable(&mut app, handle, record(FOREIGN, "a"));
+    app.tabs[0].take_document_boundary(None, false);
+    let (tab, told) = (app.tabs[0].id, app.tabs[0].scene.epochs.document_epoch());
+
+    for _ in 0..12 {
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group_joining("Follow", tab, told);
+        host.add_entity(EntityType::Point(Point::new()));
+        app.tabs[0].take_document_boundary(None, false);
+    }
+    HostSession::new(&mut app, 0).end_undo_group();
+    assert_eq!(steps(&app), before + 1, "the write and its follow-up are one step");
+}
+
 #[test]
 fn a_follow_up_joins_the_record_write_it_answers() {
     let (mut app, handle) = drawing();
@@ -176,6 +199,40 @@ fn a_follow_up_joins_the_record_write_it_answers() {
     host.end_undo_group();
     drop(host);
     assert_eq!(steps(&app), before + 1, "the write and its follow-up are one step");
+}
+
+/// A record of the drawing itself changes no object, yet every write of one is
+/// told, so what follows it can join its step.
+#[test]
+fn a_write_of_a_drawing_record_is_told_and_can_be_joined() {
+    let (mut app, _) = drawing();
+    app.finish_pending_history(0);
+    let entries = |value: &str| {
+        let value = document::objects::XRecordValue::String(value.to_string());
+        vec![document::objects::XRecordEntry::new(1, value)]
+    };
+    let steps = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.step_labels(None).len();
+    let before = steps(&app);
+    let mut told = 0;
+    let writes: [&dyn Fn(&mut HostSession<'_>); 3] = [
+        &|host| host.create_xrecord(&["DEMO"], "LOG", entries("a")).map(drop).unwrap(),
+        &|host| host.update_xrecord(&["DEMO"], "LOG", entries("b")).map(drop).unwrap(),
+        &|host| host.delete_xrecord(&["DEMO"], "LOG").map(drop).unwrap(),
+    ];
+    for write in writes {
+        let tab = app.tabs[0].id;
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group_joining("Log", tab, told);
+        write(&mut host);
+        host.end_undo_group();
+        drop(host);
+        let now = app.tabs[0].scene.epochs.document_epoch();
+        assert!(now > told, "a version of its own");
+        assert_eq!(app.plugin_ui.last_plugin_document, Some((tab, now)), "told at once");
+        assert!(now > app.tabs[0].scene.epochs.geometry_epoch, "nothing redraws");
+        told = now;
+    }
+    assert_eq!(steps(&app), before + 1, "three writes that follow each other are one step");
 }
 
 #[test]
@@ -265,11 +322,15 @@ fn a_new_drawing_takes_over_nothing_kept_by_handle() {
             source: "mark".into(),
         };
         assert!(visibility.attached_graphics.set("demo", handle, Some(graphics)));
+        let session = &mut app.tabs[0].scene.session;
+        let entity = session.document.get_entity(handle).expect("object");
+        session.visibility.raised.set("demo", entity, 1.0);
         (app, handle)
     };
     let check = |app: &OpenCADStudio, how: &str| {
         let visibility = &app.tabs[0].scene.session.visibility;
         assert!(visibility.attached_graphics.is_empty(), "{how}");
+        assert!(visibility.raised.is_empty(), "{how}");
         assert!(visibility.reference_only.is_empty(), "{how}");
         assert!(!visibility.object_isolation.is_active(), "{how}");
     };

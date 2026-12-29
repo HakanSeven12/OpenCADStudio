@@ -2166,6 +2166,7 @@ mod tests {
             continuation: crate::app::SaveContinuation::None,
             refreshed_preview: None,
             own_folders: Default::default(),
+            gradings_as_blocks: 0,
             result: Ok(()),
         };
         let _ = app.on_save_finished(outcome);

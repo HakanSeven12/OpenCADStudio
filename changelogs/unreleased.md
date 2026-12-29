@@ -154,6 +154,9 @@
 
 ## Grading
 
+- **Create Gradings** shows the volume base surface of the group you pick or make as its target surface, also for a group that comes with a drawing (#6218).
+- A save says how many gradings it wrote as blocks because their records could not be written (#6219).
+- An error in a grading window shows right above its buttons. On a long page it stood at the end of the scrolled part, out of sight (#6220).
 - Saving a drawing writes an infill as the drawing's own infill record once all gradings of its group are records too, and opening it makes it an infill of these tools again, with its style and layer. An infill that cannot be written so stays the block it was (#6134).
 - **Pick from Drawing** in the lists of grading styles also reads the styles of an infill, and of the gradings and infills that a drawing brings with it. A list of fill styles takes the cut style of the grading you pick, as the list of cut styles does (#6137).
 - An infill also fills an area that an arc bounds, with the arc in chords of the group's tessellation spacing, and it is saved as the drawing's own infill record. An area that a drawing's own grading or infill covers already is not filled a second time (#6149).
@@ -175,6 +178,7 @@
 
 ## Fixes
 
+- **Ctrl+V of a copied command:** one line such as `>UCS Z 90` goes to the command line and waits for Enter. It was placed in the drawing as text (#6217).
 - **Gradings of a Civil drawing:** a grading that was not changed is saved exactly as it was read, and a changed one keeps its handles, its place in the drawing order and its criteria copy. Each save wrote it anew at the end of the drawing, so labels and references to it were lost (#6213).
 - **Text in many fonts:** a drawing with thousands of different letters, such as a Korean, Chinese or Japanese one in several TrueType fonts, shows all of them. After about 2500, each new letter was left out and only its room in the line was kept (#3385).
 - `OFFSET` works on an object that stands upright or lies tilted, such as a rectangle on the front face of a cube. A polyline gave nothing there, and a line moved out of the face instead of along it. Lines now move in the plane of the current UCS (#6204).

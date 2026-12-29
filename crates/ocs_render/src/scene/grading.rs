@@ -2265,6 +2265,22 @@ fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> 
 pub fn write_real_gradings(document: &mut Document) {
     write_grading_records(document);
     write_infill_records(document);
+    let left = document.entities().filter(|e| link_of(e).is_some() || infill_of(e).is_some()).count();
+    LEFT_AS_BLOCKS.set(left);
+}
+
+thread_local! {
+    /// How many gradings and infills the last write on this thread left as
+    /// blocks, their records refused.
+    static LEFT_AS_BLOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many gradings and infills `save` writes as blocks: it runs whole on
+/// the calling thread, so the count is its own, whatever another tab or an
+/// autosave writes meanwhile.
+pub fn count_left_as_blocks<T>(save: impl FnOnce() -> T) -> (T, usize) {
+    LEFT_AS_BLOCKS.set(0);
+    (save(), LEFT_AS_BLOCKS.take())
 }
 
 /// The gradings' part of [`write_real_gradings`].
@@ -2522,8 +2538,26 @@ pub fn group_surfaces(document: &Document, group: Handle) -> (Option<Handle>, Op
             _ => {}
         }
     }
-    let base = base.or(listed).filter(|b| document.get_entity(*b).is_some());
+    // A group no link speaks for keeps its base in its record.
+    let base = if surface.is_some() || listed.is_some() { base.or(listed) } else { record_base(document, group) };
+    let base = base.filter(|b| document.get_entity(*b).is_some());
     (surface, base)
+}
+
+/// The volume base surface the group's own record keeps: the TIN surface it
+/// references that is not made from its gradings.
+fn record_base(document: &Document, group: Handle) -> Option<Handle> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
+    let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
+    if g.settings.as_ref().is_some_and(|s| s.volume_base == Some(false)) {
+        return None;
+    }
+    let own = record_surface(document, group);
+    g.references
+        .iter()
+        .map(|h| Handle::new(*h))
+        .filter(|h| Some(*h) != own)
+        .find(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_TIN_SURFACE"))
 }
 
 /// Links `surface` to `group` as its automatic surface (and `base` as its
@@ -3369,8 +3403,11 @@ mod ring_tests {
         let at = |x: f64, y: f64| Vector3::new(x, y, 3.0);
         let infill = Infill { group, boundary: vec![at(0.0, 0.0), at(5.0, 0.0), at(5.0, 5.0)], style: "Pad".into() };
         let handle = place_infill(&mut document, &infill, "0").unwrap();
-        write_real_gradings(&mut document);
+        assert_eq!(count_left_as_blocks(|| write_real_gradings(&mut document)).1, 1);
         assert_eq!(document.get_entity(handle).and_then(infill_of), Some(infill));
+        // A write nobody counted, as an autosave's, adds nothing to the next.
+        write_real_gradings(&mut document);
+        assert_eq!(count_left_as_blocks(|| ()).1, 0);
         adopt_real_gradings(&mut document);
         assert!(document.get_entity(handle).is_some());
     }

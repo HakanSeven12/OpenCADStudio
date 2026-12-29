@@ -15143,6 +15143,8 @@ grading-cmd =
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.
     .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
+    .gr-gradings-could-not-be-written-as-grading-records = __ocs_fmt_0__ gradings could not be written as grading records and are saved as blocks.
+    .gr-1-grading-could-not-be-written-as-a-grading-record = 1 grading could not be written as a grading record and is saved as a block.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  Select a face to draw on:

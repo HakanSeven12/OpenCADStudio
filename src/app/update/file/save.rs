@@ -1412,6 +1412,7 @@ impl OpenCADStudio {
                             continuation,
                             refreshed_preview: None,
                             own_folders: Default::default(),
+                            gradings_as_blocks: 0,
                             result: Err(error),
                         }
                     },
@@ -1467,7 +1468,7 @@ impl OpenCADStudio {
                     let physical_path = destination_is_current.then(|| worker_path.clone());
                     let logical_path = destination_is_current.then(|| path.clone());
                     let destination = path.clone();
-                    let (result, refreshed_preview, own_folders) = native_save_worker(move || {
+                    let (result, refreshed_preview, own_folders, gradings_as_blocks) = native_save_worker(move || {
                         let mut refreshed_preview = None;
                         if let Some(png) = thumbnail {
                             let started = iced::time::Instant::now();
@@ -1494,25 +1495,27 @@ impl OpenCADStudio {
                         if purpose != crate::app::SavePurpose::Autosave {
                             crate::io::own_folders::name_beside(&mut snapshot, &destination);
                         }
-                        let result = crate::io::save_owned_as_version_atomic(
-                            snapshot,
-                            &worker_path,
-                            version,
-                            backup,
-                            expected_fingerprint,
-                            verify_reader,
-                            allow_conversion_loss,
-                            purpose == crate::app::SavePurpose::SaveAsNew,
-                            logical_path.as_deref(),
-                            ifccad_session.as_ref(),
-                        );
+                        let (result, gradings_as_blocks) = crate::scene::grading::count_left_as_blocks(|| {
+                            crate::io::save_owned_as_version_atomic(
+                                snapshot,
+                                &worker_path,
+                                version,
+                                backup,
+                                expected_fingerprint,
+                                verify_reader,
+                                allow_conversion_loss,
+                                purpose == crate::app::SavePurpose::SaveAsNew,
+                                logical_path.as_deref(),
+                                ifccad_session.as_ref(),
+                            )
+                        });
                         if result.is_err() {
                             std::mem::take(&mut own_folders).take_back();
                         }
-                        (result, refreshed_preview, own_folders)
+                        (result, refreshed_preview, own_folders, gradings_as_blocks)
                     })
                     .await
-                    .unwrap_or_else(|error| (Err(error), None, Default::default()));
+                    .unwrap_or_else(|error| (Err(error), None, Default::default(), 0));
                     crate::app::SaveOutcome {
                         job_id,
                         tab_id,
@@ -1528,6 +1531,7 @@ impl OpenCADStudio {
                         continuation,
                         refreshed_preview,
                         own_folders,
+                        gradings_as_blocks,
                         result,
                     }
                 },
@@ -1829,6 +1833,12 @@ impl OpenCADStudio {
                         .is_none_or(|current| !native_paths_match(current, &outcome.path));
                 self.command_line
                     .push_output(crate::tf!("Saved: {}", outcome.path.display()).as_ref());
+                // Gradings whose records could not be written went in as blocks.
+                match outcome.gradings_as_blocks {
+                    0 => {}
+                    1 => self.command_line.push_info(&crate::t!("1 grading could not be written as a grading record and is saved as a block.")),
+                    left => self.command_line.push_info(&crate::tf!("{} gradings could not be written as grading records and are saved as blocks.", left)),
+                }
                 if let Some(previous) = outcome.previous_autosave {
                     if previous != outcome.path {
                         let _ = std::fs::remove_file(previous);

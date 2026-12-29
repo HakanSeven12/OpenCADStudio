@@ -752,7 +752,12 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         let changes: Vec<(Handle, crate::scene::ChangeKind)> = added.into_iter().map(|h| (h, crate::scene::ChangeKind::Added)).collect();
         self.tabs[i].scene.bump_entities(&changes);
-        self.grading_doc().group = Some(group.value());
+        // The target surface follows the group's volume base surface
+        // (measured: none when it has none).
+        let base = w.auto_surface.then(|| w.base_on.then(|| w.surfaces.get(w.base).map(|s| s.1)).flatten()).flatten();
+        let d = self.grading_doc();
+        d.group = Some(group.value());
+        d.surface = base;
         self.dialogs.grading_dialogs.windows.pop();
         self.reset_modal_geometry();
         if !w.auto_surface {
@@ -2356,7 +2361,12 @@ impl OpenCADStudio {
                         self.open_group_props(group);
                     }
                     _ => {
-                        self.grading_doc().group = Some(group);
+                        // The target surface follows the group's volume base
+                        // surface (measured: none when it has none).
+                        let base = grading::group_surfaces(&self.tabs[self.active_tab].scene.session.document, Handle::new(group)).1;
+                        let d = self.grading_doc();
+                        d.group = Some(group);
+                        d.surface = base.map(|b| b.value());
                         self.grading_pop();
                     }
                 }

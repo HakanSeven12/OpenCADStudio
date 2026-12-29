@@ -69,7 +69,9 @@ pub fn explode_insert(
         let stored = document.get_entity(entity.common().handle);
         let automatic_text = match stored {
             Some(EntityType::Dimension(stored)) => dimension_text_is_automatic(stored),
-            _ => false,
+            Some(_) => false,
+            // Out of a nested block that was opened: its point is as stored.
+            None => matches!(&*entity, EntityType::Dimension(dim) if dimension_text_is_automatic(dim)),
         };
         match entity {
             // Not a number stays that through the transform, so the pieces

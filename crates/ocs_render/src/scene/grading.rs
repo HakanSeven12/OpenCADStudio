@@ -3611,7 +3611,7 @@ mod ring_tests {
     #[test]
     fn a_detached_surface_keeps_its_faces() {
         ocs_model::entities::civil::use_surface_engine();
-        for pads in [0, 1, 4] {
+        for pads in [0, 1, 6] {
             let mut document = Document::new();
             let site = c3d::add_site(&mut document, "Site 1", "").unwrap();
             let group = c3d::create::add_grading_group_in_site(&mut document, "Pad", site).unwrap();
@@ -3630,29 +3630,32 @@ mod ring_tests {
                 create(&mut document, link, "0").unwrap();
             }
             set_group_surfaces(&mut document, group, Some(surface), None, TESSELLATION).unwrap();
+            // A face of four points on one circle may be cut along either
+            // diagonal: the ground is compared, not the triangles.
             let faces = |document: &Document| {
                 let tin = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_surface()).unwrap();
-                let mut faces: Vec<Vec<[i64; 3]>> = tin
-                    .triangles
-                    .iter()
-                    .filter(|t| t.is_visible())
-                    .map(|t| {
-                        let mut at = t.vertices.map(|v| tin.vertices[v as usize].position).map(|p| [p.x, p.y, p.z].map(|c| (c * 1e6).round() as i64)).to_vec();
-                        at.sort_unstable();
-                        at
-                    })
-                    .collect();
-                faces.sort_unstable();
-                faces
+                let shown = tin.triangles.iter().filter(|t| t.is_visible());
+                shown.map(|t| t.vertices.map(|v| tin.vertices[v as usize].position)).collect::<Vec<_>>()
+            };
+            let area = |faces: &[[Vector3; 3]]| {
+                let twice = |[a, b, c]: &[Vector3; 3]| ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+                faces.iter().map(twice).sum::<f64>() / 2.0
             };
             let before = faces(&document);
             assert!(before.len() > 3, "{pads}: {}", before.len());
+            // Three points well inside each face.
+            let inside: Vec<Vector3> = before.iter().flat_map(|&[a, b, c]| [a, b, c].map(|p| (a + b + c) * 0.2 + p * 0.4)).collect();
             assert_eq!(clear_group_surface(&mut document, group, None, false), Ok(Some(surface)));
-            assert_eq!(faces(&document), before, "{pads} pads");
+            let after = faces(&document);
+            assert!((area(&after) - area(&before)).abs() < 1e-6, "{pads} pads: {} {}", area(&after), area(&before));
+            let plan: Vec<[f64; 2]> = inside.iter().map(|p| [p.x, p.y]).collect();
+            for (p, z) in inside.iter().zip(surface_elevations(&document, surface, &plan)) {
+                assert!(z.is_some_and(|z| (z - p.z).abs() < 1e-6), "{pads} pads: {p:?} {z:?}");
+            }
             let (definitions, auto) = document.get_entity(surface).and_then(tie::arch).and_then(|a| a.tin_definitions()).unwrap();
             assert!(auto);
             assert_eq!(group_surfaces(&document, group).0, None);
-            assert!(pads < 4 || definitions.len() > 31, "{}", definitions.len());
+            assert!(pads < 6 || definitions.len() > 31, "{}", definitions.len());
         }
     }
 

@@ -288,6 +288,8 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             hover_highlight_rgb, trim_highlight_rgb, selection_highlight_opacity,
             selection_highlight_widen, selection_halo_width, selection_effect),
         S::Preview => reset!(model_space: selection_preview, selection_preview_limit),
+        S::RolloverTips => reset!(settings: rollover_tips, rollover_opacity,
+            rollover_selection_set, rollover_params),
         S::Grips => {
             reset!(model_space: grip_size, grip_color, grip_hot, grip_hover, grip_rgb,
                 grip_hot_rgb, grip_hover_rgb);

@@ -17,6 +17,7 @@ mod layout;
 pub use layout::view_window;
 mod look;
 pub mod mouse;
+pub mod object_props;
 pub mod picture;
 mod props;
 pub mod ribbon;
@@ -54,6 +55,8 @@ pub enum Node {
     MouseButtons,
     /// What a double-click on an object runs.
     DoubleClick,
+    /// The properties shown of each kind of object.
+    ObjectProps,
     /// The keys that run commands.
     Keyboard,
     /// The short names typed for commands.
@@ -61,7 +64,7 @@ pub enum Node {
 }
 
 impl Node {
-    pub const ALL: [Node; 11] = [
+    pub const ALL: [Node; 12] = [
         Node::Toolbars,
         Node::Menus,
         Node::Qat,
@@ -71,6 +74,7 @@ impl Node {
         Node::Workspaces,
         Node::MouseButtons,
         Node::DoubleClick,
+        Node::ObjectProps,
         Node::Keyboard,
         Node::Aliases,
     ];
@@ -87,6 +91,7 @@ impl Node {
             Node::Workspaces => "workspaces",
             Node::MouseButtons => "mouse-buttons",
             Node::DoubleClick => "double-click",
+            Node::ObjectProps => "properties",
             Node::Keyboard => "keyboard",
             Node::Aliases => "aliases",
         }
@@ -108,6 +113,7 @@ impl Node {
             Node::Workspaces => crate::tr!("cui", "node-workspaces"),
             Node::MouseButtons => crate::tr!("cui", "node-mouse-buttons"),
             Node::DoubleClick => crate::tr!("cui", "node-double-click"),
+            Node::ObjectProps => crate::tr!("cui", "tab-properties"),
             Node::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Node::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -125,14 +131,15 @@ impl Node {
             Node::RibbonTabs | Node::RibbonPanels => Tab::Ribbon,
             Node::Workspaces => Tab::Workspaces,
             Node::MouseButtons | Node::DoubleClick => Tab::Mouse,
+            Node::ObjectProps => Tab::Properties,
             Node::Keyboard => Tab::Keyboard,
             Node::Aliases => Tab::Aliases,
         }
     }
 }
 
-/// The window's pages, in the column on its left. Quad and
-/// Properties are not customized here yet, so they are left out.
+/// The window's pages, in the column on its left. Quad is not customized
+/// here yet, so it is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Workspaces,
@@ -144,10 +151,11 @@ pub enum Tab {
     Mouse,
     Keyboard,
     Aliases,
+    Properties,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 9] = [
+    pub const ALL: [Tab; 10] = [
         Tab::Workspaces,
         Tab::Ribbon,
         Tab::Toolbars,
@@ -157,6 +165,7 @@ impl Tab {
         Tab::Mouse,
         Tab::Keyboard,
         Tab::Aliases,
+        Tab::Properties,
     ];
 
     pub fn label(self) -> String {
@@ -168,6 +177,7 @@ impl Tab {
             Tab::Ribbon => crate::tr!("cui", "tab-ribbon"),
             Tab::Workspaces => crate::tr!("cui", "node-workspaces"),
             Tab::Mouse => crate::tr!("cui", "tab-mouse"),
+            Tab::Properties => crate::tr!("cui", "tab-properties"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -183,6 +193,7 @@ impl Tab {
             Tab::Ribbon => crate::tr!("cui", "page-ribbon-hint"),
             Tab::Workspaces => crate::tr!("cui", "page-workspaces-hint"),
             Tab::Mouse => crate::tr!("cui", "page-mouse-hint"),
+            Tab::Properties => crate::tr!("cui", "page-properties-hint"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "keys-hint"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases-hint"),
         }
@@ -199,6 +210,7 @@ impl Tab {
             Tab::Menus => art::MENU,
             Tab::ShortcutMenus => art::POINTER,
             Tab::Mouse => art::MOUSE,
+            Tab::Properties => art::SLIDERS,
             Tab::Keyboard => art::KEYBOARD,
             Tab::Aliases => art::ALIAS,
         }
@@ -214,6 +226,7 @@ impl Tab {
             Tab::Ribbon => &[Node::RibbonTabs, Node::RibbonPanels],
             Tab::Workspaces => &[Node::Workspaces],
             Tab::Mouse => &[Node::MouseButtons, Node::DoubleClick],
+            Tab::Properties => &[Node::ObjectProps],
             Tab::Keyboard => &[Node::Keyboard],
             Tab::Aliases => &[Node::Aliases],
         }
@@ -646,6 +659,8 @@ pub struct State {
     /// The rows of the tree and of the Command List as last shown, for
     /// Up and Down (see `kit::Guides::keyed`).
     pub key_rows: std::cell::RefCell<[kit::Guides; 2]>,
+    /// The Properties page: the picked kind of object.
+    pub object_props: object_props::PropsPage,
     /// The Mouse page's lists, worked out once per change.
     pub mouse_lists: std::cell::RefCell<mouse::Lists>,
 }
@@ -894,6 +909,8 @@ pub enum Msg {
     Ws(workspaces::WsEdit),
     /// An edit on the Mouse page.
     Mouse(mouse::MouseEdit),
+    /// An edit on the Properties page.
+    ObjectProps(object_props::PropsEdit),
 }
 
 fn msg(m: Msg) -> Message {

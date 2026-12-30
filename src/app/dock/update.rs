@@ -434,7 +434,12 @@ impl OpenCADStudio {
                     }
                 };
             }
-            Some(DockDrag::Move { .. } | DockDrag::LayerColumn(_) | DockDrag::WalkColumn(_))
+            Some(
+                DockDrag::Move { .. }
+                | DockDrag::LayerColumn(_)
+                | DockDrag::WalkColumn(_)
+                | DockDrag::Rollover,
+            )
             | None => {}
             Some(
                 DockDrag::Width(_)
@@ -585,6 +590,10 @@ impl OpenCADStudio {
                 let Some(last) = last else { return };
                 let pos = self.quick_properties_pos + (point - last);
                 self.quick_properties_pos = iced::Point::new(pos.x.max(0.0), pos.y.max(0.0));
+            }
+            DockDrag::Rollover => {
+                let Some(last) = last else { return };
+                self.rollover.move_by(point - last);
             }
             DockDrag::LayerColumn(col) => {
                 let Some(last) = last else { return };

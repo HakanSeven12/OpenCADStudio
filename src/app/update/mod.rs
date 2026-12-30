@@ -1710,6 +1710,9 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        if let Some(task) = self.rollover_key(&msg) {
+            return task;
+        }
         // After a press in a panel, Tab steps through its fields.
         if let Some(task) = self.panel_tab(&msg) {
             return task;
@@ -1755,6 +1758,7 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         self.publish_command_state();
         self.refresh_gpu_status();
+        let task = Task::batch([task, self.rollover_check()]);
         if self.palettes.graphic_attributes.tracks_selection() {
             let selected = self.tabs[self.active_tab].scene.selected_handles_in_order();
             self.palettes.graphic_attributes.retain_selection(&selected);
@@ -2023,6 +2027,7 @@ mod cui_tools;
 mod cui_editor;
 mod cui_keys;
 mod cui_mouse;
+mod cui_object_props;
 mod cui_ribbon;
 mod cui_workspaces;
 mod dispatch;

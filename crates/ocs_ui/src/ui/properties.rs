@@ -476,13 +476,24 @@ pub enum FieldKey {
 }
 
 impl FieldKey {
-    /// The text-input widget id backing this key (the shape used by the row
-    /// renderer and the `PropSyncActive` handler). Geometry keys map straight
-    /// onto their field id; attribute keys map onto the tag's field id.
+    /// The text-input widget id backing this key in the palette and in Quick
+    /// Properties (the shape used by the row renderer and the `PropSyncActive`
+    /// handler).
     pub fn widget_id(&self) -> iced::widget::Id {
+        iced::widget::Id::from(self.widget_name())
+    }
+
+    /// The id of the same field in the tooltip of an object. It is on screen
+    /// with the palette, of another object: the keyboard goes to one of them.
+    pub fn tooltip_id(&self) -> iced::widget::Id {
+        iced::widget::Id::from(format!("tooltip-{}", self.widget_name()))
+    }
+
+    fn widget_name(&self) -> String {
+        use crate::ui::window::named_parameters::ParamField;
         match self {
-            FieldKey::Geom(field) => prop_geom_field_id(field),
-            FieldKey::BlockParameter(key) => iced::widget::Id::from(format!(
+            FieldKey::Geom(field) => format!("props-geom-field-{field}"),
+            FieldKey::BlockParameter(key) => format!(
                 "props-block-{}-{}-{}-{}-{:?}-{:?}-{:?}",
                 key.document,
                 key.definition,
@@ -491,26 +502,16 @@ impl FieldKey {
                 key.component,
                 key.batch_generation,
                 key.editor_session
-            )),
-            FieldKey::Attr(tag, nth) => prop_attr_field_id(tag, *nth),
-            FieldKey::PluginParam(name) => prop_plugin_param_field_id(name),
-            FieldKey::PluginEdit(key) => iced::widget::Id::from(format!("props-plugin-edit-{key}")),
-            FieldKey::Param(index, field) => prop_param_field_id(*index, *field),
+            ),
+            FieldKey::Attr(tag, nth) => format!("props-attr-field-{tag}#{nth}"),
+            FieldKey::PluginParam(name) => format!("props-plugin-param-field-{name}"),
+            FieldKey::PluginEdit(key) => format!("props-plugin-edit-{key}"),
+            FieldKey::Param(index, ParamField::Name) => format!("props-param-field-{index}-name"),
+            FieldKey::Param(index, ParamField::Formula) => {
+                format!("props-param-field-{index}-formula")
+            }
         }
     }
-}
-
-/// Text-input widget id for one column of a named-parameter row.
-pub fn prop_param_field_id(
-    index: usize,
-    field: crate::ui::window::named_parameters::ParamField,
-) -> iced::widget::Id {
-    use crate::ui::window::named_parameters::ParamField;
-    let suffix = match field {
-        ParamField::Name => "name",
-        ParamField::Formula => "formula",
-    };
-    iced::widget::Id::from(format!("props-param-field-{index}-{suffix}"))
 }
 
 /// Edit-buffer / active-field key for a block attribute value, keyed by its
@@ -526,23 +527,17 @@ pub fn plugin_param_edit_key(name: &str) -> FieldKey {
     FieldKey::PluginParam(name.to_string())
 }
 
-/// Text-input widget id for a plugin class parameter value field, keyed by
-/// the declared parameter name.
-pub fn prop_plugin_param_field_id(name: &str) -> iced::widget::Id {
-    iced::widget::Id::from(format!("props-plugin-param-field-{name}"))
-}
-
 /// Text-input widget id for a geometry/common editable value field. The same
 /// id (built from the `&'static str` key) is used by the row renderer to tag
 /// the input and by the update handler to focus / select it on click.
-pub fn prop_geom_field_id(field: &str) -> iced::widget::Id {
-    iced::widget::Id::from(format!("props-geom-field-{field}"))
+pub fn prop_geom_field_id(field: &'static str) -> iced::widget::Id {
+    FieldKey::Geom(field).widget_id()
 }
 
 /// Text-input widget id for a block attribute value field, keyed by the tag
 /// and its index among the attributes with that tag.
 pub fn prop_attr_field_id(tag: &str, nth: usize) -> iced::widget::Id {
-    iced::widget::Id::from(format!("props-attr-field-{tag}#{nth}"))
+    attr_edit_key(tag, nth).widget_id()
 }
 
 /// Keeps the active-row highlight keyed to real keyboard focus: returns true
@@ -556,7 +551,9 @@ pub fn active_key_focused(
     focused: Option<&iced::widget::Id>,
 ) -> bool {
     match (active_key, focused) {
-        (Some(key), Some(focused_id)) => focused_id == &key.widget_id(),
+        (Some(key), Some(focused_id)) => {
+            focused_id == &key.widget_id() || focused_id == &key.tooltip_id()
+        }
         _ => false,
     }
 }
@@ -567,11 +564,23 @@ pub fn active_key_focused(
 /// its field key in O(1) instead of re-scanning the sections, enabling
 /// select-all-on-focus for both text inputs and edit-choices (e.g. transparency).
 pub fn build_field_key_map(sections: &[PropSection]) -> HashMap<iced::widget::Id, FieldKey> {
+    field_keys_by(sections, FieldKey::widget_id)
+}
+
+/// [`build_field_key_map`] for the tooltip of an object.
+pub fn tooltip_field_key_map(sections: &[PropSection]) -> HashMap<iced::widget::Id, FieldKey> {
+    field_keys_by(sections, FieldKey::tooltip_id)
+}
+
+fn field_keys_by(
+    sections: &[PropSection],
+    id: fn(&FieldKey) -> iced::widget::Id,
+) -> HashMap<iced::widget::Id, FieldKey> {
     let mut map = HashMap::default();
     for section in sections {
         for prop in &section.props {
             for key in prop_field_keys(prop) {
-                map.insert(key.widget_id(), key);
+                map.insert(id(&key), key);
             }
         }
     }
@@ -683,6 +692,9 @@ pub(crate) fn choice_label(field: &str, raw: &str) -> String {
     }
 }
 
+mod quick;
+pub use quick::{BoxState, PropBox, RolloverMsg};
+
 // ── PropertiesPanel ───────────────────────────────────────────────────────
 
 #[derive(Clone)]
@@ -779,6 +791,12 @@ pub struct PropertiesPanel {
     /// when the panel is rebuilt. Gives the `PropSyncActive` handler an O(1)
     /// id→key lookup. Derived from `sections`: rebuild it alongside them.
     pub field_key_by_id: HashMap<iced::widget::Id, FieldKey>,
+    /// This is the panel of the tooltip of an object.
+    pub in_tooltip: bool,
+    /// The list of a layer, linetype or lineweight row is open.
+    pub combo_open: bool,
+    /// How Quick Properties stands for this selection.
+    pub quick: BoxState,
 }
 
 impl Default for PropertiesPanel {
@@ -818,6 +836,9 @@ impl Default for PropertiesPanel {
             selected_row: None,
             active_field: None,
             field_key_by_id: HashMap::default(),
+            in_tooltip: false,
+            combo_open: false,
+            quick: BoxState::default(),
         }
     }
 }
@@ -827,6 +848,15 @@ impl PropertiesPanel {
         Self {
             title: t!("No selection").into_owned(),
             ..Default::default()
+        }
+    }
+
+    /// The id of the text input of `key` in this panel.
+    pub fn field_id(&self, key: &FieldKey) -> iced::widget::Id {
+        if self.in_tooltip {
+            key.tooltip_id()
+        } else {
+            key.widget_id()
         }
     }
 
@@ -841,9 +871,18 @@ impl PropertiesPanel {
     /// on screen, so a collapsed section or coordinate group is skipped as
     /// `render_section` skips it.
     pub fn tab_order(&self) -> Vec<FieldKey> {
+        self.tab_order_of(|section| !self.collapsed_sections.contains(&section.title), |_| true)
+    }
+
+    /// [`Self::tab_order`] of the sections and rows that are shown.
+    fn tab_order_of(
+        &self,
+        open: impl Fn(&PropSection) -> bool,
+        shown: impl Fn(&crate::scene::model::object::Property) -> bool,
+    ) -> Vec<FieldKey> {
         let mut keys = Vec::new();
         for section in &self.sections {
-            if self.collapsed_sections.contains(&section.title) {
+            if !open(section) {
                 continue;
             }
             let mut idx = 0;
@@ -853,7 +892,9 @@ impl PropertiesPanel {
                 } else {
                     coord_group_len(&section.props, idx)
                 };
-                if group_len >= 2 {
+                if !shown(&section.props[idx]) {
+                    idx += group_len.max(1);
+                } else if group_len >= 2 {
                     let base = coord_base(&section.props[idx].label);
                     let key = format!("{}:{}", section.title, base);
                     if self.expanded_groups.contains(&key) {
@@ -968,72 +1009,6 @@ impl PropertiesPanel {
             .into()
     }
 
-    /// Compact floating panel for Quick Properties: the title plus the same
-    /// editable section rows as the docked panel, sized to its content.
-    /// Returns `None` when nothing is selected.
-    pub fn quick_view(&self) -> Option<Element<'_, Message>> {
-        if self.source_handles.is_empty() || self.sections.is_empty() {
-            return None;
-        }
-        let title = container(
-            text(crate::ui::text_util::elide(&self.title, 34))
-                .size(ui_text::UI)
-                .line_height(crate::ui::style::text::line())
-                .style(muted_text_style),
-        )
-        .style(crate::ui::kit::combo_container_style)
-        .width(Length::Fill)
-        .padding([
-            crate::ui::style::kit_metrics::TOOL_GAP,
-            crate::ui::style::kit_metrics::GRID_INSET_L,
-        ]);
-        // The title bar moves the panel.
-        let title = iced::widget::mouse_area(title)
-            .on_press(Message::Chrome(ChromeMsg::QuickPropertiesGrab))
-            .interaction(iced::mouse::Interaction::Grab);
-
-        let mut sections = column![].spacing(0);
-        self.rendering_quick.set(true);
-        self.rendering_width.set(QUICK_W);
-        for section in &self.sections {
-            sections = sections.push(self.render_section(section));
-        }
-        self.rendering_quick.set(false);
-
-        let content = Element::from(
-            scrollable(container(sections.width(Length::Fill)).padding(Padding {
-                right: crate::ui::style::kit_metrics::GRID_INSET_R,
-                ..Padding::ZERO
-            }))
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                iced::widget::scrollable::Scrollbar::new()
-                    .width(crate::ui::style::kit_metrics::SCROLLBAR_W)
-                    .scroller_width(crate::ui::style::kit_metrics::SCROLL_THUMB_W)
-                    .margin(0),
-            ))
-            .style(crate::ui::kit::scroll_style)
-            .width(Length::Fill)
-            .height(Length::Shrink),
-        )
-        .map(|message| tag_picker(true, message));
-
-        Some(
-            container(column![title, content].spacing(0))
-                .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(crate::ui::style::chrome::surface(theme))),
-                    text_color: Some(crate::ui::style::chrome::text(theme)),
-                    border: Border {
-                        color: crate::ui::style::chrome::edge(theme),
-                        width: crate::ui::style::kit_metrics::line(),
-                        radius: 0.0.into(),
-                    },
-                    ..Default::default()
-                })
-                .width(QUICK_W)
-                .into(),
-        )
-    }
-
     // ── Section renderer ──────────────────────────────────────────────────
 
     fn render_section<'a>(&'a self, section: &'a PropSection) -> Element<'a, Message> {
@@ -1048,6 +1023,19 @@ impl PropertiesPanel {
             return col.into();
         }
 
+        for row in self.section_rows(section, &|_| true) {
+            col = col.push(row);
+        }
+        col.into()
+    }
+
+    /// The rows of `section` that `shown` lets through.
+    fn section_rows<'a>(
+        &'a self,
+        section: &'a PropSection,
+        shown: &dyn Fn(&crate::scene::model::object::Property) -> bool,
+    ) -> Vec<Element<'a, Message>> {
+        let mut rows = Vec::new();
         // Consecutive "<Base> X / <Base> Y [/ <Base> Z]" text rows collapse
         // into one clickable summary row; clicking expands the components.
         let mut idx = 0;
@@ -1057,6 +1045,10 @@ impl PropertiesPanel {
             } else {
                 coord_group_len(&section.props, idx)
             };
+            if !shown(&section.props[idx]) {
+                idx += group_len.max(1);
+                continue;
+            }
             if group_len >= 2 {
                 let base = coord_base(&section.props[idx].label);
                 let key = format!("{}:{}", section.title, base);
@@ -1067,24 +1059,24 @@ impl PropertiesPanel {
                     .map(prop_text_value)
                     .collect::<Vec<_>>()
                     .join(", ");
-                col = col.push(render_group_row(base, key, expanded, joined));
+                rows.push(render_group_row(base, key, expanded, joined));
                 if expanded {
                     for prop in &section.props[idx..idx + group_len] {
                         self.building_row(&section.title, &prop.label);
-                        col = col.push(self.render_prop_row(prop, coord_component(&prop.label)));
+                        rows.push(self.render_prop_row(prop, coord_component(&prop.label)));
                     }
                 }
                 idx += group_len;
             } else {
                 let prop = &section.props[idx];
                 self.building_row(&section.title, &prop.label);
-                col = col.push(self.render_prop_row(prop, &prop.label));
+                rows.push(self.render_prop_row(prop, &prop.label));
                 idx += 1;
             }
         }
 
         crate::ui::kit::building_row(None, false);
-        col.into()
+        rows
     }
 
     /// Note the row `section/name` about to be built (see
@@ -1118,7 +1110,7 @@ impl PropertiesPanel {
                     .unwrap_or(if mixed { "" } else { value });
                 let key = *key;
                 let input = text_input(if mixed { &varies } else { "" }, display)
-                    .id(field.widget_id())
+                    .id(self.field_id(&field))
                     .on_input(move |value| Message::Prop(PropMsg::BlockInput { key, value }))
                     .on_submit(Message::Prop(PropMsg::BlockCommit(key)))
                     .size(ui_text::UI)
@@ -1319,7 +1311,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(label, with_caret(combo))
@@ -1461,7 +1454,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(label, with_caret(self.lw_menu(combo)))
@@ -1493,7 +1487,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(label, with_caret(self.lw_menu(combo)))
@@ -1516,7 +1511,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(label, with_caret(self.lw_menu(combo)))
@@ -1546,7 +1542,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(label, with_caret(self.lw_menu(combo)))
@@ -1588,7 +1585,8 @@ impl PropertiesPanel {
         })
         .input_style(combo_input_style)
         .menu_style(crate::ui::kit::pick_menu_style)
-        .on_open(Message::Prop(PropMsg::ColorPickerClose))
+        .on_open(Message::Prop(PropMsg::ComboOpen(true)))
+        .on_close(Message::Prop(PropMsg::ComboOpen(false)))
         .width(Length::Fill);
 
         prop_row_widget(
@@ -1699,7 +1697,7 @@ impl PropertiesPanel {
             _ => String::new(),
         };
         let ti = text_input(&placeholder, display)
-            .id(prop_geom_field_id(field))
+            .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
             .size(ui_text::UI)
@@ -1763,7 +1761,7 @@ impl PropertiesPanel {
         let display = typed.map(|s| s.as_str()).unwrap_or(entity_val);
 
         let input = text_input("", display)
-            .id(prop_geom_field_id(field))
+            .id(self.field_id(&FieldKey::Geom(field)))
             .on_input(move |v| Message::Prop(PropMsg::GeomInput { field, value: v }))
             .on_submit(Message::Prop(PropMsg::GeomCommit(field)))
             .size(ui_text::UI)
@@ -1917,7 +1915,7 @@ impl PropertiesPanel {
         let active = self.active_field.as_ref() == Some(&key);
         let name_for_input = name.to_string();
         let ti = text_input("", display)
-            .id(prop_plugin_param_field_id(name))
+            .id(self.field_id(&key))
             .on_input(move |v| Message::Prop(PropMsg::PluginParamInput {
                 name: name_for_input.clone(),
                 value: v,
@@ -1946,7 +1944,7 @@ impl PropertiesPanel {
         let varies = crate::tr!("common", "varies");
         let typed = key.to_string();
         let input = text_input(if mixed { &varies } else { "" }, display)
-            .id(field.widget_id())
+            .id(self.field_id(&field))
             .on_input(move |value| {
                 Message::Prop(PropMsg::PluginEditInput {
                     key: typed.clone(),
@@ -2038,7 +2036,7 @@ impl PropertiesPanel {
         let active = self.active_field.as_ref() == Some(&key);
         let tag_for_input = tag.to_string();
         let ti = text_input("", display)
-            .id(prop_attr_field_id(tag, nth))
+            .id(self.field_id(&key))
             .on_input(move |v| Message::Prop(PropMsg::AttrInput {
                 tag: tag_for_input.clone(),
                 nth,
@@ -2078,7 +2076,7 @@ impl PropertiesPanel {
             .unwrap_or(name);
         let name_active = self.active_field.as_ref() == Some(&name_key);
         let name_input = text_input("name", name_display)
-            .id(name_key.widget_id())
+            .id(self.field_id(&name_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
                 field: ParamField::Name,
@@ -2102,7 +2100,7 @@ impl PropertiesPanel {
             .unwrap_or(formula);
         let formula_active = self.active_field.as_ref() == Some(&formula_key);
         let formula_input = text_input("formula", formula_display)
-            .id(formula_key.widget_id())
+            .id(self.field_id(&formula_key))
             .on_input(move |v| Message::Prop(PropMsg::ParamInput {
                 index,
                 field: ParamField::Formula,
@@ -3021,6 +3019,8 @@ pub enum PropMsg {
     /// properties-panel dropdown (a combo_box) opens, so at most one panel
     /// dropdown is open at a time and they can't overlap. (#235)
     ColorPickerClose,
+    /// The list of a layer, linetype or lineweight row opened or closed.
+    ComboOpen(bool),
     // ── Parameters / Constraints sections embedded in Properties ──────────
     /// Live text of one column of parameter row `index`, keyed by its
     /// `ParameterTable::iter()` position — see `PropValue::ParamRow`.

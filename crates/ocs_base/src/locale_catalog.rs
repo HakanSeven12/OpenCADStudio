@@ -6312,6 +6312,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Select an object to view properties" => Some(("properties", "select-an-object-to-view-properties")),
         "Select one object first, then run OBJECTSCALE." => Some(("common", "select-one-object-first-then-run-objectscale")),
         "Select the plugin again to load its README." => Some(("plugins", "select-the-plugin-again-to-load-its-readme")),
+        "Rollover Tips" => Some(("property-box", "rollover-tips")),
         "Selection Cycling" => Some(("ui", "selection-cycling")),
         "Selection Cycling\nRepeat-click to step through overlapping objects" => Some(("ui", "selection-cycling-repeat-click-to-step-through")),
         "Selection Filtering" => Some(("ui", "selection-filtering")),

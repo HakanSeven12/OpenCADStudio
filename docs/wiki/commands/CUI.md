@@ -8,7 +8,7 @@ web: Available in the web app.
 ## Usage
 Start the command, or right-click a toolbar and choose **Customize…** to open the window on that toolbar. **Customize…** at the bottom of the right-click menu in the drawing opens it on that menu, and **Customize…** in Interface Settings opens it on the ribbon or the toolbars, as the layout shows. **Customize…** in the ribbon's right-click menu opens it on your ribbon panels, with the panel of your tab on show picked.
 
-The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Mouse**, **Keyboard shortcuts** and **Command aliases**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
+The pages are listed in a column on the left: under Interface **Workspaces**, **Ribbon**, **Toolbars**, **Quick Access Toolbar**, **Menus** and **Shortcut Menus** (the right-click menus), under Input **Mouse**, **Keyboard shortcuts** and **Command aliases**, and under Objects **Properties**. A page shows its tree, the properties of what is picked and the **Command List** side by side; above them the toolbar, ribbon tab or panel, or Quick Access Toolbar shows as it is on screen. The search box in the Command List finds commands; Enter (or F3) goes to the next match. After a click in the tree, the **Command List** or the **Keyboard shortcuts** rows, Up and Down pick the row above or below, as a click on it does; typing elsewhere in the window gives the arrow keys back to the field. Each partial customization file you loaded is a group of its own in the tree, under the main file's; right-click its name to save or unload it. Each group folds shut by its caret, as do the Ribbon page's **Tabs** and **Panels**.
 
 A section of properties you changed is marked *edited*; its button puts it back as it was.
 
@@ -108,7 +108,7 @@ What the mouse buttons run, and what a double-click on an object does.
 - A command on the plain right button replaces the shortcut menu, Enter and the quad menu. It runs when you let go of the button without dragging.
 - The middle button runs a command only while [`MBUTTONPAN`](MBUTTONPAN-System-Variable) is 0; its properties say how that stands. With the plain middle button that is the snap menu.
 
-**Double-click actions** has a row for each kind of object: a text opens for editing, a hatch in **Hatch Edit**, a block in the Block Editor, a line or circle shows its properties. A double-click on the border of a viewport maximizes it; inside it you still enter the viewport.
+**Double-click actions** has a row for each kind of object: a text opens for editing, a hatch in **Hatch Edit**, a block in the Block Editor, a line or circle shows its Quick Properties. A double-click on the border of a viewport maximizes it; inside it you still enter the viewport.
 
 - Drag a command onto a row, or right-click it and choose **Change command…**. A double-click on a tool of the Command List gives it to the picked row.
 - **Do nothing** leaves a double-click on that kind of object without an effect. **Clear** takes the command off a button.
@@ -117,6 +117,18 @@ What the mouse buttons run, and what a double-click on an object does.
 - `PROPERTIES` opens the palette and never closes it. `QUICKPROPERTIES` shows Quick Properties for that object and leaves the setting as it is.
 - **Revert to default** puts back what OCS has. An action you added yourself has **Delete**.
 - A partial file's buttons and actions are listed under that file. They count only where OCS and you have none; a grey row is not in use.
+
+## Properties
+Which properties Quick Properties ([`QPMODE`](QPMODE-System-Variable)) and the tooltip on an object ([`ROLLOVERTIPS`](ROLLOVERTIPS-System-Variable)) show.
+
+Pick a kind of object on the left. The table lists the properties it has, with a tick box for each of the two places; beside it both show as they will look.
+
+- **All objects** changes every kind at once. A dash in its box means that only some kinds show the property.
+- A kind you changed is marked. **Revert to default** puts back what OCS has.
+- **Copy Quick to Tooltip** and **Copy Tooltip to Quick** give one place the list of the other.
+- Take a kind of object out of Quick Properties, and the panel does not open for it while `QPMODE` is 2.
+- **Parts of objects** has the lists for a face, an edge and a vertex, which the tooltip shows while you hold <kbd>Ctrl</kbd>.
+- Some properties, such as the area of a polyline, show only when the object is closed.
 
 ## Ribbon
 The ribbon's tabs and panels come from the main customization file, like the toolbars and menus. On the **Ribbon** page you change them and build your own:

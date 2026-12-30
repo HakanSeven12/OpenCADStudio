@@ -610,6 +610,7 @@ impl OpenCADStudio {
             StatusBarMsg::ToggleQuickProperties => {
                 self.prefs.quick_properties ^= true;
                 self.quick_properties_for = None;
+                self.tabs[self.active_tab].properties.quick.closed = false;
                 // The Quick Properties copy of the row, and its list, go with
                 // the panel.
                 self.tabs[self.active_tab].properties.open_block_picker = None;
@@ -618,6 +619,11 @@ impl OpenCADStudio {
                     self.quick_properties_anchor = self.tabs[self.active_tab].last_cursor_screen;
                 }
                 self.save_config();
+                Task::none()
+            }
+            StatusBarMsg::ToggleRolloverTips => {
+                self.prefs.rollover_tips ^= true;
+                self.persist_settings_if_changed();
                 Task::none()
             }
             StatusBarMsg::ToggleSelectionCycling => {

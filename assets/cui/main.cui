@@ -24764,7 +24764,7 @@
         <DoubleClickAction DxfName="3DFACE">
           <Name>3D Face</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="3DPOLYLINE">
@@ -24776,13 +24776,13 @@
         <DoubleClickAction DxfName="3DSOLID">
           <Name>3D Solid</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="ARC">
           <Name>Arc</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="ATTDEF">
@@ -24806,37 +24806,37 @@
         <DoubleClickAction DxfName="BODY">
           <Name>Body</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="CENTERMARK">
           <Name>Center Mark</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="CENTERLINE">
           <Name>Centerline</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="CIRCLE">
           <Name>Circle</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="COMPOSITE_SURFACE">
           <Name>Composite Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="XLINE">
           <Name>Construction Line</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="DGNUNDERLAY">
@@ -24872,7 +24872,7 @@
         <DoubleClickAction DxfName="ELLIPSE">
           <Name>Ellipse</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="XREF">
@@ -24884,7 +24884,7 @@
         <DoubleClickAction DxfName="EXTRUDEDSURFACE">
           <Name>Extruded Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="HATCH">
@@ -24896,7 +24896,7 @@
         <DoubleClickAction DxfName="HELIX">
           <Name>Helix</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="LEADER">
@@ -24914,25 +24914,25 @@
         <DoubleClickAction DxfName="LIGHT">
           <Name>Light</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="LINE">
           <Name>Line</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="LOFTEDSURFACE">
           <Name>Lofted Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="MESH">
           <Name>Mesh</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="MULTILEADER">
@@ -24956,7 +24956,7 @@
         <DoubleClickAction DxfName="NURBSURFACE">
           <Name>NURBS Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="OLE2FRAME">
@@ -24980,19 +24980,19 @@
         <DoubleClickAction DxfName="PLANESURFACE">
           <Name>Planar Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="POINT">
           <Name>Point</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="ACDBPOINTCLOUDEX">
           <Name>Point Cloud</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="POLARARRAY">
@@ -25016,7 +25016,7 @@
         <DoubleClickAction DxfName="RAY">
           <Name>Ray</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="ARRAY">
@@ -25028,7 +25028,7 @@
         <DoubleClickAction DxfName="REGION">
           <Name>Region</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="REVIEWNOTE">
@@ -25040,25 +25040,25 @@
         <DoubleClickAction DxfName="REVOLVEDSURFACE">
           <Name>Revolved Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="SECTIONOBJECT">
           <Name>Section Object</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="SHAPE">
           <Name>Shape</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="SOLID">
           <Name>Solid</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="SPLINE">
@@ -25070,13 +25070,13 @@
         <DoubleClickAction DxfName="SURFACE">
           <Name>Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="SWEPTSURFACE">
           <Name>Swept Surface</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
         <DoubleClickAction DxfName="TABLE">
@@ -25112,10 +25112,245 @@
         <DoubleClickAction DxfName="WIPEOUT">
           <Name>Wipeout</Name>
           <MenuItem>
-            <MacroRef MenuMacroID="properties"/>
+            <MacroRef MenuMacroID="quickproperties"/>
           </MenuItem>
         </DoubleClickAction>
       </DoubleClickRoot>
+      <PropertiesRoot>
+        <PropertyGroup Name="Entity">
+          <Rollover>
+            <Property ID="Color"/>
+            <Property ID="Layer"/>
+          </Rollover>
+          <Quick>
+            <Property ID="Color"/>
+            <Property ID="Layer"/>
+            <Property ID="Linetype"/>
+          </Quick>
+          <PropertyGroup Name="Block">
+            <Rollover>
+              <Property ID="EffectiveName"/>
+              <Property ID="Attributes"/>
+              <Property ID="BlockParameters"/>
+            </Rollover>
+            <Quick>
+              <Property ID="EffectiveName"/>
+              <Property ID="Attributes"/>
+              <Property ID="BlockParameters"/>
+            </Quick>
+          </PropertyGroup>
+          <PropertyGroup Name="Leader">
+            <Entity Name="Leader">
+              <Rollover>
+                <Property ID="DimStyle"/>
+              </Rollover>
+              <Quick>
+                <Property ID="DimStyle"/>
+              </Quick>
+            </Entity>
+            <Entity Name="MLeader">
+              <Rollover>
+                <Property ID="MleaderStyle"/>
+              </Rollover>
+              <Quick>
+                <Property ID="MleaderStyle"/>
+              </Quick>
+            </Entity>
+          </PropertyGroup>
+          <PropertyGroup Name="Line">
+            <Entity Name="Line">
+              <Rollover>
+                <Property ID="Length"/>
+              </Rollover>
+              <Quick>
+                <Property ID="Length"/>
+              </Quick>
+            </Entity>
+          </PropertyGroup>
+          <PropertyGroup Name="Polyline">
+            <Rollover>
+              <Property ID="Length"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Length"/>
+            </Quick>
+            <Entity Name="2dPolyline">
+              <Rollover>
+                <Property ID="Area" if="closed"/>
+              </Rollover>
+              <Quick>
+                <Property ID="Area" if="closed"/>
+              </Quick>
+            </Entity>
+            <Entity Name="Polyline">
+              <Rollover>
+                <Property ID="Area" if="closed"/>
+              </Rollover>
+              <Quick>
+                <Property ID="Area" if="closed"/>
+              </Quick>
+            </Entity>
+          </PropertyGroup>
+          <PropertyGroup Name="Text">
+            <Rollover>
+              <Property ID="Height"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Height"/>
+            </Quick>
+          </PropertyGroup>
+          <PropertyGroup Name="Underlay">
+            <Rollover>
+              <Property ID="Name"/>
+              <Property ID="Path"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Name"/>
+              <Property ID="Path"/>
+            </Quick>
+          </PropertyGroup>
+          <Entity Name="3dSolid">
+            <Rollover>
+              <Property ID="SurfaceArea"/>
+              <Property ID="Volume"/>
+            </Rollover>
+            <Quick>
+              <Property ID="SurfaceArea"/>
+              <Property ID="Volume"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Arc">
+            <Rollover>
+              <Property ID="ArcLength"/>
+              <Property ID="Radius"/>
+            </Rollover>
+            <Quick>
+              <Property ID="ArcLength"/>
+              <Property ID="Radius"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Circle">
+            <Rollover>
+              <Property ID="Area"/>
+              <Property ID="Radius"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Area"/>
+              <Property ID="Radius"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Dimension">
+            <Rollover>
+              <Property ID="DimStyle"/>
+            </Rollover>
+            <Quick>
+              <Property ID="DimStyle"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Ellipse">
+            <Rollover>
+              <Property ID="Area" if="closed"/>
+              <Property ID="MajorRadius"/>
+              <Property ID="MinorRadius"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Area" if="closed"/>
+              <Property ID="MajorRadius"/>
+              <Property ID="MinorRadius"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Hatch">
+            <Rollover>
+              <Property ID="Area"/>
+              <Property ID="PatternName"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Area"/>
+              <Property ID="PatternName"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Helix">
+            <Rollover>
+              <Property ID="BaseRadius"/>
+              <Property ID="Height"/>
+              <Property ID="TopRadius"/>
+            </Rollover>
+            <Quick>
+              <Property ID="BaseRadius"/>
+              <Property ID="Height"/>
+              <Property ID="TopRadius"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Light">
+            <Rollover>
+              <Property ID="Name"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Name"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Point">
+            <Rollover>
+              <Property ID="PositionPoint"/>
+            </Rollover>
+            <Quick>
+              <Property ID="PositionPoint"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Region">
+            <Rollover>
+              <Property ID="Area"/>
+              <Property ID="Perimeter"/>
+            </Rollover>
+            <Quick>
+              <Property ID="Area"/>
+              <Property ID="Perimeter"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Table">
+            <Rollover>
+              <Property ID="TableStyle"/>
+            </Rollover>
+            <Quick>
+              <Property ID="TableStyle"/>
+            </Quick>
+          </Entity>
+          <Entity Name="Viewport">
+            <Rollover>
+              <Property ID="CustomScale"/>
+              <Property ID="DisplayLocked"/>
+              <Property ID="StandardScale"/>
+              <Property ID="ViewportOn"/>
+              <Property ID="VisualStyle"/>
+              <Property ID="AnnotationScale"/>
+            </Rollover>
+            <Quick>
+              <Property ID="CustomScale"/>
+              <Property ID="DisplayLocked"/>
+              <Property ID="StandardScale"/>
+              <Property ID="ViewportOn"/>
+              <Property ID="VisualStyle"/>
+              <Property ID="AnnotationScale"/>
+            </Quick>
+          </Entity>
+        </PropertyGroup>
+        <PropertyGroup Name="Face">
+          <Rollover>
+            <Property ID="Area"/>
+          </Rollover>
+        </PropertyGroup>
+        <PropertyGroup Name="Edge">
+          <Rollover>
+            <Property ID="Length"/>
+            <Property ID="Slope"/>
+          </Rollover>
+        </PropertyGroup>
+        <PropertyGroup Name="Vertex">
+          <Rollover>
+            <Property ID="PositionPoint"/>
+          </Rollover>
+        </PropertyGroup>
+      </PropertiesRoot>
     </MenuRoot>
   </MenuGroup>
 </CustSection>

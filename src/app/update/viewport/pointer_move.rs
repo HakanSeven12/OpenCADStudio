@@ -1715,6 +1715,7 @@ impl OpenCADStudio {
         // quad already open closes once the cursor drifts or leaves the
         // entity. `rest_ms = 0`: the cursor only just moved.
         self.quad_hover_step(i, p, 0);
+        self.rollover_move(i);
 
         // Throttle: while a plain point pick is active and the cursor is still
         // settling, defer the full snap pass to SnapDwellTick. Keep discrete

@@ -1783,13 +1783,14 @@ fn mtext_editor_content<'a>(
 /// flip logic runs (e.g. to put a specific row of a menu under the pointer).
 /// When the shifted panel does not fit it flips to the other side of the
 /// *original* anchor, so the pointer never ends up over an unintended row.
-pub(super) fn position_canvas_overlay_clamped<'a>(
+pub(in crate::app) fn position_canvas_overlay_clamped<'a>(
     anchor: iced::Point,
     bottom_inset: f32,
     offset: Vector,
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
     Element::new(ClampedPin {
+        side: Side::default(),
         content: iced::widget::opaque(panel),
         anchor,
         bottom_inset: bottom_inset.max(0.0),
@@ -1814,6 +1815,7 @@ pub(super) fn position_canvas_overlay_placed<'a>(
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
     Element::new(ClampedPin {
+        side: Side::default(),
         content: iced::widget::opaque(panel),
         anchor,
         bottom_inset: bottom_inset.max(0.0),
@@ -1835,6 +1837,7 @@ fn position_menu_flyout<'a>(
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
     Element::new(ClampedPin {
+        side: Side::default(),
         content: iced::widget::opaque(panel),
         anchor,
         bottom_inset: bottom_inset.max(0.0),
@@ -1853,14 +1856,28 @@ pub(super) fn position_canvas_overlay_near_cursor<'a>(
     bottom_inset: f32,
     panel: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    position_box_near_cursor(cursor, bottom_inset, 12.0, Side::default(), None, panel)
+}
+
+/// [`position_canvas_overlay_near_cursor`], `gap` away at `side`. With
+/// `placed` it stays where it was first fitted.
+pub(in crate::app) fn position_box_near_cursor<'a>(
+    cursor: iced::Point,
+    bottom_inset: f32,
+    gap: f32,
+    side: Side,
+    placed: Option<MenuPlacement>,
+    panel: Element<'a, Message>,
+) -> Element<'a, Message> {
     Element::new(ClampedPin {
+        side,
         content: iced::widget::opaque(panel),
         anchor: cursor,
         bottom_inset: bottom_inset.max(0.0),
-        gap: 12.0,
+        gap,
         offset: Vector::ZERO,
         passive: false,
-        placed: None,
+        placed,
         flyout_back: None,
     })
 }
@@ -1880,6 +1897,7 @@ pub(super) fn grip_tip_overlay<'a>(
     .width(Length::Fit.max(420.0))
     .style(container::bordered_box);
     Element::new(ClampedPin {
+        side: Side::default(),
         content: panel.into(),
         anchor,
         bottom_inset: bottom_inset.max(0.0),
@@ -1911,6 +1929,7 @@ pub(super) fn measurement_overlay<'a>(
         .width(Length::Fit.max(300.0))
         .style(measurement_panel);
     Element::new(ClampedPin {
+        side: Side::default(),
         content: panel.into(),
         anchor,
         bottom_inset: bottom_inset.max(0.0),
@@ -2105,7 +2124,16 @@ impl Widget<Message, Theme, iced::Renderer> for MeasurementLabels<'_> {
     }
 }
 
+/// The side of the cursor a box opens at when there is room; without, it goes
+/// to the other side.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::app) struct Side {
+    pub left: bool,
+    pub above: bool,
+}
+
 struct ClampedPin<'a> {
+    side: Side,
     content: Element<'a, Message>,
     anchor: iced::Point,
     bottom_inset: f32,
@@ -2162,7 +2190,7 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
         let max_x = (max.width - MARGIN - content.width).max(MARGIN);
         let right = self.anchor.x + self.gap + self.offset.x;
         let left = self.anchor.x - self.gap - content.width;
-        let x = if right <= max_x {
+        let x = if right <= max_x && !(self.side.left && left >= MARGIN) {
             right.max(MARGIN)
         } else if left >= MARGIN {
             left
@@ -2173,7 +2201,7 @@ impl Widget<Message, Theme, iced::Renderer> for ClampedPin<'_> {
         let max_y = (max.height - bottom_inset - MARGIN - content.height).max(MARGIN);
         let below = self.anchor.y + self.gap + self.offset.y;
         let above = self.anchor.y - self.gap - content.height;
-        let y = if self.passive && above >= MARGIN && above <= max_y {
+        let y = if (self.passive || self.side.above) && above >= MARGIN && above <= max_y {
             above
         } else if below <= max_y {
             below.max(MARGIN)

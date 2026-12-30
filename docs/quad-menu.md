@@ -546,9 +546,10 @@ Python pyfunctions); entries below describe the landed state.
 
 ## 10. P2 / follow-ups
 
-The remaining quad backlog, in no particular order: rollover tips (entity
-properties next to the default icon, title-bar toggle) are declared but do
-not render yet; `Tab`-cycling coincident hover candidates (phase-2 §3.6) is
+The remaining quad backlog, in no particular order: rollover tips in the
+quad (entity properties next to the default icon, title-bar toggle) are
+declared but do not render yet, and show in a tooltip of their own while
+`ROLLOVERTIPS` is on; `Tab`-cycling coincident hover candidates (phase-2 §3.6) is
 not wired into the quad the way `click_hits_all` supports it; per-item keytip
 codes (the `Tip` pattern) are absent, so keyboard-only quad use is
 `QUADTOGGLE`-less; MRU persistence (the optional `quad_persist_mru` flag) is

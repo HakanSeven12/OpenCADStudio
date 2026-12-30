@@ -39,6 +39,21 @@ pub struct DynInputPrefs {
     pub grip_visible: u8,
 }
 
+/// How Quick Properties shows: for which objects, where and how much.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuickPropsPrefs {
+    /// Only for the kinds of object in its list (QPMODE 2).
+    pub listed: bool,
+    /// The side of the cursor: 0 right above, 1 left above, 2 left below,
+    /// 3 right below.
+    pub quadrant: u8,
+    /// How far from the cursor, in pixels.
+    pub distance: u16,
+    /// Show `rows` rows until the pointer is in the box.
+    pub collapse: bool,
+    pub rows: u8,
+}
+
 /// Working buffer of drafting settings edited in the dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DraftingSettingsState {
@@ -79,6 +94,7 @@ pub struct DraftingSettingsState {
     pub quick_props_on: bool,
     /// Palette location: floating rather than by the cursor (QPLOCATION).
     pub quick_props_float: bool,
+    pub quick_props: QuickPropsPrefs,
     // Selection Cycling
     pub selection_cycling_on: bool,
     /// Show the list box of the overlapping objects on a click (mode 2),
@@ -118,6 +134,7 @@ impl DraftingSettingsState {
             || self.dyn_prefs != saved.dyn_prefs
             || self.quick_props_on != saved.quick_props_on
             || self.quick_props_float != saved.quick_props_float
+            || self.quick_props != saved.quick_props
             || self.selection_cycling_on != saved.selection_cycling_on
             || self.selection_cycling_list != saved.selection_cycling_list
     }
@@ -188,6 +205,124 @@ fn group<'a>(
     body: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     pl::group(title.into(), body)
+}
+
+/// The Quick Properties page.
+fn quick_properties_page(state: &DraftingSettingsState) -> Element<'_, Message> {
+    let prefs = state.quick_props;
+    let set = |prefs| Message::Drafting(DraftingMsg::SettingsQuickProps(prefs));
+    let choice = |on: bool, label: String, message: Message| {
+        row![
+            checkbox(on).size(14).on_toggle(move |_| message.clone()),
+            text(label).size(11),
+        ]
+        .spacing(7)
+        .align_y(iced::Center)
+    };
+    let amount = |label: String, bar: Element<'static, Message>, value: String| {
+        row![
+            text(label).size(11).width(150),
+            container(bar).width(160),
+            text(value).size(11),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+    };
+    let shown_for = group(
+        crate::tr!("property-box", "shown-for"),
+        column![
+            choice(
+                !prefs.listed,
+                crate::tr!("property-box", "all-objects"),
+                set(QuickPropsPrefs { listed: false, ..prefs }),
+            ),
+            choice(
+                prefs.listed,
+                crate::tr!("property-box", "listed-objects"),
+                set(QuickPropsPrefs { listed: true, ..prefs }),
+            ),
+            button(text(crate::tr!("property-box", "choose")).size(11))
+                .on_press(Message::Chrome(
+                    crate::ui::messages::ChromeMsg::CustomizeProperties
+                ))
+                .style(pl::secondary_style)
+                .padding([4, 10]),
+        ]
+        .spacing(6),
+    );
+    let float = |float| Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(float));
+    let mut place = column![choice(
+        !state.quick_props_float,
+        crate::t!("Cursor-dependent position").into_owned(),
+        float(false),
+    )]
+    .spacing(6);
+    if !state.quick_props_float {
+        let sides = [
+            (0, crate::tr!("property-box", "right-above")),
+            (1, crate::tr!("property-box", "left-above")),
+            (2, crate::tr!("property-box", "left-below")),
+            (3, crate::tr!("property-box", "right-below")),
+        ];
+        let mut sides_row = row![].spacing(4);
+        for (quadrant, label) in sides {
+            sides_row = sides_row.push(
+                button(text(label).size(11))
+                    .on_press(set(QuickPropsPrefs { quadrant, ..prefs }))
+                    .style(if prefs.quadrant == quadrant {
+                        button::primary
+                    } else {
+                        button::secondary
+                    })
+                    .padding([4, 10]),
+            );
+        }
+        place = place.push(sides_row).push(amount(
+            crate::tr!("property-box", "distance"),
+            iced::widget::slider(0..=400_u16, prefs.distance.min(400), move |distance| {
+                set(QuickPropsPrefs { distance, ..prefs })
+            })
+            .style(pl::slider_style)
+            .into(),
+            format!("{} px", prefs.distance.min(400)),
+        ));
+    }
+    let place = place.push(choice(
+        state.quick_props_float,
+        crate::t!("Static quadrant location").into_owned(),
+        float(true),
+    ));
+    let mut size = column![choice(
+        prefs.collapse,
+        crate::tr!("property-box", "collapse"),
+        set(QuickPropsPrefs { collapse: !prefs.collapse, ..prefs }),
+    )]
+    .spacing(6);
+    if prefs.collapse {
+        size = size.push(amount(
+            crate::tr!("property-box", "rows"),
+            iced::widget::slider(1..=30_u8, prefs.rows.clamp(1, 30), move |rows| {
+                set(QuickPropsPrefs { rows, ..prefs })
+            })
+            .style(pl::slider_style)
+            .into(),
+            prefs.rows.clamp(1, 30).to_string(),
+        ));
+    }
+    column![
+        choice(
+            state.quick_props_on,
+            crate::t!("Display Quick Properties palette on selection").into_owned(),
+            Message::Drafting(DraftingMsg::SettingsToggleQuickProps),
+        ),
+        Space::new().height(4),
+        shown_for,
+        group(crate::t!("Palette Location"), place),
+        group(crate::tr!("property-box", "size"), size),
+    ]
+    .spacing(10)
+    .width(Fill)
+    .into()
 }
 
 /// A checkbox in the Options look.
@@ -752,40 +887,7 @@ pub fn view_window<'a>(
     };
 
     // ── Tab 6: Quick Properties ──────────────────────────────────────────
-    let quick_properties_view = {
-        let quick_props_toggle = toggle(
-            state.quick_props_on,
-            crate::t!("Display Quick Properties palette on selection"),
-            Message::Drafting(DraftingMsg::SettingsToggleQuickProps),
-        );
-
-        let palette_group = group(
-            crate::t!("Palette Location"),
-            column![
-                row![
-                    checkbox(!state.quick_props_float)
-                        .size(14)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(false))),
-                    text(crate::t!("Cursor-dependent position")).size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-                row![
-                    checkbox(state.quick_props_float)
-                        .size(14)
-                        .on_toggle(|_| Message::Drafting(DraftingMsg::SettingsQuickPropsFloat(true))),
-                    text(crate::t!("Static quadrant location")).size(11),
-                ]
-                .spacing(7)
-                .align_y(iced::Center),
-            ]
-            .spacing(6),
-        );
-
-        column![quick_props_toggle, Space::new().height(4), palette_group,]
-            .spacing(10)
-            .width(Fill)
-    };
+    let quick_properties_view = quick_properties_page(state);
 
     // ── Tab 7: Selection Cycling ─────────────────────────────────────────
     let selection_cycling_view = {
@@ -907,6 +1009,7 @@ pub enum DraftingMsg {
     SettingsToggleQuickProps,
     /// Quick Properties palette location: floating (true) or by the cursor.
     SettingsQuickPropsFloat(bool),
+    SettingsQuickProps(QuickPropsPrefs),
     SettingsToggleSelCycling,
     SettingsToggleSelCyclingList,
     SettingsApply,
@@ -968,6 +1071,7 @@ impl DraftingSettingsState {
             | DraftingMsg::SettingsToggleDynInput
             | DraftingMsg::SettingsToggleQuickProps
             | DraftingMsg::SettingsQuickPropsFloat(..)
+            | DraftingMsg::SettingsQuickProps(..)
             | DraftingMsg::SettingsToggleSelCycling
             | DraftingMsg::SettingsToggleSelCyclingList
         )
@@ -1080,6 +1184,9 @@ impl DraftingSettingsState {
             }
             DraftingMsg::SettingsQuickPropsFloat(float) => {
             self.quick_props_float = float;
+            }
+            DraftingMsg::SettingsQuickProps(prefs) => {
+            self.quick_props = prefs;
             }
             DraftingMsg::SettingsToggleSelCycling => {
             self.selection_cycling_on = !self.selection_cycling_on;

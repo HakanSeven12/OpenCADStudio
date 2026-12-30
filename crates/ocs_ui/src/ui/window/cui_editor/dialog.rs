@@ -31,6 +31,7 @@ pub(super) fn category_name(category: Category) -> String {
         Category::Ribbon => crate::tr!("cui", "tab-ribbon"),
         Category::Qat => crate::tr!("cui", "node-qat"),
         Category::Mouse => crate::tr!("cui", "tab-mouse"),
+        Category::ObjectProps => crate::tr!("cui", "tab-properties"),
         Category::Commands => crate::tr!("cui", "manage-commands"),
         Category::Keys => crate::tr!("ribbon-customize", "shortcuts"),
     }

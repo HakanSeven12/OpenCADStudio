@@ -6,7 +6,7 @@
 
 use super::merge::Cui;
 use super::ribbon::{PanelItem, PanelRow, SplitDef};
-use super::{CuiFile, Toolbar};
+use super::{object_props, CuiFile, Toolbar};
 
 /// How an element differs from the main and partial files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,9 @@ pub enum Part {
     DoubleClick(String),
     /// What button `.1` of the mouse button group with alias `.0` runs.
     MouseButton(String, usize),
+    /// The properties shown of a kind of object; `ALL`: those shown or not
+    /// at every kind.
+    ObjectProps(String),
     /// The keyboard shortcuts of a command, by its id.
     Keys(String),
     /// A toolbox of the Available tools: added, renamed, reordered or
@@ -64,6 +67,7 @@ pub enum Category {
     Qat,
     Commands,
     Mouse,
+    ObjectProps,
     Keys,
 }
 
@@ -79,6 +83,7 @@ impl Part {
             Part::Qat => Category::Qat,
             Part::Command(_) | Part::Toolbox(_) => Category::Commands,
             Part::DoubleClick(_) | Part::MouseButton(..) => Category::Mouse,
+            Part::ObjectProps(_) => Category::ObjectProps,
             Part::Keys(_) => Category::Keys,
             Part::Child(parent, _) => parent.category(),
         }
@@ -132,6 +137,7 @@ pub fn changes(cui: &Cui) -> Vec<Change> {
     toolbox_changes(cui, &mut out);
     command_changes(cui, &mut out);
     mouse_changes(cui, &mut out);
+    object_props::changes(cui, &mut out);
     key_changes(cui, &mut out);
     for change in &mut out {
         change.children = children(cui, &change.part);
@@ -899,6 +905,7 @@ pub fn revert(user: &mut CuiFile, below: &CuiFile, part: &Part) {
         Part::MouseButton(alias, button) => {
             super::mouse::drop_slot(&mut user.mouse_buttons, alias, *button);
         }
+        Part::ObjectProps(kind) => object_props::revert_change(user, below, kind),
     }
 }
 
@@ -2127,7 +2134,7 @@ pub fn prop_label(name: &str) -> String {
     }
 }
 
-fn kind_of(was_there: bool) -> Kind {
+pub(super) fn kind_of(was_there: bool) -> Kind {
     if was_there {
         Kind::Modified
     } else {
@@ -2135,7 +2142,7 @@ fn kind_of(was_there: bool) -> Kind {
     }
 }
 
-fn prop(name: &'static str, before: Option<String>, now: String) -> Prop {
+pub(super) fn prop(name: &'static str, before: Option<String>, now: String) -> Prop {
     Prop {
         name: name.into(),
         before,

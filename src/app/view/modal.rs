@@ -480,6 +480,12 @@ impl OpenCADStudio {
                             pick_first: self.prefs.pick_first,
                             grip_object_limit: self.prefs.grip_object_limit,
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            rollover: crate::ui::window::options::RolloverPrefs {
+                                on: self.prefs.rollover_tips,
+                                opacity: self.prefs.rollover_opacity,
+                                selection_set: self.prefs.rollover_selection_set,
+                                params: self.prefs.rollover_params,
+                            },
                         },
                         crate::ui::window::options::AppPrefs {
                             savetime_min: self.prefs.savetime_min,

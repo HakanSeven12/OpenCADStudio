@@ -740,6 +740,7 @@ impl OpenCADStudio {
             // (docs/quad-menu.md); the glue lives next to the context-menu
             // router it mirrors.
             Message::Quad(quad) => self.on_quad_msg(quad),
+            Message::Rollover(msg) => self.on_rollover(msg),
             Message::QuadOption(option) => self.on_quad_option(option),
 
             Message::QSelect(msg) => self.update_quick_select(msg),

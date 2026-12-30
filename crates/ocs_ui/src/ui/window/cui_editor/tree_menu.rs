@@ -306,7 +306,7 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
         Node::RibbonTabs | Node::RibbonPanels => state.ribbon_pick.clone(),
         Node::Workspaces => return state.ws_pick.clone().unwrap_or(TreeTarget::WsRoot),
         Node::MouseButtons | Node::DoubleClick => state.mouse_pick.clone(),
-        Node::Keyboard | Node::Aliases => None,
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => None,
     };
     picked.unwrap_or_else(|| match &state.tools_pick {
         Some(file @ TreeTarget::Partial(_)) => file.clone(),
@@ -419,7 +419,7 @@ fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
             vec![item!(dialog "new-context-menu", append_context_menu(into))]
         }
         Node::MouseButtons | Node::DoubleClick => vec![super::mouse::add_item(into)],
-        Node::Keyboard | Node::Aliases => Vec::new(),
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => Vec::new(),
     }
 }
 

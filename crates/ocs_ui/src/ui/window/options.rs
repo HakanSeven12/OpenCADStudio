@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
+mod rollover;
+pub use rollover::RolloverPrefs;
 pub mod servers;
 pub mod spacemouse;
 use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
@@ -72,6 +74,7 @@ pub enum OptionsSection {
     SelectionModes,
     VisualEffects,
     Preview,
+    RolloverTips,
     Grips,
     SpaceMouse,
     Navigation,
@@ -307,6 +310,7 @@ pub struct SelectionPrefs {
     pub grip_object_limit: i32,
     /// Selection cycling: a click where objects overlap opens a picker.
     pub selection_cycling: bool,
+    pub rollover: RolloverPrefs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1567,6 +1571,7 @@ pub fn view_window<'a>(
                 ],
             )
             .restores(OptionsSection::Preview),
+            rollover::section(selection.rollover),
             Section::new(
                 crate::t!("Grip Settings"),
                 vec![
@@ -2878,6 +2883,7 @@ pub enum OptionsMsg {
     InsunitsDefTargetChanged(i16),
     PickAutoBitToggled(u8, bool),
     PickFirstToggled(bool),
+    RolloverChanged(RolloverPrefs),
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),

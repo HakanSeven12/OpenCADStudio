@@ -6,7 +6,7 @@ use crate::ui::messages::BackgroundMsg;
 impl OpenCADStudio {
     // Both editors can suspend the command. That looks like an idle canvas
     // to rollover picking, even though the pointer is over the editor.
-    pub(super) fn editing_text_without_pick(&self, i: usize) -> bool {
+    pub(in crate::app) fn editing_text_without_pick(&self, i: usize) -> bool {
         (self.text_inline.is_some() || self.mtext_editor.is_some())
             && self.tabs[i].active_cmd.is_none()
             && !self.client_pick_pending(i)
@@ -1027,6 +1027,7 @@ impl OpenCADStudio {
         // rests forever generates no move events, and without the re-arm a
         // delay beyond this tick would never be crossed.
         self.quad_hover_step(i, p, dwell.last_move_at.elapsed().as_millis() as u64);
+        self.rollover_rest(i);
         if self.quad_hover_counting() {
             // Restart the dwell clock so polling happens at the original
             // rollover cadence (a tick every HOVER_DWELL_MS), not every

@@ -100,7 +100,7 @@ fn ellipse_curves(ell: &Ellipse) -> Option<(PlanarCurve, PlanarCurve)> {
     Some((arc, full))
 }
 
-fn is_closed(ell: &Ellipse) -> bool {
+pub(crate) fn is_closed(ell: &Ellipse) -> bool {
     crate::entities::curve::ellipse_curve(ell).is_some_and(|curve| curve.curve.is_closed())
 }
 

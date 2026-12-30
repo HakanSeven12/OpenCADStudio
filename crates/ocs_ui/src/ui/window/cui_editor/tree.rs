@@ -554,7 +554,7 @@ fn group_rows<'a>(ctx: &Ctx<'a>, group: Option<&'a str>, rows: &mut Vec<Element<
         // tab.
         match node {
             // Pages of rows of their own, without a tree.
-            Node::Keyboard | Node::Aliases => {}
+            Node::ObjectProps | Node::Keyboard | Node::Aliases => {}
             Node::Toolbars => {
                 // By their shown title: their order does nothing.
                 let mut toolbars: Vec<&Toolbar> = ctx

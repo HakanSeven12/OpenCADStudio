@@ -19,10 +19,10 @@ use crate::ui::toolbars::floating::ItemPick;
 const FILES_MENU_GAP: f32 = 4.0;
 /// The tree's and the Command List's height in a narrow window, where the
 /// columns stack.
-const NARROW_LIST_H: f32 = 300.0;
+pub(super) const NARROW_LIST_H: f32 = 300.0;
 
 /// The pages of the rail, by group.
-fn groups() -> [(String, &'static [Tab]); 2] {
+fn groups() -> [(String, &'static [Tab]); 3] {
     [
         (
             crate::tr!("cui", "group-interface"),
@@ -39,6 +39,7 @@ fn groups() -> [(String, &'static [Tab]); 2] {
             crate::tr!("cui", "group-input"),
             &[Tab::Mouse, Tab::Keyboard, Tab::Aliases],
         ),
+        (crate::tr!("cui", "group-objects"), &[Tab::Properties]),
     ]
 }
 
@@ -238,6 +239,7 @@ fn page<'a>(ctx: &Ctx<'a>) -> Option<Element<'a, Message>> {
             })
         }
         Node::Aliases => super::super::alias_editor::page(ctx.aliases.as_ref()?),
+        Node::ObjectProps => super::object_props::page(ctx, crate::ui::narrow()),
         _ => return None,
     };
     Some(container(page).height(Length::Fill).into())

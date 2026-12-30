@@ -1706,6 +1706,10 @@ impl OpenCADStudio {
                 Ok(task) => return task,
                 Err(msg) => msg,
             },
+            Node::ObjectProps => match self.update_cui_object_props(msg) {
+                Ok(task) => return task,
+                Err(msg) => msg,
+            },
             Node::Toolbars | Node::Keyboard | Node::Aliases => msg,
         };
         let task = match self

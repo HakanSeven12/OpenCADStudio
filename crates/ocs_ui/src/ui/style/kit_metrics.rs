@@ -313,6 +313,10 @@ mod tests {
 /// widths (the properties take the rest).
 pub const CUI_TREE_W: f32 = 290.0;
 pub const CUI_LIST_W: f32 = 270.0;
+/// The Properties page: the width of a column of ticks and the height of a
+/// property's row.
+pub const PROPS_TICK_W: f32 = 72.0;
+pub const PROPS_ROW_H: f32 = 26.0;
 /// The room inside each column of the Customize window's surface: left
 /// and top, right and bottom.
 pub const CUI_COLUMN_PAD: [f32; 2] = [8.0, 6.0];

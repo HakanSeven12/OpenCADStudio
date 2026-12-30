@@ -188,6 +188,8 @@ pub struct StatusBarModes {
     pub isolation_active: bool,
     pub transparency_display: bool,
     pub quick_properties: bool,
+    /// ROLLOVERTIPS.
+    pub rollover_tips: bool,
     pub selection_filter_active: bool,
     pub selection_cycling: bool,
     /// LOCKUI is on: toolbars do not move (a lock shows; pressed, unlocks).
@@ -321,6 +323,7 @@ impl StatusBar {
             isolation_active,
             transparency_display,
             quick_properties,
+            rollover_tips,
             selection_filter_active,
             selection_cycling,
             toolbars_locked,
@@ -787,6 +790,16 @@ impl StatusBar {
                 ),
                 t!("Quick Properties Settings..."),
                 DraftingSettingsTab::QuickProperties,
+            ));
+        }
+        if vis(StatusPill::RolloverTips) {
+            pills.push(tip(
+                toggle_pill(
+                    crate::ui::icons::ST_ROLLOVERTIPS,
+                    rollover_tips,
+                    Message::StatusBar(StatusBarMsg::ToggleRolloverTips),
+                ),
+                crate::tr!("property-box", "button-tip").into(),
             ));
         }
         if vis(StatusPill::SelFilter) {

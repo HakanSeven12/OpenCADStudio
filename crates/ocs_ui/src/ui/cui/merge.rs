@@ -444,6 +444,7 @@ impl Cui {
                 mouse_buttons: partial.mouse_buttons,
             };
             super::mouse::fill(&mut out, &mouse);
+            super::object_props::fill(&mut out, &partial.object_props);
             self.mouse.push(mouse);
             // A partial file's rule adds its tabs to the rule.
             for rule in partial.tab_rules {
@@ -515,6 +516,7 @@ impl Cui {
         }
         keys_over(&mut out.accelerators, &user.accelerators);
         super::mouse::lay_over(&mut out, user.double_clicks, user.mouse_buttons);
+        super::object_props::lay_over(&mut out, user.object_props);
         out.accelerators.retain(|a| !a.key.is_empty());
         workspace_toolbars_by_alias(&mut out);
         out.shipped_tabs = self.shipped_tabs.clone();

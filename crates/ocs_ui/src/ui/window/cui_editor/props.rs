@@ -544,7 +544,7 @@ pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
     }
     match state.node {
         // Pages of rows of their own, without a tree.
-        Node::Keyboard | Node::Aliases => {}
+        Node::ObjectProps | Node::Keyboard | Node::Aliases => {}
         Node::Toolbars => {
             let toolbar = state
                 .toolbar

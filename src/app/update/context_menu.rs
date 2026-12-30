@@ -714,7 +714,9 @@ impl OpenCADStudio {
             return None;
         }
         let panel = &self.tabs[self.active_tab].properties;
-        let any_open = panel.open_block_picker.is_some() || panel.open_choice.is_some();
+        let any_open = panel.open_block_picker.is_some()
+            || panel.open_choice.is_some()
+            || (panel.in_tooltip && panel.combo_open);
         if !any_open {
             // The overlay reported its own Escape a moment earlier; the global
             // shortcut repeats the same keypress with the list already closed.
@@ -1551,7 +1553,7 @@ impl OpenCADStudio {
 
 /// The kind of object `entity` is, as an object menu's alias names it
 /// (`LINE`, `LWPOLYLINE`, `BLOCKREF`, `XREF`, `ACAD_TABLE`, …).
-pub(super) fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
+pub(in crate::app) fn object_kind(doc: &document::Document, entity: &document::EntityType) -> &'static str {
     use document::entities::{
         CenterLineAssociation, CenterMarkAssociation, ExtendedEntityData, SurfaceKind, UnderlayType,
     };

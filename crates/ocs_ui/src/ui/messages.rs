@@ -2060,6 +2060,8 @@ pub enum StatusBarMsg {
     ToggleTransparencyDisplay,
     /// Toggle the Quick Properties floating panel.
     ToggleQuickProperties,
+    /// Turn the tooltip with an object's properties on or off.
+    ToggleRolloverTips,
     /// Toggle selection cycling for overlapping objects.
     ToggleSelectionCycling,
     /// Toggle press-and-drag lasso selection (PICKAUTO bit 4).
@@ -2780,6 +2782,12 @@ pub enum ChromeMsg {
     DocTabsAboveDocks(bool),
     /// The Quick Properties title bar was pressed: start moving the panel.
     QuickPropertiesGrab,
+    /// The pointer came into Quick Properties: show all its rows.
+    QuickPropertiesUnfold,
+    /// The ✕ of Quick Properties: gone until the selection changes.
+    QuickPropertiesClose,
+    /// Customize, on the page with the properties of each kind of object.
+    CustomizeProperties,
     /// Switch the UI color scheme.
     SetTheme(iced::Theme),
     /// Suppress menu-root tooltips between clicking the root and leaving it.

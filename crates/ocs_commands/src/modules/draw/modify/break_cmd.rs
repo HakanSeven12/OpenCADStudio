@@ -1,4 +1,4 @@
-// BREAK command — remove a portion of a Line, Arc, Circle, or LwPolyline.
+// BREAK command — remove a portion of a line, a ray, a curve or a polyline.
 //
 // Workflow:
 //   1. Click to select the entity AND set the first break point.
@@ -10,7 +10,8 @@
 use crate::modules::draw::modify::spline_ops::{spline_cut, spline_nearest_t, spline_range};
 use crate::t;
 use document::entities::{
-    Arc as ArcEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline, Spline as SplineEnt,
+    Arc as ArcEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline, Ray as RayEnt,
+    Spline as SplineEnt, XLine as XLineEnt,
 };
 use document::types::Vector3;
 use document::{EntityType, Handle};
@@ -36,6 +37,8 @@ fn is_breakable(entity: &EntityType) -> bool {
     matches!(
         entity,
         EntityType::Line(_)
+            | EntityType::Ray(_)
+            | EntityType::XLine(_)
             | EntityType::Arc(_)
             | EntityType::Circle(_)
             | EntityType::LwPolyline(_)
@@ -56,22 +59,98 @@ fn is_full_conic(entity: &EntityType) -> bool {
     }
 }
 
-/// Break `entity` between world-space points `p1` and `p2`.
+/// Break `entity` between world-space points `p1` and `p2`, `up` being the
+/// height axis of the UCS they were given in.
 /// Returns the replacement entities (empty vec means "erase, no replacement").
-pub fn break_entity(entity: &EntityType, p1: DVec3, p2: DVec3) -> Option<Vec<EntityType>> {
+pub fn break_entity(
+    entity: &EntityType,
+    p1: DVec3,
+    p2: DVec3,
+    up: DVec3,
+) -> Option<Vec<EntityType>> {
     match entity {
-        EntityType::Line(line) => Some(break_line(line, p1, p2)),
+        EntityType::Line(line) => Some(break_line(line, p1, p2, up)),
+        EntityType::Ray(ray) => Some(break_ray(ray, p1, p2, up)),
+        EntityType::XLine(line) => Some(break_xline(line, p1, p2, up)),
         EntityType::Arc(arc) => Some(break_arc(arc, p1, p2)),
         EntityType::Circle(c) => Some(break_circle(c, p1, p2)),
         EntityType::LwPolyline(p) => Some(break_lwpolyline(p, p1, p2)),
         EntityType::Ellipse(e) => Some(break_ellipse(e, p1, p2)),
         EntityType::Spline(s) => Some(break_spline(s, p1, p2)),
-        EntityType::Polyline3D(p) if is_breakable(entity) => Some(break_polyline3d(p, p1, p2)),
+        EntityType::Polyline3D(p) if is_breakable(entity) => Some(break_polyline3d(p, p1, p2, up)),
         _ => None,
     }
 }
 
-fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
+/// How far along `dir` from `start` the point lies, 1 being the end of `dir`,
+/// and its distance from there. A point beside a sloping line stands for the
+/// place it covers when looking along `up`: the line's own height is not known
+/// to whoever clicks or types it. One on the line is taken as it is.
+fn along_straight(start: DVec3, dir: DVec3, point: DVec3, up: DVec3) -> (f64, f64) {
+    let nearest = |dir: DVec3, to: DVec3| {
+        let t = to.dot(dir) / dir.length_squared();
+        (t, (dir * t - to).length())
+    };
+    let to = point - start;
+    let spatial = nearest(dir, to);
+    let flat = dir.reject_from(up);
+    let on_it = spatial.1 <= 1e-9 * (1.0 + start.abs().max_element() + dir.length());
+    if on_it || flat.length_squared() <= 1e-18 * dir.length_squared() {
+        return spatial;
+    }
+    nearest(flat, to.reject_from(up))
+}
+
+/// A line that takes over the properties of `common`.
+fn line_from(common: &document::entities::EntityCommon, start: DVec3, end: DVec3) -> EntityType {
+    let mut line = LineEnt::from_points(vec3_to_v3(start), vec3_to_v3(end));
+    line.common = common.clone();
+    line.common.handle = Handle::NULL;
+    EntityType::Line(line)
+}
+
+/// Break a ray: a line up to the first point and a ray from the second.
+fn break_ray(ray: &RayEnt, p1: DVec3, p2: DVec3, up: DVec3) -> Vec<EntityType> {
+    let base = DVec3::new(ray.base_point.x, ray.base_point.y, ray.base_point.z);
+    let dir = DVec3::new(ray.direction.x, ray.direction.y, ray.direction.z);
+    if dir.length_squared() < 1e-24 {
+        return vec![EntityType::Ray(ray.clone())];
+    }
+    let (t1, _) = along_straight(base, dir, p1, up);
+    let (t2, _) = along_straight(base, dir, p2, up);
+    let (near, far) = (t1.min(t2).max(0.0), t1.max(t2).max(0.0));
+    let mut result = Vec::new();
+    if (dir * near).length() > 1e-6 {
+        result.push(line_from(&ray.common, base, base + dir * near));
+    }
+    let mut rest = ray.clone();
+    rest.common.handle = Handle::NULL;
+    rest.base_point = vec3_to_v3(base + dir * far);
+    result.push(EntityType::Ray(rest));
+    result
+}
+
+/// Break a construction line: two rays that point away from each other.
+fn break_xline(line: &XLineEnt, p1: DVec3, p2: DVec3, up: DVec3) -> Vec<EntityType> {
+    let base = DVec3::new(line.base_point.x, line.base_point.y, line.base_point.z);
+    let dir = DVec3::new(line.direction.x, line.direction.y, line.direction.z);
+    if dir.length_squared() < 1e-24 {
+        return vec![EntityType::XLine(line.clone())];
+    }
+    let (t1, _) = along_straight(base, dir, p1, up);
+    let (t2, _) = along_straight(base, dir, p2, up);
+    [(t1.min(t2), -dir), (t1.max(t2), dir)]
+        .into_iter()
+        .map(|(t, dir_out)| {
+            let mut ray = RayEnt::new(vec3_to_v3(base + dir * t), vec3_to_v3(dir_out));
+            ray.common = line.common.clone();
+            ray.common.handle = Handle::NULL;
+            EntityType::Ray(ray)
+        })
+        .collect()
+}
+
+fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3, up: DVec3) -> Vec<EntityType> {
     let s = DVec3::new(line.start.x, line.start.y, line.start.z);
     let e = DVec3::new(line.end.x, line.end.y, line.end.z);
     let dir = e - s;
@@ -79,8 +158,8 @@ fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     if len2 < 1e-12 {
         return vec![];
     }
-    let t1 = (p1 - s).dot(dir) / len2;
-    let t2 = (p2 - s).dot(dir) / len2;
+    let (t1, _) = along_straight(s, dir, p1, up);
+    let (t2, _) = along_straight(s, dir, p2, up);
     let (ta, tb) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
     let ta = ta.clamp(0.0, 1.0);
     let tb = tb.clamp(0.0, 1.0);
@@ -111,29 +190,46 @@ fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
     result
 }
 
-/// The place on the chain nearest to `point`: segment index plus fraction.
-fn nearest_on_chain(chain: &[DVec3], point: DVec3) -> f64 {
-    let mut best = (f64::INFINITY, 0.0);
-    for (index, pair) in chain.windows(2).enumerate() {
-        let along = pair[1] - pair[0];
-        let length2 = along.length_squared();
-        let t = if length2 > 0.0 {
-            ((point - pair[0]).dot(along) / length2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let distance = (pair[0] + along * t).distance_squared(point);
-        if distance < best.0 {
-            best = (distance, index as f64 + t);
+/// The place on the chain nearest to `point`: segment index plus fraction. A
+/// point beside the chain is measured looking along `up`, as on a line.
+fn nearest_on_chain(chain: &[DVec3], point: DVec3, up: DVec3) -> f64 {
+    let nearest = |flat: bool| {
+        let seen = |v: DVec3| if flat { v.reject_from(up) } else { v };
+        let mut best = (f64::INFINITY, 0.0);
+        for (index, pair) in chain.windows(2).enumerate() {
+            let along = seen(pair[1] - pair[0]);
+            let to = seen(point - pair[0]);
+            let length2 = along.length_squared();
+            let t = if length2 > 0.0 {
+                (to.dot(along) / length2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let distance = (along * t - to).length();
+            if distance < best.0 {
+                best = (distance, index as f64 + t);
+            }
         }
+        best
+    };
+    let spatial = nearest(false);
+    let size = chain.iter().fold(1.0f64, |size, v| size.max(v.abs().max_element()));
+    if spatial.0 <= 1e-9 * size {
+        spatial.1
+    } else {
+        nearest(true).1
     }
-    best.1
 }
 
 /// Break a 3D polyline. An open one keeps what lies outside the two points; a
 /// closed one keeps the way round from the second point to the first, or two
 /// pieces that meet at its start when both points are the same.
-fn break_polyline3d(p: &document::entities::Polyline3D, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
+fn break_polyline3d(
+    p: &document::entities::Polyline3D,
+    p1: DVec3,
+    p2: DVec3,
+    up: DVec3,
+) -> Vec<EntityType> {
     let mut chain: Vec<DVec3> = p
         .vertices
         .iter()
@@ -143,7 +239,7 @@ fn break_polyline3d(p: &document::entities::Polyline3D, p1: DVec3, p2: DVec3) ->
         chain.push(chain[0]);
     }
     let end = (chain.len() - 1) as f64;
-    let (a, b) = (nearest_on_chain(&chain, p1), nearest_on_chain(&chain, p2));
+    let (a, b) = (nearest_on_chain(&chain, p1, up), nearest_on_chain(&chain, p2, up));
     let at = |t: f64| {
         let index = (t.floor() as usize).min(chain.len() - 2);
         chain[index].lerp(chain[index + 1], t - index as f64)
@@ -633,7 +729,7 @@ mod tests {
             corners.iter().map(|c| Vector3::new(c[0], c[1], c[2])).collect(),
         );
         let cut = |p: &document::entities::Polyline3D, a: DVec3, b: DVec3| -> Vec<Vec<[f64; 3]>> {
-            break_entity(&EntityType::Polyline3D(Box::new(p.clone())), a, b)
+            break_entity(&EntityType::Polyline3D(Box::new(p.clone())), a, b, DVec3::Z)
                 .expect("3D polylines break")
                 .into_iter()
                 .map(|piece| {
@@ -670,6 +766,86 @@ mod tests {
         assert_eq!(
             cut(&polyline, side, low),
             vec![vec![[4.0, 0.0, 2.0], corners[1], [10.0, 5.0, 5.0]]]
+        );
+    }
+
+    /// The ends of each piece; a ray gives its base and its direction.
+    fn ends(pieces: Option<Vec<EntityType>>) -> Vec<(&'static str, [f64; 3], [f64; 3])> {
+        let tidy = |v: Vector3| [v.x, v.y, v.z].map(|c| (c * 1e6).round() / 1e6 + 0.0);
+        pieces
+            .expect("it breaks")
+            .into_iter()
+            .map(|piece| match piece {
+                EntityType::Line(l) => ("line", tidy(l.start), tidy(l.end)),
+                EntityType::Ray(r) => ("ray", tidy(r.base_point), tidy(r.direction)),
+                EntityType::Polyline3D(p) => (
+                    "polyline",
+                    tidy(p.vertices[0].position),
+                    tidy(p.vertices[p.vertices.len() - 1].position),
+                ),
+                _ => panic!("another kind"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rays_and_construction_lines_break() {
+        let at = |x: f64| DVec3::new(x, 0.0, 0.0);
+        let mut ray = RayEnt::new(Vector3::new(1.0, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0));
+        ray.common.layer = "Axis".into();
+        let ray = EntityType::Ray(ray);
+        let cut = |e: &EntityType, a: f64, b: f64| ends(break_entity(e, at(a), at(b), DVec3::Z));
+        let out = [1.0, 0.0, 0.0];
+        let back = [-1.0, 0.0, 0.0];
+        let rest = |x: f64| ("ray", [x, 0.0, 0.0], out);
+        let start = |x: f64| ("line", [1.0, 0.0, 0.0], [x, 0.0, 0.0]);
+        assert_eq!(cut(&ray, 4.0, 6.0), vec![start(4.0), rest(6.0)]);
+        assert_eq!(cut(&ray, 6.0, 4.0), vec![start(4.0), rest(6.0)]);
+        assert_eq!(cut(&ray, 4.0, 4.0), vec![start(4.0), rest(4.0)]);
+        // From behind its start: only the far part stays.
+        assert_eq!(cut(&ray, -3.0, 6.0), vec![rest(6.0)]);
+        let pieces = break_entity(&ray, at(4.0), at(6.0), DVec3::Z).unwrap();
+        assert!(pieces.iter().all(|p| p.common().layer == "Axis" && p.common().handle.is_null()));
+
+        let line = EntityType::XLine(XLineEnt::new(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        ));
+        assert_eq!(cut(&line, 6.0, -4.0), vec![("ray", [-4.0, 0.0, 0.0], back), rest(6.0)]);
+        assert_eq!(cut(&line, 2.0, 2.0), vec![("ray", [2.0, 0.0, 0.0], back), rest(2.0)]);
+        assert!(is_breakable(&ray) && is_breakable(&line));
+    }
+
+    #[test]
+    fn a_point_given_in_plan_breaks_a_sloping_object_above_it() {
+        let (low, high) = (Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 0.0, 10.0));
+        let line = EntityType::Line(LineEnt::from_points(low, high));
+        let polyline = EntityType::Polyline3D(Box::new(
+            document::entities::Polyline3D::from_points(vec![low, high]),
+        ));
+        for (entity, kind) in [(&line, "line"), (&polyline, "polyline")] {
+            let wanted = vec![
+                (kind, [0.0; 3], [4.0, 0.0, 4.0]),
+                (kind, [6.0, 0.0, 6.0], [10.0, 0.0, 10.0]),
+            ];
+            let cut = |a: [f64; 3], b: [f64; 3], up: DVec3| {
+                ends(break_entity(entity, DVec3::from(a), DVec3::from(b), up))
+            };
+            assert_eq!(cut([4.0, 0.0, 0.0], [6.0, 0.0, 0.0], DVec3::Z), wanted);
+            // Snapped points lie on it, whatever the UCS.
+            assert_eq!(cut([4.0, 0.0, 4.0], [6.0, 0.0, 6.0], DVec3::X), wanted);
+            // In a UCS seen from the side its own height axis counts.
+            assert_eq!(cut([0.0, 0.0, 4.0], [0.0, 0.0, 6.0], DVec3::X), wanted);
+        }
+        // An upright line is a point in plan: the height decides.
+        let upright = EntityType::Line(LineEnt::from_points(low, Vector3::new(0.0, 0.0, 10.0)));
+        let cut = break_entity(&upright, DVec3::new(0.1, 0.0, 4.0), DVec3::Z * 6.0, DVec3::Z);
+        assert_eq!(
+            ends(cut),
+            vec![
+                ("line", [0.0; 3], [0.0, 0.0, 4.0]),
+                ("line", [0.0, 0.0, 6.0], [0.0, 0.0, 10.0]),
+            ]
         );
     }
 

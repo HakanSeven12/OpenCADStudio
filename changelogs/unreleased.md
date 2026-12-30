@@ -346,15 +346,19 @@
 - `-INSERT part.dxf` finds the DXF (#6320). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** cuts a spline on a side plane at the points given (#6321). *([@insanedps](https://github.com/insanedps))*
 - **REFEDIT** of a reference with unequal scales shows circles and arcs as the ellipses they are drawn as, and saves them back as circles and arcs (#6322). *([@insanedps](https://github.com/insanedps))*
-- **LIST** and **DBLIST** give the style, measurement and text of a dimension, the pattern, scale and angle of a hatch, the size of tables and viewports, the text of multileaders and the volume of solids, and name colors as Properties does (#6323). *([@insanedps](https://github.com/insanedps))*
+- **LIST** and **DBLIST** give the style, measurement and text of a dimension, the pattern, scale and angle of a hatch, the size of tables and viewports, the text of multileaders, the volume of solids, and the attributes and grid of a block reference, and name colors as Properties does (#6323). *([@insanedps](https://github.com/insanedps))*
 - **Aligned and fitted text** is stored with the height or width factor it is drawn with, so other programs show it the same size (#6324). *([@insanedps](https://github.com/insanedps))*
 - **HATCH** fills the picked side of a closed spline that a line cuts, also the side with its start point (#6325). *([@insanedps](https://github.com/insanedps))*
-- A coordinate typed at an object prompt finds a viewport by its frame (#6326). *([@insanedps](https://github.com/insanedps))*
+- A coordinate typed at an object prompt finds a viewport or an underlay by its frame (#6326). *([@insanedps](https://github.com/insanedps))*
 - **External references** with full paths can be reloaded and bound in a drawing that was never saved (#6327). *([@insanedps](https://github.com/insanedps))*
 - **HATCH** and **BOUNDARY** leave lines that end inside the area out of its outline; a line that ran into a circle made the area 0 (#6328). *([@insanedps](https://github.com/insanedps))*
 - **STRETCH** and **PEDIT** Close and Open fit a spline-fit polyline to its frame again, so the curve stays smooth (#6329). *([@insanedps](https://github.com/insanedps))*
 - **XBIND** takes names with spaces in quotes: `XBIND part layer "Wall lines"` (#6330). *([@insanedps](https://github.com/insanedps))*
 - `-XREF Attach` and `-INSERT` look for a typed file name next to the drawing first (#6331). *([@insanedps](https://github.com/insanedps))*
+- **EXPLODE** of a block with unequal scales keeps spheres, cones and tori (#6332), the size of text (#6333) and the shape of multilines (#6336). *([@insanedps](https://github.com/insanedps))*
+- **MIRROR**, **3DMIRROR** and **EXPLODE** reflect PDF, DWF and DGN underlays in place, and the clip grips follow the cursor on a mirrored one (#6334). *([@insanedps](https://github.com/insanedps))*
+- **EXPLODE**, **REGION**, **EXTRUDE**, **REVOLVE** and **AREA** take the curve of a spline-fit polyline without its hidden frame (#6335, #6337). *([@insanedps](https://github.com/insanedps))*
+- **BLOCK**, **ARRAY**, **PASTEBLOCK** and **EXPLODE** keep a leader with its own text and a hatch with its own boundary; erasing the originals no longer takes objects out of the block (#6338). *([@insanedps](https://github.com/insanedps))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

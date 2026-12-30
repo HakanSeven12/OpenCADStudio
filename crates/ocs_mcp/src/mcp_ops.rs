@@ -2083,7 +2083,7 @@ pub static QUERY: OpDef = OpDef {
         opt(
             "intersections",
             Ty::Raw(r#"{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":2}"#),
-            "Return exact kernel intersections between two planar curve handles.",
+            "Return exact kernel intersections between two curve handles, in plan. For a LINE, z_first / z_second give its height there: crossing in plan is not touching.",
         ),
         opt(
             "offset",

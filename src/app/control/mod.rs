@@ -2696,6 +2696,10 @@ impl OpenCADStudio {
                     "length":length.is_finite().then_some(length),
                     "area":planar.curve.is_closed().then(|| planar.curve.chord_closed_area().unwrap_or(0.0).abs())
                 })
+            }).or_else(|| {
+                // A curve on no plane has a length, but encloses no area (#6402).
+                let curve = crate::entities::curve::entity_spatial_measurement(entity)?;
+                Some(json!({"bounded":true,"closed":curve.is_closed(),"length":curve.length(),"area":null}))
             });
             out.push(json!({"handle":format!("{:X}",handle.value()),"type":crate::entities::names::ui_name(entity),"bounds":{"min":min,"max":max},"curve":curve,"mesh":metrics.map(|m|json!({"vertices":m.metrics.vertices,"triangles":m.metrics.triangles,"surface_area":m.metrics.surface_area,"volume":m.metrics.volume,"centroid":m.metrics.centroid,"moment_of_inertia":m.metrics.moment_of_inertia,"principal_directions":m.metrics.principal_directions,"principal_moments":m.metrics.principal_moments,"product_of_inertia":m.metrics.product_of_inertia,"radii_of_gyration":m.metrics.radii_of_gyration}))}));
         }
@@ -6287,6 +6291,31 @@ mod tests {
             intersections["intersections"][0]["point"],
             json!([0.0, 0.0])
         );
+
+        // A sloping line crosses in plan, at a height of its own (#6402).
+        request(&mut app, json!({"op":"run","cmd":"LINE -4,-4,0 4,4,16"}));
+        let lines = app.control_request(json!({"op":"query","type":"Line"})).0;
+        let sloping = lines["entities"][2]["handle"].as_str().unwrap();
+        let above = app
+            .control_request(json!({"op":"query","intersections":[first,sloping]}))
+            .0;
+        assert_eq!(above["count"], 1, "{above}");
+        assert_eq!(above["intersections"][0]["z_first"], 0.0, "{above}");
+        assert_eq!(above["intersections"][0]["z_second"], 8.0, "{above}");
+
+        // A 3D polyline on no plane has a length and no area.
+        let i = app.active_tab;
+        let corners = [[0.0, 0.0, 0.0], [3.0, 0.0, 4.0], [3.0, 12.0, 9.0]]
+            .map(|[x, y, z]| document::types::Vector3::new(x, y, z));
+        let handle = app.tabs[i].scene.add_entity(document::EntityType::Polyline3D(Box::new(
+            document::entities::Polyline3D::from_points(corners.to_vec()),
+        )));
+        let measured = app
+            .control_request(json!({"op":"measure","handles":[format!("{:X}", handle.value())]}))
+            .0;
+        let curve = &measured["measurements"][0]["curve"];
+        assert_eq!(curve["length"], 18.0, "{measured}");
+        assert_eq!(curve["area"], Value::Null, "{measured}");
 
         let nearest = app
             .control_request(json!({"op":"query","near":[20.0,0.0],"limit":1}))

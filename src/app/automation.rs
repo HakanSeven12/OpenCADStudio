@@ -352,7 +352,7 @@ fn serve_socket_with_idle(
 
 /// The entities inside block definitions: owned by (or listed in) a block
 /// record that is not a layout's model or paper space.
-fn definition_members(
+pub(in crate::app) fn definition_members(
     document: &document::Document,
 ) -> std::collections::HashSet<document::Handle> {
     let mut layouts: std::collections::HashSet<document::Handle> = document
@@ -389,6 +389,32 @@ fn definition_members(
             .map(|e| e.common().handle),
     );
     members
+}
+
+/// The entity's curve in plan. A sloping LINE counts by its plan view (#6402);
+/// an upright one has none.
+fn plan_curve(entity: &document::EntityType) -> Option<ocs_geom::geom2d::Curve> {
+    crate::entities::curve::entity_curve_xy(entity).or_else(|| {
+        let document::EntityType::Line(line) = entity else {
+            return None;
+        };
+        let mut plan = line.clone();
+        plan.start.z = 0.0;
+        plan.end.z = 0.0;
+        crate::entities::curve::entity_curve_xy(&document::EntityType::Line(plan))
+    })
+}
+
+/// The height of a LINE where its plan view passes `point`: two lines that
+/// cross in plan may lie one above the other.
+fn line_height_at(entity: &document::EntityType, point: [f64; 2]) -> Option<f64> {
+    let document::EntityType::Line(line) = entity else {
+        return None;
+    };
+    let along = line.end - line.start;
+    let length_squared = along.x * along.x + along.y * along.y;
+    let share = ((point[0] - line.start.x) * along.x + (point[1] - line.start.y) * along.y) / length_squared;
+    share.is_finite().then(|| line.start.z + share * along.z)
 }
 
 fn err(msg: impl std::fmt::Display) -> Value {
@@ -2722,10 +2748,10 @@ impl OpenCADStudio {
             let Some(second_entity) = tab.scene.session.document.get_entity(second) else {
                 return err("query intersections second entity does not exist");
             };
-            let Some(first_curve) = crate::entities::curve::entity_curve_xy(first_entity) else {
+            let Some(first_curve) = plan_curve(first_entity) else {
                 return err("query intersections first entity is not a planar curve");
             };
-            let Some(second_curve) = crate::entities::curve::entity_curve_xy(second_entity) else {
+            let Some(second_curve) = plan_curve(second_entity) else {
                 return err("query intersections second entity is not a planar curve");
             };
             let crossings = ocs_geom::geom2d::intersect(
@@ -2742,7 +2768,9 @@ impl OpenCADStudio {
                 "intersections":crossings.into_iter().map(|crossing|json!({
                     "point":[crossing.point[0],crossing.point[1]],
                     "parameter_first":crossing.t_a,
-                    "parameter_second":crossing.t_b
+                    "parameter_second":crossing.t_b,
+                    "z_first":line_height_at(first_entity, crossing.point),
+                    "z_second":line_height_at(second_entity, crossing.point)
                 })).collect::<Vec<_>>()
             });
         }

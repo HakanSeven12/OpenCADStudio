@@ -536,7 +536,9 @@ Every entity above `summary` detail also carries `constraints` — the constrain
 
 Three dedicated text operations go beyond `query` for bulk text work:
 
-**`text_search`** (read) scans all `Text`, `MText`, and `Insert` attribute values for a pattern. It supports case-insensitive, whole-word, and accent-insensitive matching, scoped to a layer, entity type list, or handle set.
+**`text_search`** (read) scans all `Text`, `MText`, and `Insert` attribute values for a pattern. It supports case-insensitive, whole-word, and accent-insensitive matching, scoped to a layer, entity type list, or handle set. A dimension is found by the text it shows, its measurement included.
+
+In all three operations `handles` must be a list of hexadecimal handles when it is given; an empty list or anything else in it is an error (`handles_required`, `invalid_handle`), never "the whole drawing". The scope `blocks` means block definitions only, not the other layouts; `text_search` reports in `space` where a match lies: `active`, `definition`, or `layout` for a layout that is not current.
 
 ```json
 {"op":"text_search","find":"CUVE","match_case":false,"whole_word":true,"ignore_accents":true}

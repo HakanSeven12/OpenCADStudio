@@ -678,6 +678,20 @@ pub fn entity_text_info(
     }
 }
 
+/// [`entity_text_info`] of a dimension as it is read in the drawing: most hold
+/// no text of their own and show what they measure (#6402).
+fn dimension_shown_text(
+    dim: &document::entities::Dimension,
+    document: &Document,
+) -> Option<(String, String, [f64; 3])> {
+    use crate::entities::dimension::{dimension_source_style, dimension_text_value, resolved_dimension_style};
+    let style = dimension_source_style(document, dim).map(|style| resolved_dimension_style(style, dim, document));
+    let shown = dimension_text_value(dim, style.as_ref())?;
+    let plain = document::entities::mtext_format::parse_mtext(&shown, true).to_plain_text();
+    let at = dim.base().text_middle_point;
+    Some((dim.base().text.clone(), decode_dxf_escapes(&plain), [at.x, at.y, at.z]))
+}
+
 fn parse_bounds_filter(req: &Value) -> Result<Option<[f64; 4]>, Value> {
     let Some(bounds_val) = req.get("bounds") else {
         return Ok(None);
@@ -707,24 +721,56 @@ fn parse_bounds_filter(req: &Value) -> Result<Option<[f64; 4]>, Value> {
     Ok(Some(bounds))
 }
 
-fn parse_handles_filter(req: &Value) -> Option<Vec<Handle>> {
-    if let Some(h) = req["handle"].as_str() {
-        u64::from_str_radix(h.trim_start_matches("0x"), 16)
-            .ok()
-            .map(|val| vec![Handle::new(val)])
-    } else if let Some(arr) = req["handles"].as_array() {
-        let handles: Vec<_> = arr
-            .iter()
-            .filter_map(|v| {
-                let s = v.as_str()?;
-                u64::from_str_radix(s.trim_start_matches("0x"), 16)
-                    .ok()
-                    .map(Handle::new)
-            })
-            .collect();
-        (!handles.is_empty()).then_some(handles)
-    } else {
-        None
+/// The handles a request is limited to, `None` when it names none. A list that
+/// is empty or holds something else is refused: read as "no limit", a replace
+/// meant for a few texts would go over the whole drawing (#6402).
+fn parse_handles_filter(req: &Value) -> Result<Option<Vec<Handle>>, Value> {
+    if !req["handles"].is_null() {
+        return super::entities::hex_handles(req, "handles").map(Some);
+    }
+    if req["handle"].is_null() {
+        return Ok(None);
+    }
+    super::entities::hex_handles(&json!({ "handle": [req["handle"]] }), "handle").map(Some)
+}
+
+/// Whether a text operation with `scope` takes the entity.
+struct TextScope<'a> {
+    scene: &'a crate::scene::Scene,
+    scope: &'a str,
+    /// What belongs to a block definition; a layout's own block is none.
+    in_definitions: std::collections::HashSet<Handle>,
+}
+
+impl<'a> TextScope<'a> {
+    fn new(scene: &'a crate::scene::Scene, scope: &'a str) -> Self {
+        Self {
+            scene,
+            scope,
+            in_definitions: crate::app::automation::definition_members(&scene.session.document),
+        }
+    }
+
+    fn takes(&self, entity: &EntityType) -> bool {
+        let common = entity.common();
+        let active = || self.scene.entity_belongs_to_active_space(common.handle);
+        match self.scope {
+            "active_space" => active(),
+            "model_space" => common.owner_handle == self.scene.model_space_block_handle(),
+            "blocks" => self.in_definitions.contains(&common.handle) && !active(),
+            _ => true,
+        }
+    }
+
+    /// Where the entity lies, as `text_search` reports it.
+    fn space(&self, handle: Handle) -> &'static str {
+        if self.scene.entity_belongs_to_active_space(handle) {
+            "active"
+        } else if self.in_definitions.contains(&handle) {
+            "definition"
+        } else {
+            "layout"
+        }
     }
 }
 
@@ -772,7 +818,7 @@ impl OpenCADStudio {
         let ignore_accents = req["ignore_accents"].as_bool().unwrap_or(!match_case);
         let scope = req["scope"].as_str().unwrap_or("all");
         let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req);
+        let handles_filter = parse_handles_filter(req)?;
         let types_filter = parse_types_filter(req);
         let bounds_filter = parse_bounds_filter(req)?;
         let limit = req["limit"].as_u64().unwrap_or(500).min(5000) as usize;
@@ -789,6 +835,7 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         let doc = &scene.session.document;
         let layout_target = crate::app::control::sheets::optional_layout_target(scene, req)?;
+        let scope = TextScope::new(scene, scope);
 
         let mut matches = Vec::new();
 
@@ -797,17 +844,12 @@ impl OpenCADStudio {
             let handle = common.handle;
 
             // Layout or scope filter
-            let in_active = scene.entity_belongs_to_active_space(handle);
             if let Some((_, block_handle)) = &layout_target {
                 if common.owner_handle != *block_handle {
                     continue;
                 }
-            } else {
-                match scope {
-                    "active_space" | "model_space" if !in_active => continue,
-                    "blocks" if in_active => continue,
-                    _ => {}
-                }
+            } else if !scope.takes(entity) {
+                continue;
             }
 
             // Layer filter
@@ -845,14 +887,19 @@ impl OpenCADStudio {
             let block_name = entity_block_name(doc, handle, common.owner_handle);
 
             // Check standard text entities
-            if let Some((raw_val, plain_text, pos)) = entity_text_info(entity, doc) {
+            // A dimension counts by the text it shows, its measurement included.
+            let info = match entity {
+                EntityType::Dimension(dim) => dimension_shown_text(dim, doc),
+                _ => entity_text_info(entity, doc),
+            };
+            if let Some((raw_val, plain_text, pos)) = info {
                 if matcher.matches_text_or_raw(&plain_text, &raw_val) {
                     let matched_text = find.to_string();
                     matches.push(json!({
                         "handle": format!("{:X}", handle.value()),
                         "type": crate::entities::names::ui_name(entity),
                         "layer": common.layer,
-                        "space": if in_active { "active" } else { "definition" },
+                        "space": scope.space(handle),
                         "block": block_name,
                         "position": pos,
                         "raw_value": raw_val,
@@ -875,7 +922,7 @@ impl OpenCADStudio {
                             "handle": format!("{:X}", handle.value()),
                             "type": "Insert",
                             "layer": common.layer,
-                            "space": if in_active { "active" } else { "definition" },
+                            "space": scope.space(handle),
                             "block": insert.block_name,
                             "attribute_tag": attr.tag,
                             "attribute_index": idx,
@@ -920,7 +967,7 @@ impl OpenCADStudio {
         let ignore_accents = req["ignore_accents"].as_bool().unwrap_or(!match_case);
         let scope = req["scope"].as_str().unwrap_or("all");
         let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req);
+        let handles_filter = parse_handles_filter(req)?;
         let types_filter = parse_types_filter(req);
         let bounds_filter = parse_bounds_filter(req)?;
         let limit = req["limit"].as_u64().unwrap_or(1000).min(10000) as usize;
@@ -1009,15 +1056,13 @@ impl OpenCADStudio {
         let mut suspect_matches = Vec::new();
         let mut unrecognized_words = Vec::new();
 
+        let scope = TextScope::new(scene, scope);
         for entity in doc.entities() {
             let common = entity.common();
             let handle = common.handle;
 
-            let in_active = scene.entity_belongs_to_active_space(handle);
-            match scope {
-                "active_space" | "model_space" if !in_active => continue,
-                "blocks" if in_active => continue,
-                _ => {}
+            if !scope.takes(entity) {
+                continue;
             }
 
             if let Some(l) = layer_filter {
@@ -1361,7 +1406,7 @@ impl OpenCADStudio {
         let replace_all = req["replace_all"].as_bool().unwrap_or(true);
         let scope = req["scope"].as_str().unwrap_or("all");
         let layer_filter = req["layer"].as_str();
-        let handles_filter = parse_handles_filter(req);
+        let handles_filter = parse_handles_filter(req)?;
         let types_filter = parse_types_filter(req);
         let bounds_filter = parse_bounds_filter(req)?;
 
@@ -1387,16 +1432,14 @@ impl OpenCADStudio {
         let candidate_handles: Vec<Handle> = {
             let scene = &self.tabs[i].scene;
             let doc = &scene.session.document;
+            let scope = TextScope::new(scene, scope);
             let mut candidates = Vec::new();
             for entity in doc.entities() {
                 let common = entity.common();
                 let handle = common.handle;
 
-                let in_active = scene.entity_belongs_to_active_space(handle);
-                match scope {
-                    "active_space" | "model_space" if !in_active => continue,
-                    "blocks" if in_active => continue,
-                    _ => {}
+                if !scope.takes(entity) {
+                    continue;
                 }
 
                 if let Some(l) = layer_filter {

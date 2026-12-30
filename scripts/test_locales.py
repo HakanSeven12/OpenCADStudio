@@ -36,4 +36,21 @@ for path in sorted(p for top in ('src', 'crates') for p in (ROOT / top).rglob('*
             line = text[:match.start()].count('\n') + 1
             missing.append(f'{path.relative_to(ROOT)}:{line}: {source!r}')
 assert not missing, '\n'.join(missing[:30])
+
+# A command's prompt is shown translated wherever it comes from (the command
+# line looks it up), so a plain literal only has to be in the catalog.
+PROMPT = re.compile(r'(?:-?[0-9A-Z]{3,}\s+)?(?:Specify|Enter|Select|Pick)\b[^"]*(?::|\?|>)\s*$')
+for top in ('src/app', 'crates/ocs_commands/src'):
+    for path in sorted((ROOT / top).rglob('*.rs')):
+        if 'test' in path.as_posix():
+            continue
+        code = re.split(r'\n#\[cfg\((?:all\()?test', path.read_text(encoding='utf-8'))[0]
+        for number, line in enumerate(code.split('\n'), 1):
+            if line.strip().startswith('//'):
+                continue
+            for match in re.finditer(r'"((?:[^"\\]|\\.)*)"', line):
+                text = match[1]
+                if PROMPT.match(text) and re.search('[a-z]{3}', text) and f'"{text}" =>' not in lookup_text:
+                    missing.append(f'{path.relative_to(ROOT)}:{number}: prompt {text!r}')
+assert not missing, '\n'.join(missing[:30])
 print(f'{len(lookup)} source lookups and literal translation calls passed')

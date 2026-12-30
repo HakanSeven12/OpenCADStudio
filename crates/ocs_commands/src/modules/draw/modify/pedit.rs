@@ -413,7 +413,7 @@ impl CadCommand for PeditCommand {
             }
             Mode::MultipleGather => t!("PEDIT  Select objects:").into_owned(),
             Mode::MultipleJoin => format!("PEDIT  Join type: {:?}. Enter fuzz distance or [Jointype] <{}>:", self.join_type, crate::entities::prompt_values::length(self.join_fuzz)),
-            Mode::JoinType => format!("PEDIT  Enter join type [Extend/Add/Both] <{:?}>:", self.join_type),
+            Mode::JoinType => crate::tf!("PEDIT  Enter join type [Extend/Add/Both] <{:?}>:", self.join_type).into_owned(),
             Mode::MultipleConvert => t!("PEDIT  Convert lines and arcs to polylines [Yes/No] <Yes>:").into_owned(),
             Mode::ConvertPrompt(_) => t!(
                 "PEDIT  Object is not a polyline. Turn it into one?  [Yes/No] <Y>:"
@@ -436,10 +436,10 @@ impl CadCommand for PeditCommand {
             Mode::PolyVertex(index) => format!("PEDIT  Vertex {} [Next/Previous/Break/Insert/Move/Straighten/Tangent/Width/eXit] <Next>:", index + 1),
             Mode::PolyRange { end, .. } => format!("PEDIT  Vertex {} [Next/Previous/Go/eXit] <Next>:", end + 1),
             Mode::PolyTangent(_) => "PEDIT  Specify direction of vertex tangent:".to_string(),
-            Mode::PolyMove(index) => format!("PEDIT  Specify new location for vertex {}:", index + 1),
-            Mode::PolyWidthStart(_, width) => format!("PEDIT  Specify starting width for next segment <{}>:", crate::entities::prompt_values::length(*width)),
-            Mode::PolyWidthEnd(_, width) => format!("PEDIT  Specify ending width for next segment <{}>:", crate::entities::prompt_values::length(*width)),
-            Mode::PolyInsert(index) => format!("PEDIT  Specify location after vertex {}:", index + 1),
+            Mode::PolyMove(index) => crate::tf!("PEDIT  Specify new location for vertex {}:", index + 1).into_owned(),
+            Mode::PolyWidthStart(_, width) => crate::tf!("PEDIT  Specify starting width for next segment <{}>:", crate::entities::prompt_values::length(*width)).into_owned(),
+            Mode::PolyWidthEnd(_, width) => crate::tf!("PEDIT  Specify ending width for next segment <{}>:", crate::entities::prompt_values::length(*width)).into_owned(),
+            Mode::PolyInsert(index) => crate::tf!("PEDIT  Specify location after vertex {}:", index + 1).into_owned(),
             Mode::Options => t!("PEDIT  Enter option:").into_owned(),
         }
     }

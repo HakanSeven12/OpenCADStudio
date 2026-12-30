@@ -373,6 +373,7 @@ mod tests {
             "text_editor",
             "hatch_editor",
             "image_tab",
+            "power_dim",
         ] {
             if let Some(index) = ribbon.modules.iter().position(|m| m.id() == id) {
                 assert!(!shown.contains(&index), "{id} shows no tab");

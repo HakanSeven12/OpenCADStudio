@@ -5273,7 +5273,9 @@ impl OpenCADStudio {
         let from = view.content_origin();
         let (x0, y0, x1, y1) =
             (window.0 - from.x, window.1 - from.y, window.2 - from.x, window.3 - from.y);
-        if (x1 - x0) < 1e-6 || (y1 - y0) < 1e-6 {
+        // A single horizontal or vertical line has an area without height or
+        // width, and still plots (#6387).
+        if (x1 - x0) < 1e-6 && (y1 - y0) < 1e-6 {
             return None;
         }
         let (sheet_w, sheet_h) = plot_dialog_sheet_mm(&self.plot_ui.plot_dialog);

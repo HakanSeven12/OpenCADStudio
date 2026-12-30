@@ -75,6 +75,11 @@ impl OpenCADStudio {
             }
         };
         let picked = self.update_cui_editor(Msg::Keyed(list, Box::new(press)));
+        // A key picks as a press does, but no button is held to drag with.
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.drag = None;
+            state.drag_at = None;
+        }
         Some(Task::batch([picked, scroll]))
     }
 

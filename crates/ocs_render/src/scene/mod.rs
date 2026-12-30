@@ -11293,23 +11293,49 @@ impl Scene {
                 material.diffuse[3] = alpha;
             }
         }
+        // The style colours above took the place of the faded ones: outside the
+        // working set of REFEDIT the solid fades here again (#6389). The faces
+        // of one with a material of its own are still faded
+        // (`recolor_meshes`), and only their edges are left.
+        let bg = self.current_bg();
+        let outside = self
+            .session
+            .visibility
+            .refedit_keep
+            .as_ref()
+            .is_some_and(|keep| !keep.contains(&handle));
+        if outside {
+            let own_material = set
+                .material
+                .as_ref()
+                .is_some_and(|material| material.handle.is_some());
+            let fade = |color| {
+                crate::scene::cache::block_cache::refedit_fade(
+                    color,
+                    bg,
+                    self.display_settings.display_options,
+                )
+            };
+            if !own_material {
+                for mesh in &mut set.lods {
+                    mesh.color = fade(mesh.color);
+                }
+                if let Some(material) = set.material.as_mut() {
+                    material.diffuse = fade(material.diffuse);
+                }
+            }
+            set.edge_color = set.edge_color.map(fade);
+        }
         if self.visibility_revealed(handle) {
+            let fade = |color| crate::scene::cache::block_cache::fade_toward_bg(color, bg);
             for mesh in &mut set.lods {
-                mesh.color = crate::scene::cache::block_cache::fade_toward_bg(
-                    mesh.color,
-                    self.current_bg(),
-                );
+                mesh.color = fade(mesh.color);
             }
             if let Some(material) = set.material.as_mut() {
-                material.diffuse = crate::scene::cache::block_cache::fade_toward_bg(
-                    material.diffuse,
-                    self.current_bg(),
-                );
+                material.diffuse = fade(material.diffuse);
             }
             // The edges carry their own colour now; fade them too.
-            set.edge_color = set.edge_color.map(|color| {
-                crate::scene::cache::block_cache::fade_toward_bg(color, self.current_bg())
-            });
+            set.edge_color = set.edge_color.map(fade);
         }
         Some(set)
     }
@@ -12534,6 +12560,7 @@ impl Scene {
                     if material.diffuse_by_object {
                         if let Some(own) = transformed.instance_color.or(set.display_color()) {
                             material.diffuse = [own[0], own[1], own[2], material.diffuse[3]];
+                            let own = crate::scene::view::render::adapt_to_bg(own, self.current_bg());
                             material.ambient = [own[0], own[1], own[2]];
                         }
                     }
@@ -12575,30 +12602,31 @@ impl Scene {
     fn mesh_inherit_for_path(&self, path: &[DxfInsert]) -> Option<BlockMeshInherit> {
         let first = path.first()?;
         let entity = EntityType::Insert(Box::new(first.clone()));
+        // The faces keep colour 7 on a light background, as those of a solid
+        // outside a block do (`solid_model`): black ones show no shading
+        // (#6388). The edges contrast with what they are drawn on, and the
+        // materials (their ambient light) are resolved with that colour too.
         let bg = self.current_bg();
-        let insert_color = crate::scene::view::render::adapt_to_bg(
-            crate::scene::view::render::render_style_for(&self.session.document, &entity).0,
-            bg,
-        );
-        let layer0_color = crate::scene::view::render::adapt_to_bg(
+        let shown = |color| crate::scene::view::render::adapt_to_bg(color, bg);
+        let insert_color =
+            crate::scene::view::render::render_style_for(&self.session.document, &entity).0;
+        let layer0_color =
             crate::scene::view::render::layer_render_style(&self.session.document, &first.common.layer)
-                .color,
-            bg,
-        );
+                .color;
         let mut inherit = BlockMeshInherit {
             insert_color,
             layer0_color,
             insert_material: crate::scene::model::material_model::resolve_material_with_base(
                 &self.session.document,
                 &entity,
-                insert_color,
+                shown(insert_color),
                 None,
                 self.models.material_base_dir.as_deref(),
             ),
             layer0_material: crate::scene::model::material_model::resolve_layer_material_with_base(
                 &self.session.document,
                 &first.common.layer,
-                layer0_color,
+                shown(layer0_color),
                 self.models.material_base_dir.as_deref(),
             ),
         };
@@ -12620,7 +12648,7 @@ impl Scene {
     /// Chain block-child colour inheritance into a nested INSERT, mirroring
     /// `expand_insert`: ByBlock keeps the parent source; a nested insert on
     /// layer "0" with ByLayer colour adopts the parent layer-0 target; else it
-    /// uses its own resolved colour / layer. Returned colours are bg-adapted.
+    /// uses its own resolved colour / layer.
     fn chain_mesh_inherit(
         &self,
         ins: &document::entities::Insert,
@@ -12628,6 +12656,7 @@ impl Scene {
     ) -> BlockMeshInherit {
         use document::types::Color;
         let bg = self.current_bg();
+        let shown = |color| crate::scene::view::render::adapt_to_bg(color, bg);
         let on_l0 = crate::scene::view::render::is_effective_layer_zero(&ins.common.layer);
         let insert_entity = EntityType::Insert(Box::new(ins.clone()));
         let has_book_color =
@@ -12637,23 +12666,13 @@ impl Scene {
         } else if !has_book_color && on_l0 && ins.common.color == Color::ByLayer {
             parent.layer0_color
         } else {
-            crate::scene::view::render::adapt_to_bg(
-                crate::scene::view::render::render_style_for(
-                    &self.session.document,
-                    &EntityType::Insert(Box::new(ins.clone())),
-                )
-                .0,
-                bg,
-            )
+            crate::scene::view::render::render_style_for(&self.session.document, &insert_entity).0
         };
         let child_l0 = if on_l0 {
             parent.layer0_color
         } else {
-            crate::scene::view::render::adapt_to_bg(
-                crate::scene::view::render::layer_render_style(&self.session.document, &ins.common.layer)
-                    .color,
-                bg,
-            )
+            crate::scene::view::render::layer_render_style(&self.session.document, &ins.common.layer)
+                .color
         };
         let child_insert_material = if ins.common.material_flags == 1 {
             parent.insert_material.clone()
@@ -12663,7 +12682,7 @@ impl Scene {
             crate::scene::model::material_model::resolve_material_with_base(
                 &self.session.document,
                 &insert_entity,
-                child_ins_color,
+                shown(child_ins_color),
                 Some(&parent.insert_material),
                 self.models.material_base_dir.as_deref(),
             )
@@ -12674,7 +12693,7 @@ impl Scene {
             crate::scene::model::material_model::resolve_layer_material_with_base(
                 &self.session.document,
                 &ins.common.layer,
-                child_l0,
+                shown(child_l0),
                 self.models.material_base_dir.as_deref(),
             )
         };
@@ -12687,8 +12706,8 @@ impl Scene {
     }
 
     /// Per-instance colour override for a block-internal solid mesh: ByBlock →
-    /// insert colour, layer-0 + ByLayer → insert-layer colour, else `None`
-    /// (keep the cached own-layer colour). Applies the same REFEDIT fade as
+    /// insert colour, layer-0 + ByLayer → insert-layer colour, a colour the
+    /// background turned → that colour, else `None` (keep the cached one). Applies the same REFEDIT fade as
     /// `recolor_meshes`, keyed on the inner solid handle. (#221)
     fn block_mesh_override_color(
         &self,
@@ -12714,7 +12733,14 @@ impl Scene {
                 own_alpha,
             ]
         } else {
-            return None;
+            // Its own colour is on the mesh already, turned black or white
+            // where that contrasts with the background: the faces take the
+            // colour itself back (#6388).
+            let own = crate::scene::view::render::render_style_for(&self.session.document, e).0;
+            if crate::scene::view::render::adapt_to_bg(own, self.current_bg()) == own {
+                return None;
+            }
+            [own[0], own[1], own[2], own_alpha]
         };
         if let Some(keep) = &self.session.visibility.refedit_keep {
             if !keep.contains(&h) {

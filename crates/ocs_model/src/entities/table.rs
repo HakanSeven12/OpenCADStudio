@@ -3235,6 +3235,7 @@ pub fn tessellate_table(
                                 };
                                 let visible = clean_searchable_text(&run.text);
                                 if !visible.is_empty() {
+                                    let adv_width = crate::text::glyph_quads::written_advance(run, &visible, pen_adv);
                                     searchable.push(SearchableTextRun {
                                         text: visible,
                                         origin: [stroke.origin[0], stroke.origin[1], to.z as f64],
@@ -3243,7 +3244,9 @@ pub fn tessellate_table(
                                         color: tcol,
                                         bold: run.bold,
                                         font: run.font.clone(),
-                                        adv_width: pen_adv,
+                                        adv_width,
+                                        shear: run.oblique.tan(),
+                                        mirrored: false,
                                     });
                                 }
                             }

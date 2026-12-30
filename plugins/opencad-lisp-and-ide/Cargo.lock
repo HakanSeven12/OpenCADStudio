@@ -21,7 +21,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.7.0"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=17e0b074b074b3c21a56f2af89369cd680d2d3fb#17e0b074b074b3c21a56f2af89369cd680d2d3fb"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=e2cb316cdf30ffeb80245a39cf24a6363715f320#e2cb316cdf30ffeb80245a39cf24a6363715f320"
 dependencies = [
  "bitflags 2.13.2",
  "byteorder",
@@ -775,7 +775,7 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "cryoglyph"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -1597,7 +1597,7 @@ dependencies = [
 [[package]]
 name = "iced"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -1624,7 +1624,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -1642,7 +1642,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -1664,7 +1664,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "futures",
  "iced_core",
@@ -1678,7 +1678,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -1697,7 +1697,7 @@ dependencies = [
 [[package]]
 name = "iced_highlighter"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_core",
  "two-face",
@@ -1706,7 +1706,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -1715,7 +1715,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -1727,7 +1727,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "bytes",
  "iced_core",
@@ -1738,7 +1738,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -1755,7 +1755,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -1775,7 +1775,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "iced_highlighter",
  "iced_renderer",
@@ -1791,7 +1791,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.15.0-dev"
-source = "git+https://github.com/HakanSeven12/iced.git?rev=e307adfb5d29cee660d9af3535a939a72dfe612e#e307adfb5d29cee660d9af3535a939a72dfe612e"
+source = "git+https://github.com/HakanSeven12/iced.git?rev=af65ade593994adff2fe0045a204b567503fe95f#af65ade593994adff2fe0045a204b567503fe95f"
 dependencies = [
  "arboard",
  "iced_debug",
@@ -2893,7 +2893,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=25df32eaaa3944de79defc3b739a84210bcaa9a2#25df32eaaa3944de79defc3b739a84210bcaa9a2"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=a5dd54970e481fb35c19a72facc048db013160a9#a5dd54970e481fb35c19a72facc048db013160a9"
 dependencies = [
  "acadrust",
  "serde",

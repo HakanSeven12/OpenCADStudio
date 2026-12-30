@@ -47,7 +47,7 @@ impl CadCommand for BaseCommand {
         if self.variable {
             crate::command::prompt::value_prompt("INSBASE", &point_text(self.current))
         } else {
-            format!("Enter base point <{}>:", point_text(self.current))
+            crate::tf!("Enter base point <{}>:", point_text(self.current)).into_owned()
         }
     }
 

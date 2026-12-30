@@ -1222,7 +1222,6 @@ pub fn tessellate(
     // where it lies level, about its insertion point, and is stood up there.
     if let EntityType::MText(text) = entity {
         if let Some((mut level, plane)) = crate::entities::mtext_plane::leveled(text) {
-            let turn = text.rotation - level.rotation;
             level.insertion_point = document::types::Vector3::ZERO;
             let mut wires = tessellate(
                 document,
@@ -1242,7 +1241,7 @@ pub fn tessellate(
             );
             let at = text.insertion_point;
             for wire in &mut wires {
-                super::multileader_tess::stand_wire_up(wire, plane, turn as f32);
+                super::multileader_tess::stand_wire_up(wire, plane);
                 super::multileader_tess::lift_wire_to_world(wire, [at.x, at.y, at.z]);
             }
             return wires;
@@ -1927,32 +1926,39 @@ fn tessellate_wires(
                             // exact pen advance in world units (layout's final
                             // pen position × annotation factor, like the quads).
                             if !visible.is_empty() {
-                                let adv_world = (pen_adv as f64 * anno) as f32;
-                                let (origin, rotation) = if let Some(plane) = group.plane {
-                                    (
-                                        [
-                                            plane.scale_origin[0]
-                                                + (plane.origin[0] - plane.scale_origin[0]) * anno,
-                                            plane.scale_origin[1]
-                                                + (plane.origin[1] - plane.scale_origin[1]) * anno,
-                                            plane.scale_origin[2]
-                                                + (plane.origin[2] - plane.scale_origin[2]) * anno,
-                                        ],
-                                        (plane.x_axis[1]).atan2(plane.x_axis[0]) as f32,
-                                    )
-                                } else {
-                                    ([slx_v, sly_v, elev_v], run.rotation)
-                                };
-                                searchable.push(SearchableTextRun {
+                                let advance = crate::text::glyph_quads::written_advance(run, &visible, pen_adv);
+                                let mut written = SearchableTextRun {
                                     text: visible,
-                                    origin,
-                                    height: (run.height as f64 * anno) as f32,
-                                    rotation,
+                                    height: (f64::from(run.height) * anno) as f32,
+                                    rotation: run.rotation,
                                     color: gcolor,
                                     bold: run.bold,
                                     font: run.font.clone(),
-                                    adv_width: adv_world,
-                                });
+                                    adv_width: (f64::from(advance) * anno) as f32,
+                                    shear: run.oblique.tan(),
+                                    ..Default::default()
+                                };
+                                match group.plane {
+                                    // Laid out about the plane's origin, then
+                                    // stood where the plane is.
+                                    Some(plane) => {
+                                        let at = |i: usize| {
+                                            plane.scale_origin[i]
+                                                + (plane.origin[i] - plane.scale_origin[i]) * anno
+                                        };
+                                        let origin = [at(0), at(1), at(2)];
+                                        crate::display::wire_model::map_searchable_runs(
+                                            std::slice::from_mut(&mut written),
+                                            &|p| {
+                                                std::array::from_fn(|i| {
+                                                    origin[i] + plane.x_axis[i] * p[0] + plane.y_axis[i] * p[1]
+                                                })
+                                            },
+                                        );
+                                    }
+                                    None => written.origin = [slx_v, sly_v, elev_v],
+                                }
+                                searchable.push(written);
                             }
                         }
                     }

@@ -40,6 +40,8 @@ pub enum MenuTarget {
     Ribbon,
     /// The tab row or the Quick Access Toolbar's empty space.
     TabRow,
+    /// The tab of this module.
+    Tab(&'static str),
     /// A ribbon tool that runs a command (or opens a dropdown): it can go
     /// on the Quick Access Toolbar.
     Tool(QatItem),
@@ -86,8 +88,9 @@ pub enum RibbonMenuMsg {
     MyToolsToggle(String),
     /// Put this list on the My Tools tab, or take it off.
     MyToolsControl(crate::ui::cui::ControlKind),
-    /// Open the Customize window on the ribbon's panels.
-    Customize,
+    /// Open the Customize window on the tab of this module, or on the
+    /// ribbon's panels.
+    Customize(Option<&'static str>),
 }
 
 #[derive(Clone, Debug)]
@@ -182,7 +185,7 @@ impl Ribbon {
             // Handled by the app: the customization file changes.
             RibbonMenuMsg::MyToolsToggle(_)
             | RibbonMenuMsg::MyToolsControl(_)
-            | RibbonMenuMsg::Customize => {
+            | RibbonMenuMsg::Customize(_) => {
                 self.menu = None;
                 false
             }
@@ -446,7 +449,11 @@ impl Ribbon {
                     checked: false,
                     enabled: true,
                     reason: None,
-                    action: RibbonMenuMsg::Customize,
+                    action: RibbonMenuMsg::Customize(match menu.target {
+                        MenuTarget::Tab(id) => Some(id),
+                        // Elsewhere on the ribbon: the tab on show.
+                        _ => self.modules.get(self.active).map(|module| module.id()),
+                    }),
                 },
                 None,
             )),
@@ -454,7 +461,7 @@ impl Ribbon {
 
         let rows: Vec<Option<(Row, Option<Submenu>)>> = match &menu.target {
             MenuTarget::Ribbon => ribbon_rows,
-            MenuTarget::TabRow => {
+            MenuTarget::TabRow | MenuTarget::Tab(_) => {
                 let mut rows = ribbon_rows;
                 rows.push(None);
                 use super::QatPosition;

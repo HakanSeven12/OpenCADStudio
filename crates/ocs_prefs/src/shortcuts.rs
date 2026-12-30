@@ -77,7 +77,7 @@ pub fn default_bindings() -> BTreeMap<String, String> {
         (format!("{ACCEL}+SHIFT+A"), "TOGGLEGROUPS"),
         (format!("{ACCEL}+H"), "TOGGLEGROUPS"),
         // Quick Properties on and off (#5043).
-        (format!("{ACCEL}+SHIFT+P"), "QPTOGGLE"),
+        (format!("{ACCEL}+SHIFT+P"), "QUICKPROPERTIES"),
         ("ENTER".to_string(), "FINALIZE"),
         ("SPACE".to_string(), "COMMANDSPACE"),
         ("ESCAPE".to_string(), "CANCEL"),

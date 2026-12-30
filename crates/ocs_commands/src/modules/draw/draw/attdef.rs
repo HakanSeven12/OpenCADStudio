@@ -609,7 +609,7 @@ impl CadCommand for AttdefCommand {
                     .to_string()
             }
             Step::Style | Step::MStyle => {
-                format!("Enter style name or [?] <{}>:", self.spec.style)
+                crate::tf!("Enter style name or [?] <{}>:", self.spec.style).into_owned()
             }
             Step::JustifiedPoint => self.spec.justify.point_prompt().to_string(),
             Step::SecondPoint => "Specify second endpoint of text baseline:".to_string(),
@@ -617,10 +617,10 @@ impl CadCommand for AttdefCommand {
                 "Specify height <{}>:",
                 crate::entities::prompt_values::length(self.spec.height)
             ),
-            Step::Rotation => format!(
+            Step::Rotation => crate::tf!(
                 "Specify rotation angle of text <{}>:",
                 crate::entities::prompt_values::direction(self.spec.rotation)
-            ),
+            ).into_owned(),
             Step::Location => "Specify location of multiline attribute:".to_string(),
             Step::Corner => {
                 "Specify opposite corner or [Height/Justify/Line spacing/Rotation/Style/Width]:"
@@ -630,14 +630,14 @@ impl CadCommand for AttdefCommand {
             Step::MSpacingType => {
                 "Enter line spacing type [At least/Exactly] <At least>:".to_string()
             }
-            Step::MSpacing => format!(
+            Step::MSpacing => crate::tf!(
                 "Enter line spacing factor or distance <{}x>:",
                 crate::entities::prompt_values::decimal(self.spec.line_spacing)
-            ),
-            Step::MRotation => format!(
+            ).into_owned(),
+            Step::MRotation => crate::tf!(
                 "Specify rotation angle <{}>:",
                 crate::entities::prompt_values::direction(self.spec.rotation)
-            ),
+            ).into_owned(),
             Step::MWidth => "Specify width:".to_string(),
         }
     }
@@ -1162,7 +1162,7 @@ impl CadCommand for AttdefPickCommand {
         match (self.kind, self.first.is_some()) {
             (_, true) => "Specify second point:".into(),
             ("H", _) => format!("Specify height <{}>:", self.current),
-            ("R", _) => format!("Specify rotation angle <{}>:", self.current),
+            ("R", _) => crate::tf!("Specify rotation angle <{}>:", self.current).into_owned(),
             _ => "Specify width:".into(),
         }
     }
@@ -1250,10 +1250,10 @@ impl CadCommand for AttdispCommand {
     }
 
     fn prompt(&self) -> String {
-        format!(
+        crate::tf!(
             "Enter attribute visibility setting [Normal/ON/OFF] <{}>:",
             self.current
-        )
+        ).into_owned()
     }
 
     fn input_kind(&self) -> InputKind {

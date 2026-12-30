@@ -838,6 +838,12 @@ impl OpenCADStudio {
                 }
                 self.command_line
                     .push_error(crate::tf!("Save failed: {error}").as_ref());
+                // The line alone is easily missed (#6381).
+                if !crate::io::host_bridge::is_embed_mode() {
+                    if let Some(window) = web_sys::window() {
+                        let _ = window.alert_with_message(&crate::tf!("Save failed: {error}"));
+                    }
+                }
                 crate::io::fs_access::end_web_save(tab_id);
                 self.save_dialog.pending_storage.remove(&tab_id);
                 return self.finish_web_save(false);
@@ -1251,6 +1257,7 @@ impl OpenCADStudio {
                 continuation,
                 set_current_path,
                 error,
+                in_use: true,
             });
             self.restore_failed_save_continuation(continuation, i);
             self.active_modal = Some(crate::app::ModalKind::FileInUse);
@@ -1304,6 +1311,7 @@ impl OpenCADStudio {
                         continuation,
                         set_current_path,
                         error,
+                        in_use: true,
                     });
                     self.restore_failed_save_continuation(continuation, i);
                     self.active_modal = Some(crate::app::ModalKind::FileInUse);
@@ -1760,18 +1768,31 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::ExternalChange);
                 return Task::none();
             }
-            if error.file_in_use && outcome.purpose != crate::app::SavePurpose::Autosave {
+            // A window that has to be answered, whatever the reason was: a
+            // line at the command line is easily missed (#6381). Closing and
+            // quitting ask again in their own window below; a session
+            // without a window reports the reason at the command line.
+            let plain_save = matches!(outcome.continuation, crate::app::SaveContinuation::None)
+                && !self.lifecycle.headless;
+            if (error.file_in_use || plain_save)
+                && outcome.purpose != crate::app::SavePurpose::Autosave
+            {
                 let file_name = outcome
                     .path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| outcome.path.display().to_string());
-                self.command_line.push_error_once(
-                    crate::tf!(
-                        "Unable to save \"{file_name}\": file is in use by another application."
-                    )
-                    .as_ref(),
-                );
+                if error.file_in_use {
+                    self.command_line.push_error_once(
+                        crate::tf!(
+                            "Unable to save \"{file_name}\": file is in use by another application."
+                        )
+                        .as_ref(),
+                    );
+                } else {
+                    self.command_line
+                        .push_error(crate::tf!("Save failed: {error}").as_ref());
+                }
                 self.pending.pending_save_failure = Some(crate::app::PendingSaveFailure {
                     tab_id: outcome.tab_id,
                     path: outcome.path.clone(),
@@ -1780,6 +1801,7 @@ impl OpenCADStudio {
                     continuation: outcome.continuation,
                     set_current_path: outcome.set_current_path,
                     error: error.to_string(),
+                    in_use: error.file_in_use,
                 });
                 match outcome.continuation {
                     crate::app::SaveContinuation::CloseTab => {

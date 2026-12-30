@@ -50,6 +50,7 @@ impl OpenCADStudio {
         // layer no other program can name; it means the current layer.
         match self
             .layer_variable(i, name)
+            .or_else(|| (name == "DIMLAYER").then(|| self.mechanical_dimension_layer(i)).flatten())
             .filter(|layer| crate::scene::valid_block_name(layer))
         {
             Some(layer) => {
@@ -58,6 +59,21 @@ impl OpenCADStudio {
             }
             None => self.tabs[i].active_layer.clone(),
         }
+    }
+
+    /// The layer mechanical drawings keep their dimensions on, for POWERDIM in
+    /// a drawing that has it and names no DIMLAYER.
+    fn mechanical_dimension_layer(&self, i: usize) -> Option<String> {
+        let tab = &self.tabs[i];
+        let powered = tab
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.dimension_input())
+            .is_some_and(|input| input.is_power_dimension());
+        powered
+            .then(|| tab.scene.session.document.layers.get("AM_5"))
+            .flatten()
+            .map(|layer| layer.name.clone())
     }
 
     /// The layer the next hatch goes on: HATCHLAYER, else HPLAYER, else the

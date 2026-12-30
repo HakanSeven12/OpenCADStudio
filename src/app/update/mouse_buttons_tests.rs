@@ -143,7 +143,9 @@ fn a_double_click_on_a_line_shows_its_properties() {
     let _ = app.dock_set_open(PanelId::Properties, false);
     for _ in 0..2 {
         assert!(app.double_click_edit(0, at, &None, bounds).is_some());
-        assert!(app.dock_panel_visible(PanelId::Properties));
+        assert!(app.quick_box(0).is_some());
+        // The setting stays as it is.
+        assert!(!app.prefs.quick_properties);
         assert_eq!(app.tabs[0].selected_handle, Some(handle));
     }
     // What else is selected stays so, and Shift only picks.
@@ -160,7 +162,7 @@ fn a_double_click_on_a_line_shows_its_properties() {
     app.keys.shift_down = false;
     assert!(app.double_click_edit(0, at, &None, bounds).is_some());
     assert_eq!(selected(&app), [other, handle]);
-    let _ = app.dock_set_open(PanelId::Properties, false);
+    app.quick_properties_for = None;
     let user = CuiFile {
         double_clicks: vec![mouse::DoubleClick {
             kind: "LINE".into(),
@@ -170,7 +172,7 @@ fn a_double_click_on_a_line_shows_its_properties() {
     };
     app.cui.set_user(user);
     assert!(app.double_click_edit(0, at, &None, bounds).is_some());
-    assert!(!app.dock_panel_visible(PanelId::Properties));
+    assert!(app.quick_box(0).is_none());
 }
 
 /// The Mouse page: the dialog adds an action, a dragged tool changes it, a

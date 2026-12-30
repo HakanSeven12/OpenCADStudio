@@ -303,6 +303,8 @@ pub enum Message {
     /// A quad cursor menu interaction (toggle / expand / tab / pick / close)
     /// from the overlay or the keyboard while the quad is open.
     Quad(crate::ui::popup::quad_menu::QuadMsg),
+    /// The tooltip with the properties of the object under the pointer.
+    Rollover(crate::ui::properties::RolloverMsg),
     /// A Quad display-option change (Options window, the status-bar popup,
     /// or `SETVAR`'s mapping). Carries the new value.
     QuadOption(crate::ui::messages::QuadOptionMsg),

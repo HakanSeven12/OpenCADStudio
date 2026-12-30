@@ -96,17 +96,24 @@ pub fn offset_polyline_with_gap(
     let cross = tangent.x * toward_pick.y - tangent.y * toward_pick.x;
     let signed_offset = if cross >= 0.0 { 1.0 } else { -1.0 };
 
-    let result = parallel_offset(&normalised, signed_offset, gap);
+    let (result, mended) = parallel_offset(&normalised, signed_offset, gap);
+    let has_arc = |paths: &[CavPolyline<f64>]| {
+        paths.iter().any(|path| path.iter_vertexes().any(|vertex| vertex.bulge != 0.0))
+    };
+    let length = |paths: &[CavPolyline<f64>]| paths.iter().map(|path| path.path_length()).sum::<f64>();
     // A short inward step can leave a fragment of the library's round join
-    // after clipping, even though all of the source edges are straight.
-    let result = if gap == OffsetGap::Extend
+    // after clipping, even though all of the source edges are straight. Edges
+    // short enough to need mending can lose a whole loop instead, and clipping
+    // only ever removes, so of the two ways the longer result is the fuller.
+    let sharp = (gap == OffsetGap::Extend
         && normalised.is_closed()
         && normalised.iter_vertexes().all(|vertex| vertex.bulge == 0.0)
-        && result.iter().any(|path| path.iter_vertexes().any(|vertex| vertex.bulge != 0.0))
-    {
-        sharp_closed_offset(&normalised, signed_offset).unwrap_or(result)
-    } else {
-        result
+        && (mended || has_arc(&result)))
+    .then(|| sharp_closed_offset(&normalised, signed_offset))
+    .flatten();
+    let result = match sharp {
+        Some(sharp) if has_arc(&result) || length(&sharp) > length(&result) => sharp,
+        _ => result,
     };
     result
         .into_iter()
@@ -186,18 +193,21 @@ fn normalise(source: &Polyline, distance: f64) -> Option<(CavPolyline<f64>, [f64
 }
 
 /// The offset proper: raw offsets both ways, sharpened joins, then the slice
-/// pass that discards the parts the offset folded over.
+/// pass that discards the parts the offset folded over. Also tells whether
+/// [`mend_parallel_joins`] had anything to mend.
 fn parallel_offset(
     source: &CavPolyline<f64>,
     signed_offset: f64,
     gap: OffsetGap,
-) -> Vec<CavPolyline<f64>> {
+) -> (Vec<CavPolyline<f64>>, bool) {
     let mut raw: CavPolyline<f64> = create_raw_offset_polyline(source, signed_offset, POSITION_EPSILON);
     if raw.is_empty() {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let mut dual: CavPolyline<f64> =
         create_raw_offset_polyline(source, -signed_offset, POSITION_EPSILON);
+    let mended = mend_parallel_joins(&mut raw, source, signed_offset, gap)
+        | mend_parallel_joins(&mut dual, source, -signed_offset, gap);
     match gap {
         OffsetGap::Extend => {
             sharpen_joins(&mut raw, source);
@@ -211,7 +221,7 @@ fn parallel_offset(
         }
     }
 
-    clip_offset(source, &raw, &dual, signed_offset)
+    (clip_offset(source, &raw, &dual, signed_offset), mended)
 }
 
 /// Build the raw miters from the infinite parallel lines before clipping,
@@ -269,6 +279,94 @@ fn clip_offset(
         raw.vertex_count(),
         &options,
     )
+}
+
+/// Closes the corners `cavalier_contours` took for a pair of parallel lines.
+///
+/// It compares the cross product of two segments with an absolute tolerance,
+/// so segments much shorter than the offset count as parallel at any angle, and
+/// it joins parallel segments with a half circle. That is right only where the
+/// source turns straight back. Elsewhere the half circle spans a gap narrower
+/// than its own offset, and no later pass recognises it as a join. Returns
+/// whether there was such a corner.
+fn mend_parallel_joins(
+    raw: &mut CavPolyline<f64>,
+    source: &CavPolyline<f64>,
+    offset: f64,
+    gap: OffsetGap,
+) -> bool {
+    let count = source.vertex_count();
+    let position = |index: usize| {
+        let vertex = source.at(index);
+        Vec2::new(vertex.x, vertex.y)
+    };
+    let near = |a: Vec2, b: Vec2| a.distance_squared(b) <= JOIN_EPSILON * JOIN_EPSILON;
+
+    let mut mended = false;
+    let mut corner = 0;
+    let mut index = 0;
+    while index < raw.vertex_data.len() {
+        let here = index;
+        index += 1;
+        let Some(next) = step(here, raw.vertex_data.len(), raw.is_closed) else {
+            break;
+        };
+        if raw.vertex_data[here].bulge.abs() != 1.0 {
+            continue;
+        }
+        let from = Vec2::new(raw.vertex_data[here].x, raw.vertex_data[here].y);
+        let to = Vec2::new(raw.vertex_data[next].x, raw.vertex_data[next].y);
+
+        // The raw offset follows the source, so the search resumes at the last
+        // corner found. A half circle of the source itself matches no corner.
+        let found = (0..count).map(|ahead| (corner + ahead) % count).find_map(|at| {
+            if !source.is_closed() && (at == 0 || at + 1 == count) {
+                return None;
+            }
+            let before = (at + count - 1) % count;
+            if source.at(before).bulge != 0.0 || source.at(at).bulge != 0.0 {
+                return None;
+            }
+            let arriving = position(at) - position(before);
+            let leaving = position((at + 1) % count) - position(at);
+            let (incoming, outgoing) = (arriving.normalize()?, leaving.normalize()?);
+            (near(from, position(at) + incoming.perpendicular() * offset)
+                && near(to, position(at) + outgoing.perpendicular() * offset))
+            .then(|| {
+                let shortest = arriving.length().min(leaving.length());
+                (at, incoming, outgoing, shortest)
+            })
+        });
+        let Some((at, incoming, outgoing, shortest)) = found else {
+            continue;
+        };
+        corner = at;
+
+        let along = 1.0 + incoming.dot(outgoing);
+        if along <= POSITION_EPSILON * POSITION_EPSILON {
+            continue; // Straight back: the half circle is the join.
+        }
+        mended = true;
+        let turn = incoming.cross(outgoing).atan2(incoming.dot(outgoing));
+        let opens = turn * offset < 0.0;
+        let meet = if opens {
+            gap == OffsetGap::Extend
+        } else {
+            (turn / 2.0).tan().abs() <= shortest
+        };
+        if meet {
+            let miter = position(at) + (incoming + outgoing).perpendicular() * (offset / along);
+            raw.vertex_data[here].x = miter.x;
+            raw.vertex_data[here].y = miter.y;
+            raw.vertex_data[here].bulge = raw.vertex_data[next].bulge;
+            raw.vertex_data.remove(next);
+            continue;
+        }
+        let bulge = (turn / 4.0).tan();
+        raw.vertex_data[here].bulge =
+            if opens && bulge.abs() >= POSITION_EPSILON { bulge } else { 0.0 };
+    }
+    mended
 }
 
 /// Replaces the round joins the offset generates between diverging straight
@@ -539,6 +637,75 @@ mod tests {
             assert!(out[0].closed);
             assert!(out[0].vertices.iter().all(|v| v.bulge.abs() < 1e-6), "{out:?}");
         }
+    }
+
+    /// Points on a circle of radius 0.2, 0.001 apart: neighbouring segments
+    /// are too short and too nearly aligned for the library to tell apart from
+    /// parallel ones at an offset of 0.05.
+    fn finely_divided_arc() -> Polyline {
+        let vertices = (0..=120)
+            .map(|step| {
+                let angle = f64::from(step) * 0.005;
+                PolylineVertex::straight([0.2 * angle.cos(), 0.2 * angle.sin()])
+            })
+            .collect();
+        Polyline { vertices, closed: false }
+    }
+
+    #[test]
+    fn short_segments_offset_without_half_circles_between_them() {
+        for (pick, radius) in [([1.0, 0.3], 0.25), ([0.0, 0.0], 0.15)] {
+            for gap in [OffsetGap::Extend, OffsetGap::Fillet, OffsetGap::Chamfer] {
+                let out = offset_polyline_with_gap(&finely_divided_arc(), 0.05, pick, gap);
+                assert_eq!(out.len(), 1, "{gap:?}");
+                for vertex in &out[0].vertices {
+                    let largest = if gap == OffsetGap::Fillet { 0.0013 } else { 0.0 };
+                    assert!(vertex.bulge.abs() <= largest, "{gap:?}: {vertex:?}");
+                    let away = Vec2::from(vertex.position).length();
+                    assert!((away - radius).abs() < 1e-5, "{gap:?}: {vertex:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_right_angle_between_short_segments_is_joined_as_any_other() {
+        // Both legs are 1/500 of the offset.
+        let source = Polyline {
+            vertices: vec![
+                PolylineVertex::straight([0.0, 0.0]),
+                PolylineVertex::straight([0.002, 0.0]),
+                PolylineVertex::straight([0.002, 0.002]),
+            ],
+            closed: false,
+        };
+        let offset = |gap| offset_polyline_with_gap(&source, 1.0, [1.0, -1.0], gap).remove(0);
+
+        let sharp = offset(OffsetGap::Extend);
+        assert_eq!(sharp.vertices.len(), 3);
+        let corner = sharp.vertices[1];
+        assert_eq!(corner.bulge, 0.0);
+        assert!((corner.position[0] - 1.002).abs() < 1e-9);
+        assert!((corner.position[1] + 1.0).abs() < 1e-9);
+
+        let round = offset(OffsetGap::Fillet);
+        assert_eq!(round.vertices.len(), 4);
+        let quarter = (std::f64::consts::PI / 8.0).tan();
+        assert!((round.vertices[1].bulge - quarter).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_line_doubling_back_keeps_its_round_end() {
+        let source = Polyline {
+            vertices: vec![
+                PolylineVertex::straight([0.0, 0.0]),
+                PolylineVertex::straight([10.0, 0.0]),
+                PolylineVertex::straight([0.0, 0.0]),
+            ],
+            closed: false,
+        };
+        let out = offset_polyline_with_gap(&source, 1.0, [5.0, -3.0], OffsetGap::Fillet);
+        assert!(out[0].vertices.iter().any(|vertex| vertex.bulge.abs() == 1.0), "{out:?}");
     }
 
     #[test]

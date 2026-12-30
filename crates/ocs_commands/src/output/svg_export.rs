@@ -1317,14 +1317,31 @@ fn emit_searchable_text(
         }
         // Cap height → em size, then the page scale baked in like the PDF CTM.
         let size_mm = (run.height as f64 * map.scale / HELVETICA_CAP_RATIO).max(0.1);
-        let deg = -(run.rotation as f64).to_degrees();
-        let rotate = if deg.abs() > 1e-6 {
+        let turn = f64::from(run.rotation) + f64::from(map.rotation_deg).to_radians();
+        let rotate = if run.mirrored || run.shear.abs() > 1e-4 {
+            // The page's Y goes down: the baseline, then the way down a letter.
+            let (sin, cos) = turn.sin_cos();
+            let (side, lean) = (if run.mirrored { -1.0 } else { 1.0 }, f64::from(run.shear));
             format!(
-                " transform=\"rotate({} {} {})\"",
-                fmt(deg),
+                " transform=\"translate({} {}) matrix({} {} {} {} 0 0) translate({} {})\"",
                 fmt(sx),
-                fmt(sy)
+                fmt(sy),
+                fine(cos),
+                fine(-sin),
+                fine(sin * side - cos * lean),
+                fine(cos * side + sin * lean),
+                fmt(-sx),
+                fmt(-sy),
             )
+        } else if turn.abs() > 1e-7 {
+            format!(" transform=\"rotate({} {} {})\"", fmt(-turn.to_degrees()), fmt(sx), fmt(sy))
+        } else {
+            String::new()
+        };
+        // As wide as it is drawn, whatever font a viewer has for it.
+        let width = f64::from(run.adv_width) * map.scale;
+        let length = if width.is_finite() && width > 0.0 && run.text.chars().nth(1).is_some() {
+            format!(" textLength=\"{}\" lengthAdjust=\"spacingAndGlyphs\"", fmt(width))
         } else {
             String::new()
         };
@@ -1344,7 +1361,7 @@ fn emit_searchable_text(
             String::new()
         };
         out.push_str(&format!(
-            "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{rotate}{weight}{halo} fill=\"{}\" font-family=\"{}\"{opacity}>{text}</text>\n",
+            "<text x=\"{}\" y=\"{}\" font-size=\"{}\"{length}{rotate}{weight}{halo} fill=\"{}\" font-family=\"{}\"{opacity}>{text}</text>\n",
             fmt(sx),
             fmt(sy),
             fmt(size_mm),
@@ -1604,6 +1621,12 @@ fn fmt(v: f64) -> String {
     }
     let rounded = (v * 1000.0).round() / 1000.0;
     let s = format!("{rounded:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// A part of a transform matrix: six decimals, as it is multiplied by a length.
+fn fine(v: f64) -> String {
+    let s = format!("{:.6}", if v.abs() < 5e-7 { 0.0 } else { v });
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
@@ -2677,6 +2700,7 @@ mod tests {
             bold: false,
             font: "Arial".to_string(),
             adv_width: 10.0,
+            ..Default::default()
         }];
         let content = crate::output::plot::PlotContent {
             wires: std::sync::Arc::new(vec![PlotWire {
@@ -2688,6 +2712,40 @@ mod tests {
         let svg = build_svg(&page_with(content, 210.0, 297.0), None).expect("builds");
         assert!(svg.contains("before\u{fffd}after"), "{svg}");
         roxmltree::Document::parse(&svg).expect("the exported SVG is well-formed XML");
+    }
+
+    /// A `<text>` stands on its run: its width whatever the font, turned with
+    /// the page, leaning or mirrored through a matrix about its origin.
+    #[test]
+    fn text_takes_the_width_turn_lean_and_mirroring_of_its_run() {
+        let drawn = |rotation: f32, shear: f32, mirrored: bool, page_turn: i32| {
+            let mut wire = WireModel::default();
+            wire.searchable_text = vec![crate::scene::model::wire_model::SearchableTextRun {
+                text: "TEST 123".to_string(),
+                origin: [10.0, 20.0, 0.0],
+                height: 5.0,
+                adv_width: 14.0,
+                rotation,
+                shear,
+                mirrored,
+                color: [0.0, 0.0, 0.0, 1.0],
+                font: "Arial".to_string(),
+                ..Default::default()
+            }];
+            let map = PageMap { paper_w: 100.0, paper_h: 100.0, scale: 1.0, rotation_deg: page_turn };
+            let mut out = String::new();
+            emit_searchable_text(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map);
+            out
+        };
+        let level = drawn(0.0, 0.0, false, 0);
+        assert!(level.contains("textLength=\"14\" lengthAdjust=\"spacingAndGlyphs\""), "{level}");
+        assert!(!level.contains("transform"), "{level}");
+        let turned = drawn(0.0, 0.0, false, 90);
+        assert!(turned.contains("rotate(-90 80 90)"), "{turned}");
+        let leaning = drawn(0.0, 0.5, false, 0);
+        assert!(leaning.contains("translate(10 80) matrix(1 0 -0.5 1 0 0) translate(-10 -80)"), "{leaning}");
+        let mirrored = drawn(std::f32::consts::PI, 0.0, true, 0);
+        assert!(mirrored.contains("matrix(-1 0 0 1 0 0)"), "{mirrored}");
     }
 
     #[test]

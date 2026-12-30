@@ -41,6 +41,11 @@ pub(super) fn shipped_module(alias: &str) -> Option<String> {
     super::native::tab_module(alias)
 }
 
+/// The module id of customization tab `alias`, one of OCS's or the user's.
+pub fn tab_module_of(alias: &str) -> String {
+    shipped_module(alias).unwrap_or_else(|| tab_module_id(alias))
+}
+
 /// Whether module `id` is one of the user's tabs.
 pub(super) fn is_user_tab(id: &str) -> bool {
     id.starts_with("user:")

@@ -480,6 +480,12 @@ impl OpenCADStudio {
                             pick_first: self.prefs.pick_first,
                             grip_object_limit: self.prefs.grip_object_limit,
                             selection_cycling: self.selection_ui.selection_cycling > 0,
+                            rollover: crate::ui::window::options::RolloverPrefs {
+                                on: self.prefs.rollover_tips,
+                                opacity: self.prefs.rollover_opacity,
+                                selection_set: self.prefs.rollover_selection_set,
+                                params: self.prefs.rollover_params,
+                            },
                         },
                         crate::ui::window::options::AppPrefs {
                             savetime_min: self.prefs.savetime_min,
@@ -2304,12 +2310,12 @@ impl OpenCADStudio {
             }),
             #[cfg(not(target_arch = "wasm32"))]
             super::super::ModalKind::FileInUse => {
-                let (path, error) = self
+                let (path, error, in_use) = self
                     .pending.pending_save_failure
                     .as_ref()
-                    .map(|failure| (failure.path.display().to_string(), failure.error.clone()))
+                    .map(|failure| (failure.path.display().to_string(), failure.error.clone(), failure.in_use))
                     .unwrap_or_default();
-                automatic_flow(ex, |flow| file_in_use_dialog_window(&path, &error, flow))
+                automatic_flow(ex, |flow| save_failed_dialog_window(&path, &error, in_use, flow))
             }
             #[cfg(not(target_arch = "wasm32"))]
             super::super::ModalKind::ExternalChange => {
@@ -3103,9 +3109,10 @@ fn autosave_restore_dialog_window(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn file_in_use_dialog_window(
+fn save_failed_dialog_window(
     path: &str,
     error: &str,
+    in_use: bool,
     sizing: crate::ui::modal::ModalSizing,
 ) -> Element<'static, Message> {
     let file_name = std::path::Path::new(path)
@@ -3118,14 +3125,17 @@ fn file_in_use_dialog_window(
     );
     let path_line = t!("Path: %{path}", path = path);
     let details = t!("Details: %{error}", error = error);
+    let advice = if in_use {
+        t!("The file is open or being used by another application. Close it there and retry, or save this drawing under a different name.").into_owned()
+    } else {
+        crate::tr!("modal", "save-failed-advice")
+    };
 
     container(
         column![
             text(heading).size(14),
             Space::new().height(8),
-            text(t!(
-                "The file is open or being used by another application. Close it there and retry, or save this drawing under a different name."
-            ))
+            text(advice)
             .size(13)
             .width(Fit),
             Space::new().height(12),

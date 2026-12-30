@@ -539,6 +539,8 @@ impl OpenCADStudio {
         self.tabs[i].scene.bump_block_definition(definition);
         self.tabs[i].dirty = true;
         self.tabs[i].active_cmd = None;
+        self.tabs[i].snap_result = None;
+        self.tabs[i].scene.clear_preview_wire();
         self.finish_pending_history(i);
         self.refresh_properties();
         self.command_line.push_output(

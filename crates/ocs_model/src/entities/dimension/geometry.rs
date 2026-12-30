@@ -1568,15 +1568,10 @@ pub fn map_wire_ocs_to_wcs(wire: &mut WireModel, normal: Vector3) {
             }
         }
     }
-    // OCS→WCS is rigid: unit height scale, no in-plane rotation change.
-    wire.map_searchable_runs(
-        &|p| {
-            let mapped = map(p[0], p[1], p[2]);
-            [mapped.0, mapped.1, mapped.2]
-        },
-        1.0,
-        0.0,
-    );
+    wire.map_searchable_runs(&|p| {
+        let mapped = map(p[0], p[1], p[2]);
+        [mapped.0, mapped.1, mapped.2]
+    });
     for point in &mut wire.key_vertices {
         let mapped = map(point[0], point[1], point[2]);
         *point = [mapped.0, mapped.1, mapped.2];

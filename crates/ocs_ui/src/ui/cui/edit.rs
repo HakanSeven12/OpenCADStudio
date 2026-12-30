@@ -106,6 +106,19 @@ fn own<'u>(
     user.toolbars.last_mut().ok_or(EditError::Missing)
 }
 
+/// A fresh ID for a toolbar titled `title`.
+pub(super) fn fresh_toolbar_uid(user: &CuiFile, resolved: &CuiFile, title: &str) -> String {
+    super::ids::new_id(super::ids::IdKind::Toolbar, title, |id| {
+        let alias = super::ids::toolbar_alias(id);
+        resolved.toolbar(id).is_some()
+            || resolved.toolbar(&alias).is_some()
+            || user
+                .toolbars
+                .iter()
+                .any(|t| t.alias.eq_ignore_ascii_case(&alias))
+    })
+}
+
 /// A new, empty toolbar named `title`, floating and shown: its alias.
 pub fn append_toolbar(
     user: &mut CuiFile,
@@ -115,15 +128,7 @@ pub fn append_toolbar(
     if !valid_title(title) {
         return Err(EditError::BadTitle);
     }
-    let uid = super::ids::new_id(super::ids::IdKind::Toolbar, title, |id| {
-        let alias = super::ids::toolbar_alias(id);
-        resolved.toolbar(id).is_some()
-            || resolved.toolbar(&alias).is_some()
-            || user
-                .toolbars
-                .iter()
-                .any(|t| t.alias.eq_ignore_ascii_case(&alias))
-    });
+    let uid = fresh_toolbar_uid(user, resolved, title);
     let alias = super::ids::toolbar_alias(&uid);
     user.toolbars.push(Toolbar {
         alias: alias.clone(),
@@ -443,6 +448,15 @@ pub fn menu_entry<'f>(resolved: &'f CuiFile, path: &MenuPath) -> Option<&'f supe
     items.get(*last)
 }
 
+/// A fresh ID for a menu-bar menu titled `plain` (without `&`).
+pub(super) fn fresh_menu_alias(user: &CuiFile, resolved: &CuiFile, plain: &str) -> String {
+    super::ids::new_id(super::ids::IdKind::Menu, plain, |a| {
+        top_menu(resolved, a).is_some()
+            || resolved.menus.iter().any(|m| has_menu(m, a))
+            || user.menus.iter().any(|m| m.alias.eq_ignore_ascii_case(a))
+    })
+}
+
 /// A new top menu named `title` at the end of the menu bar: its alias.
 pub fn append_menu(
     user: &mut CuiFile,
@@ -453,11 +467,7 @@ pub fn append_menu(
     if !valid_title(&plain) {
         return Err(EditError::BadTitle);
     }
-    let alias = super::ids::new_id(super::ids::IdKind::Menu, &plain, |a| {
-        top_menu(resolved, a).is_some()
-            || resolved.menus.iter().any(|m| has_menu(m, a))
-            || user.menus.iter().any(|m| m.alias.eq_ignore_ascii_case(a))
-    });
+    let alias = fresh_menu_alias(user, resolved, &plain);
     user.menus.push(super::Menu {
         alias: alias.clone(),
         title: title.trim().to_string(),

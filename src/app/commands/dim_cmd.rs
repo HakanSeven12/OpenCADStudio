@@ -6,6 +6,7 @@ use crate::command::CadCommand;
 use crate::modules::annotate::dim_baseline::DimBaselineCommand;
 use crate::modules::annotate::dim_cmd::DimCommand;
 use crate::modules::annotate::dim_continue::DimContinueCommand;
+use crate::modules::annotate::powerdim::{Power, PowerDimCommand, VERB};
 use iced::Task;
 
 impl OpenCADStudio {
@@ -26,6 +27,61 @@ impl OpenCADStudio {
     pub(crate) fn start_dim(&mut self, i: usize) {
         let command = DimCommand::new(self.dim_layer_label(i));
         self.install_dim(i, command);
+    }
+
+    /// `command`, or with `power` the same as POWERDIM.
+    fn powered(&self, i: usize, command: DimCommand, power: bool) -> DimCommand {
+        if !power {
+            return command;
+        }
+        let lines = crate::app::command_driver::dim_edit::dimension_lines(
+            &self.tabs[i].scene,
+            self.tabs[i].edited_space(),
+        );
+        command.with_power(Power::new(self.current_dimdli(i), lines))
+    }
+
+    /// POWERDIM: with dimensions selected it gives them a fit, else it makes
+    /// new ones.
+    fn start_power_dim(&mut self, i: usize) {
+        let selected = self.tabs[i].scene.selected_entities();
+        let dimensions: Vec<_> = selected
+            .iter()
+            .filter(|(_, entity)| matches!(entity, document::EntityType::Dimension(_)))
+            .map(|(handle, _)| *handle)
+            .collect();
+        if !dimensions.is_empty() && dimensions.len() == selected.len() {
+            let command = PowerDimCommand::for_dimensions(dimensions, "H7".to_string());
+            self.command_line.push_info(&command.prompt());
+            self.command_line.set_step_options(command.options());
+            self.tabs[i].active_cmd = Some(Box::new(command));
+            return;
+        }
+        let command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), true);
+        self.install_dim(i, command);
+    }
+
+    /// Whether POWERDIM runs in the active drawing: its ribbon tab shows.
+    pub(in crate::app) fn sync_power_dim_ribbon(&mut self) {
+        let running = self.tabs.get(self.active_tab).is_some_and(|tab| {
+            tab.active_cmd.as_ref().is_some_and(|command| command.name() == "POWERDIM")
+        });
+        self.ribbon.set_power_dim_context(running);
+    }
+
+    /// A tool of POWERDIM's ribbon tab (`_POWERDIMTAB <answer>`): the answer
+    /// goes to the running command. None for any other command.
+    pub(super) fn dispatch_power_dim_tool(&mut self, cmd: &str) -> Option<Task<Message>> {
+        let answer = cmd.trim().strip_prefix(VERB)?.trim();
+        let running = self.tabs[self.active_tab]
+            .active_cmd
+            .as_ref()
+            .is_some_and(|command| command.name() == "POWERDIM");
+        Some(match answer {
+            _ if !running => Task::none(),
+            "OK" => self.feed_command(crate::command::StepInput::Escape),
+            _ => self.feed_command(crate::command::StepInput::Text(answer.to_string())),
+        })
     }
 
     /// The offset between baseline and distributed dimensions: the
@@ -136,17 +192,23 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_dim_cmd(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         let (name, rest) = cmd.split_once(' ').unwrap_or((cmd, ""));
-        match name
-            .trim_start_matches(['_', '.'])
-            .to_ascii_uppercase()
-            .as_str()
-        {
+        let name = name.trim_start_matches(['_', '.']).to_ascii_uppercase();
+        // `_POWERDIM_BASELINE` is DIM's step, going back to POWERDIM.
+        let power = name.starts_with("POWERDIM");
+        match name.strip_prefix("POWER").filter(|_| power).unwrap_or(&name) {
+            "DIM" if power => self.start_power_dim(i),
             "DIM" => self.start_dim(i),
+            "DIM_UPDATE" if power => {
+                let command = PowerDimCommand::new("H7".to_string());
+                self.command_line.push_info(&command.prompt());
+                self.command_line.set_step_options(command.options());
+                self.tabs[i].active_cmd = Some(Box::new(command));
+            }
             // Layer: DIMLAYER for the dimensions DIM makes next; the prompt
             // repeats until Enter or eXit.
             "DIM_LAYER" => {
                 let task = self.dispatch_command(&format!("DIMLAYER {}", rest.trim()));
-                let command = DimCommand::at_layer(self.dim_layer_label(i));
+                let command = self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), power);
                 self.install_dim(i, command);
                 return Some(task);
             }
@@ -161,7 +223,7 @@ impl OpenCADStudio {
                 for name in names {
                     self.command_line.push_output(&name);
                 }
-                let command = DimCommand::at_layer(self.dim_layer_label(i));
+                let command = self.powered(i, DimCommand::at_layer(self.dim_layer_label(i)), power);
                 self.install_dim(i, command);
             }
             "DIM_BASELINE" => {
@@ -169,7 +231,7 @@ impl OpenCADStudio {
                 let series = self
                     .dim_baseline_command(i, true)
                     .with_origin_picks(self.dimension_origin_picks(i));
-                let mut command = DimCommand::new(self.dim_layer_label(i));
+                let mut command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
                 command.adopt(Box::new(series), false);
                 self.install_dim(i, command);
             }
@@ -177,7 +239,7 @@ impl OpenCADStudio {
                 let series = self
                     .dim_continue_command(i, true)
                     .with_origin_picks(self.dimension_origin_picks(i));
-                let mut command = DimCommand::new(self.dim_layer_label(i));
+                let mut command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
                 command.adopt(Box::new(series), true);
                 self.install_dim(i, command);
             }
@@ -198,7 +260,8 @@ impl OpenCADStudio {
             // Undo: the last dimension goes, DIM goes on.
             "DIM_UNDO" => {
                 let task = self.dispatch_command("U");
-                self.start_dim(i);
+                let command = self.powered(i, DimCommand::new(self.dim_layer_label(i)), power);
+                self.install_dim(i, command);
                 return Some(task);
             }
             _ => return None,

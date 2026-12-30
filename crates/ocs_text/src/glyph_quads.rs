@@ -104,6 +104,26 @@ pub fn layout_glyph_quads_shared(
     )
 }
 
+/// How wide `run` is with `visible` for its text, which is what a reader of an
+/// exported page gets of it: without the spaces at its ends. `advance` is the
+/// width of the whole run, as laid out.
+pub fn written_advance(run: &crate::strokes::GlyphRun, visible: &str, advance: f32) -> f32 {
+    if visible == run.text {
+        return advance;
+    }
+    let (_, width) = layout_glyph_quads_shared(
+        run.height,
+        run.rotation,
+        run.width_factor,
+        run.oblique,
+        run.tracking,
+        &run.font,
+        run.bold,
+        visible,
+    );
+    width
+}
+
 /// The layout of [`layout_glyph_quads`], with the atlas lookup and the
 /// atlas's solid texel given.
 #[allow(clippy::too_many_arguments)]

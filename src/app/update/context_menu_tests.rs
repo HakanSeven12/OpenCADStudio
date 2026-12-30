@@ -643,10 +643,7 @@ fn a_new_object_menu_shows_on_its_objects() {
             CtxDraft::new(None),
         )))));
         for edit in [
-            CtxEdit::Entities(true),
-            CtxEdit::AddEntities,
-            CtxEdit::Kind("CIRCLE".into(), true),
-            CtxEdit::AddOk,
+            CtxEdit::Tick("OBJECT_CIRCLE".into(), true),
             CtxEdit::Title("Circles".into()),
             CtxEdit::Ok,
         ] {
@@ -697,17 +694,9 @@ fn two_menus_with_one_alias_both_show() {
         let _ = app.update_cui_editor(Msg::Dialog(Some(Dialog::ContextMenu(Box::new(
             CtxDraft::new(None),
         )))));
-        // The fixed aliases are listed A to Z.
-        let mut sorted = crate::ui::cui::shortcut::FIXED.to_vec();
-        sorted.sort_unstable();
-        let fixed = sorted
-            .iter()
-            .position(|a| *a == crate::ui::cui::shortcut::DEFAULT)
-            .expect("the idle alias");
         for edit in [
-            CtxEdit::AddFixed,
-            CtxEdit::FixedPick(fixed),
-            CtxEdit::AddOk,
+            CtxEdit::General(true),
+            CtxEdit::Tick(crate::ui::cui::shortcut::DEFAULT.into(), true),
             CtxEdit::Title("More".into()),
             CtxEdit::Ok,
         ] {
@@ -749,10 +738,7 @@ fn a_context_menu_goes_into_its_partial_file() {
         CtxDraft::new(Some("MINE".into())),
     )))));
     for edit in [
-        CtxEdit::Entities(true),
-        CtxEdit::AddCustom,
-        CtxEdit::Custom("mine".into()),
-        CtxEdit::AddOk,
+        CtxEdit::Other("mine".into()),
         CtxEdit::Title("Mine".into()),
         CtxEdit::Ok,
     ] {

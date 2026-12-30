@@ -2515,7 +2515,7 @@ fn start_wscurrent(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
         .collect();
     let c = crate::command::FreeTextValuePromptCommand::new(
         "WSCURRENT",
-        format!("WSCURRENT  Enter new value [{}]:", names.join("/")),
+        crate::tf!("WSCURRENT  Enter new value [{}]:", names.join("/")).into_owned(),
     );
     app.command_line.push_info(&c.prompt());
     app.tabs[i].active_cmd = Some(Box::new(c));

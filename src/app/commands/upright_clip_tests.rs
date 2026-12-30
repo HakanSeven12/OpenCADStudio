@@ -554,3 +554,49 @@ fn a_text_cut_by_a_boundary_is_written_as_far_as_it_shows() {
     );
     assert!(run.adv_width < 6.5 && run.origin[0].abs() < 1e-6, "{run:?}");
 }
+
+/// A text in a block scaled unevenly is written as the block's explosion
+/// draws it: as high, as wide and leaning as much (#6395).
+#[rstest]
+#[case([1.0, 2.0], 0.0)]
+#[case([2.0, 1.0], 0.0)]
+#[case([2.0, 2.0], 0.0)]
+#[case([1.0, 1.0], 0.0)]
+#[case([1.0, 2.0], 30.0)]
+#[case([2.0, 1.0], 90.0)]
+fn a_text_in_a_stretched_block_is_written_as_it_is_drawn(#[case] scale: [f64; 2], #[case] turn: f64) {
+    let mut app = new_app();
+    let mut text = Text::new();
+    (text.value, text.height, text.width_factor) = ("TEST 123".into(), 2.5, 0.8);
+    text.insertion_point = Vector3::new(3.0, 2.0, 0.0);
+    text.rotation = turn.to_radians();
+    scene(&mut app).add_entity(EntityType::Text(Box::new(text)));
+    run(&mut app, "SELECT ALL \"\"");
+    run(&mut app, "-BLOCK STRETCHED 0,0,0 P \"\"");
+    let insert = the_block(&mut app);
+    insert.set_x_scale(scale[0]);
+    insert.set_y_scale(scale[1]);
+    let whole = insert.common.handle;
+    scene(&mut app).bump_entities(&[(whole, crate::scene::ChangeKind::Modified)]);
+    // Where the baseline starts and ends and where a capital's top is, with
+    // the foot of the same capital.
+    let placed = |app: &mut OpenCADStudio| {
+        let content = app.extents_plot_job().expect("a page").content;
+        let runs: Vec<_> = content.wires.iter().flat_map(|wire| &wire.searchable_text).cloned().collect();
+        let [run] = &runs[..] else { panic!("{runs:?}") };
+        let way = DVec2::from_angle(f64::from(run.rotation));
+        let (wide, tall) = (f64::from(run.adv_width), f64::from(run.height));
+        let foot = DVec2::new(run.origin[0], run.origin[1]);
+        let up = way.perp() * if run.mirrored { -1.0 } else { 1.0 } + way * f64::from(run.shear);
+        [foot, foot + way * wide, foot + up * tall]
+    };
+    let block = placed(&mut app);
+    scene(&mut app).select_entity(whole, true);
+    run(&mut app, "EXPLODE");
+    let apart = placed(&mut app);
+    // A page starts where its drawing does: compare from the start of the text.
+    for (a, b) in block.iter().zip(&apart) {
+        let off = ((*a - block[0]) - (*b - apart[0])).length();
+        assert!(off < 1e-3, "{scale:?} at {turn}: {block:?} against {apart:?}");
+    }
+}

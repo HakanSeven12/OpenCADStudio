@@ -5,18 +5,14 @@
 use iced::Task;
 
 use crate::app::OpenCADStudio;
-use crate::ui::cui::edit_workspace::{self as ew, WsList};
+use crate::ui::cui::edit_workspace::{self as ew, PaletteSide, WsList};
 use crate::ui::cui::Tristate;
 use crate::ui::message::Message;
+use crate::ui::window::cui_editor::pick::PickInto;
 use crate::ui::window::cui_editor::workspaces::{
-    entry_workspace, fold_key, keep_panels, picked_list, tool_dialog, WsEdit, WsField,
+    entry_workspace, fold_key, keep_panels, picked_list, side_key, tool_dialog, WsEdit, WsField,
 };
 use crate::ui::window::cui_editor::{Dialog, Msg, Node, ToolDraft, TreeTarget};
-
-/// The toolbar a new toolbar entry points at, and the menu a new menu
-/// entry does.
-const FIRST_TOOLBAR: &str = "TB_Standard";
-const FIRST_MENU: &str = "mnFile";
 
 impl OpenCADStudio {
     /// A message for the Workspaces node: `Err` gives back one that is not
@@ -64,7 +60,11 @@ impl OpenCADStudio {
     pub(super) fn set_ws_pick(&mut self, target: Option<TreeTarget>) {
         self.commit_ws_draft();
         let name = match &target {
-            Some(TreeTarget::WsNode(name, _) | TreeTarget::WsItem(name, ..)) => Some(name.clone()),
+            Some(
+                TreeTarget::WsNode(name, _)
+                | TreeTarget::WsItem(name, ..)
+                | TreeTarget::WsSide(name, _),
+            ) => Some(name.clone()),
             _ => None,
         };
         let Some(state) = self.cui_editor.as_mut() else {
@@ -141,6 +141,10 @@ impl OpenCADStudio {
                 }
             }
             WsEdit::Add(name, which, at) => return self.ws_add(name, which, at),
+            WsEdit::Remove(name, WsList::Panels, index) => {
+                self.ws_set_side(&name, index, None);
+                self.set_ws_pick(Some(TreeTarget::WsNode(name, WsList::Panels)));
+            }
             WsEdit::Remove(name, which, index) => {
                 if self
                     .edit_cui(|user, resolved| ew::remove_ref(user, resolved, &name, which, index))
@@ -153,13 +157,6 @@ impl OpenCADStudio {
                 self.edit_cui(|user, resolved| {
                     ew::set_ref_shown(user, resolved, &name, which, index, shown)
                 });
-            }
-            WsEdit::PickTab(id) => {
-                if let Some(state) = self.cui_editor.as_mut() {
-                    if let Some(Dialog::PickTab(name, at, _)) = state.dialog.take() {
-                        state.dialog = Some(Dialog::PickTab(name, at, Some(id)));
-                    }
-                }
             }
             WsEdit::Draft(field, text) => {
                 // Typing in another field takes the first one's draft in.
@@ -266,56 +263,73 @@ impl OpenCADStudio {
         Some(to)
     }
 
-    /// Add to a list: a menu or toolbar at once (the ID list then picks the
-    /// real one), a ribbon tab or a tool through its dialog.
+    /// Add to a list: a tool through its dialog, anything else picked from
+    /// a list of all there are.
     fn ws_add(&mut self, name: String, which: WsList, at: Option<usize>) -> Task<Message> {
-        let id = match which {
-            WsList::Menus => {
-                let resolved = self.cui.resolved();
-                if resolved.menu(FIRST_MENU).is_some() {
-                    FIRST_MENU.to_string()
-                } else {
-                    resolved
-                        .menus
-                        .first()
-                        .map(|m| m.alias.clone())
-                        .unwrap_or_default()
-                }
-            }
-            WsList::Toolbars => {
-                let resolved = self.cui.resolved();
-                if resolved.toolbar(FIRST_TOOLBAR).is_some() {
-                    FIRST_TOOLBAR.to_string()
-                } else {
-                    resolved
-                        .toolbars
-                        .first()
-                        .map(|t| t.alias.clone())
-                        .unwrap_or_default()
-                }
-            }
-            WsList::Ribbon => {
-                if let Some(state) = self.cui_editor.as_mut() {
-                    state.tree_menu = None;
-                    state.dialog = Some(Dialog::PickTab(name, at, None));
-                }
-                return Task::none();
-            }
-            WsList::OnSwitch => {
-                if let Some(state) = self.cui_editor.as_mut() {
-                    state.tree_menu = None;
-                    state.ws_tool_at = Some((name, at));
-                    state.dialog = Some(tool_dialog());
-                }
-                return Task::none();
-            }
-            WsList::Panels => return Task::none(),
-        };
-        if id.is_empty() {
+        let Some(state) = self.cui_editor.as_mut() else {
             return Task::none();
+        };
+        let dialog = match which {
+            WsList::OnSwitch => {
+                state.ws_tool_at = Some((name, at));
+                tool_dialog()
+            }
+            WsList::Panels => Dialog::Pick(PickInto::Side(name, PaletteSide::Right), None),
+            _ => Dialog::Pick(PickInto::Workspace(name, which, at), None),
+        };
+        self.update_cui_editor(Msg::Dialog(Some(dialog)))
+    }
+
+    /// `id` into list `which` of workspace `name`: picked. One already
+    /// there is only picked.
+    pub(super) fn ws_put(&mut self, name: &str, which: WsList, at: Option<usize>, id: &str) {
+        let resolved = self.cui.resolved();
+        let there = resolved.workspace(name).and_then(|w| {
+            let ids = ew::ref_ids(resolved, w, which);
+            ids.iter().position(|have| have.eq_ignore_ascii_case(id))
+        });
+        match there {
+            Some(index) => {
+                self.set_ws_pick(Some(TreeTarget::WsItem(name.to_string(), which, index)))
+            }
+            None => self.ws_insert(name, which, at, id),
         }
-        self.ws_insert(&name, which, at, &id);
-        Task::none()
+    }
+
+    /// Palette `id` to side `side` of workspace `name`: picked there.
+    pub(super) fn ws_place_palette(&mut self, name: &str, side: PaletteSide, id: &str) {
+        let found = self.cui.resolved().workspace(name).and_then(|w| {
+            let panels = ew::panels_of(w);
+            let index = panels.iter().position(|p| p.id.eq_ignore_ascii_case(id))?;
+            let there = PaletteSide::of(&panels[index]) == side
+                && panels[index].display == crate::ui::cui::Tristate::On;
+            Some((index, there))
+        });
+        let Some((index, there)) = found else {
+            return;
+        };
+        // One that is there already is only picked: it keeps its place.
+        if !there {
+            self.ws_set_side(name, index, Some(side));
+        }
+        if let Some(state) = self.cui_editor.as_mut() {
+            state.open_ws.insert(side_key(name, side));
+        }
+        self.set_ws_pick(Some(TreeTarget::WsItem(
+            name.to_string(),
+            WsList::Panels,
+            index,
+        )));
+    }
+
+    /// Palette `index` of workspace `name` to `side`; `None`: a switch
+    /// leaves it as it is.
+    fn ws_set_side(&mut self, name: &str, index: usize, side: Option<PaletteSide>) {
+        self.edit_cui(|user, resolved| {
+            crate::ui::cui::edit::edit_workspace(user, resolved, name, |w| {
+                ew::place_panel(w, index, side)
+            })
+        });
     }
 
     fn ws_insert(&mut self, name: &str, which: WsList, at: Option<usize>, id: &str) {
@@ -334,11 +348,6 @@ impl OpenCADStudio {
         {
             self.set_ws_pick(Some(TreeTarget::WsEntry(index)));
         }
-    }
-
-    /// OK in "Select Ribbon Tab".
-    pub(super) fn ws_pick_tab_ok(&mut self, name: &str, at: Option<usize>, id: &str) {
-        self.ws_insert(name, WsList::Ribbon, at, id);
     }
 
     /// An On Switch tool (from "Add OnSwitch tool", or dragged from the

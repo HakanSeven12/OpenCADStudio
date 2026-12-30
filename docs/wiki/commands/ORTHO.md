@@ -9,5 +9,5 @@ related: POLAR, DSETTINGS
 ## Notes
 - `ORTHO ON` and `ORTHO OFF` on one line set it whatever it was.
 - Turning Ortho on turns Polar tracking off.
-- This is the same switch as the Ortho button on the status bar.
+- This is the same switch as the Ortho button on the status bar, F8 and Ctrl+L.
 - If you switch Ortho during a command that turned it off for its own use, your choice stays after the command ends.

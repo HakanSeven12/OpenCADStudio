@@ -581,7 +581,7 @@ impl<M> Widget<M, Theme, Renderer> for SemanticIcon<'_> {
             handle,
             color: self.tint.as_ref().map(|tint| tint(theme)),
             rotation: Radians(0.0),
-            opacity: self.opacity,
+            opacity: self.opacity * crate::ui::style::chrome::opacity(theme),
         };
         let drawn = if measured.width == measured.height {
             // `ContentFit::Contain` could shrink a square by a fraction of

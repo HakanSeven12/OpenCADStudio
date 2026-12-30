@@ -162,28 +162,32 @@ pub fn new_panel(user: &mut CuiFile, resolved: &CuiFile, title: &str) -> String 
 }
 
 /// A copy of `panel` as a new panel of the user's (Duplicate, Paste): its
-/// alias. Its tools get ids of their own.
+/// alias. Its tools and split buttons get ids of their own.
 pub fn add_panel_copy(user: &mut CuiFile, resolved: &CuiFile, panel: &RibbonPanelDef) -> String {
     let alias = fresh_alias(resolved, user, &panel.title, IdKind::RibbonPanel);
     let mut copy = panel.clone();
     copy.alias = alias.clone();
     let mut taken = ids(resolved);
-    fn fresh(tool: &mut Tool, alias: &str, taken: &mut Vec<String>) {
-        let id = unique(
-            &format!(
-                "{alias}.{}",
-                alias_for(crate::ui::ribbon::command_verb(&tool.command))
-            ),
-            |id| taken.iter().any(|k| k == id),
-        );
+    fn own(name: &str, alias: &str, taken: &mut Vec<String>) -> String {
+        let id = unique(&format!("{alias}.{}", alias_for(name)), |id| {
+            taken.iter().any(|k| k == id)
+        });
         taken.push(id.clone());
-        tool.id = id;
+        id
+    }
+    fn fresh(tool: &mut Tool, alias: &str, taken: &mut Vec<String>) {
+        tool.id = own(crate::ui::ribbon::command_verb(&tool.command), alias, taken);
     }
     fn renumber(rows: &mut [PanelRow], alias: &str, taken: &mut Vec<String>) {
         for item in rows.iter_mut().flat_map(|r| r.items.iter_mut()) {
             match item {
                 PanelItem::Button { tool, .. } => fresh(tool, alias, taken),
                 PanelItem::Split(flyout) => {
+                    // Not as a tool of the list is named: a file names those
+                    // anew when it is read.
+                    let name = flyout.id.rsplit('.').next().unwrap_or_default();
+                    let name = name.strip_prefix("list-").unwrap_or(name);
+                    flyout.id = own(&format!("list {name}"), alias, taken);
                     for tool in &mut flyout.tools {
                         fresh(tool, alias, taken);
                     }

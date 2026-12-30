@@ -539,28 +539,28 @@ impl CadCommand for PdfAttachCommand {
             Step::Page if self.kind == UnderlayType::Pdf => {
                 "Enter page number or [?] <1>:".to_string()
             }
-            Step::Page => format!(
+            Step::Page => crate::tf!(
                 "Enter name of {item} or [?] <{}>:",
                 self.items.first().map_or("", |s| s)
-            ),
+            ).into_owned(),
             Step::ListPages if self.kind == UnderlayType::Pdf => {
                 "Enter page(s) to list <*>:".to_string()
             }
-            Step::ListPages => format!("Enter {item}(s) to list <*>:"),
+            Step::ListPages => crate::tf!("Enter {item}(s) to list <*>:").into_owned(),
             Step::Conversion => "Specify conversion units [Master/Sub] <Master>:".to_string(),
             Step::Insertion => "Specify insertion point:".to_string(),
-            Step::Scale => format!(
+            Step::Scale => crate::tf!(
                 "Specify scale factor or [Unit] <{}>:",
                 crate::entities::prompt_values::decimal(self.default_scale)
-            ),
-            Step::Unit => format!(
+            ).into_owned(),
+            Step::Unit => crate::tf!(
                 "Enter unit [MM/Centimeter/Meter/Kilometer/Inch/Foot/Yard/MILe/Unitless] <{}>:",
                 UNITS[self.unit].0
-            ),
-            Step::Rotation => format!(
+            ).into_owned(),
+            Step::Rotation => crate::tf!(
                 "Specify rotation <{}>:",
                 crate::entities::prompt_values::angle(last_rotation().to_radians())
-            ),
+            ).into_owned(),
         }
     }
 

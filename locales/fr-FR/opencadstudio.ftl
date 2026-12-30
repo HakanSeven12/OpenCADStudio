@@ -15345,6 +15345,7 @@ grading-cmd =
     .gr-cut-fill-turn-elevation-read-only = Déviation de déblai/remblai (altitude en lecture seule)
     .gr-rows-selected = __ocs_fmt_0__ lignes sélectionnées
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made.
+    .gr-elev-unwritten = This feature line's site keeps gradings that cannot be written again yet. The change was not made.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = The grading group's surface is not built again: its surface cannot hold all its faces.
     .gr-the-area-has-an-arc-edge-an-infill-cannot-fill-it-yet = The area has an arc edge: an infill cannot fill it yet.

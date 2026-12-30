@@ -523,11 +523,12 @@ impl OpenCADStudio {
             })
             .or_else(|| doc.block_records.get("*Model_Space").map(|br| br.handle))
             .unwrap_or(document::Handle::NULL);
-        // A drawing holding nothing but a reference to the block it is named
-        // after stands for that block: its members come in under the name,
-        // parameters and states included, not a block around itself (#6308).
+        // A drawing holding nothing but a reference to a dynamic block, or to
+        // the block it is named after, stands for that block: its members come
+        // in under the drawing's name, parameters and states included, not a
+        // block around it that hides them (#6308).
         let own_block = sole_reference(&doc, model_br, stem.trim());
-        let model_br = own_block.unwrap_or(model_br);
+        let model_br = own_block.as_ref().map_or(model_br, |(record, _)| *record);
         let mut entities: Vec<document::EntityType> = if model_br.is_null() {
             Vec::new()
         } else {
@@ -568,8 +569,8 @@ impl OpenCADStudio {
             return Err("No model-space entities in that file.".to_string());
         }
         let file_units = doc.header.insertion_units;
-        let base = match own_block {
-            Some(_) => crate::scene::render_graph::block_base_point(&doc, stem.trim()),
+        let base = match &own_block {
+            Some((_, block)) => crate::scene::render_graph::block_base_point(&doc, block),
             None => doc.header.model_space_insertion_base,
         };
         let base = glam::DVec3::new(base.x, base.y, base.z);
@@ -1760,10 +1761,10 @@ impl OpenCADStudio {
     }
 }
 
-/// The block `name` when `model` holds nothing but one plain reference to it.
-/// A changed dynamic reference shows an anonymous copy; its definition counts.
-fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option<Handle> {
-    let named = doc.block_records.get(name)?;
+/// The block (record and name) when `model` holds nothing but one plain
+/// reference to it and it is dynamic or the drawing's namesake `name`. A changed
+/// dynamic reference shows an anonymous copy; its definition counts.
+fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option<(Handle, String)> {
     let members = crate::scene::block_authoring::members(doc, model);
     let [reference] = members.as_slice() else {
         return None;
@@ -1777,8 +1778,12 @@ fn sole_reference(doc: &document::Document, model: Handle, name: &str) -> Option
         && insert.normal == document::types::Vector3::UNIT_Z;
     let shown = doc
         .dynamic_definition_for_insert(*reference)
-        .or_else(|| doc.block_records.get(&insert.block_name).map(|record| record.handle));
-    (plain && shown == Some(named.handle)).then_some(named.handle)
+        .or_else(|| doc.block_records.get(&insert.block_name).map(|record| record.handle))?;
+    let block = doc.block_records.iter().find(|record| record.handle == shown)?;
+    let stands_for_it = plain
+        && (block.name.eq_ignore_ascii_case(name)
+            || crate::scene::block_authoring::export_graph(doc, shown).is_some());
+    stands_for_it.then(|| (shown, block.name.clone()))
 }
 
 #[cfg(test)]
@@ -2149,8 +2154,8 @@ mod tests {
 
         let mut app = fresh();
         let i = app.active_tab;
-        for name in ["bed", "bed (2)"] {
-            assert_eq!(app.import_document_as_block(file.clone(), "bed".into()).unwrap(), name);
+        for (file_name, name) in [("bed", "bed"), ("bed", "bed (2)"), ("abc", "abc")] {
+            assert_eq!(app.import_document_as_block(file.clone(), file_name.into()).unwrap(), name);
             let doc = &app.tabs[i].scene.session.document;
             let record = doc.block_records.get(name).unwrap().handle;
             assert!(crate::scene::block_visibility::parameter(doc, record).is_some(), "{name}");

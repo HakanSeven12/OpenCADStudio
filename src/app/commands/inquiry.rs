@@ -1628,11 +1628,7 @@ fn start_dblist(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         .map(|entity| {
             let type_name = crate::entities::names::dxf_name(entity);
             let common = entity.common();
-            let color_str = common
-                .color
-                .index()
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "ByLayer".to_string());
+            let color_str = crate::entities::common::color_label(common.color);
             let linetype = if common.linetype.is_empty() || common.linetype == "ByLayer"
             {
                 "ByLayer".to_string()

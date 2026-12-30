@@ -1062,11 +1062,7 @@ impl OpenCADStudio {
                             return Some(self.finish_dispatch(cmd));
                         };
                         // An unsaved drawing has no folder to collect images in.
-                        let host_dir: std::path::PathBuf = self.tabs[i]
-                            .current_path
-                            .as_ref()
-                            .and_then(|host| host.parent().map(|p| p.to_path_buf()))
-                            .unwrap_or_default();
+                        let host_dir = self.bind_dir(i);
                         self.push_undo_snapshot(i, "XREF-BIND");
                         let mut done = 0usize;
                         for e in matched {

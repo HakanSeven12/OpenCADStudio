@@ -1443,10 +1443,7 @@ impl OpenCADStudio {
                     .as_ref()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                     .unwrap_or_else(|| std::path::PathBuf::from("."));
-                let host_dir: std::path::PathBuf = host
-                    .as_ref()
-                    .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                    .unwrap_or_default();
+                let host_dir = self.bind_dir(i);
                 for (key, name, _, is_nested) in &picked {
                     if *is_nested {
                         self.command_line.push_error(
@@ -1546,6 +1543,17 @@ impl OpenCADStudio {
         .filter(|entry| entry.parent_key.is_none() && used(entry))
         .all(|entry| crate::io::xref_model::is_full_path(&entry.saved_path))
         .then_some(here)
+    }
+
+    /// The folder that a bind copies pictures to: that of the drawing, or an
+    /// empty path for an unsaved one. A drawing opened by its bare file name
+    /// is in the current folder.
+    pub(crate) fn bind_dir(&self, i: usize) -> std::path::PathBuf {
+        match self.tabs[i].current_path.as_deref().map(std::path::Path::parent) {
+            None => std::path::PathBuf::new(),
+            Some(Some(dir)) if !dir.as_os_str().is_empty() => dir.to_path_buf(),
+            Some(_) => std::path::PathBuf::from("."),
+        }
     }
 
     /// One root per operation keeps session changes atomic. A nested key

@@ -901,8 +901,6 @@ fn error_band<'a>(error: &Option<String>) -> Option<Element<'a, Message>> {
     )
 }
 
-/// A window's body (scrolled or not), its error band under it where it is
-/// always seen, then its footer.
 /// A window's scrolling body. The right inset is the scrollbar's gutter,
 /// kept whether or not the bar shows, so a bar that appears (an error
 /// line taking room, say) covers no field.
@@ -915,6 +913,8 @@ fn scroll_body<'a>(body: impl Into<Element<'a, Message>>, h: Length) -> iced::wi
         .height(h)
 }
 
+/// A window's body (scrolled or not), its error band under it where it is
+/// always seen, then its footer.
 fn framed<'a>(body: Element<'a, Message>, error: &Option<String>, footer: Element<'a, Message>) -> Element<'a, Message> {
     let mut out = column![body].spacing(10);
     if let Some(band) = error_band(error) {

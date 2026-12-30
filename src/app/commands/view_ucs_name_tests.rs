@@ -51,3 +51,21 @@ fn a_deleted_ucs_leaves_no_reference_in_a_view() {
     run(&mut app, "UCS DELETE Site");
     assert!(view_ucs(&app, i, "V").is_null());
 }
+
+/// A sheet stores its UCS like the model: World replaces a turned one.
+#[test]
+fn a_sheet_taken_back_to_the_world_ucs_stays_there() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    run(&mut app, "LAYOUT SET Layout1");
+    assert_eq!(app.tabs[i].scene.session.current_layout, "Layout1");
+    for (line, turned) in [("UCS Z 30", true), ("UCS W", false)] {
+        run(&mut app, line);
+        run(&mut app, "LAYOUT SET Model");
+        run(&mut app, "LAYOUT SET Layout1");
+        assert_eq!(app.tabs[i].active_ucs.is_some(), turned, "after {line:?}");
+    }
+    app.undo_active_tab();
+    assert!(app.tabs[i].active_ucs.is_some(), "one step back to the turned UCS");
+}

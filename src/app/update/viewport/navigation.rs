@@ -351,7 +351,7 @@ impl OpenCADStudio {
         } else if self.tabs[i].scene.session.current_layout == "Model" {
             self.tabs[i].model_ucs_from_header()
         } else {
-            None
+            self.tabs[i].ucs_from_layout()
         };
         let same_basis =
             |a: Option<&document::tables::Ucs>, b: Option<&document::tables::Ucs>| match (a, b) {

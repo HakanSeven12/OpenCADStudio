@@ -1103,17 +1103,18 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_point
 ));
 
-fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    use crate::modules::draw::draw::hatch::HatchCommand;
-    let perf_hatch = crate::perf::enabled();
-    let hatch_start = perf_hatch.then(iced::time::Instant::now);
-    let working_plane = if app.tabs[i].editing_model_space() {
+/// The plane a new hatch is stored in, and the UCS it is drawn in.
+fn hatch_planes(
+    app: &OpenCADStudio,
+    i: usize,
+) -> (crate::command::WorkingPlane, crate::command::WorkingPlane) {
+    let ucs = if app.tabs[i].editing_model_space() {
         app.tabs[i].ucs_xform().working_plane()
     } else {
         crate::command::WorkingPlane::default()
     };
-    let normal = working_plane.z.normalize_or(glam::DVec3::Z);
-    let elevation = working_plane.origin.dot(normal);
+    let normal = ucs.z.normalize_or(glam::DVec3::Z);
+    let elevation = ucs.origin.dot(normal);
     let storage = crate::entities::curve::ocs_plane(
         document::types::Vector3::new(normal.x, normal.y, normal.z),
         elevation,
@@ -1123,6 +1124,14 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
         glam::DVec3::from_array(storage.x_axis),
         glam::DVec3::from_array(storage.y_axis),
     );
+    (plane, ucs)
+}
+
+fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::hatch::HatchCommand;
+    let perf_hatch = crate::perf::enabled();
+    let hatch_start = perf_hatch.then(iced::time::Instant::now);
+    let (plane, ucs) = hatch_planes(app, i);
     let selected = app.tabs[i].scene.selected_handles_in_order();
     let sources_started = crate::perf::enabled().then(iced::time::Instant::now);
     let boundary_sources = app.tabs[i].scene.boundary_sources_for_selection(plane, 1.0e-6, &selected);
@@ -1140,6 +1149,7 @@ fn start_hatch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let pick_start = (app.hatch_ui.hatch_dash_start || !areas.is_empty()) && selected.is_empty();
     let new_cmd = HatchCommand::new(boundary_sources, selected, inherited, plane)
         .with_deferred_screen_sources()
+        .with_ucs(ucs)
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
         .with_associative(app.prefs.hatch_associative)
         .with_gap_tolerance(app.prefs.hatch_gap_tolerance)
@@ -1270,10 +1280,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 fn start_gradient(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatch::HatchCommand;
-    let plane = crate::command::WorkingPlane::default();
+    let (plane, ucs) = hatch_planes(app, i);
     let boundary_sources = app.tabs[i].scene.boundary_sources_on_screen(plane, 1.0e-6);
     let new_cmd = HatchCommand::new(boundary_sources, Vec::new(), None, plane)
         .gradient()
+        .with_ucs(ucs)
         .with_origin(app.tabs[i].scene.session.document.hatch_origin())
         .with_associative(app.prefs.hatch_associative)
         .with_gap_tolerance(app.prefs.hatch_gap_tolerance)

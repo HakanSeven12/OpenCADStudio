@@ -127,6 +127,7 @@ mod block_field_travel_tests;
 #[cfg(test)]
 mod paste_block_undo_tests;
 
+mod hatch_ucs_tests;
 #[cfg(test)]
 mod paste_ucs_tests;
 

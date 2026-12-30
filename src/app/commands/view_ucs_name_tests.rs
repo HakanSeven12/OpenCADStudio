@@ -69,3 +69,32 @@ fn a_sheet_taken_back_to_the_world_ucs_stays_there() {
     app.undo_active_tab();
     assert!(app.tabs[i].active_ucs.is_some(), "one step back to the turned UCS");
 }
+
+/// UCS Previous steps back through the UCSs of the layout it is used in.
+#[test]
+fn the_previous_ucs_comes_back() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let origin = |app: &OpenCADStudio| app.tabs[i].active_ucs.as_ref().map(|u| (u.origin.x, u.origin.y));
+    run(&mut app, "UCS ORIGIN 10,20,0");
+    run(&mut app, "UCS SAVE Site");
+    run(&mut app, "UCS ORIGIN 5,0,0");
+    assert_eq!(origin(&app), Some((15.0, 20.0)));
+    run(&mut app, "LAYOUT SET Layout1");
+    run(&mut app, "UCS P");
+    assert_eq!(origin(&app), None, "nothing to go back to on the sheet");
+    run(&mut app, "UCS ORIGIN 1,1,0");
+    run(&mut app, "UCS ORIGIN 1,1,0");
+    run(&mut app, "UCS ORIGIN 0,0,0"); // no change, no step
+    run(&mut app, "UCS P");
+    assert_eq!(origin(&app), Some((1.0, 1.0)));
+    run(&mut app, "LAYOUT SET Model");
+    run(&mut app, "UCS P");
+    assert_eq!(origin(&app), Some((10.0, 20.0)));
+    assert_eq!(app.tabs[i].active_ucs.as_ref().unwrap().name, "Site");
+    run(&mut app, "UCS P");
+    assert_eq!(origin(&app), None);
+    run(&mut app, "UCS P");
+    assert_eq!(origin(&app), None);
+}

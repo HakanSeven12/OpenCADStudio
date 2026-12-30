@@ -6297,9 +6297,12 @@ view =
     .cmd-not-yet-implemented = __ocs_fmt_0__: hali joriy etilmagan.
     .viewport-s-in-layout = "__ocs_fmt_1__" maketida __ocs_fmt_0__ ta köriniş oynasi:
 
-    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  yangi boşlanğiç nuqtani belgilang yoki [Yoq/OBYekt/Jahon/Köriniş/3Nuqta/Z/X/Y/Boşlanğiç/Saqlaş/Öçiriş] yoxud nom:
+    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  yangi boşlanğiç nuqtani belgilang yoki [Yoq/OBYekt/Jahon/Köriniş/3Nuqta/Z/X/Y/Boşlanğiç/Saqlaş/Öçiriş/OLdingi/ZAxis] yoxud nom:
     .ucs-specify-new-origin = UCS  yangi boşlanğiç nuqtani belgilang:
     .ucs-specify-point-on-positive-x-axis = UCS  musbat X öqidagi nuqtani belgilang:
+    .ucs-specify-point-on-positive-z-axis = UCS  musbat Z öqidagi nuqtani belgilang:
+    .previous-ucs-restored = Oldingi UCS tiklandi.
+    .ucs-no-previous = UCS: oldingi UCS yöq.
     .ucs-specify-point-in-positive-xy-plane = UCS  musbat XY tekisligidagi nuqtani belgilang:
     .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 

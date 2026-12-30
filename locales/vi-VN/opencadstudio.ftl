@@ -6303,9 +6303,12 @@ view =
     .cmd-not-yet-implemented = __ocs_fmt_0__: chưa được triển khai.
     .viewport-s-in-layout = __ocs_fmt_0__ (các) khung nhìn trong bố cục "__ocs_fmt_1__":
 
-    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  chỉ định gốc mới hoặc [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] hoặc tên:
+    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  chỉ định gốc mới hoặc [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] hoặc tên:
     .ucs-specify-new-origin = UCS  chỉ định gốc mới:
     .ucs-specify-point-on-positive-x-axis = UCS xác định điểm trên trục X dương:
+    .ucs-specify-point-on-positive-z-axis = UCS xác định điểm trên trục Z dương:
+    .previous-ucs-restored = Đã khôi phục UCS trước đó.
+    .ucs-no-previous = UCS: không có UCS trước đó.
     .ucs-specify-point-in-positive-xy-plane = UCS xác định điểm trong mặt phẳng XY dương:
     .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 

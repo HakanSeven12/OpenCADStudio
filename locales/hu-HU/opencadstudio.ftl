@@ -6279,9 +6279,12 @@ view =
     .cmd-not-yet-implemented = __ocs_fmt_0__: még nincs implementálva.
     .viewport-s-in-layout = __ocs_fmt_0__ nézetablak(ok) a „__ocs_fmt_1__” elrendezésben:
 
-    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  Adja meg az új origót vagy [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] vagy nevet:
+    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  Adja meg az új origót vagy [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] vagy nevet:
     .ucs-specify-new-origin = UCS  Adja meg az új origót:
     .ucs-specify-point-on-positive-x-axis = UCS  Adjon meg egy pontot a pozitív X tengelyen:
+    .ucs-specify-point-on-positive-z-axis = UCS  Adjon meg egy pontot a pozitív Z tengelyen:
+    .previous-ucs-restored = Az előző FKR visszaállítva.
+    .ucs-no-previous = UCS: nincs előző FKR.
     .ucs-specify-point-in-positive-xy-plane = UCS  Adjon meg egy pontot a pozitív XY síkban:
     .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 

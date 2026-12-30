@@ -14,8 +14,9 @@ use crate::t;
 use glam::DVec3;
 
 /// The option prompt's keywords, in the order of its bracket list.
-const OPTIONS: [&str; 11] = [
+const OPTIONS: [&str; 13] = [
     "FACE", "OBJECT", "WORLD", "VIEW", "3POINT", "Z", "X", "Y", "ORIGIN", "SAVE", "DELETE",
+    "PREVIOUS", "ZAXIS",
 ];
 
 /// The option a label of the localized prompt names (`M`, `Monde` for World
@@ -26,7 +27,7 @@ fn localized_option(typed: &str) -> Option<&'static str> {
         return None;
     }
     let prompt = t!(
-        "UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:"
+        "UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] or name:"
     );
     let labels = prompt.split_once('[')?.1.split_once(']')?.0;
     let labels: Vec<&str> = labels.split('/').collect();
@@ -39,6 +40,8 @@ fn localized_option(typed: &str) -> Option<&'static str> {
     labels
         .iter()
         .zip(OPTIONS)
+        // The capital in "3Point" is no short form: P is Previous.
+        .filter(|(label, _)| !label.starts_with('3') || typed.starts_with('3'))
         .find(|(label, _)| crate::command::keyword_matches(label, label, typed))
         .map(|(_, option)| option)
 }
@@ -61,13 +64,42 @@ impl UcsCommand {
     fn is_zero_arg(opt: &str) -> bool {
         matches!(
             opt,
-            "W" | "WORLD" | "VIEW" | "V" | "LIST" | "?" | "FACE" | "F" | "OBJECT" | "OB"
+            "W" | "WORLD"
+                | "VIEW"
+                | "V"
+                | "LIST"
+                | "?"
+                | "FACE"
+                | "F"
+                | "OBJECT"
+                | "OB"
+                | "PREVIOUS"
+                | "P"
         )
     }
 
     /// Options whose argument is a coordinate (so a click is accepted too).
     fn takes_point(opt: &str) -> bool {
-        matches!(opt, "ORIGIN" | "O" | "3POINT" | "3P")
+        matches!(opt, "ORIGIN" | "O" | "3POINT" | "3P" | "ZAXIS" | "ZA")
+    }
+
+    /// The UCS at `origin` with its Z axis through `on_z`. A Z axis that only
+    /// moves keeps the X axis; another one gives the X axis its plane has in
+    /// the drawing.
+    fn z_axis(&mut self, origin: DVec3, on_z: DVec3) -> CmdResult {
+        self.option = None;
+        self.points.clear();
+        let z = (on_z - origin).normalize();
+        let axes = if z.abs_diff_eq(self.plane.z, 1e-9) {
+            self.plane
+        } else {
+            WorkingPlane::of_normal(z)
+        };
+        let [x, y] = [origin + axes.x, origin + axes.y];
+        CmdResult::Dispatch(format!(
+            "UCS 3POINTW {},{},{}|{},{},{}|{},{},{}",
+            origin.x, origin.y, origin.z, x.x, x.y, x.z, y.x, y.y, y.z,
+        ))
     }
 
     /// Options that expect one more typed argument (angle or name).
@@ -89,7 +121,7 @@ impl CadCommand for UcsCommand {
             None => {
                 format!(
                     "{} <{}>:",
-                    t!("UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] or name:")
+                    t!("UCS  specify new origin or [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] or name:")
                         .trim_end_matches(':'),
                     t!("World")
                 )
@@ -102,6 +134,10 @@ impl CadCommand for UcsCommand {
                 0 => t!("UCS  specify new origin:").into_owned(),
                 1 => t!("UCS  specify point on positive X axis:").into_owned(),
                 _ => t!("UCS  specify point in positive XY plane:").into_owned(),
+            },
+            Some("ZAXIS") | Some("ZA") => match self.points.len() {
+                0 => t!("UCS  specify new origin:").into_owned(),
+                _ => t!("UCS  specify point on positive Z axis:").into_owned(),
             },
             Some("SAVE") | Some("S") => t!("UCS  name to save current UCS as:").into_owned(),
             Some("DELETE") | Some("DEL") | Some("D") => {
@@ -151,7 +187,7 @@ impl CadCommand for UcsCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         let t = text.trim();
-        if matches!(self.option.as_deref(), None | Some("3POINT") | Some("3P"))
+        if matches!(self.option.as_deref(), None | Some("3POINT" | "3P" | "ZAXIS" | "ZA"))
             && crate::entities::coord_parse::parse_coord(t).is_some()
         {
             return None;
@@ -208,6 +244,17 @@ impl CadCommand for UcsCommand {
                 points[2].z,
             ));
         }
+        if matches!(self.option.as_deref(), Some("ZAXIS" | "ZA")) {
+            self.points.push(pt);
+            let &[origin, on_z] = self.points.as_slice() else {
+                return CmdResult::NeedPoint;
+            };
+            if on_z.distance(origin) <= 1e-9 {
+                self.points.pop();
+                return CmdResult::NeedPoint;
+            }
+            return self.z_axis(origin, on_z);
+        }
         // Other point-taking options retain their explicit behavior.
         if matches!(self.option.as_deref(), Some(o) if Self::takes_point(o)) {
             self.option.take();
@@ -237,6 +284,10 @@ impl CadCommand for UcsCommand {
                     "UCS 3POINTW {},{},{}|{},{},{}|{},{},{}",
                     origin.x, origin.y, origin.z, on_x.x, on_x.y, on_x.z, on_xy.x, on_xy.y, on_xy.z,
                 ))
+            }
+            // Enter at the Z point keeps the Z axis: only the origin moves.
+            Some(opt) if matches!(opt.as_str(), "ZAXIS" | "ZA") && !points.is_empty() => {
+                self.z_axis(points[0], points[0] + self.plane.z)
             }
             // Option chosen but no value supplied → cancel cleanly.
             Some(_) => CmdResult::Cancel,
@@ -290,12 +341,46 @@ mod tests {
     }
 
     #[test]
+    fn the_z_axis_option_takes_an_origin_and_a_point() {
+        let mut cmd = UcsCommand::new();
+        assert!(matches!(cmd.on_text_input("ZA"), Some(CmdResult::NeedPoint)));
+        assert!(cmd.on_text_input("1,2,3").is_none(), "a typed point");
+        let origin = DVec3::new(1.0, 2.0, 3.0);
+        assert!(matches!(cmd.on_point(origin), CmdResult::NeedPoint));
+        assert!(matches!(cmd.on_point(origin), CmdResult::NeedPoint), "no direction yet");
+        match cmd.on_point(DVec3::new(1.0, -5.0, 3.0)) {
+            CmdResult::Dispatch(s) => assert_eq!(s, "UCS 3POINTW 1,2,3|2,2,3|1,2,4"),
+            _ => panic!("two points give the UCS"),
+        }
+        // Enter instead of the second point moves the origin only.
+        assert!(matches!(cmd.on_text_input("ZAxis"), Some(CmdResult::NeedPoint)));
+        assert!(matches!(cmd.on_point(origin), CmdResult::NeedPoint));
+        match cmd.on_enter() {
+            CmdResult::Dispatch(s) => assert_eq!(s, "UCS 3POINTW 1,2,3|2,2,3|1,3,3"),
+            _ => panic!("Enter keeps the Z axis"),
+        }
+        assert!(matches!(cmd.on_text_input("Z"), Some(CmdResult::NeedPoint)));
+        assert!(matches!(cmd.on_text_input("90"), Some(CmdResult::Dispatch(s)) if s == "UCS Z 90"));
+    }
+
+    #[test]
     fn localized_and_international_options_work() {
         // Tests run in en-US: the prompt's labels are the English ones.
         for option in ["World", "W", "_World"] {
             let mut cmd = UcsCommand::new();
             let result = cmd.on_text_input(option);
             assert!(matches!(result, Some(CmdResult::Dispatch(s)) if s == "UCS WORLD"));
+        }
+        for option in ["P", "p", "Previous", "_P"] {
+            let result = UcsCommand::new().on_text_input(option);
+            assert!(
+                matches!(&result, Some(CmdResult::Dispatch(s)) if s == "UCS P" || s == "UCS PREVIOUS"),
+                "{option}"
+            );
+        }
+        for option in ["3", "3P", "3Point"] {
+            let mut cmd = UcsCommand::new();
+            assert!(matches!(cmd.on_text_input(option), Some(CmdResult::NeedPoint)), "{option}");
         }
         let mut cmd = UcsCommand::new();
         assert!(matches!(

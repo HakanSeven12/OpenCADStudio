@@ -6297,9 +6297,12 @@ view =
     .cmd-not-yet-implemented = __ocs_fmt_0__: ຍັງບໍ່ທັນໄດ້ພັດທະນາເທື່ອ.
     .viewport-s-in-layout = __ocs_fmt_0__ ຊ່ອງມຸມມອງໃນໜ້າຈັດວາງ "__ocs_fmt_1__":
 
-    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  ຕົວເລືອກ [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete] ຫຼື ຊື່:
+    .ucs-option-world-view-3point-z-x-y-origin-save-delete-or-name = UCS  ຕົວເລືອກ [Face/OBject/World/View/3Point/Z/X/Y/Origin/Save/Delete/Previous/ZAxis] ຫຼື ຊື່:
     .ucs-specify-new-origin = UCS  ກໍານົດຈຸດກໍາເນີດໃໝ່:
     .ucs-specify-point-on-positive-x-axis = UCS  ກໍານົດຈຸດເທິງແກນ X ຝັ່ງບວກ:
+    .ucs-specify-point-on-positive-z-axis = UCS  ກໍານົດຈຸດເທິງແກນ Z ຝັ່ງບວກ:
+    .previous-ucs-restored = ກູ້ຄືນ UCS ກ່ອນໜ້າແລ້ວ.
+    .ucs-no-previous = UCS: ບໍ່ມີ UCS ກ່ອນໜ້າ.
     .ucs-specify-point-in-positive-xy-plane = UCS  ກໍານົດຈຸດໃນລະນາບ XY ຝັ່ງບວກ:
     .name-rects-viewport-s =   __ocs_fmt_0__  (__ocs_fmt_1__ viewport(s))
 

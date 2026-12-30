@@ -690,6 +690,29 @@ impl Scene {
         Some(wire)
     }
 
+    /// The sheet as snap geometry: its corners answer Endpoint and the middles
+    /// of its sides Midpoint. Nothing of it is drawn, picked or plotted. `None`
+    /// in model space.
+    pub fn sheet_snap_wire(&self) -> Option<WireModel> {
+        let ((x0, y0), (x1, y1)) = self.paper_limits()?;
+        // A sheet at the origin starts at -0.0, which a snap would hand on.
+        let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(|v| v + 0.0);
+        let mut wire =
+            WireModel::solid("paper_sheet_edge".to_string(), Vec::new(), [0.0; 4], false);
+        wire.key_vertices = vec![
+            [x0, y0, 0.0],
+            [x1, y0, 0.0],
+            [x1, y1, 0.0],
+            [x0, y1, 0.0],
+            [x0, y0, 0.0],
+        ];
+        wire.aabb = [x0 as f32, y0 as f32, x1 as f32, y1 as f32];
+        wire.snap_only = true;
+        wire.display_visible = false;
+        wire.plot_visible = false;
+        Some(wire)
+    }
+
     /// Replace the plot-settings portion embedded in one layout.
     pub fn set_layout_plot_settings(
         &mut self,

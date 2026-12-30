@@ -2223,7 +2223,15 @@ impl OpenCADStudio {
             }
             G::Apply => {
                 if let Some(GradingWindow::GroupProps(w)) = top.cloned() {
-                    self.group_props_apply(&w);
+                    if self.group_props_apply(&w) {
+                        // Measured: the field and the title show the name
+                        // as written.
+                        let name = group_name(&self.tabs[self.active_tab].scene.session.document, Some(w.group));
+                        if let Some(GradingWindow::GroupProps(w)) = self.dialogs.grading_dialogs.windows.last_mut() {
+                            w.name = name.clone();
+                            w.written = name;
+                        }
+                    }
                 }
             }
             G::EditorParam(key, text) => self.grading_editor_value(key, text),
@@ -3111,6 +3119,7 @@ impl OpenCADStudio {
             group,
             tab: 0,
             name: group_name(doc, Some(group)),
+            written: group_name(doc, Some(group)),
             description: group_description(doc, g),
             surface: surface.map(|s| surface_text(doc, Some(s.value()))),
             // Measured: without a surface the values the group's record
@@ -3146,7 +3155,9 @@ impl OpenCADStudio {
         let described = w.description.trim_end() != group_description(doc, g);
         // A name left as it was stays as stored, spaces and all.
         let old = group_name(doc, Some(w.group));
-        let name = if w.name == old { old.clone() } else { w.name.trim().to_string() };
+        // Measured: a new name is trimmed and / \ ; = * ? , " ` turn into
+        // underscores before it is checked.
+        let name = if w.name == old { old.clone() } else { w.name.trim().chars().map(|c| if "/\\;=*?,\"`".contains(c) { '_' } else { c }).collect() };
         let renamed = name != old;
         if renamed && name.is_empty() {
             return self.group_props_refused(crate::t!("The grading group needs a name.").into_owned());

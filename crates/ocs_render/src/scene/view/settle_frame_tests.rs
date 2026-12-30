@@ -199,7 +199,7 @@ fn a_view_with_point_clouds_draws_them_whole_again_once_it_rests() {
                 color: [255, 0, 0, 255],
                 normal: [0; 4],
             }],
-            details: Vec::new(),
+            ..Default::default()
         })],
         entities: Vec::new(),
     });

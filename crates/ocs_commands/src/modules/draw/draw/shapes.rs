@@ -873,7 +873,11 @@ impl CadCommand for RectCommand {
         match self.step {
             RectStep::FirstCorner => {
                 let mut local = self.plane.to_local(pt);
-                local.z = self.elevation;
+                // The Elevation option goes before the point's own height, which
+                // is typed or comes from ELEVATION.
+                if self.elevation != 0.0 {
+                    local.z = self.elevation;
+                }
                 self.first = Some(self.plane.to_world(local));
                 self.step = RectStep::Opposite;
                 CmdResult::NeedPoint

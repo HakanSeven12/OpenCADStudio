@@ -1779,6 +1779,9 @@ pub fn create_from_spec(
             items,
             fill_angle,
         } => {
+            // The array turns about an axis along Z through the centre: the
+            // centre's own height must not move the objects.
+            let center = center.with_z(source_point.z);
             let offset = source_point - center;
             let params = polar_params(
                 items,

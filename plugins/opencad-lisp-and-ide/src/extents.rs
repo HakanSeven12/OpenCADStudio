@@ -189,35 +189,40 @@ struct Letters {
 }
 
 impl Letters {
-    fn boxed(&self) -> Option<BoundingBox3D> {
+    fn corners(&self) -> [[f64; 3]; 4] {
         let (sin, cos) = self.rotation.sin_cos();
         let plane = Matrix3::arbitrary_axis(self.normal);
-        let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(i, j)| {
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(i, j)| {
             let (x, y) = (i * self.width - self.left, j * self.height - self.down);
             let rx = x * cos - y * sin;
             let ry = x * sin + y * cos;
-            if self.wcs_origin {
+            let pt = if self.wcs_origin {
                 // MTEXT insertion_point is already in WCS; only rotate/extrude local box offsets.
                 let offset = plane.transform_point(Vector3::new(rx, ry, 0.0));
                 Vector3::new(self.at.x + offset.x, self.at.y + offset.y, self.at.z + offset.z)
             } else {
                 plane.transform_point(Vector3::new(self.at.x + rx, self.at.y + ry, self.at.z))
-            }
-        });
+            };
+            [pt.x, pt.y, pt.z]
+        })
+    }
+
+    fn boxed(&self) -> Option<BoundingBox3D> {
+        let corners = self
+            .corners()
+            .map(|[x, y, z]| Vector3::new(x, y, z));
         BoundingBox3D::from_points(&corners)
     }
 }
 
-/// A text of one line. `justified` has the alignment point, the horizontal (72) and the vertical
-/// (73) alignment.
-fn line(
+fn line_letters(
     value: &str,
     at: Vector3,
     justified: (Option<Vector3>, i64, i64),
     size: (f64, f64),
     rotation: f64,
     normal: Vector3,
-) -> Option<BoundingBox3D> {
+) -> Option<Letters> {
     if value.is_empty() {
         return None;
     }
@@ -241,7 +246,7 @@ fn line(
         }
         _ => (at, 0.0, 0.0),
     };
-    Letters {
+    Some(Letters {
         at,
         left,
         down,
@@ -250,8 +255,20 @@ fn line(
         rotation,
         normal,
         wcs_origin: false,
-    }
-    .boxed()
+    })
+}
+
+/// A text of one line. `justified` has the alignment point, the horizontal (72) and the vertical
+/// (73) alignment.
+fn line(
+    value: &str,
+    at: Vector3,
+    justified: (Option<Vector3>, i64, i64),
+    size: (f64, f64),
+    rotation: f64,
+    normal: Vector3,
+) -> Option<BoundingBox3D> {
+    line_letters(value, at, justified, size, rotation, normal)?.boxed()
 }
 
 fn text(t: &Text) -> Option<BoundingBox3D> {
@@ -308,9 +325,7 @@ fn definition(a: &AttributeDefinition, shown: &str) -> Option<BoundingBox3D> {
     )
 }
 
-/// The measured size, when the drawing has it; else the width of the column and as many lines
-/// as the text has.
-fn mtext(t: &MText) -> Option<BoundingBox3D> {
+fn mtext_letters(t: &MText) -> Option<Letters> {
     if t.value.is_empty() {
         return None;
     }
@@ -334,7 +349,7 @@ fn mtext(t: &MText) -> Option<BoundingBox3D> {
         (lines.len() as f64 - 1.0) * pitch + t.height
     };
     let place = t.attachment_point as i64 - 1;
-    Letters {
+    Some(Letters {
         at: t.insertion_point,
         left: width * (place % 3) as f64 / 2.0,
         down: height * (2 - place / 3) as f64 / 2.0,
@@ -343,8 +358,35 @@ fn mtext(t: &MText) -> Option<BoundingBox3D> {
         rotation: mtext_direction::angle(t),
         normal: t.normal,
         wcs_origin: true,
+    })
+}
+
+/// The measured size, when the drawing has it; else the width of the column and as many lines
+/// as the text has.
+fn mtext(t: &MText) -> Option<BoundingBox3D> {
+    mtext_letters(t)?.boxed()
+}
+
+/// Oriented 3D corner loop `[bl, br, tr, tl]` for a `Text` or `MText` entity,
+/// used to render lightweight preview outlines during interactive commands.
+pub(crate) fn text_box_corners(ent: &EntityType) -> Option<[[f64; 3]; 4]> {
+    match ent {
+        EntityType::Text(t) => line_letters(
+            &t.value,
+            t.insertion_point,
+            (
+                t.alignment_point,
+                t.horizontal_alignment as i64,
+                t.vertical_alignment as i64,
+            ),
+            (t.height, t.width_factor),
+            t.rotation,
+            t.normal,
+        )
+        .map(|l| l.corners()),
+        EntityType::MText(mt) => mtext_letters(mt).map(|l| l.corners()),
+        _ => None,
     }
-    .boxed()
 }
 
 #[cfg(test)]

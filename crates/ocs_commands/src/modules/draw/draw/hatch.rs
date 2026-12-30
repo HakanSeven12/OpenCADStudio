@@ -1403,8 +1403,9 @@ impl HatchCommand {
     /// Hatch the drawn boundary (closed, or Path's open path) and go back to
     /// the start prompt.
     fn finish_drawn(&mut self, closed: bool) -> CmdResult {
-        // A rectangle drawn at an elevation is hatched in that plane.
+        // A boundary drawn at an elevation is hatched in that plane.
         let plane = self.plane;
+        self.elevation += self.manual_pts.first().map_or(0.0, |point| point.z);
         self.plane.origin += self.plane.z.normalize_or(DVec3::Z) * self.elevation;
         self.elevation = 0.0;
         let loops = if self.prefs.path {
@@ -1457,6 +1458,8 @@ impl HatchCommand {
                 self.shape = None;
                 match entity {
                     document::EntityType::Circle(circle) => {
+                        self.elevation =
+                            circle.center.z - self.plane.origin.dot(self.plane.z);
                         let centre = DVec3::new(circle.center.x, circle.center.y, 0.0);
                         let offset = DVec3::new(circle.radius, 0.0, 0.0);
                         self.manual_pts = vec![centre + offset, centre - offset];
@@ -2614,6 +2617,38 @@ impl crate::command::HatchPanel for HatchCommand {
         }
     }
 
+    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
+        let asks = self.mode != HatchMode::Manual && self.step == HatchStep::Main;
+        (asks && self.shape.is_none() && !self.inherit_pick && self.region_count() == 0)
+            .then_some(self.plane)
+    }
+
+    fn move_hatch_plane(
+        &mut self,
+        plane: WorkingPlane,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        input: &crate::command::StepInput,
+    ) -> bool {
+        use crate::command::StepInput;
+        let found = match input {
+            StepInput::Point(point) => {
+                let local = plane.to_local(*point);
+                let xy = [local.x, local.y];
+                let faces = crate::scene::boundary_faces_around(&sources, xy, self.gap_tolerance);
+                picked_hatch_rings(&faces, xy).is_some()
+            }
+            StepInput::SelectionComplete(_) => {
+                !crate::scene::boundary_faces(&sources, 1.0e-6).is_empty()
+            }
+            _ => false,
+        };
+        if found {
+            self.plane = plane;
+            self.boundary_sources = sources;
+        }
+        found
+    }
+
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
     }
@@ -3251,6 +3286,39 @@ impl crate::command::SelectionOptions for BoundaryCommand {
 }
 
 impl crate::command::HatchPanel for BoundaryCommand {
+    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
+        (self.missed && self.point_regions.is_empty()).then_some(self.plane)
+    }
+
+    fn move_hatch_plane(
+        &mut self,
+        plane: WorkingPlane,
+        sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        input: &crate::command::StepInput,
+    ) -> bool {
+        use crate::command::StepInput;
+        // A chosen boundary set stays in its own plane.
+        if matches!(input, StepInput::Point(_)) && self.restrict_sources {
+            return false;
+        }
+        let before = (self.plane, std::mem::replace(&mut self.sources, sources));
+        self.plane = plane;
+        let found = match input {
+            StepInput::Point(point) => {
+                let local = plane.to_local(*point);
+                self.picked_region([local.x, local.y]).is_some()
+            }
+            StepInput::SelectionComplete(_) => {
+                !crate::scene::boundary_faces(&self.sources, self.gap_tolerance).is_empty()
+            }
+            _ => false,
+        };
+        if !found {
+            (self.plane, self.sources) = before;
+        }
+        found
+    }
+
     fn hatch_gap_tolerance(&self) -> Option<f64> {
         Some(self.gap_tolerance)
     }

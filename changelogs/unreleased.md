@@ -361,6 +361,20 @@
 - **BLOCK**, **ARRAY**, **PASTEBLOCK** and **EXPLODE** keep a leader with its own text and a hatch with its own boundary; erasing the originals no longer takes objects out of the block (#6338). *([@insanedps](https://github.com/insanedps))*
 - **LIST** shows the height of polylines, texts and ellipses, and the normal and own angles of an object in a tilted plane (#6339). *([@insanedps](https://github.com/insanedps))*
 - **Fence**, **WPolygon** and **CPolygon** select in a UCS that stands on edge (#6340). *([@insanedps](https://github.com/insanedps))*
+- **ARRAYPOLAR** keeps the height of its objects, whatever height the centre point has (#6341). *([@insanedps](https://github.com/insanedps))*
+- **RECTANG**, **REVCLOUD** and **WIPEOUT** draw at the current **ELEVATION**, or at the height typed with the first point (#6342). *([@insanedps](https://github.com/insanedps))*
+- **HATCH**, **GRADIENT** and **BOUNDARY** find an outline that lies above or below the plane of the UCS and take its height (#6343). *([@insanedps](https://github.com/insanedps))*
+- Radius, diameter and angular dimensions draw in their own plane in a UCS that is turned off world Z, and the dimension line follows its text there (#6344). *([@insanedps](https://github.com/insanedps))*
+- **EXTEND** works on elliptical arcs (#6345). *([@insanedps](https://github.com/insanedps))*
+- **JOIN** joins arcs of one ellipse, and its Close option completes one (#6347). *([@insanedps](https://github.com/insanedps))*
+- **LIST**, **MASSPROP** and the Properties palette measure an elliptical arc closed by its chord, as **AREA** does (#6346). *([@insanedps](https://github.com/insanedps))*
+- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350).
+- **Options** lets you choose which kinds of matches the list under the command line shows (#6352).
+- The Ribbon page of the Customize window opens with its first tab picked (#6349).
+- **Endpoint** and **Midpoint** find the corners and side middles of a layout's sheet (#6353). *([@ohagmann](https://github.com/ohagmann))*
+- **OpenCAD LISP**: `entsel` takes the keywords of `initget`, text follows the cursor while a routine drags it, `SETVAR` runs on one line, and disabled dialog controls show as real controls (plugin API v116) (#6351). *([@yztink](https://github.com/yztink))*
+- On Android the status bar has an **ESC** button (#6354). *([@TanNguyen291](https://github.com/TanNguyen291))*
+- Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

@@ -8126,7 +8126,7 @@ impl Scene {
         } else {
             let camera = &inst.camera;
             let half_h = f64::from(camera.ortho_size());
-            let view = inst.handle.value() ^ inst.tile_idx.map_or(0, |t| (t as u64 + 1) << 56);
+            let view = Self::cloud_view_id(inst.handle, inst.tile_idx);
             let focus = (full.height > 0.0 && half_h.is_finite() && half_h > 0.0).then(|| {
                 crate::scene::model::point_cloud::ViewFocus {
                     view,

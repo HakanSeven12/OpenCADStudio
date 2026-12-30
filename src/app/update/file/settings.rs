@@ -246,6 +246,8 @@ impl OpenCADStudio {
         self.command_line.set_suggest_commands(s.autocomplete);
         self.prefs.command_descriptions = s.command_descriptions;
         self.command_line.set_show_descriptions(s.command_descriptions);
+        self.prefs.suggestion_kinds_hidden = s.suggestion_kinds_hidden;
+        self.command_line.set_hidden_kinds(s.suggestion_kinds_hidden);
         self.prefs.quad_width = crate::app::settings::clamp_quad_width(s.quad_width);
         self.prefs.quad_hover_delay_ms =
             crate::app::settings::clamp_quad_hover_delay_ms(s.quad_hover_delay_ms);

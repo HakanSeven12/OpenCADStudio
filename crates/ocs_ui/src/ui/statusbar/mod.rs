@@ -939,6 +939,18 @@ impl StatusBar {
         // use the remaining space on the final tab row when they fit; otherwise
         // WrapBar adds another right-aligned row.
         let mut left: Vec<Element<'_, Message>> = Vec::new();
+        // A phone has no Escape key.
+        if cfg!(target_os = "android") {
+            left.push(
+                button(text("ESC").size(14))
+                    .on_press(Message::Shortcut(
+                        crate::ui::window::shortcuts::ShortcutMsg::Pressed("ESCAPE".to_string()),
+                    ))
+                    .padding([4, 12])
+                    .style(button::subtle)
+                    .into(),
+            );
+        }
         left.push(menu_btn);
         // In one row: Model stays put, the other tabs scroll beside it.
         let mut strip: Vec<Element<'_, Message>> = Vec::new();

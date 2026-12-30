@@ -1121,6 +1121,10 @@ mod cloud_adjust_tests;
 #[cfg(test)]
 #[path = "cloud_detail_tests.rs"]
 mod cloud_detail_tests;
+
+#[cfg(test)]
+#[path = "cloud_snap_tests.rs"]
+mod cloud_snap_tests;
 #[cfg(test)]
 #[path = "cloud_compare_tests.rs"]
 mod cloud_compare_tests;

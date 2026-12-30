@@ -103,6 +103,7 @@ pub enum DimensionAssociationInput {
 /// Variants are wired up incrementally as each source is migrated onto
 /// `feed_command`; `#[allow(dead_code)]` covers those not yet constructed.
 #[allow(dead_code)]
+#[derive(Clone)]
 pub enum StepInput {
     /// A coordinate (`on_point`).
     Point(DVec3),
@@ -4178,6 +4179,22 @@ pub trait HatchPanel {
         _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
         _screen: bool,
     ) {}
+    /// The plane that the last pick or selection found no boundary in, while
+    /// the command can still move to the height of other objects: it has no
+    /// area yet.
+    fn hatch_missed_plane(&self) -> Option<WorkingPlane> {
+        None
+    }
+    /// Moves to `plane`, with the objects in it as `sources`, when `input`
+    /// has a boundary there; `false` leaves the command as it was.
+    fn move_hatch_plane(
+        &mut self,
+        _plane: WorkingPlane,
+        _sources: rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>,
+        _input: &StepInput,
+    ) -> bool {
+        false
+    }
 
     fn hatch_preview_models(&self) -> Option<Vec<crate::scene::model::hatch_model::HatchModel>> {
         None

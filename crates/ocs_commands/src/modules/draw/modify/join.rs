@@ -7,6 +7,7 @@
 //   planar chain           → LwPolyline (arcs carried as bulges)
 //   chain with varying Z   → Polyline3D (straight segments only)
 //   chain with a 3D polyline → Polyline3D (straight segments only)
+//   arcs of one ellipse    → one elliptical arc, or the whole ellipse
 //
 // Workflow: select objects then press Enter to join.
 
@@ -53,14 +54,54 @@ impl JoinCommand {
         self
     }
     fn has_arc_source(&self) -> bool {
-        matches!(&self.source, Some((_, EntityType::Arc(_))))
+        matches!(&self.source, Some((_, EntityType::Arc(_) | EntityType::Ellipse(_))))
     }
+}
+
+/// Whether an ellipse runs all the way round.
+fn is_whole(ellipse: &document::entities::Ellipse) -> bool {
+    let span = (ellipse.end_parameter - ellipse.start_parameter).abs();
+    span < 1e-12 || span >= std::f64::consts::TAU - 1e-6
+}
+
+/// The span of two arcs of one ellipse joined, in the parameters of the
+/// first. The second may measure from the other end of the major axis.
+fn joined_ellipse_span(
+    source: &document::entities::Ellipse,
+    other: &document::entities::Ellipse,
+) -> Option<[f64; 2]> {
+    if is_whole(source) || is_whole(other) {
+        return None;
+    }
+    let vector = |v: &Vector3| DVec3::new(v.x, v.y, v.z);
+    let (major, other_major) = (vector(&source.major_axis), vector(&other.major_axis));
+    let radius = major.length();
+    let turn = if major.dot(other_major) < 0.0 {
+        std::f64::consts::PI
+    } else {
+        0.0
+    };
+    let same_axis = major.distance(if turn > 0.0 { -other_major } else { other_major });
+    let minor_gap = (source.minor_axis_ratio - other.minor_axis_ratio).abs() * radius;
+    if same_axis > JOIN_EPS || minor_gap > JOIN_EPS {
+        return None;
+    }
+    let data = |e: &document::entities::Ellipse, turn: f64| {
+        (
+            [e.center.x, e.center.y, e.center.z],
+            [e.normal.x, e.normal.y, e.normal.z],
+            radius,
+            [e.start_parameter + turn, e.end_parameter + turn],
+        )
+    };
+    ocs_geom::space::source_join::join_cocircular_arcs(data(source, 0.0), data(other, turn), JOIN_EPS)
 }
 
 /// An object JOIN can start from.
 fn joinable_source(entity: &EntityType) -> bool {
     match entity {
         EntityType::Line(_) | EntityType::Arc(_) => true,
+        EntityType::Ellipse(e) => !is_whole(e),
         EntityType::LwPolyline(p) => !p.is_closed,
         EntityType::Polyline2D(p) => !p.is_closed(),
         EntityType::Polyline3D(p) => !p.is_closed() && !p.flags.spline_fit,
@@ -83,13 +124,13 @@ impl CadCommand for JoinCommand {
                 t!("JOIN  Select source object or multiple objects to join at once:").into_owned()
             }
             None => t!("JOIN  Select objects to join:").into_owned(),
-            Some(EntityType::Arc(_)) => t!("JOIN  Select arcs to join to source or [cLose]:").into_owned(),
+            Some(EntityType::Arc(_) | EntityType::Ellipse(_)) => t!("JOIN  Select arcs to join to source or [cLose]:").into_owned(),
             Some(EntityType::Line(_)) => t!("JOIN  Select lines to join to source:").into_owned(),
             Some(_) => t!("JOIN  Select objects to join to source:").into_owned(),
         }
     }
     fn options(&self) -> Vec<crate::command::CmdOption> {
-        if matches!(&self.source, Some((_, EntityType::Arc(_)))) {
+        if matches!(&self.source, Some((_, EntityType::Arc(_) | EntityType::Ellipse(_)))) {
             vec![crate::command::CmdOption::new("Close", "L")]
         } else {
             Vec::new()
@@ -113,6 +154,16 @@ impl CadCommand for JoinCommand {
                 circle.thickness = arc.thickness;
                 return Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
                     vec![(*handle, vec![EntityType::Circle(circle)])],
+                    Vec::new(),
+                )));
+            }
+            if let Some((handle, EntityType::Ellipse(arc))) = &self.source {
+                let mut ellipse = arc.clone();
+                ellipse.common.handle = Handle::NULL;
+                ellipse.start_parameter = 0.0;
+                ellipse.end_parameter = std::f64::consts::TAU;
+                return Some(CmdResult::Edit(DocumentEdit::ReplaceMany(
+                    vec![(*handle, vec![EntityType::Ellipse(ellipse)])],
                     Vec::new(),
                 )));
             }
@@ -296,6 +347,19 @@ pub fn join_to_source(
                                 EntityType::Arc(arc)
                             }
                         })
+                }
+                (EntityType::Ellipse(a), EntityType::Ellipse(b)) => {
+                    joined_ellipse_span(a, b).map(|span| {
+                        let mut arc = a.clone();
+                        if span[1] >= span[0] + std::f64::consts::TAU {
+                            arc.start_parameter = 0.0;
+                            arc.end_parameter = std::f64::consts::TAU;
+                        } else {
+                            arc.start_parameter = span[0];
+                            arc.end_parameter = span[1].rem_euclid(std::f64::consts::TAU);
+                        }
+                        EntityType::Ellipse(arc)
+                    })
                 }
                 (EntityType::Spline(source), candidate) => {
                     let curve = |s: &document::entities::Spline| {
@@ -600,7 +664,11 @@ pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>,
     let mut rest: Vec<(Handle, &EntityType)> = entities
         .iter()
         .filter(|(handle, entity)| {
-            !removed.contains(handle) && matches!(entity, EntityType::Line(_) | EntityType::Arc(_))
+            !removed.contains(handle)
+                && matches!(
+                    entity,
+                    EntityType::Line(_) | EntityType::Arc(_) | EntityType::Ellipse(_)
+                )
         })
         .copied()
         .collect();
@@ -1232,6 +1300,75 @@ mod join_tests {
             let (joined, _) = join_to_source(source, &[(Handle::new(8), other)]).unwrap();
             assert!(matches!(joined, EntityType::Circle(c) if c.radius == 0.4));
         }
+    }
+
+    /// An arc of an ellipse with half axes 20 and 5, measured from the other
+    /// end of its major axis when `turned`.
+    fn elliptical_arc(start: f64, end: f64, turned: bool) -> EntityType {
+        let mut arc = document::entities::Ellipse::new();
+        arc.center = Vector3::new(3.0, 4.0, 5.0);
+        arc.minor_axis_ratio = 0.25;
+        let (axis, turn) = if turned { (-20.0, std::f64::consts::PI) } else { (20.0, 0.0) };
+        arc.major_axis = Vector3::new(axis, 0.0, 0.0);
+        arc.start_parameter = start + turn;
+        arc.end_parameter = end + turn;
+        EntityType::Ellipse(Box::new(arc))
+    }
+
+    #[test]
+    fn arcs_of_one_ellipse_join() {
+        for turned in [false, true] {
+            // Touching, then across a gap.
+            for start in [1.5, 2.0] {
+                let (a, b) = (elliptical_arc(0.5, 1.5, false), elliptical_arc(start, 3.0, turned));
+                let (gone, made) =
+                    join_entities(&[(Handle::new(5), &a), (Handle::new(6), &b)]).expect("joins");
+                assert_eq!((gone.len(), made.len()), (2, 1));
+                let EntityType::Ellipse(joined) = &made[0] else {
+                    panic!("expected an elliptical arc");
+                };
+                assert!((joined.start_parameter - 0.5).abs() < 1e-9);
+                assert!((joined.end_parameter - 3.0).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn complementary_arcs_of_an_ellipse_make_it_whole() {
+        let (a, b) = (elliptical_arc(1.0, 4.0, false), elliptical_arc(4.0, 1.0, false));
+        for (source, other) in [(&a, &b), (&b, &a)] {
+            let (joined, _) = join_to_source(source, &[(Handle::new(8), other)]).unwrap();
+            assert!(matches!(joined, EntityType::Ellipse(e) if is_whole(&e)));
+        }
+    }
+
+    #[test]
+    fn arcs_of_two_ellipses_stay_apart() {
+        let a = elliptical_arc(0.5, 1.5, false);
+        let EntityType::Ellipse(other) = elliptical_arc(1.5, 3.0, false) else {
+            unreachable!()
+        };
+        let (mut moved, mut flatter, mut whole) = (other.clone(), other.clone(), other);
+        moved.center.x += 1.0;
+        flatter.minor_axis_ratio = 0.2;
+        whole.start_parameter = 0.0;
+        whole.end_parameter = std::f64::consts::TAU;
+        for other in [moved, flatter, whole] {
+            assert!(join_to_source(&a, &[(Handle::new(8), &EntityType::Ellipse(other))]).is_none());
+        }
+    }
+
+    #[test]
+    fn an_elliptical_arc_source_accepts_the_typed_close_option() {
+        let mut command =
+            JoinCommand::new().with_source(Handle::new(31), elliptical_arc(0.5, 1.5, false));
+        assert!(command.input_kind().wants_text());
+        let Some(CmdResult::Edit(DocumentEdit::ReplaceMany(mut replacements, _))) =
+            command.on_text_input("Close")
+        else {
+            panic!("expected the arc to close");
+        };
+        assert!(matches!(replacements[0].1.pop(), Some(EntityType::Ellipse(e)) if is_whole(&e)));
     }
 
     #[test]

@@ -128,6 +128,10 @@ mod block_field_travel_tests;
 mod paste_block_undo_tests;
 
 mod hatch_ucs_tests;
+
+#[cfg(test)]
+#[path = "tests/hatch_height_tests.rs"]
+mod hatch_height_tests;
 #[cfg(test)]
 mod centre_mark_ucs_tests;
 
@@ -2138,6 +2142,12 @@ mod menu_keyboard_tests {
 /// Copy, scale and viewport command coverage.
 #[cfg(test)]
 mod copy_and_viewport_commands;
+
+#[cfg(test)]
+mod polar_array_height_tests;
+
+#[cfg(test)]
+mod drawn_height_tests;
 
 #[cfg(test)]
 mod array_zoom_extents_tests {
@@ -7715,5 +7725,38 @@ mod typed_point_picks_drawn_objects_tests {
         assert!(said.contains("Nothing found at that point."), "{said}");
         let (_, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E ALL"]);
         assert!(said.contains("Select a 3D solid."), "{said}");
+    }
+
+    #[test]
+    fn setvar_inline_sets_variable_without_two_step_prompts() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let t1 = app.run_script_command_line("SETVAR DIMZIN 0", true, true);
+        app.drive_headless_task(t1).unwrap();
+        let t2 = app.run_script_command_line("SETVAR LTSCALE 2.5", true, true);
+        app.drive_headless_task(t2).unwrap();
+        let said = app.command_line.history_plain_text();
+        assert!(
+            (app.tabs[app.active_tab].scene.session.document.header.linetype_scale - 2.5).abs() < 1e-9,
+            "LTSCALE should be updated to 2.5: {said}"
+        );
+        assert!(
+            !said.contains("SETVAR  variable name:") && !said.contains("new value (blank to read)"),
+            "inline SETVAR must not print interactive two-step prompts: {said}"
+        );
+    }
+
+    #[test]
+    fn the_words_after_an_inline_setvar_value_are_the_next_command() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let task = app.run_command_line("SETVAR LTSCALE 2.5 SETVAR USERS1 \"<> mm\" CIRCLE 0,0 5");
+        app.drive_headless_task(task).unwrap();
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(document.header.linetype_scale, 2.5);
+        assert_eq!(document.model_space_entities().count(), 1);
+        let _ = app.run_command_line("SETVAR USERS1");
+        let said = app.command_line.history_plain_text();
+        assert!(said.contains("<> mm") && !said.contains("\"<> mm\""), "{said}");
     }
 }

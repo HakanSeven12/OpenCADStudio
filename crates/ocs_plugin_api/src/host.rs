@@ -2232,9 +2232,14 @@ pub trait InteractiveCommand: Send {
     }
 }
 
+/// Maximum number of `PreviewWire::Entity` items the host tessellates per
+/// cursor-move preview frame, so a runaway plugin cannot stall cursor tracking.
+pub const MAX_PLUGIN_PREVIEW_ENTITIES: usize = 64;
+
 /// A preview wire rendered in real-time during interactive commands.
 /// Supports straight polylines as well as analytical circles and arcs
-/// that render via GPU shaders with infinite smoothness.
+/// that render via GPU shaders with infinite smoothness, plus native
+/// entity previews (API v116) rendered through the host's GPU pipeline.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "host", derive(serde::Serialize, serde::Deserialize))]
 pub enum PreviewWire {
@@ -2257,6 +2262,11 @@ pub enum PreviewWire {
         end_angle_rad: f64,
         color: Option<[f32; 4]>,
     },
+    /// A transient entity rendered through the host's native GPU preview
+    /// pipeline (`Scene::wires_for_entities`), including SDF glyphs for
+    /// `Text` and `MText`. If `common.handle` is non-null, the host hides
+    /// that original entity while the preview is active (API v116).
+    Entity(Box<EntityType>),
 }
 
 impl PreviewWire {
@@ -2274,7 +2284,13 @@ impl PreviewWire {
             Self::Polyline { color, .. } => *color,
             Self::Circle { color, .. } => *color,
             Self::Arc { color, .. } => *color,
+            Self::Entity(_) => None,
         }
+    }
+
+    /// Create a native GPU entity preview (API v116).
+    pub fn entity(entity: EntityType) -> Self {
+        Self::Entity(Box::new(entity))
     }
 
     /// Create a polyline preview wire with a custom RGBA color.

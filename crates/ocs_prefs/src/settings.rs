@@ -143,8 +143,8 @@ const SNAP_ORDER: &[SnapType] = &[
 
 /// `$OSMODE` bit for each running object-snap mode.
 /// `None` for OCS-only snaps (Grid, ObjectPick) and the 3D solid snaps
-/// (Vertex, EdgeMidpoint, FaceCenter, Knot, FacePerpendicular, NearestFace),
-/// which live in the separate 3D set and have no standard bit.
+/// (Vertex, EdgeMidpoint, FaceCenter, Knot, FacePerpendicular, NearestFace,
+/// CloudNode), which live in the separate 3D set and have no standard bit.
 fn snap_bit(s: SnapType) -> Option<i32> {
     Some(match s {
         SnapType::Endpoint => 1,
@@ -168,7 +168,8 @@ fn snap_bit(s: SnapType) -> Option<i32> {
         | SnapType::FaceCenter
         | SnapType::Knot
         | SnapType::FacePerpendicular
-        | SnapType::NearestFace => return None,
+        | SnapType::NearestFace
+        | SnapType::CloudNode => return None,
     })
 }
 
@@ -472,6 +473,9 @@ pub struct UserSettings {
     /// one-line description beside its name (CMDDESCRIPTIONS). Off, the
     /// list shows the names only.
     pub command_descriptions: bool,
+    /// The kinds of matches the suggestion list leaves out, a bit each (the
+    /// commands 1, then the groups in the list's order). 0 shows them all.
+    pub suggestion_kinds_hidden: u16,
     /// Whether the command line follows the active tab into detached drawing
     /// windows and hides from the main window while a detached tab is active.
     pub command_line_follow_active_tab: bool,
@@ -1259,6 +1263,7 @@ impl Default for UserSettings {
             input_search_delay_ms: 300,
             autocomplete: true,
             command_descriptions: true,
+            suggestion_kinds_hidden: 0,
             command_line_follow_active_tab: true,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,

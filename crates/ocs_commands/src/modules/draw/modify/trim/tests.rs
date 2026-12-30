@@ -3784,3 +3784,35 @@ fn a_closed_3d_polyline_opens_where_it_is_trimmed() {
     // Over the seam at the first corner, in one piece.
     assert_eq!(path(rest), [[5.0, 10.0, 5.0], [0.0, 10.0, 0.0], [0.0, 0.0, 0.0], [5.0, 0.0, 5.0]]);
 }
+
+#[test]
+fn an_elliptical_arc_extends_from_either_end() {
+    let arc = |start: f64, end: f64| {
+        let mut e = document::entities::Ellipse::new();
+        e.major_axis = Vector3::new(10.0, 0.0, 0.0);
+        e.minor_axis_ratio = 0.5;
+        e.start_parameter = start.to_radians();
+        e.end_parameter = end.to_radians();
+        with_handle(EntityType::Ellipse(Box::new(e)), 1)
+    };
+    let extended = |target: EntityType, at: [f64; 2]| {
+        let mut extend =
+            ExtendCommand::with_boundary_edges(vec![target, upright(-5.0, 2)], vec![Handle::new(2)]);
+        let pieces = picked(&mut extend, at);
+        let [EntityType::Ellipse(e)] = pieces.as_slice() else { panic!("{pieces:?}") };
+        [e.start_parameter.to_degrees(), e.end_parameter.to_degrees()]
+    };
+    let near = |got: [f64; 2], want: [f64; 2]| {
+        assert!((0..2).all(|i| (got[i] - want[i]).abs() < 1e-6), "{got:?} instead of {want:?}");
+    };
+    let point = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [10.0 * cos, 5.0 * sin]
+    };
+    // The upright line crosses the ellipse at 120 and 240 degrees.
+    near(extended(arc(0.0, 45.0), point(40.0)), [0.0, 120.0]);
+    near(extended(arc(0.0, 45.0), point(5.0)), [240.0, 45.0]);
+    // One whose span runs over the zero parameter.
+    near(extended(arc(300.0, 60.0), point(50.0)), [300.0, 120.0]);
+    near(extended(arc(300.0, 60.0), point(310.0)), [240.0, 60.0]);
+}

@@ -3220,6 +3220,13 @@ impl canvas::Program<Message> for SelectionCanvas {
                             frame.stroke(&p, stroke);
                             frame.fill(&canvas::Path::circle(sp, 2.0_f32), marker);
                         }
+                        SnapType::CloudNode => {
+                            // A filled dot in a square: one point of the cloud.
+                            let r = 6.0_f32;
+                            let square = canvas::Path::rectangle(Point::new(sp.x - r, sp.y - r), iced::Size::new(2.0 * r, 2.0 * r));
+                            frame.stroke(&square, stroke);
+                            frame.fill(&canvas::Path::circle(sp, 2.0_f32), marker);
+                        }
                         SnapType::NearestFace => {
                             // Filled bowtie: the solid rhyme of Nearest's outline.
                             let r = 5.5_f32;

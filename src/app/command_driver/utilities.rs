@@ -1206,6 +1206,45 @@ impl OpenCADStudio {
         }
     }
 
+    /// A pick or selection without a boundary in the command's plane is given
+    /// again in the plane of the objects themselves, when they lie at another
+    /// height. `None` when no plane has one.
+    pub(in crate::app) fn hatch_at_another_height(
+        &mut self,
+        i: usize,
+        input: &StepInput,
+    ) -> Option<CmdResult> {
+        const FLAT: f64 = 1.0e-6;
+        let tab = &mut self.tabs[i];
+        let command = tab.active_cmd.as_mut()?;
+        let panel = command.hatch_panel_mut()?;
+        let plane = panel.hatch_missed_plane()?;
+        let planes = match input {
+            StepInput::Point(point) => {
+                let local = plane.to_local(*point);
+                tab.scene.boundary_planes(plane, FLAT, None, Some([local.x, local.y]))
+            }
+            StepInput::SelectionComplete(handles) if !handles.is_empty() => {
+                let planes = tab.scene.boundary_planes(plane, FLAT, Some(handles), None);
+                // Objects at several heights have no plane in common.
+                if planes.len() == 1 { planes } else { Vec::new() }
+            }
+            _ => return None,
+        };
+        planes.into_iter().filter(|(height, ..)| height.abs() > FLAT).find(|(_, plane, handles)| {
+            let sources = tab.scene.boundary_sources_for_selection(*plane, FLAT, handles);
+            panel.move_hatch_plane(*plane, sources, input)
+        })?;
+        match input {
+            StepInput::Point(point) => Some(command.on_point(*point)),
+            StepInput::SelectionComplete(handles) => {
+                let gathering = command.selection_gathering_mut()?;
+                Some(gathering.on_selection_complete(handles.clone()))
+            }
+            _ => None,
+        }
+    }
+
     fn feed_command_inner(
         &mut self,
         input: StepInput,
@@ -1485,6 +1524,9 @@ impl OpenCADStudio {
         let displacement_target =
             matches!(&input, StepInput::Enter).then(|| self.first_point_displacement(i)).flatten();
         let refusal = picked_handle.and_then(|handle| self.entity_pick_refusal(i, handle));
+        let hatch_input = (matches!(&input, StepInput::Point(_) | StepInput::SelectionComplete(_))
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| command.hatch_panel().is_some()))
+        .then(|| input.clone());
         let (result, panel_updates, moved_step): (Option<CmdResult>, Vec<_>, bool) = {
             let Some(cmd) = self.tabs[i].active_cmd.as_mut() else {
                 return (Task::none(), false);
@@ -1526,6 +1568,9 @@ impl OpenCADStudio {
                 && before.is_some_and(|b| b != crate::command::step_signature(cmd.as_ref()));
             (res, updates, moved_step)
         };
+        let result = hatch_input
+            .and_then(|input| self.hatch_at_another_height(i, &input))
+            .or(result);
         self.apply_panel_or_dialog_updates(panel_updates);
         if let Some(handle) = picked_handle {
             self.record_dimension_entity_points(i, None, handle, Vec::new());
@@ -2005,6 +2050,10 @@ impl OpenCADStudio {
             // VPORTS SAVE/RESTORE take their name on the same line.
             || tokens[0].eq_ignore_ascii_case("VPORTS")
             || tokens[0].eq_ignore_ascii_case("-VPORTS")
+            // SETVAR <name> [value] sets or queries a variable on one line; bare
+            // SETVAR still opens the two-step prompt. What follows a value that
+            // ends for certain is the next command, see `inline` below.
+            || (tokens[0].eq_ignore_ascii_case("SETVAR") && setvar_words(&tokens).is_none())
             // GROUP editing (`GROUP RENAME/ADD/REMOVE ...`) takes its names
             // and handles on one line; a bare `GROUP <name>` still creates a
             // group through the interactive command.
@@ -2094,17 +2143,23 @@ impl OpenCADStudio {
         }
         // `ORTHO ON`, `SNAP 5`: the verb alone would switch the aid over. The
         // rest of the line goes on to the next command.
-        if drafting_aid_with_value(&tokens) {
-            let set = self.dispatch_command(&format!("{} {}", tokens[0], tokens[1]));
-            if tokens.len() == 2 {
+        // `SETVAR LTSCALE 2` the same, with the name before the value.
+        let inline = match setvar_words(&tokens) {
+            Some(value) => Some((format!("SETVAR {} {value}", tokens[1]), 3)),
+            None => drafting_aid_with_value(&tokens)
+                .then(|| (format!("{} {}", tokens[0], tokens[1]), 2)),
+        };
+        if let Some((line, taken)) = inline {
+            let set = self.dispatch_command(&line);
+            if tokens.len() == taken {
                 return set;
             }
             if !chain {
                 self.command_line.unconsumed =
-                    tokens[2..].iter().map(|s| s.to_string()).collect();
+                    tokens[taken..].iter().map(|s| s.to_string()).collect();
                 return set;
             }
-            let rest = tokens[2..].join(" ");
+            let rest = tokens[taken..].join(" ");
             return Task::batch([
                 set,
                 self.run_command_line_impl(&rest, finish, chain, script_restricted),
@@ -3598,6 +3653,16 @@ fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
         && (value.eq_ignore_ascii_case("ON")
             || value.eq_ignore_ascii_case("OFF")
             || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
+}
+
+/// The value of a `SETVAR <name> <value>` line whose value ends for certain, a
+/// number or a quoted text: the words after it are the next command. Any other
+/// value takes the whole line, since a name may hold spaces.
+fn setvar_words<'a>(tokens: &[&'a str]) -> Option<&'a str> {
+    let [verb, _, value, ..] = tokens else { return None };
+    (verb.eq_ignore_ascii_case("SETVAR")
+        && (value.starts_with('"') || value.parse::<f64>().is_ok()))
+    .then(|| unquote(value))
 }
 
 /// Whether the words after 3DROTATE are its one-line form, an optional axis

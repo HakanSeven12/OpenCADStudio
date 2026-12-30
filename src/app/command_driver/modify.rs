@@ -177,10 +177,12 @@ impl OpenCADStudio {
             self.tabs[i].dirty = true;
             let count = consumed.len();
             let message = match self.tabs[i].scene.session.document.get_entity(source) {
-                Some(document::EntityType::Arc(_)) if count == 1 => {
+                Some(document::EntityType::Arc(_) | document::EntityType::Ellipse(_)) if count == 1 => {
                     crate::tf!("{count} arc joined to source")
                 }
-                Some(document::EntityType::Arc(_)) => crate::tf!("{count} arcs joined to source"),
+                Some(document::EntityType::Arc(_) | document::EntityType::Ellipse(_)) => {
+                    crate::tf!("{count} arcs joined to source")
+                }
                 Some(document::EntityType::Line(_)) if line_source && count == 1 => {
                     crate::tf!("{count} line joined to source")
                 }
@@ -249,6 +251,11 @@ impl OpenCADStudio {
                     }
                     ([document::EntityType::Arc(_)], _)
                         if all(|e| matches!(e, document::EntityType::Arc(_))) =>
+                    {
+                        crate::tf!("{count_in} arcs joined into 1 arc").into_owned()
+                    }
+                    ([document::EntityType::Ellipse(_)], _)
+                        if all(|e| matches!(e, document::EntityType::Ellipse(_))) =>
                     {
                         crate::tf!("{count_in} arcs joined into 1 arc").into_owned()
                     }

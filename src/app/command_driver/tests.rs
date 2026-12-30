@@ -312,6 +312,9 @@ mod sweep_path_end_tests;
 mod copytolayer_tests;
 
 #[cfg(test)]
+mod gather_until_enter_tests;
+
+#[cfg(test)]
 mod selection_history_tests {
     use crate::app::OpenCADStudio;
     use crate::command::StepInput;

@@ -3126,6 +3126,12 @@ pub trait SelectionGathering {
     fn is_selection_gathering(&self) -> bool {
         false
     }
+    /// The set grows with every pick and Enter ends it: `on_selection_complete`
+    /// is called once, at Enter, with everything selected by then. Without
+    /// this it is called after every pick, and the command keeps the set.
+    fn gathers_until_enter(&self) -> bool {
+        false
+    }
     /// Called after a selection action completes while `is_selection_gathering` is true.
     /// `handles` is the full set of currently selected entities.
     /// Return `Relaunch` to fire the pending command, or `NeedPoint` to keep gathering.

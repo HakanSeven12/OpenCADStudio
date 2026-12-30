@@ -205,6 +205,9 @@ impl crate::command::SelectionGathering for DimSpaceCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::PickOthers { .. })
     }
+    fn gathers_until_enter(&self) -> bool {
+        !self.align
+    }
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         let Step::PickOthers { base, others } = &self.step else {
             return CmdResult::Cancel;

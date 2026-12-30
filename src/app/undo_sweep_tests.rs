@@ -544,6 +544,7 @@ fn annotation_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
                 Step::Feed(Box::new(|app: &OpenCADStudio| {
                     StepInput::SelectionComplete(vec![newest_handle(app, is_dimension)])
                 })),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
             ],
         ),
         with_setup(
@@ -609,6 +610,7 @@ fn draw_and_modify_cases(d: &Drawing) -> Vec<(Vec<Step>, Case)> {
                 Step::Feed(Box::new(move |app: &OpenCADStudio| {
                     StepInput::SelectionComplete(vec![upright, newest_handle(app, is_line)])
                 })),
+                Step::Feed(Box::new(|_| StepInput::Enter)),
                 Step::Feed(Box::new(|_| StepInput::Enter)),
             ],
         ),

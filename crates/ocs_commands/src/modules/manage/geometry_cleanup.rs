@@ -516,6 +516,9 @@ impl crate::command::SelectionGathering for SelectObjects {
     fn is_selection_gathering(&self) -> bool {
         true
     }
+    fn gathers_until_enter(&self) -> bool {
+        true
+    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if handles.is_empty() {
             return CmdResult::Cancel;

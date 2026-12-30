@@ -1272,7 +1272,8 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
 /// replaced by the objects it shows. A block reference holds a scale along each of
 /// its own axes and nothing else, so one that stands at an angle in an unevenly
 /// scaled block has no place of its own: its objects have. Its attribute values
-/// become text. A reference that does not explode stays.
+/// become text. A reference that does not explode stays. So does a multiline that
+/// `insert` stretches: it holds one scale for the offsets of all its lines.
 fn open_skewed_references(
     insert: &document::entities::Insert,
     members: Vec<EntityType>,
@@ -1290,6 +1291,14 @@ fn open_skewed_references(
         for member in members {
             let nested = match &member {
                 EntityType::Insert(nested) if skews(placement, nested) => nested,
+                EntityType::MLine(line) if stretches(placement, line.normal) => {
+                    let lines = explode_entity_in_context(&member, document, annotation_scale_handle);
+                    match lines.is_empty() {
+                        true => out.push(member),
+                        false => out.extend(lines),
+                    }
+                    continue;
+                }
                 _ => {
                     out.push(member);
                     continue;
@@ -1326,6 +1335,16 @@ fn skews(placement: &document::types::Transform, nested: &document::entities::In
     [(x, y), (y, z), (z, x)]
         .iter()
         .any(|(a, b)| a.dot(b).abs() > 1e-6 * a.length() * b.length())
+}
+
+/// Whether `placement` takes the plane square to `normal` to another shape: its
+/// two axes to different lengths, or out of square.
+fn stretches(placement: &document::types::Transform, normal: Vector3) -> bool {
+    let frame = document::types::Matrix3::arbitrary_axis(normal);
+    let [x, y] = [Vector3::UNIT_X, Vector3::UNIT_Y]
+        .map(|axis| placement.apply_rotation(frame * axis));
+    let size = x.length().max(y.length());
+    (x.length() - y.length()).abs() > 1e-6 * size || x.dot(&y).abs() > 1e-6 * size * size
 }
 
 /// Of each label among the `members` of a block, whether its landing says where it

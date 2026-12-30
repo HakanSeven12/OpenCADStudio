@@ -75,7 +75,6 @@ impl ProjectionFrame {
             .into_iter()
             .map(|mut entity| {
                 entity.as_entity_mut().apply_transform(&into);
-                face_up(&mut entity);
                 entity
             })
             .collect()
@@ -170,38 +169,53 @@ impl ProjectionFrame {
     }
 }
 
-/// A circle or arc whose plane faces away from the frame, read as the same
-/// curve facing it. The plan-view solvers read an arc's centre and angles as
-/// XY values, which holds only for a +Z normal; a side plane turned into the
-/// frame often comes out as −Z.
-fn face_up(entity: &mut EntityType) {
-    let flip = |normal: &mut Vector3, center: &mut Vector3| {
-        if normal.z < 0.0 && normal.x.hypot(normal.y) < 1e-6 {
-            *normal = Vector3::new(0.0, 0.0, 1.0);
-            *center = Vector3::new(-center.x, center.y, -center.z);
-            true
-        } else {
-            false
-        }
-    };
-    match entity {
-        EntityType::Circle(circle) => {
-            flip(&mut circle.normal, &mut circle.center);
-        }
-        EntityType::Arc(arc) => {
-            if flip(&mut arc.normal, &mut arc.center) {
-                let (start, end) = (arc.start_angle, arc.end_angle);
-                arc.start_angle = norm(std::f64::consts::PI - end);
-                arc.end_angle = norm(std::f64::consts::PI - start);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The world points of a curve, along the whole of it.
+    fn sampled(entity: &EntityType) -> Vec<DVec3> {
+        let curve = crate::entities::curve::entity_curve(entity).expect("a planar curve");
+        (0..=40)
+            .map(|k| DVec3::from_array(curve.point_at(k as f64 / 40.0)))
+            .collect()
+    }
+
+    fn downward_arc() -> ArcEnt {
+        // On screen: centre (3, 1), radius 10, from 20 to 160 degrees.
+        let mut arc = ArcEnt::new();
+        arc.common.handle = Handle::new(1);
+        arc.normal = Vector3::new(0.0, 0.0, -1.0);
+        arc.center = Vector3::new(-3.0, 1.0, -2.0);
+        arc.radius = 10.0;
+        arc.thickness = 4.0;
+        arc.start_angle = 20f64.to_radians();
+        arc.end_angle = 160f64.to_radians();
+        arc
+    }
+
+    /// In world XY too: an arc facing down loses the side that was clicked.
+    #[test]
+    fn an_arc_facing_down_is_trimmed_where_it_is_seen() {
+        let mut line = LineEnt::new();
+        line.common.handle = Handle::new(2);
+        line.start = Vector3::new(8.0, -50.0, 0.0);
+        line.end = Vector3::new(8.0, 50.0, 0.0);
+        let frame = ProjectionFrame::default();
+        let all = frame.entities_in(vec![EntityType::Arc(downward_arc()), EntityType::Line(line)]);
+        let mut cmd = TrimCommand::new(all);
+        let click = DVec3::new(3.0 + 10.0 * 0.866_025_403_784, 6.0, 2.0);
+        let CmdResult::Edit(DocumentEdit::ReplaceEntity(_, kept)) =
+            CadCommand::on_entity_pick(&mut cmd, Handle::new(1), click)
+        else {
+            panic!("the arc was not trimmed");
+        };
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        for point in sampled(&kept[0]) {
+            assert!(point.x < 8.0 + 1e-9, "{point:?} is on the clicked side");
+            assert!((point.distance(DVec3::new(3.0, 1.0, 2.0)) - 10.0).abs() < 1e-9);
+        }
+    }
 
     /// The circle and line of #5407: a circle on the XZ plane at Y = 400 and
     /// a line at Y = 0 that crosses it as seen from the front.

@@ -11,6 +11,7 @@
 //! - The library sizes the letters and the box of a text, not its columns.
 //! - A multileader without a plane, which hangs its text from its landing, got
 //!   one.
+//! - An underlay kept one scale for both directions, and was never flipped.
 //! - Text out of a mirrored reference is mirrored too, or readable in the same
 //!   place, as MIRRTEXT says.
 
@@ -25,6 +26,7 @@ use super::{capture_text_orient, faces_up, make_readable};
 use crate::entities::mtext::carry_columns;
 use crate::entities::multileader::Stood;
 use crate::entities::polyline::{carrying_height, height_from_vertices, height_to_vertices};
+use crate::entities::underlay;
 
 /// Whether the text of `dim` is placed by its style, with no point stored.
 pub fn dimension_text_is_automatic(dim: &Dimension) -> bool {
@@ -52,6 +54,7 @@ pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
             document::Entity::apply_transform(&mut **leader, transform);
             return stood.set_right_after(leader, transform);
         }
+        EntityType::Underlay(underlay) => return underlay::place(underlay, transform),
         EntityType::Polyline2D(polyline) => {
             return carrying_height(polyline, |polyline| {
                 document::Entity::apply_transform(polyline, transform);
@@ -116,7 +119,15 @@ pub fn explode_insert(
         EntityType::MultiLeader(leader) => Some(Stood::of(leader)),
         _ => None,
     });
-    let (mut texts, mut leaders) = (texts.cycle(), leaders.cycle());
+    let pages = entities.iter().filter_map(|entity| match entity {
+        EntityType::Underlay(page) => {
+            let mut page = page.clone();
+            underlay::place(&mut page, &transform);
+            Some(page)
+        }
+        _ => None,
+    });
+    let (mut texts, mut leaders, mut pages) = (texts.cycle(), leaders.cycle(), pages.cycle());
     let mut sides = sides.iter().cycle();
     let mirrored = is_mirror(&transform);
     let was: Vec<_> = entities
@@ -149,6 +160,12 @@ pub fn explode_insert(
             EntityType::MultiLeader(leader) => {
                 if let Some(stood) = leaders.next() {
                     stood.set_right_after(leader, &transform);
+                }
+            }
+            EntityType::Underlay(page) => {
+                if let Some(placed) = pages.next() {
+                    page.set_scale_xyz(placed.x_scale, placed.y_scale, placed.z_scale);
+                    (page.rotation, page.normal) = (placed.rotation, placed.normal);
                 }
             }
             EntityType::Polyline2D(polyline) => height_from_vertices(polyline),
@@ -790,6 +807,37 @@ mod tests {
             match piece {
                 EntityType::Polyline2D(polyline) => assert_eq!(polyline.elevation, 10.0),
                 other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_in_a_mirrored_uneven_block_is_placed_and_exploded_as_shown() {
+        let mut page = document::entities::Underlay::pdf();
+        page.insertion_point = Vector3::new(1.0, 2.0, 0.0);
+        (page.x_scale, page.y_scale) = (2.0, 2.0);
+        let entity = EntityType::Underlay(Box::new(page.clone()));
+        let mut insert = Insert::new("B", Vector3::new(20.0, 10.0, 0.0));
+        insert.set_x_scale(-2.0);
+        insert.set_y_scale(3.0);
+        // A flip, and the page turned over: both show it from behind.
+        for z_scale in [1.0, -1.0] {
+            insert.set_z_scale(z_scale);
+            let transform = insert.get_transform();
+            let mut placed = entity.clone();
+            place_entity(&mut placed, &transform);
+            let pieces = explode_insert(&Document::new(), &insert, vec![entity.clone()]);
+            assert_eq!(pieces.len(), 1);
+            for piece in pieces.iter().chain([&placed]) {
+                let EntityType::Underlay(piece) = piece else {
+                    panic!("{piece:?}");
+                };
+                for corner in [[0.0, 0.0], [8.0, 0.0], [5.0, 6.0]] {
+                    let [x, y, z] = underlay::local_to_world(&page, corner);
+                    let shown = transform.apply(Vector3::new(x, y, z));
+                    let [x, y, z] = underlay::local_to_world(piece, corner);
+                    assert!((Vector3::new(x, y, z) - shown).length() < 1e-9, "{piece:?}");
+                }
             }
         }
     }

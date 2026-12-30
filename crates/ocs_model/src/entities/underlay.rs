@@ -359,30 +359,29 @@ impl Grippable for Underlay {
             if idx >= self.clip_boundary_vertices.len() {
                 return;
             }
-            // Clip boundary vertices are in local (underlay) space.
-            // We need to invert the world transform to apply the grip.
-            let cos_r = self.rotation.cos();
-            let sin_r = self.rotation.sin();
-            let new_world = match apply {
+            // Clip boundary vertices are in local (underlay) space: undo the
+            // turn, then the scale, which is negative on a mirrored page.
+            let (sin_r, cos_r) = self.rotation.sin_cos();
+            let scale = |s: f64| if s.abs() > 1e-10 { s } else { 1e-10 };
+            let (sx, sy) = (scale(self.x_scale), scale(self.y_scale));
+            let to_local = |x: f64, y: f64| {
+                (
+                    (x * cos_r + y * sin_r) / sx,
+                    (-x * sin_r + y * cos_r) / sy,
+                )
+            };
+            let vertex = &self.clip_boundary_vertices[idx];
+            let (x, y) = match apply {
                 GripApply::Absolute(p) => {
-                    // world → local: translate, un-rotate, un-scale
-                    let wx = p.x - self.insertion_point.x;
-                    let wy = p.y - self.insertion_point.y;
-                    let lx = (wx * cos_r + wy * sin_r) / self.x_scale.max(1e-10);
-                    let ly = (-wx * sin_r + wy * cos_r) / self.y_scale.max(1e-10);
-                    (lx, ly)
+                    to_local(p.x - self.insertion_point.x, p.y - self.insertion_point.y)
                 }
                 GripApply::Translate(d) => {
-                    let v = &self.clip_boundary_vertices[idx];
-                    let wx = d.x / self.x_scale.max(1e-10);
-                    let wy = d.y / self.y_scale.max(1e-10);
-                    let lx = wx * cos_r + wy * sin_r;
-                    let ly = -wx * sin_r + wy * cos_r;
-                    (v.x + lx, v.y + ly)
+                    let (x, y) = to_local(d.x, d.y);
+                    (vertex.x + x, vertex.y + y)
                 }
             };
-            self.clip_boundary_vertices[idx].x = new_world.0;
-            self.clip_boundary_vertices[idx].y = new_world.1;
+            self.clip_boundary_vertices[idx].x = x;
+            self.clip_boundary_vertices[idx].y = y;
         }
     }
 }
@@ -506,6 +505,20 @@ impl PropertyEditable for Underlay {
     }
 }
 
+/// Move `u` by `transform`. The library's transform keeps one scale for both
+/// directions and never flips the page; its mirror takes any transform and
+/// gives each direction its own scale, with its sign. A page turned over is
+/// written as a flipped one that faces up, which looks the same: the page is
+/// drawn by its turn and scales, not by its normal.
+pub fn place(u: &mut Underlay, transform: &document::types::Transform) {
+    document::Entity::apply_mirror(u, transform);
+    if u.normal.z < -1.0 + 1e-9 {
+        u.normal = document::types::Vector3::UNIT_Z;
+        u.rotation = std::f64::consts::PI - u.rotation;
+        u.y_scale = -u.y_scale;
+    }
+}
+
 // ── Transformable ─────────────────────────────────────────────────────────────
 
 impl Transformable for Underlay {
@@ -526,7 +539,7 @@ impl Transformable for Underlay {
                     .normalize_or(DVec3::Z)
                     .abs_diff_eq(DVec3::Z, 1e-10)
                 {
-                    document::Entity::apply_transform(
+                    document::Entity::apply_mirror(
                         self,
                         &crate::entities::transform::reflection_about_working_line(
                             *p1,
@@ -547,6 +560,8 @@ impl Transformable for Underlay {
                 let dy = p2.y - p1.y;
                 let axis_angle = dy.atan2(dx);
                 self.rotation = 2.0 * axis_angle - self.rotation;
+                // The turn alone is no reflection: the page is flipped too.
+                self.y_scale = -self.y_scale;
             }
             EntityTransform::Scale { center, factor } => {
                 let bx = center.x;
@@ -582,9 +597,7 @@ impl Transformable for Underlay {
                 self.insertion_point.y = by + dx * sin_a + dy * cos_a;
                 self.rotation += a;
             }
-            EntityTransform::Affine(transform) => {
-                document::Entity::apply_transform(self, transform);
-            }
+            EntityTransform::Affine(transform) => place(self, transform),
         }
     }
 }
@@ -611,4 +624,64 @@ pub fn hidden_layers(u: &document::entities::Underlay) -> Vec<String> {
             _ => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::types::{Vector2, Vector3};
+
+    fn clipped() -> Underlay {
+        let mut underlay = Underlay::pdf();
+        underlay.insertion_point = Vector3::new(2.0, 3.0, 0.0);
+        underlay.rotation = 0.4;
+        (underlay.x_scale, underlay.y_scale) = (2.0, 3.0);
+        underlay.clip_boundary_vertices = vec![
+            Vector2::new(0.0, 0.0),
+            Vector2::new(8.0, 0.0),
+            Vector2::new(5.0, 6.0),
+        ];
+        underlay
+    }
+
+    fn near(a: [f64; 3], b: [f64; 3]) {
+        assert!(DVec3::from(a).distance(DVec3::from(b)) < 1e-9, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn a_mirrored_underlay_shows_its_page_reflected() {
+        let source = clipped();
+        let (p1, p2) = (DVec3::new(1.0, 0.0, 0.0), DVec3::new(1.0, 5.0, 0.0));
+        let mut by_line = source.clone();
+        by_line.apply_transform(&EntityTransform::Mirror {
+            p1,
+            p2,
+            working_normal: DVec3::Z,
+        });
+        let mut by_matrix = source.clone();
+        by_matrix.apply_transform(&EntityTransform::Affine(
+            crate::entities::transform::reflection_about_working_line(p1, p2, DVec3::Z),
+        ));
+        for corner in [[0.0, 0.0], [8.0, 0.0], [5.0, 6.0]] {
+            let [x, y, z] = local_to_world(&source, corner);
+            near(local_to_world(&by_line, corner), [2.0 - x, y, z]);
+            near(local_to_world(&by_matrix, corner), [2.0 - x, y, z]);
+        }
+    }
+
+    #[test]
+    fn a_clip_grip_follows_the_cursor_on_a_mirrored_underlay() {
+        let mut underlay = clipped();
+        underlay.y_scale = -3.0;
+        let target = DVec3::new(-4.0, 7.0, 0.0);
+        underlay.apply_grip(3, GripApply::Absolute(target));
+        let at = |u: &Underlay| {
+            let v = &u.clip_boundary_vertices[2];
+            local_to_world(u, [v.x, v.y])
+        };
+        near(at(&underlay), target.into());
+        let step = DVec3::new(1.5, -2.5, 0.0);
+        underlay.apply_grip(3, GripApply::Translate(step));
+        near(at(&underlay), (target + step).into());
+    }
 }

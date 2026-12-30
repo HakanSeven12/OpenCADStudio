@@ -108,10 +108,10 @@ pub struct Link {
     /// The grading's cut and fill styles.
     pub styles: [String; 2],
     /// Where a grading record opened as this grading kept its center
-    /// marker, with the daylight it stood for: the marker stays there (and
-    /// a record written again keeps it) while the grading's daylight is
-    /// that one.
-    pub anchor: Option<([f64; 3], Vec<[f64; 3]>)>,
+    /// marker (and its second face's, if it kept one), with the daylight
+    /// it stood for: the markers stay there (and a record written again
+    /// keeps them) while the grading's daylight is that one.
+    pub anchor: Option<([f64; 3], Option<[f64; 3]>, Vec<[f64; 3]>)>,
     /// The handles the grading's record held when it was opened as this
     /// grading: written again, the record takes them back.
     pub kept: Option<c3d::create::GradingHandles>,
@@ -148,9 +148,13 @@ impl Reader<'_> {
             _ => None,
         }
     }
+    /// The next handle; anything else is left to read.
     fn handle(&mut self) -> Option<Handle> {
-        match self.0.next()? {
-            XDataValue::Handle(h) => Some(*h),
+        match self.0.clone().next()? {
+            XDataValue::Handle(h) => {
+                self.0.next();
+                Some(*h)
+            }
             _ => None,
         }
     }
@@ -230,10 +234,13 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
     };
     // Kept since an opened record's marker stays: its point, then the
     // daylight's.
-    let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect()));
+    let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect::<Vec<_>>()));
     // Kept since a record written again takes its handles back: the
     // copy's, the grading's, then the feature lines'.
     let kept = r.handle().zip(r.handle()).map(|(copy, grading)| c3d::create::GradingHandles { copy, grading, lines: std::iter::from_fn(|| r.handle()).collect() });
+    // The second face's marker last, after a 2.
+    let second = if r.integer() == Some(2) { r.point() } else { None };
+    let anchor = anchor.map(|(at, day)| (at, second, day));
     Some(Link {
         footprint,
         group,
@@ -290,8 +297,9 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         Target::Ramp(a, b) => a.into_iter().chain(b).map(XDataValue::Real).collect(),
         _ => Vec::new(),
     })
-    .chain(link.anchor.iter().flat_map(|(at, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
+    .chain(link.anchor.iter().flat_map(|(at, _, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
     .chain(link.kept.iter().flat_map(|k| [k.copy, k.grading].into_iter().chain(k.lines.iter().copied())).map(XDataValue::Handle))
+    .chain(link.anchor.iter().filter_map(|a| a.1).flat_map(|p| [XDataValue::Integer16(2), XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))]))
     .collect()
 }
 
@@ -1245,7 +1253,7 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
 /// known, else [`marker_point`].
 fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
     let ruled = daylight_of(graded).and_then(|day| {
-        kept_anchor(link, &day).or_else(|| {
+        kept_anchor(link, &day).map(|k| k.0).or_else(|| {
             let footprint = footprint_of(graded);
             // Straight gradings to an elevation or a relative elevation
             // keep the rule too (measured); their corners are not known.
@@ -1310,8 +1318,8 @@ fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64
 }
 
 /// The marker point `link` kept, while `daylight` is the one it stood for.
-fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
-    let (at, day) = link.anchor.as_ref()?;
+fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<([f64; 3], Option<[f64; 3]>)> {
+    let (at, second, day) = link.anchor.as_ref()?;
     // A record made elsewhere solves its daylight to a few millionths, and
     // a closed one may give its start again at its end.
     let near = |p: &[f64; 3], q: &[f64; 3]| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3);
@@ -1321,7 +1329,7 @@ fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
     };
     let (n, m) = (open(day), open(daylight));
     let same = n == m && day[..n].iter().zip(&daylight[..m]).all(|(p, q)| near(p, q));
-    same.then_some(*at)
+    same.then_some((*at, *second))
 }
 
 /// A face's label point: from the middle of its extents, slid along the
@@ -2164,8 +2172,12 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         let (a, m, b) = ([segment.a.x, segment.a.y, segment.a.z], [m.x, m.y, m.z], [segment.b.x, segment.b.y, segment.b.z]);
         let mark = |face: [[f64; 3]; 3]| label_point(&[face.iter().map(|p| [p[0], p[1]]).collect()]).map(|[x, y]| [x, y, face.iter().map(|p| p[2]).sum::<f64>() / 3.0]);
         day = vec![*first, m, *last];
-        anchor = kept_anchor(link, &day).or_else(|| mark([a, m, *first]))?;
+        anchor = kept_anchor(link, &day).map(|k| k.0).or_else(|| mark([a, m, *first]))?;
         second_anchor = Some(mark([m, b, *last])?);
+    }
+    // The second marker an opened record kept stays too.
+    if let Some((_, Some(second))) = kept_anchor(link, &day) {
+        second_anchor = Some(second);
     }
     Some(c3d::create::GradeToDistance {
         anchor,
@@ -2519,7 +2531,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
             None => distance_record(document, link, layer).ok_or(())?,
         };
         // The marker stays where the record kept it.
-        let anchor = read.map(|g| (g.anchor, g.daylight));
+        let anchor = read.map(|g| (g.anchor, g.second_anchor, g.daylight));
         let kept = c3d::create::remove_grading_to_distance_keeping(document, *real, &record).map_err(|_| ())?;
         taken.push((*real, Link { anchor, kept: Some(kept), ..link.clone() }, layer.clone()));
         Ok(())

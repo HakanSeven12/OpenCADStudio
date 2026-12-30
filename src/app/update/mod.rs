@@ -1947,6 +1947,19 @@ impl OpenCADStudio {
             self.otrack.otrack_cross = None;
             self.otrack.otrack_kind = None;
         }
+        // The guides drawn as preview wires belong to the point prompt too. Most
+        // commands drop their whole preview as they end; one that does not left
+        // its tracking line in the drawing for good (#6374).
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
+            let is_guide = |wire: &crate::scene::WireModel| {
+                matches!(&*wire.name, "__otrack_guide__" | "__polar_guide__")
+            };
+            if self.tabs[i].scene.previews.preview_wires.iter().any(is_guide) {
+                let mut wires = std::mem::take(&mut self.tabs[i].scene.previews.preview_wires);
+                wires.retain(|wire| !is_guide(wire));
+                self.tabs[i].scene.set_preview_wires(wires);
+            }
+        }
         // The hovered-centre cue belongs to the point prompt that found it:
         // kept past it, it came back at the next command's first prompt, in
         // whichever drawing, until the cursor passed near it (#5641).

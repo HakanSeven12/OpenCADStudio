@@ -138,6 +138,7 @@
 - **Performance panel:** the copied log ends with the ten slowest frames and what each of them drew. They were overwritten a second or two after a stutter (#6142).
 - Pan and zoom in a large plan, above all inside a viewport with displayed plot styles: fills keep their styled form while only the view moves, and the full detail for the place where you stop is prepared in the background (#6261). *([@zeber05](https://github.com/zeber05))*
 - **Moving and zooming in large plans:** full detail comes back sooner after the view stops when there is little to draw, and preparing it takes less memory. *([@zeber05](https://github.com/zeber05))* (#6306)
+- **Large TIFF pictures in a layout:** zooming in an active viewport no longer waits for the full pictures; each one loads as fine as it shows. *([@zeber05](https://github.com/zeber05))* (#6375)
 
 ## External References
 
@@ -417,3 +418,4 @@
 - **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
 - **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
 - **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).
+- **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).

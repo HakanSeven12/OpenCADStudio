@@ -738,6 +738,24 @@ pub fn grips(ml: &MultiLeader) -> Vec<GripDef> {
     result
 }
 
+/// The grips a stretch moves: the leader lines' points, then the text or the
+/// block, which takes its landing along.
+pub fn stretch_grips(ml: &MultiLeader) -> Vec<(usize, DVec3)> {
+    let roots = &ml.context.leader_roots;
+    let lines = roots.iter().flat_map(|root| &root.lines);
+    let vertices: usize = lines.map(|line| line.points.len()).sum();
+    let content = vertices
+        + match ml.content_type {
+            LeaderContentType::MText => mleader_landing_geom(ml).map_or(0, |_| 2),
+            _ => 0,
+        };
+    grips(ml)
+        .into_iter()
+        .filter(|grip| grip.id < vertices || grip.id == content)
+        .map(|grip| (grip.id, grip.world))
+        .collect()
+}
+
 /// Moves a multileader's block by `shift`: the leader's end goes with it and
 /// the arrowheads stay. A single leader changes to the block's other side
 /// when the block passes over its arrow.

@@ -116,6 +116,59 @@ pub fn stretchable_points(entity: &document::EntityType) -> Vec<StretchPoint> {
     points
 }
 
+/// The grips STRETCH moves one by one, with their world positions, of an object
+/// that keeps its own shape rules when a grip is dragged.
+pub fn stretch_grips(entity: &document::EntityType) -> Vec<(usize, DVec3)> {
+    use document::EntityType;
+
+    match entity {
+        // A triangle has three grips and still stores a fourth corner.
+        EntityType::Solid(solid) => crate::entities::solid::wcs_corners(solid)
+            .into_iter()
+            .map(DVec3::from_array)
+            .enumerate()
+            .collect(),
+        EntityType::Face3D(_) | EntityType::MLine(_) => crate::entities::dispatch::grips(entity)
+            .into_iter()
+            .map(|grip| (grip.id, grip.world))
+            .collect(),
+        EntityType::AttributeDefinition(definition) => {
+            let mut grips: Vec<_> = crate::entities::dispatch::grips(entity)
+                .into_iter()
+                .map(|grip| (grip.id, grip.world))
+                .collect();
+            // Either point moves the whole text, unless it runs between them.
+            if !crate::entities::attribute::is_two_point(definition) {
+                grips.drain(..grips.len().saturating_sub(1));
+            }
+            grips
+        }
+        EntityType::MultiLeader(leader) => crate::entities::multileader::stretch_grips(leader),
+        _ => Vec::new(),
+    }
+}
+
+/// The world position of the one point that holds an object STRETCH moves as
+/// a whole.
+pub fn stretch_anchor(entity: &document::EntityType) -> Option<DVec3> {
+    use document::EntityType;
+
+    let at = |p: &document::types::Vector3| Some(DVec3::new(p.x, p.y, p.z));
+    match entity {
+        EntityType::Ray(ray) => at(&ray.base_point),
+        EntityType::XLine(line) => at(&line.base_point),
+        EntityType::Table(table) => at(&table.insertion_point),
+        EntityType::Tolerance(tolerance) => at(&tolerance.insertion_point),
+        EntityType::RasterImage(image) => at(&image.insertion_point),
+        EntityType::Underlay(underlay) => at(&underlay.insertion_point),
+        // Stored in its own plane; the grip is where it shows.
+        EntityType::Shape(_) => {
+            crate::entities::dispatch::grips(entity).first().map(|grip| grip.world)
+        }
+        _ => None,
+    }
+}
+
 /// The normal of an object that keeps its points in the coordinates of its
 /// own plane, when those are not world coordinates. An object facing down
 /// has them mirrored.
@@ -290,7 +343,22 @@ fn stored_points(entity: &document::EntityType) -> Vec<StretchPoint> {
             }
             points
         }
-        _ => Vec::new(),
+        EntityType::Leader(leader) => leader
+            .vertices
+            .iter()
+            .enumerate()
+            .map(|(k, vertex)| v(k as i32, vertex))
+            .collect(),
+        _ => match stretch_anchor(entity) {
+            Some(world) => vec![StretchPoint { id: -1, world }],
+            None => stretch_grips(entity)
+                .into_iter()
+                .map(|(id, world)| StretchPoint {
+                    id: id as i32,
+                    world,
+                })
+                .collect(),
+        },
     }
 }
 

@@ -600,6 +600,7 @@ fn wire_finite(wire: &PreviewWire) -> bool {
                 && start_angle_rad.is_finite()
                 && end_angle_rad.is_finite()
         }
+        PreviewWire::Entity(_) => true,
     }
 }
 

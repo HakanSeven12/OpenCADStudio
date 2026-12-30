@@ -7726,4 +7726,23 @@ mod typed_point_picks_drawn_objects_tests {
         let (_, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E ALL"]);
         assert!(said.contains("Select a 3D solid."), "{said}");
     }
+
+    #[test]
+    fn setvar_inline_sets_variable_without_two_step_prompts() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let t1 = app.run_script_command_line("SETVAR DIMZIN 0", true, true);
+        app.drive_headless_task(t1).unwrap();
+        let t2 = app.run_script_command_line("SETVAR LTSCALE 2.5", true, true);
+        app.drive_headless_task(t2).unwrap();
+        let said = app.command_line.history_plain_text();
+        assert!(
+            (app.tabs[app.active_tab].scene.session.document.header.linetype_scale - 2.5).abs() < 1e-9,
+            "LTSCALE should be updated to 2.5: {said}"
+        );
+        assert!(
+            !said.contains("SETVAR  variable name:") && !said.contains("new value (blank to read)"),
+            "inline SETVAR must not print interactive two-step prompts: {said}"
+        );
+    }
 }

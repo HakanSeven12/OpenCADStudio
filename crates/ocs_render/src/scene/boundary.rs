@@ -1052,6 +1052,25 @@ fn polyline_form(
     })])
 }
 
+/// The parts a run of `length` ring pieces on one curve is stored in, each as
+/// its first piece and its number of pieces: the run itself, or two halves
+/// when it goes all the way round. Such a run ends where it starts, as on a
+/// circle that a line joins to an island in it, and its two equal ends would
+/// say that it covers nothing.
+fn run_parts(
+    points: &[[f64; 2]],
+    first: usize,
+    length: usize,
+) -> impl Iterator<Item = (usize, usize)> {
+    let count = points.len();
+    let (start, end) = (points[first], points[(first + length) % count]);
+    let round = length > 2 && (end[0] - start[0]).hypot(end[1] - start[1]) <= WELD_TOLERANCE;
+    let half = if round { length / 2 } else { length };
+    [(first, half), ((first + half) % count, length - half)]
+        .into_iter()
+        .filter(|part| part.1 > 0)
+}
+
 /// [`exact_hatch_paths`] with one entry per ring (`None` for a degenerate one).
 fn exact_hatch_paths_by_ring(
     rings: &[Vec<[f64; 2]>],
@@ -1108,14 +1127,15 @@ fn exact_hatch_paths_by_ring(
                             length += 1;
                         }
                     }
-                    let end_index = (edge_index + length) % count;
-                    path.add_edge(exact_boundary_edge(
-                        curve,
-                        points[edge_index],
-                        points[end_index],
-                        points[(edge_index + 1) % count],
-                        false,
-                    ));
+                    for (first, length) in run_parts(&points, edge_index, length) {
+                        path.add_edge(exact_boundary_edge(
+                            curve,
+                            points[first],
+                            points[(first + length) % count],
+                            points[(first + 1) % count],
+                            false,
+                        ));
+                    }
                     consumed += length;
                 }
             }
@@ -1322,13 +1342,8 @@ fn boundary_polyline(
         while consumed + length < count && joins(first, (first + length) % count) {
             length += 1;
         }
-        if length == count {
-            // A whole circle: two halves, as a polyline holds one.
-            runs.push((first, count / 2));
-            runs.push(((first + count / 2) % count, count - count / 2));
-        } else {
-            runs.push((first, length));
-        }
+        // A whole circle is two halves, as a polyline holds one.
+        runs.extend(run_parts(&points, first, length));
         consumed += length;
     }
     let mut polyline = document::entities::LwPolyline::new();
@@ -2682,6 +2697,84 @@ mod boundary_xline_tests {
             room.len() < all.len() / 4,
             "only the neighbourhood is built"
         );
+    }
+
+    #[test]
+    fn a_line_into_a_circle_leaves_its_outline_whole() {
+        use std::f64::consts::PI;
+        let circle = |radius| {
+            let mut circle = document::entities::Circle::new();
+            circle.radius = radius;
+            EntityType::Circle(circle)
+        };
+        let line = |start: [f64; 2], end: [f64; 2]| {
+            EntityType::Line(document::entities::Line::from_points(
+                document::types::Vector3::new(start[0], start[1], 0.0),
+                document::types::Vector3::new(end[0], end[1], 0.0),
+            ))
+        };
+        let cases = [
+            // A line that ends inside, one that starts on the circle, two of them.
+            (vec![circle(5.0), line([0.0, 1.0], [0.0, 8.0])], 25.0 * PI),
+            (vec![circle(5.0), line([5.0, 0.0], [1.0, 1.0])], 25.0 * PI),
+            (
+                vec![circle(5.0), line([0.3, 1.0], [0.3, 8.0]), line([-8.0, -3.0], [0.0, -3.0])],
+                25.0 * PI,
+            ),
+            // A line that joins the circle to an island in it.
+            (vec![circle(5.0), circle(2.0), line([2.0, 0.0], [5.0, 0.0])], 21.0 * PI),
+        ];
+        for (index, (entities, expected)) in cases.into_iter().enumerate() {
+            let mut scene = Scene::new();
+            for entity in entities {
+                scene.add_entity(entity);
+            }
+            let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+            let faces = boundary_faces_around(&sources, [-3.0, -0.5], 0.0);
+            let face = faces
+                .into_iter()
+                .filter(|face| {
+                    contains(&face_curves(face), [-3.0, -0.5], Tolerance::new(WELD_TOLERANCE))
+                })
+                .min_by(|a, b| signed_area(a).total_cmp(&signed_area(b)))
+                .unwrap();
+            let rings = [face];
+            let picked = |_| HatchLoopSource::Picked;
+            let selected = |_| HatchLoopSource::Selected;
+            let mut hatch = document::entities::Hatch::new();
+            for paths in [
+                new_hatch_paths(&rings, picked, &[], &sources, 1e-6),
+                new_hatch_paths(&rings, selected, &[], &sources, 1e-6),
+            ] {
+                assert_eq!(paths.len(), 1, "case {index}");
+                hatch.paths = paths;
+                let area = hatch.area().unwrap_or(0.0);
+                assert!((area - expected).abs() < 1e-6, "case {index}: {area} {:?}", hatch.paths);
+            }
+            let outline =
+                boundary_entities_from_sources(&rings, WorkingPlane::default(), &sources, 1e-6);
+            let [EntityType::LwPolyline(polyline)] = outline.as_slice() else {
+                panic!("case {index}: {outline:?}");
+            };
+            // The area between the corners, and that between each arc and its chord.
+            let vertices = &polyline.vertices;
+            let area = (0..vertices.len())
+                .map(|i| {
+                    let (a, b) = (&vertices[i], &vertices[(i + 1) % vertices.len()]);
+                    let (p, q) = (a.location, b.location);
+                    let sweep = 4.0 * a.bulge.atan();
+                    let segment = if sweep == 0.0 {
+                        0.0
+                    } else {
+                        let radius = (q.x - p.x).hypot(q.y - p.y) / (2.0 * (sweep / 2.0).sin());
+                        radius * radius * (sweep - sweep.sin())
+                    };
+                    (p.x * q.y - q.x * p.y + segment) / 2.0
+                })
+                .sum::<f64>()
+                .abs();
+            assert!((area - expected).abs() < 1e-6, "case {index}: {area} {outline:?}");
+        }
     }
 
     #[test]

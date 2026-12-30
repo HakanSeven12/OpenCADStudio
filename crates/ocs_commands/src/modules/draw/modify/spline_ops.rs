@@ -96,7 +96,7 @@ pub fn spline_cut(spl: &Spline, t: f64) -> Option<(Spline, Spline)> {
 }
 
 /// The spline in space from its start to its end, a closed one opened at its seam.
-fn open_curve(spl: &Spline) -> Option<NurbsCurve3> {
+pub fn open_curve(spl: &Spline) -> Option<NurbsCurve3> {
     crate::entities::spline::nurbs3(spl)?.clamped()
 }
 
@@ -124,7 +124,7 @@ fn parameter_in_space(plan: &NurbsCurve, space: &NurbsCurve3, t: f64) -> Option<
 }
 
 /// An open spline with the properties of `template` along `curve`.
-fn open_piece(curve: &NurbsCurve3, template: &Spline) -> Spline {
+pub fn open_piece(curve: &NurbsCurve3, template: &Spline) -> Spline {
     let mut piece = template.clone();
     piece.common.handle = Handle::NULL;
     // The fit points describe the whole curve, not a piece of it.

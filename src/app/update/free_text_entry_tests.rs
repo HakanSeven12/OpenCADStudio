@@ -445,6 +445,66 @@ use crate::ui::messages::ClipboardMsg;
         assert_eq!(text_angles(&app), [0.0, 0.0]);
     }
 
+    /// Persian typed for a routine in the style of a mirrored stroke font
+    /// arrives as the keys pressed (#6368). A pasted letter, whose key is not
+    /// known, and text typed without a routine stay as they are.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_routine_gets_the_keys_of_a_persian_keyboard() {
+        use crate::ui::messages::TextInlineMsg;
+        use iced::keyboard::{self, key::{Code, Physical}, Key, Location, Modifiers};
+        let press = |app: &mut OpenCADStudio, letter: &str, code: Code, modifiers: Modifiers| {
+            let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Character(letter.into()),
+                modified_key: Key::Character(letter.into()),
+                physical_key: Physical::Code(code),
+                location: Location::Standard,
+                modifiers,
+                text: Some(letter.into()),
+                repeat: false,
+            });
+            let id = iced::window::Id::unique();
+            let status = iced::event::Status::Captured;
+            if let Some(message) = crate::app::view::window_event_with_context(event, status, id, true) {
+                let _ = app.update(message);
+            }
+        };
+        let line = |backward: bool, routine: bool, typed: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for style in app.tabs[0].scene.session.document.text_styles.iter_mut() {
+                style.font_file = "txt.shx".into();
+                style.true_type_font.clear();
+                style.flags.backward = backward;
+            }
+            let mut host = crate::app::plugin_host::HostSession::new(&mut app, 0);
+            assert!(host.execute_command("DTEXT 0,0 5 0"));
+            assert!(!routine || host.execute_command("_AFTERPAUSE NOSUCHLINE"));
+            let none = Modifiers::empty();
+            press(&mut app, "\u{633}", Code::KeyS, none);
+            press(&mut app, "\u{644}", Code::KeyG, none);
+            press(&mut app, "\u{627}", Code::KeyH, none);
+            press(&mut app, "\u{645}", Code::KeyL, none);
+            press(&mut app, "\u{61F}", Code::Slash, Modifiers::SHIFT);
+            press(&mut app, "\u{6F4}", Code::Digit4, none);
+            type_a_line(&mut app, typed);
+            let _ = app.update(Message::TextInline(TextInlineMsg::Ok));
+            let texts = app.tabs[0].scene.session.document.entities();
+            texts
+                .filter_map(|entity| match entity {
+                    EntityType::Text(text) => Some(text.value.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let salam = "\u{633}\u{644}\u{627}\u{645} A\u{6F4}\u{61F}";
+        assert_eq!(line(true, true, salam), ["sghl A4?"]);
+        assert_eq!(line(false, true, salam), [salam]);
+        assert_eq!(line(true, false, salam), [salam]);
+        let pasted = "\u{633}\u{67E}";
+        assert_eq!(line(true, true, pasted), [pasted]);
+    }
+
     /// A routine that starts DTEXT without a text goes on when the user is
     /// through with typing, not after the first line (#6266).
     #[test]

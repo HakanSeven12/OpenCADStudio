@@ -25,6 +25,7 @@ A frame at the start point shows the size and the angle while you are asked for 
 - **Fit**: pick both ends of the baseline, then the height; the text is squeezed or stretched to fit between the points.
 - Pressing Enter at the first prompt (without picking a point) continues one line below the last line you wrote in this drawing.
 - The rotation you type is remembered for the next `TEXT`. One you pick with the mouse is for this text only; after it, Enter at the rotation gives the angle typed last, `0` if there was none.
+- A LISP routine that joins the letters of a Persian SHX font (such as `KATEB`) can be used with the Persian keyboard: in a style with **Backward** or **Upside down** the routine gets the keys you pressed, as from an English keyboard.
 - With an annotative text style, the height prompt asks for the paper text height.
 - The default height and rotation in angle brackets use the drawing's units: the height uses the length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)), and the rotation uses the angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)) from [`ANGBASE`](ANGBASE-System-Variable).
 - The height in the settings line, and the style list, use the same formats.

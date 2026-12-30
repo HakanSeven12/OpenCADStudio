@@ -2307,6 +2307,9 @@ pub enum TextInlineMsg {
     // ── In-place single-line TEXT editor ────────────────────────────────
     /// Text-field input changed.
     Input(String),
+    /// A Persian or Arabic character was typed, on the key that has the second
+    /// one on an English keyboard.
+    TypedKey(char, char),
     /// Commit the editor: create or update the TEXT entity.
     Ok,
 }

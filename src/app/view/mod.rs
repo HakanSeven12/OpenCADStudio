@@ -863,6 +863,15 @@ pub(crate) fn window_event_with_context(
             if let Some(keytip) = crate::ui::ribbon::keytip_key_pressed(&key, modifiers, repeat) {
                 return keytip;
             }
+            // The focused field has taken the letter; the text editor on the
+            // drawing also wants to know its key (#6368).
+            if status == Status::Captured {
+                if let Some((letter, key)) =
+                    crate::app::text_inline::arabic_key(text.as_deref(), &physical_key, modifiers.shift())
+                {
+                    return Some(Message::TextInline(crate::ui::messages::TextInlineMsg::TypedKey(letter, key)));
+                }
+            }
             #[cfg(target_arch = "wasm32")]
             let accel = modifiers.command();
             // AltGr reaches Windows apps as Ctrl+Alt, and a macOS

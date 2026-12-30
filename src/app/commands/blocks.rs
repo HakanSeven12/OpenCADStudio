@@ -188,7 +188,8 @@ impl OpenCADStudio {
             return false;
         };
         let handles = crate::modules::insert::wblock::model_space_handles(&source);
-        let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(&source, &handles);
+        let (entities, mut deps) = super::super::command_driver::copy_to_clipboard_kernel(&source, &handles);
+        super::super::command_driver::clipboard::keep_parametric_source(&source, &entities, &mut deps);
         if entities.is_empty() {
             return false;
         }
@@ -230,10 +231,11 @@ impl OpenCADStudio {
         let document = &self.tabs[i].scene.session.document;
         let handles = ocs_session::copy_entities::in_drawing_order(document, handles);
         // Clone + dep-capture live in the shared kernel; storage stays here.
-        let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(
+        let (entities, mut deps) = super::super::command_driver::copy_to_clipboard_kernel(
             document,
             &handles,
         );
+        super::super::command_driver::clipboard::keep_parametric_source(document, &entities, &mut deps);
         let count = entities.len();
         self.copied.clipboard_base = base;
         self.copied.clipboard_ucs = Some(self.tabs[i].ucs_xform());

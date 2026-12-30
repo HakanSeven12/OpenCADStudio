@@ -77,6 +77,11 @@ pub struct ClipboardDeps {
     pub viewport_overrides: Vec<crate::copy_fixups::ViewportOverride>,
     /// The styles, definitions and overrides the copied toolset objects name.
     pub toolset: ocs_model::entities::arch::Carried,
+    /// The source drawing as it was, when the blocks include some with the
+    /// visibility parameters of BricsCAD: a paste into another drawing reads
+    /// them there. Not kept when the copy leaves the program.
+    #[serde(skip)]
+    pub parametric_source: Option<std::sync::Arc<document::Document>>,
 }
 
 mod dim_style_refs_serde {
@@ -546,6 +551,7 @@ impl ClipboardDeps {
                 .flatten()
                 .collect(),
             toolset,
+            parametric_source: None,
         }
     }
 

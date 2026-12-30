@@ -41,4 +41,4 @@ A warning sign marks an object that shows the same in every state of the paramet
 - Each change is one undo step, and is stored the way BricsCAD stores it (see [`VISIBILITYSTATES`](VISIBILITYSTATES-Command), which does the same from the command line).
 - The palette works in model space only. In the Block Editor or a layout it says so.
 - A block can have as many visibility parameters as you like. An object several of them rule shows only when all of them show it.
-- `INSERT` of such a drawing brings the parameters into the block. Every reference has its own states: select it and pick them in Properties, one list per parameter.
+- `INSERT` of such a drawing brings the parameters into the block. Every reference has its own states: select it and pick them in Properties, one list per parameter. Copying references into another drawing brings the parameters and the states shown along.

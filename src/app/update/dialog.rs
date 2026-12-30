@@ -487,7 +487,7 @@ impl OpenCADStudio {
 
     /// The definitions just brought in from `source`, as the record there and
     /// the name here, keep the visibility parameters BricsCAD gave them.
-    pub(super) fn adopt_visibility_parameters<'a>(
+    pub(in crate::app) fn adopt_visibility_parameters<'a>(
         &mut self,
         i: usize,
         source: &document::Document,

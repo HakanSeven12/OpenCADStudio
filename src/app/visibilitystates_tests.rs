@@ -356,10 +356,50 @@ mod palette {
             .collect()
     }
 
-    /// #6318: the drawing inserted as a block keeps its parameters, every
-    /// reference its own states, also copied, saved and opened again.
+    /// Pasted into another drawing, each reference shows the states it had and
+    /// goes on taking others; a second paste makes no second block.
     #[test]
-    fn an_inserted_block_keeps_its_parameters_and_each_reference_its_states() {
+    fn references_pasted_into_another_drawing_keep_their_parameters() {
+        let (mut app, references) = cabinets();
+        let from = app.active_tab;
+        let states: Vec<_> = references
+            .iter()
+            .map(|r| shown(&app.tabs[from].scene.session.document, *r))
+            .collect();
+        // The copied references show copies only: the block itself comes along.
+        assert_eq!(app.copy_entities_to_clipboard(from, &references, glam::DVec3::ZERO), 3);
+        app.automation_op(r#"{"op":"new"}"#);
+        let to = app.active_tab;
+        assert_ne!(from, to);
+        app.push_undo_snapshot(to, "PASTECLIP");
+        let pasted = app.finalize_paste(to, None);
+        let document = &app.tabs[to].scene.session.document;
+        assert_eq!(pasted.iter().map(|r| shown(document, *r)).collect::<Vec<_>>(), states);
+        let blocks = document.block_records.len();
+        let done = app.tabs[to].scene.set_bricscad_visibility(pasted[0], "P1", "S2");
+        assert_eq!(done, Ok(true));
+        let document = &app.tabs[to].scene.session.document;
+        assert_eq!(shown(document, pasted[0])[0], ("P1".to_string(), "S2".to_string()));
+        assert_eq!(shown(document, pasted[1]), states[1]);
+        let records = document.block_records.len();
+        assert!(records <= blocks + 1);
+        let again = app.finalize_paste(to, None);
+        let document = &app.tabs[to].scene.session.document;
+        assert_eq!(shown(document, again[1]), states[1]);
+        assert!(document.block_records.contains("CABINET"));
+
+        let scene = &mut app.tabs[to].scene;
+        scene.sync_native_parametric_graph();
+        let version = scene.session.document.version;
+        let saved = crate::io::save_to_bytes(&scene.session.document, "dwg", version).unwrap();
+        let reopened =
+            crate::io::load_bytes_finalized(std::path::Path::new("saved.dwg"), saved).unwrap();
+        assert_eq!(shown(&reopened, pasted[1]), states[1]);
+    }
+
+    /// A drawing with three references to a block of three parameters, the last
+    /// one a copy of the second, each in states of its own.
+    fn cabinets() -> (OpenCADStudio, [Handle; 3]) {
         let mut file = opened("authoring-select.dwg");
         send(&mut file, VisMsg::Name("P2".into(), None, true));
         send(&mut file, VisMsg::NameTyped("P3".into()));
@@ -388,7 +428,15 @@ mod palette {
             &crate::entities::transform::EntityTransform::Translate(glam::DVec3::new(0.0, 50.0, 0.0)),
         )[0];
         set(&mut app, copy, "P1", "S2");
+        (app, [first, second, copy])
+    }
 
+    /// #6318: the drawing inserted as a block keeps its parameters, every
+    /// reference its own states, also copied, saved and opened again.
+    #[test]
+    fn an_inserted_block_keeps_its_parameters_and_each_reference_its_states() {
+        let (mut app, [first, second, copy]) = cabinets();
+        let i = app.active_tab;
         let pairs = |list: [&str; 3]| -> Vec<(String, String)> {
             ["P1", "P2", "P3"].iter().zip(list).map(|(p, s)| (p.to_string(), s.to_string())).collect()
         };

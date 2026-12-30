@@ -1061,7 +1061,7 @@ mod join_tests {
         arc.start_angle = 198_f64.to_radians();
         arc.end_angle = 105_f64.to_radians();
         let point = DVec3::new(arc.center.x + arc.radius, arc.center.y, 0.0);
-        let parts = break_entity(&EntityType::Arc(arc.clone()), point, point).unwrap();
+        let parts = break_entity(&EntityType::Arc(arc.clone()), point, point, DVec3::Z).unwrap();
         assert_eq!(parts.len(), 2);
 
         for (first, second) in [(0, 1), (1, 0)] {

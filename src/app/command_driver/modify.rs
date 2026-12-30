@@ -313,11 +313,12 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         use crate::modules::draw::modify::break_cmd::break_entity;
+        let up = self.tabs[i].ucs_xform().axes().3;
         let replacement = self.tabs[i]
             .scene
             .session.document
             .get_entity(handle)
-            .and_then(|e| break_entity(e, p1, p2));
+            .and_then(|e| break_entity(e, p1, p2, up));
         match replacement {
             Some(frags) => {
                 let unchanged = frags.len() == 1

@@ -284,6 +284,10 @@ pub fn dimension_text_grip_position(
     if let Some(p) = stored_text_point(dim) {
         return Some(p);
     }
+    if let Some((local, normal)) = dimension_in_ocs(dim) {
+        return dimension_text_grip_position(&local, document, anno_scale)
+            .map(|position| point_from_dimension_ocs(position, normal));
+    }
 
     // For automatic text, use the same text-building path used by the
     // dimension picture so the grip follows the actual DIMSTYLE placement,

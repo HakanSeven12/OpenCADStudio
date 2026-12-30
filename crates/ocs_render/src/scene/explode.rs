@@ -2287,39 +2287,7 @@ fn with_dim_linetype(
 }
 
 pub fn explode_dimension(dim: &Dimension, doc: &Document) -> Vec<EntityType> {
-    if let Dimension::Arc(arc) = dim {
-        if let Some((local_arc, normal)) = crate::entities::dimension::arc_dimension_in_ocs(arc) {
-            let (x_axis, y_axis) =
-                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
-            let plane = WorkingPlane::new(
-                DVec3::ZERO,
-                DVec3::new(x_axis.0, x_axis.1, x_axis.2),
-                DVec3::new(y_axis.0, y_axis.1, y_axis.2),
-            );
-            return explode_dimension(&Dimension::Arc(local_arc), doc)
-                .into_iter()
-                .map(|entity| plane.place_entity(entity))
-                .collect();
-        }
-    }
-    if let Dimension::LargeRadial(radial) = dim {
-        if let Some((local_radial, normal)) =
-            crate::entities::dimension::large_radial_dimension_in_ocs(radial)
-        {
-            let (x_axis, y_axis) =
-                crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
-            let plane = WorkingPlane::new(
-                DVec3::ZERO,
-                DVec3::new(x_axis.0, x_axis.1, x_axis.2),
-                DVec3::new(y_axis.0, y_axis.1, y_axis.2),
-            );
-            return explode_dimension(&Dimension::LargeRadial(local_radial), doc)
-                .into_iter()
-                .map(|entity| plane.place_entity(entity))
-                .collect();
-        }
-    }
-    if let Some((local, normal)) = crate::entities::dimension::linear_dimension_in_ocs(dim) {
+    if let Some((local, normal)) = crate::entities::dimension::dimension_in_ocs(dim) {
         let (x_axis, y_axis) =
             crate::entities::transform::ocs_axes((normal.x, normal.y, normal.z));
         let plane = WorkingPlane::new(

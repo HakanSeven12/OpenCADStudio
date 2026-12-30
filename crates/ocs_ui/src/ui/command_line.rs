@@ -3140,6 +3140,12 @@ pub enum CommandLineMsg {
     /// A text field captured SPACE while it is rebound away from
     /// COMMANDSPACE; run the binding only if the command input has focus.
     SpaceProbe,
+    /// A text field took this chord (Ctrl+A, Ctrl+C, Ctrl+X) for its text:
+    /// ask whether it was the command line.
+    ChordProbe(String),
+    /// It was the command line: with nothing typed there, the chord is the
+    /// drawing's.
+    ChordResolved(String),
     /// The command input has focus: drop the space it just typed and run the
     /// SPACE binding.
     SpaceResolved,

@@ -606,6 +606,8 @@ pub struct Ribbon {
     /// The tab shown before the Image tab opened, while only raster images
     /// are selected.
     image_open: Option<usize>,
+    /// The tab on show before POWERDIM's came up.
+    power_dim_open: Option<usize>,
     /// The tab shown before the Layout tab opened, while a layout is current.
     layout_open: Option<usize>,
     /// Plugin tabs (API v27) shown only while the selection matches them.
@@ -891,6 +893,7 @@ impl Ribbon {
             text_editor_open: None,
             hatch_open: None,
             image_open: None,
+            power_dim_open: None,
             layout_open: None,
             plugin_contextual: Default::default(),
             plugin_context_on: Default::default(),
@@ -1209,6 +1212,12 @@ impl Ribbon {
         self.set_context(&ContextRule::HatchEdit, hatching);
     }
 
+    /// Show POWERDIM's tab while it runs, and return to the previous tab
+    /// after it.
+    pub fn set_power_dim_context(&mut self, running: bool) {
+        self.set_context(&ContextRule::PowerDim, running);
+    }
+
     /// Show the Image tab while only raster images are selected, and return
     /// to the previous tab when the selection changes.
     pub fn set_image_context(&mut self, selected: bool) {
@@ -1222,6 +1231,7 @@ impl Ribbon {
             ContextRule::TableCell => Some(&mut self.table_cell_open),
             ContextRule::BlockEdit => Some(&mut self.block_editing),
             ContextRule::HatchEdit => Some(&mut self.hatch_open),
+            ContextRule::PowerDim => Some(&mut self.power_dim_open),
             ContextRule::ImageSelect => Some(&mut self.image_open),
             ContextRule::LayoutOpen => Some(&mut self.layout_open),
             ContextRule::Other(_) => None,
@@ -1245,7 +1255,7 @@ impl Ribbon {
             .is_some_and(|module| self.in_context(rule, module.id()));
         let last = self.modules.len().saturating_sub(1);
         // A selection's tab the user hid is not brought forward.
-        let hidden = matches!(rule, ContextRule::ImageSelect | ContextRule::HatchEdit)
+        let hidden = matches!(rule, ContextRule::ImageSelect | ContextRule::HatchEdit | ContextRule::PowerDim)
             && self
                 .layout
                 .hidden_tabs
@@ -1284,6 +1294,7 @@ impl Ribbon {
             ContextRule::TableCell => self.table_cell_open.is_some(),
             ContextRule::BlockEdit => self.block_editing.is_some(),
             ContextRule::HatchEdit => self.hatch_open.is_some(),
+            ContextRule::PowerDim => self.power_dim_open.is_some(),
             ContextRule::ImageSelect => self.image_open.is_some(),
             ContextRule::LayoutOpen => self.layout_open.is_some(),
             ContextRule::Other(_) => false,
@@ -1366,6 +1377,7 @@ impl Ribbon {
                 let previous = [
                     Some(self.active),
                     self.image_open,
+                    self.power_dim_open,
                     self.hatch_open,
                     self.text_editor_open,
                     self.table_cell_open,
@@ -1388,6 +1400,7 @@ impl Ribbon {
                 // A tab opened over this one no longer returns to it.
                 for back in [
                     &mut self.image_open,
+                    &mut self.power_dim_open,
                     &mut self.hatch_open,
                     &mut self.text_editor_open,
                     &mut self.table_cell_open,

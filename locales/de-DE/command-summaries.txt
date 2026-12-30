@@ -1200,6 +1200,7 @@ XDWGFADECTL = Legt in Prozent fest, wie stark externe Referenzen zum Hintergrund
 XEDIT = Legt fest, ob andere Zeichnungen diese Zeichnung direkt bearbeiten dürfen, wenn sie als externe Referenz verwendet wird.
 XFADECTL = Legt in Prozent fest, wie stark Objekte außerhalb der bearbeiteten Referenz ausgeblendet werden.
 XLINE = Erzeugt Hilfslinien, die in beide Richtungen ins Unendliche verlaufen.
+XLINELAYER = Legt den Layer fest, auf dem neue Hilfslinien und Strahlen platziert werden.
 XNOTIFYTIME = Legt fest, wie viele Minuten zwischen den Prüfungen auf auf dem Datenträger geänderte angehängte Zeichnungsreferenzen vergehen.
 XOPEN = Öffnet die Zeichnungsdatei einer ausgewählten externen Referenz in einer neuen Registerkarte.
 XR = Wie XREF.

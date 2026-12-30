@@ -2967,6 +2967,12 @@ impl OpenCADStudio {
                         }
                         p.extend(halo);
                     }
+                    let as_dimension = self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                        command.hover_entity().is_some_and(|c| c.hover_shows_dimension())
+                    });
+                    if as_dimension {
+                        p.extend(self.dimension_preview_wires(i, hover_point).unwrap_or_default());
+                    }
                 }
                 p
             } else if is_gathering

@@ -39,6 +39,17 @@ pub struct ColorExtras {
     /// Only the seven standard colours (no greys, no recent colours) before
     /// Select Color..., as a style dialog's colour list.
     pub standard_only: bool,
+    /// The colour ByLayer stands for here, shown in its swatches; `None`
+    /// keeps the neutral grey.
+    pub by_layer_color: Option<Color>,
+}
+
+impl ColorExtras {
+    fn swatch_color(&self, color: AcadColor) -> Color {
+        self.by_layer_color
+            .filter(|_| color == AcadColor::ByLayer)
+            .unwrap_or_else(|| acad_color_display(color).0)
+    }
 }
 
 thread_local! {
@@ -140,7 +151,7 @@ pub fn color_selector_with_name<'a>(
     on_toggle: Message,
     on_more: Message,
 ) -> Element<'a, Message> {
-    let (cur_bg, _) = acad_color_display(current);
+    let cur_bg = extras.swatch_color(current);
     let cur_name = display_name
         .map(str::to_string)
         .unwrap_or_else(|| color_display_name(current));
@@ -302,7 +313,7 @@ pub fn color_list_with_current<'a>(
     let mut initial_selected: Option<usize> = None;
 
     let mut push_color = |color: AcadColor, label_str: String| {
-        let (bg, _) = acad_color_display(color);
+        let bg = extras.swatch_color(color);
         let msg = on_select(color);
         if initial_selected.is_none() && current == Some(color) {
             initial_selected = Some(rows.len());

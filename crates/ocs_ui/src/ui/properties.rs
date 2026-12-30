@@ -776,6 +776,11 @@ pub struct PropertiesPanel {
     /// Width of the panel whose rows are being built (the docked palette
     /// or Quick Properties), for sizing a row's dropdown list.
     pub rendering_width: std::cell::Cell<f32>,
+    /// The layers of the objects shown (the current layer without any).
+    pub shown_layers: Vec<String>,
+    /// The colour ByLayer stands for: the one colour of `shown_layers`, set
+    /// by the app before it draws the panel. `None` where they differ.
+    pub by_layer_color: std::cell::Cell<Option<Color>>,
     /// The row selected by pressing its name, keyed `section/name`. Its
     /// name cell is lit and its combo / pick buttons show.
     pub selected_row: Option<String>,
@@ -831,6 +836,8 @@ impl Default for PropertiesPanel {
             picker_in_quick: false,
             rendering_quick: std::cell::Cell::new(false),
             rendering_width: std::cell::Cell::new(0.0),
+            shown_layers: vec![],
+            by_layer_color: std::cell::Cell::new(None),
             selected_row: None,
             active_field: None,
             field_key_by_id: HashMap::default(),
@@ -1334,6 +1341,7 @@ impl PropertiesPanel {
                 crate::ui::color_select::ColorExtras {
                     none: true,
                     by_layer: true,
+                    by_layer_color: self.by_layer_color.get(),
                     by_block: true,
                     flat: self.rendering_quick.get(),
                     ..Default::default()
@@ -1370,6 +1378,7 @@ impl PropertiesPanel {
             {
                 crate::ui::color_select::ColorExtras {
                     by_layer: true,
+                    by_layer_color: self.by_layer_color.get(),
                     by_block: true,
                     flat: self.rendering_quick.get(),
                     ..Default::default()
@@ -1404,6 +1413,7 @@ impl PropertiesPanel {
             self.color_picker_open && self.picker_here(),
             crate::ui::color_select::ColorExtras {
                 by_layer: true,
+                by_layer_color: self.by_layer_color.get(),
                 by_block: true,
                 flat: self.rendering_quick.get(),
                 ..Default::default()
@@ -1420,6 +1430,7 @@ impl PropertiesPanel {
             self.color_picker_open && self.picker_here(),
             crate::ui::color_select::ColorExtras {
                 by_layer: true,
+                by_layer_color: self.by_layer_color.get(),
                 by_block: true,
                 flat: self.rendering_quick.get(),
                 ..Default::default()

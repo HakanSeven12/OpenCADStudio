@@ -510,11 +510,32 @@ impl OpenCADStudio {
                 }
                 pending
             };
+        // What POWERDIM's dimension lies over steps aside, in the same undo step.
+        let powered = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.dimension_input())
+            .is_some_and(|input| input.is_power_dimension());
+        if let (true, Some(handle)) = (powered, committed) {
+            let step = self.current_dimdli(i);
+            let scene = &mut self.tabs[i].scene;
+            let overlapped = super::dim_edit::overlapping_dimensions(scene, handle);
+            super::dim_edit::step_dimensions_aside(scene, handle, overlapped, step);
+        }
         self.tabs[i].dirty = true;
         self.tabs[i].scene.clear_preview_wire();
         self.tabs[i].snap_result = None;
         if let Some(pd) = pending {
             self.commit_undo_delta(i, pd);
+        }
+        if let (true, Some(handle)) = (powered && continue_command, committed) {
+            let tab = &mut self.tabs[i];
+            if let Some(entity) = tab.scene.session.document.get_entity_arc(handle) {
+                let lines = super::dim_edit::dimension_lines(&tab.scene, entity.common().owner_handle);
+                if let Some(input) = tab.active_cmd.as_mut().and_then(|c| c.dimension_input_mut()) {
+                    input.dimension_placed(handle, &entity, lines);
+                }
+            }
         }
         // The measuring snaps were kept for this commit; a command that goes on
         // (DIM) starts its next dimension without them.
@@ -542,8 +563,12 @@ impl OpenCADStudio {
             }
         }
         if continue_command {
-            if let Some(prompt) = self.tabs[i].active_cmd.as_ref().map(|cmd| cmd.prompt()) {
+            if let Some(command) = self.tabs[i].active_cmd.as_ref() {
+                let (prompt, options) = (command.prompt(), command.options());
                 self.command_line.push_info(&prompt);
+                if powered {
+                    self.command_line.set_step_options(options);
+                }
             }
         } else {
             self.tabs[i].active_cmd = None;

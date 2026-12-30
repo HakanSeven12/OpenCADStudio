@@ -2894,6 +2894,7 @@ retained_contributors={}",
         }
         if !headless {
             let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;
+            crate::perf::note_prepare_time(prepare_ms);
             // The views this frame draws again; the others keep their frame.
             let drawn = || {
                 slots

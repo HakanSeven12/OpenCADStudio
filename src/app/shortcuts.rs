@@ -171,6 +171,13 @@ pub(super) fn is_global_key(key: &str) -> bool {
             && !matches!(key.rsplit('+').next(), Some("A" | "C" | "V" | "X")))
 }
 
+/// The chords a text field takes for its own text. The empty command line has
+/// none, so there they are the drawing's (#6372). Ctrl+V is not one: the
+/// field leaves it to the paste shortcut, which looks at the focus itself.
+pub(super) fn is_text_chord(key: &str) -> bool {
+    key.starts_with(ACCEL) && matches!(key.rsplit('+').next(), Some("A" | "C" | "X"))
+}
+
 pub(super) fn is_named_key(key: &str) -> bool {
     matches!(
         key,
@@ -1590,6 +1597,27 @@ mod tests {
         rows.iter()
             .map(|(k, c)| (k.to_string(), c.to_string()))
             .collect()
+    }
+
+    /// Ctrl+A in the command line is the drawing's while nothing is typed
+    /// there (#6372).
+    #[test]
+    fn a_chord_the_empty_command_line_took_runs_in_the_drawing() {
+        let all = format!("{ACCEL}+A");
+        assert!(is_text_chord(&all) && !is_global_key(&all));
+        assert!(!is_text_chord(&format!("{ACCEL}+V")) && !is_text_chord("A"));
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("LINE 0,0 10,0 ");
+        let mut selected = |typed: &str| {
+            let i = app.active_tab;
+            app.tabs[i].scene.session.deselect_all();
+            app.command_line.input = typed.into();
+            let _ = app.update(Message::CommandLine(CommandLineMsg::ChordResolved(all.clone())));
+            app.tabs[i].scene.session.selection_set.selected.len()
+        };
+        assert_eq!(selected(""), 1);
+        assert_eq!(selected("LINE"), 0, "the text typed is selected instead");
     }
 
     #[test]

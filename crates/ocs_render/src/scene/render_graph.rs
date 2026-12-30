@@ -9,7 +9,7 @@
 use document::entities::Insert;
 use document::types::{Color, Transform, Vector3};
 use document::{Document, EntityType, Handle};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::scene::view::render::{
     has_resolved_book_color, has_resolved_book_color_common, is_effective_layer_zero,
@@ -314,8 +314,145 @@ impl InstanceContext {
     }
 }
 
+/// A broad phase for picking fills in large referenced drawings. Keep only
+/// source handles, in document and block order. The walker still resolves
+/// each instance, its annotation context, visibility, layer and clips.
+#[derive(Default)]
+pub(super) struct HatchSources {
+    hosts: Vec<(Handle, Handle)>,
+    members: FxHashMap<Handle, Box<[Handle]>>,
+}
+
+impl HatchSources {
+    const LARGE_BLOCK: usize = 256;
+
+    // Resolve only ordinary INSERT edges. A primitive cannot turn into a
+    // fill at another scale. Keep other block owners (dimensions, leaders,
+    // tables, etc.) for the contextual walker, just like unknown entities.
+    fn may_place<'a>(
+        doc: &'a Document,
+        entity: &'a EntityType,
+        memo: &mut FxHashMap<&'a str, bool>,
+        depth: usize,
+    ) -> bool {
+        match entity {
+            EntityType::Line(_)
+            | EntityType::Arc(_)
+            | EntityType::Circle(_)
+            | EntityType::Ellipse(_)
+            | EntityType::Spline(_)
+            | EntityType::LwPolyline(_)
+            | EntityType::Polyline2D(_)
+            | EntityType::Polyline3D(_)
+            | EntityType::Point(_)
+            | EntityType::Text(_)
+            | EntityType::MText(_)
+            | EntityType::Face3D(_)
+            | EntityType::Ray(_)
+            | EntityType::XLine(_)
+            | EntityType::AttributeDefinition(_)
+            | EntityType::Block(_)
+            | EntityType::BlockEnd(_) => false,
+            EntityType::Insert(insert) if depth < 32 => {
+                let name = insert.block_name.as_str();
+                if let Some(&answer) = memo.get(name) {
+                    return answer;
+                }
+                // A missing or ambiguous name, a cycle, or a deep chain
+                // always falls through to the normal placement checks.
+                let Some(record) = doc.block_records.get(name) else {
+                    return true;
+                };
+                if memo.len() >= 65_536 {
+                    return true;
+                }
+                memo.insert(name, true);
+                let possible = record.entity_handles.iter().any(|&h| {
+                    doc.get_entity(h)
+                        .is_some_and(|e| Self::may_place(doc, e, memo, depth + 1))
+                });
+                memo.insert(name, possible);
+                possible
+            }
+            _ => true,
+        }
+    }
+
+    pub(super) fn build(document: &Document) -> Option<Self> {
+        // Bound both the scratch set and the retained lists. Dense drawings
+        // can use the normal walk without duplicating their whole directory.
+        const LIMIT: usize = 262_144;
+        let mut sources = Self::default();
+        if !any_block_definition_holds(document, |e| matches!(e, EntityType::Hatch(_))) {
+            return Some(sources);
+        }
+        let mut memo = FxHashMap::default();
+        let mut candidates = FxHashSet::default();
+        for entity in document.entities() {
+            if !Self::may_place(document, entity, &mut memo, 0) {
+                continue;
+            }
+            let common = entity.common();
+            let handle = common.handle;
+            if candidates.len() >= LIMIT
+                || handle.is_null()
+                || !candidates.insert(handle)
+                || !document
+                    .get_entity(handle)
+                    .is_some_and(|e| std::ptr::eq(e, entity))
+            {
+                return None;
+            }
+            if !matches!(entity, EntityType::Hatch(_)) {
+                sources.hosts.push((common.owner_handle, handle));
+            }
+        }
+        let mut remaining = LIMIT;
+        for record in document.block_records.iter() {
+            if record.entity_handles.len() < Self::LARGE_BLOCK {
+                continue;
+            }
+            let mut selected = Vec::new();
+            for &h in &record.entity_handles {
+                if candidates.contains(&h) {
+                    remaining = remaining.checked_sub(1)?;
+                    selected.push(h);
+                }
+            }
+            if sources.members.len() >= 8192
+                || sources
+                    .members
+                    .insert(record.handle, selected.into_boxed_slice())
+                    .is_some()
+            {
+                return None;
+            }
+        }
+        Some(sources)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.hosts.is_empty()
+    }
+
+    pub(super) fn hosts<'a>(
+        &'a self,
+        doc: &'a Document,
+        block: Handle,
+    ) -> impl Iterator<Item = &'a EntityType> {
+        self.hosts.iter().filter_map(move |&(owner, handle)| {
+            if block.is_null() || owner.is_null() || owner == block {
+                doc.get_entity(handle)
+            } else {
+                None
+            }
+        })
+    }
+}
+
 pub struct RenderSceneGraph<'a> {
     document: &'a Document,
+    hatch_sources: Option<&'a HatchSources>,
     frozen_layers: Option<&'a FxHashSet<Handle>>,
     /// Session LAYWALK visible-layer set of the space this graph renders,
     /// carried like `frozen_layers`. `None` = the space is not walked (or
@@ -345,6 +482,7 @@ impl<'a> RenderSceneGraph<'a> {
     ) -> Self {
         Self {
             document,
+            hatch_sources: None,
             frozen_layers,
             layer_walk: None,
             annotation_scale_handle,
@@ -356,6 +494,11 @@ impl<'a> RenderSceneGraph<'a> {
             revealed: None,
             dictionary_owners: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(super) fn for_hatch_picking(mut self, sources: Option<&'a HatchSources>) -> Self {
+        self.hatch_sources = sources;
+        self
     }
 
     pub fn with_visibility_reveal(mut self, handles: &'a FxHashSet<Handle>) -> Self {
@@ -604,7 +747,12 @@ impl<'a> RenderSceneGraph<'a> {
         let Some(record) = block_record_by_name(self.document, block_name) else {
             return;
         };
-        for &handle in &record.entity_handles {
+        let members = self
+            .hatch_sources
+            .filter(|_| record.entity_handles.len() >= HatchSources::LARGE_BLOCK)
+            .and_then(|sources| sources.members.get(&record.handle))
+            .map_or(record.entity_handles.as_slice(), |handles| handles.as_ref());
+        for &handle in members {
             let Some(source) = self.document.get_entity(handle) else {
                 continue;
             };
@@ -1020,7 +1168,173 @@ pub fn member_leads_to_kind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::Scene;
     use document::xdata::ExtendedDataRecord;
+
+    fn fill_site() -> (Scene, Handle, Handle) {
+        use document::entities::{BoundaryEdge, BoundaryPath, Hatch, Line, PolylineEdge};
+        use document::types::Vector2;
+        let mut scene = Scene::new();
+        let mut layer = document::tables::Layer::new("Detail");
+        layer.handle = scene.session.document.allocate_handle();
+        let detail = layer.handle;
+        scene.session.document.layers.add(layer).unwrap();
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            vec![
+                Vector2::new(0., 0.),
+                Vector2::new(4., 0.),
+                Vector2::new(0., 3.),
+            ],
+            true,
+        )));
+        let mut fill = Hatch::new();
+        fill.is_solid = true;
+        fill.paths.push(path);
+        fill.common.layer = "Detail".into();
+        scene.define_block_raw(
+            "PART",
+            Vector3::ZERO,
+            vec![EntityType::Hatch(Box::new(fill.clone()))],
+        );
+        scene.define_block_raw(
+            "LINES",
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_coords(0., 0., 0., 1., 1., 0.))],
+        );
+        scene.define_block_raw(
+            "NESTED",
+            Vector3::ZERO,
+            vec![EntityType::Insert(Box::new(Insert::new(
+                "LINES",
+                Vector3::ZERO,
+            )))],
+        );
+        let mut mixed: Vec<_> = (0..HatchSources::LARGE_BLOCK)
+            .map(|n| EntityType::Line(Line::from_coords(0., n as f64, 0., 2., n as f64, 0.)))
+            .collect();
+        mixed.push(EntityType::Insert(Box::new(Insert::new(
+            "NESTED",
+            Vector3::ZERO,
+        ))));
+        let mut array = Insert::new("PART", Vector3::new(10., 0., 0.));
+        array.column_count = 2;
+        array.column_spacing = 6.;
+        mixed.push(EntityType::Insert(Box::new(array)));
+        fill.common.layer = "0".into();
+        mixed.push(EntityType::Hatch(Box::new(fill)));
+        scene
+            .define_block_from_owned_entities(mixed, "SITE", glam::DVec3::ZERO)
+            .unwrap();
+        let host = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
+            "SITE",
+            Vector3::new(100., 0., 0.),
+        ))));
+        (scene, host, detail)
+    }
+
+    fn compare_fill_walks(scene: &Scene, host: Handle, sources: &HatchSources) -> Vec<[f64; 4]> {
+        let doc = &scene.session.document;
+        let block = scene.interaction_block_handle();
+        let full = scene.collect_insert_hatches(block, None, doc.entities());
+        let sparse = scene.collect_insert_hatches(block, Some(sources), sources.hosts(doc, block));
+        assert_eq!(full.len(), sparse.len());
+        let boxes = |fills: &[crate::scene::model::hatch_model::HatchModel]| {
+            fills
+                .iter()
+                .map(|h| crate::scene::hatch_interaction_aabb(h).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(boxes(&full[&host]), boxes(&sparse[&host]));
+        boxes(&sparse[&host])
+    }
+
+    #[test]
+    fn sparse_fill_walk_keeps_nested_arrays_and_block_order() {
+        let (scene, host, _) = fill_site();
+        let doc = &scene.session.document;
+        let sources = HatchSources::build(doc).unwrap();
+        let site = block_record_by_name(doc, "SITE").unwrap();
+        assert_eq!(sources.members[&site.handle].len(), 2);
+        let hits = compare_fill_walks(&scene, host, &sources);
+        assert_eq!(hits.len(), 3);
+        assert_eq!(
+            hits.iter().map(|b| b[0]).collect::<Vec<_>>(),
+            vec![110., 116., 100.]
+        );
+    }
+
+    #[test]
+    fn sparse_fill_walk_checks_the_current_viewport_on_every_placement() {
+        let (mut scene, host, detail) = fill_site();
+        scene.session.document.add_layout("Sheet").unwrap();
+        scene.set_current_layout("Sheet".to_string());
+        let vp = scene.add_entity(EntityType::Viewport(Box::new(
+            document::entities::Viewport::new(),
+        )));
+        scene.session.active_viewport = Some(vp);
+        let sources = HatchSources::build(&scene.session.document).unwrap();
+        assert_eq!(compare_fill_walks(&scene, host, &sources).len(), 3);
+        let Some(EntityType::Viewport(view)) = scene.session.document.get_entity_mut(vp) else {
+            unreachable!()
+        };
+        view.frozen_layers = vec![detail];
+        assert_eq!(compare_fill_walks(&scene, host, &sources).len(), 1);
+        scene.session.active_viewport = None;
+        let block = scene.interaction_block_handle();
+        let hosts = sources.hosts(&scene.session.document, block);
+        assert!(!scene
+            .collect_insert_hatches(block, Some(&sources), hosts)
+            .contains_key(&host));
+    }
+
+    #[test]
+    fn sparse_fill_sources_follow_viewport_motion_but_expire_on_geometry_edits() {
+        use document::entities::{Line, Viewport};
+        use std::sync::Arc;
+        if Scene::low_memory_viewing() {
+            return;
+        }
+        let (mut scene, host, _) = fill_site();
+        assert!(scene.hatch_pick_sources().is_none());
+        scene.session.document.add_layout("Sheet").unwrap();
+        scene.set_current_layout("Sheet".to_string());
+        let mut vp = Viewport::new();
+        vp.width = 120.;
+        vp.height = 80.;
+        vp.view_height = 40.;
+        let viewport = scene.add_entity(EntityType::Viewport(Box::new(vp)));
+        scene.session.active_viewport = Some(viewport);
+        let doc = &mut scene.session.document;
+        for n in doc.entity_count()..65_536 {
+            let y = n as f64;
+            doc.add_entity(EntityType::Line(Line::from_coords(0., y, 0., 1., y, 0.)))
+                .unwrap();
+        }
+        scene.bump_geometry();
+        let initial = scene.hatch_pick_sources().unwrap();
+        assert_eq!(scene.insert_hatches_for_click()[&host].len(), 3);
+        let bounds = iced::Rectangle::with_size(iced::Size::new(800., 600.));
+        let epoch = scene.epochs.geometry_epoch;
+        scene.pan_active_viewport(12., -4., bounds);
+        assert!(scene.epochs.geometry_epoch > epoch);
+        assert!(Arc::ptr_eq(&initial, &scene.hatch_pick_sources().unwrap()));
+
+        let another = scene.add_entity(EntityType::Insert(Box::new(Insert::new(
+            "SITE",
+            Vector3::new(200., 0., 0.),
+        ))));
+        let fresh = scene.hatch_pick_sources().unwrap();
+        assert!(!Arc::ptr_eq(&initial, &fresh));
+        assert_eq!(compare_fill_walks(&scene, another, &fresh).len(), 3);
+        scene.erase_entities(&[another]);
+        let after = scene.hatch_pick_sources().unwrap();
+        assert!(!Arc::ptr_eq(&fresh, &after));
+        let block = scene.interaction_block_handle();
+        assert!(!after
+            .hosts(&scene.session.document, block)
+            .any(|e| e.common().handle == another));
+    }
 
     #[test]
     fn applied_block_scale_skips_annotative_rescaling() {

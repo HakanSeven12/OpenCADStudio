@@ -863,6 +863,15 @@ pub(crate) fn window_event_with_context(
             if let Some(keytip) = crate::ui::ribbon::keytip_key_pressed(&key, modifiers, repeat) {
                 return keytip;
             }
+            // The focused field has taken the letter; the text editor on the
+            // drawing also wants to know its key (#6368).
+            if status == Status::Captured {
+                if let Some((letter, key)) =
+                    crate::app::text_inline::arabic_key(text.as_deref(), &physical_key, modifiers.shift())
+                {
+                    return Some(Message::TextInline(crate::ui::messages::TextInlineMsg::TypedKey(letter, key)));
+                }
+            }
             #[cfg(target_arch = "wasm32")]
             let accel = modifiers.command();
             // AltGr reaches Windows apps as Ctrl+Alt, and a macOS
@@ -1012,6 +1021,11 @@ pub(crate) fn window_event_with_context(
             }
             if status == Status::Ignored || crate::app::shortcuts::is_global_key(&shortcut) {
                 return Some(Message::Shortcut(ShortcutMsg::Pressed(shortcut)));
+            }
+            // Only in the main window: there one field at a time has the focus,
+            // while a field of another window leaves the command line its own.
+            if is_main && crate::app::shortcuts::is_text_chord(&shortcut) {
+                return Some(Message::CommandLine(CommandLineMsg::ChordProbe(shortcut)));
             }
             // A text field captured the key. SPACE rebound away from
             // COMMANDSPACE still fires from the command line, but
@@ -3853,6 +3867,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 && tab.active_cmd.is_none()
                 && self.command_line.input.is_empty()
             {
+                tab.seed_by_layer_color();
                 let shown = self.quick_box(i);
                 if let Some(panel) = shown.and_then(|shown| tab.properties.box_view(&shown)) {
                     viewport_stack = viewport_stack.push(if self.prefs.quick_properties_float {

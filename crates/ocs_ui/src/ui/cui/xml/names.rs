@@ -586,10 +586,11 @@ pub fn macro_as_line(macro_: &str) -> Option<String> {
 
 /// The steps with a `_` in their name that the shipped ribbon sends as they
 /// are, without a `^C^C`. `_TCELL`, `_PDFUL` and `_PCCROP` start several.
-const CONTEXT_STEPS: [&str; 7] = [
+const CONTEXT_STEPS: [&str; 8] = [
     "_MTED",
     "_HATCHTAB",
     "_IMAGETAB",
+    "_POWERDIMTAB",
     "_LAYOUTTAB",
     "_SSMTOGGLE",
     "_COUNTLISTTOGGLE",

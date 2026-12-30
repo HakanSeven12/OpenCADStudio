@@ -98,6 +98,17 @@ impl LinearDimensionCommand {
         }
     }
 
+    /// A dimension of `source` between two points of it, measured along
+    /// `angle` in the plane and showing `text`, that only needs its place.
+    pub fn along(source: document::Handle, first: DVec3, second: DVec3, angle: f64, text: String) -> Self {
+        let mut command = Self::new();
+        command.step = Step::DimensionLine { first, second };
+        command.axis_mode = AxisMode::Rotated(angle);
+        command.text.value = Some(text);
+        command.source_handle = Some(source);
+        command
+    }
+
     fn build_dimension(&self, first: DVec3, second: DVec3, point: DVec3) -> EntityType {
         let first = self.plane.to_local(first);
         let second = self.plane.to_local(second);

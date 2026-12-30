@@ -52,7 +52,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::ArrowKeyPressed { .. }
             | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
             | Message::CommandLine(CommandLineMsg::ArrowResolved { .. })
-            | Message::CommandLine(CommandLineMsg::SpaceProbe)
+            | Message::CommandLine(CommandLineMsg::SpaceProbe | CommandLineMsg::ChordProbe(_))
             | Message::CommandLine(CommandLineMsg::SpaceResolved)
             | Message::CommandLine(CommandLineMsg::DynTabNext)
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
@@ -1192,6 +1192,7 @@ impl OpenCADStudio {
                 || cells_picked
                 || crate::ui::ribbon::text_editor::open();
             self.sync_hatch_ribbon(blocked);
+            self.sync_power_dim_ribbon();
             // The Image tab follows a selection of raster images only.
             self.sync_image_tab(blocked);
         }

@@ -623,6 +623,7 @@ impl OpenCADStudio {
             linetype_items: linetypes,
             property_links,
             source_handles: vec![handle],
+            shown_layers: vec![entity.common().layer.clone()],
             prop_vertex: vertex,
             ..Default::default()
         })
@@ -676,6 +677,7 @@ impl OpenCADStudio {
         if tip.tab != self.tabs[i].id {
             return None;
         }
+        self.tabs[i].seed_by_layer_color_of(&tip.panel);
         let view = tip.panel.box_view(&self.rollover_box(i, tip))?;
         Some(match tip.moved {
             Some(at) => {

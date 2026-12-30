@@ -620,6 +620,55 @@ pub(super) fn overlapping_dimensions(scene: &crate::scene::Scene, new: Handle) -
         .collect()
 }
 
+/// The lines of the dimensions of the space `owner`, which POWERDIM keeps its
+/// distance from.
+pub(in crate::app) fn dimension_lines(
+    scene: &crate::scene::Scene,
+    owner: Handle,
+) -> Vec<crate::modules::annotate::powerdim::DimensionLine> {
+    scene
+        .session
+        .document
+        .entities()
+        .filter(|entity| entity.common().owner_handle == owner)
+        .filter_map(crate::entities::dimension::as_dimension)
+        .filter_map(crate::modules::annotate::powerdim::DimensionLine::of)
+        .collect()
+}
+
+/// POWERDIM placed `new` over `others`: they go one `step` further from what
+/// they measure, and so do the ones they would then lie over.
+pub(super) fn step_dimensions_aside(
+    scene: &mut crate::scene::Scene,
+    new: Handle,
+    others: Vec<Handle>,
+    step: f64,
+) {
+    let mut waiting: std::collections::VecDeque<Handle> = others.into();
+    // Every move goes outwards, so the pile runs out; the count only guards
+    // against dimensions measured from opposite sides of one line.
+    let mut moves = 0;
+    while let Some(handle) = waiting.pop_front() {
+        moves += 1;
+        if moves > 10_000 {
+            break;
+        }
+        if handle == new || scene.is_layer_locked(handle) {
+            continue;
+        }
+        if scene.session.is_recording_undo() {
+            let before = scene.session.document.get_entity_arc(handle);
+            scene.record_undo_before(handle, before);
+        }
+        slide_dimensions(scene, &[handle], -step);
+        waiting.extend(
+            overlapping_dimensions(scene, handle)
+                .into_iter()
+                .filter(|other| *other != new),
+        );
+    }
+}
+
 /// DIM's answer to an overlap: Move away steps the overlapped dimensions one
 /// DIMDLI towards what they measure, Break up breaks them where the new one
 /// crosses, Replace erases them, None leaves them.
@@ -631,65 +680,68 @@ pub(super) fn apply_dim_overlap(
     dimdli: f64,
 ) {
     match choice {
-        'M' => {
-            let mut changes = Vec::new();
-            for &handle in others {
-                let Some((axis, normal, definition)) = spacing_axis(scene, handle) else {
-                    continue;
-                };
-                let Some(frame) =
-                    ocs_geom::space::dimension_spacing_frame(axis, normal, definition)
-                else {
-                    continue;
-                };
-                let p = frame.perpendicular;
-                let measured = match scene
-                    .session
-                    .document
-                    .get_entity(handle)
-                    .and_then(crate::entities::dimension::as_dimension)
-                {
-                    Some(document::entities::Dimension::Linear(d)) => d.first_point,
-                    Some(document::entities::Dimension::Aligned(d)) => d.first_point,
-                    _ => continue,
-                };
-                let toward = (measured.x - definition[0]) * p[0]
-                    + (measured.y - definition[1]) * p[1]
-                    + (measured.z - definition[2]) * p[2];
-                let target = frame.coordinate + dimdli * toward.signum();
-                if let Some(document::EntityType::Dimension(dim)) =
-                    scene.session.document.get_entity_mut(handle)
-                {
-                    let slide = |point: &mut document::types::Vector3| {
-                        let moved = ocs_geom::space::move_to_dimension_spacing(
-                            [point.x, point.y, point.z],
-                            frame,
-                            target,
-                        );
-                        *point = document::types::Vector3::new(moved[0], moved[1], moved[2]);
-                    };
-                    match &mut **dim {
-                        document::entities::Dimension::Linear(d) => {
-                            slide(&mut d.definition_point);
-                            d.base.definition_point = d.definition_point;
-                        }
-                        document::entities::Dimension::Aligned(d) => {
-                            slide(&mut d.definition_point);
-                            d.base.definition_point = d.definition_point;
-                        }
-                        _ => continue,
-                    }
-                    scene.invalidate_dim_block_recorded(handle);
-                    changes.push((handle, crate::scene::ChangeKind::Modified));
-                }
-            }
-            if !changes.is_empty() {
-                scene.bump_entities(&changes);
-            }
-        }
+        'M' => slide_dimensions(scene, others, dimdli),
         'B' => break_up_dimensions(scene, new, others),
         'R' => scene.erase_entities(others),
         _ => {}
+    }
+}
+
+/// Move the lines of `others` by `distance` towards what they measure.
+fn slide_dimensions(scene: &mut crate::scene::Scene, others: &[Handle], distance: f64) {
+    let mut changes = Vec::new();
+    for &handle in others {
+        let Some((axis, normal, definition)) = spacing_axis(scene, handle) else {
+            continue;
+        };
+        let Some(frame) =
+            ocs_geom::space::dimension_spacing_frame(axis, normal, definition)
+        else {
+            continue;
+        };
+        let p = frame.perpendicular;
+        let measured = match scene
+            .session
+            .document
+            .get_entity(handle)
+            .and_then(crate::entities::dimension::as_dimension)
+        {
+            Some(document::entities::Dimension::Linear(d)) => d.first_point,
+            Some(document::entities::Dimension::Aligned(d)) => d.first_point,
+            _ => continue,
+        };
+        let toward = (measured.x - definition[0]) * p[0]
+            + (measured.y - definition[1]) * p[1]
+            + (measured.z - definition[2]) * p[2];
+        let target = frame.coordinate + distance * toward.signum();
+        if let Some(document::EntityType::Dimension(dim)) =
+            scene.session.document.get_entity_mut(handle)
+        {
+            let slide = |point: &mut document::types::Vector3| {
+                let moved = ocs_geom::space::move_to_dimension_spacing(
+                    [point.x, point.y, point.z],
+                    frame,
+                    target,
+                );
+                *point = document::types::Vector3::new(moved[0], moved[1], moved[2]);
+            };
+            match &mut **dim {
+                document::entities::Dimension::Linear(d) => {
+                    slide(&mut d.definition_point);
+                    d.base.definition_point = d.definition_point;
+                }
+                document::entities::Dimension::Aligned(d) => {
+                    slide(&mut d.definition_point);
+                    d.base.definition_point = d.definition_point;
+                }
+                _ => continue,
+            }
+            scene.invalidate_dim_block_recorded(handle);
+            changes.push((handle, crate::scene::ChangeKind::Modified));
+        }
+    }
+    if !changes.is_empty() {
+        scene.bump_entities(&changes);
     }
 }
 
@@ -775,32 +827,7 @@ fn spacing_axis(
     scene: &crate::scene::Scene,
     handle: Handle,
 ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
-    use document::entities::Dimension;
-    match &displayed_dimension(scene, handle)? {
-        Dimension::Linear(d) => Some((
-            [d.rotation.cos(), d.rotation.sin(), 0.0],
-            [d.base.normal.x, d.base.normal.y, d.base.normal.z],
-            [
-                d.definition_point.x,
-                d.definition_point.y,
-                d.definition_point.z,
-            ],
-        )),
-        Dimension::Aligned(d) => Some((
-            [
-                d.second_point.x - d.first_point.x,
-                d.second_point.y - d.first_point.y,
-                d.second_point.z - d.first_point.z,
-            ],
-            [d.base.normal.x, d.base.normal.y, d.base.normal.z],
-            [
-                d.definition_point.x,
-                d.definition_point.y,
-                d.definition_point.z,
-            ],
-        )),
-        _ => None,
-    }
+    crate::modules::annotate::powerdim::spacing_axis(&displayed_dimension(scene, handle)?)
 }
 
 /// DIM's Distribute. Equal (`offset` None) keeps the outermost two of the

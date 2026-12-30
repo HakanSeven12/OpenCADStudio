@@ -28,7 +28,7 @@ impl OpenCADStudio {
                 .iter()
                 .find(|style| style.name.eq_ignore_ascii_case(&doc.header.current_text_style_name))
                 .is_some_and(|style| style.annotative),
-            "DIM" | "DIMLINEAR" | "DIMALIGNED" | "DIMANGULAR" | "DIMARC" | "DIMRADIUS"
+            "DIM" | "POWERDIM" | "DIMLINEAR" | "DIMALIGNED" | "DIMANGULAR" | "DIMARC" | "DIMRADIUS"
             | "DIMDIAMETER" | "DIMJOGGED" | "DIMORDINATE" | "DIMBASELINE" | "DIMCONTINUE"
             | "QDIM" => crate::scene::annotative::dim_style_is_annotative(
                 doc,

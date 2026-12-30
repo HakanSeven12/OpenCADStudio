@@ -2,7 +2,8 @@
 // line gives a linear (or aligned) dimension, a circle a diameter, an arc a
 // radius; a point starts a dimension between two points. The options run
 // the other kinds. Each dimension is made by the matching dimension command
-// running inside DIM; after it DIM asks again until Enter.
+// running inside DIM; after it DIM asks again until Enter. POWERDIM is this
+// command with what `powerdim::Power` adds.
 
 use document::{EntityType, Handle};
 use glam::DVec3;
@@ -15,6 +16,7 @@ use crate::modules::annotate::angular_dim::AngularDimensionCommand;
 use crate::modules::annotate::arc_length_dim::ArcLengthDimensionCommand;
 use crate::modules::annotate::linear_dim::{dimension_source_points, LinearDimensionCommand};
 use crate::modules::annotate::ordinate_dim::OrdinateDimCommand;
+use crate::modules::annotate::powerdim::{DimensionLine, Power};
 use crate::modules::annotate::radius_dim::RadialDimensionCommand;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
@@ -61,6 +63,8 @@ pub struct DimCommand {
     /// what to do with them; `true` in a continued series, which offers only
     /// Break up and None.
     overlap: Option<(Handle, Vec<Handle>, bool)>,
+    /// Set while this is POWERDIM.
+    power: Option<Box<Power>>,
 }
 
 thread_local! {
@@ -93,7 +97,98 @@ impl DimCommand {
             current_layer,
             layer_pick: None,
             overlap: None,
+            power: None,
         }
+    }
+
+    /// DIM as POWERDIM.
+    pub fn with_power(mut self, power: Power) -> Self {
+        self.power = Some(Box::new(power));
+        self
+    }
+
+    /// The command's name, which its prompts start with.
+    fn title(&self) -> &'static str {
+        if self.power.is_some() { "POWERDIM" } else { "DIM" }
+    }
+
+    /// `step` handed to the app, which comes back to this command.
+    fn hand_off(&self, step: &str) -> CmdResult {
+        CmdResult::Dispatch(format!("_{}_{step}", self.title()))
+    }
+
+    /// How far POWERDIM moves the dimension line placed at `point`, so it
+    /// stands an even distance off the object or its neighbours.
+    fn locked(&self, point: DVec3) -> Option<DVec3> {
+        let power = self.power.as_ref()?;
+        let (kind, command) = self.inner.as_ref()?;
+        let input = command.dimension_input()?;
+        if !matches!(kind, Kind::Linear | Kind::Aligned) || !input.dimension_placement_pending() {
+            return None;
+        }
+        let entity = input.dimension_preview(point)?.pop()?.entity;
+        let line = DimensionLine::of(crate::entities::dimension::as_dimension(&entity)?)?;
+        let offset = line.lock(&power.lines, power.step)?;
+        Some(line.moved(point, offset))
+    }
+
+    /// The dimension a pick of the hovered object would start, shown one
+    /// step off a line and at the cursor for a circle or an arc.
+    fn hovered_dimension(&self) -> Option<Vec<DimensionPreview>> {
+        let power = self.power.as_ref()?;
+        if self.layer || power.chamfer.is_some() || power.affix.is_some() {
+            return None;
+        }
+        let (handle, entity, point) = power.hover.clone()?;
+        let place = match source_of(&entity) {
+            Source::Line => {
+                let (first, second) = dimension_source_points(&entity, point)?;
+                let along = self.plane.to_local(second) - self.plane.to_local(first);
+                let across = DVec3::new(-along.y, along.x, 0.0).try_normalize()?;
+                self.plane.to_world(self.plane.to_local(point) + across * power.step)
+            }
+            Source::Circle | Source::Arc => point,
+            Source::Other => return None,
+        };
+        let mut probe = Self::new(String::new());
+        probe.set_working_plane(self.plane);
+        probe.picked = Some(entity);
+        let _ = probe.on_entity_pick(handle, point);
+        probe.inner()?.dimension_input()?.dimension_preview(place)
+    }
+
+    /// POWERDIM's Chamfer: the picked line of the chamfer, then the side it
+    /// is measured along. The dimension reads `2 x 45°`.
+    fn pick_chamfer(&mut self, entity: &EntityType, handle: Handle, point: DVec3) -> CmdResult {
+        let ends = matches!(source_of(entity), Source::Line)
+            .then(|| dimension_source_points(entity, point))
+            .flatten();
+        let (Some((first, second)), Some(power)) = (ends, self.power.as_mut()) else {
+            return CmdResult::ReportMessage(crate::tr!("power-dim", "no-line"));
+        };
+        let Some(Some((chamfer, from, to))) = power.chamfer else {
+            power.chamfer = Some(Some((handle, first, second)));
+            return CmdResult::NeedPoint;
+        };
+        let along = |a: DVec3, b: DVec3| (self.plane.to_local(b) - self.plane.to_local(a)).truncate();
+        let (slope, side) = (along(from, to), along(first, second));
+        let angle = slope.perp_dot(side).abs().atan2(slope.dot(side).abs()).to_degrees();
+        if angle.is_nan() || angle < 1.0e-6 {
+            return CmdResult::ReportMessage(crate::tr!("power-dim", "parallel-side"));
+        }
+        power.chamfer = None;
+        let degrees = format!("{angle:.2}");
+        let degrees = degrees.trim_end_matches('0').trim_end_matches('.');
+        let mut command: Box<dyn CadCommand> = Box::new(LinearDimensionCommand::along(
+            chamfer,
+            from,
+            to,
+            side.y.atan2(side.x),
+            format!("<> x {degrees}%%d"),
+        ));
+        command.set_working_plane(self.plane);
+        self.inner = Some((Kind::Linear, command));
+        CmdResult::NeedPoint
     }
 
     fn answer_overlap(&mut self, choice: u8) -> CmdResult {
@@ -199,6 +294,11 @@ impl DimCommand {
         self.first_point = None;
         self.radial = None;
         self.picked = None;
+        if let Some(power) = self.power.as_mut() {
+            power.select_only = false;
+            power.edited = None;
+            power.hover = None;
+        }
     }
 
     fn inner(&self) -> Option<&dyn CadCommand> {
@@ -235,19 +335,8 @@ fn source_of(entity: &EntityType) -> Source {
     }
 }
 
-impl CadCommand for DimCommand {
-    fn name(&self) -> &'static str {
-        "DIM"
-    }
-
-    fn set_working_plane(&mut self, plane: WorkingPlane) {
-        self.plane = plane;
-        if let Some((_, command)) = self.inner.as_mut() {
-            command.set_working_plane(plane);
-        }
-    }
-
-    fn prompt(&self) -> String {
+impl DimCommand {
+    fn dim_prompt(&self) -> String {
         if let Some((_, _, continued)) = &self.overlap {
             let default = match overlap_default(*continued) {
                 b'B' => "Break up",
@@ -285,7 +374,32 @@ impl CadCommand for DimCommand {
                     None => prompt,
                 }
             }
-            None => crate::tr!("dim-cmd", "main"),
+            None => match &self.power {
+                Some(power) => power.prompt(),
+                None => crate::tr!("dim-cmd", "main"),
+            },
+        }
+    }
+}
+
+impl CadCommand for DimCommand {
+    fn name(&self) -> &'static str {
+        self.title()
+    }
+
+    fn set_working_plane(&mut self, plane: WorkingPlane) {
+        self.plane = plane;
+        if let Some((_, command)) = self.inner.as_mut() {
+            command.set_working_plane(plane);
+        }
+    }
+
+    fn prompt(&self) -> String {
+        let prompt = self.dim_prompt();
+        // DIM's own prompts, under the name the command runs by.
+        match prompt.strip_prefix("DIM ") {
+            Some(rest) => format!("{} {rest}", self.title()),
+            None => prompt,
         }
     }
 
@@ -328,6 +442,7 @@ impl CadCommand for DimCommand {
         }
         match self.inner() {
             Some(command) => command.options(),
+            None if self.power.is_some() => self.power.as_ref().map_or(Vec::new(), |power| power.options()),
             None => vec![
                 CmdOption::new("Angular", "ANGULAR"),
                 CmdOption::new("Baseline", "BASELINE"),
@@ -342,13 +457,18 @@ impl CadCommand for DimCommand {
     }
 
     fn input_kind(&self) -> InputKind {
-        self.inner()
-            .map_or(InputKind::Point, |command| command.input_kind())
+        match self.inner() {
+            Some(command) => command.input_kind(),
+            // A prefix may hold spaces.
+            None if self.power.as_ref().is_some_and(|power| power.affix.is_some()) => InputKind::FreeText,
+            None => InputKind::Point,
+        }
     }
 
     #[allow(deprecated)]
     fn wants_text_input(&self) -> bool {
         self.layer
+            || self.power.as_ref().is_some_and(|power| power.affix.is_some())
             || self
                 .inner()
                 .is_some_and(|command| command.wants_text_input())
@@ -367,7 +487,7 @@ impl CadCommand for DimCommand {
             Some(command) => command.needs_entity_pick(),
             // The main prompt picks objects and takes points; the Layer
             // prompt takes a picked object's layer.
-            None => true,
+            None => !self.power.as_ref().is_some_and(|power| power.affix.is_some()),
         }
     }
 
@@ -381,7 +501,7 @@ impl CadCommand for DimCommand {
                 Some(entity) if !handle.is_null() => {
                     let layer = entity.common().layer.clone();
                     self.current_layer = layer.clone();
-                    CmdResult::Dispatch(format!("_DIM_LAYER {layer}"))
+                    self.hand_off(&format!("LAYER {layer}"))
                 }
                 _ => CmdResult::NeedPoint,
             };
@@ -389,6 +509,17 @@ impl CadCommand for DimCommand {
         let Some(entity) = self.picked.take() else {
             return CmdResult::NeedPoint;
         };
+        if let Some(power) = self.power.as_mut() {
+            if power.chamfer.is_some() {
+                return self.pick_chamfer(&entity, handle, pt);
+            }
+            // A dimension is toleranced; anything else starts the next one.
+            power.edited = None;
+            if let Some(dimension) = crate::entities::dimension::as_dimension(&entity) {
+                power.edit(handle, dimension);
+                return CmdResult::NeedPoint;
+            }
+        }
         match source_of(&entity) {
             Source::Line => {
                 // A slanted line, or the slanted polyline segment under the
@@ -418,6 +549,20 @@ impl CadCommand for DimCommand {
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         if self.overlap.is_some() || (self.layer && self.inner.is_none()) {
             return CmdResult::NeedPoint;
+        }
+        // A click where the preview locked places the line there; a typed
+        // point stays as typed.
+        let clicked = self
+            .power
+            .as_ref()
+            .and_then(|power| power.cursor.get())
+            .is_some_and(|cursor| cursor.distance(pt) <= 1.0e-9 * (1.0 + pt.length()));
+        let pt = if clicked { self.locked(pt).unwrap_or(pt) } else { pt };
+        if let Some(power) = self.power.as_mut() {
+            if self.inner.is_none() && (power.select_only || power.chamfer.is_some() || power.affix.is_some()) {
+                return CmdResult::NeedPoint;
+            }
+            power.edited = None;
         }
         if let Some((kind, command)) = self.inner.as_mut() {
             // A slanted pair of points is dimensioned along itself.
@@ -462,8 +607,21 @@ impl CadCommand for DimCommand {
                     other => self.wrap(other),
                 }
             }
-            // Enter at DIM's own prompt ends it quietly.
-            None => CmdResult::Measurement(String::new()),
+            // Enter at DIM's own prompt ends it quietly. POWERDIM first
+            // leaves the option or the dimension in hand, then asks for an
+            // object, then ends.
+            None => {
+                if let Some(power) = self.power.as_mut() {
+                    if power.affix.take().is_some()
+                        || power.chamfer.take().is_some()
+                        || power.edited.take().is_some()
+                        || !std::mem::replace(&mut power.select_only, true)
+                    {
+                        return CmdResult::NeedPoint;
+                    }
+                }
+                CmdResult::Measurement(String::new())
+            }
         }
     }
 
@@ -491,10 +649,10 @@ impl CadCommand for DimCommand {
                     self.layer = false;
                     CmdResult::NeedPoint
                 }
-                "?" => CmdResult::Dispatch("_DIM_LAYER_LIST".into()),
+                "?" => self.hand_off("LAYER_LIST"),
                 _ => {
                     self.current_layer = value.to_string();
-                    CmdResult::Dispatch(format!("_DIM_LAYER {value}"))
+                    self.hand_off(&format!("LAYER {value}"))
                 }
             });
         }
@@ -535,6 +693,24 @@ impl CadCommand for DimCommand {
             let result = command.on_text_input(text)?;
             return Some(self.wrap(result));
         }
+        if let Some(power) = self.power.as_mut() {
+            if power.affix.is_some() {
+                return power.take_affix(text);
+            }
+            if let Some(result) = power.take_tolerance(text) {
+                return Some(result);
+            }
+            match keyword.as_str() {
+                "H" | "CHAMFER" => {
+                    power.edited = None;
+                    power.chamfer = Some(None);
+                    return Some(CmdResult::NeedPoint);
+                }
+                "CHAIN" => return Some(self.hand_off("CONTINUE")),
+                "P" | "UPDATE" => return Some(self.hand_off("UPDATE")),
+                _ => {}
+            }
+        }
         match keyword.as_str() {
             "A" | "AN" | "ANG" | "ANGULAR" => {
                 self.start(Kind::Angular);
@@ -546,20 +722,21 @@ impl CadCommand for DimCommand {
             }
             // The continued and baseline series need the last dimension.
             // Both series pick their first dimension and come back to DIM.
-            "B" | "BASELINE" => Some(CmdResult::Dispatch("_DIM_BASELINE".into())),
-            "C" | "CONTINUE" => Some(CmdResult::Dispatch("_DIM_CONTINUE".into())),
-            "G" | "ALIGN" => Some(CmdResult::Dispatch("_DIM_ALIGN".into())),
-            "D" | "DISTRIBUTE" => Some(CmdResult::Dispatch("_DIM_DISTRIBUTE".into())),
+            "B" | "BASELINE" => Some(self.hand_off("BASELINE")),
+            "C" | "CONTINUE" => Some(self.hand_off("CONTINUE")),
+            "G" | "ALIGN" => Some(self.hand_off("ALIGN")),
+            "D" | "DISTRIBUTE" => Some(self.hand_off("DISTRIBUTE")),
             "L" | "LAYER" => {
                 self.layer = true;
                 Some(CmdResult::NeedPoint)
             }
-            "U" | "UNDO" => Some(CmdResult::Dispatch("_DIM_UNDO".into())),
+            "U" | "UNDO" => Some(self.hand_off("UNDO")),
             _ => None,
         }
     }
 
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        let pt = self.locked(pt).unwrap_or(pt);
         self.inner
             .as_mut()
             .and_then(|(_, command)| command.on_mouse_move(pt))
@@ -601,6 +778,14 @@ impl CadCommand for DimCommand {
         Some(self)
     }
 
+    fn hover_entity(&self) -> Option<&dyn crate::command::HoverEntity> {
+        (self.power.is_some() && self.inner.is_none()).then_some(self as _)
+    }
+
+    fn hover_entity_mut(&mut self) -> Option<&mut dyn crate::command::HoverEntity> {
+        if self.power.is_some() && self.inner.is_none() { Some(self) } else { None }
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
@@ -632,10 +817,37 @@ impl crate::command::PickInjection for DimCommand {
     }
 }
 
+impl crate::command::HoverEntity for DimCommand {
+    fn on_hover_entity(&mut self, handle: Handle, pt: DVec3) -> Vec<WireModel> {
+        if let Some(power) = self.power.as_mut() {
+            power.hover = power
+                .hover
+                .take()
+                .filter(|(hovered, ..)| *hovered == handle)
+                .map(|(hovered, entity, _)| (hovered, entity, pt));
+        }
+        Vec::new()
+    }
+    fn wants_hover_entity(&self, handle: Handle) -> bool {
+        self.power.as_ref().is_some_and(|power| {
+            !handle.is_null() && power.hover.as_ref().is_none_or(|(hovered, ..)| *hovered != handle)
+        })
+    }
+    fn inject_hover_entity(&mut self, handle: Handle, entity: EntityType) {
+        if let Some(power) = self.power.as_mut() {
+            power.hover = Some((handle, entity, DVec3::ZERO));
+        }
+    }
+    fn hover_shows_dimension(&self) -> bool {
+        self.power.as_ref().is_some_and(|power| power.hover.is_some())
+    }
+}
+
 impl crate::command::EntityPickOptions for DimCommand {
     fn entity_pick_accepts_points(&self) -> bool {
         match self.inner() {
             Some(command) => command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_points()),
+            None if self.power.as_ref().is_some_and(|p| p.select_only || p.chamfer.is_some()) => false,
             None => true,
         }
     }
@@ -671,7 +883,29 @@ impl crate::command::DimensionInput for DimCommand {
         true
     }
     fn dimension_preview(&self, cursor: DVec3) -> Option<Vec<DimensionPreview>> {
-        self.inner()?.dimension_input().and_then(|c| c.dimension_preview(cursor))
+        let Some(command) = self.inner() else {
+            return self.hovered_dimension();
+        };
+        if let Some(power) = &self.power {
+            power.cursor.set(Some(cursor));
+        }
+        let cursor = self.locked(cursor).unwrap_or(cursor);
+        command.dimension_input().and_then(|c| c.dimension_preview(cursor))
+    }
+    fn is_power_dimension(&self) -> bool {
+        self.power.is_some()
+    }
+    fn dimension_placed(&mut self, new: Handle, entity: &EntityType, lines: Vec<DimensionLine>) {
+        let at_main_prompt = self.inner.is_none();
+        if let Some(power) = self.power.as_mut() {
+            power.lines = lines;
+            power.cursor.set(None);
+            // A baseline series or a chain goes on; a single dimension takes
+            // its tolerance.
+            if let (true, Some(dimension)) = (at_main_prompt, crate::entities::dimension::as_dimension(entity)) {
+                power.edit(new, dimension);
+            }
+        }
     }
     fn measures_through_viewports(&self) -> bool {
         true

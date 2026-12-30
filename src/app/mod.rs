@@ -78,6 +78,8 @@ mod hatch_boundary_source_tests;
 #[cfg(test)]
 mod hatch_tab_tests;
 #[cfg(test)]
+mod power_dim_tests;
+#[cfg(test)]
 mod measurement_setvar_tests;
 #[cfg(test)]
 mod base_point_tests;

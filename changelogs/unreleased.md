@@ -171,6 +171,7 @@
 ## Layer Manager
 
 - **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
+- **`XLINELAYER`:** new construction lines and rays go on the layer you set with it, whatever layer is current, as `DIMLAYER` and `TEXTLAYER` do for dimensions and texts (#6366).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes
@@ -203,6 +204,10 @@
 ## Polar tracking
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
+
+## Power dimensions
+
+- **`POWERDIM` makes dimensions too:** hover an object and the dimension it gets shows, click it or two points, and place the line: it locks at even distances from the object and from the dimensions beside it. A new dimension that lies over others moves them outwards. Then type a fit (`H7`, `H7/g6`) or a tolerance (`±0.1`, `+0.2/-0.1`), or add a prefix or a suffix, also from the new **Power Dimension** tab that shows meanwhile. **cHamfer** dimensions a chamfer as `2 x 45°`. Giving several dimensions one fit is now the option **uPdate**, or start the command with them selected (#6371).
 
 ## Find and Replace
 
@@ -242,6 +247,9 @@
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
+- **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
+- **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
+- **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
 - **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).
 - **DWG 2000 with tables:** LISP routines in AutoCAD that read every object (`entget`) no longer stop with an access violation at a table (#6362).
 - The line of a multileader reaches its point when its *None*, *Oblique* or tick arrowhead comes from an external reference (hakanaktt/acadrust#2010).
@@ -327,7 +335,10 @@
 - `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
 - **LISP:** `getdist`, `getangle` and the other input functions without a prompt of their own ask with the line the routine printed before, such as *Height <2.5>:*, no longer with *Specify second point:* (#6358).
 - **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- **KATEB and routines like it** take text from the **Persian keyboard**: you see Persian in the box while you type, and the routine gets the keys you pressed. There is no need to switch to the English keyboard (#6368).
 - Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
+- Moving the mouse over a **large plan with references** after a switch to a layout or into a viewport no longer waits for a list of all its hatches when a line is under the cursor, and that list is made faster. *([@zeber05](https://github.com/zeber05))* (#6367)
+- **`PERF`:** the copied log also lists the frames that a pan or zoom waited for longest, with the time of each step (#6142).
 - `CREATESURFACEPROFILE`: a profile view draws the ground also at an offset from the alignment and on a surface with holes, open where the surface is missing. The line follows edits of the surface and the alignment, also after the drawing is saved and opened again. *([@david-oliveira88](https://github.com/david-oliveira88))* (#6268)
 - An **arrow drawn as one polyline** (`PLINE` with `Width`) shows a thin shaft and a head that narrows to its tip, also when it is drawn towards the tip. It was a bar as wide as the head. Its dashes plot too, and a Hidden plot ends the shaft where a solid begins. *([@jespinolao](https://github.com/jespinolao))* (#6269)
 - **XCLIP** applies its front and back plane (**Clipdepth**), and cuts solids and meshes. An inverted clip shows the same however its boundary was drawn and is saved so that other programs open the file; one saved before is mended as it opens. Gradients keep their colours, all four sides of a frame along the boundary show, and a wide line ends along a slanting side. *([@jespinolao](https://github.com/jespinolao))* (#6270)
@@ -410,3 +421,6 @@
 - **EXPLODE** turns a table into its lines and texts. *([@insanedps](https://github.com/insanedps))* (#6304)
 - A text placed with Align or Fit keeps its direction when it gets another justification. *([@insanedps](https://github.com/insanedps))* (#6305)
 - **STRETCH:** object snap is off while you pick the objects to stretch, so the corners of the window stay where you click. It is on again for the base point and the second point (#6291).
+- **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
+- **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
+- **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).

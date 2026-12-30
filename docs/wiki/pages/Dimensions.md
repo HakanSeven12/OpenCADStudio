@@ -22,6 +22,8 @@ The dimension tools are on the **Annotate** tab, in the **Dimensions** panel.
 
 `DIM` does them all from one command: hover an object and it offers the dimension that fits (linear for a line, radius for an arc, angular between two lines), then click to place it.
 
+`POWERDIM` works the same way and adds what mechanical drawings need: the dimension shows before you pick, dimension lines lock at even distances and make room for each other, and each dimension takes a fit (`H7`), a tolerance, a prefix or a suffix right after it is placed.
+
 ## Placing a dimension
 
 1. Start the command.

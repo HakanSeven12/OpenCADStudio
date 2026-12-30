@@ -1991,9 +1991,9 @@ pub enum DimensionEditOperation {
     NewText(String),
     Rotate(f64),
     Oblique(f64),
-    /// POWERDIM: an ISO 286 tolerance zone on the text, worked out from each
-    /// dimension's own measured size.
-    Fit(crate::modules::annotate::iso_fit::Zone, crate::modules::annotate::iso_fit::Display),
+    /// POWERDIM: the value with a fit or a tolerance, a prefix and a suffix,
+    /// a fit's deviations worked out from each dimension's own measured size.
+    Text(crate::modules::annotate::powerdim::PowerText),
 }
 
 #[derive(Clone)]
@@ -3508,6 +3508,11 @@ pub trait HoverEntity {
         false
     }
     fn inject_hover_entity(&mut self, _handle: Handle, _entity: EntityType) {}
+    /// The hovered object shows the dimension a pick would start
+    /// ([`DimensionInput::dimension_preview`]).
+    fn hover_shows_dimension(&self) -> bool {
+        false
+    }
 }
 
 /// How an entity pick takes its object: points, the last object, fills, a surface point, hover highlight and acquire previews.
@@ -4028,6 +4033,20 @@ pub trait DimensionInput {
     /// and in its continued series, not in a baseline series).
     fn ask_dim_overlap(&mut self, _new: Handle, _others: Vec<Handle>) -> bool {
         false
+    }
+    /// Whether this is POWERDIM: dimensions a new one lies over step aside by
+    /// themselves, and [`Self::dimension_placed`] is told of each new one.
+    fn is_power_dimension(&self) -> bool {
+        false
+    }
+    /// `new` is in the drawing as `_entity`, and the lines of the space's
+    /// dimensions are now `_lines`.
+    fn dimension_placed(
+        &mut self,
+        _new: Handle,
+        _entity: &EntityType,
+        _lines: Vec<crate::modules::annotate::powerdim::DimensionLine>,
+    ) {
     }
 }
 

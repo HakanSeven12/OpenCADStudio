@@ -382,6 +382,12 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            TextInlineMsg::TypedKey(letter, key) => {
+                if let Some(ed) = self.text_inline.as_mut() {
+                    ed.typed_keys.insert(letter, key);
+                }
+                Task::none()
+            }
             TextInlineMsg::PasteClip(text) => {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     // Single-line field: collapse newlines, append at the end.

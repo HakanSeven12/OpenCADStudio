@@ -3483,7 +3483,12 @@ impl OpenCADStudio {
     pub(crate) fn elevation_marks(&mut self) {
         let i = self.active_tab;
         let e = &self.dialogs.grading_dialogs.elevations;
-        let v = if e.open { self.elevation_stations() } else { Vec::new() };
+        let mut v = if e.open { self.elevation_stations() } else { Vec::new() };
+        // Measured: with rows picked only their points keep a mark; with
+        // none picked every point has one.
+        if !e.selected.is_empty() {
+            v.retain(|x| x.2.is_some_and(|k| e.selected.contains(&k)));
+        }
         if v.is_empty() {
             if std::mem::take(&mut self.dialogs.grading_dialogs.elevations.marked) {
                 self.tabs[i].scene.set_temp_graphics(Vec::new());

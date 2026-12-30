@@ -774,8 +774,13 @@ impl OpenCADStudio {
             name.to_string(),
             document::types::Vector3::ZERO,
         )));
-        let deps = crate::app::ClipboardDeps::capture(source, std::slice::from_ref(&probe));
+        let mut deps = crate::app::ClipboardDeps::capture(source, std::slice::from_ref(&probe));
         let i = self.active_tab;
+        ocs_session::clipboard::anonymous::free_names(
+            &self.tabs[i].scene.session.document,
+            &mut deps,
+            &mut [],
+        );
         self.push_undo_snapshot(i, "INSERT");
         self.merge_dependencies(i, &deps);
         let apps =

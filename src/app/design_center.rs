@@ -422,8 +422,9 @@ impl OpenCADStudio {
             .iter()
             .filter_map(|name| probe(source, kind, name))
             .collect();
-        let deps = crate::app::ClipboardDeps::capture(source, &probes);
+        let mut deps = crate::app::ClipboardDeps::capture(source, &probes);
         let target = &self.tabs[i].scene.session.document;
+        ocs_session::clipboard::anonymous::free_names(target, &mut deps, &mut []);
         let existing = items(target, kind);
         let skipped = picked
             .iter()

@@ -147,9 +147,21 @@ fn pieces(
 /// the layer it belongs to.
 type PixelRect = (usize, [i32; 4]);
 
+/// Opacity up to which a crossing painted twice does not stand out from its
+/// lines. Such lines are not cut where they cross each other.
+const FAINT: f32 = 0.008;
+
+/// Opacity below which a line leaves an 8-bit channel unchanged.
+const INVISIBLE: f32 = 0.5 / 255.0;
+
 /// Rectangles covering every line once, without two of them on one pixel where
-/// an upright and a level line meet.
-fn rectangles(mut upright: Vec<PixelLine>, mut level: Vec<PixelLine>) -> Vec<PixelRect> {
+/// an upright and a level line meet. Lines of a `faint` layer still give way to
+/// other layers, but not to each other: a dense grid has thousands of crossings.
+fn rectangles(
+    mut upright: Vec<PixelLine>,
+    mut level: Vec<PixelLine>,
+    faint: impl Fn(usize) -> bool,
+) -> Vec<PixelRect> {
     without_covered(&mut upright);
     without_covered(&mut level);
     upright.sort_by_key(|line| line.at);
@@ -161,7 +173,11 @@ fn rectangles(mut upright: Vec<PixelLine>, mut level: Vec<PixelLine>) -> Vec<Pix
         }
     }
     for line in &level {
-        for (from, to) in pieces(line, &upright, |other| other.layer <= line.layer) {
+        let same = !faint(line.layer);
+        let wins = |other: &PixelLine| {
+            other.layer < line.layer || (same && other.layer == line.layer)
+        };
+        for (from, to) in pieces(line, &upright, wins) {
             out.push((line.layer, [from, line.at, to - from, line.width]));
         }
     }
@@ -173,9 +189,14 @@ pub fn draw(frame: &mut canvas::Frame, layers: &[LineLayer], pixels: PixelGrid) 
     let (mut upright, mut level) = (Vec::new(), Vec::new());
     let mut slanted = Vec::with_capacity(layers.len());
     for (index, layer) in layers.iter().enumerate() {
-        slanted.push(to_pixels(index, layer, pixels, &mut upright, &mut level));
+        slanted.push(if layer.color.a < INVISIBLE {
+            Vec::new()
+        } else {
+            to_pixels(index, layer, pixels, &mut upright, &mut level)
+        });
     }
-    for (layer, [left, top, width, height]) in rectangles(upright, level) {
+    let faint = |layer: usize| layers[layer].color.a <= FAINT;
+    for (layer, [left, top, width, height]) in rectangles(upright, level, faint) {
         frame.fill_rectangle(
             Point::new(
                 left as f32 / pixels.scale - pixels.origin.x,
@@ -226,7 +247,7 @@ mod tests {
         for (index, one) in layers.iter().enumerate() {
             assert!(to_pixels(index, one, pixels, &mut upright, &mut level).is_empty());
         }
-        rectangles(upright, level)
+        rectangles(upright, level, |layer| layers[layer].color.a <= FAINT)
     }
 
     /// Lines at any fractional position all get the same whole width.
@@ -276,6 +297,24 @@ mod tests {
         for y in 0..60 {
             assert!(on(33, y).is_some() && on(40, y).is_some());
         }
+    }
+
+    /// Lines too faint to show a crossing painted twice are not cut by each
+    /// other, only by the stronger lines.
+    #[test]
+    fn faint_lines_are_cut_only_by_stronger_ones() {
+        let net: Vec<[f32; 4]> = (0..20)
+            .map(|i| i as f32 * 20.0 + 5.0)
+            .flat_map(|at| [[at, 0.0, at, 400.0], [0.0, at, 400.0, at]])
+            .collect();
+        let major = || layer(1, &[[210.0, 0.0, 210.0, 400.0]]);
+        let with_alpha = |a: f32| {
+            let mut minor = layer(1, &net);
+            minor.color.a = a;
+            rects(&[major(), minor], PixelGrid::default()).len()
+        };
+        assert_eq!(with_alpha(FAINT), 1 + 20 + 20 * 2);
+        assert_eq!(with_alpha(FAINT * 2.0), 1 + 20 + 20 * 22);
     }
 
     /// A line cut off by a wipeout or the limits does not cut lines beyond it.

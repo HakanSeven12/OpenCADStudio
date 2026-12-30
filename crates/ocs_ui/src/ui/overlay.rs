@@ -4697,6 +4697,17 @@ impl GridProjection {
             };
             gap >= MIN_HORIZON_GRID_PX
         };
+        if self.row_w_norm == 0.0 {
+            // A parallel view spaces the lines evenly over the whole plane, so
+            // one point answers for all of them.
+            if visible(0.5) {
+                out.push((
+                    Point::new(p0.x + self.bounds.x, p0.y + self.bounds.y),
+                    Point::new(p1.x + self.bounds.x, p1.y + self.bounds.y),
+                ));
+            }
+            return;
+        }
         let find_transition = |mut low: f32, mut high: f32, low_visible: bool| {
             for _ in 0..14 {
                 let middle = (low + high) * 0.5;
@@ -7676,6 +7687,66 @@ mod grid_segments_tests {
         let (a, b) = out[0];
         assert!((a.x - 400.0).abs() < 1e-2 && (b.x - 400.0).abs() < 1e-2);
         assert!(a.y.min(b.y) <= 1e-2 && a.y.max(b.y) >= 600.0 - 1e-2);
+    }
+
+    /// A parallel view, looking down or orbited, spaces the lines of a family
+    /// evenly: every point of a line gives the answer its middle gives, which
+    /// is the only one `trim_line` asks for.
+    #[test]
+    fn a_parallel_view_shows_a_grid_line_whole_or_not_at_all() {
+        let (_, _, bounds) = top_view();
+        let proj = glam::camera::rh::proj::directx::orthographic(
+            -400.0, 400.0, -300.0, 300.0, 0.1, 5000.0,
+        );
+        let (mut shown, mut hidden) = (0, 0);
+        for from in [
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(0.5, -0.8, 0.6),
+            Vec3::new(0.9, 0.3, 0.25),
+            Vec3::new(0.1, -1.0, 0.12),
+        ] {
+            let eye = from.normalize() * 1000.0;
+            let up = if from.x == 0.0 { Vec3::Y } else { Vec3::Z };
+            // Relative to the eye, as the camera's own matrix is.
+            let view = proj * glam::camera::rh::view::look_at_mat4(Vec3::ZERO, -eye, up);
+            let grid = GridProjection::new(
+                view,
+                eye.as_dvec3(),
+                bounds,
+                20.0,
+                20.0,
+                5,
+                glam::DVec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+            );
+            assert_eq!(grid.row_w_norm, 0.0, "a parallel view has no vanishing point");
+            for (family, value) in [(0, 0.0), (0, 60.0), (1, 0.0), (1, -40.0)] {
+                let Some((p0, p1)) = grid.project_line(family, value) else {
+                    continue;
+                };
+                let visible = |t: f32| {
+                    let at = p0.lerp(p1, t);
+                    let (world, p, clip) = grid.unproject(at.x, at.y).expect("on the plane");
+                    grid.grid_gap(p, clip, world, family)
+                        .is_some_and(|gap| gap >= MIN_HORIZON_GRID_PX)
+                };
+                let middle = visible(0.5);
+                for i in 0..=16 {
+                    assert_eq!(visible(i as f32 / 16.0), middle, "{from} {family} {i}");
+                }
+                let mut out = Vec::new();
+                grid.trim_line(family, p0, p1, &mut out);
+                if middle {
+                    shown += 1;
+                    let point = |p: glam::Vec2| Point::new(p.x + bounds.x, p.y + bounds.y);
+                    assert_eq!(out, vec![(point(p0), point(p1))]);
+                } else {
+                    hidden += 1;
+                    assert!(out.is_empty());
+                }
+            }
+        }
+        assert!(shown > 4 && hidden > 0, "{shown} shown, {hidden} hidden");
     }
 
     #[test]

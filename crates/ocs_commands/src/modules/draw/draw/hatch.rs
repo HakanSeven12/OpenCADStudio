@@ -641,7 +641,12 @@ pub struct HatchCommand {
         document::types::Color,
         document::types::Transparency,
     )>,
+    /// The frame the boundary is stored in: the plane of the UCS with the
+    /// axes that the format derives from its normal.
     plane: WorkingPlane,
+    /// The UCS itself: a rectangle is drawn along its axes, and angles are
+    /// measured from its X axis.
+    ucs: WorkingPlane,
     /// HPGAPTOL: gaps up to this size count as closed for a picked point.
     gap_tolerance: f64,
     /// The gaps that kept the last pick or selection from a closed boundary,
@@ -732,6 +737,7 @@ impl HatchCommand {
             elevation: 0.0,
             inherited,
             plane,
+            ucs: plane,
             gap_tolerance: 0.0,
             gaps: Vec::new(),
             gap_shown: None,
@@ -791,6 +797,19 @@ impl HatchCommand {
     pub fn with_gap_tolerance(mut self, gap_tolerance: f64) -> Self {
         self.gap_tolerance = gap_tolerance;
         self
+    }
+
+    /// The UCS the hatch is made in, in the plane given to `new`.
+    pub fn with_ucs(mut self, ucs: WorkingPlane) -> Self {
+        self.ucs = ucs;
+        self
+    }
+
+    /// How far (radians) the X axis of the UCS is turned in the plane the
+    /// hatch is stored in.
+    fn ucs_turn(&self) -> f32 {
+        let turn = self.ucs.x.dot(self.plane.y).atan2(self.ucs.x.dot(self.plane.x));
+        if turn.abs() < 1.0e-9 { 0.0 } else { turn as f32 }
     }
 
     pub fn with_origin(mut self, origin: [f64; 2]) -> Self {
@@ -1133,7 +1152,8 @@ impl HatchCommand {
         CmdResult::NeedPoint
     }
 
-    /// The angle (radians) a hatch is made at: the one chosen, else HPANG
+    /// The angle (radians, from the X axis of the UCS) a hatch is made at:
+    /// the one chosen, else HPANG
     /// (a gradient starts at 0).
     fn start_angle(&self) -> f32 {
         self.angle_override.unwrap_or_else(|| {
@@ -1443,7 +1463,9 @@ impl HatchCommand {
                         self.manual_bulges = vec![1.0, 1.0];
                     }
                     document::EntityType::LwPolyline(polyline) => {
-                        self.elevation = polyline.elevation;
+                        // The height over the plane, which may itself be raised.
+                        self.elevation =
+                            polyline.elevation - self.plane.origin.dot(self.plane.z);
                         self.manual_pts = polyline
                             .vertices
                             .iter()
@@ -1462,7 +1484,7 @@ impl HatchCommand {
                     "CIRCLE_TTR" => Shape::Ttr(super::circle::CircleTTRCommand::new()),
                     _ => return CmdResult::NeedPoint,
                 };
-                shape.command_mut().set_working_plane(self.plane);
+                shape.command_mut().set_working_plane(self.ucs);
                 self.shape = Some(shape);
                 CmdResult::NeedPoint
             }
@@ -1476,7 +1498,7 @@ impl HatchCommand {
     }
 
     fn start_shape(&mut self, mut shape: Shape) -> CmdResult {
-        shape.command_mut().set_working_plane(self.plane);
+        shape.command_mut().set_working_plane(self.ucs);
         let modes = match &shape {
             Shape::Rect(rect) => rect.modes_line(),
             _ => None,
@@ -1639,16 +1661,17 @@ impl HatchCommand {
                 path.boundary_handles.clear();
             }
         }
+        let chosen_angle = self.angle_override.map(|angle| angle + self.ucs_turn());
         if let Some((source, _, _)) = &self.inherited {
             let (name, mut pattern) = match &self.fill {
                 Some(fill) => fill_pattern(
                     fill,
-                    self.angle_override.unwrap_or(0.0).to_degrees(),
+                    chosen_angle.unwrap_or(0.0).to_degrees(),
                     &self.gradient_colors,
                 ),
                 None => (source.name.clone(), source.pattern.clone()),
             };
-            let angle = self.angle_override.unwrap_or(source.angle_offset);
+            let angle = chosen_angle.unwrap_or(source.angle_offset);
             let scale = self.scale_override.unwrap_or(source.scale).max(1.0e-6);
             if let HatchPattern::Pattern(families) = &mut pattern {
                 let (sin, cos) = angle.sin_cos();
@@ -1696,7 +1719,7 @@ impl HatchCommand {
                 draw_depth: source.draw_depth,
             };
         }
-        let angle = self.start_angle();
+        let angle = self.start_angle() + self.ucs_turn();
         let scale = self.start_scale().max(1.0e-6);
         let (name, mut pattern) =
             fill_pattern(&self.current_fill(), angle.to_degrees(), &self.gradient_colors);

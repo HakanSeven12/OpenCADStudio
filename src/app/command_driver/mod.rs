@@ -1962,7 +1962,7 @@ impl OpenCADStudio {
             self.unfocus_widgets()
         } else if self.text_inline.is_some() {
             // The in-place TEXT editor needs keyboard focus on its own field.
-            iced::widget::operation::focus(iced::widget::Id::new(super::view::TEXT_INLINE_ID))
+            Self::focus_text_inline()
         } else {
             self.focus_cmd_input()
         };

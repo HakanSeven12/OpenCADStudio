@@ -310,6 +310,7 @@
 - `XCLIP` cuts blocks that **stand upright** or on a slope, such as a facade: put the `UCS` on the block and draw the boundary there. Nothing was left of such a block before. With a turned `UCS` on the plan, a rectangle now follows its axes (#6215).
 - `IMAGEFRAME`, `WIPEOUTFRAME` and `FRAME` reach pictures and masks inside blocks at once, without a `REGEN` (#6215).
 - An **SVG** has only the letters that show of a text cut by `XCLIP` (#6215).
+- **Text in an SVG** is as high and as wide as on the screen, whatever font a viewer has, and leans or stands mirrored as its block does: a block scaled unevenly gave a mean of its two scales (#6395).
 - **Tangent at the end of a spline:** hover over the first or last fit point of an open spline and choose **Tangent Direction**; the curve follows the cursor until you click.
 - **Translations:** the names of the contextual tabs (Table Cell, Text Editor, Hatch, Image) in the ribbon's **Show Tabs** list, and the buttons of the **OpenCAD LISP** tab, are in the interface language (#6226, #6227).
 - **Fit points of a spline:** the same menu has **Add Fit Point**, which you place with the next click, and **Remove Fit Point**.

@@ -1169,6 +1169,8 @@ fn proxy_preview_wires(
                     bold,
                     font,
                     adv_width,
+                    shear: oblique.tan(),
+                    mirrored: false,
                 });
             }
         }

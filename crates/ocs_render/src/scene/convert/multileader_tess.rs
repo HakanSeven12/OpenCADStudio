@@ -5,7 +5,7 @@ use document::entities::MultiLeader;
 
 use crate::entities::multileader::*;
 use crate::entities::multileader_plane::{level_in, own_plane};
-use crate::entities::multileader_text::{reading_angle, LeaderText};
+use crate::entities::multileader_text::LeaderText;
 use crate::entities::transform::WorkingPlane;
 use crate::display::wire_model::TangentGeom;
 use document::entities::MultiLeaderPathType;
@@ -66,13 +66,9 @@ impl MultiLeaderTess for MultiLeader {
         // Only whether there is a plane tells how the text is placed.
         local.context.base_point = self.context.base_point;
         // One in a plane of its own is laid out in its object coordinates, where
-        // that plane is level, and its wires are stood up afterwards. With the
-        // plane goes what that adds to the angle of the text seen from above.
-        let stands = own_plane(self).map(|plane| {
-            let [reading, _] = reading_axes(self);
-            (plane, reading.y.atan2(reading.x) - reading_angle(self))
-        });
-        if let Some((plane, _)) = stands {
+        // that plane is level, and its wires are stood up afterwards.
+        let stands = own_plane(self);
+        if let Some(plane) = stands {
             level_in(&mut local, plane);
         }
         let (mut wires, world_wires) = local.tessellate_in_frame(
@@ -94,8 +90,8 @@ impl MultiLeaderTess for MultiLeader {
         );
         for (i, wire) in wires.iter_mut().enumerate() {
             if !world_wires.contains(&i) {
-                if let Some((plane, turn)) = stands {
-                    stand_wire_up(wire, plane, turn as f32);
+                if let Some(plane) = stands {
+                    stand_wire_up(wire, plane);
                 }
                 lift_wire_to_world(wire, origin);
             }
@@ -105,11 +101,9 @@ impl MultiLeaderTess for MultiLeader {
 }
 
 /// Take a wire that was laid out level to `plane`, about the origin both share.
-/// `turn` is what that adds to the angle of its text seen from above.
 pub(super) fn stand_wire_up(
     w: &mut crate::display::wire_model::WireModel,
     plane: WorkingPlane,
-    turn: f32,
 ) {
     use crate::display::wire_model::WireModel;
     let stand = |p: [f64; 3]| -> [f64; 3] { plane.to_world(p.into()).into() };
@@ -126,7 +120,7 @@ pub(super) fn stand_wire_up(
         }
         w.aabb = seen.map(|v| v as f32);
     }
-    w.map_text_layout(&stand, 1.0, turn);
+    w.map_text_layout(&stand);
     let geom = w.geom_mut();
     let drawn = geom.points.iter_mut().filter(|p| p[0].is_finite());
     drawn.for_each(stand_f32);
@@ -732,6 +726,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                             };
                             let visible = clean_searchable_text(&run.text);
                             if !visible.is_empty() {
+                                let adv_width = crate::text::glyph_quads::written_advance(run, &visible, pen_adv);
                                 searchable.push(SearchableTextRun {
                                     text: visible,
                                     origin: [ts.origin[0], ts.origin[1], z as f64],
@@ -740,7 +735,9 @@ impl MultiLeaderFrameTess for MultiLeader {
                                     color: gcolor,
                                     bold: run.bold,
                                     font: run.font.clone(),
-                                    adv_width: pen_adv,
+                                    adv_width,
+                                    shear: run.oblique.tan(),
+                                    mirrored: false,
                                 });
                             }
                         }

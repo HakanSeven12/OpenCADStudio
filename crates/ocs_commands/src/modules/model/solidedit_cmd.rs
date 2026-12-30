@@ -672,6 +672,9 @@ impl crate::command::SelectionGathering for ExtractEdgesCommand {
     fn is_selection_gathering(&self) -> bool {
         true
     }
+    fn gathers_until_enter(&self) -> bool {
+        true
+    }
     fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
         self.on_enter()
     }

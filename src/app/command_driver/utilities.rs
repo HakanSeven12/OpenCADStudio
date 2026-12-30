@@ -1060,6 +1060,28 @@ impl OpenCADStudio {
             .collect()
     }
 
+    /// What the running command has gathered: the selected objects in the
+    /// order they were picked, or the set a script handed over.
+    fn gathered_handles(&self) -> Vec<Handle> {
+        let selected = self.command_selection_handles();
+        if !selected.is_empty() {
+            return selected;
+        }
+        let Some(command) = self.tabs[self.active_tab].active_cmd.as_ref() else {
+            return selected;
+        };
+        let key = &**command as *const dyn crate::command::CadCommand as *const () as usize;
+        let mut handles: Vec<Handle> = self
+            .selection_ui
+            .selection_report
+            .as_ref()
+            .filter(|report| report.command == key)
+            .map(|report| report.handles.iter().copied().collect())
+            .unwrap_or_default();
+        handles.sort_unstable_by_key(|handle| handle.value());
+        handles
+    }
+
     fn sync_deferred_viewport_selection(&mut self) {
         let i = self.active_tab;
         let Some(command) = self.tabs[i].active_cmd.as_ref() else {
@@ -1257,6 +1279,23 @@ impl OpenCADStudio {
                 deferred: false,
             });
         }
+        // A command that takes its set at Enter: a pick only adds to it, and
+        // Enter hands over what is selected by then.
+        let until_enter = self.tabs[self.active_tab].active_cmd.as_ref().is_some_and(|command| {
+            command
+                .selection_gathering()
+                .is_some_and(|cap| cap.is_selection_gathering() && cap.gathers_until_enter())
+        });
+        let input = match input {
+            StepInput::SelectionComplete(_) if until_enter => {
+                return (self.apply_cmd_result(CmdResult::NeedPoint), true);
+            }
+            StepInput::Enter if until_enter => match self.gathered_handles() {
+                handles if handles.is_empty() => StepInput::Enter,
+                handles => StepInput::SelectionComplete(handles),
+            },
+            other => other,
+        };
         // XCLIP / CLIP learn which chosen references carry a clip already.
         {
             let i = self.active_tab;

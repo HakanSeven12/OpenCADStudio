@@ -150,6 +150,9 @@ impl crate::command::SelectionGathering for DimEditCommand {
     fn is_selection_gathering(&self) -> bool {
         matches!(self.step, Step::Select(_) | Step::SelectOblique)
     }
+    fn gathers_until_enter(&self) -> bool {
+        true
+    }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
         if matches!(self.step, Step::SelectOblique) {
             if handles.is_empty() {

@@ -3778,6 +3778,16 @@ impl OpenCADStudio {
             {
                 let t = self.feed_command(StepInput::SelectionComplete(hs.clone()));
                 let _ = self.drive_headless_task(t);
+                // The set given is the whole one: Enter ends it.
+                if self.tabs[i]
+                    .active_cmd
+                    .as_deref()
+                    .and_then(|c| c.selection_gathering())
+                    .is_some_and(|cap| cap.is_selection_gathering() && cap.gathers_until_enter())
+                {
+                    let t = self.feed_command(StepInput::Enter);
+                    let _ = self.drive_headless_task(t);
+                }
             }
         }
 

@@ -126,10 +126,15 @@ impl DimCommand {
         if !matches!(kind, Kind::Linear | Kind::Aligned) || !input.dimension_placement_pending() {
             return None;
         }
-        let entity = input.dimension_preview(point)?.pop()?.entity;
-        let line = DimensionLine::of(crate::entities::dimension::as_dimension(&entity)?)?;
+        let line_at = |point: DVec3| {
+            let entity = input.dimension_preview(point)?.pop()?.entity;
+            DimensionLine::of(crate::entities::dimension::as_dimension(&entity)?)
+        };
+        let line = line_at(point)?;
         let offset = line.lock(&power.lines, power.step)?;
-        Some(line.moved(point, offset))
+        let place = line.moved(point, offset);
+        // Not over to where the place asks for a dimension of another way.
+        line_at(place)?.runs_along(&line).then_some(place)
     }
 
     /// The dimension a pick of the hovered object would start, shown one
@@ -234,6 +239,7 @@ impl DimCommand {
 
     fn start(&mut self, kind: Kind) -> &mut Box<dyn CadCommand> {
         let mut command: Box<dyn CadCommand> = match kind {
+            Kind::Linear if self.power.is_some() => Box::new(LinearDimensionCommand::following()),
             Kind::Linear => Box::new(LinearDimensionCommand::new()),
             Kind::Aligned => Box::new(AlignedDimensionCommand::new()),
             Kind::Radius => Box::new(RadialDimensionCommand::radius()),
@@ -523,12 +529,13 @@ impl CadCommand for DimCommand {
         match source_of(&entity) {
             Source::Line => {
                 // A slanted line, or the slanted polyline segment under the
-                // pick, is measured along itself.
+                // pick, is measured along itself. In POWERDIM the place of
+                // the dimension line says how.
                 let slanted = dimension_source_points(&entity, pt).is_some_and(|(first, second)| {
                     let d = self.plane.to_local(second) - self.plane.to_local(first);
                     d.x.abs() > 1e-9 && d.y.abs() > 1e-9
                 });
-                let kind = if slanted { Kind::Aligned } else { Kind::Linear };
+                let kind = if slanted && self.power.is_none() { Kind::Aligned } else { Kind::Linear };
                 self.start_picked(kind, entity, handle, pt)
             }
             Source::Circle | Source::Arc => {
@@ -566,7 +573,7 @@ impl CadCommand for DimCommand {
         }
         if let Some((kind, command)) = self.inner.as_mut() {
             // A slanted pair of points is dimensioned along itself.
-            if *kind == Kind::Linear && command.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()).len() == 1 {
+            if self.power.is_none() && *kind == Kind::Linear && command.dimension_input().map_or(Vec::new(), |c| c.dimension_acquired_points()).len() == 1 {
                 if let Some(first) = self.first_point {
                     let d = self.plane.to_local(pt) - self.plane.to_local(first);
                     if d.x.abs() > 1e-9 && d.y.abs() > 1e-9 {

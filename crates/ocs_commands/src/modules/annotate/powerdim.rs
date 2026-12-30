@@ -214,6 +214,11 @@ impl DimensionLine {
             .filter(|offset| offset.abs() <= step * 0.3)
     }
 
+    /// Whether `other` runs the same way.
+    pub fn runs_along(&self, other: &DimensionLine) -> bool {
+        self.axis.cross(other.axis).length() <= 1.0e-9
+    }
+
     /// `point` moved by `offset` across the line.
     pub fn moved(&self, point: DVec3, offset: f64) -> DVec3 {
         point + self.perpendicular * offset

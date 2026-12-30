@@ -88,6 +88,52 @@ fn a_placed_dimension_locks_and_takes_a_tolerance() {
     }
 }
 
+/// The cursor chooses the kind for a slanted line: above it horizontal,
+/// beside it vertical, along it aligned (#6371).
+#[test]
+fn the_place_of_the_line_chooses_horizontal_vertical_or_aligned() {
+    let kind = |app: &OpenCADStudio| {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let made = document.entities().find_map(crate::entities::dimension::as_dimension).cloned();
+        match made.expect("a dimension") {
+            Dimension::Linear(d) => if d.rotation.abs() < 1e-9 { "horizontal" } else { "vertical" },
+            Dimension::Aligned(_) => "aligned",
+            _ => "another",
+        }
+    };
+    let slope = ([0.0, 0.0], [70.0, 40.0]);
+    let shallow = ([0.0, 0.0], [70.0, 4.0]);
+    for ((from, to), at, wanted) in [
+        (slope, [33.0, 58.0], "horizontal"),
+        (slope, [33.0, -20.0], "horizontal"),
+        (slope, [-16.0, 20.0], "vertical"),
+        (slope, [90.0, 20.0], "vertical"),
+        (slope, [48.0, 6.0], "aligned"),
+        (slope, [72.0, -12.0], "aligned"),
+        (shallow, [35.0, 20.0], "aligned"),
+        (shallow, [90.0, 2.0], "vertical"),
+    ] {
+        for picked in [false, true] {
+            let mut app = app(&["DIMDLI 10", &format!("LINE {},{} {},{} ", from[0], from[1], to[0], to[1]), "POWERDIM"]);
+            if picked {
+                let line = handles(&app)[0];
+                pick(&mut app, line, to[0] / 2.0, to[1] / 2.0);
+            } else {
+                point(&mut app, from[0], from[1]);
+                point(&mut app, to[0], to[1]);
+            }
+            click(&mut app, at[0], at[1]);
+            assert_eq!(kind(&app), wanted, "{to:?} at {at:?}, picked {picked}");
+        }
+    }
+    let mut app = app(&["POWERDIM"]);
+    point(&mut app, 0.0, 0.0);
+    point(&mut app, 70.0, 40.0);
+    feed(&mut app, "ALIGNED");
+    point(&mut app, 33.0, 58.0);
+    assert_eq!(kind(&app), "aligned");
+}
+
 #[test]
 fn a_typed_place_is_taken_as_typed() {
     let mut app = app(&["DIMDLI 10", "POWERDIM"]);

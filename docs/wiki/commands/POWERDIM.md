@@ -7,6 +7,7 @@ ribbon: Annotate tab › Symbols panel
 1. Move the cursor over an object: the dimension it would get shows before you click. A line or polyline segment gives a linear or aligned dimension, a circle a diameter, an arc a radius.
 2. Click the object, or click two points instead. Press Enter first to pick objects only.
 3. Place the dimension line. It locks at whole multiples of the spacing (`DIMDLI`) from what it measures, and in line with or one spacing off the dimensions beside it. In between it moves freely, and a typed point is taken as typed.
+   For a slanted line or two slanted points the place also chooses the kind: above or below gives the horizontal distance, left or right the vertical one, and beside the line itself, between its ends, the aligned one. **Horizontal**, **Vertical** and **Aligned** at the prompt choose it by name. A line that is nearly level or upright gets the aligned one wherever the cursor faces it.
 4. The new dimension takes a tolerance: type it at the command line or use the **Power Dimension** ribbon tab, which shows while the command runs.
 5. Click the next object or point to go on, or press Enter to leave the dimension. Esc ends the command.
 

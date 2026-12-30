@@ -209,6 +209,7 @@
 ## Power dimensions
 
 - **`POWERDIM` makes dimensions too:** hover an object and the dimension it gets shows, click it or two points, and place the line: it locks at even distances from the object and from the dimensions beside it. A new dimension that lies over others moves them outwards. Then type a fit (`H7`, `H7/g6`) or a tolerance (`±0.1`, `+0.2/-0.1`), or add a prefix or a suffix, also from the new **Power Dimension** tab that shows meanwhile. **cHamfer** dimensions a chamfer as `2 x 45°`. Giving several dimensions one fit is now the option **uPdate**, or start the command with them selected (#6371).
+- **`POWERDIM` on slanted lines:** the cursor chooses the dimension: above or below the line the horizontal one, left or right the vertical one, beside the line the aligned one (#6371).
 
 ## Find and Replace
 

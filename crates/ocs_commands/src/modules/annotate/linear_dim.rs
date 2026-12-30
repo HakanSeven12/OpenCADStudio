@@ -13,6 +13,7 @@ use glam::DVec3;
 pub use crate::entities::dimension::build::linear::{
     dim_line_endpoints, linear_dimension_entity, linear_text_pos,
 };
+use crate::entities::dimension::build::aligned::aligned_dimension_entity;
 use crate::command::result::DocumentEdit;
 
 /// Select the measured axis from where the dimension line clears the points.
@@ -36,6 +37,22 @@ pub fn measure_axis(first: DVec3, second: DVec3, def: DVec3) -> DVec3 {
     }
 }
 
+/// Whether a dimension line at `def` asks for the length between two slanted
+/// points itself: beside them it does, above, below, left and right of both
+/// it asks for the horizontal or the vertical distance. Points nearly level
+/// or upright leave no room beside them: there it is all that faces them.
+fn asks_aligned(first: DVec3, second: DVec3, def: DVec3) -> bool {
+    let d = (second - first).truncate();
+    let (short, long) = (d.abs().min_element(), d.abs().max_element());
+    if short <= 1e-9 {
+        return false;
+    }
+    let inside = |value: f64, a: f64, b: f64| value >= a.min(b) && value <= a.max(b);
+    let (in_x, in_y) = (inside(def.x, first.x, second.x), inside(def.y, first.y, second.y));
+    let faces = inside((def - first).truncate().dot(d), 0.0, d.length_squared());
+    (in_x && in_y) || (faces && (in_x == in_y || short < 0.25 * long))
+}
+
 enum Step {
     FirstPoint,
     SecondPoint(DVec3),
@@ -45,15 +62,27 @@ enum Step {
 #[derive(Clone, Copy)]
 enum AxisMode {
     Automatic,
+    /// As `Automatic`, but aligned where the place asks for it.
+    Following,
+    Aligned,
     Horizontal,
     Vertical,
     Rotated(f64),
 }
 
 impl AxisMode {
+    fn aligned(self, first: DVec3, second: DVec3, point: DVec3) -> bool {
+        match self {
+            Self::Following => asks_aligned(first, second, point),
+            Self::Aligned => true,
+            _ => false,
+        }
+    }
+
     fn axis(self, first: DVec3, second: DVec3, point: DVec3) -> DVec3 {
         match self {
-            Self::Automatic => measure_axis(first, second, point),
+            _ if self.aligned(first, second, point) => (second - first).normalize_or(DVec3::X),
+            Self::Automatic | Self::Following | Self::Aligned => measure_axis(first, second, point),
             Self::Horizontal => DVec3::X,
             Self::Vertical => DVec3::Y,
             Self::Rotated(angle) => DVec3::new(angle.cos(), angle.sin(), 0.0),
@@ -70,6 +99,8 @@ pub struct LinearDimensionCommand {
     /// The first of two picked points giving the Rotated angle.
     rotation_from: Option<DVec3>,
     axis_mode: AxisMode,
+    /// Made with [`Self::following`].
+    follows: bool,
     selecting_object: bool,
     picked_entity: Option<EntityType>,
     source_handle: Option<document::Handle>,
@@ -91,11 +122,17 @@ impl LinearDimensionCommand {
             awaiting_rotation: false,
             rotation_from: None,
             axis_mode: AxisMode::Automatic,
+            follows: false,
             selecting_object: false,
             picked_entity: None,
             source_handle: None,
             mtext_override: false,
         }
+    }
+
+    /// The place of the dimension line also chooses the aligned dimension.
+    pub fn following() -> Self {
+        Self { axis_mode: AxisMode::Following, follows: true, ..Self::new() }
     }
 
     /// A dimension of `source` between two points of it, measured along
@@ -113,9 +150,13 @@ impl LinearDimensionCommand {
         let first = self.plane.to_local(first);
         let second = self.plane.to_local(second);
         let point = self.plane.to_local(point);
-        let axis = self.axis_mode.axis(first, second, point);
-        let mut entity =
-            linear_dimension_entity(first, second, point, axis, self.text.value.clone());
+        let text = self.text.value.clone();
+        let mut entity = if self.axis_mode.aligned(first, second, point) {
+            aligned_dimension_entity(first, second, point, text)
+        } else {
+            let axis = self.axis_mode.axis(first, second, point);
+            linear_dimension_entity(first, second, point, axis, text)
+        };
         // An explicit text angle overrides the UCS-derived rotation.
         if let (Some(angle), EntityType::Dimension(dimension)) = (self.text.angle, &mut entity) {
             dimension.base_mut().text_rotation = angle;
@@ -245,14 +286,18 @@ impl CadCommand for LinearDimensionCommand {
         {
             return Vec::new();
         }
-        vec![
+        let mut options = vec![
             CmdOption::new("MText", "MTEXT"),
             CmdOption::new("Text", "TEXT"),
             CmdOption::new("Angle", "ANGLE"),
             CmdOption::new("Horizontal", "HORIZONTAL"),
             CmdOption::new("Vertical", "VERTICAL"),
             CmdOption::new("Rotated", "ROTATED"),
-        ]
+        ];
+        if self.follows {
+            options.push(CmdOption::new("Aligned", "ALIGNED"));
+        }
+        options
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
@@ -300,6 +345,10 @@ impl CadCommand for LinearDimensionCommand {
             }
             "V" | "VERTICAL" => {
                 self.axis_mode = AxisMode::Vertical;
+                Some(CmdResult::NeedPoint)
+            }
+            "ALIGNED" if self.follows => {
+                self.axis_mode = AxisMode::Aligned;
                 Some(CmdResult::NeedPoint)
             }
             "R" | "ROTATED" => {

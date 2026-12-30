@@ -2947,7 +2947,11 @@ impl Snapper {
                 return;
             }
             let (tier, sub) = (snap_tier(snap_type), snap_priority(snap_type));
-            if previous.is_some_and(|old| same_discrete_snap(old, world, snap_type)) {
+            // The sheet's corner has no object to name: it does not take the
+            // place of an object's point that lies on it.
+            if previous.is_some_and(|old| same_discrete_snap(old, world, snap_type))
+                && (src.is_some() || retained.get().is_none())
+            {
                 retained.set(Some((
                     SnapResult {
                         world,

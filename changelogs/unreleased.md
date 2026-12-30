@@ -383,6 +383,7 @@
 - A double-click on a text opens it with the whole text selected, so what you type replaces it (#6355).
 - Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
 - **Grading Group Properties**, *Uses*: gradings that came with the drawing are counted too, with their criteria, styles and target surfaces, and the group's surface, base surface and cut, fill and net volume are listed. *([@ramox81](https://github.com/ramox81))* (#6357)
+- **Grid in model space:** its lines are equally thin and even, without brighter dots where they cross, and the minor lines fade out before the spacing changes. Options › Display has two new sliders, for the major lines and for the red and green axis lines, which are fainter now (30 %). *([@insanedps](https://github.com/insanedps))* (#6364)
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)

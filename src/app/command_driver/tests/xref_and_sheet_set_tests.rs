@@ -767,6 +767,34 @@ mod xref_and_sheet_set_tests {
         );
     }
 
+    /// An unsaved drawing has no folder, which a full path does not need.
+    #[test]
+    fn an_unsaved_drawing_reloads_and_binds_references_with_full_paths() {
+        for reload in ["XREF Reload *", "XREF Reload unsaved*", "XRELOAD"] {
+            let (mut app, _dir, source, host, record, name) = m074_host("unsaved-plan");
+            app.tabs[host].current_path = None;
+            let document = &mut app.tabs[host].scene.session.document;
+            document.block_records.get_mut(&name).unwrap().xref_path = source.display().to_string();
+            let _ = app.run_command_line(&format!("XREF Unload {name}"));
+            assert_eq!(referenced_entity_count(&app, host, record), 0);
+            let _ = app.run_command_line(reload);
+            assert_eq!(xref_status(&app, &name), "loaded", "{reload}");
+            assert_eq!(referenced_entity_count(&app, host, record), 1, "{reload}");
+            let _ = app.run_command_line(&format!("XREF Bind {name}"));
+            let document = &app.tabs[host].scene.session.document;
+            assert!(document.block_records.iter().all(|block| !block.flags.is_xref), "{reload}");
+        }
+        // A relative path cannot be found without one.
+        let (mut app, _dir, _source, host, record, name) = m074_host("unsaved-relative");
+        app.tabs[host].current_path = None;
+        let document = &mut app.tabs[host].scene.session.document;
+        document.block_records.get_mut(&name).unwrap().xref_path = "unsaved-relative.dwg".into();
+        let _ = app.run_command_line(&format!("XREF Bind {name}"));
+        assert!(out_text(&app).contains("Save the drawing first"), "{}", out_text(&app));
+        let document = &app.tabs[host].scene.session.document;
+        assert!(document.block_records.iter().any(|block| block.handle == record && block.flags.is_xref));
+    }
+
     /// M074: a source that disappears is reported not-found, on demand.
     #[test]
     fn xref_status_reports_a_missing_source() {

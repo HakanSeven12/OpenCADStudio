@@ -579,8 +579,12 @@ impl OpenCADStudio {
                             return Some(self.finish_dispatch(cmd));
                         }
                     }
-                    if let Some(path) = &self.tabs[i].current_path.clone() {
-                        if let Some(base_dir) = path.parent() {
+                    if let Some(base_dir) = self.reference_dir(i, |entry| {
+                        pattern.is_empty()
+                            || crate::io::xref_model::wildcard_match(&entry.name, pattern)
+                    }) {
+                        {
+                            let base_dir = base_dir.as_path();
                             // Reloaded keys leave the session-unloaded set
                             // (so the listing agrees) with fresh stat
                             // baselines on the next palette refresh.
@@ -1045,7 +1049,10 @@ impl OpenCADStudio {
                             crate::tf!("XREF: no references match '{}'.", pattern).as_ref(),
                         );
                     } else {
-                        let Some(host) = self.tabs[i].current_path.clone() else {
+                        let picked = |entry: &crate::io::xref_model::ReferenceEntry| {
+                            matched.iter().any(|picked| picked.key == entry.key)
+                        };
+                        if self.reference_dir(i, picked).is_none() {
                             self.command_line.push_error(
                                 crate::t!(
                                     "XREF  Save the drawing first to resolve relative XREF paths."
@@ -1054,10 +1061,12 @@ impl OpenCADStudio {
                             );
                             return Some(self.finish_dispatch(cmd));
                         };
-                        let host_dir: std::path::PathBuf = host
-                            .parent()
-                            .map(|p| p.to_path_buf())
-                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        // An unsaved drawing has no folder to collect images in.
+                        let host_dir: std::path::PathBuf = self.tabs[i]
+                            .current_path
+                            .as_ref()
+                            .and_then(|host| host.parent().map(|p| p.to_path_buf()))
+                            .unwrap_or_default();
                         self.push_undo_snapshot(i, "XREF-BIND");
                         let mut done = 0usize;
                         for e in matched {
@@ -2343,14 +2352,11 @@ fn start_xreload(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
     // again) with fresh stat baselines on the next refresh. Web:
     // xrefs re-read from the in-session bytes registry, so an
     // unsaved drawing reloads too; native needs the drawing's own
-    // folder for relative xref paths.
+    // folder, but only for relative xref paths.
     #[cfg(target_arch = "wasm32")]
     let base_dir: Option<std::path::PathBuf> = Some(std::path::PathBuf::new());
     #[cfg(not(target_arch = "wasm32"))]
-    let base_dir: Option<std::path::PathBuf> = app.tabs[i]
-        .current_path
-        .as_ref()
-        .and_then(|path| path.parent().map(std::path::Path::to_path_buf));
+    let base_dir: Option<std::path::PathBuf> = app.reference_dir(i, |_| true);
     if let Some(base_dir) = base_dir {
         {
             let base_dir: &std::path::Path = &base_dir;

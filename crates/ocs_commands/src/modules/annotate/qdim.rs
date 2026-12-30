@@ -382,7 +382,6 @@ impl QdimCommand {
         let mut dimension = DimensionOrdinate::new(v3(point.point), v3(leader), horizontal);
         dimension.definition_point = v3(datum);
         dimension.base.definition_point = v3(datum);
-        dimension.base.text_middle_point = v3(leader);
         dimension.base.insertion_point = v3(leader);
         dimension.refresh_measurement();
         (

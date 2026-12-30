@@ -109,7 +109,7 @@ Users do not agree on some of these rules. Set them in **Options › User Prefer
 
 ## Object snap tracking
 
-<img src="images/icons/status/otrack.svg" width="20" alt=""> With tracking on (**F11**), rest the cursor on a snap point for a moment to acquire it; a small cross marks it. Move away and dotted alignment paths appear horizontally, vertically or at polar angles from it. Click on a path, or where two paths cross, or type a distance along the path.
+<img src="images/icons/status/otrack.svg" width="20" alt=""> With tracking on (**F11**), rest the cursor on a snap point for a moment to acquire it; a small cross marks it. Move away and dotted alignment paths appear horizontally, vertically or at polar angles from it. Click on a path, or where two paths cross, or type a distance along the path. Where two paths cross and hold the cursor, a thin X marks the point.
 
 ## Ortho and polar tracking
 

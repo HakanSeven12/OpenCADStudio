@@ -2203,6 +2203,9 @@ mod selection_and_attribute_sync_tests;
 mod spline_fit_profile_tests;
 
 #[cfg(test)]
+mod block_link_tests;
+
+#[cfg(test)]
 mod text_mask_tests {
     use crate::app::OpenCADStudio;
 

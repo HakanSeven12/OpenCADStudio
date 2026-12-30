@@ -1455,6 +1455,7 @@ impl Scene {
         }
 
         let local = EntityTransform::Affine(options.world_to_block);
+        let mut taken = rustc_hash::FxHashMap::default();
         for (old_handle, mut entity) in source_entities {
             crate::entities::dispatch::apply_transform(&mut entity, &local);
             entity = crate::scene::explode::normalize_entity_for_block(entity);
@@ -1474,9 +1475,19 @@ impl Scene {
             // An image draws from its cached model, not the entity (#2149).
             self.reseed_derived_caches(handle);
             member_changes.push((handle, ChangeKind::Added));
-            if options.mode != BlockObjectMode::Retain {
-                self.erase_entities(&[old_handle]);
-            }
+            taken.insert(old_handle, handle);
+        }
+        // The members go with one another before the originals go: a leader still
+        // pointing at the original of its text would be erased with it.
+        let document = &mut self.session.document;
+        ocs_session::copy_fixups::remap_leader_annotations(document, &taken);
+        crate::scene::modify::remap_copied_reactors(document, &taken);
+        self.copy_hatch_associations(&taken);
+        if options.mode != BlockObjectMode::Retain {
+            // Only what the block took: a text left out of it stays when its
+            // leader went in.
+            let originals: Vec<Handle> = taken.into_keys().collect();
+            self.erase_entities_exact(&originals);
         }
 
         self.close_block_definition(name, br_handle, stale_end)?;

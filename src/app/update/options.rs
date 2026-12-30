@@ -335,6 +335,18 @@ impl OpenCADStudio {
                 self.persist_settings_if_changed();
                 Task::none()
             }
+            OptionsMsg::GridMajorOpacityChanged(opacity) => {
+                self.theme.model_space.grid_major_opacity = Some(opacity.clamp(5, 100));
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::GridAxisOpacityChanged(opacity) => {
+                self.theme.model_space.grid_axis_opacity = opacity.clamp(5, 100);
+                self.sync_model_space_theme(false);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             OptionsMsg::PageSetupOnNewLayoutChanged(enabled) => {
                 self.plot_ui.plot_dialog.page_setup_on_new_layout = enabled;
                 self.persist_settings_if_changed();
@@ -587,6 +599,14 @@ impl OpenCADStudio {
             OptionsMsg::ScalePickModeChanged(mode) => {
                 self.prefs.scale_pick_mode = mode;
                 crate::modules::draw::defaults::set_scale_pick_mode(mode);
+                self.persist_settings_if_changed();
+                Task::none()
+            }
+            OptionsMsg::RolloverChanged(tips) => {
+                self.prefs.rollover_tips = tips.on;
+                self.prefs.rollover_opacity = tips.opacity;
+                self.prefs.rollover_selection_set = tips.selection_set;
+                self.prefs.rollover_params = tips.params;
                 self.persist_settings_if_changed();
                 Task::none()
             }

@@ -3,7 +3,7 @@
 //! your customizations" lists the user's changes and the loaded files, to
 //! keep or put back; closing with edits not applied asks whether to apply them.
 
-use iced::widget::{column, container, mouse_area, scrollable, text_input, Space};
+use iced::widget::{column, container, mouse_area, scrollable, Space};
 use iced::{Element, Length};
 
 use super::look;
@@ -13,7 +13,6 @@ use crate::ui::kit;
 use crate::ui::message::Message;
 use crate::ui::style::kit_metrics as km;
 use crate::ui::style::panel_look as pl;
-use crate::ui::style::panel_look::input_style as field_style;
 use crate::ui::style::text as ui_text;
 
 /// "Manage your customizations…": its width, and its lists' height.
@@ -31,6 +30,7 @@ pub(super) fn category_name(category: Category) -> String {
         Category::Ribbon => crate::tr!("cui", "tab-ribbon"),
         Category::Qat => crate::tr!("cui", "node-qat"),
         Category::Mouse => crate::tr!("cui", "tab-mouse"),
+        Category::ObjectProps => crate::tr!("cui", "tab-properties"),
         Category::Commands => crate::tr!("cui", "manage-commands"),
         Category::Keys => crate::tr!("ribbon-customize", "shortcuts"),
     }
@@ -234,14 +234,10 @@ fn manage_dialog<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
         }
     }
     let frame = |content: Element<'a, Message>| {
-        container(
-            scrollable(container(content).padding(iced::Padding {
-                right: 10.0,
-                ..iced::Padding::ZERO
-            }))
-            .direction(iced::widget::scrollable::Direction::Vertical(pl::thin_bar()))
-            .style(pl::scroll_style),
-        )
+        container(look::scroll(
+            container(content).padding(iced::Padding::ZERO.right(10)),
+            pl::thin_bar(),
+        ))
         .width(Length::FillPortion(1))
         .height(Length::Fixed(MANAGE_H))
         .padding(4)
@@ -304,6 +300,9 @@ const PICK_H: f32 = 300.0;
 const TOOL_BODY_H: f32 = PICK_H + 100.0;
 /// The "Add tool" dialog's width: room for a tool's help and command.
 const TOOL_W: f32 = 560.0;
+/// The width of a dialog that asks a title alone: the field's column and
+/// room for its label.
+const TITLE_W: f32 = 440.0;
 /// A picture's tile in the "Add tool" form.
 const TILE: f32 = 32.0;
 
@@ -323,22 +322,15 @@ fn tool_input<'a>(
     }
 }
 
-fn field<'a>(value: &str, on_input: impl Fn(String) -> Msg + 'a) -> Element<'a, Message> {
-    input("", value, on_input).into()
-}
-
 /// A field of a dialog: Enter is its OK.
 fn input<'a>(
     placeholder: &str,
     value: &str,
     on_input: impl Fn(String) -> Msg + 'a,
 ) -> iced::widget::TextInput<'a, Message> {
-    text_input(placeholder, value)
+    look::input(placeholder, value)
         .on_input(move |s| msg(on_input(s)))
         .on_submit(msg(Msg::DialogOk))
-        .size(ui_text::UI)
-        .padding([5, 8])
-        .style(field_style)
 }
 
 fn ok_cancel<'a>(ok: bool) -> Element<'a, Message> {
@@ -348,44 +340,50 @@ fn ok_cancel<'a>(ok: bool) -> Element<'a, Message> {
     ])
 }
 
+/// A dialog that asks one name: of a new toolbar, menu, workspace or toolbox,
+/// or of a workspace copied to a partial file.
+fn title_dialog<'a>(kind: &TitleFor, title: &str) -> Element<'a, Message> {
+    let heading = match kind {
+        TitleFor::Toolbar(_) => crate::tr!("cui", "new-toolbar"),
+        TitleFor::Menu(_) => crate::tr!("cui", "new-menu"),
+        TitleFor::Submenu => crate::tr!("cui", "add-submenu"),
+        TitleFor::Workspace(_) => crate::tr!("cui", "new-workspace"),
+        TitleFor::InWorkspace { which, .. } => {
+            super::workspaces::new_label(*which).unwrap_or_default()
+        }
+        TitleFor::Toolbox(_) => crate::tr!("cui", "new-toolbox"),
+        TitleFor::WorkspaceCopy { .. } => crate::tr!("cui", "copy-to-partial"),
+    };
+    let label = match kind {
+        TitleFor::Workspace(_) | TitleFor::WorkspaceCopy { .. } => {
+            crate::tr!("cui", "ws-name")
+        }
+        TitleFor::Toolbox(_) => crate::tr!("cui", "prop-name"),
+        _ => crate::tr!("cui", "prop-title"),
+    };
+    let title_row = (label, input("", title, Msg::DialogTitle).into());
+    let mut body = column![look::form_surface(vec![title_row])].spacing(10);
+    if let TitleFor::WorkspaceCopy { along, .. } = kind {
+        if !along.is_empty() {
+            let list = along.join(", ");
+            let text = crate::tr!("cui", "ws-copy-along", list = list);
+            body = body.push(look::note(text, false));
+        }
+        body = body.push(look::note(crate::tr!("cui", "ws-copy-not"), false));
+    }
+    look::popover(
+        heading,
+        msg(Msg::Dialog(None)),
+        body,
+        Some(ok_cancel(!title.trim().is_empty())),
+        TITLE_W,
+    )
+}
+
 pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
     let close = msg(Msg::Dialog(None));
     let popover = match dialog {
-        Dialog::Title(kind, title) => {
-            let heading = match kind {
-                TitleFor::Toolbar(_) => crate::tr!("cui", "new-toolbar"),
-                TitleFor::Menu(_) => crate::tr!("cui", "new-menu"),
-                TitleFor::Submenu => crate::tr!("cui", "add-submenu"),
-                TitleFor::Workspace(_) => crate::tr!("cui", "new-workspace"),
-                TitleFor::Toolbox(_) => crate::tr!("cui", "new-toolbox"),
-                TitleFor::WorkspaceCopy { .. } => crate::tr!("cui", "copy-to-partial"),
-            };
-            let label = match kind {
-                TitleFor::Workspace(_) | TitleFor::WorkspaceCopy { .. } => {
-                    crate::tr!("cui", "ws-name")
-                }
-                TitleFor::Toolbox(_) => crate::tr!("cui", "prop-name"),
-                _ => crate::tr!("cui", "prop-title"),
-            };
-            let mut rows = vec![kit::form::row(label, field(title, Msg::DialogTitle))];
-            if let TitleFor::WorkspaceCopy { along, .. } = kind {
-                if !along.is_empty() {
-                    let list = along.join(", ");
-                    let text = crate::tr!("cui", "ws-copy-along", list = list);
-                    rows.push(kit::form::label_note(text, false));
-                }
-                rows.push(kit::form::label_note(
-                    crate::tr!("cui", "ws-copy-not"),
-                    false,
-                ));
-            }
-            popover(
-                heading,
-                close,
-                kit::form::rows(rows),
-                Some(ok_cancel(!title.trim().is_empty())),
-            )
-        }
+        Dialog::Title(kind, title) => title_dialog(kind, title),
         Dialog::Tool {
             create,
             picked,
@@ -402,7 +400,7 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
             tool_dialog(ctx, *create, picked.as_ref(), draft, None, Some(top))
         }
         Dialog::Manage => manage_dialog(ctx),
-        Dialog::ContextMenu(draft) => super::context_menu::view(draft),
+        Dialog::ContextMenu(draft) => super::context_menu::view(draft, ctx.state.area),
         Dialog::Picture(draft) => super::picture::view(draft),
         Dialog::NewTool {
             into,
@@ -439,8 +437,10 @@ pub fn view<'a>(ctx: &Ctx<'a>, dialog: &Dialog) -> Element<'a, Message> {
                 )
             ),
         ),
-        Dialog::PickTab(_, _, picked) => pick_tab_dialog(ctx, picked.as_deref()),
-        Dialog::PickPanel(_, _, picked) => pick_panel_dialog(ctx, picked.as_deref()),
+        Dialog::Pick(into, picked) => {
+            let footer = ok_cancel(picked.is_some());
+            super::pick::dialog(ctx, into, picked.as_deref(), PICK_H, footer)
+        }
         Dialog::ConfirmWorkspace(index) => confirm_workspace_dialog(ctx, *index),
         Dialog::Import(import) => super::import_view::view(ctx, import),
         Dialog::ConfirmClose => ask_dialog(
@@ -533,6 +533,7 @@ fn tool_dialog<'a>(
         // The search as the box's top row, as in the Command List.
         let rows = super::tools::pick_rows(ctx, picked);
         let list = look::search_list(
+            crate::tr!("cui", "search"),
             &ctx.state.dialog_search,
             |s| msg(Msg::DialogSearch(s)),
             scrollable(column(rows)),
@@ -692,76 +693,6 @@ fn confirm_dialog<'a>(heading: String, text: String) -> Element<'a, Message> {
             look::btn(crate::tr!("cui", "delete"), msg(Msg::DeleteAnswer(true))),
             look::btn(crate::tr!("cui", "cancel"), back),
         ])),
-    )
-}
-
-/// "Select Ribbon Tab": every tab a workspace can list; OK adds the
-/// picked one.
-fn pick_tab_dialog<'a>(ctx: &Ctx<'a>, picked: Option<&str>) -> Element<'a, Message> {
-    use super::workspaces::{all_tabs, WsEdit};
-    let back = msg(Msg::Dialog(None));
-    let list: Vec<Element<'a, Message>> = all_tabs(ctx)
-        .into_iter()
-        .map(|(id, title)| {
-            let on = picked.is_some_and(|p| p.eq_ignore_ascii_case(&id));
-            kit::tree_row(title)
-                .selected(on)
-                .active(true)
-                .on_press(msg(Msg::Ws(WsEdit::PickTab(id))))
-                .view()
-        })
-        .collect();
-    popover(
-        crate::tr!("cui", "ws-select-tab"),
-        back,
-        kit::form::rows(vec![iced::widget::scrollable(iced::widget::column(list))
-            .direction(iced::widget::scrollable::Direction::Vertical(pl::side_bar()))
-            .style(pl::scroll_style)
-            .height(Length::Fixed(km::FORM_PICK_LIST_H))
-            .into()]),
-        Some(ok_cancel(picked.is_some())),
-    )
-}
-
-/// "Add panel…": every panel by its title, in a box with the search as
-/// its top row, as in Add tool; a double-click takes one.
-fn pick_panel_dialog<'a>(ctx: &Ctx<'a>, picked: Option<&str>) -> Element<'a, Message> {
-    use super::ribbon::RibbonEdit;
-    let needle = ctx.state.dialog_search.trim().to_lowercase();
-    let mut panels: Vec<(String, String)> = ctx
-        .cui
-        .ribbon_panels
-        .iter()
-        .map(|p| {
-            let title = crate::ui::toolbars::button::title(p.tree_title());
-            (title, p.alias.clone())
-        })
-        .filter(|(title, _)| needle.is_empty() || title.to_lowercase().contains(&needle))
-        .collect();
-    panels.sort_by_key(|(title, _)| title.to_lowercase());
-    let rows: Vec<Element<'a, Message>> = panels
-        .into_iter()
-        .map(|(title, alias)| {
-            let on = picked.is_some_and(|p| p.eq_ignore_ascii_case(&alias));
-            kit::tree_row(title)
-                .selected(on)
-                .active(true)
-                .on_press(msg(Msg::Ribbon(RibbonEdit::PanelPicked(alias))))
-                .on_double_click(msg(Msg::DialogOk))
-                .view()
-        })
-        .collect();
-    let list = look::search_list(
-        &ctx.state.dialog_search,
-        |s| msg(Msg::DialogSearch(s)),
-        iced::widget::scrollable(iced::widget::column(rows)),
-    )
-    .height(Length::Fixed(PICK_H));
-    popover(
-        crate::tr!("cui", "pick-panel"),
-        msg(Msg::Dialog(None)),
-        list,
-        Some(ok_cancel(picked.is_some())),
     )
 }
 

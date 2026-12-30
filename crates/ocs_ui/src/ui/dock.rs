@@ -1626,6 +1626,8 @@ pub enum DockDrag {
     WalkColumn(usize),
     /// Moving the floating Quick Properties panel.
     QuickProperties,
+    /// Moving the tooltip with an object's properties.
+    Rollover,
 }
 
 impl DockDrag {

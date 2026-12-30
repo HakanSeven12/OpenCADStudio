@@ -96,6 +96,7 @@ fn eval_all(exprs: Vec<Value>, env: &mut Rc<RefCell<Env>>) -> Result<Value, Lisp
     }
     let _flush_guard = FlushWritersOnDrop;
 
+    take_unfinished_line();
     let mut last_val = Value::Nil;
     for expr in exprs {
         error::clear_unwind_state();
@@ -127,8 +128,26 @@ pub fn set_output_sink(sink: Option<OutputSink>) {
     *OUTPUT_SINK.lock().unwrap() = sink;
 }
 
+thread_local! {
+    /// What was printed on this thread since the last line end.
+    static UNFINISHED_LINE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The line printed so far without a line end, given once: an input asked for
+/// without a prompt of its own stands behind it, as after `(princ "\nHeight: ")`.
+pub fn take_unfinished_line() -> String {
+    UNFINISHED_LINE.with(|line| line.take().trim().to_string())
+}
+
 /// Write output to the current sink or stdout.
 pub fn write_output(s: &str) {
+    UNFINISHED_LINE.with(|line| {
+        let mut line = line.borrow_mut();
+        match s.rfind('\n') {
+            Some(end) => *line = s[end + 1..].to_string(),
+            None => line.push_str(s),
+        }
+    });
     if let Ok(guard) = OUTPUT_SINK.lock() {
         if let Some(sink) = guard.as_ref() {
             sink(s);

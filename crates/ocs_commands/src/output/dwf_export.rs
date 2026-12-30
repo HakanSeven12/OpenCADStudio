@@ -1903,6 +1903,7 @@ mod tests {
             bold: false,
             font: font.to_string(),
             adv_width: 10.0,
+            ..Default::default()
         }];
         wire
     }

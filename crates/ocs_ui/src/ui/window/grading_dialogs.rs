@@ -518,6 +518,9 @@ pub struct GroupPropsWindow {
     pub surfaces: Vec<(String, u64)>,
     pub base: usize,
     pub gradings: usize,
+    /// Uses' rows after Gradings: the group's surface, its base and the
+    /// volumes between them, each label with its value.
+    pub properties: Vec<(String, String)>,
     pub criteria: Vec<(String, usize)>,
     pub targets: Vec<String>,
     pub styles: Vec<(String, usize)>,
@@ -2056,9 +2059,6 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         for (name, n) in rows {
             c = c.push(value_row(name.clone(), n.to_string()));
         }
-        if rows.is_empty() {
-            c = c.push(small(t!("None").into_owned()).style(muted_style));
-        }
         c.into()
     };
     let surface = column![
@@ -2082,6 +2082,7 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
     .align_y(iced::Center);
     let uses = column![
         value_row(t!("Gradings").into_owned(), w.gradings.to_string()),
+        column(w.properties.iter().map(|(k, v)| value_row(k.clone(), v.clone()))).spacing(4),
         text(t!("Criteria used").into_owned()).size(11),
         count(&w.criteria),
         text(t!("Target surfaces").into_owned()).size(11),

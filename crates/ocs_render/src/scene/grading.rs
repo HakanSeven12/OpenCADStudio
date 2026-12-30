@@ -308,6 +308,34 @@ pub fn record_styles(document: &Document, grading: Handle) -> Option<[String; 2]
     })
 }
 
+/// What each grading record group `group` still keeps (a grading made
+/// elsewhere, not taken back) was made with, in the group's order: its
+/// criteria's name, its cut style's name and its target surface (when the
+/// record reads as one graded to a surface). An infill's record, which has
+/// no criteria, is left out.
+pub fn record_uses(document: &Document, group: Handle) -> Vec<(String, String, Option<Handle>)> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
+    let name = |h: Handle| match document.objects.get(&h) {
+        Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.into_iter().next(),
+        _ => None,
+    };
+    g.references
+        .iter()
+        .map(|h| Handle::new(*h))
+        .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .filter_map(|h| {
+            let criteria = c3d::create::grading_criteria_of(document, h).and_then(name)?;
+            let style = record_styles(document, h).map(|s| s[0].clone()).unwrap_or_default();
+            let target = c3d::create::grade_to_distance_of(document, h).and_then(|g| match g.target {
+                c3d::create::GradeTarget::Surface { surface, .. } => Some(surface),
+                _ => None,
+            });
+            Some((criteria, style, target))
+        })
+        .collect()
+}
+
 /// The drawing's grading or infill record whose faces hold `p` (a face's
 /// own grading, which has no style, left out).
 pub fn record_at(document: &Document, p: [f64; 2]) -> Option<Handle> {

@@ -54,6 +54,13 @@
 * **Ribbon and Toolbar keep your work:** The layout switch in Interface Settings goes to the partner of the workspace you are in, such as 3D Modeling and 3D Modeling Classic, with its palettes and menus, and back again. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Tick several toolbars at once:** The right-click menu of the toolbars stays open when you tick a toolbar, a palette or a lock. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Shortcuts and aliases wait for Apply:** In the `CUI` window a changed keyboard shortcut or command alias counts once you press **Apply** or **OK**, and **Cancel** drops it. One used twice is named, and nothing is applied until you change it. *([@MarcelP102](https://github.com/MarcelP102))*
+* **More shortcuts in the customization file:** Ctrl+L turns ortho on and off and Ctrl+Shift+L selects the previous selection again. Ctrl+H (group selection) and Ctrl+Shift+P (Quick Properties) moved there from the settings. A key you gave another command, or took out, stays that way. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Shortcuts stay when you go back to an earlier version:** Opening an earlier version and then this one again no longer takes away Ctrl+C, Ctrl+V and the other default shortcuts. If they are gone already, use **Reset to default** on the Keyboard shortcuts page of `CUI` and press **Apply**. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Main buttons are grey until they work:** **OK**, **Add** and the like turn blue once the window has what it needs. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Properties of the object under the cursor:** Rest the cursor on an object to see its main properties in a tooltip. Move into it to change a value, drag it by its title to keep it open, or hold Ctrl for a face, an edge or a vertex. The **Rollover Tips** button on the status bar turns it off; `ROLLOVERTIPS`, `ROLLOVEROPACITY`, `ROLLOVERSELECTIONSET` and `ROLLOVERPARAMS` have the settings. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Choose the properties you see:** The new **Properties** page of the `CUI` window sets which properties Quick Properties and the tooltip show for each kind of object. Quick Properties is a small list with a close button, opens on a double-click on a line or circle, can show for some kinds of object only (`QPMODE` 2), and Drafting Settings sets its side of the cursor, distance and number of rows. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Pick panels, toolbars and palettes from a list:** In the `CUI` window the column on the right lists what the picked row takes: all panels for a ribbon tab, all menus, toolbars, palettes or ribbon tabs for a workspace. Drag one over or double-click it. The Add rows open a list with a search box, and **New shortcut menu…** has everything in one window. Right-click a row there to add it where you are, and make a new menu, toolbar or tab for a workspace from the workspace itself. **Customize…** in the ribbon's right-click menu opens the window on that tab. *([@MarcelP102](https://github.com/MarcelP102))*
+* **Duplicate:** In the `CUI` window, right-click a toolbar, menu, ribbon tab, ribbon panel or a panel on a tab and choose **Duplicate** to make a copy of your own to change. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Choose what a double-click does:** The new **Mouse** page of the `CUI` window sets the command for each kind of object, such as Quick Properties for a line or `REFEDIT` for a block. It replaces the two **Block Edit** choices in Options, and takes over what you had set there. *([@MarcelP102](https://github.com/MarcelP102))*
 * **More objects open on a double-click:** An array opens `ARRAYEDIT`, a spline `SPLINEDIT`, an image `IMAGEADJUST`, an underlay its adjust window and an xref `REFEDIT`; the border of a viewport maximizes it, and a line, circle and most other objects show their properties. *([@MarcelP102](https://github.com/MarcelP102))*
 * **Commands on the mouse buttons:** The same page gives the right and middle button a command, alone or with Shift, Ctrl or both. Right-click keys you set in Keyboard shortcuts move there. *([@MarcelP102](https://github.com/MarcelP102))*
@@ -138,6 +145,7 @@
 - **Performance panel:** the copied log ends with the ten slowest frames and what each of them drew. They were overwritten a second or two after a stutter (#6142).
 - Pan and zoom in a large plan, above all inside a viewport with displayed plot styles: fills keep their styled form while only the view moves, and the full detail for the place where you stop is prepared in the background (#6261). *([@zeber05](https://github.com/zeber05))*
 - **Moving and zooming in large plans:** full detail comes back sooner after the view stops when there is little to draw, and preparing it takes less memory. *([@zeber05](https://github.com/zeber05))* (#6306)
+- **Large TIFF pictures in a layout:** zooming in an active viewport no longer waits for the full pictures; each one loads as fine as it shows. *([@zeber05](https://github.com/zeber05))* (#6375)
 
 ## External References
 
@@ -164,6 +172,7 @@
 ## Layer Manager
 
 - **Layer Properties Manager** on the Layers toolbar now opens the manager. The ribbon button reveals a collapsed manager. `LAYERS` shows the manager in Clean Screen and expands its separate window if it has folded to the title bar. A layer created with `LAYER NEW` appears in both lists right away (#6238).
+- **`XLINELAYER`:** new construction lines and rays go on the layer you set with it, whatever layer is current, as `DIMLAYER` and `TEXTLAYER` do for dimensions and texts (#6366).
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
 ## Civil palettes
@@ -197,6 +206,11 @@
 
 - Polar angles can be measured from the segment you just drew instead of the X axis of the UCS: **Relative to last segment** on the **Polar Tracking** page of `DSETTINGS`, or `POLARMODE` 1. It works in `LINE`, `PLINE`, `3DPOLY` and `MLINE` (#6150).
 
+## Power dimensions
+
+- **`POWERDIM` makes dimensions too:** hover an object and the dimension it gets shows, click it or two points, and place the line: it locks at even distances from the object and from the dimensions beside it. A new dimension that lies over others moves them outwards. Then type a fit (`H7`, `H7/g6`) or a tolerance (`±0.1`, `+0.2/-0.1`), or add a prefix or a suffix, also from the new **Power Dimension** tab that shows meanwhile. **cHamfer** dimensions a chamfer as `2 x 45°`. Giving several dimensions one fit is now the option **uPdate**, or start the command with them selected (#6371).
+- **`POWERDIM` on slanted lines:** the cursor chooses the dimension: above or below the line the horizontal one, left or right the vertical one, beside the line the aligned one (#6371).
+
 ## Find and Replace
 
 - The window has a new layout, in the look of **Options**: where to look and all options by name in a column on the left, the texts and the results beside it. Nothing moves when an option is pressed, and a larger window gives its room to the results (#6165).
@@ -224,16 +238,25 @@
 - **Recovery copy:** pictures and references beside the drawing are found when its autosave copy is opened (#6190). A picture that a relative path no longer reaches is looked for in its subfolder beside the drawing (#6191).
 - **Mesh parts** (vertices and faces of a polyface mesh) keep the data of other programs when a DWG is saved in another version, and their copies keep it too (hakanaktt/acadrust#1987).
 - **Annotative objects:** rebuilding their scales leaves no data behind of the records it removes (hakanaktt/acadrust#1989).
+- **Hatch in drawings from other programs:** `HATCH`, `GRADIENT`, `BOUNDARY` and the quick area measurement find an outline whose corners are open only by rounding, up to 0.0001 units, instead of reporting that no closed boundary could be determined (#6363).
 - **HATCHEDIT:** **Separate** in the panel and on the ribbon now divides the hatch when you confirm. The first region keeps the hatch it was, holes stay with their region, and one undo brings the single hatch back. Annotative hatches keep their scales, each with its own boundary (#6186).
 - **OFFSET:** a closed polyline of straight lines keeps sharp corners on the inside too where a step is shorter than the distance. A piece of an arc could be left there (#6186).
+- **OFFSET** of a polyline with many short segments no longer puts tiny half circles between them.
 - **Linux, Wayland with an NVIDIA card:** the window no longer waits for the display's vsync when Vulkan was chosen automatically, because it could stay frozen after the screen had been off. `ICED_PRESENT_MODE=vsync` brings the old behaviour back (#6185).
 - **Windows:** the program closes again after a text was edited with **Spell Check** on. Its window stayed on the screen (#6182).
 - **Dialogs:** what you type while a dialog's window is still opening no longer ends in the command line or acts on the drawing. Esc closes the dialog (#6184).
+- **OpenGL:** the animated preview of a tooltip, the hatch pattern previews and other small pictures no longer stay on the screen after they close or move.
 - **Palettes:** when the icons at the edge of the window do not all fit, the strip grows by the width of its scroll bar. The bar covered the icons (#6147).
 - **Palettes:** Quick Profile, Surface Explorer, Create Parcels, Create Gradings and the grading editors are open again after a restart when they were open before (#6152).
 - **Palettes:** in a drawing without the point clouds they need, Align, Adjust, Compare and Weed are greyed in the menu, and a tooltip says what is missing. A click on them seemed to do nothing (#6153).
 - **DXF made by other programs:** the viewports of a layout that was never opened stay on. Saved as a DWG, they were plotted as empty frames (hakanaktt/acadrust#1985).
 - **Annotative text in a DWG 2007 or older:** has its right height again. A text at 1:20 was drawn 20 times too small (hakanaktt/acadrust#1981).
+- **Opening road and survey drawings:** much faster. Each label solved its alignment again, and every time slower than the time before, and each point of a corridor was looked for along the whole alignment. A drawing with two roads is ready in 1.4 seconds instead of 13 (#6365).
+- **Civil labels in a typeface that is not installed** are drawn as other text is. Each letter was an outline of its own: one drawing took 1.1 GB on the graphics card instead of 84 MB, and seconds longer to open (#6365).
+- **DXF:** the rows of a table whose `TABLE` line is missing are read, so a damaged file keeps its layouts. *([@daugf2527](https://github.com/daugf2527))* (hakanaktt/acadrust#2014)
+- **DWG 2007:** AutoCAD no longer aborts while it opens a drawing of certain sizes, such as one with 46,000 lines (#6361).
+- **DWG 2000 with tables:** LISP routines in AutoCAD that read every object (`entget`) no longer stop with an access violation at a table (#6362).
+- The line of a multileader reaches its point when its *None*, *Oblique* or tick arrowhead comes from an external reference (hakanaktt/acadrust#2010).
 - **Balloons (multileaders with a block):** the number is read along its leader however the balloon is turned or mirrored, with the slant and width of its text style, and it follows `MIRRTEXT`. An exploded balloon keeps the tag of its number (#6171).
 - **Drawing tabs:** with more drawings open than fit in the bar, the bar scrolls to the drawing you open or switch to. In a scrolled bar the list of a tab's layouts opens under that tab, and a drawing dragged back from its own window lands where you drop it (#6154).
 - **Find and Replace:** with wildcards, a `*` at the end of the search takes the rest of the word: `door*` finds all of "doors". `*25` finds what ends in 25 and `25*` what starts with it. A replacement leaves the formatting codes of multiline text alone; it could remove a colour (#6164).
@@ -266,7 +289,7 @@
 - **Dynamic blocks:** a Point parameter's **Position X** and **Y** are the point's coordinates in the block, in Properties and at its grip. They were the distance from where the block's definition has the point, so a typed value put it elsewhere (#5309).
 - **Dynamic blocks:** moving a Point that carries a Flip line keeps the flipped attributes and objects in their place beside it. They moved to the wrong side (#5309).
 - **Dynamic blocks:** a reference edited for the first time keeps the draw order of its block at once. A line over a wipeout disappeared until `REGEN` (#5309).
-- **Inserting a drawing named after the block in it:** a `bed.dxf` that holds only a reference to its dynamic block `bed` brings that block in, with its visibility states and grips. It stopped with an error and nothing was inserted. A drawing with more in it than that comes in too, and its own block `bed` gets another name (#6308).
+- **Inserting a drawing that holds one dynamic block:** a drawing with nothing in it but a reference to its dynamic block brings that block in, with its visibility states and grips, whatever the file is called. When the file had the name of the block, it stopped with an error and nothing was inserted. A drawing with more in it than that comes in too, and its own block `bed` gets another name (#6308).
 - **Visibility States palette** (`VISIBILITYSTATESPANELOPEN`): parameters and states can be renamed, copied and deleted, and the eye at the top draws the hidden objects faded. `INSERT` keeps the visibility parameters of such a drawing: each reference has a list per parameter in Properties, as many as the block has (#6318).
 - **Authoring Palettes:** the reasons why a parameter or an action is not available can be translated, and a constraint's tip says what it does instead of repeating its command (#6309).
 - **Grip dimensions:** the change of an angle shows at its arc, not beside the crosshairs where the change of the length is (#6127).
@@ -295,6 +318,7 @@
 - `XCLIP` cuts blocks that **stand upright** or on a slope, such as a facade: put the `UCS` on the block and draw the boundary there. Nothing was left of such a block before. With a turned `UCS` on the plan, a rectangle now follows its axes (#6215).
 - `IMAGEFRAME`, `WIPEOUTFRAME` and `FRAME` reach pictures and masks inside blocks at once, without a `REGEN` (#6215).
 - An **SVG** has only the letters that show of a text cut by `XCLIP` (#6215).
+- **Text in an SVG** is as high and as wide as on the screen, whatever font a viewer has, and leans or stands mirrored as its block does: a block scaled unevenly gave a mean of its two scales (#6395).
 - **Tangent at the end of a spline:** hover over the first or last fit point of an open spline and choose **Tangent Direction**; the curve follows the cursor until you click.
 - **Translations:** the names of the contextual tabs (Table Cell, Text Editor, Hatch, Image) in the ribbon's **Show Tabs** list, and the buttons of the **OpenCAD LISP** tab, are in the interface language (#6226, #6227).
 - **Fit points of a spline:** the same menu has **Add Fit Point**, which you place with the next click, and **Remove Fit Point**.
@@ -314,8 +338,12 @@
 - Panning stays smooth **deep inside a large plan with references**: a close-up of the lines around the view is drawn while it moves. *([@zeber05](https://github.com/zeber05))* (#6265)
 - Persian or Arabic typed with the Persian keyboard in a style with an **SHX font and Backward** reads right again. Such a font has no letters at these characters, so another font draws them, and *Backward* showed them mirrored. They now stand joined and from right to left, where the backward text would stand (#6266).
 - `TEXT` starts horizontal again after a text whose angle was picked with the mouse. Only an angle you type is kept for the next text (#6266).
+- **LISP:** `getdist`, `getangle` and the other input functions without a prompt of their own ask with the line the routine printed before, such as *Height <2.5>:*, no longer with *Specify second point:* (#6358).
 - **LISP:** `(command "DTEXT" point height angle)` waits until the text is typed on the drawing, so a routine can work on it afterwards, as those that join the letters of Persian SHX fonts do (#6266).
+- **KATEB and routines like it** take text from the **Persian keyboard**: you see Persian in the box while you type, and the routine gets the keys you pressed. There is no need to switch to the English keyboard (#6368).
 - Panning again over the same part of a **large plan with references**, and turning the wheel back and forth near the overview, prepares the view faster. *([@zeber05](https://github.com/zeber05))* (#6267)
+- Moving the mouse over a **large plan with references** after a switch to a layout or into a viewport no longer waits for a list of all its hatches when a line is under the cursor, and that list is made faster. *([@zeber05](https://github.com/zeber05))* (#6367)
+- **`PERF`:** the copied log also lists the frames that a pan or zoom waited for longest, with the time of each step (#6142).
 - `CREATESURFACEPROFILE`: a profile view draws the ground also at an offset from the alignment and on a surface with holes, open where the surface is missing. The line follows edits of the surface and the alignment, also after the drawing is saved and opened again. *([@david-oliveira88](https://github.com/david-oliveira88))* (#6268)
 - An **arrow drawn as one polyline** (`PLINE` with `Width`) shows a thin shaft and a head that narrows to its tip, also when it is drawn towards the tip. It was a bar as wide as the head. Its dashes plot too, and a Hidden plot ends the shaft where a solid begins. *([@jespinolao](https://github.com/jespinolao))* (#6269)
 - **XCLIP** applies its front and back plane (**Clipdepth**), and cuts solids and meshes. An inverted clip shows the same however its boundary was drawn and is saved so that other programs open the file; one saved before is mended as it opens. Gradients keep their colours, all four sides of a frame along the boundary show, and a wide line ends along a slanting side. *([@jespinolao](https://github.com/jespinolao))* (#6270)
@@ -368,13 +396,18 @@
 - **EXTEND** works on elliptical arcs (#6345). *([@insanedps](https://github.com/insanedps))*
 - **JOIN** joins arcs of one ellipse, and its Close option completes one (#6347). *([@insanedps](https://github.com/insanedps))*
 - **LIST**, **MASSPROP** and the Properties palette measure an elliptical arc closed by its chord, as **AREA** does (#6346). *([@insanedps](https://github.com/insanedps))*
-- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350).
+- 3D object snap has a new mode, **Point cloud node**: a point pick takes a point of a point cloud, with its own height. Turn it on in **DSETTINGS**, on the **3D Object Snap** tab (#6350). Type class numbers under it, such as `2` for the ground, to find only those points. What a crop, a hidden scan or a section takes away is not found.
+- The 3D object snap modes and their switch (**F4**) are kept when you close the program (#6350).
 - **Options** lets you choose which kinds of matches the list under the command line shows (#6352).
 - The Ribbon page of the Customize window opens with its first tab picked (#6349).
 - **Endpoint** and **Midpoint** find the corners and side middles of a layout's sheet (#6353). *([@ohagmann](https://github.com/ohagmann))*
 - **OpenCAD LISP**: `entsel` takes the keywords of `initget`, text follows the cursor while a routine drags it, `SETVAR` runs on one line, and disabled dialog controls show as real controls (plugin API v116) (#6351). *([@yztink](https://github.com/yztink))*
 - On Android the status bar has an **ESC** button (#6354). *([@TanNguyen291](https://github.com/TanNguyen291))*
+- On Android two fingers hold the point of the drawing between them while you move and zoom, and zooming no longer starts from a slight tremble. *([@TanNguyen291](https://github.com/TanNguyen291))* (#6356)
+- A double-click on a text opens it with the whole text selected, so what you type replaces it (#6355).
 - Grading Group Properties replaces the characters a group name can't hold with underscores, and the scrollbar of the grading windows no longer covers the fields (#6348). *([@ramox81](https://github.com/ramox81))*
+- **Grading Group Properties**, *Uses*: gradings that came with the drawing are counted too, with their criteria, styles and target surfaces, and the group's surface, base surface and cut, fill and net volume are listed. *([@ramox81](https://github.com/ramox81))* (#6357)
+- **Grid in model space:** its lines are equally thin and even, without brighter dots where they cross, and the minor lines fade out before the spacing changes. Options › Display has two new sliders, for the major lines and for the red and green axis lines, which are fainter now (30 %). *([@insanedps](https://github.com/insanedps))* (#6364)
 - **BREAK** and **BREAKATPOINT** cut rays and construction lines. On a line or 3D polyline that slopes, a point given in plan cuts right above or below it. *([@insanedps](https://github.com/insanedps))* (#6285)
 - A coordinate typed at an object prompt finds a sloping line, ray or construction line, and an ellipse on a side plane by its rim. *([@insanedps](https://github.com/insanedps))* (#6286, #6300)
 - Pictures, fonts and underlays are found on Linux when the letter case of the stored name differs. *([@insanedps](https://github.com/insanedps))* (#6287)
@@ -393,3 +426,16 @@
 - **EXPLODE** turns a table into its lines and texts. *([@insanedps](https://github.com/insanedps))* (#6304)
 - A text placed with Align or Fit keeps its direction when it gets another justification. *([@insanedps](https://github.com/insanedps))* (#6305)
 - **STRETCH:** object snap is off while you pick the objects to stretch, so the corners of the window stay where you click. It is on again for the base point and the second point (#6291).
+- **Properties palette:** the swatch of `ByLayer` shows the colour of the object's layer, as on the ribbon. With objects on layers of different colours it stays grey (#6369).
+- **Hatch tab:** a value typed for an edit you cancel with Esc is gone from its box when you select the hatch again (#6370).
+- **Ctrl+A, Ctrl+C and Ctrl+X** work on the drawing also while the cursor is in the command line, as long as nothing is typed there. Before, the empty command line took them and nothing happened (#6372, #6360).
+- **Tracking lines** go when the command that showed them ends. In the Block Editor the line used to place a **Visibility** parameter stayed in the drawing (#6374).
+- **DXF files other programs refused:** a block with a dimensional constraint (#6376) and a multiline text with the drawing window's colour behind it (#6377) open now. The vertices of 3D polylines and polygon meshes have the linetype and true colour of their polyline (#6386), and a new object no longer gets a handle the draw order uses (#6384).
+- **Dimensional constraints** made here stay in the drawing when another program opens it (#6378). A dynamic block keeps the text property its size list reads (#6379).
+- **Block from a dimension:** the dimension in the block has its own copy of the data attached to it (#6385).
+- **Printing several layouts** straight to a Windows printer prints every page, each on a sheet of its own size (#6380).
+- **A failed save opens a window** with **Retry** and **Save As**, whatever the reason was: a write-protected file, a full disk or a lost network drive (#6381).
+- **Plotting a single horizontal or vertical line** works (#6387).
+- **Shaded view:** solids of colour 7 inside blocks show their shading on a white background (#6388), and `REFEDIT` fades the solids outside the working set as it does lines (#6389).
+- **Prompts in your language:** over 300 more command prompts can be translated, and are in Turkish now, among them those of `XLINE`, `DIVIDE`, `LENGTHEN` and `SOLIDEDIT` (#6390).
+- **Plugins:** a block made with a base point other than 0,0,0 lies where its objects were (#6382).

@@ -479,6 +479,9 @@ impl Scene {
         c.hidden_cloud_wires.get_mut().clear();
         c.interaction_mesh_cache.get_mut().take();
         c.insert_hatch_cache.get_mut().clear();
+        if !keep_model || Self::low_memory_viewing() {
+            c.hatch_sources.get_mut().take();
+        }
         c.stub_expansion_cache.get_mut().take();
         c.viewport_frozen_member_cache.get_mut().clear();
         c.derived_points.get_mut().clear();

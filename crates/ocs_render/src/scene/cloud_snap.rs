@@ -1,7 +1,7 @@
 //! Object snap to the points of a point cloud: the 3D mode "Point cloud node".
 //!
 //! It works on the points the view draws, so points that a crop, a hidden scan
-//! or a class that is turned off leaves out are not found either.
+//! or a section leaves out are not found either.
 
 use super::Scene;
 use crate::par::prelude::*;
@@ -102,7 +102,9 @@ impl Scene {
         viewport.value() ^ tile.map_or(0, |tile| (tile as u64 + 1) << 56)
     }
 
-    /// The drawn cloud point at the cursor.
+    /// The drawn cloud point at the cursor. Of a cloud with classes only a
+    /// point of `classes`, when any are given.
+    #[allow(clippy::too_many_arguments)]
     pub fn point_cloud_snap(
         &self,
         cursor: Point,
@@ -111,6 +113,7 @@ impl Scene {
         bounds: Rectangle,
         aperture_px: f32,
         clip: Option<&ViewportSnapClip>,
+        classes: &[u8],
     ) -> Option<SnapResult> {
         let view = match self.session.active_viewport {
             Some(viewport) => Self::cloud_view_id(viewport, None),
@@ -135,8 +138,21 @@ impl Scene {
             eye,
             bounds,
         );
-        let near = |point: &PointInstance| -> Option<Near> {
+        // The view's own slice and a live section cut the points when they are
+        // drawn, not in the set.
+        let planes = match self.session.current_layout.as_str() {
+            "Model" => self.cloud_look_of(self.view_state.active_model_tile.get()).planes.clone(),
+            _ => Vec::new(),
+        };
+        let planes = [planes, self.live_section_clip_planes()].concat();
+        let near = |point: &PointInstance, any: bool| -> Option<Near> {
+            if !any && !classes.contains(&(point.normal[3] as u8)) {
+                return None;
+            }
             let at = world(point);
+            if planes.iter().any(|&[x, y, z, d]| DVec3::new(x, y, z).dot(at) + d < 0.0) {
+                return None;
+            }
             let screen = project_screen(view_rot, eye, bounds, at)?;
             let d2 = (screen.x - cursor.x).powi(2) + (screen.y - cursor.y).powi(2);
             (d2 < reach * reach && clip.is_none_or(|clip| clip.contains_screen_point(screen, bounds)))
@@ -148,6 +164,8 @@ impl Scene {
         };
         let mut hits: Vec<Near> = Vec::new();
         for cloud in &set.clouds {
+            let any = classes.is_empty() || !cloud.classed;
+            let near = |point| near(point, any);
             match cloud.cells() {
                 Some(cells) => hits.extend(cells.cells.par_iter().filter_map(|(low, high, range)| {
                     if !frustum.aabb_intersects(*low, *high) {

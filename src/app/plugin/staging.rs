@@ -415,6 +415,13 @@ fn stage_item(context: &OpContext<'_, '_>, args_json: &str) -> OpItemOutcome {
     let mut wires = Vec::with_capacity(wires_json.len());
     for wire in wires_json {
         match serde_json::from_value::<PreviewWire>(wire.clone()) {
+            // An overlay is drawn from wires only.
+            Ok(PreviewWire::Entity(_)) => {
+                return refused(
+                    "InvalidWire",
+                    "a staged wire is a polyline, circle or arc, not an entity".to_owned(),
+                );
+            }
             Ok(wire) => {
                 if !wire_finite(&wire) {
                     return refused(

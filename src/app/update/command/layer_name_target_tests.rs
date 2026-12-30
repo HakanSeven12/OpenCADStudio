@@ -1084,13 +1084,19 @@ fn layer_rename_ctrl_a_replaces_only_the_name_text() {
     ])[1];
     assert_eq!(status, iced::event::Status::Captured);
     for main in [true, false] {
-        assert!(crate::app::view::window_event_with_context(
+        let message = crate::app::view::window_event_with_context(
             key.clone(),
             status,
             iced::window::Id::unique(),
             main,
-        )
-        .is_none());
+        );
+        // At most the question whether it was the command line, which it
+        // was not; never the shortcut itself.
+        match message {
+            None => {}
+            Some(Message::CommandLine(crate::ui::command_line::CommandLineMsg::ChordProbe(_))) => assert!(main),
+            other => panic!("{other:?}"),
+        }
     }
     ui.typewrite("X");
     for msg in ui.into_messages() {

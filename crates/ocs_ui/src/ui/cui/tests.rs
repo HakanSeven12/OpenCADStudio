@@ -236,6 +236,7 @@ fn sample() -> CuiFile {
         }],
         double_clicks: Vec::new(),
         mouse_buttons: Vec::new(),
+        object_props: Vec::new(),
         // A key with a letter, a named key, and one taken away.
         accelerators: vec![
             Accelerator {

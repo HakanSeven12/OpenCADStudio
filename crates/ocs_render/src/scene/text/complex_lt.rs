@@ -468,6 +468,7 @@ fn apply_stretched(
                                     bold: false,
                                     font: style.to_string(),
                                     adv_width: pen_adv,
+                                    ..Default::default()
                                 });
                             }
                         }

@@ -1,5 +1,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
+mod rollover;
+pub use rollover::RolloverPrefs;
 pub mod servers;
 pub mod spacemouse;
 use crate::entities::entry::{EntryConventions, InchMarks, TrigUnit, UnitlessReading};
@@ -72,6 +74,7 @@ pub enum OptionsSection {
     SelectionModes,
     VisualEffects,
     Preview,
+    RolloverTips,
     Grips,
     SpaceMouse,
     Navigation,
@@ -310,6 +313,7 @@ pub struct SelectionPrefs {
     pub grip_object_limit: i32,
     /// Selection cycling: a click where objects overlap opens a picker.
     pub selection_cycling: bool,
+    pub rollover: RolloverPrefs,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -926,6 +930,28 @@ pub fn view_window<'a>(
                 }).style(crate::ui::style::panel_look::slider_style)
                 .step(1),
                 format!("{}%", model_space.grid_opacity.clamp(5, 100)),
+            ),
+        ));
+        let major_opacity = model_space.resolve_grid_major_opacity();
+        model_rows.push(Setting::new(
+            crate::t!("Major grid line opacity"),
+            slider_value(
+                slider(5..=100, major_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridMajorOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{major_opacity}%"),
+            ),
+        ));
+        let axis_opacity = model_space.grid_axis_opacity.clamp(5, 100);
+        model_rows.push(Setting::new(
+            crate::t!("Grid axis line opacity"),
+            slider_value(
+                slider(5..=100, axis_opacity, |v0| {
+                    Message::Options(OptionsMsg::GridAxisOpacityChanged(v0))
+                }).style(crate::ui::style::panel_look::slider_style)
+                .step(1),
+                format!("{axis_opacity}%"),
             ),
         ));
 
@@ -1578,6 +1604,7 @@ pub fn view_window<'a>(
                 ],
             )
             .restores(OptionsSection::Preview),
+            rollover::section(selection.rollover),
             Section::new(
                 crate::t!("Grip Settings"),
                 vec![
@@ -2885,6 +2912,10 @@ pub enum OptionsMsg {
     DeskSpaceBgChanged(String),
     /// Change Grid opacity percentage (5–100).
     GridOpacityChanged(u8),
+    /// Change the opacity percentage of the major grid lines (5–100).
+    GridMajorOpacityChanged(u8),
+    /// Change the opacity percentage of the grid axis lines (5–100).
+    GridAxisOpacityChanged(u8),
     /// Turn the AutoSnap Magnet on or off (the crosshairs lock onto a snap point).
     AutoSnapMagnetChanged(bool),
     /// Toggle "use Shift to add to selection"; this is the inverse of PICKADD.
@@ -2897,6 +2928,7 @@ pub enum OptionsMsg {
     InsunitsDefTargetChanged(i16),
     PickAutoBitToggled(u8, bool),
     PickFirstToggled(bool),
+    RolloverChanged(RolloverPrefs),
     /// Toggle keeping a `.bak` copy when overwriting a drawing (ISAVEBAK).
     BackupOnSaveChanged(bool),
     CheckMissingFontsChanged(bool),

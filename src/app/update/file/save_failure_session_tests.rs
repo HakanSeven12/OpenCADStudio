@@ -651,6 +651,28 @@ fn when_the_lock_is_free<T>(mut step: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// Ctrl+S that fails for any reason asks what to do, not only for a file in
+/// use (#6381).
+#[test]
+fn a_failed_plain_save_opens_a_window() {
+    let scratch = Scratch::new("plain-save");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let i = app.active_tab;
+    let failed = crate::app::SaveOutcome {
+        continuation: crate::app::SaveContinuation::None,
+        ..{
+            let _ = app.update(Message::Tab(TabMsg::Close(app.tabs[i].id)));
+            let _ = app.update(Message::UnsavedDialog(UnsavedDialogMsg::Save));
+            save_dialog_answer(&mut app, &scratch.0.join("no-such-folder"))
+        }
+    };
+    app.pending.pending_close = None;
+    let _ = app.on_save_finished(failed);
+    assert_eq!(app.active_modal, Some(ModalKind::FileInUse));
+    assert!(!app.pending.pending_save_failure.as_ref().unwrap().in_use);
+    assert!(app.pending.pending_close.is_none());
+}
+
 #[test]
 fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     let scratch = Scratch::new("close-prompt");

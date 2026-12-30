@@ -1168,12 +1168,12 @@ impl CadCommand for BlockReplaceCommand {
         match &self.step {
             BlockReplaceStep::Old => "Enter name of the block to replace or [?/Pick]:".to_string(),
             BlockReplaceStep::OldPick | BlockReplaceStep::NewPick(_) => "Select a block reference:".to_string(),
-            BlockReplaceStep::New(_) if !self.selected.is_empty() => format!(
+            BlockReplaceStep::New(_) if !self.selected.is_empty() => crate::tf!(
                 "Enter name of the block to replace the {} selected reference(s) with or [?/Pick]:",
                 self.selected.len()
-            ),
+            ).into_owned(),
             BlockReplaceStep::New(old) => {
-                format!("Enter name of the block to replace {old} with or [?/Pick]:")
+                crate::tf!("Enter name of the block to replace {old} with or [?/Pick]:").into_owned()
             }
             BlockReplaceStep::Purge(..) => "Purge unreferenced items when finished? [Yes/No] <Yes>:".to_string(),
         }

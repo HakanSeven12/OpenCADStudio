@@ -228,12 +228,25 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            ChromeMsg::QuickPropertiesUnfold => {
+                self.tabs[self.active_tab].properties.quick.unfolded = true;
+                Task::none()
+            }
+            ChromeMsg::CustomizeProperties => {
+                self.open_customize_at(crate::ui::window::cui_editor::Node::ObjectProps)
+            }
+            ChromeMsg::QuickPropertiesClose => {
+                self.quick_properties_for = None;
+                self.tabs[self.active_tab].properties.close_popups();
+                self.tabs[self.active_tab].properties.quick.closed = true;
+                Task::none()
+            }
             ChromeMsg::QuickPropertiesGrab => {
                 if !self.prefs.quick_properties_float {
                     // Lift the panel from the cursor where it was drawn.
                     self.prefs.quick_properties_float = true;
                     self.quick_properties_pos =
-                        self.quick_properties_anchor + iced::Vector::new(12.0, 12.0);
+                        self.quick_properties_seen.get().unwrap_or(self.quick_properties_anchor);
                 }
                 self.dock_ui.dock_drag = Some(crate::ui::dock::DockDrag::QuickProperties);
                 self.dock_ui.dock_drag_last = None;

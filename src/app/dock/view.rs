@@ -207,7 +207,7 @@ impl OpenCADStudio {
                 .interaction(match self.dock_ui.dock_drag {
                     Some(DockDrag::FloatSize { edge, .. }) => edge.interaction(),
                     Some(DockDrag::Split { .. }) => iced::mouse::Interaction::ResizingVertically,
-                    Some(DockDrag::Move { .. } | DockDrag::QuickProperties) => {
+                    Some(DockDrag::Move { .. } | DockDrag::QuickProperties | DockDrag::Rollover) => {
                         iced::mouse::Interaction::Grabbing
                     }
                     // Widths, the Layer Manager column and the xref drags.
@@ -701,7 +701,10 @@ impl OpenCADStudio {
             title_hovered: self.dock_ui.dock_title_hover == Some(id),
         };
         match id {
-            crate::ui::dock::PanelId::Properties => tab.properties.view(width, chrome),
+            crate::ui::dock::PanelId::Properties => {
+                tab.seed_by_layer_color();
+                tab.properties.view(width, chrome)
+            }
             crate::ui::dock::PanelId::GraphicAttributes => {
                 crate::ui::window::graphic_attributes::view(
                     &self.palettes.graphic_attributes,

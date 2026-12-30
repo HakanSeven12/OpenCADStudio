@@ -24,6 +24,23 @@ impl OpenCADStudio {
                 }
                 self.update(Message::Shortcut(ShortcutMsg::Pressed("SPACE".to_string())))
             }
+            CommandLineMsg::ChordProbe(chord) => iced::widget::operation::is_focused(
+                iced::widget::Id::new(crate::ui::command_line::CMD_INPUT_ID),
+            )
+            .map(move |focused| {
+                if focused {
+                    Message::CommandLine(CommandLineMsg::ChordResolved(chord.clone()))
+                } else {
+                    Message::Noop
+                }
+            }),
+            CommandLineMsg::ChordResolved(chord) => {
+                if self.command_line.input.is_empty() {
+                    self.update(Message::Shortcut(ShortcutMsg::Pressed(chord)))
+                } else {
+                    Task::none()
+                }
+            }
             CommandLineMsg::ArrowProbe {
                 direction,
                 extend_selection,

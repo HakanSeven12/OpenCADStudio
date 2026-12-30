@@ -382,6 +382,12 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            TextInlineMsg::TypedKey(letter, key) => {
+                if let Some(ed) = self.text_inline.as_mut() {
+                    ed.typed_keys.insert(letter, key);
+                }
+                Task::none()
+            }
             TextInlineMsg::PasteClip(text) => {
                 if let Some(text) = text.filter(|t| !t.is_empty()) {
                     // Single-line field: collapse newlines, append at the end.
@@ -848,7 +854,7 @@ impl OpenCADStudio {
 // How the application handles `AnnoObjectMsg`, the messages of `crate::ui::style::anno_object_scale`.
 
 impl OpenCADStudio {
-    pub(super) fn update_anno_object(&mut self, msg: AnnoObjectMsg) -> Task<Message> {
+    pub(in crate::app) fn update_anno_object(&mut self, msg: AnnoObjectMsg) -> Task<Message> {
         let Some(msg) = self.anno_scale.anno_object_scale.edit(msg) else {
             return Task::none();
         };
@@ -1476,6 +1482,7 @@ impl OpenCADStudio {
     pub(super) fn update_color_window(&mut self, msg: ColorWindowMsg) -> Task<Message> {
         match msg {
             ColorWindowMsg::OpenColorWindow(target, color) => {
+                self.forget_rollover_color();
                 if matches!(
                     target,
                     crate::app::ColorPickTarget::GraphicAttributesLine

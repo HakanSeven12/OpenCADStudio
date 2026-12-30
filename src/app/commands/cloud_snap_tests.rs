@@ -51,6 +51,23 @@ fn a_pick_takes_the_topmost_drawn_point_of_a_cloud() {
     assert_eq!(hit.snap_type, SnapType::CloudNode);
     assert!(hit.world.distance(top) < 1e-3, "{} instead of {top}", hit.world);
 
+    // Of the ground's class alone it is the ground under the tree, and there is
+    // no point of class 9.
+    app.snapper.cloud_classes = vec![2];
+    let ground = hover(&mut app, top).expect("the ground").world;
+    assert!((ground.z - 54.0).abs() < 1e-3, "{ground}");
+    app.snapper.cloud_classes = vec![9];
+    assert!(hover(&mut app, top).is_none());
+    app.snapper.cloud_classes.clear();
+
+    // What a slice of the view cuts away is not found: here all above 60 m.
+    let tile = app.tabs[i].scene.view_state.active_model_tile.get();
+    let slice = |planes| crate::scene::cloud_look::CloudLook { planes, ..Default::default() };
+    assert!(app.tabs[i].scene.set_cloud_look_of(tile, slice(vec![[0.0, 0.0, -1.0, 60.0]])));
+    let ground = hover(&mut app, top).expect("the ground").world;
+    assert!((ground.z - 54.0).abs() < 1e-3, "{ground}");
+    assert!(app.tabs[i].scene.set_cloud_look_of(tile, slice(Vec::new())));
+
     // 2D Wireframe draws no points, so there are none to find.
     draw(&app, ViewportRenderMode::Wireframe2D);
     assert!(hover(&mut app, top).is_none());

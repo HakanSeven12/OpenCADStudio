@@ -10,6 +10,7 @@ pub mod abbrev;
 pub mod changes;
 pub mod command;
 pub mod cuix;
+pub mod duplicate;
 pub mod edit;
 pub mod edit_command;
 pub mod edit_ribbon;
@@ -20,6 +21,7 @@ pub mod legacy_panels;
 pub mod import;
 pub mod merge;
 pub mod mouse;
+pub mod object_props;
 pub mod rename;
 pub mod palette_layout;
 pub mod partial;
@@ -224,6 +226,9 @@ pub struct CuiFile {
     pub double_clicks: Vec<mouse::DoubleClick>,
     /// What the mouse buttons run, by the keys held with them.
     pub mouse_buttons: Vec<mouse::ButtonGroup>,
+    /// The properties Quick Properties and the tooltip show, by kind of
+    /// object.
+    pub object_props: Vec<object_props::ObjectProps>,
     /// Elements this version does not know, kept as their source text so a
     /// file from a later version survives a save.
     pub extra: Vec<String>,

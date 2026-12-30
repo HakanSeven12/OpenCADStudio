@@ -861,6 +861,8 @@ pub struct PointInstance {
     pub pos: [f32; 3],
     pub pos_low: [f32; 3],
     pub color: [u8; 4],
+    /// The normal, and in the fourth place the bits of the point's class,
+    /// which the shader does not read.
     pub normal: [i8; 4],
 }
 
@@ -873,6 +875,8 @@ pub struct PlacedCloud {
     pub instances: Vec<PointInstance>,
     /// The points it has besides those of the cloud, held while it is shown.
     pub details: Vec<Arc<detail::Detail>>,
+    /// Whether its points have classes.
+    pub classed: bool,
     /// The points by place, for object snap, and whether they are being sorted.
     pub cells: OnceLock<crate::scene::cloud_snap::Cells>,
     pub sorting: std::sync::atomic::AtomicBool,
@@ -1244,6 +1248,7 @@ pub fn placed(
     measured.generations().hash(&mut h);
     skipped.hash(&mut h);
     details.iter().for_each(|(detail, count)| (detail.cloud.id, count).hash(&mut h));
+    found.as_ref().map(|found| found.generation).hash(&mut h);
     let key = h.finish();
 
     type Placed = Mutex<FxHashMap<u64, Weak<PlacedCloud>>>;
@@ -1276,12 +1281,13 @@ pub fn placed(
         let [r, g, b] = painter.color(i, w.z)?;
         let color = [r, g, b, 255];
         let pos = [w.x as f32, w.y as f32, w.z as f32];
-        let normal = cloud.normals.get(i).map_or([0; 4], |n| {
+        let mut normal = cloud.normals.get(i).map_or([0; 4], |n| {
             let v =
                 axes[0] * f64::from(n[0]) + axes[1] * f64::from(n[1]) + axes[2] * f64::from(n[2]);
             let v = v / v.length().max(1e-12);
             [v.x, v.y, v.z, 0.0].map(|c| (c * 127.0).round() as i8)
         });
+        normal[3] = painter.found.and_then(|found| found.values.get(i)).map_or(0, |class| *class as i8);
         Some(PointInstance {
             pos,
             pos_low: [
@@ -1326,7 +1332,7 @@ pub fn placed(
         instances.len(),
     ));
     let details = details.into_iter().map(|(detail, _)| detail).collect();
-    let placed = Arc::new(PlacedCloud { key, instances, details, ..Default::default() });
+    let placed = Arc::new(PlacedCloud { key, instances, details, classed: found.is_some(), ..Default::default() });
     let mut cache = placed_cache.lock().ok()?;
     cache.retain(|_, weak| weak.strong_count() > 0);
     cache.insert(key, Arc::downgrade(&placed));

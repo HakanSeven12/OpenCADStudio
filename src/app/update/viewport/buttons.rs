@@ -1440,6 +1440,7 @@ impl OpenCADStudio {
                         bounds,
                         self.snapper.osnap_radius_px,
                         self.snapper.viewport_clip(),
+                        &self.snapper.cloud_classes,
                     );
                     snap_hit = crate::snap::merge_snap(snap_hit, cloud_hit, p);
                 }
@@ -2976,9 +2977,12 @@ properties={:.1}ms picked={}",
             && self.tabs[i].scene.session.current_layout == "Model"
         {
             let now = Instant::now();
-            let is_double_model = self.is_second_model_click(p, now);
+            // A click with a key held picks: it is no part of a double-click,
+            // as in a layout.
+            let plain = !self.keys.shift_down && !self.keys.ctrl_down && !self.keys.alt_down;
+            let is_double_model = plain && self.is_second_model_click(p, now);
 
-            self.point_input.last_vp_click_time = Some(now);
+            self.point_input.last_vp_click_time = plain.then_some(now);
             self.point_input.last_vp_click_pos = Some(p);
 
             if is_double_model {

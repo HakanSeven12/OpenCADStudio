@@ -214,6 +214,8 @@ pub static ST_ISOLATE: &[u8] = include_bytes!("../../../assets/icons/status/isol
 
 pub static ST_QUICKPROPS: &[u8] = include_bytes!("../../../assets/icons/status/quickprops.svg");
 
+pub static ST_ROLLOVERTIPS: &[u8] = include_bytes!("../../../assets/icons/status/rollovertips.svg");
+
 pub static ST_FILTER: &[u8] = include_bytes!("../../../assets/icons/status/filter.svg");
 
 pub static ST_SELCYCLE: &[u8] = include_bytes!("../../../assets/icons/status/selcycle.svg");

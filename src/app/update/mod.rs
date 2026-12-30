@@ -52,7 +52,7 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::ArrowKeyPressed { .. }
             | Message::CommandLine(CommandLineMsg::ArrowProbe { .. })
             | Message::CommandLine(CommandLineMsg::ArrowResolved { .. })
-            | Message::CommandLine(CommandLineMsg::SpaceProbe)
+            | Message::CommandLine(CommandLineMsg::SpaceProbe | CommandLineMsg::ChordProbe(_))
             | Message::CommandLine(CommandLineMsg::SpaceResolved)
             | Message::CommandLine(CommandLineMsg::DynTabNext)
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
@@ -1192,6 +1192,7 @@ impl OpenCADStudio {
                 || cells_picked
                 || crate::ui::ribbon::text_editor::open();
             self.sync_hatch_ribbon(blocked);
+            self.sync_power_dim_ribbon();
             // The Image tab follows a selection of raster images only.
             self.sync_image_tab(blocked);
         }
@@ -1710,6 +1711,9 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        if let Some(task) = self.rollover_key(&msg) {
+            return task;
+        }
         // After a press in a panel, Tab steps through its fields.
         if let Some(task) = self.panel_tab(&msg) {
             return task;
@@ -1755,6 +1759,7 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         self.publish_command_state();
         self.refresh_gpu_status();
+        let task = Task::batch([task, self.rollover_check()]);
         if self.palettes.graphic_attributes.tracks_selection() {
             let selected = self.tabs[self.active_tab].scene.selected_handles_in_order();
             self.palettes.graphic_attributes.retain_selection(&selected);
@@ -1946,6 +1951,19 @@ impl OpenCADStudio {
             self.otrack.otrack_cross = None;
             self.otrack.otrack_kind = None;
         }
+        // The guides drawn as preview wires belong to the point prompt too. Most
+        // commands drop their whole preview as they end; one that does not left
+        // its tracking line in the drawing for good (#6374).
+        if self.tabs[i].active_cmd.is_none() && self.tabs[i].active_grip.is_none() {
+            let is_guide = |wire: &crate::scene::WireModel| {
+                matches!(&*wire.name, "__otrack_guide__" | "__polar_guide__")
+            };
+            if self.tabs[i].scene.previews.preview_wires.iter().any(is_guide) {
+                let mut wires = std::mem::take(&mut self.tabs[i].scene.previews.preview_wires);
+                wires.retain(|wire| !is_guide(wire));
+                self.tabs[i].scene.set_preview_wires(wires);
+            }
+        }
         // The hovered-centre cue belongs to the point prompt that found it:
         // kept past it, it came back at the next command's first prompt, in
         // whichever drawing, until the cursor passed near it (#5641).
@@ -2024,9 +2042,12 @@ mod cui;
 pub(in crate::app) use cui::customization_file_lock;
 mod cui_commands;
 mod cui_tools;
+mod cui_duplicate;
 mod cui_editor;
 mod cui_keys;
 mod cui_mouse;
+mod cui_object_props;
+mod cui_pick;
 mod cui_ribbon;
 mod cui_workspaces;
 mod dispatch;

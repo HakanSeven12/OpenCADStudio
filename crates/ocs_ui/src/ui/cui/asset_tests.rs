@@ -458,3 +458,28 @@ fn every_shipped_command_is_in_a_listed_toolbox() {
             .all(|g| !g.to_lowercase().contains("bricscad")));
     }
 }
+
+/// The shipped lists name only properties there are, by the names their
+/// rows have in the file, for kinds OCS knows.
+#[test]
+fn the_shipped_property_lists_name_real_properties() {
+    use super::object_props::{Catalog, ALL};
+    let file = main();
+    let catalog = Catalog::new();
+    assert!(!file.object_props.is_empty());
+    let mut unknown = BTreeSet::new();
+    for props in &file.object_props {
+        // Two rows of one name would be ticked together.
+        let mut names = BTreeSet::new();
+        for (id, _) in catalog.of(&props.kind).iter().flat_map(|c| &c.rows) {
+            assert!(names.insert(id), "{}: {id} twice", props.kind);
+        }
+        let quick = props.quick.iter().flatten();
+        for (id, _) in props.rollover.iter().chain(quick) {
+            if !catalog.has(&props.kind, id) && !catalog.has(ALL, id) {
+                unknown.insert(format!("{}: {id}", props.kind));
+            }
+        }
+    }
+    assert!(unknown.is_empty(), "{unknown:?}");
+}

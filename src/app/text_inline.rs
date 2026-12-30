@@ -115,7 +115,84 @@ pub struct TextInlineState {
     /// The field's font size: the text's height on screen when the editor
     /// opened, so it reads at the size the drawing shows it.
     pub font_px: f32,
+    /// The Persian or Arabic characters typed here, with the English character
+    /// of the key of each.
+    pub typed_keys: std::collections::HashMap<char, char>,
 }
+
+impl TextInlineState {
+    /// The text as the keys of an English keyboard: what the fonts with
+    /// mirrored Persian letters have their letters at. Text with a letter that
+    /// was not typed here (a pasted one) stays as it is.
+    fn as_keys(&self) -> Option<String> {
+        self.value
+            .chars()
+            .map(|ch| match self.typed_keys.get(&ch) {
+                None if is_arabic_script(ch) => None,
+                key => Some(key.copied().unwrap_or(ch)),
+            })
+            .collect()
+    }
+}
+
+/// Whether a Persian or Arabic keyboard types `ch` and an English one does not:
+/// letters, digits, signs, and the joiners between letters.
+fn is_arabic_script(ch: char) -> bool {
+    matches!(ch, '\u{600}'..='\u{6FF}' | '\u{200C}' | '\u{200D}')
+}
+
+/// A key press that types a Persian or Arabic character: the character, and the
+/// one the same key types on an English (US) keyboard.
+pub(super) fn arabic_key(
+    text: Option<&str>,
+    physical: &iced::keyboard::key::Physical,
+    shift: bool,
+) -> Option<(char, char)> {
+    use iced::keyboard::key::{Code, Physical};
+    let mut typed = text?.chars();
+    let letter = typed.next().filter(|&ch| is_arabic_script(ch))?;
+    if typed.next().is_some() {
+        return None;
+    }
+    let Physical::Code(code) = physical else {
+        return None;
+    };
+    let [plain, shifted] = match code {
+        Code::Space => [' ', ' '],
+        Code::Backquote => ['`', '~'],
+        Code::Digit1 => ['1', '!'],
+        Code::Digit2 => ['2', '@'],
+        Code::Digit3 => ['3', '#'],
+        Code::Digit4 => ['4', '$'],
+        Code::Digit5 => ['5', '%'],
+        Code::Digit6 => ['6', '^'],
+        Code::Digit7 => ['7', '&'],
+        Code::Digit8 => ['8', '*'],
+        Code::Digit9 => ['9', '('],
+        Code::Digit0 => ['0', ')'],
+        Code::Minus => ['-', '_'],
+        Code::Equal => ['=', '+'],
+        Code::BracketLeft => ['[', '{'],
+        Code::BracketRight => [']', '}'],
+        // The key beside the left Shift of a European keyboard too.
+        Code::Backslash | Code::IntlBackslash => ['\\', '|'],
+        Code::Semicolon => [';', ':'],
+        Code::Quote => ['\'', '"'],
+        Code::Comma => [',', '<'],
+        Code::Period => ['.', '>'],
+        Code::Slash => ['/', '?'],
+        // `KeyS`, `Numpad4`.
+        _ => {
+            let name = format!("{code:?}");
+            let key = name.strip_prefix("Key").or_else(|| name.strip_prefix("Numpad"))?;
+            let mut key = key.chars();
+            let one = key.next().filter(|_| key.next().is_none())?;
+            [one.to_ascii_lowercase(), one]
+        }
+    };
+    Some((letter, if shift { shifted } else { plain }))
+}
+
 pub(super) fn can_edit_text(mut handle: Handle, document: &document::Document) -> bool {
     for _ in 0..8 {
         match document.get_entity(handle) {
@@ -234,8 +311,16 @@ impl super::OpenCADStudio {
             self.unfocus_widgets()
         } else {
             self.open_text_inline(pos, Some(target), &value, height, field, None);
-            iced::widget::operation::focus(iced::widget::Id::new(super::view::TEXT_INLINE_ID))
+            Self::focus_text_inline()
         }
+    }
+
+    /// The keyboard to the in-place box with its text selected, so that typing
+    /// replaces it (#6355).
+    pub(super) fn focus_text_inline() -> iced::Task<super::Message> {
+        let id = iced::widget::Id::new(super::view::TEXT_INLINE_ID);
+        // One after the other: taking the focus puts the cursor at the end.
+        iced::widget::operation::focus(id.clone()).chain(iced::widget::operation::select_all(id))
     }
 
     /// Open the in-place plain-text editor at `pos`, writing to `field` on
@@ -261,6 +346,7 @@ impl super::OpenCADStudio {
             creation,
             screen_anchor: iced::Point::new(60.0, 90.0),
             font_px: 13.0,
+            typed_keys: Default::default(),
         };
         if let Some(world_per_pixel) = self.tabs[self.active_tab].scene.world_per_pixel() {
             let on_screen = (state.height / f64::from(world_per_pixel)) as f32;
@@ -285,9 +371,14 @@ impl super::OpenCADStudio {
     /// Empty content drops a new entity and leaves an edited one untouched.
     pub(super) fn text_inline_commit(&mut self) -> bool {
         let i = self.active_tab;
-        let Some(ed) = self.text_inline.take() else {
+        let Some(mut ed) = self.text_inline.take() else {
             return false;
         };
+        if self.routine_reads_keys(i, &ed) {
+            if let Some(keys) = ed.as_keys() {
+                ed.value = keys;
+            }
+        }
         if ed.value.trim().is_empty() && ed.editing.is_none() {
             self.refresh_properties();
             return false;
@@ -399,6 +490,26 @@ impl super::OpenCADStudio {
         }
         self.refresh_properties();
         true
+    }
+
+    /// Whether the text typed in `ed` goes to a LISP routine that waits for it,
+    /// in the style of a stroke font with mirrored letters. Such a font has its
+    /// Persian letters at the keys of an English keyboard, and the routine (as
+    /// KATEB) joins them from there: it is given the keys that were pressed,
+    /// whatever keyboard is active (#6368).
+    fn routine_reads_keys(&self, i: usize, ed: &TextInlineState) -> bool {
+        let Some(text) = ed.creation.as_ref().filter(|_| self.tabs[i].after_pause.is_some()) else {
+            return false;
+        };
+        let document = &self.tabs[i].scene.session.document;
+        let style = match text.style.trim() {
+            "" => &document.header.current_text_style_name,
+            style => style,
+        };
+        let style = crate::entities::text_support::resolve_text_style(style, document);
+        // KATEB turns the text by 180 degrees for a style that is upside down.
+        (style.is_backward || style.is_upside_down)
+            && !crate::scene::text::font_face::Face::resolve(&style.font_name).is_typeface()
     }
 
     /// Discard the editor without changing the drawing.

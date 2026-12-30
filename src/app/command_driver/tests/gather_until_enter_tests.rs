@@ -110,7 +110,7 @@ fn ungroup_waits_for_enter_and_takes_every_group() {
 
 #[test]
 fn enter_without_a_pick_still_ends_the_command() {
-    for command in ["DIMEDIT H", "UNGROUP", "-OVERKILL", "XEDGES", "POWERDIM", "HYPERLINK"] {
+    for command in ["DIMEDIT H", "UNGROUP", "-OVERKILL", "XEDGES", "POWERDIM UPDATE", "HYPERLINK"] {
         let mut app = app(&["LINE 0,0 10,0 "]);
         let i = app.active_tab;
         for (n, word) in command.split(' ').enumerate() {

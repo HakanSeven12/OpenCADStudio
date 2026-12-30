@@ -297,23 +297,23 @@ impl CadCommand for HatcheditCommand {
                     document::entities::HatchStyleType::Outer => "Outer",
                     document::entities::HatchStyleType::Ignore => "Ignore",
                 };
-                return format!("Enter hatching style [Ignore/Outer/Normal] <{current}>:");
+                return crate::tf!("Enter hatching style [Ignore/Outer/Normal] <{current}>:").into_owned();
             }
             if let Some((color, layer, transparency)) = &self.source_appearance {
                 match input {
                     "color" => {
                         return format!("New color [Truecolor/. (for use current)] <{color:?}>:")
                     }
-                    "layer" => return format!("Specify layer or [. (for use current)] <{layer}>:"),
+                    "layer" => return crate::tf!("Specify layer or [. (for use current)] <{layer}>:").into_owned(),
                     "transparency" => {
-                        return format!(
+                        return crate::tf!(
                             "Specify transparency (0-90) or ByLayer/ByBlock <{}>:",
                             match transparency {
                                 document::types::Transparency::ByLayer => "ByLayer".into(),
                                 document::types::Transparency::ByBlock => "ByBlock".into(),
                                 value => format!("{:.0}", value.as_percent() * 100.0),
                             }
-                        )
+                        ).into_owned()
                     }
                     _ => {}
                 }
@@ -323,18 +323,18 @@ impl CadCommand for HatcheditCommand {
             } = &self.step
             {
                 match input {
-                    "pattern" => return format!("Enter a pattern name or [Solid] <{name}>:"),
+                    "pattern" => return crate::tf!("Enter a pattern name or [Solid] <{name}>:").into_owned(),
                     "scale" => {
-                        return format!(
+                        return crate::tf!(
                             "Specify a scale for the pattern <{}>:",
                             crate::entities::prompt_values::decimal(f64::from(*scale))
-                        )
+                        ).into_owned()
                     }
                     "angle" => {
-                        return format!(
+                        return crate::tf!(
                             "Specify an angle for the pattern <{}>:",
                             crate::entities::prompt_values::angle(f64::from(*angle).to_radians())
-                        )
+                        ).into_owned()
                     }
                     _ => {}
                 }

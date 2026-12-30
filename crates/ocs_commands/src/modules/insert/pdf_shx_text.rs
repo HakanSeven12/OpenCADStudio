@@ -1147,7 +1147,7 @@ impl CadCommand for ShxSettingsCommand {
             SettingsStep::Option => {
                 "Enter a recognition setting [Fonts/Threshold/Layer/Bestfont] <exit>:".to_string()
             }
-            SettingsStep::Fonts => format!(
+            SettingsStep::Fonts => crate::tf!(
                 "Enter the fonts to compare, in order <{}>:",
                 s.fonts
                     .iter()
@@ -1155,9 +1155,9 @@ impl CadCommand for ShxSettingsCommand {
                     .map(|f| f.label())
                     .collect::<Vec<_>>()
                     .join(",")
-            ),
+            ).into_owned(),
             SettingsStep::Threshold => {
-                format!("Enter recognition threshold (1-100) <{}>:", s.threshold)
+                crate::tf!("Enter recognition threshold (1-100) <{}>:", s.threshold).into_owned()
             }
             SettingsStep::Layer => format!(
                 "Create text on [Current/Geometry] layer <{}>:",

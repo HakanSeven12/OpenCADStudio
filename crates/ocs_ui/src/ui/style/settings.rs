@@ -367,11 +367,46 @@ pub fn section_tagged<'a>(
     tag: Option<Element<'a, Message>>,
     rows: Vec<Setting<'a>>,
 ) -> Element<'a, Message> {
+    if heading.is_empty() && tag.is_none() {
+        return section_headed(None, rows);
+    }
+    let heading = text(heading).size(13).color(pl::MUTED());
+    section_headed(Some((heading.into(), tag)), rows)
+}
+
+/// [`section_tagged`] that folds shut with a press on its heading, which
+/// sends `toggle`; `rows` are those to show.
+pub fn section_folding<'a>(
+    heading: String,
+    open: bool,
+    toggle: Message,
+    tag: Option<Element<'a, Message>>,
+    rows: Vec<Setting<'a>>,
+) -> Element<'a, Message> {
+    use crate::ui::style::kit_metrics as km;
+    let caret = if open {
+        crate::ui::icons::themed_arrow_down(km::CARET)
+    } else {
+        crate::ui::icons::themed_arrow_right(km::CARET)
+    };
+    let heading = row![caret, text(heading).size(13).color(pl::MUTED())]
+        .spacing(6)
+        .align_y(Alignment::Center);
+    let heading = iced::widget::button(heading)
+        .on_press(toggle)
+        .padding(0)
+        .style(pl::plain);
+    section_headed(Some((heading.into(), tag)), rows)
+}
+
+/// A flat section: its heading with what comes after it, and its rows.
+fn section_headed<'a>(
+    heading: Option<(Element<'a, Message>, Option<Element<'a, Message>>)>,
+    rows: Vec<Setting<'a>>,
+) -> Element<'a, Message> {
     let mut out = column![];
-    if !heading.is_empty() || tag.is_some() {
-        let mut head = row![text(heading).size(13).color(pl::MUTED())]
-            .spacing(10)
-            .align_y(Alignment::Center);
+    if let Some((heading, tag)) = heading {
+        let mut head = row![heading].spacing(10).align_y(Alignment::Center);
         if let Some(tag) = tag {
             head = head.push(tag);
         }

@@ -237,7 +237,7 @@ impl OpenCADStudio {
                     ..Tool::default()
                 })
             }
-            Node::Keyboard | Node::Aliases => None,
+            Node::ObjectProps | Node::Keyboard | Node::Aliases => None,
         }
     }
 
@@ -279,6 +279,7 @@ impl OpenCADStudio {
             Node::Workspaces
             | Node::MouseButtons
             | Node::DoubleClick
+            | Node::ObjectProps
             | Node::Keyboard
             | Node::Aliases => {}
         }

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use iced::widget::{checkbox, column, container, scrollable, text};
+use iced::widget::{checkbox, column, container, text};
 use iced::{Element, Length};
 
 use super::dialog::category_name;
@@ -139,20 +139,6 @@ fn edit(edit: ImportEdit) -> Message {
     msg(Msg::Import(edit))
 }
 
-/// A line of explanation; a `warning` in its colour.
-fn note<'a>(label: String, warning: bool) -> Element<'a, Message> {
-    text(label)
-        .size(ui_text::UI)
-        .style(move |theme: &iced::Theme| text::Style {
-            color: Some(if warning {
-                chrome::warning(theme)
-            } else {
-                pl::MUTED()
-            }),
-        })
-        .into()
-}
-
 /// How an item compares with what is here, at the end of its row.
 fn state_text<'a>(state: State) -> Element<'a, Message> {
     let label = match state {
@@ -252,15 +238,11 @@ pub(super) fn view<'a>(ctx: &Ctx<'a>, import: &ImportState) -> Element<'a, Messa
     let name = import.path.rsplit(['/', '\\']).next().unwrap_or_default();
     let mut body = column![
         text(name.to_string()).size(ui_text::UI),
-        note(crate::tr!("cui", "import-intro"), false),
-        container(
-            scrollable(container(column(rows(ctx, import))).padding(iced::Padding {
-                right: 10.0,
-                ..iced::Padding::ZERO
-            }))
-            .direction(scrollable::Direction::Vertical(pl::thin_bar()))
-            .style(pl::scroll_style),
-        )
+        kit::form::note(crate::tr!("cui", "import-intro"), false),
+        container(look::scroll(
+            container(column(rows(ctx, import))).padding(iced::Padding::ZERO.right(10)),
+            pl::thin_bar(),
+        ))
         .width(Length::Fill)
         .height(Length::Fixed(LIST_H))
         .padding(4)
@@ -268,7 +250,7 @@ pub(super) fn view<'a>(ctx: &Ctx<'a>, import: &ImportState) -> Element<'a, Messa
     ]
     .spacing(km::FORM_BUTTON_GAP);
     if !import.missing.is_empty() {
-        body = body.push(note(
+        body = body.push(kit::form::note(
             crate::tr!("cui", "import-partials", groups = import.missing.join(", ")),
             true,
         ));
@@ -280,7 +262,7 @@ pub(super) fn view<'a>(ctx: &Ctx<'a>, import: &ImportState) -> Element<'a, Messa
         ];
         let active = choices.iter().position(|(c, _)| *c == import.clash);
         body = body
-            .push(note(crate::tr!("cui", "import-clash"), false))
+            .push(kit::form::note(crate::tr!("cui", "import-clash"), false))
             .push(pl::segmented(
                 choices
                     .into_iter()

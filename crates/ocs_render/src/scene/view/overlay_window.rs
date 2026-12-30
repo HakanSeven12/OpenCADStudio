@@ -67,8 +67,12 @@ impl OverlayWindow {
     }
 
     pub(super) fn padded(self) -> Self {
+        self.with_margin(0.5)
+    }
+
+    pub(super) fn with_margin(self, fraction: f64) -> Self {
         let [x0, y0, x1, y1] = self.bounds;
-        let (dx, dy) = ((x1 - x0) * 0.5, (y1 - y0) * 0.5);
+        let (dx, dy) = ((x1 - x0) * fraction, (y1 - y0) * fraction);
         Self {
             bounds: [x0 - dx, y0 - dy, x1 + dx, y1 + dy],
             ..self
@@ -385,6 +389,27 @@ mod tests {
         assert!(view.intersects(&place(-99.), &mut margins));
         assert!(view.intersects(&place(-110.), &mut margins));
         assert_eq!(margins.len(), 2);
+    }
+
+    #[test]
+    fn smaller_pan_margin_preserves_content_and_changes_the_window_key() {
+        let x = 6_500_000.;
+        let view = OverlayWindow {
+            bounds: [x, 0., x + 80., 40.],
+            world_per_pixel: 0.05,
+        };
+        let held = view.with_margin(0.125);
+        assert_eq!(held.bounds, [x - 10., -5., x + 90., 45.]);
+        assert!(held.covers(view));
+        assert_ne!(held.content_id(1), view.padded().content_id(1));
+        assert!(held.covers(OverlayWindow { bounds: [x + 10., 5., x + 90., 45.], ..view }));
+        assert!(!held.covers(OverlayWindow { bounds: [x + 11., 5., x + 91., 45.], ..view }));
+        let mut margins = rustc_hash::FxHashMap::default();
+        for aabb in [[x - 90., 1., x + 120., 1.], [x, 40., x + 80., 40.]] {
+            let mut wire = WireModel::default();
+            wire.aabb = aabb.map(|v| v as f32);
+            assert!(held.intersects(&wire, &mut margins));
+        }
     }
 
     #[test]

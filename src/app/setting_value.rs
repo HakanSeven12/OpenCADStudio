@@ -61,7 +61,7 @@ impl OpenCADStudio {
                 crate::app::settings::IsoPlane::Right => 2.0,
             })),
             "GRIDMODE" => flag(self.panels_shown.show_grid),
-            "QPMODE" => flag(self.prefs.quick_properties),
+            "QPMODE" => Some(Number(self.quick_properties_mode().into())),
             "QPLOCATION" => flag(self.prefs.quick_properties_float),
             "GRIDUNIT" | "SNAPUNIT" => {
                 let spacing = self.tabs[i].scene.active_view_spacing();

@@ -56,7 +56,7 @@ impl OpenCADStudio {
     }
 
     /// Pick `target`, folding its panel or tab open, and show its node.
-    fn set_ribbon_pick(&mut self, target: Option<TreeTarget>) {
+    pub(super) fn set_ribbon_pick(&mut self, target: Option<TreeTarget>) {
         let Some(state) = self.cui_editor.as_mut() else {
             return;
         };
@@ -278,13 +278,7 @@ impl OpenCADStudio {
             (
                 TreeTarget::RibbonPanel(panel),
                 TreeTarget::RibbonTab(tab) | TreeTarget::RibbonTabPanel(tab, _),
-            ) => {
-                if let Some(index) = self.edit_cui(|user, resolved| {
-                    er::tab_add_panel(user, resolved, &tab, &panel, None)
-                }) {
-                    self.set_ribbon_pick(Some(TreeTarget::RibbonTabPanel(tab, index)));
-                }
-            }
+            ) => self.ribbon_pick_panel_ok(tab, None, &panel),
             (
                 TreeTarget::RibbonTabPanel(from_tab, from),
                 TreeTarget::RibbonTabPanel(to_tab, to),
@@ -526,26 +520,10 @@ impl OpenCADStudio {
                 self.close_ribbon_menu();
                 let n = self.cui.resolved().ribbon_tabs.len() + 1;
                 let title = crate::tr!("cui", "new-tab-title", n = n);
-                let workspace = self.workspace_name();
                 if let Some(alias) =
                     self.edit_cui(|user, resolved| Ok(er::new_tab(user, resolved, &title)))
                 {
-                    // The workspace in use shows it, when it lists its tabs.
-                    let lists = self
-                        .cui
-                        .resolved()
-                        .workspace(&workspace)
-                        .is_some_and(|w| w.ribbon_tabs.is_some());
-                    if lists {
-                        let tab = alias.clone();
-                        self.edit_cui(|user, resolved| {
-                            crate::ui::cui::edit::edit_workspace(user, resolved, &workspace, |w| {
-                                w.ribbon_tabs
-                                    .get_or_insert_with(Vec::new)
-                                    .push(crate::ui::cui::WsRef::new(tab));
-                            })
-                        });
-                    }
+                    self.show_new_ribbon_tab(&alias);
                     self.set_ribbon_pick(Some(TreeTarget::RibbonTab(alias)));
                 }
             }
@@ -575,15 +553,15 @@ impl OpenCADStudio {
                     );
                 }
             }
-            RibbonEdit::NewSubPanel | RibbonEdit::AddControl | RibbonEdit::AddSeparator => {
+            RibbonEdit::NewSubPanel | RibbonEdit::AddControl(_) | RibbonEdit::AddSeparator => {
                 self.close_ribbon_menu();
                 let Some((alias, part)) = picked_part(picked.as_ref()) else {
                     return;
                 };
                 let item = match edit {
                     RibbonEdit::NewSubPanel => PanelItem::sub(vec![PanelRow::default()]),
-                    RibbonEdit::AddSeparator => PanelItem::Separator,
-                    _ => PanelItem::control(ControlKind::Layer),
+                    RibbonEdit::AddControl(kind) => PanelItem::control(kind),
+                    _ => PanelItem::Separator,
                 };
                 self.insert_panel_item(alias, part.as_ref(), item);
             }
@@ -616,19 +594,7 @@ impl OpenCADStudio {
             }
             RibbonEdit::Duplicate => {
                 self.close_ribbon_menu();
-                let panel = match picked {
-                    Some(TreeTarget::RibbonPanel(alias)) => {
-                        self.cui.resolved().ribbon_panel(&alias).cloned()
-                    }
-                    _ => None,
-                };
-                if let Some(panel) = panel {
-                    if let Some(alias) = self
-                        .edit_cui(|user, resolved| Ok(er::add_panel_copy(user, resolved, &panel)))
-                    {
-                        self.set_ribbon_pick(Some(TreeTarget::RibbonPanel(alias)));
-                    }
-                }
+                self.ribbon_duplicate(picked);
             }
             RibbonEdit::Copy => {
                 self.close_ribbon_menu();
@@ -831,7 +797,7 @@ impl OpenCADStudio {
             | RibbonEdit::NewIn(..)
             | RibbonEdit::NewRow
             | RibbonEdit::NewSubPanel
-            | RibbonEdit::AddControl
+            | RibbonEdit::AddControl(_)
             | RibbonEdit::AddSeparator => self.ribbon_add_edit(edit, picked),
             RibbonEdit::Delete
             | RibbonEdit::Revert
@@ -856,8 +822,6 @@ impl OpenCADStudio {
             | RibbonEdit::SmallImage(_)
             | RibbonEdit::LargeImage(_) => self.ribbon_text_edit(edit, picked),
             RibbonEdit::AddPick(_)
-            | RibbonEdit::PickPanel(_)
-            | RibbonEdit::PanelPicked(_)
             | RibbonEdit::Collapse(_)
             | RibbonEdit::Style(_)
             | RibbonEdit::Behavior(_)
@@ -1019,24 +983,6 @@ impl OpenCADStudio {
                         toolbox: String::new(),
                         draft: ToolDraft::default(),
                     });
-                }
-            }
-            RibbonEdit::PickPanel(at) => {
-                self.close_ribbon_menu();
-                let tab = match picked {
-                    Some(TreeTarget::RibbonTab(tab) | TreeTarget::RibbonTabPanel(tab, _)) => tab,
-                    _ => return Task::none(),
-                };
-                if let Some(state) = self.cui_editor.as_mut() {
-                    state.dialog = Some(Dialog::PickPanel(tab, at, None));
-                    state.dialog_search.clear();
-                }
-            }
-            RibbonEdit::PanelPicked(alias) => {
-                if let Some(Some(Dialog::PickPanel(_, _, picked))) =
-                    self.cui_editor.as_mut().map(|s| s.dialog.as_mut())
-                {
-                    *picked = Some(alias);
                 }
             }
             RibbonEdit::Collapse(how) => {
@@ -1449,15 +1395,25 @@ mod tests {
             &mut app,
             RibbonEdit::Select(TreeTarget::RibbonTab(MY_TOOLS.into())),
         );
+        let pick_panel = |app: &mut OpenCADStudio, at| {
+            use crate::ui::window::cui_editor::pick::PickInto;
+            let into = PickInto::Tab(MY_TOOLS.into(), at);
+            send(
+                app,
+                Msg::Dialog(Some(crate::ui::window::cui_editor::Dialog::Pick(
+                    into, None,
+                ))),
+            );
+        };
         // Cancel: nothing changes.
-        ribbon(&mut app, RibbonEdit::PickPanel(None));
-        ribbon(&mut app, RibbonEdit::PanelPicked(alias.clone()));
+        pick_panel(&mut app, None);
+        send(&mut app, Msg::DialogPicked(alias.clone()));
         send(&mut app, Msg::Dialog(None));
         send(&mut app, Msg::Apply);
         assert_eq!(user_panels(&app), before);
         // OK: at the end.
-        ribbon(&mut app, RibbonEdit::PickPanel(None));
-        ribbon(&mut app, RibbonEdit::PanelPicked(alias.clone()));
+        pick_panel(&mut app, None);
+        send(&mut app, Msg::DialogPicked(alias.clone()));
         send(&mut app, Msg::DialogOk);
         send(&mut app, Msg::Apply);
         let after = user_panels(&app);
@@ -1472,8 +1428,8 @@ mod tests {
             &mut app,
             RibbonEdit::Select(TreeTarget::RibbonTabPanel(MY_TOOLS.into(), 0)),
         );
-        ribbon(&mut app, RibbonEdit::PickPanel(Some(1)));
-        ribbon(&mut app, RibbonEdit::PanelPicked(second.clone()));
+        pick_panel(&mut app, Some(1));
+        send(&mut app, Msg::DialogPicked(second.clone()));
         send(&mut app, Msg::DialogOk);
         send(&mut app, Msg::Apply);
         assert_eq!(user_panels(&app).get(1), Some(&second));
@@ -1696,7 +1652,7 @@ mod tests {
             use crate::ui::window::cui_editor::workspaces::WsEdit;
             let ribbon = crate::ui::cui::edit_workspace::WsList::Ribbon;
             send(app, Msg::Ws(WsEdit::Add(workspace.clone(), ribbon, None)));
-            send(app, Msg::Ws(WsEdit::PickTab(id.into())));
+            send(app, Msg::DialogPicked(id.into()));
             send(app, Msg::DialogOk);
             send(app, Msg::Apply);
         };

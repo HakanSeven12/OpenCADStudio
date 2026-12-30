@@ -258,7 +258,8 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             reset!(settings: ui_scale_percent)
         }
         S::ModelSpace => {
-            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity)
+            reset!(model_space: mode, custom_bg, custom_paper_bg, custom_desk_bg, grid_opacity,
+                grid_major_opacity, grid_axis_opacity)
         }
         S::Crosshair => reset!(settings: cursor_size, cursor_type, crosshair_color,
             snap_marker_color, command_text_color),
@@ -289,6 +290,8 @@ fn section_defaults(config: &mut AppConfig, section: OptionsSection) {
             hover_highlight_rgb, trim_highlight_rgb, selection_highlight_opacity,
             selection_highlight_widen, selection_halo_width, selection_effect),
         S::Preview => reset!(model_space: selection_preview, selection_preview_limit),
+        S::RolloverTips => reset!(settings: rollover_tips, rollover_opacity,
+            rollover_selection_set, rollover_params),
         S::Grips => {
             reset!(model_space: grip_size, grip_color, grip_hot, grip_hover, grip_rgb,
                 grip_hot_rgb, grip_hover_rgb);

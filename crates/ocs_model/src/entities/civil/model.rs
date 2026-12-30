@@ -319,11 +319,12 @@ fn stored_shapes(data: &ToolsetEntity, document: &document::Document) -> Option<
     let mut found = crate::entities::corridor::ShapeRuns::default();
     for section in data.corridor_sections() {
         let Some(Some(run)) = runs.get(section.baseline) else { continue };
+        let mut baseline = OnBaseline::new(run);
         for (part, applied) in section.subassemblies.iter().enumerate() {
             for (index, shape) in applied.shapes.iter().enumerate() {
                 let links = shape.links.iter().filter_map(|l| applied.links.get(*l)).map(|l| l.points.as_slice());
                 let outline = outline(links)
-                    .and_then(|ring| ring.into_iter().map(|i| on_baseline(run, applied.points.get(i)?)).collect::<Option<Vec<_>>>());
+                    .and_then(|ring| ring.into_iter().map(|i| baseline.place(applied.points.get(i)?)).collect::<Option<Vec<_>>>());
                 if let Some(outline) = outline {
                     found.add((section.baseline, section.region, part, index), &shape.codes, outline);
                 }

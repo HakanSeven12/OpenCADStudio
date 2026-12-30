@@ -180,7 +180,7 @@ impl CadCommand for SplineCommand {
             return t!("Select spline-fit polylines:").to_string();
         }
         if self.choosing_degree {
-            format!("SPLINE  Enter degree of spline <{}>:", self.degree)
+            crate::tf!("SPLINE  Enter degree of spline <{}>:", self.degree).into_owned()
         } else if self.choosing_method {
             "SPLINE  Choose creation method [Fit/Control vertices]:".into()
         } else if self.choosing_knots {

@@ -146,7 +146,7 @@ impl OpenCADStudio {
                 // highlight against real focus before the pick runs.
                 // The press takes the focus from a Properties field: what was typed
                 // there is applied before the pick can change the selection.
-                let applied = self.commit_active_prop_field();
+                let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
                 // A fresh press ends any stale (un-dropped) pane move.
                 self.layout_ui.pane_move_from = None;
@@ -244,7 +244,7 @@ impl OpenCADStudio {
                 self.palettes.graphic_attributes.open_menu = None;
                 // The press takes the focus from a Properties field: what was typed
                 // there is applied before the pick can change the selection.
-                let applied = self.commit_active_prop_field();
+                let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
                 Task::batch(vec![moved, sweep, self.on_viewport_left_press_at(layout_press)])
             }
@@ -253,7 +253,7 @@ impl OpenCADStudio {
                 self.palettes.graphic_attributes.open_menu = None;
                 // The press takes the focus from a Properties field: what was typed
                 // there is applied before the pick can change the selection.
-                let applied = self.commit_active_prop_field();
+                let applied = Task::batch([self.rollover_press_beside(), self.commit_active_prop_field()]);
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }

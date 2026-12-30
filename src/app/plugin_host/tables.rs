@@ -1831,25 +1831,11 @@ impl<'a> HostSession<'a> {
                     .scene
                     .define_block_from_owned_entities(sources, &name, base)?;
                 let (stored, handle) = editable_block(self.document(), &name)?;
-                if let Some(record) = self.document_mut().block_records.get_mut(&stored) {
-                    record.base_point =
-                        document::types::Vector3::new(base_point[0], base_point[1], base_point[2]);
-                    if let Some(text) = description {
+                // The objects already lie relative to the base point; the
+                // block's own stays at zero, or it would count twice (#6382).
+                if let Some(text) = description {
+                    if let Some(record) = self.document_mut().block_records.get_mut(&stored) {
                         record.description = text;
-                    }
-                }
-                let marker = self
-                    .document()
-                    .block_records
-                    .get(&stored)
-                    .map(|r| r.block_entity_handle);
-                if let Some(marker) = marker {
-                    if let Some(E::Block(block)) = self.document_mut().get_entity_mut(marker) {
-                        block.base_point = document::types::Vector3::new(
-                            base_point[0],
-                            base_point[1],
-                            base_point[2],
-                        );
                     }
                 }
                 if erase_originals {

@@ -16,6 +16,9 @@ const MAX_DIAGNOSTIC_LINES: usize = 240;
 /// report of a stutter needs, and the ring is overwritten within seconds.
 const MAX_SLOW_FRAMES: usize = 10;
 static SLOW_FRAMES: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
+/// The frames that a pan or zoom waited for longest: they show a step that is
+/// slow outside the drawing itself, which [`SLOW_FRAMES`] can't.
+static LATE_FRAMES: Mutex<Vec<(f64, String)>> = Mutex::new(Vec::new());
 
 static UI_ENABLED: AtomicBool = AtomicBool::new(false);
 static ENV_ENABLED: OnceLock<bool> = OnceLock::new();
@@ -25,6 +28,9 @@ static POINTER_MOVES: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomic
 static LAST_POINTER_MOVE: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
 static FIRST_POINTER_MOVE: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
 static SCROLL_ZOOMS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// The first pointer move or zoom step that no frame shows yet.
+static FIRST_INPUT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
+static PREPARE_TIME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static UPDATE_TIME_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LAST_FRAME_INSTANT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
 static VIEW_FINISH_INSTANT: Mutex<Option<iced::time::Instant>> = Mutex::new(None);
@@ -39,11 +45,16 @@ fn diagnostic_lines() -> &'static Mutex<VecDeque<String>> {
     DIAGNOSTIC_LINES.get_or_init(|| Mutex::new(VecDeque::with_capacity(MAX_DIAGNOSTIC_LINES)))
 }
 
+fn note_input(now: iced::time::Instant) {
+    FIRST_INPUT.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(now);
+}
+
 /// Record a pointer move event received in update.
 pub fn note_pointer_move() {
     if enabled() {
         let now = iced::time::Instant::now();
         POINTER_MOVES.fetch_add(1, Ordering::Relaxed);
+        note_input(now);
         *LAST_POINTER_MOVE.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
         let mut first = FIRST_POINTER_MOVE.lock().unwrap_or_else(|e| e.into_inner());
         if first.is_none() {
@@ -61,6 +72,7 @@ pub fn has_pending_pointer_moves() -> bool {
 pub fn note_scroll_zoom() {
     if enabled() {
         SCROLL_ZOOMS.fetch_add(1, Ordering::Relaxed);
+        note_input(iced::time::Instant::now());
     }
 }
 
@@ -68,6 +80,13 @@ pub fn note_scroll_zoom() {
 pub fn note_update_time(duration_us: u64) {
     if enabled() {
         UPDATE_TIME_US.fetch_add(duration_us, Ordering::Relaxed);
+    }
+}
+
+/// Record the time a frame took to prepare its views.
+pub fn note_prepare_time(prepare_ms: f64) {
+    if enabled() {
+        PREPARE_TIME_US.store((prepare_ms * 1000.0) as u64, Ordering::Relaxed);
     }
 }
 
@@ -118,6 +137,8 @@ pub fn note_frame_render(encode_ms: f64) {
     };
     let zooms = SCROLL_ZOOMS.swap(0, Ordering::Relaxed);
     let update_us = UPDATE_TIME_US.swap(0, Ordering::Relaxed);
+    let prepare_ms = PREPARE_TIME_US.swap(0, Ordering::Relaxed) as f64 / 1000.0;
+    let first_input = FIRST_INPUT.lock().unwrap_or_else(|e| e.into_inner()).take();
     let mut guard = LAST_FRAME_INSTANT.lock().unwrap_or_else(|e| e.into_inner());
     let now = iced::time::Instant::now();
     let prev = guard.replace(now);
@@ -128,6 +149,14 @@ pub fn note_frame_render(encode_ms: f64) {
         // and evict the pointer measurements before the user copies the trace.
         // Frame cadence is useful here only when it contains input activity.
         if moves > 0 || zooms > 0 {
+            if let Some(waited) = first_input.map(|first| (now - first).as_secs_f64() * 1000.0) {
+                // `interval` tells a slow frame from a late one: without a
+                // pause it is what the screen waited for.
+                let line = format!(
+                    "[perf] frame-late input={waited:.2}ms interval={interval_ms:.2}ms moves={moves} zooms={zooms} update={update_ms:.2}ms prepare={prepare_ms:.2}ms encode={encode_ms:.2}ms"
+                );
+                keep_slowest(&LATE_FRAMES, waited, &line);
+            }
             record(format_args!(
                 "[perf] frame-interval {:>7.1}ms moves_batched={:<3} zooms={:<2} update_batch={:.2}ms encode={:.2}ms",
                 interval_ms, moves, zooms, update_ms, encode_ms
@@ -191,14 +220,18 @@ pub fn record_frame_draws(encode_ms: f64, args: fmt::Arguments<'_>) {
         return;
     }
     let line = format!("[perf] frame-draws encode={encode_ms:.2}ms {args}");
-    let mut slow = SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner());
-    let at = slow.partition_point(|(ms, _)| *ms >= encode_ms);
+    keep_slowest(&SLOW_FRAMES, encode_ms, &line);
+    keep(line, &lines(), MAX_LINES);
+}
+
+/// Keeps `line` in `sink` if its time is among the longest there.
+fn keep_slowest(sink: &Mutex<Vec<(f64, String)>>, ms: f64, line: &str) {
+    let mut slow = sink.lock().unwrap_or_else(|e| e.into_inner());
+    let at = slow.partition_point(|(kept, _)| *kept >= ms);
     if at < MAX_SLOW_FRAMES {
-        slow.insert(at, (encode_ms, line.clone()));
+        slow.insert(at, (ms, line.to_string()));
         slow.truncate(MAX_SLOW_FRAMES);
     }
-    drop(slow);
-    keep(line, &lines(), MAX_LINES);
 }
 
 fn keep(line: String, sink: &Mutex<VecDeque<String>>, max: usize) {
@@ -247,12 +280,14 @@ pub fn snapshot_text() -> String {
                 .join("\n"),
         );
     }
-    let slow = SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner());
-    if !slow.is_empty() {
-        text.push_str("\n-- slowest frames --");
-        for (_, line) in slow.iter() {
-            text.push('\n');
-            text.push_str(line);
+    for (title, sink) in [("slowest frames", &SLOW_FRAMES), ("longest waits after a pan or zoom", &LATE_FRAMES)] {
+        let slow = sink.lock().unwrap_or_else(|e| e.into_inner());
+        if !slow.is_empty() {
+            text.push_str(&format!("\n-- {title} --"));
+            for (_, line) in slow.iter() {
+                text.push('\n');
+                text.push_str(line);
+            }
         }
     }
     text
@@ -279,6 +314,7 @@ pub fn clear() {
         .unwrap_or_else(|e| e.into_inner())
         .clear();
     SLOW_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    LATE_FRAMES.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 #[macro_export]
@@ -324,6 +360,15 @@ mod slow_frame_tests {
             record(format_args!("[perf] slow-frame-test idle"));
         }
         let text = snapshot_text();
+        assert!(text.contains("-- slowest frames --"));
+        // A frame that shows a zoom step tells how long the step waited.
+        note_frame_render(1.0);
+        note_scroll_zoom();
+        note_prepare_time(3.0);
+        note_frame_render(2.0);
+        let late = snapshot_text();
+        assert!(late.contains("-- longest waits after a pan or zoom --"), "{late}");
+        assert!(late.contains("zooms=1") && late.contains("prepare=3.00ms encode=2.00ms"), "{late}");
         set_ui_enabled(false);
         let kept: Vec<&str> = text.lines().filter(|line| line.contains("slow-frame-test=")).collect();
         assert_eq!(kept.len(), MAX_SLOW_FRAMES);

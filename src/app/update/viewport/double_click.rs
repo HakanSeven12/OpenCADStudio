@@ -171,7 +171,11 @@ impl OpenCADStudio {
     /// The kind of object `handle` is, as a double-click action names it:
     /// that of its right-click menu, told apart further, or the DXF name of
     /// one OCS does not list.
-    fn double_click_kind(&self, i: usize, handle: document::Handle) -> Option<&str> {
+    pub(in crate::app) fn double_click_kind(
+        &self,
+        i: usize,
+        handle: document::Handle,
+    ) -> Option<&str> {
         use crate::app::update::context_menu::{array_kind, object_kind};
         let scene = &self.tabs[i].scene;
         let doc = &scene.session.document;
@@ -319,13 +323,13 @@ impl OpenCADStudio {
             }
             _ => {}
         }
-        if verb == "PROPERTIES" {
+        if matches!(verb.as_str(), "PROPERTIES" | "QUICKPROPERTIES") {
             // Two quick Shift-clicks only change what is selected.
             if self.keys.shift_down {
                 self.tell_activated(i, handle);
                 return None;
             }
-            // The palette shows all that is selected: the object joins it.
+            // Both show all that is selected: the object joins it.
             self.tabs[i].scene.select_entity(handle, false);
         } else {
             self.tabs[i].scene.session.deselect_all();
@@ -351,6 +355,7 @@ impl OpenCADStudio {
                 self.tell_activated(i, handle);
                 self.quick_properties_anchor = self.tabs[i].last_cursor_screen;
                 self.quick_properties_for = Some((self.tabs[i].id, handle));
+                self.tabs[i].properties.quick.closed = false;
                 Task::none()
             }
             _ => self.update(Message::MenuCommand(macro_)),
@@ -373,18 +378,6 @@ impl OpenCADStudio {
         }
         #[cfg(target_arch = "wasm32")]
         let _ = (i, handle);
-    }
-
-    /// Whether Quick Properties shows in drawing `i`: always when it is
-    /// switched on, else for the one object a double-click opened it for,
-    /// while that is what is selected.
-    pub(in crate::app) fn quick_properties_shown(&self, i: usize) -> bool {
-        self.prefs.quick_properties
-            || self.quick_properties_for.is_some_and(|(tab, handle)| {
-                let tab_now = &self.tabs[i];
-                let selected = &tab_now.scene.session.selection_set.selected;
-                tab_now.id == tab && selected.len() == 1 && selected.contains(&handle)
-            })
     }
 
     /// Remove cursor-derived highlights and cancel a queued rollover pick before

@@ -278,6 +278,7 @@ pub struct ViewportData {
     /// Limit a quick return to one Model tile or one layout viewport.
     model_tile: bool,
     content_viewport: bool,
+    active: bool,
     /// A Model visibility change may leave whole regular wire buffers intact.
     reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
@@ -1607,6 +1608,7 @@ impl Primitive {
                 &vp.images,
                 &vp.uniforms,
                 [clip_size.width, clip_size.height],
+                vp.content_viewport && vp.active,
             );
             if inner
                 .cached_point_cloud_source
@@ -2894,6 +2896,7 @@ retained_contributors={}",
         }
         if !headless {
             let prepare_ms = nav_prepare_started.elapsed().as_secs_f64() * 1000.0;
+            crate::perf::note_prepare_time(prepare_ms);
             // The views this frame draws again; the others keep their frame.
             let drawn = || {
                 slots
@@ -8325,6 +8328,7 @@ impl Scene {
         let (interaction_selected, interaction_hover) = (lit(interaction_selected), lit(interaction_hover));
         Some(ViewportData {
             instance_id,
+            active: inst.active,
             model_tile: inst.tile_idx.is_some() && self.session.current_layout == "Model",
             content_viewport: !inst.paper_sheet
                 && inst.tile_idx.is_none()
@@ -9664,8 +9668,11 @@ impl Scene {
                 let slots = Arc::new(self.overlay_order(&wires, |_| true));
                 (wires, slots)
             });
-            let rebuild = |miss: Option<&str>, previous: Option<WindowOrder>, mut motion: plan_motion::Motion| {
-                let window = visible.map(OverlayWindow::padded);
+            let rebuild = |miss: Option<(&str, usize)>,
+                           previous: Option<WindowOrder>,
+                           mut motion: plan_motion::Motion| {
+                let expanded_from = miss.and_then(|(reason, count)| (reason == "expand").then_some(count));
+                let window = visible.map(|v| motion.detail_window(v, expanded_from, all_wires.len()));
                 let mut prepared = false;
                 let mut order = None;
                 // A window can change without changing the wires, their
@@ -9708,7 +9715,7 @@ impl Scene {
                 if window.is_some() && crate::perf::enabled() {
                     crate::perf_record!(
                         "[perf] overlay-window wires={} full={} reason={} styled={} active={} prepared={}",
-                        wires.len(), all_wires.len(), miss.unwrap_or("content"), styled, inst.active, prepared
+                        wires.len(), all_wires.len(), miss.map_or("content", |(reason, _)| reason), styled, inst.active, prepared
                     );
                 }
                 CachedOverlay {
@@ -9748,13 +9755,13 @@ impl Scene {
                                     // window. Neither the scene nor the GPU is sent
                                     // to the worker, only the immutable ordered set.
                                     if let Some(reason) = miss {
-                                        let expanding = reason == "expand";
+                                        let expanded_from = (reason == "expand").then_some(held.wires.len());
                                         if let Some((wires, slots)) = styled_set.get() {
-                                            held.motion.prepare_detail(now, view, wires, slots, false, expanding);
+                                            held.motion.prepare_detail(now, view, wires, slots, false, expanded_from);
                                         } else if let Some(order) = &held.order {
                                             if order.source.as_ptr() == Arc::as_ptr(all_wires) {
                                                 held.motion.prepare_detail(
-                                                    now, view, all_wires, &order.slots, inst.tile_idx.is_some(), expanding,
+                                                    now, view, all_wires, &order.slots, inst.tile_idx.is_some(), expanded_from,
                                                 );
                                             }
                                         }
@@ -9776,7 +9783,11 @@ impl Scene {
                                 held.motion.cancel_detail();
                                 return;
                             }
-                            *held = rebuild(Some(reason), held.order.take(), std::mem::take(&mut held.motion));
+                            *held = rebuild(
+                                Some((reason, held.wires.len())),
+                                held.order.take(),
+                                std::mem::take(&mut held.motion),
+                            );
                         }
                     }
                 })

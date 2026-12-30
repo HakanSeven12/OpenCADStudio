@@ -145,6 +145,11 @@ impl OpenCADStudio {
                 self.snapper.enabled.iter(),
                 self.snapper.snap_enabled,
             ),
+            osmode3d: crate::app::settings::osmode3d_from_snaps(
+                |mode| self.snapper.enabled3d.contains(&mode),
+                self.snapper.snap3d_enabled,
+            ),
+            cloud_snap_classes: self.snapper.cloud_classes.clone(),
             pick_drag_rect: self.pick_drag_mode != 0 && self.prefs.pick_auto & 4 == 0,
             pick_drag_mode: Some(self.pick_drag_mode),
             quick_properties_pos: [self.quick_properties_pos.x, self.quick_properties_pos.y],
@@ -361,6 +366,10 @@ impl OpenCADStudio {
         let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(s.osmode);
         self.snapper.enabled = modes.into_iter().collect();
         self.snapper.snap_enabled = snap_enabled;
+        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode3d(s.osmode3d);
+        self.snapper.enabled3d = modes.into_iter().collect();
+        self.snapper.snap3d_enabled = snap_enabled;
+        self.snapper.cloud_classes = s.cloud_snap_classes.clone();
         self.prefs.quick_dimension_snap_priority = s.quick_dimension_snap_priority.min(1);
         self.prefs.dimension_continue_mode = s.dimension_continue_mode.clamp(0, 1);
         self.prefs.delete_objects = s.delete_objects.clamp(0, 3);
@@ -934,9 +943,7 @@ impl OpenCADStudio {
                     .collect(),
                 keys_in_cui: self.shortcut_editor.keys_in_cui,
                 // Loading offered every default (see `apply_config`).
-                known_defaults: crate::app::shortcuts::default_bindings()
-                    .into_keys()
-                    .collect(),
+                known_defaults: self.known_default_keys(),
             },
             model_space: self.theme.model_space.clone(),
         }
@@ -1036,24 +1043,35 @@ impl OpenCADStudio {
         self.ribbon.set_layout(cfg.ribbon.layout);
         self.plot_ui.plot_dialog = cfg.plot;
         self.menus.context_menu_custom = cfg.context_menu;
+        // Once at start: settings applied again have nothing left to move.
+        let moved = self.shortcut_editor.keys_in_cui && cfg.shortcuts.keys_in_cui;
+        self.shortcut_editor.removed_keys = if moved {
+            Default::default()
+        } else {
+            crate::app::shortcuts::keys_taken_out(&cfg.shortcuts)
+        };
         let known = cfg.shortcuts.known_defaults;
         self.shortcut_editor.keys_in_cui = cfg.shortcuts.keys_in_cui;
         self.shortcut_editor.cui_bindings.clear();
         self.shortcut_editor.replaced_keys.clear();
-        self.shortcut_editor.removed_keys = if cfg.shortcuts.keys_in_cui {
-            Default::default()
-        } else {
-            known
-                .iter()
-                .filter(|key| !cfg.shortcuts.bindings.contains_key(*key))
-                .cloned()
-                .collect()
-        };
         self.shortcut_editor.shortcut_bindings = cfg.shortcuts.bindings.into_iter().collect();
+        // The key of Quick Properties ran an action of its own before it ran
+        // the command.
+        for action in self.shortcut_editor.shortcut_bindings.values_mut() {
+            if action == "QPTOGGLE" {
+                *action = "QUICKPROPERTIES".into();
+            }
+        }
+        // The customization file says whether it has its own keys.
+        let in_cui = if cfg.shortcuts.keys_in_cui {
+            crate::app::shortcuts::defaults_in_cui()
+        } else {
+            Default::default()
+        };
         // A default shipped after the table was saved (Ctrl+9, Shift+F12 …)
         // is added once; a default the user removed is not brought back.
         for (key, action) in crate::app::shortcuts::default_bindings() {
-            if !known.contains(&key) {
+            if !known.contains(&key) && !in_cui.contains_key(&key) {
                 self.shortcut_editor.shortcut_bindings.entry(key).or_insert(action);
             }
         }

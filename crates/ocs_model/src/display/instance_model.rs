@@ -518,11 +518,7 @@ pub fn translated_prototype_wire(
         point[1] += delta[1];
         point[2] += delta[2];
     }
-    wire.map_text_layout(
-        &|p| [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]],
-        1.0,
-        0.0,
-    );
+    wire.map_text_layout(&|p| [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]]);
     if wire.aabb != WireModel::UNBOUNDED_AABB {
         wire.aabb = translated_aabb(wire.aabb, delta);
     }

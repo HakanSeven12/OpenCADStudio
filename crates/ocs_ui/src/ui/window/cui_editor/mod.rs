@@ -17,6 +17,8 @@ mod layout;
 pub use layout::view_window;
 mod look;
 pub mod mouse;
+pub mod object_props;
+pub mod pick;
 pub mod picture;
 mod props;
 pub mod ribbon;
@@ -54,6 +56,8 @@ pub enum Node {
     MouseButtons,
     /// What a double-click on an object runs.
     DoubleClick,
+    /// The properties shown of each kind of object.
+    ObjectProps,
     /// The keys that run commands.
     Keyboard,
     /// The short names typed for commands.
@@ -61,7 +65,7 @@ pub enum Node {
 }
 
 impl Node {
-    pub const ALL: [Node; 11] = [
+    pub const ALL: [Node; 12] = [
         Node::Toolbars,
         Node::Menus,
         Node::Qat,
@@ -71,6 +75,7 @@ impl Node {
         Node::Workspaces,
         Node::MouseButtons,
         Node::DoubleClick,
+        Node::ObjectProps,
         Node::Keyboard,
         Node::Aliases,
     ];
@@ -87,6 +92,7 @@ impl Node {
             Node::Workspaces => "workspaces",
             Node::MouseButtons => "mouse-buttons",
             Node::DoubleClick => "double-click",
+            Node::ObjectProps => "properties",
             Node::Keyboard => "keyboard",
             Node::Aliases => "aliases",
         }
@@ -108,6 +114,7 @@ impl Node {
             Node::Workspaces => crate::tr!("cui", "node-workspaces"),
             Node::MouseButtons => crate::tr!("cui", "node-mouse-buttons"),
             Node::DoubleClick => crate::tr!("cui", "node-double-click"),
+            Node::ObjectProps => crate::tr!("cui", "tab-properties"),
             Node::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Node::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -125,14 +132,15 @@ impl Node {
             Node::RibbonTabs | Node::RibbonPanels => Tab::Ribbon,
             Node::Workspaces => Tab::Workspaces,
             Node::MouseButtons | Node::DoubleClick => Tab::Mouse,
+            Node::ObjectProps => Tab::Properties,
             Node::Keyboard => Tab::Keyboard,
             Node::Aliases => Tab::Aliases,
         }
     }
 }
 
-/// The window's pages, in the column on its left. Quad and
-/// Properties are not customized here yet, so they are left out.
+/// The window's pages, in the column on its left. Quad is not customized
+/// here yet, so it is left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Workspaces,
@@ -144,10 +152,11 @@ pub enum Tab {
     Mouse,
     Keyboard,
     Aliases,
+    Properties,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 9] = [
+    pub const ALL: [Tab; 10] = [
         Tab::Workspaces,
         Tab::Ribbon,
         Tab::Toolbars,
@@ -157,6 +166,7 @@ impl Tab {
         Tab::Mouse,
         Tab::Keyboard,
         Tab::Aliases,
+        Tab::Properties,
     ];
 
     pub fn label(self) -> String {
@@ -168,6 +178,7 @@ impl Tab {
             Tab::Ribbon => crate::tr!("cui", "tab-ribbon"),
             Tab::Workspaces => crate::tr!("cui", "node-workspaces"),
             Tab::Mouse => crate::tr!("cui", "tab-mouse"),
+            Tab::Properties => crate::tr!("cui", "tab-properties"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "shortcuts"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases"),
         }
@@ -183,6 +194,7 @@ impl Tab {
             Tab::Ribbon => crate::tr!("cui", "page-ribbon-hint"),
             Tab::Workspaces => crate::tr!("cui", "page-workspaces-hint"),
             Tab::Mouse => crate::tr!("cui", "page-mouse-hint"),
+            Tab::Properties => crate::tr!("cui", "page-properties-hint"),
             Tab::Keyboard => crate::tr!("ribbon-customize", "keys-hint"),
             Tab::Aliases => crate::tr!("ribbon-customize", "aliases-hint"),
         }
@@ -199,6 +211,7 @@ impl Tab {
             Tab::Menus => art::MENU,
             Tab::ShortcutMenus => art::POINTER,
             Tab::Mouse => art::MOUSE,
+            Tab::Properties => art::SLIDERS,
             Tab::Keyboard => art::KEYBOARD,
             Tab::Aliases => art::ALIAS,
         }
@@ -214,6 +227,7 @@ impl Tab {
             Tab::Ribbon => &[Node::RibbonTabs, Node::RibbonPanels],
             Tab::Workspaces => &[Node::Workspaces],
             Tab::Mouse => &[Node::MouseButtons, Node::DoubleClick],
+            Tab::Properties => &[Node::ObjectProps],
             Tab::Keyboard => &[Node::Keyboard],
             Tab::Aliases => &[Node::Aliases],
         }
@@ -268,6 +282,11 @@ pub enum TreeTarget {
     Toolbox(String),
     /// A tool of the Command List, by its command id.
     Tool(String),
+    /// A plugin's tool there.
+    PluginTool(Box<ToolDraft>),
+    /// One of a list to pick from in the right column, or a control of the
+    /// Command List (see `pick`).
+    Listed(pick::Of, String),
 }
 
 /// A tool as the "Add tool" dialog and a drag from the Command List
@@ -363,6 +382,8 @@ pub enum Drag {
     /// A control of the Command List, onto a toolbar, the Quick Access
     /// Toolbar or a ribbon panel.
     Control(crate::ui::cui::ControlKind),
+    /// A row of the right column's list (a panel, a toolbar), by its id.
+    Item(pick::Of, String),
 }
 
 /// What a title dialog names.
@@ -377,6 +398,13 @@ pub enum TitleFor {
     /// A new workspace, at that place in the switch list (the end when
     /// `None`).
     Workspace(Option<usize>),
+    /// A new menu, toolbar or ribbon tab, put in list `which` of
+    /// `workspace` at that place (the end when `None`).
+    InWorkspace {
+        workspace: String,
+        which: crate::ui::cui::edit_workspace::WsList,
+        at: Option<usize>,
+    },
     /// A new toolbox of the Command List, in the main file (`None`)
     /// or the partial file of that group.
     Toolbox(Option<String>),
@@ -451,12 +479,9 @@ pub enum Dialog {
     ContextMenu(Box<context_menu::CtxDraft>),
     /// "Tool Image": a command's picture.
     Picture(Box<picture::PicDraft>),
-    /// "Select Ribbon Tab": the tab picked, for workspace `.0`'s ribbon
-    /// list at `.1` (the end when `None`).
-    PickTab(String, Option<usize>, Option<String>),
-    /// "Add panel…": the panel picked, for ribbon tab `.0` at `.1` (the
-    /// end when `None`).
-    PickPanel(String, Option<usize>, Option<String>),
+    /// "Add panel…", "Add toolbar…" and the like: a list to pick one from,
+    /// and the id of the one picked.
+    Pick(pick::PickInto, Option<String>),
     /// Delete switch-list entry `n` (a workspace)?
     ConfirmWorkspace(usize),
     /// "Import customizations": what another file holds, to pick from.
@@ -532,7 +557,7 @@ pub struct State {
     pub tree_menu: Option<TreeTarget>,
     /// Its list of partial files is open (see [`Msg::PartialMenu`]).
     pub partial_menu: bool,
-    /// The menu of what + above the tree adds is open.
+    /// The menu of [`Msg::AddMenu`] is open.
     pub add_menu: bool,
     pub menu_at: Option<iced::Point>,
     /// It opened from the row's ⋯ button: `menu_at` is its top right corner.
@@ -588,9 +613,15 @@ pub struct State {
     pub list: Option<&'static str>,
     /// The command search.
     pub search: String,
+    /// The row picked in the right column's list where it is not the
+    /// Command List, by its id, and that list's search.
+    pub item_pick: Option<String>,
+    pub item_search: String,
     /// The search in a dialog's list of tools (Add tool), apart from the
     /// window's.
     pub dialog_search: String,
+    /// How far the list of [`Dialog::Pick`] is scrolled.
+    pub dialog_scroll: f32,
     /// What is being dragged: an available tool, or a tree row.
     pub drag: Option<Drag>,
     /// Where the pointer first moved in the drag, and where it is now
@@ -624,6 +655,9 @@ pub struct State {
     pub ribbon_pick: Option<TreeTarget>,
     /// Ribbon tabs and panels folded open (see `ribbon::panel_key`).
     pub open_ribbon: BTreeSet<String>,
+    /// The panel opened from a tab: the preview goes back to the tab while
+    /// that panel is picked.
+    pub ribbon_back: Option<ribbon::Back>,
     /// What Copy put aside on the Ribbon tab.
     pub ribbon_clip: Option<ribbon::RibbonClip>,
     /// A Ribbon tab property as typed, before Enter.
@@ -646,8 +680,12 @@ pub struct State {
     /// The rows of the tree and of the Command List as last shown, for
     /// Up and Down (see `kit::Guides::keyed`).
     pub key_rows: std::cell::RefCell<[kit::Guides; 2]>,
+    /// The Properties page: the picked kind of object.
+    pub object_props: object_props::PropsPage,
     /// The Mouse page's lists, worked out once per change.
     pub mouse_lists: std::cell::RefCell<mouse::Lists>,
+    /// The lists to pick from, worked out once per change.
+    pub item_lists: std::cell::RefCell<pick::Lists>,
 }
 
 /// The lists of the window that Up and Down step through.
@@ -662,6 +700,15 @@ pub enum KeyList {
 }
 
 impl State {
+    /// Whether what was pressed is being dragged: the pointer moved far
+    /// enough. Until then letting go is a click, and drops nothing.
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+            && self
+                .drag_at
+                .is_some_and(|(from, at)| from.distance(at) >= DRAG_SLOP)
+    }
+
     /// The rows of `list` as last shown (`None` for the Keyboard
     /// Shortcuts, which step through their own rows).
     pub fn key_rows(&self, list: KeyList) -> Option<kit::Guides> {
@@ -695,13 +742,19 @@ pub enum Msg {
     /// Open the page of a toolbar, menu or ribbon tab with it picked (a
     /// double-click on it in a workspace).
     Reveal(TreeTarget),
+    /// Open the panel at that place on a ribbon tab under Panels; the
+    /// preview then has the way back to the tab.
+    OpenTabPanel(String, usize),
+    /// Back to the tab it was opened from.
+    BackToTab,
     /// A right-click on a tree row: it is picked and its menu opens.
     TreeMenu(TreeTarget),
     /// A press on a tree row's ⋯ button: as a right-click on the row, the
     /// menu under the button, whose bottom right corner is this far from
     /// the pointer.
     MoreMenu(TreeTarget, iced::Vector),
-    /// + above the tree: the menu of what can be added to the picked row.
+    /// + above the tree: the menu of what can be added to the picked row; on
+    /// the Properties page, its Copy.
     AddMenu,
     /// Where the last press was, and the window's size.
     PressAt(iced::Point, iced::Size),
@@ -715,6 +768,10 @@ pub enum Msg {
     DialogCreate(bool),
     /// An available tool picked in the "Add tool" dialog, and its toolbox.
     DialogPick(ToolDraft, String),
+    /// A row picked in the list of [`Dialog::Pick`], by its id.
+    DialogPicked(String),
+    /// That list was scrolled this far.
+    DialogScroll(f32),
     /// A press on the dialog's head, the pointer moving and let go: the
     /// dialog moves with it.
     DialogGrab,
@@ -768,6 +825,13 @@ pub enum Msg {
     DragControl(crate::ui::cui::ControlKind),
     /// An available tool was double-clicked: it goes after the picked row.
     AddTool(ToolDraft),
+    /// A row of the right column's list was pressed: it is picked, and may
+    /// be dragged into the tree.
+    PickItem(pick::Of, String),
+    /// It was double-clicked: it goes into the picked row's list.
+    AddItem(pick::Of, String),
+    /// The search of that list, as typed.
+    ItemSearch(String),
     /// OK: apply the changes and close; Apply: apply them and stay.
     Ok,
     Apply,
@@ -783,10 +847,13 @@ pub enum Msg {
     Fold(String),
     AppendToolbar,
     AppendTool,
-    AppendFlyout,
-    AppendControl,
+    /// A flyout that opens the toolbar of that alias.
+    AppendFlyout(String),
+    AppendControl(ControlKind),
     AppendSeparator,
     Delete,
+    /// A copy of the picked toolbar or menu.
+    Duplicate,
     /// Move the picked item up (`true`) or down.
     Move(bool),
     /// Drop the user's changes to the picked toolbar.
@@ -894,6 +961,8 @@ pub enum Msg {
     Ws(workspaces::WsEdit),
     /// An edit on the Mouse page.
     Mouse(mouse::MouseEdit),
+    /// An edit on the Properties page.
+    ObjectProps(object_props::PropsEdit),
 }
 
 fn msg(m: Msg) -> Message {
@@ -1050,10 +1119,10 @@ pub fn dialog_view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
 /// and title, floating by the pointer once it has moved.
 fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
     let state = ctx.state;
-    let (Some(drag), Some((from, at))) = (&state.drag, state.drag_at) else {
+    let (Some(drag), Some((_, at))) = (&state.drag, state.drag_at) else {
         return None;
     };
-    if from.distance(at) < DRAG_SLOP {
+    if !state.dragging() {
         return None;
     }
     let (picture, title) = match drag {
@@ -1066,6 +1135,7 @@ fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
         ),
         Drag::Control(kind) => (Some(tree::control_icon()), tree::control_name(*kind)),
         Drag::Row(target) => tree::dragged(ctx, target)?,
+        Drag::Item(of, id) => pick::dragged(ctx, *of, id)?,
     };
     let chip = container(
         row![]

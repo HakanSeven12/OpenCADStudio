@@ -1173,7 +1173,8 @@ fn explode_polyline(p: &Polyline) -> Vec<EntityType> {
 }
 
 fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
-    let n = p.vertices.len();
+    let vertices = crate::entities::polyline::drawn_vertices3d(p);
+    let n = vertices.len();
     if n < 2 {
         return vec![];
     }
@@ -1181,8 +1182,8 @@ fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
     let n_segs = if closed { n } else { n - 1 };
     let mut result = Vec::with_capacity(n_segs);
     for i in 0..n_segs {
-        let v0 = &p.vertices[i];
-        let v1 = &p.vertices[(i + 1) % n];
+        let v0 = vertices[i];
+        let v1 = vertices[(i + 1) % n];
         let mut common = p.common.clone();
         common.handle = Handle::NULL;
         result.push(EntityType::Line(LineEnt {
@@ -1196,7 +1197,10 @@ fn explode_polyline3d(p: &document::entities::Polyline3D) -> Vec<EntityType> {
 }
 
 fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
-    let n = p.vertices.len();
+    // The frame a spline-fit polyline keeps is not part of what it draws.
+    let drawn = crate::entities::polyline::drawn_vertices2d(p);
+    let vertices = drawn.as_deref().unwrap_or(&p.vertices);
+    let n = vertices.len();
     if n < 2 {
         return vec![];
     }
@@ -1211,8 +1215,8 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
 
     let mut result = Vec::with_capacity(n_segs);
     for i in 0..n_segs {
-        let v0 = &p.vertices[i];
-        let v1 = &p.vertices[(i + 1) % n];
+        let v0 = &vertices[i];
+        let v1 = &vertices[(i + 1) % n];
         let p0 = [v0.location.x, v0.location.y];
         let p1 = [v1.location.x, v1.location.y];
 
@@ -4311,6 +4315,52 @@ mod tests {
         assert!((line.thickness + 4.0).abs() < 1e-12);
         assert!((line.start.x - 2.0).abs() < 1e-12);
         assert!((line.end.x - 2.0).abs() < 1e-12);
+    }
+
+    /// The curve alone goes to pieces, not the frame that shapes it.
+    #[test]
+    fn exploding_a_spline_fit_polyline_leaves_its_frame_out() {
+        use document::entities::{Polyline3D, Vertex2D, Vertex3DPolyline};
+
+        let corners = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [10.0, 10.0, 5.0], [0.0, 10.0, 5.0]];
+        for closed in [false, true] {
+            let mut flat = Polyline2D::new();
+            flat.vertices = corners
+                .iter()
+                .map(|c| Vertex2D::new(Vector3::new(c[0], c[1], 0.0)))
+                .collect();
+            flat.flags.set_closed(closed);
+            assert!(crate::entities::polyline::spline_fit_polyline2d(&mut flat, 3, 8));
+
+            let mut spatial = Polyline3D::new();
+            spatial.vertices = corners
+                .iter()
+                .map(|c| Vertex3DPolyline::from_xyz(c[0], c[1], c[2]))
+                .collect();
+            spatial.flags.closed = closed;
+            crate::entities::traits::PropertyEditable::apply_geom_prop(
+                &mut spatial,
+                "pl3_smooth",
+                "Cubic",
+            );
+            assert!(spatial.flags.spline_fit);
+
+            let samples = |count: usize| count - corners.len() - usize::from(!closed);
+            let expected = [samples(flat.vertices.len()), samples(spatial.vertices.len())];
+            let entities =
+                [EntityType::Polyline2D(Box::new(flat)), EntityType::Polyline3D(Box::new(spatial))];
+            for (entity, expected) in entities.iter().zip(expected) {
+                let pieces = explode_polyline_segments(entity);
+                assert_eq!(pieces.len(), expected, "closed {closed}: {}", pieces.len());
+                for piece in &pieces {
+                    let EntityType::Line(line) = piece else {
+                        panic!("expected lines");
+                    };
+                    let length = (line.end - line.start).length();
+                    assert!(length > 1e-9 && length < 5.0, "closed {closed}: {length}");
+                }
+            }
+        }
     }
 
     // RED (TDD): a real DIMLINEAR must survive save -> reload with its baked

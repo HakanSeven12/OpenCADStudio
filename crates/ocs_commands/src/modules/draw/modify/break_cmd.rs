@@ -7,7 +7,7 @@
 //
 //   BREAK @ (at-sign as second point) → Break at a single point (splits without gap).
 
-use crate::modules::draw::modify::spline_ops::{spline_cut, spline_nearest_t, spline_range};
+use crate::modules::draw::modify::spline_ops::{open_curve, open_piece};
 use crate::t;
 use document::entities::{
     Arc as ArcEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline, Ray as RayEnt,
@@ -16,6 +16,7 @@ use document::entities::{
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use glam::DVec3;
+use ocs_geom::space::NurbsCurve3;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::scene::model::wire_model::WireModel;
@@ -76,7 +77,7 @@ pub fn break_entity(
         EntityType::Circle(c) => Some(break_circle(c, p1, p2)),
         EntityType::LwPolyline(p) => Some(break_lwpolyline(p, p1, p2)),
         EntityType::Ellipse(e) => Some(break_ellipse(e, p1, p2)),
-        EntityType::Spline(s) => Some(break_spline(s, p1, p2)),
+        EntityType::Spline(s) => Some(break_spline(s, p1, p2, up)),
         EntityType::Polyline3D(p) if is_breakable(entity) => Some(break_polyline3d(p, p1, p2, up)),
         _ => None,
     }
@@ -422,48 +423,51 @@ fn vec3_to_v3(v: DVec3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
 
-fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
-    // Find the two nearest parameters to p1 and p2 (DXF XY: world x, z).
-    let t1 = match spline_nearest_t(spl, p1.x, p1.y) {
-        Some(t) => t,
-        None => return vec![EntityType::Spline(Box::new(spl.clone()))],
+/// Break a spline: what lies outside the two points stays, or two pieces that
+/// meet when both points are the same. A point beside the spline is measured
+/// looking along `up`, as on a line.
+fn break_spline(spl: &SplineEnt, p1: DVec3, p2: DVec3, up: DVec3) -> Vec<EntityType> {
+    let whole = || vec![EntityType::Spline(Box::new(spl.clone()))];
+    let Some(curve) = open_curve(spl) else {
+        return whole();
     };
-    let t2 = match spline_nearest_t(spl, p2.x, p2.y) {
-        Some(t) => t,
-        None => return vec![EntityType::Spline(Box::new(spl.clone()))],
-    };
-
-    let Some((t0, t_end)) = spline_range(spl) else {
-        return vec![EntityType::Spline(Box::new(spl.clone()))];
-    };
-
-    let (ta, tb) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
-
-    // Single-point break (ta ≈ tb): split into two segments at that point.
-    if (tb - ta).abs() < 1e-9 {
-        return match spline_cut(spl, ta) {
-            Some((left, right)) => {
-                vec![EntityType::Spline(Box::new(left)), EntityType::Spline(Box::new(right))]
-            }
-            None => vec![EntityType::Spline(Box::new(spl.clone()))],
-        };
+    let (start, end) = curve.domain();
+    let (t1, t2) = (nearest_on_curve(&curve, p1, up), nearest_on_curve(&curve, p2, up));
+    let (from, to) = (t1.min(t2), t1.max(t2));
+    let mut result = Vec::new();
+    if from - start > 1e-9 {
+        result.extend(curve.split_at(from).map(|(left, _)| left));
     }
-
-    // Two-point break: keep [t0..ta] and [tb..t_end], discard middle.
-    let mut result = vec![];
-    // Left piece [t0, ta]
-    if ta - t0 > 1e-9 {
-        if let Some((left, _)) = spline_cut(spl, ta) {
-            result.push(EntityType::Spline(Box::new(left)));
-        }
+    if end - to > 1e-9 {
+        result.extend(curve.split_at(to).map(|(_, right)| right));
     }
-    // Right piece [tb, t_end]
-    if t_end - tb > 1e-9 {
-        if let Some((_, right)) = spline_cut(spl, tb) {
-            result.push(EntityType::Spline(Box::new(right)));
-        }
+    // Broken at one of its ends, nothing comes off.
+    if to - from < 1e-9 && result.len() < 2 {
+        return whole();
     }
     result
+        .iter()
+        .map(|piece| EntityType::Spline(Box::new(open_piece(piece, spl))))
+        .collect()
+}
+
+/// The knot value of the place on `curve` that `point` stands for: the point
+/// itself when it lies on the curve, else the place it covers along `up`.
+fn nearest_on_curve(curve: &NurbsCurve3, point: DVec3, up: DVec3) -> f64 {
+    let t = curve.parameter_at(point.to_array());
+    let gap = DVec3::from_array(curve.point_at_knot(t)).distance(point);
+    let points = || curve.control_points().iter().map(|p| DVec3::from_array(*p));
+    let size = points().fold(1.0f64, |size, p| size.max(p.abs().max_element()));
+    if gap <= 1e-6 * size {
+        return t;
+    }
+    NurbsCurve3::new(
+        curve.degree(),
+        points().map(|p| p.reject_from(up).to_array()).collect(),
+        curve.knots().to_vec(),
+        Some(curve.weights().to_vec()),
+    )
+    .map_or(t, |flat| flat.parameter_at(point.reject_from(up).to_array()))
 }
 
 // ── CadCommand (simplified — break logic via CmdResult::Edit(DocumentEdit::BreakEntity)) ───────
@@ -864,6 +868,53 @@ mod tests {
                 ("polyline", [0.0, 0.0, 6.0], [0.0, 0.0, 10.0]),
             ]
         );
+    }
+
+    #[test]
+    fn a_spline_on_a_side_plane_breaks_where_it_is_picked() {
+        // The same curve on the floor and on the wall at Y = 0, folding back
+        // on itself in plan there.
+        let corners = [[0.0, 0.0], [30.0, 10.0], [-20.0, 20.0], [10.0, 30.0]];
+        let spline = |wall: bool| {
+            let mut spline = SplineEnt::new();
+            spline.degree = 3;
+            spline.knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+            spline.control_points = corners
+                .iter()
+                .map(|&[x, y]| if wall { Vector3::new(x, 0.0, y) } else { Vector3::new(x, y, 0.0) })
+                .collect();
+            EntityType::Spline(Box::new(spline))
+        };
+        let ends = |pieces: Option<Vec<EntityType>>| -> Vec<[DVec3; 2]> {
+            pieces
+                .expect("it breaks")
+                .iter()
+                .map(|piece| {
+                    let EntityType::Spline(piece) = piece else { panic!("a spline") };
+                    let curve = open_curve(piece).unwrap();
+                    [0.0, 1.0].map(|t| DVec3::from_array(curve.point_at(t)))
+                })
+                .collect()
+        };
+        let EntityType::Spline(source) = spline(true) else { unreachable!() };
+        let on = |t: f64| DVec3::from_array(open_curve(&source).unwrap().point_at(t));
+        let floor = |p: DVec3| DVec3::new(p.x, p.z, 0.0);
+        for (a, b) in [(0.2_f64, 0.7_f64), (0.7, 0.2), (0.4, 0.4)] {
+            let wanted = [[on(0.0), on(a.min(b))], [on(a.max(b)), on(1.0)]];
+            let wall = ends(break_entity(&spline(true), on(a), on(b), DVec3::NEG_Y));
+            let level = ends(break_entity(&spline(false), floor(on(a)), floor(on(b)), DVec3::Z));
+            assert_eq!((wall.len(), level.len()), (2, 2));
+            for ((wanted, wall), level) in wanted.iter().zip(wall).zip(level) {
+                for side in 0..2 {
+                    assert!(wall[side].distance(wanted[side]) < 1e-5, "{wall:?} {wanted:?}");
+                    assert!(level[side].distance(floor(wanted[side])) < 1e-5, "{level:?}");
+                }
+            }
+        }
+        // A point in front of the wall stands for the place behind it.
+        let near = on(0.4) + DVec3::new(0.0, -50.0, 0.0);
+        let cut = ends(break_entity(&spline(true), near, near, DVec3::NEG_Y));
+        assert!(cut[0][1].distance(on(0.4)) < 1e-5, "{cut:?}");
     }
 
     #[test]

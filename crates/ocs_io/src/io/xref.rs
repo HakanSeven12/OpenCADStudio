@@ -2475,7 +2475,7 @@ fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Optio
         }
         if let Some(found) = host_path_variants(&direct)
             .into_iter()
-            .find_map(|c| find_ignoring_case(&c))
+            .find_map(|c| crate::paths::find_ignoring_case(&c))
         {
             return Some(found);
         }
@@ -2493,7 +2493,7 @@ fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Optio
             }
             crate::paths::moved_with_drawing(raw, base_dir)
                 .into_iter()
-                .find_map(|candidate| find_ignoring_case(&candidate))
+                .find_map(|candidate| crate::paths::find_ignoring_case(&candidate))
         })
 }
 
@@ -2523,39 +2523,6 @@ fn host_path_variants(path: &Path) -> Vec<PathBuf> {
         out.push(Path::new("/run/host").join(clean.strip_prefix("/").unwrap_or(&clean)));
     }
     out
-}
-
-/// `path` if it is a file, else the file whose every folder and name match
-/// it apart from letter case: a drawing made on Windows names
-/// `PEOPLE/Marco` for a folder that is `People/MARCO` on disk (#4709).
-#[cfg(not(target_arch = "wasm32"))]
-fn find_ignoring_case(path: &Path) -> Option<PathBuf> {
-    use std::path::Component;
-    if path.is_file() {
-        return Some(path.to_path_buf());
-    }
-    if !path.has_root() {
-        return None;
-    }
-    let mut here = PathBuf::new();
-    for c in path.components() {
-        let Component::Normal(name) = c else {
-            here.push(c);
-            continue;
-        };
-        let exact = here.join(name);
-        if exact.exists() {
-            here = exact;
-            continue;
-        }
-        let wanted = name.to_string_lossy().to_lowercase();
-        let entry = std::fs::read_dir(&here)
-            .ok()?
-            .flatten()
-            .find(|e| e.file_name().to_string_lossy().to_lowercase() == wanted)?;
-        here = entry.path();
-    }
-    here.is_file().then_some(here)
 }
 
 /// Give a block record its BLOCK / ENDBLK markers, linked through the
